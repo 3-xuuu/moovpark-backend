@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
+import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -43,6 +44,8 @@ class ExecutiveDashboardServiceImplTest {
     private CallerContextService callerContextService;
     private PartnerRepository partnerRepository;
     private KpiTargetRepository kpiTargetRepository;
+    private RevenueLedgerRepository revenueLedgerRepository;
+    private RegistrationRequestRepository registrationRequestRepository;
     private ExecutiveDashboardServiceImpl service;
 
     private static final User CALLER = mock(User.class);
@@ -52,6 +55,8 @@ class ExecutiveDashboardServiceImplTest {
         callerContextService = mock(CallerContextService.class);
         partnerRepository = mock(PartnerRepository.class);
         kpiTargetRepository = mock(KpiTargetRepository.class);
+        revenueLedgerRepository = mock(RevenueLedgerRepository.class);
+        registrationRequestRepository = mock(RegistrationRequestRepository.class);
 
         FakeRevenueProvider fakeProvider = new FakeRevenueProvider();
         service = new ExecutiveDashboardServiceImpl(
@@ -61,8 +66,9 @@ class ExecutiveDashboardServiceImplTest {
                 List.of(fakeProvider),
                 new ExecutiveMetricRunner(),
                 kpiTargetRepository,
-                mock(RevenueLedgerRepository.class),
-                mock(ReviewRepository.class));
+                revenueLedgerRepository,
+                mock(ReviewRepository.class),
+                registrationRequestRepository);
     }
 
     private static CallerContext rootOwnerCtx(Integer rootId, List<Integer> children) {
@@ -215,6 +221,38 @@ class ExecutiveDashboardServiceImplTest {
                 LocalDate.of(2026, 1, 1), LocalDate.of(2026, 9, 30), MetricKey.REVENUE, "MONTH", List.of(101, 999)))
                 .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class)
                 .hasMessageContaining("outside your visible scope");
+    }
+
+    @Test
+    void enrollmentTrendSubtractsReversalsFromConfirmedStudents() {
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101)));
+        when(partnerRepository.findAllById(List.of(101))).thenReturn(List.of(partner(101, "Zone A", "VN")));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+
+        RegistrationRequestRepository.BranchTrendRow confirmed = mock(RegistrationRequestRepository.BranchTrendRow.class);
+        when(confirmed.getBranchId()).thenReturn(101);
+        when(confirmed.getBucket()).thenReturn(LocalDate.of(2026, 9, 1));
+        when(confirmed.getValue()).thenReturn(5L);
+        RevenueLedgerRepository.BranchCountTrendRow reversed = mock(RevenueLedgerRepository.BranchCountTrendRow.class);
+        when(reversed.getBranchId()).thenReturn(101);
+        when(reversed.getBucket()).thenReturn(LocalDate.of(2026, 9, 1));
+        when(reversed.getValue()).thenReturn(2L);
+
+        when(registrationRequestRepository.confirmedTrend(
+                List.of(101), LocalDate.of(2026, 9, 1).atStartOfDay(),
+                LocalDate.of(2026, 10, 1).atStartOfDay().minusNanos(1), "month"))
+                .thenReturn(List.of(confirmed));
+        when(revenueLedgerRepository.reversalTrend(
+                100, List.of(101), LocalDate.of(2026, 9, 1).atStartOfDay(),
+                LocalDate.of(2026, 10, 1).atStartOfDay().minusNanos(1), "month"))
+                .thenReturn(List.of(reversed));
+
+        var response = service.getTrend(CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30),
+                MetricKey.ENROLLMENT_NET, "MONTH", List.of(101));
+
+        assertThat(response.series()).singleElement().satisfies(series ->
+                assertThat(series.points()).singleElement().satisfies(point ->
+                        assertThat(point.value()).isEqualByComparingTo("3")));
     }
 
     @Test

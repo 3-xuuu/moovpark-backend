@@ -16,6 +16,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
+import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -67,6 +68,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     private final KpiTargetRepository kpiTargetRepository;
     private final RevenueLedgerRepository revenueLedgerRepository;
     private final ReviewRepository reviewRepository;
+    private final RegistrationRequestRepository registrationRequestRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -193,8 +195,9 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     @Override
     public TrendResponse getTrend(User caller, LocalDate from, LocalDate to, MetricKey metric, String granularity,
                                   List<Integer> requestedBranchIds) {
-        if (metric != MetricKey.REVENUE && metric != MetricKey.SATISFACTION) {
-            throw new BusinessException("Trend supports REVENUE and SATISFACTION only.");
+        if (metric != MetricKey.REVENUE && metric != MetricKey.SATISFACTION
+                && metric != MetricKey.ENROLLMENT_NET) {
+            throw new BusinessException("Trend supports REVENUE, ENROLLMENT_NET and SATISFACTION only.");
         }
         CallerContext ctx = callerContextService.resolve(caller);
         List<Integer> visible = ctx.visiblePartnerIds();
@@ -216,17 +219,42 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                             to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
                     .collect(Collectors.groupingBy(RevenueLedgerRepository.BranchTrendRow::getBranchId,
                             Collectors.mapping(r -> new TrendPoint(r.getBucket(), r.getValue()), Collectors.toList())));
-        } else {
+        } else if (metric == MetricKey.SATISFACTION) {
             points = reviewRepository.ratingTrend(selected, from.atStartOfDay(),
                             to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
                     .collect(Collectors.groupingBy(ReviewRepository.BranchTrendRow::getBranchId,
                             Collectors.mapping(r -> new TrendPoint(r.getBucket(), BigDecimal.valueOf(r.getValue())), Collectors.toList())));
+        } else {
+            points = enrollmentTrend(ctx.rootId(), selected, from, to, bucket);
         }
         List<TrendSeries> series = selected.stream().map(id -> new TrendSeries(id,
                 names.getOrDefault(id, "#" + id), points.getOrDefault(id, List.of()))).toList();
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
         return new TrendResponse(metric, bucket.toUpperCase(),
                 CurrencyResolver.fromCountry(root == null ? null : root.getCountry()), from, to, series);
+    }
+
+    private Map<Integer, List<TrendPoint>> enrollmentTrend(Integer rootId, List<Integer> branchIds,
+                                                            LocalDate from, LocalDate to, String bucket) {
+        Map<Integer, Map<LocalDate, BigDecimal>> values = new java.util.HashMap<>();
+        var fromTime = from.atStartOfDay();
+        var toTime = to.plusDays(1).atStartOfDay().minusNanos(1);
+
+        for (RegistrationRequestRepository.BranchTrendRow row :
+                registrationRequestRepository.confirmedTrend(branchIds, fromTime, toTime, bucket)) {
+            values.computeIfAbsent(row.getBranchId(), ignored -> new java.util.TreeMap<>())
+                    .merge(row.getBucket(), BigDecimal.valueOf(row.getValue()), BigDecimal::add);
+        }
+        for (RevenueLedgerRepository.BranchCountTrendRow row :
+                revenueLedgerRepository.reversalTrend(rootId, branchIds, fromTime, toTime, bucket)) {
+            values.computeIfAbsent(row.getBranchId(), ignored -> new java.util.TreeMap<>())
+                    .merge(row.getBucket(), BigDecimal.valueOf(-row.getValue()), BigDecimal::add);
+        }
+
+        return values.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                entry -> entry.getValue().entrySet().stream()
+                        .map(point -> new TrendPoint(point.getKey(), point.getValue()))
+                        .toList()));
     }
 
     @Override

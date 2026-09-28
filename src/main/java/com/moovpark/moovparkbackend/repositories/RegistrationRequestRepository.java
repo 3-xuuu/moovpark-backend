@@ -136,4 +136,27 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
         Long getCurValue();
         Long getPrevValue();
     }
+
+    interface BranchTrendRow {
+        Integer getBranchId();
+        java.time.LocalDate getBucket();
+        Long getValue();
+    }
+
+    @Query(value = """
+            SELECT r.partner_id AS branchId,
+                   CAST(date_trunc(:granularity, r.confirmed_at) AS date) AS bucket,
+                   COUNT(*) AS value
+            FROM registration_requests r
+            WHERE r.partner_id IN (:branchIds)
+              AND r.status = 'CONFIRMED'
+              AND r.confirmed_at BETWEEN :from AND :to
+            GROUP BY 1, 2
+            ORDER BY bucket, branchId
+            """, nativeQuery = true)
+    List<BranchTrendRow> confirmedTrend(
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("from") java.time.LocalDateTime from,
+            @Param("to") java.time.LocalDateTime to,
+            @Param("granularity") String granularity);
 }

@@ -36,6 +36,28 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("branchIds") List<Integer> branchIds, @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to, @Param("granularity") String granularity);
 
+    interface BranchCountTrendRow {
+        Integer getBranchId();
+        java.time.LocalDate getBucket();
+        Long getValue();
+    }
+
+    @Query(value = """
+            SELECT COALESCE(r.zone_id, r.complex_id) AS branchId,
+                   CAST(date_trunc(:granularity, r.occurred_at) AS date) AS bucket,
+                   COUNT(*) AS value
+            FROM revenue_ledger r
+            WHERE r.complex_id = :rootId
+              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+              AND r.source_type = 'REGISTRATION_REVERSAL'
+              AND r.occurred_at BETWEEN :from AND :to
+            GROUP BY 1, 2
+            ORDER BY bucket, branchId
+            """, nativeQuery = true)
+    List<BranchCountTrendRow> reversalTrend(@Param("rootId") Integer rootId,
+            @Param("branchIds") List<Integer> branchIds, @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to, @Param("granularity") String granularity);
+
     /**
      * WHY: Idempotent guard — check entry goc da ton tai chua truoc khi insert
      * (vd: replay confirmInvoice). 1 registration co the co toi da 2 entry:

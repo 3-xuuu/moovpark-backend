@@ -110,7 +110,7 @@ public class ExecutiveDashboardController {
         return ResponseEntity.ok(executiveDashboardService.getOverview(user, fromDate, toDate));
     }
 
-    @Operation(summary = "Revenue trend — multi-series theo chi nhánh")
+    @Operation(summary = "Executive trend — doanh thu / sĩ số ròng / hài lòng theo chi nhánh")
     @GetMapping("/trend")
     public ResponseEntity<TrendResponse> getTrend(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
