@@ -3,8 +3,8 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.ReviewResponses.*;
 import com.moovpark.moovparkbackend.models.enums.ReviewTargetType;
 import com.moovpark.moovparkbackend.services.ReviewService;
-import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.AppIdentityGuard;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
@@ -42,11 +42,11 @@ import java.util.Map;
 public class ReviewController {
 
     private final ReviewService reviewService;
-    private final PartnerService partnerService;
     private final AppIdentityGuard identityGuard;
     private final TeacherRepository teacherRepository;
     private final ClassRepository classRepository;
     private final ClassScheduleRepository scheduleRepository;
+    private final CallerContextService callerContextService;
 
     /** [APP] Phụ huynh gửi/sửa đánh giá. */
     @Operation(summary = "[APP] Parent submits/updates a review")
@@ -110,9 +110,14 @@ public class ReviewController {
     @Operation(summary = "[WEB] All reviews for a tenant (admin)")
     @GetMapping("/api/reviews/by-partner")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC','RECEPTION')")
-    public ResponseEntity<ReviewList> byPartner(@AuthenticationPrincipal User user) {
-        Integer callerPartnerId = partnerService.findByUserId(user.getId()).id();
-        return ResponseEntity.ok(reviewService.forPartner(callerPartnerId));
+    public ResponseEntity<ReviewList> byPartner(@RequestParam(required = false) Integer branchId,
+                                                @AuthenticationPrincipal User user) {
+        var context = callerContextService.resolve(user);
+        Integer target = branchId != null ? branchId : context.partnerId();
+        if (!context.visiblePartnerIds().contains(target)) {
+            throw new ForbiddenException("Review branch is outside your visible scope.");
+        }
+        return ResponseEntity.ok(reviewService.forPartner(target));
     }
 
     /** Body submit. rating 1..5 bắt buộc; comment optional. */
