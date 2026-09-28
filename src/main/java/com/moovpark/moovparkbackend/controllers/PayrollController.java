@@ -105,8 +105,9 @@ public class PayrollController {
     @Operation(summary = "[MANAGER] Chi tiết 1 kỳ lương — bảng theo staff")
     @GetMapping("/periods/{periodId}")
     public ResponseEntity<PeriodDetail> periodDetail(
-            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
-        return ResponseEntity.ok(service.periodDetail(user, periodId));
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId,
+            @RequestParam(required = false) Integer branchId) {
+        return ResponseEntity.ok(service.periodDetail(user, periodId, branchId));
     }
 
     @Operation(summary = "[MANAGER] Thêm dòng lương (phụ cấp/thưởng/trừ/điều chỉnh)")

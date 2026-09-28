@@ -112,6 +112,8 @@ public class PayrollResponses {
     public record StaffRow(
             Integer staffId,
             PayrollSubjectType subjectType,
+            Integer branchId,
+            String branchName,
             String staffName,
             String position,
             BigDecimal base,

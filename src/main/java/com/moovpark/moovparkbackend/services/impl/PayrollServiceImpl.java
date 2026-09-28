@@ -98,6 +98,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.time.LocalDateTime;
 
 /**
@@ -1023,9 +1024,18 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional(readOnly = true)
     public PeriodDetail periodDetail(User caller, Integer periodId) {
-        requireManager(caller);
+        return periodDetail(caller, periodId, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PeriodDetail periodDetail(User caller, Integer periodId, Integer branchId) {
+        CallerContext ctx = requireManager(caller);
+        if (branchId != null && !ctx.visiblePartnerIds().contains(branchId)) {
+            throw new ForbiddenException("Payroll branch is outside your visible scope.");
+        }
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
-        return buildPeriodDetail(period);
+        return buildPeriodDetail(period, List.of(), branchId);
     }
 
     @Override
@@ -1344,7 +1354,16 @@ public class PayrollServiceImpl implements PayrollService {
     }
 
     private PeriodDetail buildPeriodDetail(PayrollPeriod period, List<String> warnings) {
-        List<PayrollItem> items = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId());
+        return buildPeriodDetail(period, warnings, null);
+    }
+
+    private PeriodDetail buildPeriodDetail(PayrollPeriod period, List<String> warnings, Integer branchId) {
+        List<PayrollItem> allItems = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId());
+        List<PayrollItem> items = branchId == null ? allItems
+                : allItems.stream().filter(item -> branchId.equals(item.getPartnerId())).toList();
+        Map<Integer, String> branchNames = partnerRepository.findAllById(
+                        items.stream().map(PayrollItem::getPartnerId).distinct().toList()).stream()
+                .collect(Collectors.toMap(Partner::getId, Partner::getName));
         Map<SubjectKey, Subject> subjectByKey = new LinkedHashMap<>();
         for (Subject subject : allSubjects(period.getPartnerId())) {
             subjectByKey.put(new SubjectKey(subject.type(), subject.id()), subject);
@@ -1360,7 +1379,8 @@ public class PayrollServiceImpl implements PayrollService {
             RowAccumulator acc = accumulators.computeIfAbsent(key, k -> {
                 Subject subject = subjectByKey.get(k);
                 // Nghỉ việc giữa kỳ vẫn phải hiện trên bảng — tiền đã ghi thì không được biến mất.
-                return new RowAccumulator(k.id(), k.type(),
+                return new RowAccumulator(k.id(), k.type(), item.getPartnerId(),
+                        branchNames.getOrDefault(item.getPartnerId(), "#" + item.getPartnerId()),
                         subject != null ? subject.name() : "(đã xoá)",
                         subject != null ? subject.position() : null,
                         paidAtByKey.get(k));
@@ -1373,7 +1393,18 @@ public class PayrollServiceImpl implements PayrollService {
                 .sorted(Comparator.comparing(StaffRow::staffName, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
-        return new PeriodDetail(toPeriodSummary(period), rows, warnings);
+        PeriodSummary summary = branchId == null ? toPeriodSummary(period) : filteredSummary(period, rows);
+        return new PeriodDetail(summary, rows, warnings);
+    }
+
+    private PeriodSummary filteredSummary(PayrollPeriod period, List<StaffRow> rows) {
+        BigDecimal gross = rows.stream().map(r -> r.base().add(r.allowance()).add(r.commission())
+                .add(r.bonus()).add(r.adjustment())).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal deduction = rows.stream().map(StaffRow::deduction).reduce(BigDecimal.ZERO, BigDecimal::add);
+        PeriodSummary source = toPeriodSummary(period);
+        return new PeriodSummary(source.id(), source.period(), source.status(), source.currency(), gross, deduction,
+                gross.subtract(deduction), rows.size(), source.lockedAt(), source.lockedByName(),
+                source.approvedAt(), source.approvedByName(), source.paidAt(), source.paidByName());
     }
 
     private Payslip buildPayslip(PayrollPeriod period, Subject subject) {
@@ -1669,6 +1700,8 @@ public class PayrollServiceImpl implements PayrollService {
     private static final class RowAccumulator {
         private final Integer staffId;
         private final PayrollSubjectType subjectType;
+        private final Integer branchId;
+        private final String branchName;
         private final String staffName;
         private final String position;
         private BigDecimal base = BigDecimal.ZERO;
@@ -1680,10 +1713,13 @@ public class PayrollServiceImpl implements PayrollService {
 
         private final LocalDateTime paidAt;
 
-        RowAccumulator(Integer staffId, PayrollSubjectType subjectType, String staffName, String position, LocalDateTime paidAt) {
+        RowAccumulator(Integer staffId, PayrollSubjectType subjectType, Integer branchId, String branchName,
+                       String staffName, String position, LocalDateTime paidAt) {
             this.paidAt = paidAt;
             this.staffId = staffId;
             this.subjectType = subjectType;
+            this.branchId = branchId;
+            this.branchName = branchName;
             this.staffName = staffName;
             this.position = position;
         }
@@ -1701,7 +1737,8 @@ public class PayrollServiceImpl implements PayrollService {
 
         StaffRow build() {
             BigDecimal net = base.add(allowance).add(commission).add(bonus).add(adjustment).subtract(deduction);
-            return new StaffRow(staffId, subjectType, staffName, position, base, allowance, commission, bonus, deduction, adjustment, net, paidAt);
+            return new StaffRow(staffId, subjectType, branchId, branchName, staffName, position,
+                    base, allowance, commission, bonus, deduction, adjustment, net, paidAt);
         }
     }
 }

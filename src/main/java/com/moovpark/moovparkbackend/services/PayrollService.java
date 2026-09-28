@@ -57,6 +57,7 @@ public interface PayrollService {
     PeriodDetail generatePeriod(User caller, GeneratePeriodRequest request);
 
     PeriodDetail periodDetail(User caller, Integer periodId);
+    PeriodDetail periodDetail(User caller, Integer periodId, Integer branchId);
 
     ItemView addItem(User caller, Integer periodId, AddItemRequest request);
 
