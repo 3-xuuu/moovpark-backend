@@ -5,9 +5,13 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.MetricColumn;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseMetric;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseResponse;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.Anomaly;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
+import com.moovpark.moovparkbackend.models.KpiTarget;
+import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.executive.BranchMatrixRow;
@@ -52,6 +56,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     private final ExecutiveMatrixAssembler assembler;
     private final List<BranchMetricProvider> providers;
     private final ExecutiveMetricRunner metricRunner;
+    private final KpiTargetRepository kpiTargetRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -110,7 +115,49 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 .map(key -> aggregatePulse(key, matrix))
                 .filter(java.util.Objects::nonNull)
                 .toList();
-        return new PulseResponse(metrics, matrix.currencyCode(), from, to, matrix.asOf());
+        List<Anomaly> anomalies = detectAnomalies(matrix, to.withDayOfMonth(1));
+        return new PulseResponse(metrics, anomalies, matrix.currencyCode(), from, to, matrix.asOf());
+    }
+
+    private List<Anomaly> detectAnomalies(BranchMatrixResponse matrix, LocalDate targetPeriod) {
+        Map<Integer, BigDecimal> revenueTargets = kpiTargetRepository
+                .findByPartnerIdInAndPeriodAndStaffIdIsNull(
+                        matrix.rows().stream().map(BranchMatrixRow::branchId).toList(), targetPeriod)
+                .stream().filter(t -> t.getMetric() == KpiMetric.REVENUE)
+                .collect(Collectors.toMap(KpiTarget::getPartnerId, KpiTarget::getTarget, (a, b) -> b));
+
+        List<Anomaly> result = new java.util.ArrayList<>();
+        for (BranchMatrixRow row : matrix.rows()) {
+            MetricCell revenue = row.metrics().get(MetricKey.REVENUE);
+            BigDecimal target = revenueTargets.get(row.branchId());
+            if (revenue != null && target != null && target.signum() > 0 && revenue.value().compareTo(target) < 0) {
+                BigDecimal attainment = revenue.value().divide(target, 4, RoundingMode.HALF_UP);
+                result.add(new Anomaly(row.branchId(), row.branchName(), MetricKey.REVENUE,
+                        attainment.compareTo(new BigDecimal("0.80")) < 0 ? "SERIOUS" : "WARNING",
+                        revenue.value(), target, "BELOW_TARGET"));
+            }
+        }
+
+        for (MetricColumn column : matrix.columns()) {
+            if (column.direction() == MetricDirection.NEUTRAL || column.key() == MetricKey.REVENUE) continue;
+            List<BigDecimal> values = matrix.rows().stream().map(r -> r.metrics().get(column.key()))
+                    .filter(java.util.Objects::nonNull).map(MetricCell::value).toList();
+            if (values.size() < 4) continue; // dữ liệu thưa: im lặng tốt hơn cảnh báo giả
+            double mean = values.stream().mapToDouble(BigDecimal::doubleValue).average().orElse(0);
+            double variance = values.stream().mapToDouble(v -> Math.pow(v.doubleValue() - mean, 2)).sum() / values.size();
+            double sd = Math.sqrt(variance);
+            if (sd == 0) continue;
+            double threshold = column.direction() == MetricDirection.HIGHER_IS_BETTER ? mean - 1.5 * sd : mean + 1.5 * sd;
+            for (BranchMatrixRow row : matrix.rows()) {
+                MetricCell cell = row.metrics().get(column.key());
+                if (cell == null) continue;
+                boolean bad = column.direction() == MetricDirection.HIGHER_IS_BETTER
+                        ? cell.value().doubleValue() < threshold : cell.value().doubleValue() > threshold;
+                if (bad) result.add(new Anomaly(row.branchId(), row.branchName(), column.key(), "WARNING",
+                        cell.value(), BigDecimal.valueOf(threshold), "CHAIN_OUTLIER"));
+            }
+        }
+        return result.stream().limit(10).toList();
     }
 
     private PulseMetric aggregatePulse(MetricKey key, BranchMatrixResponse matrix) {

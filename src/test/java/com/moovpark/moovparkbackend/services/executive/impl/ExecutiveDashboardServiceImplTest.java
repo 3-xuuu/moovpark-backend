@@ -5,6 +5,9 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
+import com.moovpark.moovparkbackend.models.KpiTarget;
+import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveMatrixAssembler;
@@ -37,6 +40,7 @@ class ExecutiveDashboardServiceImplTest {
 
     private CallerContextService callerContextService;
     private PartnerRepository partnerRepository;
+    private KpiTargetRepository kpiTargetRepository;
     private ExecutiveDashboardServiceImpl service;
 
     private static final User CALLER = mock(User.class);
@@ -45,6 +49,7 @@ class ExecutiveDashboardServiceImplTest {
     void setUp() {
         callerContextService = mock(CallerContextService.class);
         partnerRepository = mock(PartnerRepository.class);
+        kpiTargetRepository = mock(KpiTargetRepository.class);
 
         FakeRevenueProvider fakeProvider = new FakeRevenueProvider();
         service = new ExecutiveDashboardServiceImpl(
@@ -52,7 +57,8 @@ class ExecutiveDashboardServiceImplTest {
                 partnerRepository,
                 new ExecutiveMatrixAssembler(),
                 List.of(fakeProvider),
-                new ExecutiveMetricRunner());
+                new ExecutiveMetricRunner(),
+                kpiTargetRepository);
     }
 
     private static CallerContext rootOwnerCtx(Integer rootId, List<Integer> children) {
@@ -175,6 +181,26 @@ class ExecutiveDashboardServiceImplTest {
 
         assertThat(response.currencyCode()).isEqualTo("SGD");
         assertThat(response.rows()).hasSize(3);
+    }
+
+    @Test
+    void overview_flagsRevenueBelowBusinessTarget() {
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of()));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(100))).thenReturn(List.of(partner(100, "HQ", "VN")));
+        when(kpiTargetRepository.findByPartnerIdInAndPeriodAndStaffIdIsNull(
+                List.of(100), LocalDate.of(2026, 9, 1))).thenReturn(List.of(KpiTarget.builder()
+                .partnerId(100).period(LocalDate.of(2026, 9, 1)).metric(KpiMetric.REVENUE)
+                .target(new BigDecimal("200")).build()));
+
+        var response = service.getOverview(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30));
+
+        assertThat(response.anomalies()).singleElement().satisfies(anomaly -> {
+            assertThat(anomaly.branchId()).isEqualTo(100);
+            assertThat(anomaly.reason()).isEqualTo("BELOW_TARGET");
+            assertThat(anomaly.severity()).isEqualTo("SERIOUS");
+        });
     }
 
     /** Fake provider cố tình "rò" dữ liệu của 1 branch NGOÀI scope để test guard. */

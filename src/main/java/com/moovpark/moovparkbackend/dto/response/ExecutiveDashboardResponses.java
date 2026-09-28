@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.services.executive.MetricKey;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.math.BigDecimal;
 import com.moovpark.moovparkbackend.services.executive.MetricCell;
 
 /**
@@ -50,8 +51,19 @@ public class ExecutiveDashboardResponses {
 
     public record PulseMetric(MetricKey key, MetricDirection direction, MetricCell cell) {}
 
+    public record Anomaly(
+            Integer branchId,
+            String branchName,
+            MetricKey metric,
+            String severity,
+            BigDecimal value,
+            BigDecimal threshold,
+            String reason
+    ) {}
+
     public record PulseResponse(
             List<PulseMetric> metrics,
+            List<Anomaly> anomalies,
             String currencyCode,
             LocalDate from,
             LocalDate to,
