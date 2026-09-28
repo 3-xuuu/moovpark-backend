@@ -32,4 +32,5 @@ public interface ExecutiveDashboardService {
 
     PulseResponse getOverview(User caller, LocalDate from, LocalDate to);
     TrendResponse getTrend(User caller, LocalDate from, LocalDate to, String granularity, List<Integer> branchIds);
+    BranchMatrixRow getBranchSnapshot(User caller, Integer branchId, LocalDate from, LocalDate to);
 }

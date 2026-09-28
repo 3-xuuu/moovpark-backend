@@ -215,6 +215,14 @@ class ExecutiveDashboardServiceImplTest {
                 .hasMessageContaining("outside your visible scope");
     }
 
+    @Test
+    void branchSnapshot_rejectsBranchOutsideVisibleScope() {
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101)));
+        assertThatThrownBy(() -> service.getBranchSnapshot(CALLER, 999,
+                LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30)))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
+    }
+
     /** Fake provider cố tình "rò" dữ liệu của 1 branch NGOÀI scope để test guard. */
     private static class FakeRevenueProvider implements BranchMetricProvider {
         @Override

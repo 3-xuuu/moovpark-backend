@@ -211,6 +211,17 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 CurrencyResolver.fromCountry(root == null ? null : root.getCountry()), from, to, series);
     }
 
+    @Override
+    public BranchMatrixRow getBranchSnapshot(User caller, Integer branchId, LocalDate from, LocalDate to) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        if (!ctx.visiblePartnerIds().contains(branchId)) {
+            throw new ForbiddenException("Branch is outside your visible scope.");
+        }
+        return getBranchMatrix(caller, from, to, null, true).rows().stream()
+                .filter(row -> row.branchId().equals(branchId)).findFirst()
+                .orElseThrow(() -> new BusinessException("Branch data is unavailable."));
+    }
+
     /**
      * Chặn ma trận đa tiền tệ — docs/EXECUTIVE_DASHBOARD_PLAN.md §8.2 + rủi ro số 1 ở §7.
      *

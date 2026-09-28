@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.Tre
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveDashboardService;
 import com.moovpark.moovparkbackend.services.executive.MetricKey;
+import com.moovpark.moovparkbackend.services.executive.BranchMatrixRow;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -83,6 +84,15 @@ public class ExecutiveDashboardController {
             @RequestParam(required = false) List<Integer> branchIds,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(executiveDashboardService.getTrend(user, fromDate, toDate, granularity, branchIds));
+    }
+
+    @GetMapping("/branches/{id}/snapshot")
+    public ResponseEntity<BranchMatrixRow> getBranchSnapshot(
+            @PathVariable Integer id,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(executiveDashboardService.getBranchSnapshot(user, id, fromDate, toDate));
     }
 
     /** sort không hợp lệ/rỗng → null, service tự fallback MetricKey.REVENUE. */
