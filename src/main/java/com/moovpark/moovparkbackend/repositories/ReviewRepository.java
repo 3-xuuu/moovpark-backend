@@ -33,7 +33,7 @@ public interface ReviewRepository extends JpaRepository<Review, Integer> {
             FROM reviews r
             WHERE r.branch_id IN (:branchIds)
               AND r.created_at BETWEEN :from AND :to
-            GROUP BY r.branch_id, CAST(date_trunc(:granularity, r.created_at) AS date)
+            GROUP BY 1, 2
             ORDER BY bucket, branchId
             """, nativeQuery = true)
     List<BranchTrendRow> ratingTrend(@Param("branchIds") List<Integer> branchIds,

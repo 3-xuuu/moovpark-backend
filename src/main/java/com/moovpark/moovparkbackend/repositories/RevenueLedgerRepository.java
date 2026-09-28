@@ -29,7 +29,7 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
               AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
               AND r.source_type NOT IN ('REGISTRATION_REVERSAL', 'EVENT_TICKET_REVERSAL')
               AND r.occurred_at BETWEEN :from AND :to
-            GROUP BY COALESCE(r.zone_id, r.complex_id), CAST(date_trunc(:granularity, r.occurred_at) AS date)
+            GROUP BY 1, 2
             ORDER BY bucket, branchId
             """, nativeQuery = true)
     List<BranchTrendRow> revenueTrend(@Param("rootId") Integer rootId,
