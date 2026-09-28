@@ -26,6 +26,7 @@ import org.springframework.web.servlet.NoHandlerFoundException;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * Đợt E, Bước 1 MỤC 0-A việc 1 — {@link ResponseStatusException} (status THẬT do code
@@ -93,6 +94,24 @@ class GlobalExceptionHandlerTest {
      * lớp lỗi "status thật bị catch-all ép thành 500" đã vá cho
      * {@link ResponseStatusException} ở MỤC 0-A.
      */
+    @Test
+    void businessException_withErrorCode_exposesErrorCodeForClientTranslation() {
+        ProblemDetail pd = handler.handleBusinessException(
+                new BusinessException("PAYMENT_GATEWAY_UNAVAILABLE", "Could not create the PayOS payment link."));
+
+        assertEquals(400, pd.getStatus());
+        assertEquals("PAYMENT_GATEWAY_UNAVAILABLE", pd.getProperties().get("errorCode"));
+        assertEquals("Could not create the PayOS payment link.", pd.getProperties().get("message"));
+    }
+
+    @Test
+    void businessException_withoutErrorCode_omitsErrorCode() {
+        ProblemDetail pd = handler.handleBusinessException(new BusinessException("Amount must be greater than 0."));
+
+        assertEquals(400, pd.getStatus());
+        assertFalse(pd.getProperties().containsKey("errorCode"));
+    }
+
     @Test
     void missingServletRequestParameter_mapsTo400NotUnhandled500() {
         ProblemDetail pd = handler.handleBadRequestBinding(

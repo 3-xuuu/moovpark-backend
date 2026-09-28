@@ -86,7 +86,8 @@ public class TuitionPaymentGatewayResolver {
      */
     public Resolved resolveFor(Integer partnerId) {
         return toResolved(findCollectingConfig(partnerId)
-                .orElseThrow(() -> new BusinessException("The center has not connected any tuition payment gateway.")));
+                .orElseThrow(() -> new BusinessException(TuitionPaymentGateway.ERROR_GATEWAY_UNAVAILABLE,
+                        "The center has not connected any tuition payment gateway.")));
     }
 
     /** Cấu hình cổng đang nhận tiền cho {@code partnerId} theo luật của {@link #resolveFor}. */
@@ -115,7 +116,8 @@ public class TuitionPaymentGatewayResolver {
 
     private Resolved toResolved(PartnerPaymentProvider config) {
         if (!"ACTIVE".equalsIgnoreCase(config.getStatus())) {
-            throw new BusinessException("The tuition payment gateway is temporarily suspended.");
+            throw new BusinessException(TuitionPaymentGateway.ERROR_GATEWAY_UNAVAILABLE,
+                    "The tuition payment gateway is temporarily suspended.");
         }
         TuitionPaymentGateway gateway = gateways.get(config.getProvider());
         if (gateway == null) {

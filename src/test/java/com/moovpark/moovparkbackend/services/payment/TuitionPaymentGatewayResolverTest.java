@@ -96,7 +96,9 @@ class TuitionPaymentGatewayResolverTest {
         stubRoot(99);
         when(repository.findByPartnerId(99)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> resolver.resolveFor(99)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> resolver.resolveFor(99))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", TuitionPaymentGateway.ERROR_GATEWAY_UNAVAILABLE);
         verifyNoInteractions(cipher);
     }
 
@@ -106,7 +108,9 @@ class TuitionPaymentGatewayResolverTest {
         inactive.setStatus("INACTIVE");
         when(repository.findByPartnerId(42)).thenReturn(Optional.of(inactive));
 
-        assertThatThrownBy(() -> resolver.resolveFor(42)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> resolver.resolveFor(42))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", TuitionPaymentGateway.ERROR_GATEWAY_UNAVAILABLE);
         verifyNoInteractions(cipher);
     }
 

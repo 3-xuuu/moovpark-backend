@@ -119,6 +119,10 @@ public class GlobalExceptionHandler {
         problemDetail.setType(URI.create("https://moovpark.com/errors/business-error"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", ex.getMessage());
+        // Chỉ khi có mã: client dịch theo errorCode, không có thì hiện message như cũ.
+        if (ex.getErrorCode() != null) {
+            problemDetail.setProperty("errorCode", ex.getErrorCode());
+        }
         return problemDetail;
     }
 

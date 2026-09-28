@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import vn.payos.PayOS;
+import vn.payos.exception.APIException;
 import vn.payos.model.v2.paymentRequests.CreatePaymentLinkRequest;
 import vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse;
 import vn.payos.model.v2.paymentRequests.PaymentLink;
@@ -75,9 +76,33 @@ public class PayOsGateway implements TuitionPaymentGateway {
             //    PayOSException (đã xác minh qua javap: setAmount(null) ném
             //    NPE trực tiếp). Chỉ bắt PayOSException sẽ để lọt NPE này ra
             //    ngoài thành lỗi 500 thô thay vì thông báo rõ ràng.
-            log.error("PayOS createCheckout failed: orderCode={}", request.orderCode(), ex);
-            throw new BusinessException("Could not create the PayOS payment link: " + ex.getMessage());
+            log.error("PayOS createCheckout failed: orderCode={}, payosCode={}",
+                    request.orderCode(), payosErrorCode(ex), ex);
+            throw toCheckoutFailure(ex);
         }
+    }
+
+    /**
+     * Lỗi tạo link → {@link BusinessException} trả về client. Tách riêng để test không cần
+     * gọi PayOS thật (cùng lý do mapWebhookData/mapPaymentLinkStatus).
+     *
+     * WHY KHÔNG nối ex.getMessage() vào message như trước?
+     * -> Với lỗi từ API, message của SDK chính là {@code desc} server PayOS trả về, và desc
+     *    đó TIẾNG VIỆT (vd "Cổng thanh toán không tồn tại hoặc đã tạm dừng, vui lòng chọn
+     *    cổng khác.") — từng hiện nguyên văn trên app phụ huynh ở mọi ngôn ngữ. Client nhận
+     *    {@link TuitionPaymentGateway#ERROR_GATEWAY_UNAVAILABLE} để tự dịch; message tiếng Anh
+     *    chỉ kèm MÃ lỗi PayOS cho staff tra cứu; desc gốc nằm trong log của createCheckout.
+     */
+    static BusinessException toCheckoutFailure(Exception ex) {
+        String payosCode = payosErrorCode(ex);
+        return new BusinessException(ERROR_GATEWAY_UNAVAILABLE,
+                "Could not create the PayOS payment link"
+                        + (payosCode != null ? " (PayOS error code " + payosCode + ")." : "."));
+    }
+
+    /** Mã lỗi PayOS nếu là lỗi từ API; null khi lỗi mạng/timeout/NPE lúc deserialize. */
+    private static String payosErrorCode(Exception ex) {
+        return ex instanceof APIException api ? api.getErrorCode().orElse(null) : null;
     }
 
     /**

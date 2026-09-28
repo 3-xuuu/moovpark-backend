@@ -33,6 +33,18 @@ import java.util.Map;
  */
 public interface TuitionPaymentGateway {
 
+    /**
+     * {@code errorCode} của {@link BusinessException} khi không tạo được link thanh toán
+     * online: chưa kết nối cổng, cổng tạm ngưng, hoặc vendor từ chối/không phản hồi.
+     *
+     * <p><b>WHY một mã chung thay vì chuyển tiếp lời vendor?</b> App phụ huynh dịch theo
+     * mã này sang đủ 8 ngôn ngữ — với phụ huynh cả 3 ca đều là "chưa trả online được,
+     * chuyển khoản hoặc liên hệ trung tâm". Message đi kèm chỉ là tiếng Anh cho staff/log
+     * và KHÔNG chứa nguyên văn vendor: PayOS trả desc tiếng Việt, từng hiện thẳng lên app
+     * phụ huynh ở mọi ngôn ngữ.</p>
+     */
+    String ERROR_GATEWAY_UNAVAILABLE = "PAYMENT_GATEWAY_UNAVAILABLE";
+
     TuitionPaymentProvider provider();
 
     /**

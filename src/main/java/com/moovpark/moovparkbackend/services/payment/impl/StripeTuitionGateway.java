@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.services.payment.dto.StripeWebhookPayload;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
 import com.stripe.exception.SignatureVerificationException;
+import com.stripe.exception.StripeException;
 import com.stripe.model.Event;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
@@ -172,7 +173,13 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
             return new TuitionCheckoutResult(session.getUrl(), null, request.orderCode(), session.getId());
         } catch (Exception ex) {
             log.error("Stripe tuition createCheckout failed: orderCode={}", request.orderCode(), ex);
-            throw new BusinessException("Could not create the Stripe payment link: " + ex.getMessage());
+            // Không nối ex.getMessage() cho client — cùng lý do PayOsGateway.toCheckoutFailure:
+            // lời vendor không dành cho phụ huynh (lỗi xác thực của Stripe còn kèm gợi ý key đã
+            // che). Chi tiết đã nằm trong log ngay trên; client nhận errorCode để tự dịch.
+            String stripeCode = ex instanceof StripeException se ? se.getCode() : null;
+            throw new BusinessException(ERROR_GATEWAY_UNAVAILABLE,
+                    "Could not create the Stripe payment link"
+                            + (stripeCode != null ? " (Stripe error code " + stripeCode + ")." : "."));
         }
     }
 

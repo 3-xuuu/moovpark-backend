@@ -1,7 +1,11 @@
 package com.moovpark.moovparkbackend.services.payment.impl;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
 import org.junit.jupiter.api.Test;
+import vn.payos.exception.BadRequestException;
+import vn.payos.exception.ConnectionTimeoutException;
 import vn.payos.model.v2.paymentRequests.PaymentLink;
 import vn.payos.model.v2.paymentRequests.PaymentLinkStatus;
 import vn.payos.model.webhooks.WebhookData;
@@ -37,6 +41,26 @@ class PayOsGatewayTest {
                 .createdAt("2026-08-16T00:00:00Z")
                 .transactions(List.of())
                 .build();
+    }
+
+    // desc la nguyen van phu huynh tung thay tren app; ma "231" chi la gia tri mau.
+    @Test
+    void toCheckoutFailure_apiError_hidesVendorDesc_keepsPayosCode() {
+        String desc = "Cổng thanh toán không tồn tại hoặc đã tạm dừng, vui lòng chọn cổng khác.";
+
+        BusinessException ex = PayOsGateway.toCheckoutFailure(new BadRequestException(desc, 400, "231", desc));
+
+        assertThat(ex.getErrorCode()).isEqualTo(TuitionPaymentGateway.ERROR_GATEWAY_UNAVAILABLE);
+        assertThat(ex.getMessage()).isEqualTo("Could not create the PayOS payment link (PayOS error code 231).");
+        assertThat(ex.getMessage()).doesNotContain(desc);
+    }
+
+    @Test
+    void toCheckoutFailure_networkError_stillCarriesErrorCode() {
+        BusinessException ex = PayOsGateway.toCheckoutFailure(new ConnectionTimeoutException("Read timed out"));
+
+        assertThat(ex.getErrorCode()).isEqualTo(TuitionPaymentGateway.ERROR_GATEWAY_UNAVAILABLE);
+        assertThat(ex.getMessage()).isEqualTo("Could not create the PayOS payment link.");
     }
 
     @Test
