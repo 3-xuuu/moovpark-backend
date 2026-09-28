@@ -38,22 +38,22 @@ import java.util.stream.Collectors;
 /**
  * RevenueLedgerServiceImpl — Implementation cua so cai doanh thu.
  * <p>
- * <b>Commission model hien tai = 0%</b> (theo quyet dinh nghiep vu).
- * Khi nao bat commission: thay {@link #COMMISSION_RATE} bang lookup
- * Partner.commissionRate (hoac config table) — moi entry tu thoi diem do
- * tu dong dung rate moi, entry cu khong bi anh huong (snapshot).
+ * <b>Quy uoc 2 cot net</b> (P3, docs/ROLE_FUNCTION_MAP.md §10): {@code complex_net} luon
+ * la PHAN CUA ROOT, {@code zone_net} la phan cua chi nhanh. Root tu ban → complex_net =
+ * gross. Chi nhanh ban → complex_net = hoa hong root duoc nhan, zone_net = phan con lai.
+ * Nho vay so hoa hong ky doi soat chi la SUM(complex_net) tren cac dong cua chi nhanh do.
+ * <p>
+ * Ty le doc tu {@link Partner#getCommissionPercent()} cua CHI NHANH (dieu khoan rieng
+ * tung hop dong) va duoc SNAPSHOT vao {@code commission_rate} tung dong — doi ty le
+ * khong lam thay doi so lieu qua khu.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
-    /**
-     * WHY hardcode 0 thay vi enable ngay: nghiep vu chua chot ty le commission.
-     * Khi bat: chuyen sang resolve tu Partner.commissionRate hoac config.
-     * Snapshot value vao tung entry — bao cao lich su luon dung rate cu.
-     */
-    private static final BigDecimal COMMISSION_RATE = BigDecimal.ZERO;
+    /** Chia gross thanh phan root / phan chi nhanh theo ty le hoa hong da snapshot. */
+    private record NetSplit(BigDecimal rate, BigDecimal complexNet, BigDecimal zoneNet) {}
 
     private static final List<RevenueSourceType> REVERSAL_TYPES =
             java.util.Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::isReversal).toList();
@@ -93,13 +93,10 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         }
 
         var partner = findPartnerForRegistration(registration);
-        Integer complexId = partner.resolveCenterId();
-        Integer zoneId = partner.getParentId() != null ? partner.getId() : null;
 
         var entry = buildEntry(
                 LocalDateTime.now(),
-                complexId,
-                zoneId,
+                partner,
                 RevenueSourceType.REGISTRATION_FEE,
                 registration.getId(),
                 gross,
@@ -108,8 +105,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         );
         ledgerRepository.save(entry);
 
-        log.info("Ledger recorded REGISTRATION_FEE: registration={}, gross={}, complex={}, zone={}",
-                registration.getId(), gross, complexId, zoneId);
+        log.info("Ledger recorded REGISTRATION_FEE: registration={}, gross={}, complex={}, zone={}, commission={}",
+                registration.getId(), gross, entry.getComplexId(), entry.getZoneId(), entry.getComplexNet());
     }
 
     // ──────────────────── MOOVPASS STANDALONE ────────────────────
@@ -136,15 +133,12 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .orElseThrow(() -> new BusinessException(
                         "Partner not found for pass: " + pass.getId()));
 
-        Integer complexId = partner.resolveCenterId();
-        // WHY zone_id NULL khi partner = Complex root: doanh thu thuan Complex,
-        // khong gan voi Zone nao. Neu Zone phat hanh pass standalone -> set zoneId = partner.id.
-        Integer zoneId = partner.getParentId() != null ? partner.getId() : null;
-
+        // WHY zone_id NULL khi partner = Complex root: doanh thu thuan Complex, khong gan
+        // voi Zone nao. Zone phat hanh pass standalone → zone_id = partner.id va an phan
+        // gross tru hoa hong (P3 — truoc day zone khong an gi, xem splitNet).
         var entry = buildEntry(
                 LocalDateTime.now(),
-                complexId,
-                zoneId,
+                partner,
                 RevenueSourceType.MOOVPASS_STANDALONE,
                 pass.getId(),
                 gross,
@@ -154,8 +148,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         );
         ledgerRepository.save(entry);
 
-        log.info("Ledger recorded MOOVPASS_STANDALONE: pass={}, gross={}, complex={}",
-                pass.getId(), gross, complexId);
+        log.info("Ledger recorded MOOVPASS_STANDALONE: pass={}, gross={}, complex={}, zone={}",
+                pass.getId(), gross, entry.getComplexId(), entry.getZoneId());
     }
 
     // ──────────────────── MOOVPASS TOP-UP ────────────────────
@@ -174,35 +168,22 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .orElseThrow(() -> new BusinessException(
                         "Partner not found for pass: " + pass.getId()));
 
-        Integer complexId = partner.resolveCenterId();
-        boolean isZone = partner.getParentId() != null;
-        Integer zoneId = isZone ? partner.getId() : null;
-
-        // WHY KHONG dung buildEntry: cac nhanh switch khong xu ly MOOVPASS_TOPUP +
-        // top-up credit cho ZONE CON (zoneNet=gross), khac standalone (100% Complex).
-        // Top-up la tien Zone thu truc tiep tu phu huynh -> giong REGISTRATION_FEE
-        // (rate 0). Neu root tu phat hanh (khong co zone) -> complexNet=gross.
+        // WHY KHONG dung buildEntry: chi khac o note mac dinh — nhung note la tham so
+        // cua buildEntry, nen tu P3 dung luon buildEntry cho dong nhat luat chia net.
         // sourceType MOOVPASS_TOPUP = nhom rieng "Nap them buoi" tren dashboard.
-        BigDecimal zoneNet = isZone ? amount : BigDecimal.ZERO;
-        BigDecimal complexNet = isZone ? BigDecimal.ZERO : amount;
-
-        var entry = RevenueLedger.builder()
-                .occurredAt(LocalDateTime.now())
-                .complexId(complexId)
-                .zoneId(zoneId)
-                .sourceType(RevenueSourceType.MOOVPASS_TOPUP)
-                .sourceRefId(pass.getId())
-                .custodianNodeId(custodianNodeId)
-                .grossAmount(amount)
-                .commissionRate(COMMISSION_RATE)
-                .zoneNet(zoneNet)
-                .complexNet(complexNet)
-                .note(note != null && !note.isBlank() ? note : "MoovPass session top-up")
-                .build();
+        var entry = buildEntry(
+                LocalDateTime.now(),
+                partner,
+                RevenueSourceType.MOOVPASS_TOPUP,
+                pass.getId(),
+                amount,
+                note != null && !note.isBlank() ? note : "MoovPass session top-up",
+                custodianNodeId
+        );
         ledgerRepository.save(entry);
 
         log.info("Ledger recorded MOOVPASS_TOPUP: pass={}, amount={}, zone={}, complex={}",
-                pass.getId(), amount, zoneId, complexId);
+                pass.getId(), amount, entry.getZoneId(), entry.getComplexId());
     }
 
     // ──────────────────── REVERSAL ────────────────────
@@ -243,8 +224,9 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     }
 
     /**
-     * Ghi 1 dong cho khoan tien ma NGUOI BAN nhan tron (commission 0): chi nhanh ban
-     * → zone_net, root ban → complex_net. Cung quy uoc voi MOOVPASS_TOPUP.
+     * Ghi 1 dong cho khoan tien theo luat chia net chung ({@link #splitNet}): chi nhanh ban
+     * → zone_net + hoa hong sang complex_net, root ban → complex_net tron. Cung quy uoc
+     * voi MOOVPASS_TOPUP.
      */
     private void recordSellerRevenue(RevenueSourceType type, Integer sourceRefId, Invoice invoice, String note) {
         BigDecimal gross = invoice.getAmount();
@@ -268,21 +250,15 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             log.warn("Skip {} ledger: partner {} has no root tenant (ref={})", type, partner.getId(), sourceRefId);
             return;
         }
-        boolean isZone = partner.getParentId() != null;
-
-        var entry = RevenueLedger.builder()
-                .occurredAt(invoice.getConfirmedAt() != null ? invoice.getConfirmedAt() : LocalDateTime.now())
-                .complexId(complexId)
-                .zoneId(isZone ? partner.getId() : null)
-                .sourceType(type)
-                .sourceRefId(sourceRefId)
-                .custodianNodeId(invoice.getCustodianNodeId())
-                .grossAmount(gross)
-                .commissionRate(COMMISSION_RATE)
-                .zoneNet(isZone ? gross : BigDecimal.ZERO)
-                .complexNet(isZone ? BigDecimal.ZERO : gross)
-                .note(note)
-                .build();
+        var entry = buildEntry(
+                invoice.getConfirmedAt() != null ? invoice.getConfirmedAt() : LocalDateTime.now(),
+                partner,
+                type,
+                sourceRefId,
+                gross,
+                note,
+                invoice.getCustodianNodeId()
+        );
         ledgerRepository.save(entry);
 
         log.info("Ledger recorded {}: ref={}, gross={}, complex={}, zone={}",
@@ -449,8 +425,30 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 partnerBreakdown,
                 trend,
                 currency,
-                isZone ? buildZoneCustody(partner, fromDt, toDt) : buildComplexCustody(partner, fromDt, toDt)
+                isZone ? buildZoneCustody(partner, fromDt, toDt) : buildComplexCustody(partner, fromDt, toDt),
+                isZone ? List.of() : buildRootOwnSales(partner, fromDt, toDt)
         );
+    }
+
+    /**
+     * P3 (§5.1) — phần root TỰ BÁN, tách theo nguồn, cho tab "Bán tại tổ hợp".
+     * <p>
+     * WHY {@code zone_id IS NULL} là đúng định nghĩa "root tự bán": mọi dòng do chi nhánh bán
+     * đều mang zone_id (xem {@code splitNet}). Giữ cả dòng đảo trong kết quả và để FE lọc —
+     * cùng quy ước với {@code breakdown}, để hai phần trên một trang không lệch luật.
+     */
+    private List<SourceBreakdown> buildRootOwnSales(Partner root, LocalDateTime fromDt, LocalDateTime toDt) {
+        var rows = ledgerRepository.rootOwnSalesComplex(root.getId(), fromDt, toDt);
+        List<SourceBreakdown> result = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            RevenueSourceType type = (RevenueSourceType) row[0];
+            BigDecimal gross = (BigDecimal) row[1];
+            long count = ((Number) row[2]).longValue();
+            // net = gross: root tự bán thì root giữ trọn, không có commission split.
+            result.add(new SourceBreakdown(type.name(), gross, gross, count));
+        }
+        result.sort(Comparator.comparing(SourceBreakdown::sourceType));
+        return result;
     }
 
     /**
@@ -582,49 +580,63 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     }
 
     /**
+     * Chia gross theo NGUOI BAN — luat duy nhat cho ca 6 nguon tien.
+     * <p>
+     * Root ban ({@code zone_id IS NULL}): khong co hoa hong, complex_net = gross.
+     * Chi nhanh ban: complex_net = gross x ty le hoa hong cua CHI NHANH DO, phan con lai
+     * la zone_net. Ty le tra ve de snapshot vao dong so.
+     * <p>
+     * <b>Doi so voi truoc P3:</b> MoovPass ban le do CHI NHANH phat hanh truoc day ghi
+     * complex_net = gross (chi nhanh khong an gi) — lech voi §2.2 ("nguoi ban = node phat
+     * hanh") va lech voi chinh hoc phi. Nay moi nguon dung 1 luat.
+     */
+    private NetSplit splitNet(Partner seller, BigDecimal gross) {
+        if (seller.getParentId() == null) {
+            return new NetSplit(BigDecimal.ZERO, gross, BigDecimal.ZERO);
+        }
+        BigDecimal rate = resolveCommissionRate(seller);
+        BigDecimal complexCut = gross.multiply(rate).setScale(2, java.math.RoundingMode.HALF_UP);
+        return new NetSplit(rate, complexCut, gross.subtract(complexCut));
+    }
+
+    /**
+     * % hoa hong cua chi nhanh doi sang PHAN SO (7.50 → 0.075), scale 4 = do chinh xac
+     * cua cot {@code revenue_ledger.commission_rate}. NULL (du lieu cu) → 0.
+     */
+    private BigDecimal resolveCommissionRate(Partner branch) {
+        BigDecimal percent = branch.getCommissionPercent();
+        if (percent == null || percent.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return percent.divide(BigDecimal.valueOf(100), 4, java.math.RoundingMode.HALF_UP);
+    }
+
+    /**
      * WHY tach helper: 3 method record deu build cau truc giong nhau,
      * khac biet chi o sourceType/sourceRefId/note. Tap trung logic split
-     * gross -> zone_net + complex_net o 1 cho de bao trì khi enable commission.
+     * gross -> zone_net + complex_net o 1 cho.
      */
     private RevenueLedger buildEntry(
             LocalDateTime occurredAt,
-            Integer complexId,
-            Integer zoneId,
+            Partner seller,
             RevenueSourceType sourceType,
             Integer sourceRefId,
             BigDecimal gross,
             String note,
             Integer custodianNodeId
     ) {
-        BigDecimal rate = COMMISSION_RATE;
-        BigDecimal complexCut;
-        BigDecimal zoneCut;
-
-        switch (sourceType) {
-            case MOOVPASS_STANDALONE -> {
-                // MoovPass standalone -> 100% ve Complex, Zone khong an phan tram.
-                complexCut = gross;
-                zoneCut = BigDecimal.ZERO;
-            }
-            case REGISTRATION_FEE, REGISTRATION_REVERSAL -> {
-                // Hoc phi: split theo commission rate. Reversal dao dau o tang goi method.
-                complexCut = gross.multiply(rate).setScale(2, java.math.RoundingMode.HALF_UP);
-                zoneCut = gross.subtract(complexCut);
-            }
-            default -> throw new BusinessException("Unsupported source type: " + sourceType);
-        }
-
+        var split = splitNet(seller, gross);
         return RevenueLedger.builder()
                 .occurredAt(occurredAt)
-                .complexId(complexId)
-                .zoneId(zoneId)
+                .complexId(seller.resolveCenterId())
+                .zoneId(seller.getParentId() != null ? seller.getId() : null)
                 .sourceType(sourceType)
                 .sourceRefId(sourceRefId)
                 .custodianNodeId(custodianNodeId)
                 .grossAmount(gross)
-                .commissionRate(rate)
-                .zoneNet(zoneCut)
-                .complexNet(complexCut)
+                .commissionRate(split.rate())
+                .zoneNet(split.zoneNet())
+                .complexNet(split.complexNet())
                 .note(note)
                 .build();
     }

@@ -39,6 +39,15 @@ public interface PartnerService {
             List<com.moovpark.moovparkbackend.models.enums.DelegatedCapability> capabilities);
 
     /**
+     * P3 (§10): root dat % hoa hong cho 1 chi nhanh con. Guard quan he cha-con qua
+     * existsByIdAndParentId. Doi ty le KHONG lam sai so ky da qua — moi dong
+     * revenue_ledger snapshot ty le tai thoi diem ghi so.
+     *
+     * @param percent 0..100 (7.50 = 7,5%)
+     */
+    void updateBranchCommission(Integer parentId, Integer zoneId, java.math.BigDecimal percent);
+
+    /**
      * Branch map: root dat toa do dia ly cho 1 chi nhanh con (de pin tren Leaflet).
      * Guard quan he cha-con qua existsByIdAndParentId.
      */

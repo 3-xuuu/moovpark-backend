@@ -468,6 +468,22 @@ public class Endpoints {
     };
 
     /**
+     * CENTER/COMPLEX/PARTNER + ACCOUNTANT — đối soát root ↔ chi nhánh và bản chỉ-xem kỳ
+     * royalty (P3, docs/ROLE_FUNCTION_MAP.md §10, §4 "Báo cáo tài chính").
+     *
+     * <p>Cùng tập role với {@link #REVENUE_ROUTES}: đối soát là mặt sau của báo cáo doanh
+     * thu, ai xem được doanh thu thì xem được mình nợ ai bao nhiêu. Chủ chi nhánh
+     * (PARTNER) CHỈ XEM — service trả đúng 1 dòng của chính chi nhánh, không rò số của
+     * chi nhánh anh em.</p>
+     *
+     * <p>Chốt kỳ royalty vẫn là việc của MoovPark ({@code /api/admin/royalty/**}) — ở đây
+     * không có endpoint ghi nào.</p>
+     */
+    public static final String[] SETTLEMENT_ROUTES = {
+            "/api/partner/settlements", "/api/partner/settlements/**",
+    };
+
+    /**
      * CENTER/COMPLEX/PARTNER — Branch Matrix (Executive Dashboard): so sánh chi
      * nhánh nhiều trục (doanh thu/công nợ quá hạn/sĩ số ròng) — xem
      * docs/EXECUTIVE_DASHBOARD_PLAN.md.
@@ -828,6 +844,7 @@ public class Endpoints {
             "/api/partners/{id}/status",
             "/api/partners/{parentId}/sub-partners",
             "/api/partners/{parentId}/sub-partners/{zoneId}/capabilities",
+            "/api/partners/{parentId}/sub-partners/{zoneId}/commission",
             "/api/partners/{parentId}/sub-partners/{zoneId}/geo",
             "/api/partners/{partnerId}/banners",
             "/api/partners/{partnerId}/banners/{id}",

@@ -196,6 +196,21 @@ public class PartnerController {
                 partnerService.updateDelegatedCapabilities(parentId, zoneId, request.capabilities()));
     }
 
+    @Operation(summary = "Root sets the internal commission rate for a child branch/zone (P3 §10)")
+    @PatchMapping("/{parentId}/sub-partners/{zoneId}/commission")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<Void> updateBranchCommission(
+            @PathVariable Integer parentId,
+            @PathVariable Integer zoneId,
+            @Valid @RequestBody UpdateBranchCommissionRequest request,
+            @AuthenticationPrincipal User user) {
+        // WHY chi chu root (khong mo cho ke toan): day la dieu khoan hop dong, khong phai
+        // so lieu ghi so. Ke toan chi XEM ket qua o trang Doi soat.
+        requireRootOwner(user, parentId);
+        partnerService.updateBranchCommission(parentId, zoneId, request.commissionPercent());
+        return ResponseEntity.noContent().build();
+    }
+
     @Operation(summary = "Root sets geo coordinates for a child branch/zone (branch map)")
     @PatchMapping("/{parentId}/sub-partners/{zoneId}/geo")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")

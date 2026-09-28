@@ -297,6 +297,7 @@ public class PartnerServiceImpl implements PartnerService {
                 orEmpty(p.getMapAddress()),
                 orEmpty(p.getProvince()),
                 orEmpty(p.getDistrict()),
+                p.getCommissionPercent() != null ? p.getCommissionPercent() : java.math.BigDecimal.ZERO,
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         )).toList();
     }
@@ -316,6 +317,23 @@ public class PartnerServiceImpl implements PartnerService {
         zone.setMapAddress(mapAddress);
         zone.setProvince(province);
         zone.setDistrict(district);
+        partnerRepository.save(zone);
+    }
+
+    @Override
+    @Transactional
+    public void updateBranchCommission(Integer parentId, Integer zoneId, java.math.BigDecimal percent) {
+        // Guard quan he cha-con: root chi sua ty le cua chi nhanh con TRUC TIEP cua minh.
+        if (!partnerRepository.existsByIdAndParentId(zoneId, parentId)) {
+            throw new BusinessException(
+                    "Invalid branch or the branch is not under your management.");
+        }
+        if (percent == null || percent.signum() < 0 || percent.compareTo(new java.math.BigDecimal("100")) > 0) {
+            throw new BusinessException("Commission percent must be between 0 and 100.");
+        }
+        Partner zone = getPartnerOrThrow(zoneId);
+        // Scale 2 = do chinh xac cua cot; chot o service de DB khong tu lam tron khac y.
+        zone.setCommissionPercent(percent.setScale(2, java.math.RoundingMode.HALF_UP));
         partnerRepository.save(zone);
     }
 

@@ -247,6 +247,76 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("to") LocalDateTime to
     );
 
+    // ──────────────────── P3: đối soát root ↔ chi nhánh (§10) ────────────────────
+
+    /**
+     * P3 — doanh thu ghi sổ và hoa hồng của từng chi nhánh trong 1 kỳ, cho 1 root.
+     * <p>
+     * WHY {@code SUM(complex_net)} chính là hoa hồng: từ P3 {@code complex_net} luôn là
+     * PHẦN CỦA ROOT (xem {@code RevenueLedgerServiceImpl.splitNet}), nên với dòng có
+     * {@code zone_id} thì nó đúng bằng hoa hồng theo tỷ lệ ĐÃ SNAPSHOT lúc ghi sổ. Không
+     * nhân lại tỷ lệ hiện hành ở tầng báo cáo — đổi tỷ lệ không được sửa số kỳ đã qua.
+     * <p>
+     * WHY KHÔNG loại dòng đảo (khác {@link #custodyByBranchComplex}): huỷ đăng ký thì
+     * hoa hồng cũng phải huỷ theo. Dòng đảo mang {@code complex_net} âm nên chỉ cần cộng
+     * tất cả. Ngược lại, câu hỏi "tiền đang nằm ở đâu" thì huỷ không làm tiền rời két, nên
+     * phần custody vẫn loại dòng đảo.
+     * <p>
+     * Projection: [zoneId, sumGross, sumComplexNet, entryCount].
+     */
+    @Query("""
+            SELECT r.zoneId,
+                   COALESCE(SUM(r.grossAmount), 0),
+                   COALESCE(SUM(r.complexNet), 0),
+                   COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId
+              AND r.zoneId IS NOT NULL
+              AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.zoneId
+            """)
+    List<Object[]> settlementByBranchComplex(
+            @Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    /** P3 — cùng số liệu cho 1 chi nhánh. Projection: [sumGross, sumComplexNet, entryCount]. */
+    @Query("""
+            SELECT COALESCE(SUM(r.grossAmount), 0),
+                   COALESCE(SUM(r.complexNet), 0),
+                   COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.zoneId = :zoneId
+              AND r.occurredAt BETWEEN :from AND :to
+            """)
+    List<Object[]> settlementForBranch(
+            @Param("zoneId") Integer zoneId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    /**
+     * P3 — phần ROOT TỰ BÁN trong kỳ ({@code zone_id IS NULL}): tab "Bán tại tổ hợp" của
+     * trang Doanh thu và dòng "root tự bán" của trang Đối soát. Projection:
+     * [sourceType, sumGross, entryCount].
+     */
+    @Query("""
+            SELECT r.sourceType,
+                   COALESCE(SUM(r.grossAmount), 0),
+                   COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId
+              AND r.zoneId IS NULL
+              AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.sourceType
+            """)
+    List<Object[]> rootOwnSalesComplex(
+            @Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
     // ──────────────────── Executive Dashboard (docs/EXECUTIVE_DASHBOARD_PLAN.md) ────────────────────
 
     /**

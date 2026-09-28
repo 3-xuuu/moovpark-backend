@@ -285,6 +285,19 @@ public class PartnerRequests {
             java.util.List<com.moovpark.moovparkbackend.models.enums.DelegatedCapability> capabilities
     ) {}
 
+    /**
+     * P3 (§10): root dat % hoa hong noi bo cho 1 chi nhanh con.
+     *
+     * @param commissionPercent 0..100 (7.50 = 7,5%). Bat buoc — de trong khong co nghia
+     *                          "giu nguyen" ma la thieu du lieu, service se tu choi.
+     */
+    public record UpdateBranchCommissionRequest(
+            @jakarta.validation.constraints.NotNull
+            @jakarta.validation.constraints.DecimalMin("0")
+            @jakarta.validation.constraints.DecimalMax("100")
+            java.math.BigDecimal commissionPercent
+    ) {}
+
     /** Branch map: root dat toa do dia ly cho 1 chi nhanh con. */
     public record UpdateBranchGeoRequest(
             Double latitude,

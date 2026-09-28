@@ -67,7 +67,14 @@ public final class RevenueResponses {
              * co doanh thu trong range. Scope=ZONE: 1 dong cho chinh chi nhanh (rong neu
              * chua thu gi).
              */
-            List<CustodyRow> custody
+            List<CustodyRow> custody,
+            /**
+             * P3 (§5.1) — phần ROOT TỰ BÁN trong range, tách theo nguồn: tab "Bán tại tổ hợp"
+             * của trang Doanh thu. Đây là {@code zone_id IS NULL} — vé cổng, MoovPass bán lẻ,
+             * sự kiện toàn khu (§2.4 phương án A). Scope=ZONE → rỗng (chi nhánh không có
+             * khái niệm "root tự bán"); CENTER thường cũng thường rỗng vì không tự bán gì.
+             */
+            List<SourceBreakdown> rootOwnSales
     ) {}
 
     /**

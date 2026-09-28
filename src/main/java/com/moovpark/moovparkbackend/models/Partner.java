@@ -175,6 +175,21 @@ public class Partner extends BaseEntity {
     private BigDecimal renewalCommissionPercent = BigDecimal.ZERO;
 
     /**
+     * % doanh thu chi nhanh tra cho root (hoa hong noi bo, 0 = tat). Xem V8 va
+     * docs/ROLE_FUNCTION_MAP.md §10.
+     *
+     * <p>Chi co nghia o node CHI NHANH ({@code parentId != null}) — dieu khoan rieng
+     * cua tung hop dong, khac {@link #renewalCommissionPercent} la chinh sach ca cay.
+     * O root thi bo qua: root khong tra hoa hong cho ai.</p>
+     *
+     * <p>Doi so nay KHONG lam sai bao cao cu: {@code RevenueLedgerServiceImpl} snapshot
+     * ty le vao {@code revenue_ledger.commission_rate} (dang phan so) tai thoi diem ghi so.</p>
+     */
+    @Column(name = "commission_percent", nullable = false, precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal commissionPercent = BigDecimal.ZERO;
+
+    /**
      * Ngon ngu ma noi dung cua tenant nay duoc phep dich sang (opt-in).
      *
      * <p>WHY co cot nay? Truoc day danh sach ngon ngu dich la HANG SO TOAN CUC
@@ -380,6 +395,20 @@ public class Partner extends BaseEntity {
     @Transient
     public boolean isComplex() {
         return type == PartnerType.COMPLEX;
+    }
+
+    /**
+     * Dang o goi Trial — co (isTrial) hoac (plan_name = Trial).
+     *
+     * <p>WHY dat o entity chu khong o service: truoc day TenantServiceImpl va
+     * PublicWebsitePolicy moi ben tu viet lai cung phep kiem tra nay. Day la thuoc tinh
+     * suy ra tu chinh entity, khong phai chinh sach, nen mot ban o day la du.</p>
+     */
+    @Transient
+    public boolean isTrialPlan() {
+        if (Boolean.TRUE.equals(isTrial)) return true;
+        return com.moovpark.moovparkbackend.models.enums.PlanType.fromDisplayName(planName)
+                == com.moovpark.moovparkbackend.models.enums.PlanType.TRIAL;
     }
 
     /**

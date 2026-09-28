@@ -40,6 +40,8 @@ class RevenueLedgerSchemaIT {
 
     private static final String V6 = "db/migration/V6__revenue_ledger_guest_order_event_ticket.sql";
     private static final String V7 = "db/migration/V7__payment_custodian.sql";
+    private static final String V8 = "db/migration/V8__branch_commission.sql";
+    private static final String V9 = "db/migration/V9__branch_settlement_periods.sql";
 
     @Autowired RevenueLedgerRepository ledgerRepository;
     @Autowired RevenueLedgerService revenueLedgerService;
@@ -127,6 +129,129 @@ class RevenueLedgerSchemaIT {
                 assertThat(row.collected()).isEqualByComparingTo("450");
             });
         }
+    }
+
+    @Test
+    @DisplayName("P3 — query đối soát chạy đúng trên Postgres thật: hoa hồng tính cả dòng đảo, custody thì không")
+    void settlementQueries_runOnRealPostgres_withTheRightTreatmentOfReversals() {
+        int root = insertPartner("COMPLEX", null);
+        int branch = insertPartner("PARTNER", root);
+        // Chi nhánh bán 1.000 với hoa hồng 7% (70), rồi huỷ một khoản 200 (hoa hồng −14).
+        saveLedgerWithCommission(root, branch, RevenueSourceType.REGISTRATION_FEE, "1000", "70", root);
+        saveLedgerWithCommission(root, branch, RevenueSourceType.REGISTRATION_REVERSAL, "-200", "-14", root);
+        saveLedger(root, null, RevenueSourceType.GUEST_ORDER, "999", root); // root tự bán
+
+        LocalDateTime from = LocalDate.now().atStartOfDay();
+        LocalDateTime to = LocalDate.now().atTime(java.time.LocalTime.MAX);
+
+        var byBranch = ledgerRepository.settlementByBranchComplex(root, from, to);
+        assertThat(byBranch).singleElement().satisfies(row -> {
+            assertThat((Integer) row[0]).isEqualTo(branch);
+            // Dòng đảo ĐƯỢC tính: huỷ đăng ký thì hoa hồng huỷ theo.
+            assertThat((BigDecimal) row[1]).isEqualByComparingTo("800");
+            assertThat((BigDecimal) row[2]).isEqualByComparingTo("56");
+        });
+
+        var forBranch = ledgerRepository.settlementForBranch(branch, from, to);
+        assertThat((BigDecimal) forBranch.get(0)[1]).isEqualByComparingTo("56");
+
+        // Custody LOẠI dòng đảo: huỷ không làm tiền rời két của nơi đang giữ.
+        var custody = ledgerRepository.custodyByBranchComplex(root,
+                java.util.Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::isReversal).toList(),
+                from, to);
+        assertThat(custody).singleElement().satisfies(row ->
+                assertThat((BigDecimal) row[2]).isEqualByComparingTo("1000"));
+
+        // Root tự bán tách riêng, không lẫn vào số phải đối soát.
+        var rootOwn = ledgerRepository.rootOwnSalesComplex(root, from, to);
+        assertThat(rootOwn).singleElement().satisfies(row ->
+                assertThat((BigDecimal) row[1]).isEqualByComparingTo("999"));
+    }
+
+    @Test
+    @DisplayName("V8 chạy lại không lỗi và giữ nguyên tỷ lệ đã đặt (idempotent)")
+    void v8_isRerunnable_andKeepsExistingRates() {
+        int root = insertPartner("COMPLEX", null);
+        int branch = insertPartner("PARTNER", root);
+        jdbc.update("UPDATE partners SET commission_percent = 7.50 WHERE id = ?", branch);
+
+        assertThatCode(() -> runScript(V8)).doesNotThrowAnyException();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT commission_percent FROM partners WHERE id = ?", BigDecimal.class, branch))
+                .isEqualByComparingTo("7.50");
+        // Mặc định 0 cho node chưa đặt — không NULL, để service không phải tự đoán.
+        assertThat(jdbc.queryForObject(
+                "SELECT commission_percent FROM partners WHERE id = ?", BigDecimal.class, root))
+                .isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("V8 chặn tỷ lệ ngoài khoảng 0-100 ngay ở tầng DB")
+    void v8_checkConstraint_rejectsImpossibleRates() {
+        int root = insertPartner("COMPLEX", null);
+
+        assertThatCode(() -> jdbc.update("UPDATE partners SET commission_percent = 150 WHERE id = ?", root))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("V9 chạy lại được, và chặn chốt hai lần cùng một kỳ ngay ở tầng DB")
+    void v9_isRerunnable_andBlocksDoubleClose() {
+        int root = insertPartner("COMPLEX", null);
+        int branch = insertPartner("PARTNER", root);
+
+        assertThatCode(() -> runScript(V9)).doesNotThrowAnyException();
+
+        insertSettlementPeriod(root, branch, "2026-09", "CLOSED");
+        // Cùng chi nhánh, kỳ khác → hợp lệ.
+        insertSettlementPeriod(root, branch, "2026-10", "CLOSED");
+
+        // UNIQUE (branch_id, period): chốt hai lần là hai con số cùng tồn tại, không ai biết
+        // dựa vào đâu để chuyển tiền.
+        // GOTCHA: phép insert vi phạm phải là câu LỆNH CUỐI của test. Test chạy trong một
+        // transaction; Postgres abort cả transaction sau lỗi ràng buộc nên mọi câu sau đó
+        // trả 25P02 chứ không phải lỗi thật.
+        assertThatCode(() -> insertSettlementPeriod(root, branch, "2026-09", "CLOSED"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("V9 chỉ cho hai trạng thái có dòng: CLOSED và SETTLED (OPEN = chưa có dòng)")
+    void v9_statusCheck_rejectsOpenRows() {
+        int root = insertPartner("COMPLEX", null);
+        int branch = insertPartner("PARTNER", root);
+
+        assertThatCode(() -> insertSettlementPeriod(root, branch, "2026-11", "SETTLED"))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> insertSettlementPeriod(root, branch, "2026-12", "OPEN"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    private void insertSettlementPeriod(int root, int branch, String period, String status) {
+        jdbc.update("INSERT INTO branch_settlement_periods "
+                + "(root_id, branch_id, period, seller_gross, commission, held_by_root, "
+                + " net_transfer, direction, currency, status, closed_at) "
+                + "VALUES (?, ?, ?, 1000, 70, 1000, 930, 'ROOT_PAYS_BRANCH', 'VND', ?, now())",
+                root, branch, period, status);
+    }
+
+    private void saveLedgerWithCommission(int root, Integer zone, RevenueSourceType type,
+                                          String gross, String complexNet, Integer custodian) {
+        BigDecimal amount = new BigDecimal(gross);
+        BigDecimal rootCut = new BigDecimal(complexNet);
+        ledgerRepository.saveAndFlush(RevenueLedger.builder()
+                .occurredAt(LocalDateTime.now())
+                .complexId(root)
+                .zoneId(zone)
+                .sourceType(type)
+                .sourceRefId(2)
+                .grossAmount(amount)
+                .commissionRate(new BigDecimal("0.0700"))
+                .zoneNet(amount.subtract(rootCut))
+                .complexNet(rootCut)
+                .custodianNodeId(custodian)
+                .build());
     }
 
     private void saveLedger(int root, Integer zone, RevenueSourceType type, String gross, Integer custodian) {

@@ -59,6 +59,11 @@ final class SecurityRuleSnapshot {
             new Rule(List.of("/api/partner/revenue", "/api/partner/revenue/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")),
 
+            // P3 (§10): đối soát root ↔ chi nhánh — đăng ký NGAY SAU REVENUE_ROUTES trong
+            // SecurityConfig, cùng tập role.
+            new Rule(List.of("/api/partner/settlements", "/api/partner/settlements/**"),
+                    of("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")),
+
             // docs/EXECUTIVE_DASHBOARD_PLAN.md đợt A (24/09/2026): EXECUTIVE_DASHBOARD_ROUTES
             // đứng NGAY SAU REVENUE_ROUTES và TRƯỚC PAYMENT_CHECKOUT_ROUTES trong
             // SecurityConfig (dòng ~191) — giữ đúng thứ tự đó ở đây.

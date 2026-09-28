@@ -183,6 +183,9 @@ public class SecurityConfig {
                         //   requestMatchers khớp theo THỨ TỰ đăng ký (match đầu thắng, không theo độ
                         //   cụ thể). L8: thêm ACCOUNTANT; L12: bỏ /api/statistics/center/revenue.
                         .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
+                        // P3: đối soát root ↔ chi nhánh — cùng tập role với REVENUE_ROUTES, cũng
+                        //   phải đứng TRƯỚC CHAIN_MANAGEMENT_ROUTES vì /api/partner/** khớp sau.
+                        .requestMatchers(Endpoints.SETTLEMENT_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         // docs/EXECUTIVE_DASHBOARD_PLAN.md: Branch Matrix — xem WHY ở
                         // Endpoints.EXECUTIVE_DASHBOARD_ROUTES.
                         .requestMatchers(Endpoints.EXECUTIVE_DASHBOARD_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")

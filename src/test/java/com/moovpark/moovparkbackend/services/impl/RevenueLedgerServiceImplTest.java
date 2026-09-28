@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RevenueLedger;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
@@ -36,6 +37,8 @@ class RevenueLedgerServiceImplTest {
 
     private RevenueLedgerRepository ledgerRepository;
     private RevenueLedgerServiceImpl service;
+    /** P3: test đổi % hoa hồng của chi nhánh này rồi kiểm dòng sổ ghi ra. */
+    private Partner branch;
 
     @BeforeEach
     void setUp() {
@@ -45,7 +48,7 @@ class RevenueLedgerServiceImplTest {
 
         Partner root = Partner.builder().type(PartnerType.COMPLEX).build();
         root.setId(ROOT_ID);
-        Partner branch = Partner.builder().type(PartnerType.PARTNER).parentId(ROOT_ID).build();
+        branch = Partner.builder().type(PartnerType.PARTNER).parentId(ROOT_ID).build();
         branch.setId(BRANCH_ID);
         when(partnerRepository.findById(ROOT_ID)).thenReturn(Optional.of(root));
         when(partnerRepository.findById(BRANCH_ID)).thenReturn(Optional.of(branch));
@@ -141,6 +144,84 @@ class RevenueLedgerServiceImplTest {
         service.recordEventTicketReversal(31, "cancelled");
 
         verify(ledgerRepository, never()).save(any());
+    }
+
+    // ──────────────────── P3 (§10): hoa hồng root ↔ chi nhánh ────────────────────
+
+    @Test
+    void branchSale_withCommission_splitsGrossIntoBranchShareAndRootShare() {
+        branch.setCommissionPercent(new BigDecimal("7.50"));
+
+        service.recordEventTicketRevenue(invoice(BRANCH_ID, "300000").eventRegistrationId(30).build());
+
+        RevenueLedger entry = savedEntry();
+        // 300.000 x 7,5% = 22.500 về root; phần còn lại của chi nhánh.
+        assertThat(entry.getCommissionRate()).isEqualByComparingTo("0.0750");
+        assertThat(entry.getComplexNet()).isEqualByComparingTo("22500");
+        assertThat(entry.getZoneNet()).isEqualByComparingTo("277500");
+        // Không đồng nào bốc hơi giữa 2 cột.
+        assertThat(entry.getComplexNet().add(entry.getZoneNet())).isEqualByComparingTo(entry.getGrossAmount());
+    }
+
+    @Test
+    void rootSale_neverPaysCommission_evenIfTheRootRowHasAPercent() {
+        // Tỷ lệ chỉ có nghĩa ở chi nhánh; đặt bừa ở root không được biến thành khoản thu.
+        service.recordGuestOrderRevenue(invoice(ROOT_ID, "200000").guestOrderId(21).build());
+
+        RevenueLedger entry = savedEntry();
+        assertThat(entry.getCommissionRate()).isEqualByComparingTo("0");
+        assertThat(entry.getComplexNet()).isEqualByComparingTo("200000");
+        assertThat(entry.getZoneNet()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void branchSale_withoutCommission_keepsEverything() {
+        service.recordEventTicketRevenue(invoice(BRANCH_ID, "300000").eventRegistrationId(32).build());
+
+        RevenueLedger entry = savedEntry();
+        assertThat(entry.getCommissionRate()).isEqualByComparingTo("0");
+        assertThat(entry.getZoneNet()).isEqualByComparingTo("300000");
+        assertThat(entry.getComplexNet()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void branchIssuedPass_nowCreditsTheBranch_notTheWholeAmountToRoot() {
+        // Đổi so với trước P3: MoovPass bán lẻ do chi nhánh phát hành từng ghi 100% về
+        // complex_net (chi nhánh không ăn gì) — lệch với §2.2 "người bán = node phát hành".
+        branch.setCommissionPercent(new BigDecimal("10.00"));
+        var pass = MoovPassKey.builder().partnerId(BRANCH_ID).issuePrice(new BigDecimal("500000")).build();
+        pass.setId(77);
+
+        service.recordMoovPassStandaloneRevenue(pass);
+
+        RevenueLedger entry = savedEntry();
+        assertThat(entry.getZoneId()).isEqualTo(BRANCH_ID);
+        assertThat(entry.getComplexNet()).isEqualByComparingTo("50000");
+        assertThat(entry.getZoneNet()).isEqualByComparingTo("450000");
+        // Người giữ tiền vẫn là node phát hành (L5) — bán tại quầy, không qua invoice.
+        assertThat(entry.getCustodianNodeId()).isEqualTo(BRANCH_ID);
+    }
+
+    @Test
+    void reversal_copiesTheSnapshottedRate_soCancellingAlsoCancelsTheCommission() {
+        RevenueLedger original = RevenueLedger.builder()
+                .id(101).complexId(ROOT_ID).zoneId(BRANCH_ID)
+                .sourceType(RevenueSourceType.EVENT_TICKET).sourceRefId(33)
+                .grossAmount(new BigDecimal("300000")).commissionRate(new BigDecimal("0.0750"))
+                .zoneNet(new BigDecimal("277500")).complexNet(new BigDecimal("22500"))
+                .custodianNodeId(ROOT_ID)
+                .build();
+        when(ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.EVENT_TICKET, 33))
+                .thenReturn(List.of(original));
+        // Root đã đổi tỷ lệ sau đó — dòng đảo vẫn phải theo tỷ lệ CŨ của dòng gốc.
+        branch.setCommissionPercent(new BigDecimal("20.00"));
+
+        service.recordEventTicketReversal(33, "cancelled");
+
+        RevenueLedger reversal = savedEntry();
+        assertThat(reversal.getCommissionRate()).isEqualByComparingTo("0.0750");
+        assertThat(reversal.getComplexNet()).isEqualByComparingTo("-22500");
+        assertThat(reversal.getZoneNet()).isEqualByComparingTo("-277500");
     }
 
     private RevenueLedger savedEntry() {

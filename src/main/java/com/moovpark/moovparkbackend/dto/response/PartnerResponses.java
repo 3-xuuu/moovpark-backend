@@ -193,6 +193,12 @@ public class PartnerResponses {
             String mapAddress,
             String province,
             String district,
+            /**
+             * P3 (§10): % doanh thu chi nhánh trả cho root. 0 = chi nhánh tự sở hữu, không
+             * thu hoa hồng. Trang Chi nhánh cho root sửa; số kỳ đã qua không đổi theo
+             * (ledger snapshot tỷ lệ lúc ghi sổ).
+             */
+            java.math.BigDecimal commissionPercent,
             String createdAt
     ) {}
 
