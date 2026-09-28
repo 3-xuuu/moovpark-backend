@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.repositories.ReviewRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -60,7 +61,8 @@ class ExecutiveDashboardServiceImplTest {
                 List.of(fakeProvider),
                 new ExecutiveMetricRunner(),
                 kpiTargetRepository,
-                mock(RevenueLedgerRepository.class));
+                mock(RevenueLedgerRepository.class),
+                mock(ReviewRepository.class));
     }
 
     private static CallerContext rootOwnerCtx(Integer rootId, List<Integer> children) {
@@ -210,7 +212,7 @@ class ExecutiveDashboardServiceImplTest {
         when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101)));
 
         assertThatThrownBy(() -> service.getTrend(CALLER,
-                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 9, 30), "MONTH", List.of(101, 999)))
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 9, 30), MetricKey.REVENUE, "MONTH", List.of(101, 999)))
                 .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class)
                 .hasMessageContaining("outside your visible scope");
     }

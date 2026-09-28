@@ -80,10 +80,11 @@ public class ExecutiveDashboardController {
     public ResponseEntity<TrendResponse> getTrend(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(defaultValue = "REVENUE") MetricKey metric,
             @RequestParam(defaultValue = "MONTH") String granularity,
             @RequestParam(required = false) List<Integer> branchIds,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(executiveDashboardService.getTrend(user, fromDate, toDate, granularity, branchIds));
+        return ResponseEntity.ok(executiveDashboardService.getTrend(user, fromDate, toDate, metric, granularity, branchIds));
     }
 
     @GetMapping("/branches/{id}/snapshot")

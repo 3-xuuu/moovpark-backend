@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.repositories.ReviewRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -63,6 +64,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     private final ExecutiveMetricRunner metricRunner;
     private final KpiTargetRepository kpiTargetRepository;
     private final RevenueLedgerRepository revenueLedgerRepository;
+    private final ReviewRepository reviewRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -184,8 +186,11 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     }
 
     @Override
-    public TrendResponse getTrend(User caller, LocalDate from, LocalDate to, String granularity,
+    public TrendResponse getTrend(User caller, LocalDate from, LocalDate to, MetricKey metric, String granularity,
                                   List<Integer> requestedBranchIds) {
+        if (metric != MetricKey.REVENUE && metric != MetricKey.SATISFACTION) {
+            throw new BusinessException("Trend supports REVENUE and SATISFACTION only.");
+        }
         CallerContext ctx = callerContextService.resolve(caller);
         List<Integer> visible = ctx.visiblePartnerIds();
         List<Integer> selected = requestedBranchIds == null || requestedBranchIds.isEmpty()
@@ -200,14 +205,22 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         };
         Map<Integer, String> names = partnerRepository.findAllById(selected).stream()
                 .collect(Collectors.toMap(Partner::getId, Partner::getName));
-        Map<Integer, List<TrendPoint>> points = revenueLedgerRepository.revenueTrend(ctx.rootId(), selected,
-                        from.atStartOfDay(), to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
-                .collect(Collectors.groupingBy(RevenueLedgerRepository.BranchTrendRow::getBranchId,
-                        Collectors.mapping(r -> new TrendPoint(r.getBucket(), r.getValue()), Collectors.toList())));
+        Map<Integer, List<TrendPoint>> points;
+        if (metric == MetricKey.REVENUE) {
+            points = revenueLedgerRepository.revenueTrend(ctx.rootId(), selected, from.atStartOfDay(),
+                            to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
+                    .collect(Collectors.groupingBy(RevenueLedgerRepository.BranchTrendRow::getBranchId,
+                            Collectors.mapping(r -> new TrendPoint(r.getBucket(), r.getValue()), Collectors.toList())));
+        } else {
+            points = reviewRepository.ratingTrend(selected, from.atStartOfDay(),
+                            to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
+                    .collect(Collectors.groupingBy(ReviewRepository.BranchTrendRow::getBranchId,
+                            Collectors.mapping(r -> new TrendPoint(r.getBucket(), BigDecimal.valueOf(r.getValue())), Collectors.toList())));
+        }
         List<TrendSeries> series = selected.stream().map(id -> new TrendSeries(id,
                 names.getOrDefault(id, "#" + id), points.getOrDefault(id, List.of()))).toList();
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
-        return new TrendResponse(MetricKey.REVENUE, bucket.toUpperCase(),
+        return new TrendResponse(metric, bucket.toUpperCase(),
                 CurrencyResolver.fromCountry(root == null ? null : root.getCountry()), from, to, series);
     }
 

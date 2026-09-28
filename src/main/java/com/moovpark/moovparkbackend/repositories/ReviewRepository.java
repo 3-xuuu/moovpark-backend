@@ -20,6 +20,26 @@ public interface ReviewRepository extends JpaRepository<Review, Integer> {
         Double getPrevValue();
     }
 
+    interface BranchTrendRow {
+        Integer getBranchId();
+        java.time.LocalDate getBucket();
+        Double getValue();
+    }
+
+    @Query(value = """
+            SELECT r.branch_id AS branchId,
+                   CAST(date_trunc(:granularity, r.created_at) AS date) AS bucket,
+                   AVG(r.rating) AS value
+            FROM reviews r
+            WHERE r.branch_id IN (:branchIds)
+              AND r.created_at BETWEEN :from AND :to
+            GROUP BY r.branch_id, CAST(date_trunc(:granularity, r.created_at) AS date)
+            ORDER BY bucket, branchId
+            """, nativeQuery = true)
+    List<BranchTrendRow> ratingTrend(@Param("branchIds") List<Integer> branchIds,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+            @Param("granularity") String granularity);
+
     @Query(value = """
             SELECT r.branch_id AS branchId,
                    AVG(r.rating) FILTER (WHERE r.created_at BETWEEN :from AND :to) AS curValue,
