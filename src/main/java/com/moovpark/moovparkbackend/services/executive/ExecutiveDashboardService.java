@@ -2,9 +2,11 @@ package com.moovpark.moovparkbackend.services.executive;
 
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseResponse;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendResponse;
 import com.moovpark.moovparkbackend.models.User;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Branch Matrix cho CEO (Center/Complex) — xem docs/EXECUTIVE_DASHBOARD_PLAN.md.
@@ -29,4 +31,5 @@ public interface ExecutiveDashboardService {
                                           MetricKey sortKey, boolean descending);
 
     PulseResponse getOverview(User caller, LocalDate from, LocalDate to);
+    TrendResponse getTrend(User caller, LocalDate from, LocalDate to, String granularity, List<Integer> branchIds);
 }

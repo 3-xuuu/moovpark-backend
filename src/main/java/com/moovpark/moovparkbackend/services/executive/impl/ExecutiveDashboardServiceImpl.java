@@ -6,10 +6,15 @@ import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.Met
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseMetric;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseResponse;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.Anomaly;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendPoint;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendSeries;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendResponse;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
+import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -57,6 +62,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     private final List<BranchMetricProvider> providers;
     private final ExecutiveMetricRunner metricRunner;
     private final KpiTargetRepository kpiTargetRepository;
+    private final RevenueLedgerRepository revenueLedgerRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -175,6 +181,34 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
             previous = previous.divide(BigDecimal.valueOf(previousValues.size()), 4, RoundingMode.HALF_UP);
         }
         return new PulseMetric(key, providerDirection(key), MetricCell.of(current, previous));
+    }
+
+    @Override
+    public TrendResponse getTrend(User caller, LocalDate from, LocalDate to, String granularity,
+                                  List<Integer> requestedBranchIds) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        List<Integer> visible = ctx.visiblePartnerIds();
+        List<Integer> selected = requestedBranchIds == null || requestedBranchIds.isEmpty()
+                ? visible : requestedBranchIds.stream().distinct().filter(visible::contains).toList();
+        if (requestedBranchIds != null && selected.size() != requestedBranchIds.stream().distinct().count()) {
+            throw new ForbiddenException("One or more requested branches are outside your visible scope.");
+        }
+        String bucket = switch (granularity == null ? "MONTH" : granularity.toUpperCase()) {
+            case "DAY" -> "day";
+            case "WEEK" -> "week";
+            default -> "month";
+        };
+        Map<Integer, String> names = partnerRepository.findAllById(selected).stream()
+                .collect(Collectors.toMap(Partner::getId, Partner::getName));
+        Map<Integer, List<TrendPoint>> points = revenueLedgerRepository.revenueTrend(ctx.rootId(), selected,
+                        from.atStartOfDay(), to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
+                .collect(Collectors.groupingBy(RevenueLedgerRepository.BranchTrendRow::getBranchId,
+                        Collectors.mapping(r -> new TrendPoint(r.getBucket(), r.getValue()), Collectors.toList())));
+        List<TrendSeries> series = selected.stream().map(id -> new TrendSeries(id,
+                names.getOrDefault(id, "#" + id), points.getOrDefault(id, List.of()))).toList();
+        Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
+        return new TrendResponse(MetricKey.REVENUE, bucket.toUpperCase(),
+                CurrencyResolver.fromCountry(root == null ? null : root.getCountry()), from, to, series);
     }
 
     /**

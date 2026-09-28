@@ -69,4 +69,9 @@ public class ExecutiveDashboardResponses {
             LocalDate to,
             Instant asOf
     ) {}
+
+    public record TrendPoint(LocalDate bucket, BigDecimal value) {}
+    public record TrendSeries(Integer branchId, String branchName, List<TrendPoint> points) {}
+    public record TrendResponse(MetricKey metric, String granularity, String currencyCode,
+                                LocalDate from, LocalDate to, List<TrendSeries> series) {}
 }

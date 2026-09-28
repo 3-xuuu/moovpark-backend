@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
+import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -58,7 +59,8 @@ class ExecutiveDashboardServiceImplTest {
                 new ExecutiveMatrixAssembler(),
                 List.of(fakeProvider),
                 new ExecutiveMetricRunner(),
-                kpiTargetRepository);
+                kpiTargetRepository,
+                mock(RevenueLedgerRepository.class));
     }
 
     private static CallerContext rootOwnerCtx(Integer rootId, List<Integer> children) {
@@ -201,6 +203,16 @@ class ExecutiveDashboardServiceImplTest {
             assertThat(anomaly.reason()).isEqualTo("BELOW_TARGET");
             assertThat(anomaly.severity()).isEqualTo("SERIOUS");
         });
+    }
+
+    @Test
+    void trend_rejectsAnyBranchOutsideVisibleScope() {
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101)));
+
+        assertThatThrownBy(() -> service.getTrend(CALLER,
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 9, 30), "MONTH", List.of(101, 999)))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class)
+                .hasMessageContaining("outside your visible scope");
     }
 
     /** Fake provider cố tình "rò" dữ liệu của 1 branch NGOÀI scope để test guard. */

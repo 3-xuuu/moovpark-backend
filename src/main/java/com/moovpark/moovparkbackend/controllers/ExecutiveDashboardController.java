@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseResponse;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveDashboardService;
 import com.moovpark.moovparkbackend.services.executive.MetricKey;
@@ -15,6 +16,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Executive Dashboard — Branch Matrix so sánh chi nhánh cho CEO (Center/Complex).
@@ -70,6 +72,17 @@ public class ExecutiveDashboardController {
         if (fromDate == null) fromDate = LocalDate.now().minusDays(30);
         if (toDate == null) toDate = LocalDate.now();
         return ResponseEntity.ok(executiveDashboardService.getOverview(user, fromDate, toDate));
+    }
+
+    @Operation(summary = "Revenue trend — multi-series theo chi nhánh")
+    @GetMapping("/trend")
+    public ResponseEntity<TrendResponse> getTrend(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(defaultValue = "MONTH") String granularity,
+            @RequestParam(required = false) List<Integer> branchIds,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(executiveDashboardService.getTrend(user, fromDate, toDate, granularity, branchIds));
     }
 
     /** sort không hợp lệ/rỗng → null, service tự fallback MetricKey.REVENUE. */
