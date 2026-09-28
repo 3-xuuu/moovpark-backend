@@ -65,12 +65,17 @@ public class ExecutiveMatrixAssembler {
      * Branch không có cột {@code sortKey} (provider chưa phủ hết) rơi xuống đáy.
      */
     public List<BranchMatrixRow> sortBy(List<BranchMatrixRow> rows, MetricKey sortKey, boolean descending) {
-        Comparator<BranchMatrixRow> byValue = Comparator.comparing(row -> {
-            MetricCell cell = row.metrics().get(sortKey);
-            return cell == null ? BigDecimal.ZERO : cell.value();
-        });
+        Comparator<BigDecimal> valueOrder = descending
+                ? Comparator.reverseOrder()
+                : Comparator.naturalOrder();
+        Comparator<BranchMatrixRow> byValue = Comparator.comparing(
+                row -> {
+                    MetricCell cell = row.metrics().get(sortKey);
+                    return cell == null ? null : cell.value();
+                },
+                Comparator.nullsLast(valueOrder));
         return rows.stream()
-                .sorted(descending ? byValue.reversed() : byValue)
+                .sorted(byValue)
                 .toList();
     }
 

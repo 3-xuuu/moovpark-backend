@@ -32,9 +32,10 @@ public interface BranchMetricProvider {
 
     /**
      * @return map branchId → MetricCell (percentile = null, assembler sẽ điền).
-     *         Chi nhánh KHÔNG có dữ liệu trong kỳ vẫn PHẢI xuất hiện trong map
-     *         (giá trị 0) — vắng mặt hoàn toàn khỏi map khiến assembler không
-     *         phân biệt được "0 hoạt động" với "quên tính branch này".
+     *         Chi nhánh không có dòng nguồn trong phạm vi tính PHẢI vắng khỏi map;
+     *         đó là contract "không có dữ liệu" để assembler loại khỏi percentile
+     *         và FE hiện "—". Nếu có dòng nguồn nhưng aggregate thật sự bằng 0,
+     *         provider PHẢI trả MetricCell(value=0) để giữ nghĩa "số 0 thật".
      */
     Map<Integer, MetricCell> compute(ExecutiveScope scope);
 }

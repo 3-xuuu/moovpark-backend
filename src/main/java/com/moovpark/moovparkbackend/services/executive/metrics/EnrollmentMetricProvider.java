@@ -46,22 +46,17 @@ public class EnrollmentMetricProvider implements BranchMetricProvider {
     public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
         // index: 0=curNew, 1=prevNew, 2=curChurn, 3=prevChurn
         Map<Integer, long[]> counts = new HashMap<>();
-        for (Integer branchId : scope.branchIds()) {
-            counts.put(branchId, new long[4]);
-        }
 
         for (RegistrationRequestRepository.BranchCountRow row : registrationRequestRepository.countNewConfirmedByBranch(
                 scope.branchIds(), scope.prevFrom(), scope.from(), scope.to(), scope.prevTo())) {
-            long[] c = counts.get(row.getBranchId());
-            if (c == null) continue; // phòng thủ — query đã lọc branchIds nên không nên xảy ra
+            long[] c = counts.computeIfAbsent(row.getBranchId(), ignored -> new long[4]);
             c[0] = row.getCurValue();
             c[1] = row.getPrevValue();
         }
 
         for (RevenueLedgerRepository.BranchCountRow row : revenueLedgerRepository.aggregateReversalCountByBranch(
                 scope.rootId(), scope.branchIds(), scope.prevFrom(), scope.from(), scope.to(), scope.prevTo())) {
-            long[] c = counts.get(row.getBranchId());
-            if (c == null) continue;
+            long[] c = counts.computeIfAbsent(row.getBranchId(), ignored -> new long[4]);
             c[2] = row.getCurValue();
             c[3] = row.getPrevValue();
         }

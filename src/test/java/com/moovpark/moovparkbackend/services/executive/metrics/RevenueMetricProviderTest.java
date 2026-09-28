@@ -41,10 +41,9 @@ class RevenueMetricProviderTest {
     }
 
     @Test
-    void branchWithNoLedgerEntries_stillAppearsInResult_withZero() {
-        // Branch 2 KHÔNG có entry nào trong revenue_ledger ở cả 2 kỳ — SQL GROUP BY
-        // sẽ không sinh row cho nó. Provider PHẢI tự điền 0, không được để biến mất
-        // khỏi map (xem BranchMetricProvider#compute javadoc).
+    void branchWithNoLedgerEntries_isMissing_notFakeZero() {
+        // Branch 2 KHÔNG có entry nào trong revenue_ledger ở cả 2 kỳ. A.1 giữ nó
+        // ngoài map để FE hiện "—" và không xếp hạng như một số 0 thật.
         //
         // WHY dựng row() ở statement RIÊNG (không gọi lồng trong when(...).thenReturn()):
         //   row() tự nó gọi mock()+when() — lồng vào bên trong 1 when(...) khác đang
@@ -57,8 +56,7 @@ class RevenueMetricProviderTest {
 
         Map<Integer, MetricCell> result = provider.compute(scope(1, List.of(1, 2)));
 
-        assertThat(result).containsKeys(1, 2);
-        assertThat(result.get(2).value()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(result).containsKey(1).doesNotContainKey(2);
         assertThat(result.get(1).value()).isEqualByComparingTo("500000");
         assertThat(result.get(1).previousValue()).isEqualByComparingTo("400000");
     }

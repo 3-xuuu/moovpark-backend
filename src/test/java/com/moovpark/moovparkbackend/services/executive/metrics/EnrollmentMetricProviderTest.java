@@ -90,7 +90,7 @@ class EnrollmentMetricProviderTest {
     }
 
     @Test
-    void branchWithNoActivityInEitherSource_isZeroZero_notMissing() {
+    void branchWithNoActivityInEitherSource_isMissing_notFakeZero() {
         when(registrationRequestRepository.countNewConfirmedByBranch(anyList(), any(), any(), any(), any()))
                 .thenReturn(List.of());
         when(revenueLedgerRepository.aggregateReversalCountByBranch(any(), anyList(), any(), any(), any(), any()))
@@ -98,7 +98,6 @@ class EnrollmentMetricProviderTest {
 
         Map<Integer, MetricCell> result = provider.compute(scope(List.of(1, 2)));
 
-        assertThat(result.get(1).value()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(result.get(2).value()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(result).isEmpty();
     }
 }

@@ -82,6 +82,24 @@ class ExecutiveMatrixAssemblerTest {
     }
 
     @Test
+    void missingBranch_doesNotParticipateInPercentile() {
+        Map<Integer, MetricCell> revenue = Map.of(
+                1, MetricCell.of(new BigDecimal("100"), BigDecimal.ZERO),
+                2, MetricCell.of(new BigDecimal("300"), BigDecimal.ZERO)
+        );
+
+        List<BranchMatrixRow> rows = assembler.assemble(
+                scope(1, List.of(1, 2, 3)),
+                Map.of(MetricKey.REVENUE, revenue),
+                Map.of(1, "A", 2, "B", 3, "Not launched"));
+
+        assertThat(percentileOf(rows, 1)).isEqualTo(0.0);
+        assertThat(percentileOf(rows, 2)).isEqualTo(100.0);
+        assertThat(rows.stream().filter(r -> r.branchId().equals(3)).findFirst().orElseThrow().metrics())
+                .doesNotContainKey(MetricKey.REVENUE);
+    }
+
+    @Test
     void assemble_flagsRootRow_andSkipsBranchMissingFromProviderMap() {
         // Provider RECEIVABLE_OVERDUE chỉ trả về cho branch 2 — branch 1 (root)
         // KHÔNG có trong map (vd provider tương lai chưa phủ hết mọi loại branch).
@@ -110,6 +128,18 @@ class ExecutiveMatrixAssemblerTest {
         List<BranchMatrixRow> sorted = assembler.sortBy(List.of(low, missing, high), MetricKey.REVENUE, true);
 
         assertThat(sorted).extracting(BranchMatrixRow::branchId).containsExactly(1, 2, 3);
+    }
+
+    @Test
+    void sortBy_ascending_alsoPutsMissingColumnLast() {
+        BranchMatrixRow positive = row(1, "Positive", MetricKey.ENROLLMENT_NET, new BigDecimal("5"));
+        BranchMatrixRow negative = row(2, "Negative", MetricKey.ENROLLMENT_NET, new BigDecimal("-2"));
+        BranchMatrixRow missing = new BranchMatrixRow(3, "Missing", false, Map.of());
+
+        List<BranchMatrixRow> sorted = assembler.sortBy(
+                List.of(positive, missing, negative), MetricKey.ENROLLMENT_NET, false);
+
+        assertThat(sorted).extracting(BranchMatrixRow::branchId).containsExactly(2, 1, 3);
     }
 
     private static BranchMatrixRow row(int id, String name, MetricKey key, BigDecimal value) {

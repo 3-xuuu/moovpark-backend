@@ -118,12 +118,11 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
      * KHONG dung con so nay cho bao cao ke toan chinh xac tuyet doi.
      */
     @Query(value = """
-            SELECT c.partner_id                                                             AS branchId,
-                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.due_date < :asOfTo), 0)      AS curValue,
-                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.due_date < :asOfFrom), 0)    AS prevValue
+            SELECT c.partner_id                                                                            AS branchId,
+                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.status = 'DUE' AND c.due_date < :asOfTo), 0)   AS curValue,
+                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.status = 'DUE' AND c.due_date < :asOfFrom), 0) AS prevValue
             FROM tuition_charges c
             WHERE c.partner_id IN (:branchIds)
-              AND c.status = 'DUE'
             GROUP BY c.partner_id
             """, nativeQuery = true)
     List<BranchAmountRow> aggregateOverdueSnapshotByBranch(

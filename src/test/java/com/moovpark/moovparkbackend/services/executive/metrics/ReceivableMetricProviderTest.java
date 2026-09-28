@@ -52,14 +52,27 @@ class ReceivableMetricProviderTest {
     }
 
     @Test
-    void branchWithNoOverdue_isZero_notMissing() {
+    void branchWithNoCharges_isMissing_notFakeZero() {
         when(tuitionChargeRepository.aggregateOverdueSnapshotByBranch(anyList(), any(), any()))
                 .thenReturn(List.of());
 
         Map<Integer, MetricCell> result = provider.compute(scope(List.of(1, 2)));
 
+        assertThat(result).isEmpty();
+    }
+
+    @Test
+    void branchWithChargesButNoOverdue_isRealZero() {
+        TuitionChargeRepository.BranchAmountRow zeroRow = mock(TuitionChargeRepository.BranchAmountRow.class);
+        when(zeroRow.getBranchId()).thenReturn(1);
+        when(zeroRow.getCurValue()).thenReturn(BigDecimal.ZERO);
+        when(tuitionChargeRepository.aggregateOverdueSnapshotByBranch(anyList(), any(), any()))
+                .thenReturn(List.of(zeroRow));
+
+        Map<Integer, MetricCell> result = provider.compute(scope(List.of(1, 2)));
+
         assertThat(result.get(1).value()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(result.get(2).value()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(result).doesNotContainKey(2);
     }
 
     @Test

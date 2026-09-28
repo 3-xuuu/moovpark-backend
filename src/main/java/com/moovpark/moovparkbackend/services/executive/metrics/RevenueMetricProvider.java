@@ -8,7 +8,6 @@ import com.moovpark.moovparkbackend.services.executive.MetricKey;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,15 +33,11 @@ public class RevenueMetricProvider implements BranchMetricProvider {
 
     @Override
     public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
-        // Điền 0 cho MỌI branch trong scope trước — GROUP BY không sinh row cho
-        // branch không có entry nào trong revenue_ledger ở cả 2 kỳ. Thiếu bước này
-        // thì branch "im lặng" biến mất khỏi bảng thay vì hiện 0 (xem
-        // BranchMetricProvider#compute javadoc).
+        // Không seed 0 cho branch không có ledger row. "Không có giao dịch" khác
+        // "có giao dịch nhưng tổng ròng bằng 0": query GROUP BY vẫn trả trường hợp
+        // thứ hai, còn trường hợp đầu phải vắng khỏi map để FE hiện "—" và assembler
+        // loại khỏi percentile (A.1, docs §2.6).
         Map<Integer, MetricCell> result = new HashMap<>();
-        for (Integer branchId : scope.branchIds()) {
-            result.put(branchId, MetricCell.of(BigDecimal.ZERO, BigDecimal.ZERO));
-        }
-
         for (RevenueLedgerRepository.BranchAmountRow row : revenueLedgerRepository.aggregateGrossByBranch(
                 scope.rootId(), scope.branchIds(), scope.prevFrom(), scope.from(), scope.to(), scope.prevTo())) {
             result.put(row.getBranchId(), MetricCell.of(row.getCurValue(), row.getPrevValue()));

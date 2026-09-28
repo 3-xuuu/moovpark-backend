@@ -8,7 +8,6 @@ import com.moovpark.moovparkbackend.services.executive.MetricKey;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -42,10 +41,10 @@ public class ReceivableMetricProvider implements BranchMetricProvider {
 
     @Override
     public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
+        // Query trả row cho mọi branch có tuition charge, kể cả khi overdue = 0.
+        // Branch hoàn toàn chưa có charge không được seed giả thành 0: FE phải hiện
+        // "—" và không đưa nó vào percentile (A.1, docs §2.6).
         Map<Integer, MetricCell> result = new HashMap<>();
-        for (Integer branchId : scope.branchIds()) {
-            result.put(branchId, MetricCell.snapshot(BigDecimal.ZERO));
-        }
 
         for (TuitionChargeRepository.BranchAmountRow row : tuitionChargeRepository.aggregateOverdueSnapshotByBranch(
                 scope.branchIds(), scope.from().toLocalDate(), scope.to().toLocalDate())) {
