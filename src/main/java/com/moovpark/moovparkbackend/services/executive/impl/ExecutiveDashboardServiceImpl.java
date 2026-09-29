@@ -86,7 +86,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         //   → matrix tự "degrade" còn 1 dòng, không cần if/else theo persona.
         CallerContext ctx = callerContextService.resolve(caller);
         Integer rootId = ctx.rootId();
-        List<Integer> branchIds = ctx.visiblePartnerIds();
+        List<Integer> branchIds = operationalBranchIds(ctx);
 
         Partner root = partnerRepository.findById(rootId).orElse(null);
         String currencyCode = CurrencyResolver.fromCountry(root != null ? root.getCountry() : null);
@@ -203,7 +203,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
             throw new BusinessException("Unsupported trend metric.");
         }
         CallerContext ctx = callerContextService.resolve(caller);
-        List<Integer> visible = ctx.visiblePartnerIds();
+        List<Integer> visible = operationalBranchIds(ctx);
         List<Integer> selected = requestedBranchIds == null || requestedBranchIds.isEmpty()
                 ? visible : requestedBranchIds.stream().distinct().filter(visible::contains).toList();
         if (requestedBranchIds != null && selected.size() != requestedBranchIds.stream().distinct().count()) {
@@ -288,12 +288,20 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     @Override
     public BranchMatrixRow getBranchSnapshot(User caller, Integer branchId, LocalDate from, LocalDate to) {
         CallerContext ctx = callerContextService.resolve(caller);
-        if (!ctx.visiblePartnerIds().contains(branchId)) {
+        if (!operationalBranchIds(ctx).contains(branchId)) {
             throw new ForbiddenException("Branch is outside your visible scope.");
         }
         return getBranchMatrix(caller, from, to, null, true).rows().stream()
                 .filter(row -> row.branchId().equals(branchId)).findFirst()
                 .orElseThrow(() -> new BusinessException("Branch data is unavailable."));
+    }
+
+    /** Root có chi nhánh con là node quản lý chuỗi, không phải một điểm vận hành. */
+    private static List<Integer> operationalBranchIds(CallerContext ctx) {
+        if (ctx.isRootOwner() && !ctx.visibleBranchIds().isEmpty()) {
+            return List.copyOf(ctx.visibleBranchIds());
+        }
+        return ctx.visiblePartnerIds();
     }
 
     /**

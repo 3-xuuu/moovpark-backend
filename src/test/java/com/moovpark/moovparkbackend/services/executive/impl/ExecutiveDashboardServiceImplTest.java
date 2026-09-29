@@ -88,16 +88,16 @@ class ExecutiveDashboardServiceImplTest {
     }
 
     @Test
-    void rootOwner_matrixIncludesRootPlusAllChildren() {
+    void rootOwnerWithChildren_matrixContainsOnlyOperationalBranches() {
         when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
         when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
-        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
-                partner(100, "HQ", "VN"), partner(101, "Zone A", "VN"), partner(102, "Zone B", "VN")));
+        when(partnerRepository.findAllById(List.of(101, 102))).thenReturn(List.of(
+                partner(101, "Zone A", "VN"), partner(102, "Zone B", "VN")));
 
         BranchMatrixResponse response = service.getBranchMatrix(
                 CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
 
-        assertThat(response.rows()).extracting("branchId").containsExactlyInAnyOrder(100, 101, 102);
+        assertThat(response.rows()).extracting("branchId").containsExactlyInAnyOrder(101, 102);
     }
 
     @Test
@@ -152,8 +152,8 @@ class ExecutiveDashboardServiceImplTest {
         // nên SUM() sẽ cộng thẳng VND với SGD rồi gắn nhãn "VND" — mọi thứ hạng sai.
         when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
         when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
-        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
-                partner(100, "HQ", "VN"), partner(101, "Zone VN", "VN"), partner(102, "Zone SG", "SG")));
+        when(partnerRepository.findAllById(List.of(101, 102))).thenReturn(List.of(
+                partner(101, "Zone VN", "VN"), partner(102, "Zone SG", "SG")));
 
         assertThatThrownBy(() -> service.getBranchMatrix(
                 CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true))
@@ -169,14 +169,14 @@ class ExecutiveDashboardServiceImplTest {
         // chỉ cần 1 chi nhánh quên điền country là vỡ toàn bộ dashboard.
         when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101)));
         when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
-        when(partnerRepository.findAllById(List.of(100, 101))).thenReturn(List.of(
-                partner(100, "HQ", "VN"), partner(101, "Zone chưa khai country", null)));
+        when(partnerRepository.findAllById(List.of(101))).thenReturn(List.of(
+                partner(101, "Zone chưa khai country", null)));
 
         BranchMatrixResponse response = service.getBranchMatrix(
                 CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
 
         assertThat(response.currencyCode()).isEqualTo("VND");
-        assertThat(response.rows()).extracting("branchId").containsExactlyInAnyOrder(100, 101);
+        assertThat(response.rows()).extracting("branchId").containsExactly(101);
     }
 
     @Test
@@ -185,14 +185,14 @@ class ExecutiveDashboardServiceImplTest {
         // root 4 toàn VN...). Test này khoá lại điều đó: guard KHÔNG được chặn ai hiện tại.
         when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
         when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "SG")));
-        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
-                partner(100, "HQ", "SG"), partner(101, "Zone 1", "SG"), partner(102, "Zone 2", "SG")));
+        when(partnerRepository.findAllById(List.of(101, 102))).thenReturn(List.of(
+                partner(101, "Zone 1", "SG"), partner(102, "Zone 2", "SG")));
 
         BranchMatrixResponse response = service.getBranchMatrix(
                 CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
 
         assertThat(response.currencyCode()).isEqualTo("SGD");
-        assertThat(response.rows()).hasSize(3);
+        assertThat(response.rows()).hasSize(2);
     }
 
     @Test
