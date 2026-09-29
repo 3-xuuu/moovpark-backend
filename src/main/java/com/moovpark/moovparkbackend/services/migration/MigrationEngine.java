@@ -596,8 +596,13 @@ public class MigrationEngine {
         if (wantsCredits) {
             if (credits > 0) {
                 List<Integer> ids = moovPassKeyService.issueBundledForRegistration(reg, credits);
-                out.add(created(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.CREATE, studentName, credits + " sessions issued on MoovPass."),
-                        "CREDITS", ids.isEmpty() ? null : ids.get(0)));
+                if (ids.isEmpty()) {
+                    // Registration vừa tạo nên rỗng chỉ có thể là gói không có MoovPass.
+                    out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.SKIPPED, studentName, "Plan does not include MoovPass — " + credits + " sessions not issued."));
+                } else {
+                    out.add(created(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.CREATE, studentName, credits + " sessions issued on MoovPass."),
+                            "CREDITS", ids.get(0)));
+                }
             } else {
                 out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.SKIPPED, studentName, "No sessions remaining — nothing to issue."));
             }

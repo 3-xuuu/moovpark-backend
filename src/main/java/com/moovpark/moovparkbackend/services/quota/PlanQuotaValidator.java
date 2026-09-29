@@ -93,17 +93,32 @@ public class PlanQuotaValidator {
      */
     public void assertFeatureAllowed(PlanFeature feature, Integer callerPartnerId) {
         PlanContext ctx = loadContext(callerPartnerId);
-        if (ctx.limit() == null) {
-            // Fail-open: thieu config -> cho phep.
-            log.warn("No plan_limits row for plan={} — feature {} allowed by default (partnerId={})",
-                    ctx.planDisplayName(), feature, callerPartnerId);
-            return;
-        }
-        if (!feature.allowedIn(ctx.limit())) {
+        if (!isAllowed(feature, ctx, callerPartnerId)) {
             throw new BusinessException(
                     "Plan %s does not support the %s feature. Please upgrade your plan to use it."
                             .formatted(ctx.planDisplayName(), feature.label()));
         }
+    }
+
+    /**
+     * Cung phep thu voi {@link #assertFeatureAllowed} nhung tra boolean thay vi nem loi.
+     *
+     * <p>WHY can ban nay: luong TU DONG (vd cap the kem hoc phi) chay chung transaction voi
+     * nghiep vu chinh. Goi khong co tinh nang thi chi nen BO QUA buoc phu — nem loi o do se
+     * rollback luon ca nghiep vu chinh (xac nhan hoc phi).</p>
+     */
+    public boolean isFeatureAllowed(PlanFeature feature, Integer callerPartnerId) {
+        return isAllowed(feature, loadContext(callerPartnerId), callerPartnerId);
+    }
+
+    private boolean isAllowed(PlanFeature feature, PlanContext ctx, Integer callerPartnerId) {
+        if (ctx.limit() == null) {
+            // Fail-open: thieu config -> cho phep.
+            log.warn("No plan_limits row for plan={} — feature {} allowed by default (partnerId={})",
+                    ctx.planDisplayName(), feature, callerPartnerId);
+            return true;
+        }
+        return feature.allowedIn(ctx.limit());
     }
 
     /**

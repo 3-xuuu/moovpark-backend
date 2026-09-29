@@ -205,8 +205,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         // Delegation gate (Phase 3): root luon qua; zone con phai duoc uy quyen MANAGE_MOOVPASS.
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         // Feature gate (plan_limits): Trial khong duoc phat hanh MoovPass / The thanh vien.
-        // CHI gate luong partner chu dong tao key; issueBundledForRegistration (auto tu
-        // dang ky) KHONG gate de tranh vo critical path confirmInvoice.
+        // Luong partner chu dong tao key thi NEM LOI; issueBundledForRegistration (auto tu
+        // dang ky) thi BO QUA buoc cap the de khong vo critical path confirmInvoice.
         quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, partnerId);
         var partner = findPartner(partnerId);
         var parsed = parseUserId(request.userId());
@@ -265,9 +265,15 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             return List.of();
         }
 
-        // Auto-issue cũng tạo entitlement mới; không được bypass feature gate của
-        // luồng generate thủ công. Đặt sau idempotent để retry bản ghi cũ vẫn an toàn.
-        quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, registration.getPartnerId());
+        // Auto-issue cũng tạo entitlement mới nên vẫn theo feature gate của luồng generate
+        // thủ công — nhưng BỎ QUA chứ không ném lỗi: hàm này chạy chung transaction với
+        // xác nhận học phí, ném lỗi ở đây sẽ huỷ luôn cả việc xác nhận (gói Trial tắt
+        // MoovPass từng không xác nhận được học phí nào). Đặt sau idempotent để retry an toàn.
+        if (!quotaValidator.isFeatureAllowed(PlanFeature.MOOVPASS, registration.getPartnerId())) {
+            log.info("Plan of partner={} has no MoovPass — skip bundled pass for registration={}.",
+                    registration.getPartnerId(), registration.getId());
+            return List.of();
+        }
 
         // 2. Resolve session count: ưu tiên override admin nhập lúc confirm (linh
         //    hoạt theo HS), else multi-level fallback theo lớp.
