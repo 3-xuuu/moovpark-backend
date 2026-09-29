@@ -199,6 +199,20 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             """)
     List<Integer> findParentIdsByStudentIds(@Param("studentIds") List<Integer> studentIds);
 
+    /**
+     * Phụ huynh của MỘT chi nhánh — người nhận thông báo "cả chi nhánh" (P4.9): con có
+     * chi nhánh nhà là {@code zoneId}, hoặc đang học (chưa rút) một lớp của chi nhánh đó.
+     * Cùng định nghĩa "học viên của chi nhánh" với {@link #findInZoneScope}.
+     */
+    @Query("""
+            SELECT DISTINCT s.parentId FROM Student s
+            WHERE s.parentId IS NOT NULL
+              AND (s.branchId = :zoneId OR s.id IN (
+                    SELECT sc.studentId FROM StudentClass sc
+                    WHERE sc.isWithdrawn = false AND sc.classEntity.partnerId = :zoneId))
+            """)
+    List<Integer> findParentIdsInZone(@Param("zoneId") Integer zoneId);
+
     /** WHY: Student list needs parent + class info — single query prevents N+1. */
     @Query("""
             SELECT s FROM Student s

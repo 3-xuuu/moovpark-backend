@@ -720,7 +720,8 @@ public class MoovPassServiceImpl implements MoovPassService {
                             "", // empty URL
                             "parent",
                             null, // courseId
-                            classEntity != null ? classEntity.getId() : null
+                            classEntity != null ? classEntity.getId() : null,
+                            null // branchId — nhắm theo lớp là đủ
                     );
             
             notificationService.send(notifRequest, effectivePartnerId, null);

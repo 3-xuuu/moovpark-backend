@@ -93,7 +93,8 @@ public class KidsmoovRequests {
             String url,
             String type,       // "teacher" | "parent"
             Integer courseId,   // optional: target specific course
-            Integer classId    // optional: target specific class
+            Integer classId,    // optional: target specific class
+            Integer branchId    // optional (P4.9): root gửi riêng một chi nhánh; chi nhánh gửi thì BE tự lấy chi nhánh của người gửi
     ) {}
 
     // ── Wallet transfer ──

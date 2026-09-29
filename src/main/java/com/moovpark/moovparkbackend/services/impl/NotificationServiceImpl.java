@@ -71,6 +71,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final StudentClassRepository studentClassRepository;
     private final ClassScheduleRepository classScheduleRepository;
     private final ClassRepository classRepository;
+    private final com.moovpark.moovparkbackend.repositories.TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
     private final PartnerRepository partnerRepository;
     // Audience "staff": nhân viên của root + chi nhánh, cộng chủ trường.
     private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
@@ -127,9 +128,9 @@ public class NotificationServiceImpl implements NotificationService {
         final String type = normalizeAudience(request.type());
         final String url = request.url() != null ? request.url() : "";
 
-        // 1. Persist to DB. partnerId = root (audience/topic key); branchId = zone
-        //    gửi (null nếu root) — chỉ phục vụ cô lập list quản trị, KHÔNG ảnh
-        //    hưởng push (push vẫn nhắm theo classId/tag root).
+        // 1. Persist to DB. partnerId = root (audience/topic key); branchId = chi nhánh ĐÍCH
+        //    (null = cả chuỗi). Từ P4.9 branchId quyết định cả người nhận: push theo danh
+        //    sách người của chi nhánh + lọc in-app theo chi nhánh người xem (NotificationScope).
         Notification notif = Notification.builder()
                 .partnerId(partnerId)
                 .branchId(branchId)
@@ -154,7 +155,7 @@ public class NotificationServiceImpl implements NotificationService {
         runAfterCommit(() -> {
             broadcastInApp(notif, type, partnerId);
             pushToOneSignal(request.title(), request.message(), url, type, partnerId,
-                    request.courseId(), request.classId());
+                    request.courseId(), request.classId(), branchId);
         });
 
         return new SendResult(true, url);
@@ -213,6 +214,13 @@ public class NotificationServiceImpl implements NotificationService {
      * {@code ChannelInterceptor} kiểm tra quyền là việc của giai đoạn sau.</p>
      */
     private void broadcastInApp(Notification notif, String type, Integer rootTenantId) {
+        // Thông báo nhắm LỚP hoặc CHI NHÁNH không lên topic tenant: topic đó mọi người của
+        //   root cùng nghe, và event mang nguyên tiêu đề + nội dung — phụ huynh lớp khác /
+        //   chi nhánh khác sẽ nhận được. Người đúng đối tượng vẫn có push (theo danh sách
+        //   người) và thấy trong danh sách (đã lọc theo NotificationScope) ở lần tải kế tiếp.
+        if (notif.getRecipientUserId() == null && (notif.getClassId() != null || notif.getBranchId() != null)) {
+            return;
+        }
         try {
             NotificationEvent event = new NotificationEvent(
                     notif.getId(), notif.getTitle(), notif.getMessage(),
@@ -271,7 +279,32 @@ public class NotificationServiceImpl implements NotificationService {
      */
     private NotificationScope buildScope(CallerContext ctx, Integer rootTenantId, Integer userId) {
         String requiredType = ctx.isTeacher() ? "teacher" : ctx.isParent() ? "parent" : null;
-        return new NotificationScope(rootTenantId, userId, requiredType, classIdsFor(ctx), ctx.branchId());
+        Set<Integer> classIds = classIdsFor(ctx);
+        return new NotificationScope(rootTenantId, userId, requiredType, classIds, ctx.branchId(),
+                audienceBranchIdsFor(ctx, classIds));
+    }
+
+    /**
+     * Chi nhánh mà TEACHER/PARENT thuộc về — để thấy thông báo "cả chi nhánh" (P4.9).
+     * {@code null} = staff/root (không giới hạn, giống {@link #classIdsFor}).
+     */
+    private Set<Integer> audienceBranchIdsFor(CallerContext ctx, Set<Integer> classIds) {
+        if (!ctx.isParent() && !ctx.isTeacher()) return null;
+        Set<Integer> branchIds = new HashSet<>();
+        if (classIds != null && !classIds.isEmpty()) {
+            classRepository.findAllById(classIds).forEach(c -> branchIds.add(c.getPartnerId()));
+        }
+        if (ctx.isParent() && !ctx.studentIds().isEmpty()) {
+            // Chi nhánh nhà của con — con vừa đăng ký, chưa vào lớp nào vẫn nhận tin chi nhánh.
+            studentRepository.findAllById(ctx.studentIds()).forEach(st -> {
+                if (st.getBranchId() != null) branchIds.add(st.getBranchId());
+            });
+        }
+        if (ctx.isTeacher() && ctx.teacherId() != null) {
+            branchIds.addAll(teacherZoneAssignmentRepository.findActiveZoneIds(
+                    ctx.teacherId(), com.moovpark.moovparkbackend.models.enums.AssignmentStatus.ACTIVE));
+        }
+        return branchIds;
     }
 
     /**
@@ -636,11 +669,15 @@ public class NotificationServiceImpl implements NotificationService {
      */
     private void pushToOneSignal(String title, String message, String url,
                                   String type, Integer partnerId,
-                                  Integer courseId, Integer classId) {
+                                  Integer courseId, Integer classId, Integer branchId) {
         // staff chỉ tồn tại trên school-web — không có app native, không nằm ở app
         // family. Đường push riêng, nhắm external_id thay vì tag.
         if (STAFF_AUDIENCE.equalsIgnoreCase(type)) {
-            pushStaffBroadcast(title, message, url, partnerId);
+            if (branchId != null) {
+                pushStaffNotice(title, message, url, staffUserIdsOfBranch(branchId));
+            } else {
+                pushStaffBroadcast(title, message, url, partnerId);
+            }
             return;
         }
 
@@ -664,7 +701,7 @@ public class NotificationServiceImpl implements NotificationService {
                 log.warn("OneSignal config thiếu (appId/restKey trống) cho type={} → bỏ qua 1 target", type);
                 continue;
             }
-            dispatchPush(target, title, message, url, type, partnerId, courseId, classId);
+            dispatchPush(target, title, message, url, type, partnerId, courseId, classId, branchId);
         }
     }
 
@@ -674,7 +711,8 @@ public class NotificationServiceImpl implements NotificationService {
      * native) và KHÔNG rollback DB persistence.
      */
     private void dispatchPush(PushTarget target, String title, String message, String url,
-                              String type, Integer partnerId, Integer courseId, Integer classId) {
+                              String type, Integer partnerId, Integer courseId, Integer classId,
+                              Integer branchId) {
         try {
             // Base payload (chung cho mọi cách nhắm audience).
             Map<String, Object> base = new HashMap<>();
@@ -699,6 +737,7 @@ public class NotificationServiceImpl implements NotificationService {
             // = userId đăng ký qua OneSignal.login() (push.ts/screen_loading.dart) thì
             // đáng tin. Nên nhắm trực tiếp theo userId resolve từ DB:
             //   - có class            → user của lớp đó
+            //   - không class+không course, có chi nhánh (P4.9) → user của chi nhánh đó
             //   - không class+không course → TOÀN BỘ teacher/parent của tenant
             //   - còn lại (course-scope)   → tag filter (giữ nguyên)
             boolean useExternal = false;
@@ -709,12 +748,25 @@ public class NotificationServiceImpl implements NotificationService {
                     externalIds = "teacher".equalsIgnoreCase(type)
                             ? resolveTeacherExternalIds(classId)
                             : resolveParentExternalIds(classId, partnerId);
+                } else if (courseId == null && branchId != null) {
+                    useExternal = true;
+                    externalIds = "teacher".equalsIgnoreCase(type)
+                            ? resolveTeacherExternalIdsByBranch(branchId)
+                            : resolveParentExternalIdsByBranch(branchId);
                 } else if (courseId == null && partnerId != null) {
                     useExternal = true;
                     externalIds = "teacher".equalsIgnoreCase(type)
                             ? resolveTeacherExternalIdsByPartner(partnerId)
                             : resolveParentExternalIdsByPartner(partnerId);
                 }
+            }
+
+            // Nhắm LỚP/CHI NHÁNH mà không ra người nhận nào thì bỏ push, KHÔNG rơi xuống tag
+            //   filter: filter đó theo root, sẽ gửi cho cả chuỗi (bản cũ làm vậy với lớp rỗng).
+            if (externalIds.isEmpty() && (classId != null || (courseId == null && branchId != null))) {
+                log.info("No recipients for targeted push (type={}, classId={}, branchId={}) → skip",
+                        type, classId, branchId);
+                return;
             }
 
             if (useExternal && !externalIds.isEmpty()) {
@@ -1324,6 +1376,44 @@ public class NotificationServiceImpl implements NotificationService {
                 .filter(id -> id != null)
                 .distinct()
                 .toList();
+    }
+
+    /** Giáo viên của chi nhánh (P4.9): được phân công ACTIVE vào chi nhánh. */
+    private List<String> resolveTeacherExternalIdsByBranch(Integer branchId) {
+        List<Integer> teacherIds = teacherZoneAssignmentRepository
+                .findByZoneIdAndStatus(branchId, com.moovpark.moovparkbackend.models.enums.AssignmentStatus.ACTIVE)
+                .stream().map(a -> a.getTeacherId()).distinct().toList();
+        if (teacherIds.isEmpty()) return List.of();
+        return teacherRepository.findAllById(teacherIds).stream()
+                .map(t -> t.getUserId() != null ? String.valueOf(t.getUserId()) : null)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+    }
+
+    /** Phụ huynh của chi nhánh (P4.9) — xem {@code StudentRepository.findParentIdsInZone}. */
+    private List<String> resolveParentExternalIdsByBranch(Integer branchId) {
+        List<Integer> parentIds = studentRepository.findParentIdsInZone(branchId);
+        if (parentIds.isEmpty()) return List.of();
+        return parentRepository.findAllById(parentIds).stream()
+                .map(p -> p.getUserId() != null ? String.valueOf(p.getUserId()) : null)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+    }
+
+    /** Nhân viên + chủ của MỘT chi nhánh — push audience staff khi nhắm chi nhánh (P4.9). */
+    private List<Integer> staffUserIdsOfBranch(Integer branchId) {
+        Set<Integer> ids = new java.util.LinkedHashSet<>();
+        staffRepository.findActiveWithUserByPartnerIds(List.of(branchId)).stream()
+                .map(st -> st.getUserId())
+                .filter(java.util.Objects::nonNull)
+                .forEach(ids::add);
+        partnerRepository.findById(branchId)
+                .map(p -> p.getUserId())
+                .filter(java.util.Objects::nonNull)
+                .ifPresent(ids::add);
+        return List.copyOf(ids);
     }
 
     private List<String> resolveTeacherExternalIds(Integer classId) {

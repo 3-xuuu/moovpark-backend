@@ -32,15 +32,22 @@ import java.util.Set;
  * @param classIds      {@code null} = không giới hạn lớp (staff/root). Khác null (có
  *                      thể rỗng) = TEACHER/PARENT — chỉ thấy broadcast (classId null)
  *                      hoặc thông báo nhắm một lớp trong tập này.
- * @param branchId      khác null = chỉ thông báo do ĐÚNG chi nhánh này gửi (chủ/nhân
- *                      viên chi nhánh) — root (null) thấy cả chi nhánh con.
+ * @param branchId      khác null = chỉ thông báo của ĐÚNG chi nhánh này (chủ/nhân viên
+ *                      chi nhánh) — root (null) thấy cả chi nhánh con.
+ * @param audienceBranchIds {@code null} = không giới hạn (staff/root). Khác null = TEACHER/
+ *                      PARENT: chi nhánh người xem thuộc về (lớp đang học/dạy, chi nhánh nhà
+ *                      của con, chi nhánh được phân công). Thông báo "cả chi nhánh" (P4.9:
+ *                      {@code classId} null + {@code branchId} khác null) chỉ hiện khi chi
+ *                      nhánh đó nằm trong tập này — nếu không, broadcast của chi nhánh Hà Nội
+ *                      sẽ hiện với phụ huynh TP.HCM.
  */
 public record NotificationScope(
         Integer rootTenantId,
         Integer userId,
         String requiredType,
         Set<Integer> classIds,
-        Integer branchId
+        Integer branchId,
+        Set<Integer> audienceBranchIds
 ) {
 
     /**
@@ -72,9 +79,18 @@ public record NotificationScope(
             }
 
             if (classIds != null) {
+                // Không gắn lớp: broadcast của root (branchId null) hoặc "cả chi nhánh" mà người
+                //   xem thuộc chi nhánh đó. Gắn lớp: lớp người xem học/dạy.
+                Predicate wholeTenant = cb.isNull(root.get("branchId"));
+                Predicate ownBranch = audienceBranchIds == null || audienceBranchIds.isEmpty()
+                        ? cb.disjunction()
+                        : root.get("branchId").in(audienceBranchIds);
+                Predicate ownClass = classIds.isEmpty()
+                        ? cb.disjunction()
+                        : root.get("classId").in(classIds);
                 predicates.add(cb.or(
-                        cb.isNull(root.get("classId")),
-                        root.get("classId").in(classIds)));
+                        cb.and(cb.isNull(root.get("classId")), cb.or(wholeTenant, ownBranch)),
+                        ownClass));
             }
 
             if (branchId != null) {

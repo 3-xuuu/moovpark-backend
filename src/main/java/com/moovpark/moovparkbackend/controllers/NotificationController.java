@@ -83,8 +83,8 @@ public class NotificationController {
     @Operation(summary = "[WEB] Send push notification to Teacher or Parent group")
     // WHY CENTER/COMPLEX/ACADEMIC + PARTNER (P7): root admin + học vụ gửi broadcast
     // toàn tenant như cũ. PARTNER (zone) được uỷ quyền MANAGE_NOTIFICATIONS thì gửi
-    // được NHƯNG BẮT BUỘC nhắm theo LỚP của zone (enforce bên dưới) — tránh tràn
-    // notif sang teacher/parent ngoài zone. RECEPTION/SALES không cần quyền này.
+    // được cho một lớp HOẶC cả chi nhánh (P4.9) — không bao giờ tràn ra ngoài chi nhánh.
+    // RECEPTION/SALES không cần quyền này.
     @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'ACADEMIC', 'PARTNER')")
     @PostMapping("/api/notifications/send")
     public ResponseEntity<SendResult> send(
@@ -95,13 +95,20 @@ public class NotificationController {
         Integer rootTenantId = rootTenantOf(ctx, partnerId);
         Integer branchId = ctx.branchId();
 
-        // Zone caller (P7): phải có quyền + BẮT BUỘC target 1 lớp THUỘC zone.
-        // WHY ép classId: zone-broadcast (classId null) sẽ tràn qua cả tenant
-        //   (topic STOMP + OneSignal tag đều key theo root, chưa có tag zone ở
-        //   2 app mobile). Targeting theo class tự cô lập đúng audience ở cả
-        //   in-app (resolveAudienceClassIds) lẫn push (include_external_user_ids).
+        // P4.9 (docs/ROLE_FUNCTION_MAP.md §11.11) — branchId trên thông báo = chi nhánh ĐÍCH:
+        //   - Người gửi ở chi nhánh: luôn là chi nhánh của họ; classId null = cả chi nhánh.
+        //   - Root: chọn gửi riêng một chi nhánh qua request.branchId (null = cả chuỗi).
+        // Người nhận của cả chi nhánh do NotificationServiceImpl tự tính (push theo danh sách
+        //   người, lọc in-app theo chi nhánh của người xem) — không dựa vào tag/topic của root.
         if (branchId != null) {
             delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_NOTIFICATIONS);
+        } else if (request.branchId() != null) {
+            if (!ctx.visibleBranchIds().contains(request.branchId())) {
+                throw new ForbiddenException("The branch does not belong to this center.");
+            }
+            branchId = request.branchId();
+        }
+        if (branchId != null && request.classId() != null) {
             assertClassInZone(request.classId(), branchId);
         }
 
@@ -109,14 +116,11 @@ public class NotificationController {
     }
 
     /**
-     * Đảm bảo {@code classId} không null VÀ thuộc về zone {@code zoneId}.
+     * Đảm bảo {@code classId} thuộc về zone {@code zoneId}.
      * WHY validate server-side: chống zone craft classId của zone khác để gửi
      * notif "mượn" audience lớp ngoài phạm vi (IDOR).
      */
     private void assertClassInZone(Integer classId, Integer zoneId) {
-        if (classId == null) {
-            throw new BusinessException("Branches must select a specific class to send notifications.");
-        }
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new BusinessException("Class does not exist."));
         if (clazz.getPartnerId() != zoneId) {
