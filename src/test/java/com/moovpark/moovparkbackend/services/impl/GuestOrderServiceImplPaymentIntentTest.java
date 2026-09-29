@@ -94,7 +94,9 @@ class GuestOrderServiceImplPaymentIntentTest {
                 new VietQrService(),
                 urlResolver,
                 mock(com.moovpark.moovparkbackend.services.RevenueLedgerService.class),
-                publicWebsitePolicy);
+                publicWebsitePolicy,
+                // Thật: luật loại vé theo cây (P4.6) là một phần của việc tạo đơn.
+                new com.moovpark.moovparkbackend.services.PassTypePolicy(partnerRepository));
 
         when(invoiceRepository.findByGuestOrderId(anyInt())).thenReturn(Optional.empty());
 
@@ -294,6 +296,8 @@ class GuestOrderServiceImplPaymentIntentTest {
         Partner partner = new Partner();
         partner.setId(1);
         partner.setSlug("hcm1");
+        // Vé vào cổng (passType 1) chỉ bán ở tổ hợp (P4.6, PassTypePolicy).
+        partner.setType(com.moovpark.moovparkbackend.models.enums.PartnerType.COMPLEX);
         partner.setBankAccounts(bank == null ? List.of() : List.of(bank));
         when(publicWebsitePolicy.requireOpenPublicSite("hcm1")).thenReturn(partner);
 

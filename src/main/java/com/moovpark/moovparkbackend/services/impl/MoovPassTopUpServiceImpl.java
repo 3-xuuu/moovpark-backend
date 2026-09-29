@@ -50,6 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -260,8 +261,13 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     @Override
     @Transactional(readOnly = true)
     public List<TopUpRequestSummary> listPendingForPartner(Integer partnerId) {
-        var requests = requestRepository.findByPartnerIdAndStatusOrderByRequestedAtAsc(
-                partnerId, MoovPassTopUpRequestStatus.PENDING);
+        // Cùng phạm vi với findOwnedRequestForStaff: node của người duyệt + chi nhánh/khu con
+        //   (P4.6). Trước đây root DUYỆT được yêu cầu của khu nhưng danh sách không hiện ra.
+        List<Integer> nodeIds = new ArrayList<>();
+        nodeIds.add(partnerId);
+        partnerRepository.findByParentId(partnerId).forEach(p -> nodeIds.add(p.getId()));
+        var requests = requestRepository.findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+                nodeIds, MoovPassTopUpRequestStatus.PENDING);
         return mapWithKeys(requests);
     }
 

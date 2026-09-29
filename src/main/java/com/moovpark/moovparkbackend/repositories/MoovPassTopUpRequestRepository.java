@@ -42,7 +42,7 @@ public interface MoovPassTopUpRequestRepository extends JpaRepository<MoovPassTo
             List<Integer> partnerIds, MoovPassTopUpRequestStatus status,
             java.time.LocalDateTime from, java.time.LocalDateTime to);
 
-    /** Hàng chờ duyệt của 1 center — tab admin. */
-    List<MoovPassTopUpRequest> findByPartnerIdAndStatusOrderByRequestedAtAsc(
-            Integer partnerId, MoovPassTopUpRequestStatus status);
+    /** Hàng chờ duyệt — tab admin: node của người duyệt + chi nhánh/khu con (P4.6). */
+    List<MoovPassTopUpRequest> findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+            java.util.Collection<Integer> partnerIds, MoovPassTopUpRequestStatus status);
 }

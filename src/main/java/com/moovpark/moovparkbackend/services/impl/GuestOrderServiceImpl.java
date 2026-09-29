@@ -77,6 +77,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     // Luật "trang public còn mở" — dùng chung với trang tenant và claim JWT hasWebsite,
     // không tự suy lại (bài học L13).
     private final com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
+    private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
 
     // ==========================================
     // PUBLIC: Ticket info + create order
@@ -91,6 +92,8 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         List<CenterKeyConfig> configs = configRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId());
 
         List<TicketOption> tickets = configs.stream()
+                // §11.8: website CENTER không bán vé cổng / vé ngày, kể cả cấu hình cũ còn sót.
+                .filter(c -> passTypePolicy.allows(partner, c.getPassType()))
                 .map(c -> TicketOption.builder()
                         .passType(c.getPassType())
                         .passTypeName(c.getPassTypeName())
@@ -124,6 +127,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         Partner partner = findPartnerBySlug(slug);
 
         // 1. Validate pass type exists + get price
+        passTypePolicy.assertAllowed(partner, request.passType());
         CenterKeyConfig config = configRepository
                 .findByPartnerIdAndEffectiveToIsNull(partner.getId())
                 .stream()

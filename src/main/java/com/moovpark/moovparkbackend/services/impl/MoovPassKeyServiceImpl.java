@@ -70,6 +70,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final CallerContextService callerContextService;
     private final FinanceSettingsService financeSettingsService;
     private final MoovPassSessionAdjustmentRepository sessionAdjustmentRepository;
+    private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -209,6 +210,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         // dang ky) thi BO QUA buoc cap the de khong vo critical path confirmInvoice.
         quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, partnerId);
         var partner = findPartner(partnerId);
+        // §11.8: trụ sở CENTER không bán — thẻ phát hành ở chi nhánh (thẻ cấp kèm học phí vẫn
+        //   tự sinh ở chi nhánh của lớp, không đi qua đây). Vé cổng / vé ngày chỉ cây COMPLEX.
+        if (partner.isCenter()) {
+            throw new BusinessException("The center headquarters does not issue passes. Issue them at a branch.");
+        }
+        passTypePolicy.assertAllowed(partner, request.passCategory());
         var parsed = parseUserId(request.userId());
 
         // WHY: Business rule — SystemAdmin phải cấu hình giá cho center trước.
@@ -752,14 +759,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         if (centerId == null) return List.of();
 
         var available = new ArrayList<Integer>();
-        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 1)) {
-            available.add(1); // Entry Pass
-        }
-        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 2)) {
-            available.add(2); // Day Pass
-        }
-        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3)) {
-            available.add(3); // Session Pass
+        for (int passType = 1; passType <= 3; passType++) {
+            // §11.8: cây CENTER chỉ thấy thẻ buổi học dù dữ liệu cũ còn cấu hình vé cổng/vé ngày.
+            if (passTypePolicy.allows(partner, passType)
+                    && keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, passType)) {
+                available.add(passType); // 1 Entry · 2 Day · 3 Session
+            }
         }
         return available;
     }

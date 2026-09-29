@@ -38,6 +38,7 @@ public class KeyConfigServiceImpl implements KeyConfigService {
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final RevalidationService revalidationService;
+    private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
 
     // ──────────────────── List ────────────────────
 
@@ -78,6 +79,8 @@ public class KeyConfigServiceImpl implements KeyConfigService {
         if (req.passType() < 1 || req.passType() > 3) {
             throw new BusinessException("Invalid pass type. Allowed: 1 (Entry), 2 (Day), 3 (Session)");
         }
+        // §11.8: vé vào cổng / vé ngày chỉ đặt giá được cho tổ hợp (COMPLEX).
+        passTypePolicy.assertAllowed(partner, req.passType());
 
         // WHY: Validate & auto-calculate price theo loại pass — port từ .NET switch logic.
         BigDecimal calculatedPrice;
