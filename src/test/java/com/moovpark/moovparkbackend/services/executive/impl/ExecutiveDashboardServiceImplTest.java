@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
+import com.moovpark.moovparkbackend.repositories.PayrollItemRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -68,7 +69,8 @@ class ExecutiveDashboardServiceImplTest {
                 kpiTargetRepository,
                 revenueLedgerRepository,
                 mock(ReviewRepository.class),
-                registrationRequestRepository);
+                registrationRequestRepository,
+                mock(PayrollItemRepository.class));
     }
 
     private static CallerContext rootOwnerCtx(Integer rootId, List<Integer> children) {

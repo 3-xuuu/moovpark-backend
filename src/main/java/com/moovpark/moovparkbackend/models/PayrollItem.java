@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
+import com.moovpark.moovparkbackend.models.enums.PayrollPayType;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -78,6 +79,14 @@ public class PayrollItem {
 
     @Column(name = "base_amount", precision = 14, scale = 2)
     private BigDecimal baseAmount;
+
+    /** Snapshot cách trả và số đơn vị công của BASE part-time tại thời điểm lập kỳ. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pay_type", length = 20)
+    private PayrollPayType payType;
+
+    @Column(name = "work_units", precision = 10, scale = 2)
+    private BigDecimal workUnits;
 
     @Column(length = 500)
     private String note;

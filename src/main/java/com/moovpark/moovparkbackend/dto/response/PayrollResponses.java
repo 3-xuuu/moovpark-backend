@@ -123,6 +123,9 @@ public class PayrollResponses {
             BigDecimal deduction,
             BigDecimal adjustment,
             BigDecimal net,
+            PayrollPayType payType,
+            BigDecimal unitRate,
+            BigDecimal workUnits,
             /** Đã chuyển tiền cho người này (payroll_payouts). null = chưa. */
             LocalDateTime paidAt
     ) {}

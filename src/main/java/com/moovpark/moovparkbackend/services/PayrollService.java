@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationVi
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollOverview;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetWorkUnitsRequest;
 import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
 import org.springframework.web.multipart.MultipartFile;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.DeductionRuleRequest;
@@ -63,6 +64,8 @@ public interface PayrollService {
 
     /** Sửa dòng nhập tay — chỉ khi kỳ DRAFT, không đụng BASE/dòng sinh tự động. */
     ItemView updateItem(User caller, Integer periodId, Integer itemId, UpdateItemRequest request);
+
+    PeriodDetail setWorkUnits(User caller, Integer periodId, SetWorkUnitsRequest request);
 
     /**
      * Nhập hàng loạt phụ cấp/thưởng/trừ từ Excel (Tên | Loại | Số tiền | Nhãn | Ghi chú).

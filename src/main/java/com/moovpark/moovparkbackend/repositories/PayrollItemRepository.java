@@ -23,6 +23,29 @@ import java.time.LocalDate;
 @Repository
 public interface PayrollItemRepository extends JpaRepository<PayrollItem, Integer> {
 
+    interface BranchTrendRow {
+        Integer getBranchId();
+        LocalDate getBucket();
+        BigDecimal getValue();
+    }
+
+    @Query(value = """
+            SELECT i.partner_id AS branchId, p.period AS bucket,
+                   COALESCE(SUM(CASE WHEN i.item_type = 'DEDUCTION' THEN -ABS(i.amount) ELSE i.amount END), 0) AS value
+            FROM payroll_items i
+            JOIN payroll_periods p ON p.id = i.period_id
+            WHERE p.partner_id = :rootId
+              AND i.partner_id IN (:branchIds)
+              AND p.status IN ('LOCKED', 'APPROVED', 'PAID')
+              AND p.period BETWEEN :fromMonth AND :toMonth
+            GROUP BY i.partner_id, p.period
+            ORDER BY i.partner_id, p.period
+            """, nativeQuery = true)
+    List<BranchTrendRow> staffCostTrend(@Param("rootId") Integer rootId,
+                                        @Param("branchIds") Collection<Integer> branchIds,
+                                        @Param("fromMonth") LocalDate fromMonth,
+                                        @Param("toMonth") LocalDate toMonth);
+
     interface BranchAmountRow {
         Integer getBranchId();
         BigDecimal getCurValue();

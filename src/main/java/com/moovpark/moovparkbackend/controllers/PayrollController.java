@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRe
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.DeductionRuleRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.PayoutRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.DeductionRuleView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.DeductionRuleSuggestion;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.AuditView;
@@ -124,6 +125,14 @@ public class PayrollController {
             @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer itemId,
             @RequestBody UpdateItemRequest request) {
         return ResponseEntity.ok(service.updateItem(user, periodId, itemId, request));
+    }
+
+    @Operation(summary = "[MANAGER] Nhập số giờ/ngày/tuần thực tế cho nhân viên part-time")
+    @PutMapping("/periods/{periodId}/work-units")
+    public ResponseEntity<PeriodDetail> setWorkUnits(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId,
+            @Valid @RequestBody PayrollRequests.SetWorkUnitsRequest request) {
+        return ResponseEntity.ok(service.setWorkUnits(user, periodId, request));
     }
 
     @Operation(summary = "[MANAGER] Nhập hàng loạt phụ cấp/thưởng/trừ từ xlsx — ?commit=false để preview")

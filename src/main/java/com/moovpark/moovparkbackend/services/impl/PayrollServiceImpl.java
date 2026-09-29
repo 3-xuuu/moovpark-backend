@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationR
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AllowanceLine;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetWorkUnitsRequest;
 import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.AllowanceView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollOverview;
@@ -232,7 +233,7 @@ public class PayrollServiceImpl implements PayrollService {
      *               {@code staffRepository.findByIdAndRootScopeWithUser}.
      */
     private record Subject(PayrollSubjectType type, Integer id, String name, String position,
-                           String email, String phone, Integer rootId, boolean active) {}
+                           String email, String phone, Integer rootId, Integer branchId, boolean active) {}
 
     /**
      * Trạng thái kỳ mà người nhận lương được phép xem phiếu của chính mình.
@@ -246,14 +247,14 @@ public class PayrollServiceImpl implements PayrollService {
 
     private static Subject toSubject(Staff s) {
         return new Subject(PayrollSubjectType.STAFF, s.getId(), s.getFullName(), s.getPosition(),
-                s.getEmail(), s.getPhone(), null, s.isActive());
+                s.getEmail(), s.getPhone(), null, s.getPartnerId(), s.isActive());
     }
 
     private static Subject toSubject(Teacher t) {
         // Giáo viên không có cột "chức danh"; chuyên môn là thứ gần nghĩa nhất và
         // là thứ người nhận phiếu mong thấy ở ô đó.
         return new Subject(PayrollSubjectType.TEACHER, t.getId(), t.getFullName(), t.getAreaOfExpertise(),
-                t.getEmail(), t.getPhoneNumber(), t.getRootTenantId(), t.isActive());
+                t.getEmail(), t.getPhoneNumber(), t.getRootTenantId(), t.getRootTenantId(), t.isActive());
     }
 
     /** null = STAFF — giữ tương thích với client phát hành trước khi có giáo viên. */
@@ -513,7 +514,7 @@ public class PayrollServiceImpl implements PayrollService {
                     if (existing == null) {
                         itemRepository.save(PayrollItem.builder()
                                 .periodId(payrollPeriod.getId())
-                                .partnerId(ctx.rootId())
+                                .partnerId(subject.branchId())
                                 .staffId(subject.id())
                                 .subjectType(subject.type())
                                 .itemType(a.getItemType())
@@ -539,12 +540,20 @@ public class PayrollServiceImpl implements PayrollService {
             // BASE của kỳ: lương tháng, hoặc số buổi dạy × đơn giá (giáo viên PER_SESSION).
             BigDecimal baseAmount = null;
             String baseNote = null;
+            PayrollPayType basePayType = null;
+            BigDecimal workUnits = null;
             if (effective.isPresent()) {
                 StaffCompensation comp = effective.get();
+                basePayType = comp.getPayType() == null ? PayrollPayType.MONTHLY : comp.getPayType();
                 if (comp.getPayType() == PayrollPayType.PER_SESSION) {
                     long sessions = classScheduleRepository.countTaughtSessions(subject.id(), period, asOf);
+                    workUnits = BigDecimal.valueOf(sessions);
                     baseAmount = comp.getBaseAmount().multiply(BigDecimal.valueOf(sessions));
                     baseNote = sessions + " x " + MONEY.format(comp.getBaseAmount());
+                } else if (isPartTime(basePayType)) {
+                    workUnits = existingBase.map(PayrollItem::getWorkUnits).orElse(BigDecimal.ZERO);
+                    baseAmount = comp.getBaseAmount().multiply(workUnits).setScale(2, RoundingMode.HALF_UP);
+                    baseNote = workUnits.stripTrailingZeros().toPlainString() + " x " + MONEY.format(comp.getBaseAmount());
                 } else {
                     baseAmount = comp.getBaseAmount();
                 }
@@ -556,9 +565,13 @@ public class PayrollServiceImpl implements PayrollService {
                     itemRepository.delete(base);
                 } else if (base.getAmount().compareTo(baseAmount) != 0
                         || !base.getCurrency().equals(effective.get().getCurrency())
-                        || !Objects.equals(base.getNote(), baseNote)) {
+                        || !Objects.equals(base.getNote(), baseNote)
+                        || base.getPayType() != basePayType
+                        || !Objects.equals(base.getWorkUnits(), workUnits)) {
                     base.setAmount(baseAmount);
                     base.setBaseAmount(effective.get().getBaseAmount());
+                    base.setPayType(basePayType);
+                    base.setWorkUnits(workUnits);
                     base.setCurrency(effective.get().getCurrency());
                     base.setNote(baseNote);
                     itemRepository.save(base);
@@ -566,7 +579,7 @@ public class PayrollServiceImpl implements PayrollService {
             } else if (baseAmount != null) {
                 itemRepository.save(PayrollItem.builder()
                         .periodId(payrollPeriod.getId())
-                        .partnerId(ctx.rootId())
+                        .partnerId(subject.branchId())
                         .staffId(subject.id())
                         .subjectType(subject.type())
                         .itemType(PayrollItemType.BASE)
@@ -575,6 +588,8 @@ public class PayrollServiceImpl implements PayrollService {
                         .amount(baseAmount)
                         .currency(effective.get().getCurrency())
                         .baseAmount(effective.get().getBaseAmount())
+                        .payType(basePayType)
+                        .workUnits(workUnits)
                         .note(baseNote)
                         .createdBy(caller.getId())
                         .build());
@@ -594,7 +609,7 @@ public class PayrollServiceImpl implements PayrollService {
                 if (existingRule == null) {
                     itemRepository.save(PayrollItem.builder()
                             .periodId(payrollPeriod.getId())
-                            .partnerId(ctx.rootId())
+                            .partnerId(subject.branchId())
                             .staffId(subject.id())
                             .subjectType(subject.type())
                             .itemType(PayrollItemType.DEDUCTION)
@@ -819,6 +834,51 @@ public class PayrollServiceImpl implements PayrollService {
         audit(period.getPartnerId(), period.getId(), item.getId(), "ITEM_UPDATED", caller,
                 subject.name() + ": " + item.getItemType() + " " + MONEY.format(before) + " → " + MONEY.format(item.getAmount()));
         return toItemView(item, subject.name());
+    }
+
+    @Override
+    @Transactional
+    public PeriodDetail setWorkUnits(User caller, Integer periodId, SetWorkUnitsRequest request) {
+        CallerContext ctx = requireManagerWithPlan(caller);
+        PayrollPeriod period = findOwnedPeriod(caller, periodId);
+        if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
+            throw new BusinessException("Work units can only be changed while the payroll period is DRAFT.");
+        }
+        PayrollSubjectType type = subjectTypeOrStaff(request.subjectType());
+        assertNotEditingSelfPayslip(ctx, type, request.staffId());
+        PayrollItem base = itemRepository.findByPeriodIdAndSubjectTypeAndStaffIdAndItemType(
+                        periodId, type, request.staffId(), PayrollItemType.BASE)
+                .orElseThrow(() -> new ResourceNotFoundException("BASE payroll item not found."));
+        if (!isPartTime(base.getPayType()) || base.getBaseAmount() == null) {
+            throw new BusinessException("Work units only apply to hourly, daily or weekly contracts.");
+        }
+        BigDecimal units = request.workUnits().setScale(2, RoundingMode.HALF_UP);
+        base.setWorkUnits(units);
+        base.setAmount(base.getBaseAmount().multiply(units).setScale(2, RoundingMode.HALF_UP));
+        base.setNote(units.stripTrailingZeros().toPlainString() + " x " + MONEY.format(base.getBaseAmount()));
+        itemRepository.save(base);
+
+        for (PayrollItem deduction : itemRepository.findByPeriodIdAndRuleIdIsNotNull(periodId)) {
+            if (deduction.getSubjectType() != type || !deduction.getStaffId().equals(request.staffId())) continue;
+            PayrollDeductionRule rule = ruleRepository.findById(deduction.getRuleId()).orElse(null);
+            BigDecimal amount = base.getAmount().multiply(deduction.getRulePercent())
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+            if (rule != null && rule.getCapAmount() != null && amount.compareTo(rule.getCapAmount()) > 0) {
+                amount = rule.getCapAmount();
+            }
+            deduction.setAmount(amount);
+            deduction.setBaseAmount(base.getAmount());
+            itemRepository.save(deduction);
+        }
+        recomputeTotals(period);
+        Subject subject = requireSubject(type, request.staffId(), period.getPartnerId());
+        audit(period.getPartnerId(), periodId, base.getId(), "WORK_UNITS_UPDATED", caller,
+                subject.name() + ": " + base.getPayType() + " " + units + " x " + base.getBaseAmount());
+        return buildPeriodDetail(period);
+    }
+
+    private static boolean isPartTime(PayrollPayType type) {
+        return type == PayrollPayType.HOURLY || type == PayrollPayType.DAILY || type == PayrollPayType.WEEKLY;
     }
 
     // ─────────────────────────── Import / Export Excel ───────────────────────────
@@ -1100,6 +1160,12 @@ public class PayrollServiceImpl implements PayrollService {
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("The payroll period is not in DRAFT status.");
+        }
+        boolean missingPartTimeUnits = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(periodId).stream()
+                .anyMatch(i -> i.getItemType() == PayrollItemType.BASE && isPartTime(i.getPayType())
+                        && (i.getWorkUnits() == null || i.getWorkUnits().signum() == 0));
+        if (missingPartTimeUnits) {
+            throw new BusinessException("Enter work units for every hourly, daily or weekly worker before locking the period.");
         }
         recomputeTotals(period);
         period.setStatus(PayrollPeriodStatus.LOCKED);
@@ -1385,7 +1451,7 @@ public class PayrollServiceImpl implements PayrollService {
                         subject != null ? subject.position() : null,
                         paidAtByKey.get(k));
             });
-            acc.add(item.getItemType(), item.getAmount());
+            acc.add(item);
         }
 
         List<StaffRow> rows = accumulators.values().stream()
@@ -1710,6 +1776,9 @@ public class PayrollServiceImpl implements PayrollService {
         private BigDecimal bonus = BigDecimal.ZERO;
         private BigDecimal deduction = BigDecimal.ZERO;
         private BigDecimal adjustment = BigDecimal.ZERO;
+        private PayrollPayType payType;
+        private BigDecimal unitRate;
+        private BigDecimal workUnits;
 
         private final LocalDateTime paidAt;
 
@@ -1724,9 +1793,15 @@ public class PayrollServiceImpl implements PayrollService {
             this.position = position;
         }
 
-        void add(PayrollItemType type, BigDecimal amount) {
-            switch (type) {
-                case BASE -> base = base.add(amount);
+        void add(PayrollItem item) {
+            BigDecimal amount = item.getAmount();
+            switch (item.getItemType()) {
+                case BASE -> {
+                    base = base.add(amount);
+                    payType = item.getPayType();
+                    unitRate = item.getBaseAmount();
+                    workUnits = item.getWorkUnits();
+                }
                 case ALLOWANCE -> allowance = allowance.add(amount);
                 case COMMISSION -> commission = commission.add(amount);
                 case BONUS -> bonus = bonus.add(amount);
@@ -1738,7 +1813,8 @@ public class PayrollServiceImpl implements PayrollService {
         StaffRow build() {
             BigDecimal net = base.add(allowance).add(commission).add(bonus).add(adjustment).subtract(deduction);
             return new StaffRow(staffId, subjectType, branchId, branchName, staffName, position,
-                    base, allowance, commission, bonus, deduction, adjustment, net, paidAt);
+                    base, allowance, commission, bonus, deduction, adjustment, net,
+                    payType, unitRate, workUnits, paidAt);
         }
     }
 }

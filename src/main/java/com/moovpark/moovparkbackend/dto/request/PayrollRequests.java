@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -61,6 +62,13 @@ public class PayrollRequests {
             BigDecimal amount,
             String label,
             String note
+    ) {}
+
+    /** Ghi nhận số giờ/ngày/tuần thực tế cho BASE part-time trong kỳ DRAFT. */
+    public record SetWorkUnitsRequest(
+            @NotNull Integer staffId,
+            PayrollSubjectType subjectType,
+            @NotNull @PositiveOrZero BigDecimal workUnits
     ) {}
 
     /** Tạo kỳ lương tháng (generate BASE cho toàn bộ staff đang active). */

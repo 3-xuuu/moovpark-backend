@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
+import com.moovpark.moovparkbackend.repositories.PayrollItemRepository;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -39,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -69,6 +71,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     private final RevenueLedgerRepository revenueLedgerRepository;
     private final ReviewRepository reviewRepository;
     private final RegistrationRequestRepository registrationRequestRepository;
+    private final PayrollItemRepository payrollItemRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -196,8 +199,8 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     public TrendResponse getTrend(User caller, LocalDate from, LocalDate to, MetricKey metric, String granularity,
                                   List<Integer> requestedBranchIds) {
         if (metric != MetricKey.REVENUE && metric != MetricKey.SATISFACTION
-                && metric != MetricKey.ENROLLMENT_NET) {
-            throw new BusinessException("Trend supports REVENUE, ENROLLMENT_NET and SATISFACTION only.");
+                && metric != MetricKey.ENROLLMENT_NET && metric != MetricKey.STAFF_COST_RATIO) {
+            throw new BusinessException("Unsupported trend metric.");
         }
         CallerContext ctx = callerContextService.resolve(caller);
         List<Integer> visible = ctx.visiblePartnerIds();
@@ -206,7 +209,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         if (requestedBranchIds != null && selected.size() != requestedBranchIds.stream().distinct().count()) {
             throw new ForbiddenException("One or more requested branches are outside your visible scope.");
         }
-        String bucket = switch (granularity == null ? "MONTH" : granularity.toUpperCase()) {
+        String bucket = metric == MetricKey.STAFF_COST_RATIO ? "month" : switch (granularity == null ? "MONTH" : granularity.toUpperCase()) {
             case "DAY" -> "day";
             case "WEEK" -> "week";
             default -> "month";
@@ -224,14 +227,39 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                             to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
                     .collect(Collectors.groupingBy(ReviewRepository.BranchTrendRow::getBranchId,
                             Collectors.mapping(r -> new TrendPoint(r.getBucket(), BigDecimal.valueOf(r.getValue())), Collectors.toList())));
-        } else {
+        } else if (metric == MetricKey.ENROLLMENT_NET) {
             points = enrollmentTrend(ctx.rootId(), selected, from, to, bucket);
+        } else {
+            points = staffCostRatioTrend(ctx.rootId(), selected, from, to);
         }
         List<TrendSeries> series = selected.stream().map(id -> new TrendSeries(id,
                 names.getOrDefault(id, "#" + id), points.getOrDefault(id, List.of()))).toList();
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
         return new TrendResponse(metric, bucket.toUpperCase(),
                 CurrencyResolver.fromCountry(root == null ? null : root.getCountry()), from, to, series);
+    }
+
+    /** Payroll là sổ theo tháng, nên tỷ lệ luôn dùng doanh thu trọn tháng và chỉ lấy kỳ đã chốt. */
+    private Map<Integer, List<TrendPoint>> staffCostRatioTrend(Integer rootId, List<Integer> branchIds,
+                                                               LocalDate from, LocalDate to) {
+        LocalDate fromMonth = from.withDayOfMonth(1);
+        LocalDate toMonth = to.withDayOfMonth(1);
+        var revenueRows = revenueLedgerRepository.revenueTrend(rootId, branchIds, fromMonth.atStartOfDay(),
+                toMonth.plusMonths(1).atStartOfDay().minusNanos(1), "month");
+        Map<String, BigDecimal> revenue = revenueRows.stream().collect(Collectors.toMap(
+                r -> r.getBranchId() + ":" + r.getBucket(), RevenueLedgerRepository.BranchTrendRow::getValue,
+                BigDecimal::add));
+        Map<Integer, List<TrendPoint>> result = new java.util.HashMap<>();
+        for (PayrollItemRepository.BranchTrendRow cost :
+                payrollItemRepository.staffCostTrend(rootId, branchIds, fromMonth, toMonth)) {
+            BigDecimal monthRevenue = revenue.get(cost.getBranchId() + ":" + cost.getBucket());
+            if (monthRevenue == null || monthRevenue.signum() == 0) continue;
+            BigDecimal ratio = cost.getValue().multiply(BigDecimal.valueOf(100))
+                    .divide(monthRevenue, 2, RoundingMode.HALF_UP);
+            result.computeIfAbsent(cost.getBranchId(), ignored -> new ArrayList<>())
+                    .add(new TrendPoint(cost.getBucket(), ratio));
+        }
+        return result;
     }
 
     private Map<Integer, List<TrendPoint>> enrollmentTrend(Integer rootId, List<Integer> branchIds,
