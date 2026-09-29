@@ -59,8 +59,13 @@ public enum DelegatedCapability {
     /** Tự đăng tin và xử lý ứng viên của chi nhánh; root vẫn nhìn thấy toàn chuỗi. */
     MANAGE_RECRUITMENT("Manage recruitment"),
 
-    /** Đề xuất phụ cấp/thưởng/trừ cho staff branch; root vẫn là bên duyệt và chi. */
-    PREPARE_BRANCH_PAYROLL("Prepare branch payroll data"),
+    /**
+     * Chi nhánh tự chạy bảng lương (P4.10, docs/ROLE_FUNCTION_MAP.md §11.13): có kỳ lương
+     * riêng — tự ký hợp đồng, đặt khấu trừ, tính, chốt, chi; TRỤ SỞ duyệt. Tắt thì trụ sở trả
+     * lương nhân viên + buổi dạy của chi nhánh. Tên enum giữ nguyên để không phải migrate
+     * dữ liệu {@code delegated_capabilities} đã lưu.
+     */
+    PREPARE_BRANCH_PAYROLL("Run branch payroll"),
 
     /** Tự gửi thông báo cho LỚP của chi nhánh (Phase 7 — bắt buộc nhắm theo lớp). */
     MANAGE_NOTIFICATIONS("Manage notifications"),

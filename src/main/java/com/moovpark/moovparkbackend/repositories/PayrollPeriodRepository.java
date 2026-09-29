@@ -14,4 +14,10 @@ public interface PayrollPeriodRepository extends JpaRepository<PayrollPeriod, In
     Optional<PayrollPeriod> findByPartnerIdAndPeriod(Integer partnerId, LocalDate period);
 
     List<PayrollPeriod> findByPartnerIdOrderByPeriodDesc(Integer partnerId);
+
+    /** Root xem kỳ của mình + kỳ các chi nhánh tự chạy lương (P4.10). */
+    List<PayrollPeriod> findByPartnerIdInOrderByPeriodDesc(java.util.Collection<Integer> partnerIds);
+
+    long countByPartnerIdInAndStatus(java.util.Collection<Integer> partnerIds,
+                                     com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus status);
 }

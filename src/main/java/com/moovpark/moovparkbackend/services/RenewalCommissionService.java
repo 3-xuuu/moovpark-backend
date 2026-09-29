@@ -27,7 +27,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -81,17 +80,27 @@ public class RenewalCommissionService {
     /**
      * Ghi hoa hồng tái tục cho mọi khoản đã thu trong tháng của kỳ này.
      *
+     * @param coveredNodeIds node mà kỳ lương này trả (P4.10, docs/ROLE_FUNCTION_MAP.md §11.13):
+     *                       kỳ của root = root + chi nhánh CHƯA tự chạy lương; kỳ của chi nhánh
+     *                       = đúng chi nhánh đó. Tính trên cả cây thì khoản thu của chi nhánh tự
+     *                       chạy lương sẽ được trả hai lần — ở kỳ root và ở kỳ chi nhánh.
      * @return số dòng vừa ghi thêm (0 khi trung tâm tắt hoa hồng hoặc đã ghi đủ)
      */
     @Transactional
-    public int accrueFor(PayrollPeriod period) {
-        Partner root = partnerRepository.findById(period.getPartnerId()).orElse(null);
+    public int accrueFor(PayrollPeriod period, List<Integer> coveredNodeIds) {
+        Partner node = partnerRepository.findById(period.getPartnerId()).orElse(null);
+        if (node == null) return 0;
+        // Tỷ lệ là chính sách CẢ CHUỖI, luôn đặt ở root — kể cả khi kỳ lương là của chi nhánh
+        //   (cột của chi nhánh luôn 0, đọc nó là tắt hoa hồng cho mọi chi nhánh).
+        Partner root = node.getParentId() == null
+                ? node
+                : partnerRepository.findById(node.getParentId()).orElse(null);
         if (root == null) return 0;
 
         BigDecimal percent = root.getRenewalCommissionPercent();
         if (percent == null || percent.signum() <= 0) return 0; // trung tâm chưa bật
 
-        List<Integer> partnerIds = treeOf(root);
+        List<Integer> partnerIds = coveredNodeIds;
         LocalDateTime from = period.getPeriod().withDayOfMonth(1).atStartOfDay();
         // Nửa khoảng [đầu tháng, đầu tháng sau) diễn đạt bằng cận trên inclusive:
         // JPA Between là inclusive hai đầu, trừ 1 nano để không nuốt sang tháng sau.
@@ -206,14 +215,6 @@ public class RenewalCommissionService {
     private Integer teacherOfClass(Integer classId) {
         if (classId == null) return null;
         return classRepository.findById(classId).map(c -> c.getTeacherId()).orElse(null);
-    }
-
-    /** Root + các chi nhánh trực thuộc — phạm vi tiền mà kỳ lương của root bao phủ. */
-    private List<Integer> treeOf(Partner root) {
-        List<Integer> ids = new ArrayList<>();
-        ids.add(root.getId());
-        partnerRepository.findByParentId(root.getId()).forEach(child -> ids.add(child.getId()));
-        return ids;
     }
 
     /** VND không có phần lẻ; đồng tiền 2 chữ số thập phân giữ nguyên phần lẻ. */

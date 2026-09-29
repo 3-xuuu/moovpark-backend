@@ -34,7 +34,7 @@ public interface PayrollItemRepository extends JpaRepository<PayrollItem, Intege
                    COALESCE(SUM(CASE WHEN i.item_type = 'DEDUCTION' THEN -ABS(i.amount) ELSE i.amount END), 0) AS value
             FROM payroll_items i
             JOIN payroll_periods p ON p.id = i.period_id
-            WHERE p.partner_id = :rootId
+            WHERE (p.partner_id = :rootId OR p.partner_id IN (:branchIds))
               AND i.partner_id IN (:branchIds)
               AND p.status IN ('LOCKED', 'APPROVED', 'PAID')
               AND p.period BETWEEN :fromMonth AND :toMonth

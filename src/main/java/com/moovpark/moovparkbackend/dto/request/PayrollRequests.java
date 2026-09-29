@@ -91,13 +91,4 @@ public class PayrollRequests {
     public record SetRenewalCommissionRequest(
             @NotNull BigDecimal percent
     ) {}
-
-    public record BranchProposalRequest(
-            @NotNull Integer staffId,
-            @NotBlank String period,
-            @NotNull PayrollItemType itemType,
-            @NotNull @Positive BigDecimal amount,
-            String label,
-            String note
-    ) {}
 }

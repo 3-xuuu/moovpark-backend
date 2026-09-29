@@ -92,7 +92,7 @@ class RenewalCommissionServiceTest {
         givenPaidCharges(current);
         givenPreviousEnrolment(current);
 
-        int created = service.accrueFor(period);
+        int created = service.accrueFor(period, List.of(ROOT_ID));
 
         assertThat(created).isEqualTo(1);
         PayrollItem saved = capturedItem();
@@ -119,7 +119,7 @@ class RenewalCommissionServiceTest {
                         any(), anyList(), any(), any()))
                 .thenReturn(Optional.empty());
 
-        assertThat(service.accrueFor(period)).isZero();
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
         verify(payrollItemRepository, never()).save(any());
     }
 
@@ -132,7 +132,7 @@ class RenewalCommissionServiceTest {
                 PayrollItemType.COMMISSION, RenewalCommissionService.SOURCE_TUITION, 3L))
                 .thenReturn(true);
 
-        assertThat(service.accrueFor(period)).isZero();
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
         verify(payrollItemRepository, never()).save(any());
     }
 
@@ -140,7 +140,7 @@ class RenewalCommissionServiceTest {
     void percentZero_meansTheCentreNeverOptedIn_soNothingIsRead() {
         when(partnerRepository.findById(ROOT_ID)).thenReturn(Optional.of(root(BigDecimal.ZERO)));
 
-        assertThat(service.accrueFor(period)).isZero();
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
         // Không đọc dữ liệu tiền khi tính năng tắt.
         verifyNoInteractions(tuitionChargeRepository, topUpRequestRepository);
     }
@@ -152,7 +152,7 @@ class RenewalCommissionServiceTest {
         givenPaidCharges(current);
         givenPreviousEnrolment(current);
 
-        assertThat(service.accrueFor(period)).isZero();
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
         verify(payrollItemRepository, never()).save(any());
     }
 
@@ -173,7 +173,7 @@ class RenewalCommissionServiceTest {
         key.setClassId(OLD_CLASS_ID);
         when(moovPassKeyRepository.findById(8)).thenReturn(Optional.of(key));
 
-        assertThat(service.accrueFor(period)).isEqualTo(1);
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isEqualTo(1);
         PayrollItem saved = capturedItem();
         assertThat(saved.getSourceType()).isEqualTo(RenewalCommissionService.SOURCE_MOOVPASS_TOPUP);
         assertThat(saved.getAmount()).isEqualByComparingTo("50000");
@@ -186,7 +186,7 @@ class RenewalCommissionServiceTest {
         givenPreviousEnrolment(current);
         when(teacherRepository.findByIdAndRootTenantId(TEACHER_ID, ROOT_ID)).thenReturn(Optional.empty());
 
-        assertThat(service.accrueFor(period)).isZero();
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
         verify(payrollItemRepository, never()).save(any());
     }
 
