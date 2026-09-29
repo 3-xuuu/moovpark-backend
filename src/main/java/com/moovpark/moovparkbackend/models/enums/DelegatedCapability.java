@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.models.enums;
 
+import java.util.List;
+
 /**
  * DelegatedCapability — nhóm tính năng mà ROOT (Center/Complex) có thể UỶ QUYỀN
  * cho chi nhánh con (zone/sub-partner) tự quản lý (branch delegation Phase 2).
@@ -61,7 +63,37 @@ public enum DelegatedCapability {
     PREPARE_BRANCH_PAYROLL("Prepare branch payroll data"),
 
     /** Tự gửi thông báo cho LỚP của chi nhánh (Phase 7 — bắt buộc nhắm theo lớp). */
-    MANAGE_NOTIFICATIONS("Manage notifications");
+    MANAGE_NOTIFICATIONS("Manage notifications"),
+
+    /**
+     * Tự thêm giáo viên mới (hồ sơ vào pool của root, tự gán vào chi nhánh) và sửa/khoá
+     * giáo viên CHỈ dạy ở chi nhánh mình — docs/ROLE_FUNCTION_MAP.md §11.11.
+     *
+     * <p>WHY không cho sửa giáo viên dạy nhiều chi nhánh: chi nhánh A khoá nhầm người đang
+     * dạy ở chi nhánh B là mất lớp của B. Giáo viên dùng chung thì root quản.</p>
+     */
+    MANAGE_TEACHERS("Manage teachers");
+
+    /**
+     * Công tắc bật sẵn khi root tạo CHI NHÁNH của CENTER (§11, P4.8): chi nhánh tự vận hành
+     * ngay, root vẫn tắt được từng cái ở màn Chi nhánh.
+     *
+     * <p>Không có trong danh sách (root tự bật khi cần):
+     * <ul>
+     *   <li>{@link #MANAGE_BANK_ACCOUNTS}, {@link #MANAGE_PAYMENT_PROVIDER} — đổi nơi tiền về,
+     *       root phải xét từng chi nhánh.</li>
+     *   <li>{@link #MANAGE_CERTIFICATE_TEMPLATES} — mẫu chứng chỉ là nhận diện thương hiệu.</li>
+     * </ul>
+     *
+     * <p>WHY chỉ CENTER: khu của COMPLEX mặc định là khu tự vận hành — chỉ là khu vực trong tổ
+     * hợp, không có nhân sự/tiền riêng (§11.2), nên tạo ra với danh sách rỗng.</p>
+     */
+    public static List<DelegatedCapability> newBranchDefaults() {
+        return List.of(
+                MANAGE_STAFF, MANAGE_RECRUITMENT, MANAGE_TEACHERS, MANAGE_STUDENTS,
+                MANAGE_MOOVPASS, MANAGE_REPORTS, MANAGE_CERTIFICATES, MANAGE_NOTIFICATIONS,
+                PREPARE_BRANCH_PAYROLL);
+    }
 
     private final String label;
 

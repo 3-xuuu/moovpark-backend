@@ -248,6 +248,11 @@ public class PartnerServiceImpl implements PartnerService {
                 .planName(parent.getPlanName() != null ? parent.getPlanName() : "Trial")
                 .sourceLang(parent.getSourceLang())
                 .country(parent.getCountry())
+                // §11 P4.8: chi nhánh của CENTER tự vận hành ngay (root tắt được từng quyền);
+                //   khu của COMPLEX mặc định là khu tự vận hành nên không có quyền nào.
+                .delegatedCapabilities(parent.isCenter()
+                        ? new java.util.ArrayList<>(DelegatedCapability.newBranchDefaults())
+                        : new java.util.ArrayList<>())
                 .build();
         partnerRepository.save(partner);
 

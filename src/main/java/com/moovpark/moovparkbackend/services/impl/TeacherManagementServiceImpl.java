@@ -5,8 +5,10 @@ import com.moovpark.moovparkbackend.dto.request.PublicTeacherApplyRequest;
 import com.moovpark.moovparkbackend.dto.request.UpdateTeacherRequest;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.AssignmentStatus;
 import com.moovpark.moovparkbackend.models.enums.RequestType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
@@ -58,6 +60,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final FlexibleAddonService flexibleAddonService;
     private final ClassScheduleRepository classScheduleRepository;
     private final ClassRepository classRepository;
+    private final TeacherZoneAssignmentRepository assignmentRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     private void publishTeacherTranslation(Teacher teacher, String field, String text, Integer partnerId) {
@@ -136,6 +139,42 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     public void createTeacher(CreateTeacherRequest request, MultipartFile avatarFile,
                               MultipartFile[] certificateFiles, String[] certificateTitles,
                               Integer partnerId) {
+        createTeacherInPool(request, avatarFile, certificateFiles, certificateTitles, partnerId);
+    }
+
+    @Override
+    @Transactional
+    public void createTeacherForBranch(CreateTeacherRequest request, MultipartFile avatarFile,
+                                       MultipartFile[] certificateFiles, String[] certificateTitles,
+                                       Integer rootTenantId, Integer branchId, Integer assignedBy) {
+        if (!partnerRepository.existsByIdAndParentId(branchId, rootTenantId)) {
+            throw new BusinessException("Invalid branch or the branch is not under this center.");
+        }
+        Teacher teacher = createTeacherInPool(request, avatarFile, certificateFiles, certificateTitles, rootTenantId);
+        // Gán ngay trong cùng transaction: tách ra 2 lượt gọi thì lỗi ở bước gán sẽ để lại
+        //   giáo viên "mồ côi" mà chính chi nhánh vừa tạo cũng không nhìn thấy (danh sách của
+        //   chi nhánh lọc theo phân công).
+        assignmentRepository.save(TeacherZoneAssignment.builder()
+                .teacherId(teacher.getId())
+                .zoneId(branchId)
+                .assignedBy(assignedBy)
+                .build());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void assertManagedByBranch(Integer teacherId, Integer rootTenantId, Integer branchId) {
+        findOwnedTeacher(teacherId, rootTenantId);
+        List<Integer> zoneIds = assignmentRepository.findActiveZoneIds(teacherId, AssignmentStatus.ACTIVE);
+        if (zoneIds.isEmpty() || zoneIds.stream().anyMatch(z -> !z.equals(branchId))) {
+            throw new ForbiddenException(
+                    "This teacher also works at other branches — only the center can change this profile.");
+        }
+    }
+
+    private Teacher createTeacherInPool(CreateTeacherRequest request, MultipartFile avatarFile,
+                                        MultipartFile[] certificateFiles, String[] certificateTitles,
+                                        Integer partnerId) {
         // Quota gate (plan_limits): chan khi cham tran so GV cua goi.
         quotaValidator.assertCanAdd(QuotaResource.TEACHER, partnerId);
         // WHY email AS username: simpler mental model — one identifier for everything.
@@ -166,6 +205,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         log.info("Teacher created: name={}, partnerId={}, credentialEmailSent=true",
                 request.fullName(), partnerId);
         revalidationService.invalidateByPartnerId(partnerId);
+        return teacher;
     }
 
     /** WHY: Bi-directional sync — Teacher.isActive AND User.isActive must stay in sync. */

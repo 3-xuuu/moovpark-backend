@@ -65,8 +65,9 @@ public class StaffServiceImpl implements StaffService {
 
         JobCategory category = jobCategoryRepository.findById(request.jobCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Job category not found: " + request.jobCategoryId()));
+        // HR gắn chi nhánh được (§11.10, thay Q2): chi nhánh tự tuyển; HR chi nhánh chỉ thấy
+        //   tuyển dụng + nhân viên của chi nhánh mình vì mọi truy vấn đi theo node của HR.
         Integer targetPartnerId = resolveTargetBranch(request.branchId(), callerPartnerId);
-        assertHrAttachedToRoot(request.role(), targetPartnerId);
 
         Staff staff;
         if (category.isNeedsSystemAccount()) {
@@ -119,21 +120,6 @@ public class StaffServiceImpl implements StaffService {
      * cay tenant chi 2 cap (root → zone/sub-partner), khong co chau. Guard 1 cap
      * la du va re (1 exists query) — khong can de quy.</p>
      */
-    /**
-     * Quyết định Q2 (docs/ROLE_FUNCTION_MAP.md §6): HR chỉ gắn ROOT. HR quản pool giáo
-     * viên + tuyển dụng toàn chuỗi; gắn chi nhánh thì mọi thao tác pool bị chặn (L6) và
-     * tuyển dụng của chi nhánh đã có đường riêng qua chủ chi nhánh có MANAGE_RECRUITMENT.
-     */
-    private void assertHrAttachedToRoot(StaffRole role, Integer targetPartnerId) {
-        if (role != StaffRole.HR || targetPartnerId == null) return;
-        boolean isBranch = partnerRepository.findById(targetPartnerId)
-                .map(p -> p.getParentId() != null)
-                .orElse(false);
-        if (isBranch) {
-            throw new BusinessException("HR staff can only be attached to the center, not to a branch.");
-        }
-    }
-
     private Integer resolveTargetBranch(Integer branchId, Integer callerPartnerId) {
         if (branchId == null || branchId.equals(callerPartnerId)) {
             return callerPartnerId;
@@ -202,7 +188,6 @@ public class StaffServiceImpl implements StaffService {
         //   TÁI DỤNG resolveTargetBranch (validate branchId ∈ {caller} ∪ con-trực-tiếp):
         //   root đổi được trong cây mình; zone caller (không có con) → luôn giữ chính nó.
         staff.setPartnerId(resolveTargetBranch(request.branchId(), partnerId));
-        assertHrAttachedToRoot(staff.getRole(), staff.getPartnerId());
 
         return toSummary(staffRepository.save(staff));
     }

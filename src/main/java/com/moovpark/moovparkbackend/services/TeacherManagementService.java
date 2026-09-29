@@ -34,6 +34,15 @@ public interface TeacherManagementService {
     ToggleTeacherStatusResult toggleStatus(Integer teacherId, boolean active, Integer partnerId);
     void toggleShowOnWeb(Integer teacherId, boolean showOnWeb, Integer partnerId);
 
+    // ──── Chi nhánh tự quản giáo viên (docs/ROLE_FUNCTION_MAP.md §11.11, P4.8) ────
+    /** Tạo giáo viên vào pool của root và gán luôn vào chi nhánh tạo — cùng một transaction. */
+    void createTeacherForBranch(CreateTeacherRequest request, MultipartFile avatarFile,
+                                MultipartFile[] certificateFiles, String[] certificateTitles,
+                                Integer rootTenantId, Integer branchId, Integer assignedBy);
+
+    /** Chặn (403) nếu giáo viên không nằm trong pool, hoặc còn dạy ở chi nhánh khác ngoài {@code branchId}. */
+    void assertManagedByBranch(Integer teacherId, Integer rootTenantId, Integer branchId);
+
     // ──── Invitations (Premium) ────
     List<InvitableTeacher> listInvitableTeachers(Integer partnerId);
     void sendInvitation(Integer teacherId, Integer partnerId);

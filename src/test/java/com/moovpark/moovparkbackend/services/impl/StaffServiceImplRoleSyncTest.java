@@ -1,8 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.StaffRequests.UpdateStaffRequest;
-import com.moovpark.moovparkbackend.exceptions.BusinessException;
-import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
@@ -29,7 +27,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -83,12 +80,11 @@ class StaffServiceImplRoleSyncTest {
     }
 
     /**
-     * Q2 (docs/ROLE_FUNCTION_MAP.md §6): HR chỉ gắn root. Chuyển một HR sang chi nhánh
-     * (hoặc đổi người ở chi nhánh thành HR) phải bị từ chối — HR ở chi nhánh không làm
-     * được việc pool giáo viên (L6) mà vẫn có quyền nhân sự.
+     * §11.10 (thay Q2, 2026-09-29): chi nhánh tự tuyển nên HR được gắn ở chi nhánh. Chuyển một
+     * HR từ root sang chi nhánh phải thành công.
      */
     @Test
-    void hrCannotBeAttachedToABranch() {
+    void hrCanBeAttachedToABranch() {
         Staff staff = Staff.builder()
                 .id(8)
                 .partnerId(1)
@@ -96,18 +92,16 @@ class StaffServiceImplRoleSyncTest {
                 .isActive(true)
                 .build();
         when(staffRepository.findByIdAndRootScopeWithUser(8, 1)).thenReturn(Optional.of(staff));
+        when(staffRepository.save(any(Staff.class))).thenAnswer(invocation -> invocation.getArgument(0));
         User owner = User.builder().id(1).username("owner@example.test").roles(Set.of(UserRole.CENTER)).build();
         when(callerContextService.resolve(owner)).thenReturn(
                 new CallerContext(1, 1, true, null, null, true, "Center", "Center"));
         when(partnerRepository.existsByIdAndParentId(2, 1)).thenReturn(true);
-        Partner branch = Partner.builder().parentId(1).build();
-        branch.setId(2);
-        when(partnerRepository.findById(2)).thenReturn(Optional.of(branch));
 
-        assertThatThrownBy(() -> service.updateStaff(8,
+        service.updateStaff(8,
                 new UpdateStaffRequest(null, null, null, null, null, null, null, 2),
-                1, owner))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("HR");
+                1, owner);
+
+        assertThat(staff.getPartnerId()).isEqualTo(2);
     }
 }

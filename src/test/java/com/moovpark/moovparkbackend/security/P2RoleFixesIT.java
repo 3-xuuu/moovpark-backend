@@ -2,7 +2,11 @@ package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Teacher;
+import com.moovpark.moovparkbackend.models.TeacherZoneAssignment;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.repositories.TeacherZoneAssignmentRepository;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.QuotaSnapshot;
@@ -10,6 +14,7 @@ import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.ResolvedQu
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
@@ -25,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 
 /**
  * P2 (docs/ROLE_FUNCTION_MAP.md §7) — các lỗi quyền đi qua SecurityFilterChain + method
@@ -36,9 +42,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 class P2RoleFixesIT extends RoleAuditTestSupport {
 
+    @Autowired TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
+
     @Test
-    @DisplayName("L6: học vụ gắn CHI NHÁNH tạo giáo viên → 403 (pool giáo viên chỉ quản ở root)")
-    void branchAcademicCannotCreateTeacher() throws Exception {
+    @DisplayName("L6/P4.8: chi nhánh CHƯA được bật công tắc Giáo viên → học vụ chi nhánh tạo giáo viên bị 403")
+    void branchAcademicCannotCreateTeacherWithoutCapability() throws Exception {
         Partner root = rootCenter("P2A");
         Partner branch = branchOf(root, "P2A-branch");
         User academic = staffOf(branch, StaffRole.ACADEMIC);
@@ -49,8 +57,73 @@ class P2RoleFixesIT extends RoleAuditTestSupport {
                         .header("Authorization", bearer(academic)))
                 .andReturn();
 
-        assertEquals(403, r.getResponse().getStatus(),
-                "Học vụ chi nhánh không được tạo GV — trước đây GV bị neo rootTenantId = chi nhánh. body=" + body(r));
+        assertEquals(403, r.getResponse().getStatus(), "body=" + body(r));
+    }
+
+    @Test
+    @DisplayName("P4.8: chi nhánh có công tắc Giáo viên → GV mới vào pool ROOT và tự gán vào chi nhánh")
+    void branchWithCapabilityCreatesTeacherInRootPool() throws Exception {
+        Partner root = rootCenter("P2F");
+        Partner branch = withCaps(branchOf(root, "P2F-branch"), DelegatedCapability.MANAGE_TEACHERS);
+        String email = "gv-" + uid() + "@p2.test";
+
+        MvcResult r = mockMvc.perform(multipart("/api/partner/teachers")
+                        .file(json("teacher", """
+                                {"fullName":"GV Ha Noi","email":"%s"}""".formatted(email)))
+                        .header("Authorization", bearer(ownerUserOf(branch))))
+                .andReturn();
+
+        assertEquals(201, r.getResponse().getStatus(), "body=" + body(r));
+        Teacher created = teacherRepository.findAll().stream()
+                .filter(t -> email.equals(t.getEmail())).findFirst().orElseThrow();
+        // L6: pool vẫn là của root, KHÔNG phải của chi nhánh.
+        assertEquals(root.getId(), created.getRootTenantId());
+        assertTrue(teacherZoneAssignmentRepository.findByTeacherIdAndZoneId(created.getId(), branch.getId()).isPresent(),
+                "GV do chi nhánh tạo phải được gán ngay vào chi nhánh đó");
+    }
+
+    @Test
+    @DisplayName("P4.8: chi nhánh KHÔNG khoá được giáo viên còn dạy ở chi nhánh khác → 403")
+    void branchCannotChangeSharedTeacher() throws Exception {
+        Partner root = rootCenter("P2G");
+        Partner hcm = withCaps(branchOf(root, "P2G-hcm"), DelegatedCapability.MANAGE_TEACHERS);
+        Partner hn = branchOf(root, "P2G-hn");
+        Integer teacherId = teacherIdOf(teacherOf(root));
+        assign(teacherId, hcm);
+        assign(teacherId, hn);
+
+        MvcResult r = mockMvc.perform(patch("/api/partner/teachers/" + teacherId + "/status")
+                        .param("active", "false")
+                        .header("Authorization", bearer(ownerUserOf(hcm))))
+                .andReturn();
+
+        assertEquals(403, r.getResponse().getStatus(), "body=" + body(r));
+    }
+
+    @Test
+    @DisplayName("P4.8: chi nhánh khoá được giáo viên CHỈ dạy ở chi nhánh mình")
+    void branchChangesOwnTeacher() throws Exception {
+        Partner root = rootCenter("P2H");
+        Partner hcm = withCaps(branchOf(root, "P2H-hcm"), DelegatedCapability.MANAGE_TEACHERS);
+        Integer teacherId = teacherIdOf(teacherOf(root));
+        assign(teacherId, hcm);
+
+        MvcResult r = mockMvc.perform(patch("/api/partner/teachers/" + teacherId + "/status")
+                        .param("active", "false")
+                        .header("Authorization", bearer(ownerUserOf(hcm))))
+                .andReturn();
+
+        assertEquals(200, r.getResponse().getStatus(), "body=" + body(r));
+    }
+
+    private Partner withCaps(Partner branch, DelegatedCapability... caps) {
+        branch.setDelegatedCapabilities(new java.util.ArrayList<>(List.of(caps)));
+        return partnerRepository.save(branch);
+    }
+
+    private void assign(Integer teacherId, Partner zone) {
+        teacherZoneAssignmentRepository.save(TeacherZoneAssignment.builder()
+                .teacherId(teacherId).zoneId(zone.getId()).build());
     }
 
     @Test
