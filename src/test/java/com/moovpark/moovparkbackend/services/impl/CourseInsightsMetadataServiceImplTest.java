@@ -88,6 +88,25 @@ class CourseInsightsMetadataServiceImplTest {
                 .hasMessageContaining("both prerequisite and next");
     }
 
+    @Test
+    void update_allowsIncompleteMetadataAndNormalizesNullCollections() {
+        Course target = course(10);
+        when(courseRepository.findByIdAndPartnerId(10, 7)).thenReturn(Optional.of(target));
+        when(courseRepository.findByPartnerId(7)).thenReturn(List.of(target));
+        when(skillDimensionService.validateCanonicalKeys(null)).thenReturn(List.of());
+        when(courseRepository.save(target)).thenReturn(target);
+
+        var result = service.update(10, 7,
+                new UpdateCourseInsightsMetadataRequest(null, null, null, null, null, null));
+
+        assertThat(result.minAge()).isNull();
+        assertThat(result.maxAge()).isNull();
+        assertThat(result.levelOrder()).isNull();
+        assertThat(result.prerequisiteCourseIds()).isEmpty();
+        assertThat(result.nextCourseIds()).isEmpty();
+        assertThat(result.targetSkills()).isEmpty();
+    }
+
     private UpdateCourseInsightsMetadataRequest request(List<Integer> prerequisites, List<Integer> next) {
         return new UpdateCourseInsightsMetadataRequest(8, 12, 1, prerequisites, next, List.of());
     }

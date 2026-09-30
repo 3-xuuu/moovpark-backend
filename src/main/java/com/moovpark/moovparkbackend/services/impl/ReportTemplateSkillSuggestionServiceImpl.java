@@ -124,6 +124,9 @@ public class ReportTemplateSkillSuggestionServiceImpl implements ReportTemplateS
             if (section == null || suggestion == null) {
                 throw new BusinessException("No skill suggestion for template section: " + item.sectionId());
             }
+            if (!"PENDING".equals(suggestion.getStatus())) {
+                throw new BusinessException("Skill suggestion was already reviewed: " + item.sectionId());
+            }
             String decision = item.decision().trim().toUpperCase(Locale.ROOT);
             if (!REVIEW_DECISIONS.contains(decision)) {
                 throw new BusinessException("Skill suggestion decision must be ACCEPT or REJECT.");

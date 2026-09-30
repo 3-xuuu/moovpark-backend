@@ -113,6 +113,53 @@ class ReportTemplateSkillSuggestionServiceImplTest {
         verify(templateRepository).save(template);
     }
 
+    @Test
+    void review_ambiguousSuggestionRequiresAnExplicitCanonicalOverride() {
+        ReportTemplate template = template();
+        var ambiguous = suggestion(100, null);
+        when(templateRepository.findWithSectionsByIdAndOwnScope(90, 7, null)).thenReturn(Optional.of(template));
+        when(suggestionRepository.findByTemplateIdOrderBySectionIdAsc(90)).thenReturn(List.of(ambiguous));
+
+        assertThatThrownBy(() -> service.review(90,
+                new ReviewRequest(List.of(new ReviewDecision(100, "ACCEPT", null))),
+                7, null, 501))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("required to accept an ambiguous suggestion");
+        verify(templateRepository, never()).save(any());
+
+        when(skillDimensionService.validateOptionalCanonicalKey("confidence")).thenReturn("confidence");
+        var reviewed = service.review(90,
+                new ReviewRequest(List.of(new ReviewDecision(100, "ACCEPT", "confidence"))),
+                7, null, 501);
+
+        assertThat(template.getSections().getFirst().getSkillKey()).isEqualTo("confidence");
+        assertThat(reviewed).singleElement().satisfies(row -> {
+            assertThat(row.suggestedSkillKey()).isEqualTo("confidence");
+            assertThat(row.status()).isEqualTo("ACCEPTED");
+        });
+    }
+
+    @Test
+    void review_rejectsAlreadyReviewedSuggestionToKeepStatusAndMappingConsistent() {
+        ReportTemplate template = template();
+        template.getSections().getFirst().setSkillKey("logic");
+        var accepted = suggestion(100, "logic");
+        accepted.setStatus("ACCEPTED");
+        when(templateRepository.findWithSectionsByIdAndOwnScope(90, 7, null)).thenReturn(Optional.of(template));
+        when(suggestionRepository.findByTemplateIdOrderBySectionIdAsc(90)).thenReturn(List.of(accepted));
+
+        assertThatThrownBy(() -> service.review(90,
+                new ReviewRequest(List.of(new ReviewDecision(100, "REJECT", null))),
+                7, null, 501))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("already reviewed");
+
+        assertThat(template.getSections().getFirst().getSkillKey()).isEqualTo("logic");
+        assertThat(accepted.getStatus()).isEqualTo("ACCEPTED");
+        verify(templateRepository, never()).save(any());
+        verify(suggestionRepository, never()).saveAll(any());
+    }
+
     private ReportTemplate template() {
         ReportTemplateSection section = ReportTemplateSection.builder()
                 .heading("Thinking").sortOrder(0)
