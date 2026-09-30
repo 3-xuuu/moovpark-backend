@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -519,6 +520,12 @@ public class AcademicServiceImpl implements AcademicService {
                 .title(newTitle)
                 .level(source.getLevel())
                 .totalLessons(source.getTotalLessons())
+                .minAge(source.getMinAge())
+                .maxAge(source.getMaxAge())
+                .levelOrder(source.getLevelOrder())
+                .prerequisiteCourseIds(new ArrayList<>(source.getPrerequisiteCourseIds()))
+                .nextCourseIds(new ArrayList<>(source.getNextCourseIds()))
+                .targetSkills(new ArrayList<>(source.getTargetSkills()))
                 .activities(source.getActivities())
                 .build());
 

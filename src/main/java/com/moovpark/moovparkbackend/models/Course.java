@@ -46,6 +46,37 @@ public class Course extends BaseEntity {
     @Column(name = "total_lessons")
     private Integer totalLessons;
 
+    /** Tuổi phù hợp tính theo năm; null nghĩa là tenant chưa cấu hình. */
+    @Column(name = "min_age")
+    private Integer minAge;
+
+    @Column(name = "max_age")
+    private Integer maxAge;
+
+    /** Thứ tự lộ trình trong cùng chương trình; không suy diễn từ chuỗi level tự do. */
+    @Column(name = "level_order")
+    private Integer levelOrder;
+
+    /**
+     * ID khóa học tiên quyết. A2 sẽ validate cùng tenant, tồn tại và không self-reference
+     * trước khi lưu; A1 chỉ đặt nền schema/domain.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "prerequisite_course_ids", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private List<Integer> prerequisiteCourseIds = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "next_course_ids", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private List<Integer> nextCourseIds = new ArrayList<>();
+
+    /** Canonical {@link SkillDimension#getKey()} mà khóa học phát triển. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "target_skills", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private List<String> targetSkills = new ArrayList<>();
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "content", columnDefinition = "TEXT")
     private CourseActivities activities;

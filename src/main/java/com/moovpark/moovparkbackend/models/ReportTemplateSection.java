@@ -30,6 +30,13 @@ public class ReportTemplateSection extends BaseEntity {
     @Column(name = "heading", nullable = false)
     private String heading;
 
+    /**
+     * Canonical skill key để nối cùng một năng lực qua các template khác nhau.
+     * Nullable cho template legacy đến khi admin xác nhận mapping AI đề xuất.
+     */
+    @Column(name = "skill_key", length = 64)
+    private String skillKey;
+
     @Column(name = "sort_order", nullable = false)
     @Builder.Default
     private Integer sortOrder = 0;
