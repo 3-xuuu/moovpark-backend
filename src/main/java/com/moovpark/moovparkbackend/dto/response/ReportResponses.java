@@ -66,6 +66,7 @@ public class ReportResponses {
     public record SectionResponse(
             Integer id,
             String heading,
+            String skillKey,
             Integer sortOrder,
             List<CriterionResponse> criteria
     ) {}

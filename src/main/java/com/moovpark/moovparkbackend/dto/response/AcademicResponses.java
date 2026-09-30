@@ -49,6 +49,7 @@ public class AcademicResponses {
             Integer programId,
             /** FALSE = dang an khoi trang public. */
             boolean isVisible,
+            CourseInsightsMetadata insightsMetadata,
             LocalDateTime createdAt
     ) {}
 
@@ -64,8 +65,18 @@ public class AcademicResponses {
             List<LessonSummary> lessons,
             /** FALSE = dang an khoi trang public. */
             boolean isVisible,
+            CourseInsightsMetadata insightsMetadata,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
+    ) {}
+
+    public record CourseInsightsMetadata(
+            Integer minAge,
+            Integer maxAge,
+            Integer levelOrder,
+            List<Integer> prerequisiteCourseIds,
+            List<Integer> nextCourseIds,
+            List<String> targetSkills
     ) {}
 
     // --- Lesson ---

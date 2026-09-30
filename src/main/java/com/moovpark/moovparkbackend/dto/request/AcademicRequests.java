@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
@@ -71,6 +73,16 @@ public class AcademicRequests {
             Integer totalLessons,
             List<String> activityColumns,
             List<Map<String, String>> activityRows
+    ) {}
+
+    /** Full replacement của metadata dùng cho rule-based course recommendation. */
+    public record UpdateCourseInsightsMetadataRequest(
+            @Min(0) @Max(100) Integer minAge,
+            @Min(0) @Max(100) Integer maxAge,
+            @Min(0) Integer levelOrder,
+            List<Integer> prerequisiteCourseIds,
+            List<Integer> nextCourseIds,
+            List<String> targetSkills
     ) {}
 
     // --- Lesson ---

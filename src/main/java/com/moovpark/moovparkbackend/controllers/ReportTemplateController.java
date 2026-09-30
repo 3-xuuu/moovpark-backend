@@ -140,6 +140,19 @@ public class ReportTemplateController {
         return ResponseEntity.ok(templateService.updateStructured(id, request, scope.rootTenantId(), scope.branchId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "Assign or clear canonical skill keys for template sections")
+    @PatchMapping("/{id}/skill-mappings")
+    public ResponseEntity<ReportTemplateDetail> updateSkillMappings(
+            @PathVariable Integer id,
+            @Valid @RequestBody UpdateSectionSkillMappingsRequest request,
+            @RequestParam(required = false) Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        TemplateScope scope = scopeOf(user);
+        return ResponseEntity.ok(templateService.updateSkillMappings(
+                id, request, scope.rootTenantId(), scope.branchId()));
+    }
+
     /**
      * Preview PDF (form trống) theo branding của template. Trả inline để FE
      * mở trong tab/iframe; không lưu file (preview ephemeral).

@@ -14,5 +14,7 @@ public interface SkillDimensionRepository extends JpaRepository<SkillDimension, 
 
     List<SkillDimension> findByPartnerIdOrderBySortOrderAscIdAsc(Integer partnerId);
 
+    Optional<SkillDimension> findByPartnerIdIsNullAndKey(String key);
+
     Optional<SkillDimension> findByPartnerIdAndKey(Integer partnerId, String key);
 }

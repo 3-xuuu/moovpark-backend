@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportTemplateRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.SaveReportTemplateRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportTemplateRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateSectionSkillMappingsRequest;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateResponse;
 
@@ -41,4 +42,8 @@ public interface ReportTemplateService {
 
     /** Cập nhật full snapshot (replace toàn bộ sections/criteria). */
     ReportTemplateDetail updateStructured(Integer id, SaveReportTemplateRequest request, Integer rootTenantId, Integer branchId);
+
+    /** Gán/xóa skill key theo batch; mọi section phải thuộc đúng template hoặc không ghi gì. */
+    ReportTemplateDetail updateSkillMappings(Integer id, UpdateSectionSkillMappingsRequest request,
+                                             Integer rootTenantId, Integer branchId);
 }

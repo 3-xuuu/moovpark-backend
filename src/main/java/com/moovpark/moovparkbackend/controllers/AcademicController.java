@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.AcademicImportService;
 import com.moovpark.moovparkbackend.services.AcademicScopeResolver;
 import com.moovpark.moovparkbackend.services.AcademicService;
+import com.moovpark.moovparkbackend.services.CourseInsightsMetadataService;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
@@ -39,6 +40,7 @@ public class AcademicController {
     private final AcademicService academicService;
     private final AcademicScopeResolver scopeResolver;
     private final AcademicImportService academicImportService;
+    private final CourseInsightsMetadataService courseInsightsMetadataService;
     private final CourseRepository courseRepository;
     private final LessonRepository lessonRepository;
     private final AttachmentRepository attachmentRepository;
@@ -243,6 +245,17 @@ public class AcademicController {
             @AuthenticationPrincipal User user) {
         partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.ok(academicService.updateCourse(id, request, file, partnerId));
+    }
+
+    @Operation(summary = "Replace AI Insights metadata for deterministic course recommendation")
+    @PutMapping("/courses/{id}/insights-metadata")
+    public ResponseEntity<CourseInsightsMetadata> updateCourseInsightsMetadata(
+            @PathVariable Integer id,
+            @Valid @RequestBody UpdateCourseInsightsMetadataRequest request,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
+        return ResponseEntity.ok(courseInsightsMetadataService.update(id, partnerId, request));
     }
 
     @Operation(summary = "Bat/tat hien thi khoa hoc tren trang public")

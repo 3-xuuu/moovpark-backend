@@ -286,6 +286,9 @@ public class Endpoints {
     /** Curriculum master data is writable only by tenant owners and Academic. */
     public static final String[] CURRICULUM_ROUTES = {
             "/api/course-data", "/api/course-data/**",
+            "/api/academic/skill-dimensions", "/api/academic/skill-dimensions/**",
+            "/api/academic/courses/{id}/insights-metadata",
+            "/api/report-templates/{id}/skill-mappings",
     };
 
     /** Financial configuration; kept separate from generic staff access. */

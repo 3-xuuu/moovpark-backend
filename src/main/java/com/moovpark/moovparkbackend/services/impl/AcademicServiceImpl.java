@@ -245,7 +245,7 @@ public class AcademicServiceImpl implements AcademicService {
         return new CourseDetail(
                 course.getId(), course.getPartnerId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
                 course.getTotalLessons(), course.getProgramId(), course.getActivities(),
-                lessons, course.isVisible(), course.getCreatedAt(), course.getUpdatedAt()
+                lessons, course.isVisible(), toCourseInsightsMetadata(course), course.getCreatedAt(), course.getUpdatedAt()
         );
     }
 
@@ -270,7 +270,7 @@ public class AcademicServiceImpl implements AcademicService {
         return new CourseDetail(
                 course.getId(), course.getPartnerId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
                 course.getTotalLessons(), course.getProgramId(), course.getActivities(),
-                lessons, course.isVisible(), course.getCreatedAt(), course.getUpdatedAt()
+                lessons, course.isVisible(), toCourseInsightsMetadata(course), course.getCreatedAt(), course.getUpdatedAt()
         );
     }
 
@@ -622,8 +622,16 @@ public class AcademicServiceImpl implements AcademicService {
     private CourseSummary toCourseSummary(Course c) {
         return new CourseSummary(
                 c.getId(), c.getPartnerId(), c.getTitle(), c.getLevel(), c.getFileUrl(),
-                c.getTotalLessons(), c.getProgramId(), c.isVisible(), c.getCreatedAt()
+                c.getTotalLessons(), c.getProgramId(), c.isVisible(), toCourseInsightsMetadata(c), c.getCreatedAt()
         );
+    }
+
+    private CourseInsightsMetadata toCourseInsightsMetadata(Course course) {
+        return new CourseInsightsMetadata(
+                course.getMinAge(), course.getMaxAge(), course.getLevelOrder(),
+                List.copyOf(course.getPrerequisiteCourseIds()),
+                List.copyOf(course.getNextCourseIds()),
+                List.copyOf(course.getTargetSkills()));
     }
 
     private LessonSummary toLessonSummary(Lesson l) {

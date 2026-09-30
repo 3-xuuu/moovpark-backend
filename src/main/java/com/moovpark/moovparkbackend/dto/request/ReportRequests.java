@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDate;
@@ -68,6 +70,8 @@ public class ReportRequests {
 
     public record SectionInput(
             @NotBlank(message = "Section heading is required") String heading,
+            /** Canonical skill key; null cho section chưa map. */
+            String skillKey,
             Integer sortOrder,
             List<CriterionInput> criteria
     ) {}
@@ -76,6 +80,17 @@ public class ReportRequests {
             @NotBlank(message = "Criterion label is required") String label,
             String ratingType,      // CHECK | STARS | SCALE_1_5 | TEXT
             Integer sortOrder
+    ) {}
+
+    /** Batch gán/xóa canonical skill key mà không rebuild toàn bộ template. */
+    public record UpdateSectionSkillMappingsRequest(
+            @NotEmpty List<@Valid SectionSkillMappingInput> mappings
+    ) {}
+
+    public record SectionSkillMappingInput(
+            @NotNull Integer sectionId,
+            /** null/blank = bỏ mapping. */
+            String skillKey
     ) {}
 
     // ==================== REPORTS ====================

@@ -4,11 +4,14 @@ import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportTempl
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.CriterionInput;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.SaveReportTemplateRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionInput;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionSkillMappingInput;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportTemplateRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateSectionSkillMappingsRequest;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.CriterionResponse;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateResponse;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.SectionResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ReportTemplate;
 import com.moovpark.moovparkbackend.models.ReportTemplateCriterion;
@@ -17,6 +20,7 @@ import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.ReportTemplateRepository;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
+import com.moovpark.moovparkbackend.services.SkillDimensionService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +28,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -36,6 +43,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     private final ReportTemplateRepository templateRepository;
     private final DelegationGuard delegationGuard;
     private final PlanQuotaValidator quotaValidator;
+    private final SkillDimensionService skillDimensionService;
 
     // WHY giu ten `partnerId` trong signature: wire-compat caller controller.
     //   Value = rootTenantId sau V20260516. Doi ten service interface =
@@ -175,6 +183,34 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         return toDetail(templateRepository.save(template));
     }
 
+    @Override
+    @Transactional
+    public ReportTemplateDetail updateSkillMappings(Integer id, UpdateSectionSkillMappingsRequest request,
+                                                    Integer rootTenantId, Integer branchId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.ADVANCED_REPORTS, rootTenantId);
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
+        ReportTemplate template = templateRepository.findWithSectionsByIdAndOwnScope(id, rootTenantId, branchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report template not found or not editable: " + id));
+
+        Map<Integer, ReportTemplateSection> sectionsById = new HashMap<>();
+        template.getSections().forEach(section -> sectionsById.put(section.getId(), section));
+        Set<Integer> seen = new HashSet<>();
+        Map<Integer, String> validated = new HashMap<>();
+        for (SectionSkillMappingInput mapping : request.mappings()) {
+            if (!seen.add(mapping.sectionId())) {
+                throw new BusinessException("Duplicate section mapping: " + mapping.sectionId());
+            }
+            if (!sectionsById.containsKey(mapping.sectionId())) {
+                throw new BusinessException("Section does not belong to report template: " + mapping.sectionId());
+            }
+            validated.put(mapping.sectionId(),
+                    skillDimensionService.validateOptionalCanonicalKey(mapping.skillKey()));
+        }
+        // Chỉ mutate sau khi toàn bộ batch hợp lệ để request lỗi không để aggregate nửa vời.
+        validated.forEach((sectionId, skillKey) -> sectionsById.get(sectionId).setSkillKey(skillKey));
+        return toDetail(templateRepository.save(template));
+    }
+
     /** Map request → entity (dùng chung create/update). Validate enum-like fields. */
     private void applyRequest(ReportTemplate t, SaveReportTemplateRequest r) {
         t.setTitle(r.title());
@@ -212,6 +248,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
             SectionInput sIn = sections.get(si);
             ReportTemplateSection section = ReportTemplateSection.builder()
                     .heading(sIn.heading())
+                    .skillKey(skillDimensionService.validateOptionalCanonicalKey(sIn.skillKey()))
                     .sortOrder(sIn.sortOrder() != null ? sIn.sortOrder() : si)
                     .criteria(new ArrayList<>())
                     .build();
@@ -239,7 +276,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     private ReportTemplateDetail toDetail(ReportTemplate t) {
         List<SectionResponse> sections = t.getSections().stream()
                 .map(s -> new SectionResponse(
-                        s.getId(), s.getHeading(), s.getSortOrder(),
+                        s.getId(), s.getHeading(), s.getSkillKey(), s.getSortOrder(),
                         s.getCriteria().stream()
                                 .map(c -> new CriterionResponse(
                                         c.getId(), c.getLabel(), c.getRatingType(), c.getSortOrder()))
