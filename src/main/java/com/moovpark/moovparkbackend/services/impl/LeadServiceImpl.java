@@ -94,6 +94,7 @@ public class LeadServiceImpl implements LeadService {
     private final com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository registrationRequestRepository;
     private final UserRepository userRepository;
     private final com.moovpark.moovparkbackend.services.ParentProvisioningService parentProvisioningService;
+    private final com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
 
     // ─────────────────────────── Queries ───────────────────────────
 
@@ -245,7 +246,7 @@ public class LeadServiceImpl implements LeadService {
     @Transactional
     public LeadResponse updateStage(User user, Integer id, UpdateStageRequest request) {
         CallerContext ctx = callerContextService.resolve(user);
-        Lead lead = loadAccessible(ctx, id);
+        Lead lead = loadWritable(ctx, id);
         LeadStage target = parseStage(request.stage());
         LeadStage from = lead.getStage();
         if (target == from) return toResponse(lead);
@@ -276,7 +277,7 @@ public class LeadServiceImpl implements LeadService {
         if (!ctx.isOwner()) {
             throw new ForbiddenException("Only the school owner can reassign leads.");
         }
-        Lead lead = loadAccessible(ctx, id);
+        Lead lead = loadWritable(ctx, id);
 
         Staff assignee = request.staffId() != null ? requireSalesInScope(ctx, request.staffId()) : null;
         if (assignee != null) {
@@ -301,7 +302,7 @@ public class LeadServiceImpl implements LeadService {
             throw new ForbiddenException("Target branch does not belong to your school.");
         }
 
-        Lead lead = loadAccessible(ctx, id);
+        Lead lead = loadWritable(ctx, id);
         lead.setAssignedPartnerId(request.partnerId());
         lead.setAssignedStaffId(null);
         leadRepository.save(lead);
@@ -441,7 +442,7 @@ public class LeadServiceImpl implements LeadService {
         List<LeadResponse> changed = new ArrayList<>(ids.size());
         Lead sample = null;
         for (Integer id : ids) {
-            Lead lead = loadAccessible(ctx, id); // enforce scope từng lead
+            Lead lead = loadWritable(ctx, id); // enforce scope từng lead
             if (targetStaff != null) {
                 lead.setAssignedPartnerId(targetStaff.getPartnerId());
             }
@@ -519,7 +520,7 @@ public class LeadServiceImpl implements LeadService {
     @Transactional
     public LeadResponse convert(User user, Integer id, ConvertRequest request) {
         CallerContext ctx = callerContextService.resolve(user);
-        Lead lead = loadAccessible(ctx, id);
+        Lead lead = loadWritable(ctx, id);
         LeadStage from = lead.getStage();
 
         if (lead.getConvertedStudentId() != null) {
@@ -977,7 +978,7 @@ public class LeadServiceImpl implements LeadService {
     @Transactional
     public LeadDetailResponse logActivity(User user, Integer id, LogActivityRequest request) {
         CallerContext ctx = callerContextService.resolve(user);
-        Lead lead = loadAccessible(ctx, id);
+        Lead lead = loadWritable(ctx, id);
 
         LeadActivityType type = parseActivityType(request.type());
         LocalDateTime occurredAt = request.occurredAt() != null ? request.occurredAt() : LocalDateTime.now();
@@ -1023,7 +1024,7 @@ public class LeadServiceImpl implements LeadService {
     @Transactional
     public LeadResponse setFollowUp(User user, Integer id, SetFollowUpRequest request) {
         CallerContext ctx = callerContextService.resolve(user);
-        Lead lead = loadAccessible(ctx, id);
+        Lead lead = loadWritable(ctx, id);
         lead.setNextFollowUpAt(request.at());
         leadRepository.save(lead);
         return toResponse(lead);
@@ -1097,6 +1098,19 @@ public class LeadServiceImpl implements LeadService {
     }
 
     /**
+     * GHI lead: như {@link #loadAccessible}, cộng luật P4.3 (§11.3 luật 3) — lead đã giao cho đơn vị
+     * do công ty khác vận hành là khách của họ: người ở trụ sở chỉ XEM (pipeline root "chỉ xem lead
+     * của đơn vị đối tác", §11.5). Giao lead MỚI cho đối tác (tạo/route tới) vẫn được — đó là phân
+     * lead, không phải xử lý hộ.
+     */
+    private Lead loadWritable(CallerContext ctx, Integer id) {
+        Lead lead = loadAccessible(ctx, id);
+        operatingUnitService.assertRootMayOperate(ctx.isRootNode() && ctx.persona().isTenant(),
+                lead.getAssignedPartnerId());
+        return lead;
+    }
+
+    /**
      * assignedPartnerId là boundary vận hành: root owner phủ cả cây, branch owner/staff chỉ
      * phủ đúng node mình. Staff còn bị lọc tiếp theo assignedStaffId trong loadAccessible.
      */
@@ -1143,9 +1157,10 @@ public class LeadServiceImpl implements LeadService {
         String sourcePartnerName = partnerRepository.findById(l.getSourcePartnerId())
                 .map(Partner::getName)
                 .orElse(null);
-        String assignedPartnerName = partnerRepository.findById(l.getAssignedPartnerId())
-                .map(Partner::getName)
-                .orElse(null);
+        Partner assignedNode = partnerRepository.findById(l.getAssignedPartnerId()).orElse(null);
+        String assignedPartnerName = assignedNode != null ? assignedNode.getName() : null;
+        boolean partnerRun = assignedNode != null && assignedNode.getParentId() != null
+                && assignedNode.getOperatedBy() == com.moovpark.moovparkbackend.models.enums.OperatedBy.THIRD_PARTY;
 
         return LeadResponse.builder()
                 .id(l.getId())
@@ -1155,6 +1170,7 @@ public class LeadServiceImpl implements LeadService {
                 .sourcePartnerName(sourcePartnerName)
                 .assignedPartnerId(l.getAssignedPartnerId())
                 .assignedPartnerName(assignedPartnerName)
+                .partnerRun(partnerRun)
                 .assignedStaffId(l.getAssignedStaffId())
                 .assignedStaffName(staffName)
                 .parentName(l.getParentName())

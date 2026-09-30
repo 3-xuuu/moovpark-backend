@@ -314,7 +314,7 @@ public class AcademicController {
     public ResponseEntity<LessonSummary> createLesson(
             @PathVariable Integer courseId, @Valid @RequestBody CreateLessonRequest request,
             @AuthenticationPrincipal User user) {
-        assertCourseVisible(user, courseId);
+        assertCourseWritable(user, courseId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.createLesson(courseId, request));
     }
@@ -324,7 +324,7 @@ public class AcademicController {
     public ResponseEntity<LessonSummary> updateLesson(
             @PathVariable Integer id, @Valid @RequestBody UpdateLessonRequest request,
             @AuthenticationPrincipal User user) {
-        assertLessonVisible(user, id);
+        assertLessonWritable(user, id);
         return ResponseEntity.ok(academicService.updateLesson(id, request));
     }
 
@@ -333,7 +333,7 @@ public class AcademicController {
     public ResponseEntity<LessonSummary> toggleLessonVisibility(
             @PathVariable Integer id, @AuthenticationPrincipal User user) {
         // Cung guard voi update/delete: bai hoc nam ngoai pham vi cua user thi khong duoc dong toi.
-        assertLessonVisible(user, id);
+        assertLessonWritable(user, id);
         return ResponseEntity.ok(academicService.toggleLessonVisibility(id));
     }
 
@@ -341,7 +341,7 @@ public class AcademicController {
     @DeleteMapping("/lessons/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteLesson(@PathVariable Integer id, @AuthenticationPrincipal User user) {
-        assertLessonVisible(user, id);
+        assertLessonWritable(user, id);
         academicService.deleteLesson(id);
     }
 
@@ -363,7 +363,7 @@ public class AcademicController {
             @RequestPart("file") MultipartFile file,
             @RequestParam(required = false) String description,
             @AuthenticationPrincipal User user) {
-        assertLessonVisible(user, lessonId);
+        assertLessonWritable(user, lessonId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.addLessonAttachment(lessonId, file, description));
     }
@@ -378,7 +378,7 @@ public class AcademicController {
         if (attachment.getAttachableType() != AttachableType.LESSON) {
             throw new ForbiddenException("Attachment is not an academic lesson attachment.");
         }
-        assertLessonVisible(user, attachment.getAttachableId());
+        assertLessonWritable(user, attachment.getAttachableId());
         academicService.deleteLessonAttachment(id);
     }
 
@@ -395,5 +395,22 @@ public class AcademicController {
         var lesson = lessonRepository.findById(lessonId)
                 .orElseThrow(() -> new ResourceNotFoundException("Lesson not found: " + lessonId));
         assertCourseVisible(user, lesson.getCourseId());
+    }
+
+    /**
+     * Ghi bài học / tệp đính kèm: như xem, cộng chốt ghi của chương trình-khoá học — gồm luật P4.3
+     * (§11.3 luật 3): người ở root không ghi vào khoá học của đơn vị do đối tác vận hành.
+     */
+    private void assertCourseWritable(User user, Integer courseId) {
+        assertCourseVisible(user, courseId);
+        var course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));
+        scopeResolver.resolveWritablePartnerId(user, course.getPartnerId());
+    }
+
+    private void assertLessonWritable(User user, Integer lessonId) {
+        var lesson = lessonRepository.findById(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found: " + lessonId));
+        assertCourseWritable(user, lesson.getCourseId());
     }
 }

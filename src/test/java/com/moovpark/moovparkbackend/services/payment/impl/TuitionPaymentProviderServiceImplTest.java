@@ -47,7 +47,7 @@ class TuitionPaymentProviderServiceImplTest {
         cipher = mock(TokenCipher.class);
         // Resolver THẬT (không mock): getStatus phải phản ánh đúng luật định tuyến tiền.
         var resolver = new TuitionPaymentGatewayResolver(List.of(), repository, partnerRepository, cipher,
-                new ObjectMapper(), new DelegationGuard(partnerRepository));
+                new ObjectMapper(), new DelegationGuard(partnerRepository, new com.moovpark.moovparkbackend.services.OperatingUnitService(partnerRepository)));
         service = new TuitionPaymentProviderServiceImpl(repository, resolver, cipher, new ObjectMapper());
         ReflectionTestUtils.setField(service, "backendPublicBaseUrl", BASE_URL);
     }

@@ -43,6 +43,8 @@ class StudentServiceImplAccessTest {
     @Mock PlanQuotaValidator quotaValidator;
     @Mock DelegationGuard delegationGuard;
     @Mock com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
+    // P4.3: luật "root chỉ xem học viên của đơn vị đối tác" được kiểm ở P43PartnerRunReadOnlyIT.
+    @Mock com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
 
     @InjectMocks StudentServiceImpl studentService;
 

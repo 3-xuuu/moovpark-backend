@@ -21,6 +21,12 @@ public class LeadResponses {
             /** Node đang chịu trách nhiệm xử lý và là boundary hiển thị dữ liệu. */
             Integer assignedPartnerId,
             String assignedPartnerName,
+            /**
+             * P4.3 (§11.3 luật 3): lead đang ở đơn vị do công ty khác vận hành. Người ở trụ sở chỉ
+             * XEM (BE chặn ghi); chính đơn vị đó vẫn xử lý bình thường. Không phụ thuộc người xem —
+             * FE ghép với việc người xem đứng ở root hay không.
+             */
+            boolean partnerRun,
             Integer assignedStaffId,
             String assignedStaffName,
             String parentName,

@@ -111,7 +111,8 @@ class RevenueLedgerSchemaIT {
     @DisplayName("L5 — tiền chi nhánh bán được chia đúng theo nơi đang giữ, ở cả góc nhìn root lẫn chi nhánh")
     void custodySummary_splitsBranchSalesByWhoHoldsTheMoney() {
         int root = insertPartner("COMPLEX", null);
-        int branch = insertPartner("PARTNER", root);
+        // Khu CHO THUÊ: từ P4.3 chỉ đơn vị vận hành mới cầm tiền — khu tự vận hành thì không (ca dưới).
+        int branch = insertPartner("PARTNER", root, "THIRD_PARTY");
         saveLedger(root, branch, RevenueSourceType.EVENT_TICKET, "100", branch);        // CN tự giữ
         saveLedger(root, branch, RevenueSourceType.REGISTRATION_FEE, "300", root);      // root giữ hộ
         saveLedger(root, branch, RevenueSourceType.REGISTRATION_FEE, "50", null);       // trước V7
@@ -129,6 +130,18 @@ class RevenueLedgerSchemaIT {
                 assertThat(row.collected()).isEqualByComparingTo("450");
             });
         }
+    }
+
+    @Test
+    @DisplayName("P4.3 — khu tự vận hành không có dòng 'tiền đang giữ': tiền của nó là của tổ hợp")
+    void selfOperatedZone_hasNoCustodyRow() {
+        int root = insertPartner("COMPLEX", null);
+        int zone = insertPartner("PARTNER", root); // operated_by mặc định ROOT = khu tự vận hành
+        saveLedger(root, zone, RevenueSourceType.REGISTRATION_FEE, "300", root);
+
+        LocalDate today = LocalDate.now();
+        assertThat(revenueLedgerService.getSummaryForPartner(root, today, today).custody()).isEmpty();
+        assertThat(revenueLedgerService.getSummaryForPartner(zone, today, today).custody()).isEmpty();
     }
 
     @Test
@@ -284,11 +297,16 @@ class RevenueLedgerSchemaIT {
     }
 
     private int insertPartner(String type, Integer parentId) {
+        return insertPartner(type, parentId, "ROOT");
+    }
+
+    /** @param operatedBy V13 — ROOT (mặc định) hoặc THIRD_PARTY (chi nhánh nhượng quyền / khu cho thuê). */
+    private int insertPartner(String type, Integer parentId, String operatedBy) {
         return jdbc.queryForObject(
                 // is_verified: cột nullable nhưng entity map vào boolean nguyên thuỷ — để NULL thì
                 // Hibernate không đọc lại được partner (test custody đi qua findById).
-                "INSERT INTO partners (name, partner_type, parent_id, is_verified) VALUES (?, ?, ?, false) RETURNING id",
-                Integer.class, "IT " + type, type, parentId);
+                "INSERT INTO partners (name, partner_type, parent_id, is_verified, operated_by) VALUES (?, ?, ?, false, ?) RETURNING id",
+                Integer.class, "IT " + type, type, parentId, operatedBy);
     }
 
     private int insertGuestOrder(int partnerId, String status, String amount) {

@@ -75,6 +75,19 @@ class PartnerBranchDefaultsTest {
                 .doesNotContain(DelegatedCapability.MANAGE_BANK_ACCOUNTS, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
     }
 
+    /** P4.3 (§11.3 luật 3): chi nhánh nhượng quyền mặc định tự thu — STK + cổng bật sẵn, không khoá. */
+    @Test
+    void franchiseBranchStartsSelfCollecting() {
+        AddPartnerRequest franchise = new AddPartnerRequest("q7@franchise.test", "Nhượng quyền Q7", "0900000002", null,
+                OperatedBy.THIRD_PARTY);
+        Partner saved = createChildOf(
+                Partner.builder().id(4).type(PartnerType.CENTER).partnerQuota(5).planName("Professional").build(), franchise);
+
+        assertThat(saved.getDelegatedCapabilities())
+                .containsAll(DelegatedCapability.thirdPartyLocked())
+                .containsAll(DelegatedCapability.franchiseMoneyDefaults());
+    }
+
     private Partner createChildOf(Partner parent) {
         return createChildOf(parent, request);
     }

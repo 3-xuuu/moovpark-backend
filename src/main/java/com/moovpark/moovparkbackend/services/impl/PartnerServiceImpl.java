@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.OperatingUnitService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
@@ -240,10 +241,10 @@ public class PartnerServiceImpl implements PartnerService {
         User user = createUser(request.name(), request.email(), request.phone(), UserRole.PARTNER);
         OperatedBy operatedBy = request.operatedBy() == null ? OperatedBy.ROOT : request.operatedBy();
         // §11 P4.8: chi nhánh của CENTER tự vận hành ngay (root tắt được từng quyền); khu của
-        //   COMPLEX mặc định là khu tự vận hành nên không có quyền nào. P4.2: đơn vị của công ty
-        //   khác luôn có quyền nhân sự/giáo viên/lương (thirdPartyLocked).
-        List<DelegatedCapability> caps = withOperatorLocks(
-                parent.isCenter() ? DelegatedCapability.newBranchDefaults() : List.of(), operatedBy);
+        //   COMPLEX mặc định là khu tự vận hành nên không có quyền nào. P4.2/P4.3: luật người vận
+        //   hành (applyOperatorRules) — đối tác luôn có người + lương, nhượng quyền mặc định tự thu.
+        List<DelegatedCapability> caps = applyOperatorRules(
+                parent.isCenter() ? DelegatedCapability.newBranchDefaults() : List.of(), operatedBy, parent, true);
         Partner partner = Partner.builder()
                 .userId(user.getId())
                 .name(request.name())
@@ -342,6 +343,12 @@ public class PartnerServiceImpl implements PartnerService {
             throw new BusinessException("Commission percent must be between 0 and 100.");
         }
         Partner zone = getPartnerOrThrow(zoneId);
+        // P4.3 (§11.3 luật 2): doanh thu của khu tự vận hành VỐN là của tổ hợp — không có gì để
+        //   chia hoa hồng. Đặt % ở đây là sinh công nợ nội bộ giả trong sổ.
+        if (percent.signum() > 0 && OperatingUnitService.isSelfOperatedZone(zone, getPartnerOrThrow(parentId))) {
+            throw new BusinessException("A self-operated zone pays no commission — its revenue already belongs "
+                    + "to the complex. Make it a leased zone to charge a rent share.");
+        }
         // Scale 2 = do chinh xac cua cot; chot o service de DB khong tu lam tron khac y.
         zone.setCommissionPercent(percent.setScale(2, java.math.RoundingMode.HALF_UP));
         partnerRepository.save(zone);
@@ -369,6 +376,14 @@ public class PartnerServiceImpl implements PartnerService {
             throw new BusinessException("A branch operated by a partner company runs its own staff, "
                     + "recruitment, teachers and payroll — these permissions cannot be turned off.");
         }
+        // P4.3 (§11.3 luật 2): khu tự vận hành không cầm tiền, không lương riêng. DelegationGuard
+        //   đã vô hiệu các quyền này ở khu; từ chối lưu để màn Phân quyền không nói dối.
+        if (clean.stream().anyMatch(DelegatedCapability.notForSelfOperatedZone()::contains)
+                && OperatingUnitService.isSelfOperatedZone(zone, getPartnerOrThrow(parentId))) {
+            throw new BusinessException("A self-operated zone holds no money and runs no payroll of its own — "
+                    + "bank accounts, payment gateway and branch payroll stay with the complex. "
+                    + "Make it a leased zone if the tenant collects or pays on its own.");
+        }
         zone.setDelegatedCapabilities(new java.util.ArrayList<>(clean));
         partnerRepository.save(zone);
         return clean.stream().map(Enum::name).toList();
@@ -386,21 +401,46 @@ public class PartnerServiceImpl implements PartnerService {
             throw new BusinessException("operatedBy is required (ROOT or THIRD_PARTY).");
         }
         Partner zone = getPartnerOrThrow(zoneId);
+        Partner root = getPartnerOrThrow(parentId);
+        boolean becomingThirdParty = zone.getOperatedBy() != OperatedBy.THIRD_PARTY
+                && operatedBy == OperatedBy.THIRD_PARTY;
         zone.setOperatedBy(operatedBy);
-        // Chuyển về ROOT: giữ nguyên công tắc — root tự tắt cái nào không muốn giao. Tự tắt hộ
-        //   là lấy mất lương/nhân sự của chi nhánh đang chạy dở mà root chưa kịp xem.
+        // Chi nhánh CENTER về ROOT: giữ nguyên công tắc — root tự tắt cái nào không muốn giao.
+        //   Tự tắt hộ là lấy mất lương/nhân sự của chi nhánh đang chạy dở mà root chưa kịp xem.
+        //   Khu của tổ hợp về ROOT (khu tự vận hành) thì khác: tiền và lương PHẢI về tổ hợp (§11.3
+        //   luật 2) — applyOperatorRules bỏ các quyền đó, và % thuê về 0.
         List<DelegatedCapability> current = zone.getDelegatedCapabilities() == null
                 ? List.of() : zone.getDelegatedCapabilities();
-        zone.setDelegatedCapabilities(new java.util.ArrayList<>(withOperatorLocks(current, operatedBy)));
+        zone.setDelegatedCapabilities(new java.util.ArrayList<>(
+                applyOperatorRules(current, operatedBy, root, becomingThirdParty)));
+        if (OperatingUnitService.isSelfOperatedZone(zone, root)) {
+            zone.setCommissionPercent(java.math.BigDecimal.ZERO);
+        }
         partnerRepository.save(zone);
         log.info("Branch #{} under root #{} is now operated by {}", zoneId, parentId, operatedBy);
     }
 
-    /** Tập công tắc sau khi áp luật người vận hành: THIRD_PARTY luôn có {@code thirdPartyLocked}. */
-    private static List<DelegatedCapability> withOperatorLocks(List<DelegatedCapability> caps, OperatedBy operatedBy) {
+    /**
+     * Công tắc sau khi áp luật người vận hành (P4.2, P4.3):
+     * <ul>
+     *   <li>THIRD_PARTY luôn có {@code thirdPartyLocked} — người và lương là của họ (§11.12).</li>
+     *   <li>Vừa thành chi nhánh NHƯỢNG QUYỀN của CENTER → bật sẵn STK + cổng: mặc định tự thu
+     *       (§11.3 luật 3). Khu cho thuê mặc định thu chung qua tổ hợp nên không bật. Chỉ bật lúc
+     *       chuyển sang, không bật lại mỗi lần lưu — root tắt đi (thu chung) thì phải giữ.</li>
+     *   <li>Khu tự vận hành của tổ hợp → bỏ STK, cổng, tự chạy lương (§11.3 luật 2).</li>
+     * </ul>
+     */
+    private static List<DelegatedCapability> applyOperatorRules(List<DelegatedCapability> caps,
+                                                                OperatedBy operatedBy, Partner root,
+                                                                boolean becomingThirdParty) {
         java.util.LinkedHashSet<DelegatedCapability> out = new java.util.LinkedHashSet<>(caps);
         if (operatedBy == OperatedBy.THIRD_PARTY) {
             out.addAll(DelegatedCapability.thirdPartyLocked());
+            if (becomingThirdParty && root.isCenter()) {
+                out.addAll(DelegatedCapability.franchiseMoneyDefaults());
+            }
+        } else if (root.isComplex()) {
+            DelegatedCapability.notForSelfOperatedZone().forEach(out::remove);
         }
         return List.copyOf(out);
     }

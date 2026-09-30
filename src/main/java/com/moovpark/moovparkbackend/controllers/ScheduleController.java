@@ -64,6 +64,7 @@ public class ScheduleController {
     private final TeacherRepository teacherRepository;
     private final AppIdentityGuard identityGuard;
     private final CallerContextService callerContextService;
+    private final com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
     private final ClassRepository classRepository;
     private final ClassScheduleRepository scheduleRepository;
     private final CourseRepository courseRepository;
@@ -140,7 +141,7 @@ public class ScheduleController {
     @PostMapping("/api/schedules")
     public ResponseEntity<?> createSchedule(@Valid @RequestBody CreateScheduleRequest request,
                                             @AuthenticationPrincipal User user) {
-        assertPartnerInScope(user, request.partnerId());
+        assertPartnerWritable(user, request.partnerId());
         assertClassInScope(user, request.classId());
         assertCourseInScope(user, request.courseId());
         assertTeacherInScope(user, request.teacherId());
@@ -168,7 +169,7 @@ public class ScheduleController {
     @PostMapping("/api/schedules/weekly")
     public ResponseEntity<?> createWeekly(@Valid @RequestBody CreateWeeklyScheduleRequest request,
                                           @AuthenticationPrincipal User user) {
-        assertPartnerInScope(user, request.partnerId());
+        assertPartnerWritable(user, request.partnerId());
         request.items().forEach(item -> {
             assertClassInScope(user, item.classId());
             assertCourseInScope(user, item.courseId());
@@ -198,7 +199,7 @@ public class ScheduleController {
             @PathVariable Integer id,
             @Valid @RequestBody KidsmoovRequests.UpdateScheduleRequest request,
             @AuthenticationPrincipal User user) {
-        assertScheduleInScope(user, id);
+        assertScheduleWritable(user, id);
         if (request.teacherId() != null) assertTeacherInScope(user, request.teacherId());
         try {
             var updated = scheduleService.updateSchedule(id, request);
@@ -218,7 +219,7 @@ public class ScheduleController {
     public ResponseEntity<?> deleteSchedule(@PathVariable Integer id,
                                             @AuthenticationPrincipal User user) {
         try {
-            assertScheduleInScope(user, id);
+            assertScheduleWritable(user, id);
             scheduleService.deleteSchedule(id);
             return ResponseEntity.ok(Map.of("success", true, "message", "Deleted successfully"));
         } catch (com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException ex) {
@@ -234,7 +235,7 @@ public class ScheduleController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam Integer classId,
             @AuthenticationPrincipal User user) {
-        assertClassInScope(user, classId);
+        assertClassWritable(user, classId);
         scheduleService.deleteSchedulesByWeek(from, to, classId);
         return ResponseEntity.ok(Map.of("success", true, "message", "Bulk delete successful"));
     }
@@ -475,6 +476,28 @@ public class ScheduleController {
         var schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + scheduleId));
         assertPartnerInScope(user, schedule.getPartnerId());
+    }
+
+    /**
+     * GHI lịch: trong phạm vi, cộng luật P4.3 (§11.3 luật 3) — người ở root chỉ XEM lịch của đơn vị
+     * do đối tác vận hành. Mọi endpoint ghi lịch đều chỉ mở cho vai trò admin (không có giáo viên).
+     */
+    private void assertPartnerWritable(User user, Integer partnerId) {
+        assertPartnerInScope(user, partnerId);
+        var context = callerContextService.resolve(user);
+        operatingUnitService.assertRootMayOperate(context.isRootNode() && context.persona().isTenant(), partnerId);
+    }
+
+    private void assertClassWritable(User user, Integer classId) {
+        var clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
+        assertPartnerWritable(user, clazz.getPartnerId());
+    }
+
+    private void assertScheduleWritable(User user, Integer scheduleId) {
+        var schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + scheduleId));
+        assertPartnerWritable(user, schedule.getPartnerId());
     }
 
     private void assertTeacherInScope(User user, Integer teacherId) {

@@ -28,6 +28,7 @@ import java.util.List;
 public class DelegationGuard {
 
     private final PartnerRepository partnerRepository;
+    private final OperatingUnitService operatingUnitService;
 
     /**
      * Đảm bảo {@code callerPartnerId} được phép dùng {@code capability}.
@@ -77,7 +78,15 @@ public class DelegationGuard {
         }
 
         List<DelegatedCapability> caps = partner.getDelegatedCapabilities();
-        return caps != null && caps.contains(capability);
+        if (caps == null || !caps.contains(capability)) {
+            return false;
+        }
+        // P4.3 (§11.3 luật 2): khu tự vận hành không cầm tiền, không có lương riêng — kể cả khi
+        //   dữ liệu cũ còn lưu công tắc. Chặn ở đây vì mọi luồng đều hỏi qua đây: định tuyến
+        //   tiền (L2: STK + cổng), màn STK/cổng, đơn vị trả lương (P4.10). Hỏi node cha sau cùng
+        //   để luồng thường không tốn truy vấn nào thêm.
+        return !(DelegatedCapability.notForSelfOperatedZone().contains(capability)
+                && operatingUnitService.isSelfOperatedZone(partner));
     }
 
     private String missingCapabilityMessage(DelegatedCapability capability) {

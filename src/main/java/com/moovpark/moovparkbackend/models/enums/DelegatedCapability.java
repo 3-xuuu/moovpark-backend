@@ -117,6 +117,24 @@ public enum DelegatedCapability {
         return List.of(MANAGE_STAFF, MANAGE_RECRUITMENT, MANAGE_TEACHERS, PREPARE_BRANCH_PAYROLL);
     }
 
+    /**
+     * Công tắc KHÔNG BAO GIỜ có hiệu lực ở khu tự vận hành của tổ hợp (P4.3, §11.3 luật 2: "khu
+     * tự vận hành không cầm tiền — không STK, cổng thanh toán, hoa hồng, đối soát hay chuẩn bị
+     * lương"). Tiền của khu về tổ hợp, người của khu do tổ hợp trả lương.
+     */
+    public static List<DelegatedCapability> notForSelfOperatedZone() {
+        return List.of(MANAGE_BANK_ACCOUNTS, MANAGE_PAYMENT_PROVIDER, PREPARE_BRANCH_PAYROLL);
+    }
+
+    /**
+     * Mặc định của chi nhánh NHƯỢNG QUYỀN (CENTER + THIRD_PARTY, §11.3 luật 3): tự thu bằng STK +
+     * cổng riêng. Không khoá — root tắt đi là thu chung qua trụ sở. Khu cho thuê thì mặc định thu
+     * chung nên không bật sẵn.
+     */
+    public static List<DelegatedCapability> franchiseMoneyDefaults() {
+        return List.of(MANAGE_BANK_ACCOUNTS, MANAGE_PAYMENT_PROVIDER);
+    }
+
     private final String label;
 
     DelegatedCapability(String label) {

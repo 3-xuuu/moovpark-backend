@@ -32,6 +32,7 @@ public class ZoneScopeResolver {
 
     private final PartnerService partnerService;
     private final PartnerRepository partnerRepository;
+    private final OperatingUnitService operatingUnitService;
 
     /**
      * Read scope.
@@ -75,6 +76,10 @@ public class ZoneScopeResolver {
         if (targetZone.getParentId() == null || !targetZone.getParentId().equals(rootTenantId)) {
             throw new BusinessException(
                     "Zone %d khong thuoc tenant cua ban.".formatted(explicitZoneId));
+        }
+        // P4.3 (§11.3 luật 3): root chỉ xem lớp/bảng giá của đơn vị đối tác, không ghi.
+        if (requireZone) {
+            operatingUnitService.assertRootMayOperate(true, explicitZoneId);
         }
         return explicitZoneId;
     }

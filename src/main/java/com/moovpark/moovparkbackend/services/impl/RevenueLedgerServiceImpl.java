@@ -463,19 +463,30 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         }
         Map<Integer, List<Object[]>> byBranch = rows.stream()
                 .collect(Collectors.groupingBy(r -> (Integer) r[0], java.util.LinkedHashMap::new, Collectors.toList()));
-        Map<Integer, String> names = partnerRepository.findAllById(byBranch.keySet()).stream()
-                .collect(Collectors.toMap(Partner::getId, Partner::getName, (a, b) -> a));
+        Map<Integer, Partner> nodes = partnerRepository.findAllById(byBranch.keySet()).stream()
+                .collect(Collectors.toMap(Partner::getId, p -> p, (a, b) -> a));
 
         List<RevenueResponses.CustodyRow> result = new ArrayList<>(byBranch.size());
-        byBranch.forEach((branchId, groups) -> result.add(toCustodyRow(
-                branchId, names.getOrDefault(branchId, "Zone #" + branchId), root.getId(),
-                groups.stream().map(g -> new Object[]{g[1], g[2]}).toList())));
+        byBranch.forEach((branchId, groups) -> {
+            Partner node = nodes.get(branchId);
+            // P4.3 (§11.3 luật 2): tổ hợp không "giữ hộ" khu tự vận hành — tiền đó là của tổ hợp.
+            if (node != null && com.moovpark.moovparkbackend.services.OperatingUnitService.isSelfOperatedZone(node, root)) {
+                return;
+            }
+            result.add(toCustodyRow(
+                    branchId, node != null ? node.getName() : "Zone #" + branchId, root.getId(),
+                    groups.stream().map(g -> new Object[]{g[1], g[2]}).toList()));
+        });
         result.sort(Comparator.comparing(RevenueResponses.CustodyRow::collected).reversed());
         return result;
     }
 
     private List<RevenueResponses.CustodyRow> buildZoneCustody(
             Partner zone, LocalDateTime fromDt, LocalDateTime toDt) {
+        Partner root = zone.getParentId() == null ? null : partnerRepository.findById(zone.getParentId()).orElse(null);
+        if (com.moovpark.moovparkbackend.services.OperatingUnitService.isSelfOperatedZone(zone, root)) {
+            return List.of();
+        }
         var rows = ledgerRepository.custodyZone(zone.getId(), REVERSAL_TYPES, fromDt, toDt);
         if (rows.isEmpty()) {
             return List.of();

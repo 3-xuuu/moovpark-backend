@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.OperatingUnitService;
 import com.moovpark.moovparkbackend.services.SettlementService;
 import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
 import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
@@ -73,6 +74,7 @@ public class SettlementServiceImpl implements SettlementService {
     private final RoyaltyPeriodRepository royaltyPeriodRepository;
     private final RoyaltyService royaltyService;
     private final PlatformFeeCalculator platformFeeCalculator;
+    private final OperatingUnitService operatingUnitService;
 
     // ──────────────────── Với chi nhánh ────────────────────
 
@@ -120,6 +122,12 @@ public class SettlementServiceImpl implements SettlementService {
 
         Map<Integer, Partner> branches = partnerRepository.findAllById(branchIds).stream()
                 .collect(Collectors.toMap(Partner::getId, p -> p, (a, b) -> a));
+        // P4.3 (§11.3 luật 2 + 5): khu tự vận hành không phải đơn vị vận hành — tiền của khu là
+        //   tiền của tổ hợp, nên không có công nợ nội bộ nào để đối soát. Giữ nó lại là hiện
+        //   "tổ hợp đang giữ hộ khu X đồng" — tổ hợp nợ chính mình. Doanh thu của khu vẫn đủ ở
+        //   trang Doanh thu (theo khu).
+        branchIds.removeIf(id -> branches.get(id) != null
+                && OperatingUnitService.isSelfOperatedZone(branches.get(id), root));
         Map<Integer, Object[]> commissionByBranch = commissionRows.stream()
                 .collect(Collectors.toMap(r -> (Integer) r[0], r -> r, (a, b) -> a));
 
@@ -157,6 +165,10 @@ public class SettlementServiceImpl implements SettlementService {
 
     private SettlementReport branchReport(Partner branch, YearMonth ym, LocalDate from, LocalDate to,
                                           LocalDateTime fromDt, LocalDateTime toDt) {
+        if (operatingUnitService.isSelfOperatedZone(branch)) {
+            throw new ForbiddenException("A self-operated zone has no settlement with the complex — "
+                    + "its money belongs to the complex.");
+        }
         Integer rootId = branch.resolveCenterId();
         var frozen = settlementPeriodRepository
                 .findByBranchIdAndPeriod(branch.getId(), ym.toString()).orElse(null);
@@ -265,6 +277,9 @@ public class SettlementServiceImpl implements SettlementService {
         // Guard quan hệ cha-con: không chốt kỳ của chi nhánh thuộc chuỗi khác.
         if (!rootId.equals(branch.getParentId())) {
             throw new ForbiddenException("The branch is not under your management.");
+        }
+        if (operatingUnitService.isSelfOperatedZone(branch)) {
+            throw new BusinessException("A self-operated zone has no settlement period — its money belongs to the complex.");
         }
         settlementPeriodRepository.findByBranchIdAndPeriod(branchId, ym.toString()).ifPresent(existing -> {
             throw new BusinessException("Period " + period + " for this branch is already "

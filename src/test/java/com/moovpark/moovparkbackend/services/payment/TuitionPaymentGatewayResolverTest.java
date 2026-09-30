@@ -45,7 +45,7 @@ class TuitionPaymentGatewayResolverTest {
         payOsGateway = new PayOsGateway();
         resolver = new TuitionPaymentGatewayResolver(
                 List.of(payOsGateway), repository, partnerRepository, cipher, new ObjectMapper(),
-                new DelegationGuard(partnerRepository));
+                new DelegationGuard(partnerRepository, new com.moovpark.moovparkbackend.services.OperatingUnitService(partnerRepository)));
         stubRoot(42);
     }
 

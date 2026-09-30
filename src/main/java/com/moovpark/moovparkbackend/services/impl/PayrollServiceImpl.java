@@ -61,6 +61,7 @@ import com.moovpark.moovparkbackend.models.enums.AssignmentStatus;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -193,7 +194,7 @@ public class PayrollServiceImpl implements PayrollService {
     /** Đơn vị có trả lương cho chủ thể này không (xem {@link #requireSubject}). */
     private boolean pays(PayrollUnit unit, Subject subject) {
         if (subject.type() == PayrollSubjectType.TEACHER) {
-            return unit.isRoot() || teacherIdsAt(unit.nodeId()).contains(subject.id());
+            return unit.paysTeacher(subject.id(), unit.isRoot() ? Set.of() : teacherIdsAt(unit.nodeId()));
         }
         return unit.paysStaffAt(subject.branchId());
     }
@@ -261,14 +262,15 @@ public class PayrollServiceImpl implements PayrollService {
 
     /**
      * Chủ thể ĐANG HOẠT ĐỘNG mà đơn vị trả lương — nguồn sinh dòng BASE khi tạo kỳ. Giáo viên
-     * ở root: cả pool, vì dòng BASE chỉ sinh khi có hợp đồng với chính root.
+     * ở root: cả pool (dòng BASE chỉ sinh khi có hợp đồng với chính root), trừ giáo viên của đối
+     * tác (P4.3 — {@code partnerOnlyTeacherIds}).
      */
     private List<Subject> activeSubjects(PayrollUnit unit) {
         Set<Integer> branchTeachers = unit.isRoot() ? Set.of() : teacherIdsAt(unit.nodeId());
         return allSubjects(unit.rootId()).stream()
                 .filter(Subject::active)
                 .filter(s -> s.type() == PayrollSubjectType.TEACHER
-                        ? unit.isRoot() || branchTeachers.contains(s.id())
+                        ? unit.paysTeacher(s.id(), branchTeachers)
                         : unit.paysStaffAt(s.branchId()))
                 .toList();
     }
@@ -1397,11 +1399,19 @@ public class PayrollServiceImpl implements PayrollService {
      * bật "Tự chạy bảng lương" ({@link DelegatedCapability#PREPARE_BRANCH_PAYROLL}). Luật:
      * hợp đồng lương gắn với đơn vị ký, đơn vị đó trả.
      *
-     * @param treeIds           root + mọi chi nhánh
-     * @param selfPaidBranchIds chi nhánh đang tự chạy lương — trụ sở KHÔNG trả nhân viên,
-     *                          buổi dạy, hoa hồng phát sinh ở các chi nhánh này
+     * @param treeIds              root + mọi chi nhánh
+     * @param selfPaidBranchIds    chi nhánh đang tự chạy lương — trụ sở KHÔNG trả nhân viên,
+     *                             buổi dạy, hoa hồng phát sinh ở các chi nhánh này
+     * @param partnerOnlyTeacherIds (chỉ ở root) giáo viên của ĐỐI TÁC: chỉ được phân công ở đơn vị
+     *                             do công ty khác vận hành và chưa có hợp đồng với root (P4.3)
      */
-    private record PayrollUnit(Integer nodeId, Integer rootId, List<Integer> treeIds, Set<Integer> selfPaidBranchIds) {
+    private record PayrollUnit(Integer nodeId, Integer rootId, List<Integer> treeIds, Set<Integer> selfPaidBranchIds,
+                               Set<Integer> partnerOnlyTeacherIds) {
+
+        /** Đơn vị có trả lương cho giáo viên {@code teacherId} không — xem {@code pays}. */
+        boolean paysTeacher(Integer teacherId, Set<Integer> branchTeacherIds) {
+            return isRoot() ? !partnerOnlyTeacherIds.contains(teacherId) : branchTeacherIds.contains(teacherId);
+        }
 
         boolean isRoot() {
             return nodeId.equals(rootId);
@@ -1448,13 +1458,45 @@ public class PayrollServiceImpl implements PayrollService {
         List<Integer> treeIds = new ArrayList<>();
         treeIds.add(rootId);
         Set<Integer> selfPaid = new java.util.HashSet<>();
+        Set<Integer> thirdParty = new java.util.HashSet<>();
         for (Partner branch : partnerRepository.findByParentId(rootId)) {
             treeIds.add(branch.getId());
             if (delegationGuard.isDelegated(branch, DelegatedCapability.PREPARE_BRANCH_PAYROLL)) {
                 selfPaid.add(branch.getId());
             }
+            if (branch.getOperatedBy() == OperatedBy.THIRD_PARTY) {
+                thirdParty.add(branch.getId());
+            }
         }
-        return new PayrollUnit(nodeId, rootId, List.copyOf(treeIds), Set.copyOf(selfPaid));
+        Set<Integer> partnerOnly = nodeId.equals(rootId) ? partnerOnlyTeachers(rootId, treeIds, thirdParty) : Set.of();
+        return new PayrollUnit(nodeId, rootId, List.copyOf(treeIds), Set.copyOf(selfPaid), partnerOnly);
+    }
+
+    /**
+     * P4.3 (§11.3 luật 3, §11.11): root không trả lương cho giáo viên của ĐỐI TÁC — người chỉ
+     * được phân công ở đơn vị do công ty khác vận hành. Giáo viên pool vẫn thuộc root (L6) nên
+     * phải suy từ phân công. Người đã có hợp đồng mở với root thì giữ nguyên: root đã ký thì
+     * root trả, không âm thầm rơi khỏi kỳ lương.
+     */
+    private Set<Integer> partnerOnlyTeachers(Integer rootId, List<Integer> treeIds, Set<Integer> thirdParty) {
+        if (thirdParty.isEmpty()) {
+            return Set.of();
+        }
+        Map<Integer, Set<Integer>> zonesByTeacher = new HashMap<>();
+        teacherZoneAssignmentRepository.findByZoneIdInAndStatus(treeIds, AssignmentStatus.ACTIVE)
+                .forEach(a -> zonesByTeacher.computeIfAbsent(a.getTeacherId(), k -> new java.util.HashSet<>())
+                        .add(a.getZoneId()));
+        Set<Integer> contractedWithRoot = new java.util.HashSet<>();
+        compensationRepository.findByPartnerIdOrderByEffectiveFromDesc(rootId).stream()
+                .filter(c -> c.getSubjectType() == PayrollSubjectType.TEACHER && c.getEffectiveTo() == null)
+                .forEach(c -> contractedWithRoot.add(c.getStaffId()));
+        Set<Integer> out = new java.util.HashSet<>();
+        zonesByTeacher.forEach((teacherId, zones) -> {
+            if (thirdParty.containsAll(zones) && !contractedWithRoot.contains(teacherId)) {
+                out.add(teacherId);
+            }
+        });
+        return Set.copyOf(out);
     }
 
     /** Root của node (cây chỉ 2 tầng). */

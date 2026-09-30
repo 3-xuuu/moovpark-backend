@@ -39,7 +39,7 @@ class BankAccountServiceImplTest {
     void setUp() {
         partnerRepository = mock(PartnerRepository.class);
         service = new BankAccountServiceImpl(partnerRepository, mock(FileService.class),
-                mock(PlanQuotaValidator.class), new DelegationGuard(partnerRepository));
+                mock(PlanQuotaValidator.class), new DelegationGuard(partnerRepository, new com.moovpark.moovparkbackend.services.OperatingUnitService(partnerRepository)));
         Partner root = Partner.builder().type(PartnerType.CENTER).bankAccounts(List.of(ROOT_ACCOUNT)).build();
         root.setId(ROOT_ID);
         when(partnerRepository.findById(ROOT_ID)).thenReturn(Optional.of(root));

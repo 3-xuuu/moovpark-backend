@@ -31,6 +31,9 @@ public interface TeacherZoneAssignmentRepository
             @Param("zoneId") Integer zoneId,
             @Param("status") AssignmentStatus status);
 
+    /** Phân công theo trạng thái ở nhiều node một lúc — bảng lương root tìm giáo viên chỉ dạy cho đối tác (P4.3). */
+    List<TeacherZoneAssignment> findByZoneIdInAndStatus(java.util.Collection<Integer> zoneIds, AssignmentStatus status);
+
     /** Check da gan teacher vao zone chua (active hay inactive). */
     Optional<TeacherZoneAssignment> findByTeacherIdAndZoneId(Integer teacherId, Integer zoneId);
 

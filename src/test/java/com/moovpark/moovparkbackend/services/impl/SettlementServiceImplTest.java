@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.BranchSettlementPeriod;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.RoyaltyPeriodStatus;
@@ -78,7 +79,8 @@ class SettlementServiceImplTest {
         platformFeeCalculator = mock(PlatformFeeCalculator.class);
         service = new SettlementServiceImpl(callerContextService, ledgerRepository,
                 settlementPeriodRepository, partnerRepository,
-                royaltyPeriodRepository, royaltyService, platformFeeCalculator);
+                royaltyPeriodRepository, royaltyService, platformFeeCalculator,
+                new com.moovpark.moovparkbackend.services.OperatingUnitService(partnerRepository));
 
         root = partner(ROOT_ID, PartnerType.COMPLEX, null, "0");
         when(partnerRepository.findById(ROOT_ID)).thenReturn(Optional.of(root));
@@ -474,11 +476,61 @@ class SettlementServiceImplTest {
                 "node", "root", List.of(), null, null, List.of());
     }
 
+    /**
+     * Node con mặc định là KHU CHO THUÊ (THIRD_PARTY): từ P4.3 chỉ đơn vị vận hành có đối soát, mà
+     * root trong fixture là COMPLEX — khu tự vận hành của nó không có kỳ nào (xem ca P4.3 bên dưới).
+     */
     private static Partner partner(int id, PartnerType type, Integer parentId, String commissionPercent) {
         Partner p = Partner.builder().type(type).parentId(parentId)
+                .operatedBy(parentId != null ? OperatedBy.THIRD_PARTY : OperatedBy.ROOT)
                 .commissionPercent(new BigDecimal(commissionPercent)).country("VN").name("Node " + id).build();
         p.setId(id);
         return p;
+    }
+
+    private static Partner selfOperatedZone(int id) {
+        Partner p = partner(id, PartnerType.PARTNER, ROOT_ID, "0");
+        p.setOperatedBy(OperatedBy.ROOT);
+        return p;
+    }
+
+    // ──────────────────── P4.3: khu tự vận hành không có đối soát ────────────────────
+
+    @Test
+    void selfOperatedZone_isLeftOutOfTheRootReport_itsMoneyIsTheComplexs() {
+        rootCaller();
+        when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.of(
+                new Object[]{BRANCH_A, new BigDecimal("10000000"), new BigDecimal("700000"), 12L},
+                new Object[]{BRANCH_B, new BigDecimal("5000000"), BigDecimal.ZERO, 4L}));
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of(
+                new Object[]{BRANCH_A, ROOT_ID, new BigDecimal("10000000")},
+                new Object[]{BRANCH_B, ROOT_ID, new BigDecimal("5000000")}));
+        branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"), selfOperatedZone(BRANCH_B));
+
+        var report = service.getBranchSettlement(caller, PERIOD);
+
+        assertThat(report.branches()).extracting(r -> r.branchId()).containsExactly(BRANCH_A);
+        assertThat(report.totalHeldByRoot()).isEqualByComparingTo("10000000");
+    }
+
+    @Test
+    void selfOperatedZone_cannotBeClosed() {
+        rootCaller();
+        when(partnerRepository.findById(BRANCH_B)).thenReturn(Optional.of(selfOperatedZone(BRANCH_B)));
+
+        assertThatThrownBy(() -> service.closePeriod(caller, BRANCH_B, PERIOD))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("self-operated");
+        verify(settlementPeriodRepository, never()).save(any());
+    }
+
+    @Test
+    void selfOperatedZone_hasNoSettlementScreen() {
+        when(callerContextService.resolve(caller)).thenReturn(context(BRANCH_B, false));
+        when(partnerRepository.findById(BRANCH_B)).thenReturn(Optional.of(selfOperatedZone(BRANCH_B)));
+
+        assertThatThrownBy(() -> service.getBranchSettlement(caller, PERIOD))
+                .isInstanceOf(ForbiddenException.class);
     }
 
     private static PlatformFeeCalculator.FeeAccrual accrual(BigDecimal base) {

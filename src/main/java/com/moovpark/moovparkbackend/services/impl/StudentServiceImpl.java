@@ -53,6 +53,7 @@ public class StudentServiceImpl implements StudentService {
     private final PlanQuotaValidator quotaValidator;
     private final DelegationGuard delegationGuard;
     private final com.moovpark.moovparkbackend.services.ParentProvisioningService parentProvisioningService;
+    private final com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
 
     /** Chủ tài khoản zone cần uỷ quyền; staff vận hành tại zone dùng quyền theo role. */
     private void assertStudentDelegation(ScopeInfo scope, StudentAccessContext context) {
@@ -130,9 +131,10 @@ public class StudentServiceImpl implements StudentService {
                 : studentRepository.findWithDetailsByRootTenantId(scope.rootTenantId());
         // WHY LinkedHashSet: dedupe o app layer sau JOIN FETCH (Hibernate cartesian
         // co the tao duplicate row khi fetch nhieu OneToMany cung luc).
+        Set<Integer> partnerRun = partnerRunNodeIds(scope);
         return new java.util.LinkedHashSet<>(students)
                 .stream()
-                .map(s -> toSummary(s, scope))
+                .map(s -> toSummary(s, scope, partnerRun))
                 .toList();
     }
 
@@ -179,10 +181,11 @@ public class StudentServiceImpl implements StudentService {
         Map<Integer, Student> byId = students.stream()
                 .collect(Collectors.toMap(Student::getId, s -> s, (a, b) -> a));
 
+        Set<Integer> partnerRun = partnerRunNodeIds(scope);
         List<StudentResponse.StudentSummary> summaries = orderedIds.stream()
                 .map(byId::get)
                 .filter(java.util.Objects::nonNull)
-                .map(s -> toSummary(s, scope))
+                .map(s -> toSummary(s, scope, partnerRun))
                 .toList();
 
         return new PageImpl<>(summaries, pageable, idPage.getTotalElements());
@@ -259,6 +262,10 @@ public class StudentServiceImpl implements StudentService {
         if (!partnerRepository.existsByIdAndParentId(requestedBranchId, scope.rootTenantId())) {
             throw new BusinessException("Invalid branch or the branch does not belong to your center.");
         }
+        // P4.3 (§11.3 luật 3): khách của đơn vị đối tác là của đối tác — root không tạo/chuyển
+        //   học viên vào đó (chuyển học viên sang công ty khác là quyết định của hai bên, không
+        //   phải một cú chọn trên form).
+        operatingUnitService.assertRootMayOperate(true, requestedBranchId);
         return requestedBranchId;
     }
 
@@ -367,7 +374,22 @@ public class StudentServiceImpl implements StudentService {
         var opt = scope.isZone()
                 ? studentRepository.findByIdAndBranchId(studentId, scope.zoneId())
                 : studentRepository.findByIdAndRootTenantId(studentId, scope.rootTenantId());
-        return opt.orElseThrow(() -> new ResourceNotFoundException("Student not found or not editable."));
+        Student student = opt.orElseThrow(() -> new ResourceNotFoundException("Student not found or not editable."));
+        // P4.3 (§11.3 luật 3): học viên "nhà" ở đơn vị đối tác — root chỉ xem, không sửa.
+        if (!scope.isZone()) {
+            operatingUnitService.assertRootMayOperate(true, student.getBranchId());
+        }
+        return student;
+    }
+
+    /** Node con do công ty khác vận hành — học viên nhà ở đó thì root chỉ xem (cờ editable). */
+    private Set<Integer> partnerRunNodeIds(ScopeInfo scope) {
+        if (scope.isZone()) return Set.of();
+        Set<Integer> ids = new HashSet<>();
+        partnerRepository.findByParentId(scope.rootTenantId()).stream()
+                .filter(p -> p.getOperatedBy() == com.moovpark.moovparkbackend.models.enums.OperatedBy.THIRD_PARTY)
+                .forEach(p -> ids.add(p.getId()));
+        return ids;
     }
 
     /**
@@ -523,10 +545,12 @@ public class StudentServiceImpl implements StudentService {
         }
     }
 
-    private StudentResponse.StudentSummary toSummary(Student s, ScopeInfo scope) {
-        // editable: zone chỉ sửa HS "nhà" (branch_id = zone); root sửa tất cả.
-        boolean editable = !scope.isZone()
-                || java.util.Objects.equals(scope.zoneId(), s.getBranchId());
+    private StudentResponse.StudentSummary toSummary(Student s, ScopeInfo scope, Set<Integer> partnerRunNodeIds) {
+        // editable: zone chỉ sửa HS "nhà" (branch_id = zone); root sửa tất cả, trừ HS nhà ở đơn vị
+        //   do đối tác vận hành (P4.3 — findWritableStudent chặn cùng luật).
+        boolean editable = scope.isZone()
+                ? java.util.Objects.equals(scope.zoneId(), s.getBranchId())
+                : !partnerRunNodeIds.contains(s.getBranchId());
         var classList = s.getStudentClasses().stream()
                 .map(sc -> new StudentResponse.ClassInfo(
                         sc.getClassId(),

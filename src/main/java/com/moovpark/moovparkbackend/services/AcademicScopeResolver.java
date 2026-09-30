@@ -41,6 +41,7 @@ public class AcademicScopeResolver {
     private final TeacherZoneAssignmentRepository assignmentRepository;
     private final CallerContextService callerContextService;
     private final PartnerRepository partnerRepository;
+    private final OperatingUnitService operatingUnitService;
 
     /**
      * @return {@code null} nếu caller không phải teacher (giữ path cũ); ngược lại
@@ -76,6 +77,11 @@ public class AcademicScopeResolver {
         if (!callerContextService.ownsNode(context, requestedPartnerId)) {
             throw new ForbiddenException("Academic write target is outside your tenant scope.");
         }
-        return requestedPartnerId != null ? requestedPartnerId : context.partnerId();
+        Integer target = requestedPartnerId != null ? requestedPartnerId : context.partnerId();
+        // P4.3 (§11.3 luật 3): chương trình/khoá học của đơn vị đối tác — root chỉ xem.
+        //   WHY persona chứ không phải isRootNode(): ngữ cảnh GIÁO VIÊN cũng mang isRootNode=true
+        //   (partnerId = root), mà giáo viên của đơn vị đối tác phải soạn được bài của chính họ.
+        operatingUnitService.assertRootMayOperate(context.isRootOwner() || context.persona() == CallerContext.Persona.ROOT_STAFF, target);
+        return target;
     }
 }

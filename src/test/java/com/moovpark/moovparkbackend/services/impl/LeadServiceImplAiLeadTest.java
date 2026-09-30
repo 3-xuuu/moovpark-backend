@@ -57,6 +57,9 @@ class LeadServiceImplAiLeadTest {
     @Mock RegistrationRequestRepository registrationRequestRepository;
     @Mock UserRepository userRepository;
 
+    // P4.3: luật "trụ sở chỉ xem lead của đơn vị đối tác" được kiểm ở P43PartnerRunReadOnlyIT.
+    @Mock com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
+
     @InjectMocks LeadServiceImpl leadService;
 
     private static final int NODE = 12;
