@@ -28,7 +28,11 @@ class RoleAuthorizationInvariantTest {
             "updateTemplate",
             "deleteTemplate",
             "createStructured",
-            "updateStructured"
+            "updateStructured",
+            "updateSkillMappings",
+            "generateSkillSuggestions",
+            "listSkillSuggestions",
+            "reviewSkillSuggestions"
     );
 
     @Test

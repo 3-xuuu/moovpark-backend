@@ -116,6 +116,12 @@ public class AiServiceClient {
         return call(rest.post().uri("/api/evaluation/report-draft").contentType(MediaType.APPLICATION_JSON).body(body), "report draft");
     }
 
+    /** One-time classification for legacy template sections; result is still pending admin review. */
+    public JsonNode suggestSkillMappings(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/skill-mapping")
+                .contentType(MediaType.APPLICATION_JSON).body(body), "skill mapping");
+    }
+
     // ── Usage (plan §16.7) ───────────────────────────────────────────────
 
     public JsonNode usageForRoot(Integer rootId, String from, String to) {

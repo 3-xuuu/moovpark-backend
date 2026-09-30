@@ -289,6 +289,7 @@ public class Endpoints {
             "/api/academic/skill-dimensions", "/api/academic/skill-dimensions/**",
             "/api/academic/courses/{id}/insights-metadata",
             "/api/report-templates/{id}/skill-mappings",
+            "/api/report-templates/{id}/skill-suggestions",
     };
 
     /** Financial configuration; kept separate from generic staff access. */

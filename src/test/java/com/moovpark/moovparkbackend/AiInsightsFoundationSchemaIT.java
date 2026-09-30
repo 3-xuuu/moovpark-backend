@@ -110,6 +110,23 @@ class AiInsightsFoundationSchemaIT {
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
+    @Test
+    @DisplayName("A3 keeps AI template mappings in a separate review table")
+    void skillSuggestions_haveSeparateStagingTableAndReviewConstraint() {
+        Integer tableCount = jdbc.queryForObject("""
+                SELECT count(*) FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'report_template_skill_suggestions'
+                """, Integer.class);
+        Integer statusConstraint = jdbc.queryForObject("""
+                SELECT count(*) FROM information_schema.table_constraints
+                WHERE table_schema = 'public'
+                  AND table_name = 'report_template_skill_suggestions'
+                  AND constraint_name = 'report_template_skill_suggestions_status_check'
+                """, Integer.class);
+        assertThat(tableCount).isEqualTo(1);
+        assertThat(statusConstraint).isEqualTo(1);
+    }
+
     private int insertPartner() {
         return jdbc.queryForObject(
                 "INSERT INTO partners (name, partner_type, is_verified) VALUES ('AI Insights IT', 'PARTNER', false) RETURNING id",

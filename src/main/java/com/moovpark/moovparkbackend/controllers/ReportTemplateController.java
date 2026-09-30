@@ -2,8 +2,11 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.dto.request.ReportTemplateSkillSuggestionRequests.ReviewRequest;
+import com.moovpark.moovparkbackend.dto.response.ReportTemplateSkillSuggestionResponses.SkillSuggestionResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
+import com.moovpark.moovparkbackend.services.ReportTemplateSkillSuggestionService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.TemplateScope;
 import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
@@ -29,6 +32,7 @@ import java.util.List;
 public class ReportTemplateController {
 
     private final ReportTemplateService templateService;
+    private final ReportTemplateSkillSuggestionService skillSuggestionService;
     private final ReportTemplatePdfService pdfService;
     private final CallerContextService callerContextService;
 
@@ -151,6 +155,41 @@ public class ReportTemplateController {
         TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(templateService.updateSkillMappings(
                 id, request, scope.rootTenantId(), scope.branchId()));
+    }
+
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "Generate staged AI skill suggestions for unmapped legacy sections")
+    @PostMapping("/{id}/skill-suggestions")
+    public ResponseEntity<List<SkillSuggestionResponse>> generateSkillSuggestions(
+            @PathVariable Integer id,
+            @RequestParam(required = false) Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        TemplateScope scope = scopeOf(user);
+        return ResponseEntity.ok(skillSuggestionService.generate(id, scope.rootTenantId(), scope.branchId()));
+    }
+
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "List staged AI skill suggestions")
+    @GetMapping("/{id}/skill-suggestions")
+    public ResponseEntity<List<SkillSuggestionResponse>> listSkillSuggestions(
+            @PathVariable Integer id,
+            @RequestParam(required = false) Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        TemplateScope scope = scopeOf(user);
+        return ResponseEntity.ok(skillSuggestionService.list(id, scope.rootTenantId(), scope.branchId()));
+    }
+
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "Accept or reject staged AI skill suggestions")
+    @PatchMapping("/{id}/skill-suggestions")
+    public ResponseEntity<List<SkillSuggestionResponse>> reviewSkillSuggestions(
+            @PathVariable Integer id,
+            @Valid @RequestBody ReviewRequest request,
+            @RequestParam(required = false) Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        TemplateScope scope = scopeOf(user);
+        return ResponseEntity.ok(skillSuggestionService.review(
+                id, request, scope.rootTenantId(), scope.branchId(), user.getId()));
     }
 
     /**
