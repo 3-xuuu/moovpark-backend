@@ -101,6 +101,27 @@ class ExecutiveDashboardServiceImplTest {
     }
 
     @Test
+    void complexRootOwner_keepsTheComplexRow_forWhatTheVenueSellsItself() {
+        // P4.4 (ROLE_FUNCTION_MAP §11.3 luật 5): tổ hợp là địa điểm — vé cổng, MoovPass, sự kiện
+        // của tổ hợp ghi zone_id NULL nên nằm ở dòng root. Bỏ root như trụ sở CENTER là mất số này.
+        Partner complex = partner(100, "Landmark", "VN");
+        complex.setType(com.moovpark.moovparkbackend.models.enums.PartnerType.COMPLEX);
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(complex));
+        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
+                complex, partner(101, "Zone A", "VN"), partner(102, "Zone B", "VN")));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
+
+        assertThat(response.rows()).extracting("branchId").containsExactlyInAnyOrder(100, 101, 102);
+        assertThat(response.rows()).filteredOn(r -> r.branchId().equals(100))
+                .singleElement().satisfies(r -> assertThat(r.isRoot()).isTrue());
+        assertThat(service.getBranchSnapshot(CALLER, 100, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30))
+                .branchId()).isEqualTo(100);
+    }
+
+    @Test
     void branchOwner_matrixHasExactlyOneRow_theirOwnBranch_regardlessOfProviderData() {
         // Persona chi nhánh: visiblePartnerIds() CHỈ có đúng node của họ (101) dù
         // rootId (100) vẫn dùng để scope query ở tầng SQL cho COALESCE zone/complex.

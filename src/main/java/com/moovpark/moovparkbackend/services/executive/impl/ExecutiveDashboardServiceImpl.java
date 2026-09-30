@@ -86,9 +86,9 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         //   → matrix tự "degrade" còn 1 dòng, không cần if/else theo persona.
         CallerContext ctx = callerContextService.resolve(caller);
         Integer rootId = ctx.rootId();
-        List<Integer> branchIds = operationalBranchIds(ctx);
-
         Partner root = partnerRepository.findById(rootId).orElse(null);
+        List<Integer> branchIds = operationalBranchIds(ctx, root);
+
         String currencyCode = CurrencyResolver.fromCountry(root != null ? root.getCountry() : null);
 
         // 1 query duy nhat cho ca guard tien te LAN ten hien thi (xem resolveBranchNames).
@@ -203,7 +203,8 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
             throw new BusinessException("Unsupported trend metric.");
         }
         CallerContext ctx = callerContextService.resolve(caller);
-        List<Integer> visible = operationalBranchIds(ctx);
+        Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
+        List<Integer> visible = operationalBranchIds(ctx, root);
         List<Integer> selected = requestedBranchIds == null || requestedBranchIds.isEmpty()
                 ? visible : requestedBranchIds.stream().distinct().filter(visible::contains).toList();
         if (requestedBranchIds != null && selected.size() != requestedBranchIds.stream().distinct().count()) {
@@ -234,7 +235,6 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         }
         List<TrendSeries> series = selected.stream().map(id -> new TrendSeries(id,
                 names.getOrDefault(id, "#" + id), points.getOrDefault(id, List.of()))).toList();
-        Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
         return new TrendResponse(metric, bucket.toUpperCase(),
                 CurrencyResolver.fromCountry(root == null ? null : root.getCountry()), from, to, series);
     }
@@ -288,7 +288,8 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     @Override
     public BranchMatrixRow getBranchSnapshot(User caller, Integer branchId, LocalDate from, LocalDate to) {
         CallerContext ctx = callerContextService.resolve(caller);
-        if (!operationalBranchIds(ctx).contains(branchId)) {
+        Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
+        if (!operationalBranchIds(ctx, root).contains(branchId)) {
             throw new ForbiddenException("Branch is outside your visible scope.");
         }
         return getBranchMatrix(caller, from, to, null, true).rows().stream()
@@ -296,9 +297,19 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 .orElseThrow(() -> new BusinessException("Branch data is unavailable."));
     }
 
-    /** Root có chi nhánh con là node quản lý chuỗi, không phải một điểm vận hành. */
-    private static List<Integer> operationalBranchIds(CallerContext ctx) {
-        if (ctx.isRootOwner() && !ctx.visibleBranchIds().isEmpty()) {
+    /**
+     * Dòng của ma trận = nơi thật sự bán hàng (docs/ROLE_FUNCTION_MAP.md §11.3 luật 5).
+     * <ul>
+     *   <li>Trụ sở CENTER có chi nhánh con chỉ quản lý chuỗi, không bán gì → bỏ khỏi ma trận
+     *       (c7833d7).</li>
+     *   <li>Tổ hợp COMPLEX CHÍNH LÀ địa điểm (P4.4): vé cổng, MoovPass, sự kiện tổ hợp tự bán
+     *       ghi {@code zone_id} NULL nên rơi vào dòng của root ({@code COALESCE(zone_id,
+     *       complex_id)}). Bỏ root ở đây là mất khoản bán tại cổng khỏi ma trận.</li>
+     * </ul>
+     */
+    private static List<Integer> operationalBranchIds(CallerContext ctx, Partner root) {
+        boolean rootIsVenue = root != null && root.isComplex();
+        if (ctx.isRootOwner() && !ctx.visibleBranchIds().isEmpty() && !rootIsVenue) {
             return List.copyOf(ctx.visibleBranchIds());
         }
         return ctx.visiblePartnerIds();

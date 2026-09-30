@@ -62,17 +62,22 @@ public class PartnerController {
         boolean isZoneCaller = self.getParentId() != null;
         if (isZoneCaller) {
             // Zone caller -> root = parent. Tra ve mot mot zone cua chinh ho.
-            return ResponseEntity.ok(List.of(new ZoneOption(self.getId(), self.getName())));
+            return ResponseEntity.ok(List.of(new ZoneOption(self.getId(), self.getName(), self.getOperatedBy())));
         }
         rootTenantId = self.getId();
 
         var zones = partnerRepository.findByParentId(rootTenantId).stream()
-                .map(p -> new ZoneOption(p.getId(), p.getName()))
+                .map(p -> new ZoneOption(p.getId(), p.getName(), p.getOperatedBy()))
                 .toList();
         return ResponseEntity.ok(zones);
     }
 
-    public record ZoneOption(Integer id, String name) {}
+    /**
+     * @param operatedBy P4.4: bộ chọn khu đánh dấu đơn vị đối tác là "chỉ xem" — người ở root ghi
+     *                   vào đó bị {@code OperatingUnitService.assertRootMayOperate} chặn (P4.3).
+     */
+    public record ZoneOption(Integer id, String name,
+                             com.moovpark.moovparkbackend.models.enums.OperatedBy operatedBy) {}
 
     @Operation(summary = "Self-register as Partner or Teacher")
     @PostMapping(value = "/register", consumes = "multipart/form-data")
