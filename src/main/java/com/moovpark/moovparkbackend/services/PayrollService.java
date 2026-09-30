@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollSubject;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 
@@ -26,13 +27,18 @@ import java.util.List;
 
 /**
  * Payroll P1 — lương cứng theo hợp đồng có phiên bản + kỳ lương tháng (bảng
- * lương, không phải bảng tính: xem WHY ở migration payroll). Chỉ ROOT tạo/
- * khoá/duyệt/chi kỳ lương — nhân sự chi nhánh vẫn nằm trong bảng lương chung
- * của root (mirror KpiService leaderboard root-scope).
+ * lương, không phải bảng tính: xem WHY ở migration payroll).
+ *
+ * <p>P4.10 (docs/ROLE_FUNCTION_MAP.md §11.13): mỗi ĐƠN VỊ trả lương chạy kỳ của mình — root,
+ * hoặc chi nhánh được bật "Tự chạy bảng lương". Chi nhánh chốt → root duyệt → chi nhánh chi;
+ * chi nhánh tắt công tắc thì nằm trong bảng lương của root như trước.</p>
  */
 public interface PayrollService {
 
     // --- Hợp đồng lương ---
+
+    /** Người ĐANG HOẠT ĐỘNG mà đơn vị của caller trả lương — danh sách chọn khi ký hợp đồng. */
+    List<PayrollSubject> payrollSubjects(User caller);
 
     CompensationView setCompensation(User caller, SetCompensationRequest request);
 

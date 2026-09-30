@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -28,7 +29,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -48,6 +53,7 @@ class P410BranchPayrollIT extends RoleAuditTestSupport {
     @Autowired PayrollItemRepository payrollItemRepository;
     @Autowired StaffCompensationRepository compensationRepository;
     @Autowired TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
+    @Autowired ObjectMapper objectMapper;
 
     private static final LocalDate MONTH = YearMonth.now().atDay(1);
 
@@ -99,6 +105,34 @@ class P410BranchPayrollIT extends RoleAuditTestSupport {
         ClassSchedule schedule = scheduleOf(clazz, teacherId, node.getId());
         schedule.setStatus(ScheduleStatus.COMPLETED);
         classScheduleRepository.save(schedule);
+    }
+
+    private MvcResult getAs(User as, String path) throws Exception {
+        return mockMvc.perform(get(path).header("Authorization", bearer(as))).andReturn();
+    }
+
+    /** "STAFF:12" / "TEACHER:5" — người {@code as} được chọn khi ký hợp đồng lương. */
+    private Set<String> subjectKeys(User as) throws Exception {
+        MvcResult result = getAs(as, "/api/partner/payroll/subjects");
+        assertEquals(200, result.getResponse().getStatus(), body(result));
+        Set<String> keys = new HashSet<>();
+        objectMapper.readTree(body(result))
+                .forEach(n -> keys.add(n.get("subjectType").asText() + ":" + n.get("id").asInt()));
+        return keys;
+    }
+
+    /** periodId → cờ writable trong danh sách kỳ mà {@code as} thấy. */
+    private Map<Integer, Boolean> writableById(User as) throws Exception {
+        MvcResult result = getAs(as, "/api/partner/payroll/periods");
+        assertEquals(200, result.getResponse().getStatus(), body(result));
+        Map<Integer, Boolean> out = new HashMap<>();
+        objectMapper.readTree(body(result)).forEach(n -> out.put(n.get("id").asInt(), n.get("writable").asBoolean()));
+        return out;
+    }
+
+    private PayrollPeriod draftPeriodOf(Partner node) {
+        return payrollPeriodRepository.save(PayrollPeriod.builder()
+                .partnerId(node.getId()).period(MONTH).status(PayrollPeriodStatus.DRAFT).currency("VND").build());
     }
 
     @Test
@@ -281,5 +315,54 @@ class P410BranchPayrollIT extends RoleAuditTestSupport {
                 .andReturn();
         assertEquals(200, mine.getResponse().getStatus());
         assertTrue(body(mine).contains("\"periodId\":" + period.getId()), body(mine));
+    }
+
+    @Test
+    @DisplayName("P4.10g: danh sách ký lương theo đơn vị trả — kế toán đọc được, bỏ người đơn vị không trả")
+    void payrollSubjectsFollowThePayingUnit() throws Exception {
+        Partner root = rootCenter("P410g");
+        Partner selfPaidBranch = selfPaid(branchOf(root, "hp"));
+        Partner hqPaidBranch = branchOf(root, "qn");
+        Integer rootStaff = staffIdOf(staffOf(root, StaffRole.RECEPTION));
+        Integer selfPaidStaff = staffIdOf(staffOf(selfPaidBranch, StaffRole.RECEPTION));
+        Integer hqPaidStaff = staffIdOf(staffOf(hqPaidBranch, StaffRole.RECEPTION));
+        Integer teacherId = teacherIdOf(teacherOf(root));
+        teacherZoneAssignmentRepository.save(TeacherZoneAssignment.builder()
+                .teacherId(teacherId).zoneId(selfPaidBranch.getId()).build());
+
+        // Kế toán trụ sở: danh bạ nhân viên/giáo viên trả 403 cho họ — đây là đường duy nhất.
+        Set<String> atRoot = subjectKeys(staffOf(root, StaffRole.ACCOUNTANT));
+        assertTrue(atRoot.contains("STAFF:" + rootStaff));
+        assertTrue(atRoot.contains("STAFF:" + hqPaidStaff), "Trụ sở vẫn trả lương chi nhánh tắt công tắc.");
+        assertFalse(atRoot.contains("STAFF:" + selfPaidStaff), "Chi nhánh tự chạy lương thì trụ sở không ký.");
+        assertTrue(atRoot.contains("TEACHER:" + teacherId), "Trụ sở ký được với mọi giáo viên trong pool.");
+
+        assertEquals(Set.of("STAFF:" + selfPaidStaff, "TEACHER:" + teacherId), subjectKeys(ownerUserOf(selfPaidBranch)),
+                "Chi nhánh chỉ thấy người của mình + giáo viên dạy ở mình.");
+        assertEquals(403, getAs(ownerUserOf(hqPaidBranch), "/api/partner/payroll/subjects").getResponse().getStatus(),
+                "Chi nhánh chưa bật công tắc thì không quản lương.");
+    }
+
+    @Test
+    @DisplayName("P4.10h: cờ writable khớp quyền ghi — trụ sở chỉ xem kỳ chi nhánh tự chạy, tiếp quản khi tắt công tắc")
+    void periodWritableFlagMirrorsWriteAccess() throws Exception {
+        Partner root = rootCenter("P410h");
+        Partner branch = selfPaid(branchOf(root, "bd"));
+        PayrollPeriod rootPeriod = draftPeriodOf(root);
+        PayrollPeriod branchPeriod = draftPeriodOf(branch);
+
+        Map<Integer, Boolean> asRoot = writableById(ownerUserOf(root));
+        assertTrue(asRoot.get(rootPeriod.getId()));
+        assertFalse(asRoot.get(branchPeriod.getId()), "Kỳ chi nhánh tự chạy: trụ sở chỉ xem và duyệt.");
+        assertTrue(writableById(ownerUserOf(branch)).get(branchPeriod.getId()));
+
+        branch.setDelegatedCapabilities(new ArrayList<>());
+        partnerRepository.save(branch);
+        assertTrue(writableById(ownerUserOf(root)).get(branchPeriod.getId()),
+                "Tắt công tắc: trụ sở tiếp quản kỳ dở dang (cùng luật với findWritablePeriod).");
+        MvcResult detail = getAs(ownerUserOf(root), "/api/partner/payroll/periods/" + branchPeriod.getId());
+        assertEquals(200, detail.getResponse().getStatus(), body(detail));
+        assertTrue(objectMapper.readTree(body(detail)).get("period").get("writable").asBoolean(),
+                "Màn chi tiết đọc cùng cờ với danh sách.");
     }
 }

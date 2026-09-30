@@ -46,6 +46,7 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.StaffRow;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollSubject;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -324,6 +325,26 @@ public class PayrollServiceImpl implements PayrollService {
     // ─────────────────────────── Hợp đồng lương ───────────────────────────
 
     @Override
+    @Transactional(readOnly = true)
+    public List<PayrollSubject> payrollSubjects(User caller) {
+        PayrollUnit unit = requireManager(caller).unit();
+        // WHY activeSubjects: đúng tập setCompensation nhận (requireSubject → pays), trừ người đã
+        // nghỉ — danh sách chọn không được đưa ra người mà ký vào là BE trả 404.
+        Map<Integer, String> nodeNames = partnerRepository.findAllById(unit.treeIds()).stream()
+                .collect(Collectors.toMap(Partner::getId, Partner::getName));
+        return activeSubjects(unit).stream()
+                .map(s -> {
+                    // Giáo viên thuộc pool root, không gắn node nào — Subject.branchId của họ là root.
+                    Integer node = s.type() == PayrollSubjectType.STAFF ? s.branchId() : null;
+                    return new PayrollSubject(s.id(), s.type(), s.name(), s.position(),
+                            node, node == null ? null : nodeNames.get(node));
+                })
+                .sorted(Comparator.comparing(PayrollSubject::subjectType)
+                        .thenComparing(PayrollSubject::name, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .toList();
+    }
+
+    @Override
     @Transactional
     public CompensationView setCompensation(User caller, SetCompensationRequest request) {
         PayrollScope scope = requireManagerWithPlan(caller);
@@ -429,7 +450,7 @@ public class PayrollServiceImpl implements PayrollService {
                 ? periodRepository.findByPartnerIdInOrderByPeriodDesc(unit.treeIds())
                 : periodRepository.findByPartnerIdOrderByPeriodDesc(unit.nodeId());
         return periods.stream()
-                .map(this::toPeriodSummary)
+                .map(p -> toPeriodSummary(p, unit))
                 .toList();
     }
 
@@ -662,7 +683,7 @@ public class PayrollServiceImpl implements PayrollService {
         recomputeTotals(payrollPeriod);
         audit(unit.nodeId(), payrollPeriod.getId(), null, isNew ? "PERIOD_CREATED" : "PERIOD_RESYNCED", caller,
                 periodLabel(payrollPeriod) + " — " + payrollPeriod.getStaffCount() + " người, net " + MONEY.format(payrollPeriod.getTotalNet()));
-        return buildPeriodDetail(payrollPeriod, warnings);
+        return buildPeriodDetail(payrollPeriod, unit, warnings, null);
     }
 
     private record RuleKey(Integer ruleId, PayrollSubjectType type, Integer staffId) {}
@@ -702,7 +723,7 @@ public class PayrollServiceImpl implements PayrollService {
         audit(period.getPartnerId(), period.getId(), null, "PAYOUT", caller,
                 subject.name() + ": " + MONEY.format(net) + " " + period.getCurrency());
         notifyOnePayslipReady(period, type, subject.id(), resolveLang(period.getPartnerId()));
-        return buildPeriodDetail(period);
+        return buildPeriodDetail(period, scope.unit());
     }
 
     // ─────────────────────────── Quy tắc khấu trừ ───────────────────────────
@@ -892,7 +913,7 @@ public class PayrollServiceImpl implements PayrollService {
         Subject subject = findSubjectInTree(type, request.staffId(), scope.unit().rootId());
         audit(period.getPartnerId(), periodId, base.getId(), "WORK_UNITS_UPDATED", caller,
                 subject.name() + ": " + base.getPayType() + " " + units + " x " + base.getBaseAmount());
-        return buildPeriodDetail(period);
+        return buildPeriodDetail(period, scope.unit());
     }
 
     private static boolean isPartTime(PayrollPayType type) {
@@ -1045,8 +1066,9 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional(readOnly = true)
     public byte[] exportPeriodXlsx(User caller, Integer periodId) {
-        PayrollPeriod period = findReadablePeriod(requireManager(caller), periodId);
-        PeriodDetail detail = buildPeriodDetail(period);
+        PayrollScope scope = requireManager(caller);
+        PayrollPeriod period = findReadablePeriod(scope, periodId);
+        PeriodDetail detail = buildPeriodDetail(period, scope.unit());
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = wb.createSheet("Payroll " + YearMonth.from(period.getPeriod()));
             String[] headers = {"Name", "Type", "Position", "Base", "Allowance", "Commission", "Bonus",
@@ -1086,7 +1108,7 @@ public class PayrollServiceImpl implements PayrollService {
         PayrollUnit unit = requireManager(caller).unit();
         LocalDate thisMonth = YearMonth.now().atDay(1);
         PeriodSummary current = periodRepository.findByPartnerIdAndPeriod(unit.nodeId(), thisMonth)
-                .map(this::toPeriodSummary).orElse(null);
+                .map(p -> toPeriodSummary(p, unit)).orElse(null);
         // Kỳ chi nhánh đã chốt, đang chờ trụ sở duyệt (P4.10) — chỉ root duyệt nên chỉ root đếm.
         List<Integer> branchIds = unit.treeIds().stream().filter(id -> !id.equals(unit.rootId())).toList();
         int pendingBranchApprovals = unit.isRoot() && !branchIds.isEmpty()
@@ -1116,7 +1138,7 @@ public class PayrollServiceImpl implements PayrollService {
             throw new ForbiddenException("Payroll branch is outside your visible scope.");
         }
         PayrollPeriod period = findReadablePeriod(scope, periodId);
-        return buildPeriodDetail(period, List.of(), branchId);
+        return buildPeriodDetail(period, scope.unit(), List.of(), branchId);
     }
 
     @Override
@@ -1211,7 +1233,7 @@ public class PayrollServiceImpl implements PayrollService {
                 .filter(uid -> !uid.equals(caller.getId()))
                 .ifPresent(uid -> notificationService.notifyStaffUser(rootId, uid,
                         StaffNotice.PAYROLL_LOCKED, periodLabel(period), "/admin/payroll"));
-        return buildPeriodDetail(period);
+        return buildPeriodDetail(period, scope.unit());
     }
 
     @Override
@@ -1239,7 +1261,7 @@ public class PayrollServiceImpl implements PayrollService {
         // chủ CHI NHÁNH (notifyStaffRole lấy người theo node được truyền vào).
         notificationService.notifyStaffRole(period.getPartnerId(), StaffRole.ACCOUNTANT,
                 StaffNotice.PAYROLL_APPROVED, periodLabel(period), "/admin/payroll");
-        return buildPeriodDetail(period);
+        return buildPeriodDetail(period, scope.unit());
     }
 
     @Override
@@ -1274,7 +1296,7 @@ public class PayrollServiceImpl implements PayrollService {
             notifyOnePayslipReady(period, key.type(), key.id(), lang);
         }
         audit(period.getPartnerId(), period.getId(), null, "PAID", caller, periodLabel(period));
-        return buildPeriodDetail(period);
+        return buildPeriodDetail(period, scope.unit());
     }
 
     private BigDecimal netOf(PayrollPeriod period, SubjectKey key) {
@@ -1405,6 +1427,17 @@ public class PayrollServiceImpl implements PayrollService {
         List<Integer> contractUnitsFor(PayrollSubjectType type) {
             return type == PayrollSubjectType.TEACHER ? List.of(nodeId) : treeIds;
         }
+
+        /**
+         * Đơn vị này được GHI (sửa dòng, chốt, chi) kỳ của node {@code periodNodeId} không: kỳ của
+         * chính nó; root ghi thêm được kỳ của chi nhánh đã TẮT tự chạy lương — không thì kỳ dở dang
+         * đó kẹt, không còn ai chốt/chi được. Một nguồn cho cả chốt chặn ({@code findWritablePeriod})
+         * lẫn cờ {@code writable} FE đọc — hai nơi tự suy riêng là hai nơi lệch nhau.
+         */
+        boolean writes(Integer periodNodeId) {
+            if (nodeId.equals(periodNodeId)) return true;
+            return isRoot() && treeIds.contains(periodNodeId) && !selfPaidBranchIds.contains(periodNodeId);
+        }
     }
 
     /** Người gọi + đơn vị họ quản lương. */
@@ -1479,16 +1512,12 @@ public class PayrollServiceImpl implements PayrollService {
         return period;
     }
 
-    /**
-     * Kỳ đơn vị được GHI (sửa dòng, chốt, chi): kỳ của chính nó. Root ghi thêm được kỳ của chi
-     * nhánh đã TẮT tự chạy lương — không thì kỳ dở dang đó kẹt, không còn ai chốt/chi được.
-     */
+    /** Kỳ đơn vị được GHI (sửa dòng, chốt, chi) — luật ở {@link PayrollUnit#writes}. */
     private PayrollPeriod findWritablePeriod(PayrollScope scope, Integer periodId) {
         PayrollPeriod period = loadPeriod(periodId);
         PayrollUnit unit = scope.unit();
-        if (period.getPartnerId().equals(unit.nodeId())) return period;
+        if (unit.writes(period.getPartnerId())) return period;
         boolean childOfRoot = unit.isRoot() && unit.treeIds().contains(period.getPartnerId());
-        if (childOfRoot && !unit.selfPaidBranchIds().contains(period.getPartnerId())) return period;
         throw new ForbiddenException(childOfRoot
                 ? "This payroll period is run by the branch — the headquarters can only view and approve it."
                 : "The payroll period does not belong to your tenant.");
@@ -1553,15 +1582,13 @@ public class PayrollServiceImpl implements PayrollService {
         periodRepository.save(period);
     }
 
-    private PeriodDetail buildPeriodDetail(PayrollPeriod period) {
-        return buildPeriodDetail(period, List.of());
+    /** {@code viewer} = đơn vị của người gọi — quyết định cờ {@code writable} trong phần tóm tắt. */
+    private PeriodDetail buildPeriodDetail(PayrollPeriod period, PayrollUnit viewer) {
+        return buildPeriodDetail(period, viewer, List.of(), null);
     }
 
-    private PeriodDetail buildPeriodDetail(PayrollPeriod period, List<String> warnings) {
-        return buildPeriodDetail(period, warnings, null);
-    }
-
-    private PeriodDetail buildPeriodDetail(PayrollPeriod period, List<String> warnings, Integer branchId) {
+    private PeriodDetail buildPeriodDetail(PayrollPeriod period, PayrollUnit viewer, List<String> warnings,
+                                           Integer branchId) {
         List<PayrollItem> allItems = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId());
         List<PayrollItem> items = branchId == null ? allItems
                 : allItems.stream().filter(item -> branchId.equals(item.getPartnerId())).toList();
@@ -1594,19 +1621,19 @@ public class PayrollServiceImpl implements PayrollService {
                 .sorted(Comparator.comparing(StaffRow::staffName, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
-        PeriodSummary summary = branchId == null ? toPeriodSummary(period) : filteredSummary(period, rows);
+        PeriodSummary summary = branchId == null ? toPeriodSummary(period, viewer) : filteredSummary(period, viewer, rows);
         return new PeriodDetail(summary, rows, warnings);
     }
 
-    private PeriodSummary filteredSummary(PayrollPeriod period, List<StaffRow> rows) {
+    private PeriodSummary filteredSummary(PayrollPeriod period, PayrollUnit viewer, List<StaffRow> rows) {
         BigDecimal gross = rows.stream().map(r -> r.base().add(r.allowance()).add(r.commission())
                 .add(r.bonus()).add(r.adjustment())).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal deduction = rows.stream().map(StaffRow::deduction).reduce(BigDecimal.ZERO, BigDecimal::add);
-        PeriodSummary source = toPeriodSummary(period);
+        PeriodSummary source = toPeriodSummary(period, viewer);
         return new PeriodSummary(source.id(), source.period(), source.status(), source.currency(), gross, deduction,
                 gross.subtract(deduction), rows.size(), source.lockedAt(), source.lockedByName(),
                 source.approvedAt(), source.approvedByName(), source.paidAt(), source.paidByName(),
-                source.partnerId(), source.partnerName());
+                source.partnerId(), source.partnerName(), source.writable());
     }
 
     private Payslip buildPayslip(PayrollPeriod period, Subject subject) {
@@ -1886,13 +1913,14 @@ public class PayrollServiceImpl implements PayrollService {
                 item.getItemType() != PayrollItemType.BASE && item.getAllowanceId() == null && item.getRuleId() == null && item.getSourceRefId() == null);
     }
 
-    private PeriodSummary toPeriodSummary(PayrollPeriod p) {
+    private PeriodSummary toPeriodSummary(PayrollPeriod p, PayrollUnit viewer) {
         return new PeriodSummary(p.getId(), p.getPeriod(), p.getStatus(), p.getCurrency(),
                 p.getTotalGross(), p.getTotalDeduction(), p.getTotalNet(), p.getStaffCount(),
                 p.getLockedAt(), userName(p.getLockedBy()),
                 p.getApprovedAt(), userName(p.getApprovedBy()),
                 p.getPaidAt(), userName(p.getPaidBy()),
-                p.getPartnerId(), partnerRepository.findById(p.getPartnerId()).map(Partner::getName).orElse(null));
+                p.getPartnerId(), partnerRepository.findById(p.getPartnerId()).map(Partner::getName).orElse(null),
+                viewer.writes(p.getPartnerId()));
     }
 
     private static LocalDate parsePeriod(String period) {

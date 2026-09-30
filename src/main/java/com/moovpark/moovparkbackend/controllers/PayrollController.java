@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollSubject;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import com.moovpark.moovparkbackend.services.PayrollService;
@@ -49,6 +50,15 @@ public class PayrollController {
     private final PayrollService service;
 
     // --- Hợp đồng lương ---
+
+    // WHY endpoint riêng trong nhóm payroll thay vì để FE ghép danh bạ nhân viên + giáo viên:
+    //   danh bạ gác theo quyền quản lý nhân sự (chủ/HR) — kế toán 403 — và không biết đơn vị
+    //   nào trả lương cho ai (P4.10). Quyền ở đây là quyền quản lương, service chốt.
+    @Operation(summary = "[MANAGER] Người đơn vị đang trả lương — chọn khi ký hợp đồng")
+    @GetMapping("/subjects")
+    public ResponseEntity<List<PayrollSubject>> payrollSubjects(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.payrollSubjects(user));
+    }
 
     @Operation(summary = "[MANAGER] Ký/điều chỉnh hợp đồng lương cứng của 1 staff")
     @PostMapping("/compensations")

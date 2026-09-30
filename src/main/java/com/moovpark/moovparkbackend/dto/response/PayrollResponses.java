@@ -74,7 +74,32 @@ public class PayrollResponses {
             String paidByName,
             // --- P4.10: đơn vị trả lương của kỳ (root hoặc chi nhánh tự chạy lương) ---
             Integer partnerId,
-            String partnerName
+            String partnerName,
+            /*
+             * Đơn vị của NGƯỜI GỌI được sửa dòng / chốt / chi kỳ này không — cùng luật với
+             * PayrollServiceImpl.findWritablePeriod. Trả sẵn vì FE không tự suy được ca trụ sở
+             * tiếp quản kỳ dở dang của chi nhánh vừa tắt "Tự chạy bảng lương" (FE không biết
+             * công tắc của chi nhánh). Duyệt là quyền riêng của trụ sở, không nằm ở cờ này.
+             */
+            boolean writable
+    ) {}
+
+    /**
+     * Người mà đơn vị đang trả lương (P4.10) — danh sách chọn người khi ký hợp đồng lương.
+     *
+     * <p>WHY không dùng danh bạ nhân viên/giáo viên: hai danh bạ đó mở theo quyền quản lý NHÂN
+     * SỰ (chủ, HR) chứ không theo quyền quản LƯƠNG, nên kế toán không đọc được; và chúng liệt kê
+     * cả người mà đơn vị không trả (nhân viên của chi nhánh tự chạy lương) — chọn vào là 404.</p>
+     *
+     * @param branchId node nhân viên đang gắn; {@code null} với giáo viên (thuộc pool của root)
+     */
+    public record PayrollSubject(
+            Integer id,
+            PayrollSubjectType subjectType,
+            String name,
+            String position,
+            Integer branchId,
+            String branchName
     ) {}
 
     /**
