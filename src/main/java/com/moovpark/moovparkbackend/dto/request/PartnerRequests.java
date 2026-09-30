@@ -71,12 +71,18 @@ public class PartnerRequests {
             MultipartFile cvFile
     ) {}
 
-    /** CENTER thêm sub-partner. */
+    /**
+     * CENTER thêm sub-partner.
+     *
+     * @param operatedBy người vận hành (P4.2, §11.2); null = {@code ROOT} (chi nhánh trực thuộc /
+     *                   khu tự vận hành) — đúng như mọi chi nhánh tạo trước P4.2
+     */
     public record AddPartnerRequest(
             @NotBlank @Email String email,
             @NotBlank String name,
             @NotBlank String phone,
-            String planName
+            String planName,
+            com.moovpark.moovparkbackend.models.enums.OperatedBy operatedBy
     ) {}
 
     /** Cập nhật status Partner. */
@@ -296,6 +302,15 @@ public class PartnerRequests {
             @jakarta.validation.constraints.DecimalMin("0")
             @jakarta.validation.constraints.DecimalMax("100")
             java.math.BigDecimal commissionPercent
+    ) {}
+
+    /**
+     * P4.2 (§11.2): root đổi người vận hành của 1 chi nhánh/khu con. Bắt buộc — thiếu giá trị
+     * không có nghĩa "giữ nguyên".
+     */
+    public record UpdateBranchOperatorRequest(
+            @jakarta.validation.constraints.NotNull
+            com.moovpark.moovparkbackend.models.enums.OperatedBy operatedBy
     ) {}
 
     /** Branch map: root dat toa do dia ly cho 1 chi nhanh con. */

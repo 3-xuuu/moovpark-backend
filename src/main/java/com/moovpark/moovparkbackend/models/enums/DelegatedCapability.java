@@ -100,6 +100,23 @@ public enum DelegatedCapability {
                 PREPARE_BRANCH_PAYROLL);
     }
 
+    /**
+     * Công tắc LUÔN BẬT ở node do công ty khác vận hành ({@link OperatedBy#THIRD_PARTY} — chi
+     * nhánh nhượng quyền, khu cho thuê; P4.2, docs/ROLE_FUNCTION_MAP.md §11.12): nhân sự, tuyển
+     * dụng, giáo viên và lương là của họ, nên root không tắt được.
+     *
+     * <p>WHY lưu thật vào {@code delegated_capabilities} thay vì để {@code DelegationGuard} coi
+     * như bật: claim JWT {@code delegatedCaps}, menu/route ở FE và mọi chỗ gọi
+     * {@code isDelegated} đều đọc tập đã lưu. Lưu thật thì cả hệ thống thấy cùng một sự thật,
+     * không phải dạy từng nơi một luật ngoại lệ.</p>
+     *
+     * <p>Tiền (STK, cổng thanh toán) KHÔNG nằm ở đây: nhượng quyền hay cho thuê đều có thể thu
+     * chung qua root theo hợp đồng (§11.3 luật 3) — việc đó làm ở P4.3.</p>
+     */
+    public static List<DelegatedCapability> thirdPartyLocked() {
+        return List.of(MANAGE_STAFF, MANAGE_RECRUITMENT, MANAGE_TEACHERS, PREPARE_BRANCH_PAYROLL);
+    }
+
     private final String label;
 
     DelegatedCapability(String label) {

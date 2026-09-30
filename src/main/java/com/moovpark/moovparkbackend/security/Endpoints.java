@@ -846,6 +846,7 @@ public class Endpoints {
             "/api/partners/{parentId}/sub-partners/{zoneId}/capabilities",
             "/api/partners/{parentId}/sub-partners/{zoneId}/commission",
             "/api/partners/{parentId}/sub-partners/{zoneId}/geo",
+            "/api/partners/{parentId}/sub-partners/{zoneId}/operator",
             "/api/partners/{partnerId}/banners",
             "/api/partners/{partnerId}/banners/{id}",
             "/api/partners/{partnerId}/banners/{id}/toggle-active",

@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
 import com.moovpark.moovparkbackend.models.enums.CustomDomainStatus;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -188,6 +189,15 @@ public class Partner extends BaseEntity {
     @Column(name = "commission_percent", nullable = false, precision = 5, scale = 2)
     @Builder.Default
     private BigDecimal commissionPercent = BigDecimal.ZERO;
+
+    /**
+     * Ai vận hành node con này (P4.2, V13, docs/ROLE_FUNCTION_MAP.md §11.2): đơn vị của root,
+     * hay công ty khác (chi nhánh nhượng quyền / khu cho thuê). Root luôn {@code ROOT}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "operated_by", nullable = false, length = 16)
+    @Builder.Default
+    private OperatedBy operatedBy = OperatedBy.ROOT;
 
     /**
      * Ngon ngu ma noi dung cua tenant nay duoc phep dich sang (opt-in).

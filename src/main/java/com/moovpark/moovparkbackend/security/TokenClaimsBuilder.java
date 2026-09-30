@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
@@ -90,6 +91,7 @@ public class TokenClaimsBuilder {
                 claims.put("delegatedCaps",
                         staffPartner.getDelegatedCapabilities().stream().map(Enum::name).toList());
             }
+            putOperatedByClaim(claims, staffPartner);
             String staffRootType = resolveRootType(staffPartner);
             if (staffRootType != null) {
                 claims.put("rootType", staffRootType);
@@ -135,6 +137,7 @@ public class TokenClaimsBuilder {
                 claims.put("delegatedCaps",
                         partner.getDelegatedCapabilities().stream().map(Enum::name).toList());
             }
+            putOperatedByClaim(claims, partner);
             claims.put("planName", partner.getPlanName() != null ? partner.getPlanName() : "TRIAL");
             return claims;
         }
@@ -182,6 +185,20 @@ public class TokenClaimsBuilder {
     private void putWebsiteClaim(Map<String, Object> claims, Integer partnerId) {
         if (publicWebsitePolicy.isActiveForNode(partnerId)) {
             claims.put("hasWebsite", true);
+        }
+    }
+
+    /**
+     * Claim {@code operatedBy} (P4.2, docs/ROLE_FUNCTION_MAP.md §11.2): node con do công ty khác
+     * vận hành — chi nhánh nhượng quyền / khu cho thuê. Menu và route ở FE (P4.3) đổi theo trục
+     * này, và edge proxy chỉ đọc được JWT, nên luật phải có mặt trong token.
+     *
+     * <p>Chỉ ghi khi {@code THIRD_PARTY} — thiếu claim = đơn vị của root, cùng quy ước với
+     * {@code hasWebsite}/{@code delegatedCaps}. Root không bao giờ có claim này (luôn ROOT, V13).</p>
+     */
+    private static void putOperatedByClaim(Map<String, Object> claims, Partner node) {
+        if (node != null && node.getParentId() != null && node.getOperatedBy() == OperatedBy.THIRD_PARTY) {
+            claims.put("operatedBy", OperatedBy.THIRD_PARTY.name());
         }
     }
 

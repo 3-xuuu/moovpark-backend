@@ -48,6 +48,15 @@ public interface PartnerService {
     void updateBranchCommission(Integer parentId, Integer zoneId, java.math.BigDecimal percent);
 
     /**
+     * P4.2 (§11.2): root đổi người vận hành của 1 chi nhánh/khu con. Chuyển sang
+     * {@code THIRD_PARTY} thì bật luôn các công tắc nhân sự/giáo viên/lương
+     * ({@link com.moovpark.moovparkbackend.models.enums.DelegatedCapability#thirdPartyLocked()});
+     * chuyển về {@code ROOT} thì giữ nguyên công tắc, root tự tắt nếu muốn.
+     */
+    void updateBranchOperator(Integer parentId, Integer zoneId,
+                              com.moovpark.moovparkbackend.models.enums.OperatedBy operatedBy);
+
+    /**
      * Branch map: root dat toa do dia ly cho 1 chi nhanh con (de pin tren Leaflet).
      * Guard quan he cha-con qua existsByIdAndParentId.
      */

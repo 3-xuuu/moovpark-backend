@@ -211,6 +211,21 @@ public class PartnerController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "Root sets who operates a child branch/zone — ROOT or THIRD_PARTY (P4.2 §11.2)")
+    @PatchMapping("/{parentId}/sub-partners/{zoneId}/operator")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<Void> updateBranchOperator(
+            @PathVariable Integer parentId,
+            @PathVariable Integer zoneId,
+            @Valid @RequestBody UpdateBranchOperatorRequest request,
+            @AuthenticationPrincipal User user) {
+        // WHY chỉ chủ root: người vận hành là điều khoản hợp đồng (nhượng quyền / cho thuê), và
+        //   kéo theo công tắc nhân sự/lương của chi nhánh — cùng tầng quyết định với hoa hồng.
+        requireRootOwner(user, parentId);
+        partnerService.updateBranchOperator(parentId, zoneId, request.operatedBy());
+        return ResponseEntity.noContent().build();
+    }
+
     @Operation(summary = "Root sets geo coordinates for a child branch/zone (branch map)")
     @PatchMapping("/{parentId}/sub-partners/{zoneId}/geo")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")

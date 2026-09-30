@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.PartnerRequests.AddPartnerRequest;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
@@ -38,7 +39,7 @@ class PartnerBranchDefaultsTest {
 
     @InjectMocks PartnerServiceImpl partnerService;
 
-    private final AddPartnerRequest request = new AddPartnerRequest("hn@branch.test", "Chi nhánh Hà Nội", "0900000000", null);
+    private final AddPartnerRequest request = new AddPartnerRequest("hn@branch.test", "Chi nhánh Hà Nội", "0900000000", null, null);
 
     @Test
     void centerBranchStartsWithDefaultCapabilitiesButNotMoneyOrBrand() {
@@ -58,9 +59,27 @@ class PartnerBranchDefaultsTest {
         Partner saved = createChildOf(Partner.builder().id(2).type(PartnerType.COMPLEX).build());
 
         assertThat(saved.getDelegatedCapabilities()).isEmpty();
+        assertThat(saved.getOperatedBy()).isEqualTo(OperatedBy.ROOT);
+    }
+
+    /** P4.2 (§11.12): khu cho thuê tự quản người + lương ngay từ lúc tạo, tiền thì chưa (P4.3). */
+    @Test
+    void leasedZoneStartsWithPeopleAndPayrollLockedOn() {
+        AddPartnerRequest leased = new AddPartnerRequest("kid@zone.test", "Khu Kids", "0900000001", null,
+                OperatedBy.THIRD_PARTY);
+        Partner saved = createChildOf(Partner.builder().id(3).type(PartnerType.COMPLEX).build(), leased);
+
+        assertThat(saved.getOperatedBy()).isEqualTo(OperatedBy.THIRD_PARTY);
+        assertThat(saved.getDelegatedCapabilities())
+                .containsExactlyInAnyOrderElementsOf(DelegatedCapability.thirdPartyLocked())
+                .doesNotContain(DelegatedCapability.MANAGE_BANK_ACCOUNTS, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
     }
 
     private Partner createChildOf(Partner parent) {
+        return createChildOf(parent, request);
+    }
+
+    private Partner createChildOf(Partner parent, AddPartnerRequest request) {
         when(partnerRepository.findById(parent.getId())).thenReturn(Optional.of(parent));
         if (parent.isCenter()) {
             when(partnerRepository.countByParentId(parent.getId())).thenReturn(0L);

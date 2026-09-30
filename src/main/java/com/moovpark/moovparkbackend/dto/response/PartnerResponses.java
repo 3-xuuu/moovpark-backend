@@ -199,6 +199,11 @@ public class PartnerResponses {
              * (ledger snapshot tỷ lệ lúc ghi sổ).
              */
             java.math.BigDecimal commissionPercent,
+            /**
+             * P4.2 (§11.2): "ROOT" (chi nhánh trực thuộc / khu tự vận hành) hoặc "THIRD_PARTY"
+             * (chi nhánh nhượng quyền / khu cho thuê).
+             */
+            String operatedBy,
             String createdAt
     ) {}
 

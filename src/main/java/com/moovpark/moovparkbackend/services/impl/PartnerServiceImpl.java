@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
@@ -237,6 +238,12 @@ public class PartnerServiceImpl implements PartnerService {
         validateRegistrationEmail(request.email());
 
         User user = createUser(request.name(), request.email(), request.phone(), UserRole.PARTNER);
+        OperatedBy operatedBy = request.operatedBy() == null ? OperatedBy.ROOT : request.operatedBy();
+        // §11 P4.8: chi nhánh của CENTER tự vận hành ngay (root tắt được từng quyền); khu của
+        //   COMPLEX mặc định là khu tự vận hành nên không có quyền nào. P4.2: đơn vị của công ty
+        //   khác luôn có quyền nhân sự/giáo viên/lương (thirdPartyLocked).
+        List<DelegatedCapability> caps = withOperatorLocks(
+                parent.isCenter() ? DelegatedCapability.newBranchDefaults() : List.of(), operatedBy);
         Partner partner = Partner.builder()
                 .userId(user.getId())
                 .name(request.name())
@@ -248,11 +255,8 @@ public class PartnerServiceImpl implements PartnerService {
                 .planName(parent.getPlanName() != null ? parent.getPlanName() : "Trial")
                 .sourceLang(parent.getSourceLang())
                 .country(parent.getCountry())
-                // §11 P4.8: chi nhánh của CENTER tự vận hành ngay (root tắt được từng quyền);
-                //   khu của COMPLEX mặc định là khu tự vận hành nên không có quyền nào.
-                .delegatedCapabilities(parent.isCenter()
-                        ? new java.util.ArrayList<>(DelegatedCapability.newBranchDefaults())
-                        : new java.util.ArrayList<>())
+                .operatedBy(operatedBy)
+                .delegatedCapabilities(new java.util.ArrayList<>(caps))
                 .build();
         partnerRepository.save(partner);
 
@@ -303,6 +307,7 @@ public class PartnerServiceImpl implements PartnerService {
                 orEmpty(p.getProvince()),
                 orEmpty(p.getDistrict()),
                 p.getCommissionPercent() != null ? p.getCommissionPercent() : java.math.BigDecimal.ZERO,
+                (p.getOperatedBy() != null ? p.getOperatedBy() : OperatedBy.ROOT).name(),
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         )).toList();
     }
@@ -356,9 +361,48 @@ public class PartnerServiceImpl implements PartnerService {
         List<DelegatedCapability> clean = capabilities == null
                 ? List.of()
                 : capabilities.stream().distinct().toList();
+        // P4.2 (§11.12): đơn vị của công ty khác tự quản người và lương của họ — tắt các công
+        //   tắc đó là sai hợp đồng, không phải một lựa chọn. Báo lỗi thay vì âm thầm bật lại:
+        //   client gửi thiếu là client hiểu sai, phải thấy ngay.
+        if (zone.getOperatedBy() == OperatedBy.THIRD_PARTY
+                && !clean.containsAll(DelegatedCapability.thirdPartyLocked())) {
+            throw new BusinessException("A branch operated by a partner company runs its own staff, "
+                    + "recruitment, teachers and payroll — these permissions cannot be turned off.");
+        }
         zone.setDelegatedCapabilities(new java.util.ArrayList<>(clean));
         partnerRepository.save(zone);
         return clean.stream().map(Enum::name).toList();
+    }
+
+    @Override
+    @Transactional
+    public void updateBranchOperator(Integer parentId, Integer zoneId, OperatedBy operatedBy) {
+        // Guard quan hệ cha-con: root chỉ đổi người vận hành của chi nhánh con TRỰC TIẾP của mình.
+        if (!partnerRepository.existsByIdAndParentId(zoneId, parentId)) {
+            throw new BusinessException(
+                    "Invalid branch or the branch is not under your management.");
+        }
+        if (operatedBy == null) {
+            throw new BusinessException("operatedBy is required (ROOT or THIRD_PARTY).");
+        }
+        Partner zone = getPartnerOrThrow(zoneId);
+        zone.setOperatedBy(operatedBy);
+        // Chuyển về ROOT: giữ nguyên công tắc — root tự tắt cái nào không muốn giao. Tự tắt hộ
+        //   là lấy mất lương/nhân sự của chi nhánh đang chạy dở mà root chưa kịp xem.
+        List<DelegatedCapability> current = zone.getDelegatedCapabilities() == null
+                ? List.of() : zone.getDelegatedCapabilities();
+        zone.setDelegatedCapabilities(new java.util.ArrayList<>(withOperatorLocks(current, operatedBy)));
+        partnerRepository.save(zone);
+        log.info("Branch #{} under root #{} is now operated by {}", zoneId, parentId, operatedBy);
+    }
+
+    /** Tập công tắc sau khi áp luật người vận hành: THIRD_PARTY luôn có {@code thirdPartyLocked}. */
+    private static List<DelegatedCapability> withOperatorLocks(List<DelegatedCapability> caps, OperatedBy operatedBy) {
+        java.util.LinkedHashSet<DelegatedCapability> out = new java.util.LinkedHashSet<>(caps);
+        if (operatedBy == OperatedBy.THIRD_PARTY) {
+            out.addAll(DelegatedCapability.thirdPartyLocked());
+        }
+        return List.copyOf(out);
     }
 
     // ──────────────────── CRUD ────────────────────
