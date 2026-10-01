@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.OperatingUnitService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
@@ -1028,6 +1029,26 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .classId(classId)
                 .registrationDate(LocalDateTime.now())
                 .build());
+        assignHomeUnitIfMissing(studentId, classId);
+    }
+
+    /**
+     * P4.5 (docs/ROLE_FUNCTION_MAP.md §11.7): học viên chưa có đơn vị nhà thì lấy ĐVVH của lớp
+     * đầu tiên được xác nhận — chat "Nhà trường", Ma trận, đối soát đều đọc {@code branch_id}.
+     * Chi nhánh / khu cho thuê → chính node đó. Khu tự vận hành → để trống (= tổ hợp, §11.3 luật
+     * 5). Lớp gắn thẳng root (dữ liệu cũ) → để trống. Không ghi đè đơn vị nhà đã có: học thêm lớp
+     * ở chi nhánh khác không phải là chuyển nhà.
+     */
+    private void assignHomeUnitIfMissing(Integer studentId, Integer classId) {
+        Student student = studentRepository.findById(studentId).orElse(null);
+        if (student == null || student.getBranchId() != null) return;
+        Integer nodeId = classRepository.findById(classId).map(ClassEntity::getPartnerId).orElse(null);
+        Partner node = nodeId == null ? null : partnerRepository.findById(nodeId).orElse(null);
+        if (node == null || node.getParentId() == null) return;
+        Partner root = partnerRepository.findById(node.getParentId()).orElse(null);
+        if (OperatingUnitService.isSelfOperatedZone(node, root)) return;
+        student.setBranchId(node.getId());
+        studentRepository.save(student);
     }
 
     /**

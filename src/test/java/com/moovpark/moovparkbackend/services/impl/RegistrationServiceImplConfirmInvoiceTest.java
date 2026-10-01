@@ -4,6 +4,9 @@ import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.BankAccount;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.ManualPaymentProof;
 import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
@@ -54,6 +57,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
     private PartnerRepository partnerRepository;
     private TuitionChargeRepository tuitionChargeRepository;
     private StudentClassRepository studentClassRepository;
+    private StudentRepository studentRepository;
+    private ClassRepository classRepository;
     private MoovPassKeyService moovPassKeyService;
     private RevenueLedgerService revenueLedgerService;
     private FileService fileService;
@@ -75,6 +80,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
         partnerRepository = mock(PartnerRepository.class);
         tuitionChargeRepository = mock(TuitionChargeRepository.class);
         studentClassRepository = mock(StudentClassRepository.class);
+        studentRepository = mock(StudentRepository.class);
+        classRepository = mock(ClassRepository.class);
         moovPassKeyService = mock(MoovPassKeyService.class);
         revenueLedgerService = mock(RevenueLedgerService.class);
         fileService = mock(FileService.class);
@@ -90,8 +97,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
 
         service = new RegistrationServiceImpl(
                 registrationRepository,
-                mock(StudentRepository.class),
-                mock(ClassRepository.class),
+                studentRepository,
+                classRepository,
                 mock(ParentRepository.class),
                 studentClassRepository,
                 invoiceRepository,
@@ -410,5 +417,44 @@ class RegistrationServiceImplConfirmInvoiceTest {
         assertThat(result.get().getCustodianNodeId()).isEqualTo(42); // L5: merchant của link
         assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
         verify(registrationRepository).save(registration);
+    }
+
+    // ── P4.5: đơn vị nhà của học viên lấy theo lớp đầu tiên được xác nhận ──
+
+    private Student confirmWithClassAt(Partner classNode, Partner root, Integer existingBranch) {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        Student student = Student.builder().id(100).branchId(existingBranch).build();
+        when(studentRepository.findById(100)).thenReturn(Optional.of(student));
+        when(classRepository.findById(20)).thenReturn(Optional.of(ClassEntity.builder().id(20).partnerId(classNode.getId()).build()));
+        when(partnerRepository.findById(classNode.getId())).thenReturn(Optional.of(classNode));
+        when(partnerRepository.findById(root.getId())).thenReturn(Optional.of(root));
+
+        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
+        return student;
+    }
+
+    @Test
+    void confirmInvoice_studentWithoutHome_getsTheBranchOfTheClass() {
+        Partner center = Partner.builder().id(1).type(PartnerType.CENTER).build();
+        Partner branch = Partner.builder().id(30).type(PartnerType.PARTNER).parentId(1).build();
+
+        assertThat(confirmWithClassAt(branch, center, null).getBranchId()).isEqualTo(30);
+    }
+
+    @Test
+    void confirmInvoice_selfOperatedZone_leavesHomeAtTheComplex() {
+        Partner complex = Partner.builder().id(2).type(PartnerType.COMPLEX).build();
+        Partner zone = Partner.builder().id(31).type(PartnerType.PARTNER).parentId(2).build();
+
+        assertThat(confirmWithClassAt(zone, complex, null).getBranchId()).isNull();
+    }
+
+    @Test
+    void confirmInvoice_existingHome_isNotOverwritten() {
+        Partner center = Partner.builder().id(1).type(PartnerType.CENTER).build();
+        Partner other = Partner.builder().id(32).type(PartnerType.PARTNER).parentId(1).build();
+
+        assertThat(confirmWithClassAt(other, center, 30).getBranchId()).isEqualTo(30);
     }
 }

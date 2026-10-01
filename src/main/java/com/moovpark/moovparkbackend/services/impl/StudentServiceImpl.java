@@ -243,6 +243,9 @@ public class StudentServiceImpl implements StudentService {
         // Center nhà (P5): zone tạo -> nhà = chính zone; root tạo -> theo selector
         //   (validate là chi nhánh con của root), bỏ trống -> null (HS cấp chuỗi).
         Integer branchId = resolveHomeBranch(scope, request.branchId());
+        if (branchId == null && !scope.isZone()) {
+            branchId = requireCenterHomeBranch(scope.rootTenantId());
+        }
         var student = buildStudent(request, scope.rootTenantId(), parentId, branchId);
         studentRepository.save(student);
         log.info("Student created: name={}, rootTenantId={}, branchId={}",
@@ -267,6 +270,25 @@ public class StudentServiceImpl implements StudentService {
         //   phải một cú chọn trên form).
         operatingUnitService.assertRootMayOperate(true, requestedBranchId);
         return requestedBranchId;
+    }
+
+    /**
+     * P4.5 (§11.7): học viên của cây CENTER luôn có chi nhánh nhà — trụ sở không có học viên
+     * riêng. Chuỗi chỉ có một chi nhánh (CENTER một cơ sở, P4.7) thì gán luôn; nhiều chi nhánh
+     * thì người ở trụ sở phải chọn. Cây COMPLEX để trống được (= tổ hợp).
+     *
+     * <p>Chỉ áp khi TẠO: sửa học viên giữ luật cũ của {@link #resolveHomeBranch}.</p>
+     */
+    private Integer requireCenterHomeBranch(Integer rootTenantId) {
+        boolean center = partnerRepository.findById(rootTenantId).map(Partner::isCenter).orElse(false);
+        if (!center) return null;
+        var branches = partnerRepository.findByParentId(rootTenantId);
+        if (branches.size() == 1) {
+            Integer only = branches.get(0).getId();
+            operatingUnitService.assertRootMayOperate(true, only);
+            return only;
+        }
+        throw new BusinessException("Choose the student's home branch — a center's students belong to one of its branches.");
     }
 
     // ──────────────────── Update ────────────────────
