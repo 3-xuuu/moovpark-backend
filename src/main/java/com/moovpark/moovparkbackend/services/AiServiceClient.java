@@ -38,10 +38,10 @@ public class AiServiceClient {
     public AiServiceClient(@Value("${app.ai.base-url}") String baseUrl,
                            @Value("${app.ai.service-key:}") String serviceKey) {
         // Timeout tường minh: mặc định RestClient KHÔNG timeout → 1 lần LLM treo là giữ thread mãi.
-        // read 45s đủ cho report-draft (thinking + retry 1 lần); các call khác trả trong <1s.
+        // Growth profile có deadline 60s; chừa thêm 10s để transport dọn dẹp và trả lỗi rõ ràng.
         var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(java.time.Duration.ofSeconds(5));
-        factory.setReadTimeout(java.time.Duration.ofSeconds(45));
+        factory.setReadTimeout(java.time.Duration.ofSeconds(70));
         this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
         this.serviceKey = serviceKey == null ? "" : serviceKey;
     }
@@ -120,6 +120,12 @@ public class AiServiceClient {
     public JsonNode suggestSkillMappings(Map<String, Object> body) {
         return call(rest.post().uri("/api/evaluation/skill-mapping")
                 .contentType(MediaType.APPLICATION_JSON).body(body), "skill mapping");
+    }
+
+    /** Longitudinal growth profile; ai-service owns 8-credit reserve/settle. */
+    public JsonNode growthProfile(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/growth-profile")
+                .contentType(MediaType.APPLICATION_JSON).body(body), "growth profile");
     }
 
     // ── Usage (plan §16.7) ───────────────────────────────────────────────

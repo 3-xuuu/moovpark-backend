@@ -86,4 +86,31 @@ public interface StudentClassRepository extends JpaRepository<StudentClass, Stud
     List<StudentClass> findByStudentIdAndPartnerId(
             @Param("studentId") int studentId,
             @Param("partnerId") int partnerId);
+
+    @Query("""
+            SELECT DISTINCT s.fullName FROM Student s JOIN StudentClass sc ON sc.studentId = s.id
+            WHERE sc.classId IN (
+                SELECT own.classId FROM StudentClass own JOIN own.classEntity c
+                WHERE own.studentId = :studentId
+                  AND (c.partnerId = :rootTenantId OR c.partner.parentId = :rootTenantId)
+            )
+              AND s.id <> :studentId
+              AND s.fullName IS NOT NULL
+            """)
+    List<String> findClassmateNamesInRoot(
+            @Param("studentId") Integer studentId,
+            @Param("rootTenantId") Integer rootTenantId);
+
+    @Query("""
+            SELECT DISTINCT s.fullName FROM Student s JOIN StudentClass sc ON sc.studentId = s.id
+            WHERE sc.classId IN (
+                SELECT own.classId FROM StudentClass own JOIN own.classEntity c
+                WHERE own.studentId = :studentId AND c.partnerId = :branchId
+            )
+              AND s.id <> :studentId
+              AND s.fullName IS NOT NULL
+            """)
+    List<String> findClassmateNamesInBranch(
+            @Param("studentId") Integer studentId,
+            @Param("branchId") Integer branchId);
 }

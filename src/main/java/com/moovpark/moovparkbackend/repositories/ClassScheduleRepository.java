@@ -232,6 +232,58 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         @Param("fromDate") LocalDate fromDate,
                         @Param("toDate") LocalDate toDate);
 
+        @Query("""
+                        SELECT DISTINCT cs FROM ClassSchedule cs
+                        LEFT JOIN FETCH cs.course
+                        LEFT JOIN FETCH cs.classEntity
+                        LEFT JOIN FETCH cs.partner
+                        WHERE cs.classId IN (SELECT sc.classId FROM StudentClass sc WHERE sc.studentId = :studentId)
+                          AND (cs.partnerId = :rootTenantId OR cs.partner.parentId = :rootTenantId)
+                          AND cs.courseId IS NOT NULL
+                        ORDER BY cs.date ASC
+                        """)
+        List<ClassSchedule> findGrowthCoursesForStudentInRoot(
+                        @Param("studentId") Integer studentId,
+                        @Param("rootTenantId") Integer rootTenantId);
+
+        @Query("""
+                        SELECT DISTINCT cs FROM ClassSchedule cs
+                        LEFT JOIN FETCH cs.course
+                        LEFT JOIN FETCH cs.classEntity
+                        WHERE cs.classId IN (SELECT sc.classId FROM StudentClass sc WHERE sc.studentId = :studentId)
+                          AND cs.partnerId = :branchId
+                          AND cs.courseId IS NOT NULL
+                        ORDER BY cs.date ASC
+                        """)
+        List<ClassSchedule> findGrowthCoursesForStudentInBranch(
+                        @Param("studentId") Integer studentId,
+                        @Param("branchId") Integer branchId);
+
+        @Query("""
+                        SELECT DISTINCT cs FROM ClassSchedule cs
+                        LEFT JOIN FETCH cs.course
+                        LEFT JOIN FETCH cs.classEntity
+                        LEFT JOIN FETCH cs.partner
+                        WHERE (cs.partnerId = :rootTenantId OR cs.partner.parentId = :rootTenantId)
+                          AND cs.courseId IS NOT NULL
+                          AND cs.classEntity.closedAt IS NULL
+                          AND (cs.status IS NULL OR cs.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED)
+                        """)
+        List<ClassSchedule> findOpenGrowthCourseOfferingsInRoot(
+                        @Param("rootTenantId") Integer rootTenantId);
+
+        @Query("""
+                        SELECT DISTINCT cs FROM ClassSchedule cs
+                        LEFT JOIN FETCH cs.course
+                        LEFT JOIN FETCH cs.classEntity
+                        WHERE cs.partnerId = :branchId
+                          AND cs.courseId IS NOT NULL
+                          AND cs.classEntity.closedAt IS NULL
+                          AND (cs.status IS NULL OR cs.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED)
+                        """)
+        List<ClassSchedule> findOpenGrowthCourseOfferingsInBranch(
+                        @Param("branchId") Integer branchId);
+
         /**
          * [APP] Lấy schedule của tất cả các class mà Parent (qua bảng trung gian
          * parent_classes) đang theo học, trong khoảng date range.

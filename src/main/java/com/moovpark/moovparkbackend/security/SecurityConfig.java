@@ -311,7 +311,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, Endpoints.REPORT_LIST_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC",
                                     "ACCOUNTANT", "HR", "TEACHER")
-                        .requestMatchers(HttpMethod.GET, Endpoints.GROWTH_PROFILE_ROUTES)
+                        .requestMatchers(Endpoints.GROWTH_PROFILE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACADEMIC", "TEACHER")
 
                         // ─── Đợt E MỤC 0: 4 nhóm route "mồ côi" khai tường minh (xem Endpoints.java) ───

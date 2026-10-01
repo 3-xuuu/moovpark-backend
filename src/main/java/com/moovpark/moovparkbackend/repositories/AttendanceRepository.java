@@ -160,4 +160,26 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Integer>
     long countGrowthProfileNotesInBranch(
             @Param("studentId") Integer studentId,
             @Param("branchId") Integer branchId);
+
+    @Query("""
+            SELECT a.note FROM Attendance a JOIN Partner p ON p.id = a.partnerId
+            WHERE a.studentId = :studentId
+              AND (p.id = :rootTenantId OR p.parentId = :rootTenantId)
+              AND a.note IS NOT NULL AND TRIM(a.note) <> ''
+            ORDER BY a.sessionDate ASC, a.id ASC
+            """)
+    List<String> findGrowthProfileNotesInRoot(
+            @Param("studentId") Integer studentId,
+            @Param("rootTenantId") Integer rootTenantId);
+
+    @Query("""
+            SELECT a.note FROM Attendance a
+            WHERE a.studentId = :studentId
+              AND a.partnerId = :branchId
+              AND a.note IS NOT NULL AND TRIM(a.note) <> ''
+            ORDER BY a.sessionDate ASC, a.id ASC
+            """)
+    List<String> findGrowthProfileNotesInBranch(
+            @Param("studentId") Integer studentId,
+            @Param("branchId") Integer branchId);
 }

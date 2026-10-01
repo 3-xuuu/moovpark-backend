@@ -641,9 +641,9 @@ public class Endpoints {
             "/api/reports", "/api/reports/page",
     };
 
-    /** Internal growth evidence. Parent-facing profiles will use a separate approved-only route. */
+    /** Internal growth evidence and draft workflow. Parent-facing approved-only route arrives in C5. */
     public static final String[] GROWTH_PROFILE_ROUTES = {
-            "/api/growth-profiles/students/{studentId}/context",
+            "/api/growth-profiles/**",
     };
 
     /**
