@@ -172,6 +172,9 @@ public class PartnerServiceImpl implements PartnerService {
 
         partnerRepository.save(partner);
         log.info("Partner registered: {} (type={})", data.email(), type);
+        if (type == PartnerType.CENTER) {
+            createFirstBranch(partner);
+        }
 
         // WHY chỉ CENTER? -> CENTER là chủ thể DUY NHẤT mua subscription (xem nhánh
         //   plan phía trên) → là loại referred duy nhất Luồng 1 (SaaS) quan tâm.
@@ -1083,9 +1086,37 @@ public class PartnerServiceImpl implements PartnerService {
                         LanguageResolver.fromCountry(request.country())))
                 .build();
         partnerRepository.save(partner);
+        createFirstBranch(partner);
 
         log.info("Hyper License center created by admin: {} (#{})", request.email(), partner.getId());
         return new RegistrationResult(user.getId().toString(), partner.getId());
+    }
+
+    /**
+     * P4.7 (docs/ROLE_FUNCTION_MAP.md §11.8): CENTER mới có ngay chi nhánh đầu tiên. Trụ sở không
+     * vận hành lớp (luật 11.3.1 — luật về DỮ LIỆU), nên trung tâm một cơ sở trước đây phải tạo một
+     * "chi nhánh" rồi đổi qua lại giữa 2 tài khoản. Giờ chủ chuỗi vận hành chi nhánh này qua bộ
+     * chọn chi nhánh ở header (nhóm menu "Vận hành chi nhánh").
+     *
+     * <p>Khác {@link #addSubPartner}: KHÔNG tạo tài khoản đăng nhập, không email, không gửi thư —
+     * tài khoản riêng chỉ cần khi chi nhánh có người quản lý riêng. Chiếm 1 suất trong
+     * {@code partnerQuota} như mọi chi nhánh (Trial quota = 1 = đúng chi nhánh này). V16 backfill
+     * cho CENTER cũ chưa có chi nhánh nào.</p>
+     */
+    private void createFirstBranch(Partner center) {
+        Partner branch = Partner.builder()
+                .name(center.getName())
+                .parentId(center.getId())
+                .type(PartnerType.PARTNER)
+                .status(PartnerStatus.ACTIVATE)
+                .planName(center.getPlanName() != null ? center.getPlanName() : "Trial")
+                .sourceLang(center.getSourceLang())
+                .country(center.getCountry())
+                .operatedBy(OperatedBy.ROOT)
+                .delegatedCapabilities(new java.util.ArrayList<>(DelegatedCapability.firstBranchDefaults()))
+                .build();
+        partnerRepository.save(branch);
+        log.info("First branch #{} created for center #{}", branch.getId(), center.getId());
     }
 
     private String orEmpty(String value) {

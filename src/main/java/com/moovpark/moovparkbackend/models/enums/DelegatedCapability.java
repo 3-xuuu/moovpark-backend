@@ -101,6 +101,19 @@ public enum DelegatedCapability {
     }
 
     /**
+     * Chi nhánh đầu tiên tự tạo cùng CENTER (P4.7, docs/ROLE_FUNCTION_MAP.md §11.8) — như
+     * {@link #newBranchDefaults()} nhưng KHÔNG có {@link #PREPARE_BRANCH_PAYROLL}.
+     *
+     * <p>WHY: chi nhánh này không có tài khoản đăng nhập riêng; chủ chuỗi vận hành nó qua bộ chọn
+     * chi nhánh. Chi nhánh tự chạy lương thì kỳ lương chỉ chính chi nhánh sửa được (P4.10) — tức
+     * là không ai sửa được. Để trụ sở trả lương cho mọi người, như trung tâm một cơ sở vẫn làm.
+     * V16 backfill ghi đúng danh sách này — đổi ở đây thì xem lại V16.</p>
+     */
+    public static List<DelegatedCapability> firstBranchDefaults() {
+        return newBranchDefaults().stream().filter(c -> c != PREPARE_BRANCH_PAYROLL).toList();
+    }
+
+    /**
      * Công tắc LUÔN BẬT ở node do công ty khác vận hành ({@link OperatedBy#THIRD_PARTY} — chi
      * nhánh nhượng quyền, khu cho thuê; P4.2, docs/ROLE_FUNCTION_MAP.md §11.12): nhân sự, tuyển
      * dụng, giáo viên và lương là của họ, nên root không tắt được.
