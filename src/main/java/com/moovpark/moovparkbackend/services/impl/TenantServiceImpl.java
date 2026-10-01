@@ -82,6 +82,7 @@ public class TenantServiceImpl implements TenantService {
     // + fanout dich landingCopy key thay doi (eventPublisher).
     private final RevalidationService revalidationService;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -197,7 +198,10 @@ public class TenantServiceImpl implements TenantService {
                 .toList();
 
         // Lấy danh sách vé (tickets) — localize marketingName/Features theo target lang.
+        // P4.6 (§11.8): vé cổng / vé ngày chỉ có ở COMPLEX. Cấu hình cũ tạo trước khi chặn vẫn
+        //   còn trong DB của CENTER → lọc ở đây, nếu không website trung tâm vẫn rao bán vé cổng.
         List<TicketBrief> tickets = keyConfigRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId()).stream()
+                .filter(c -> passTypePolicy.allows(partner, c.getPassType()))
                 .map(c -> toTicketBrief(c, targetLang, sourceLang))
                 .toList();
 
