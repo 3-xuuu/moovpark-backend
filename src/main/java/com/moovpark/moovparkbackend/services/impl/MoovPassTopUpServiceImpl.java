@@ -19,7 +19,9 @@ import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
@@ -31,6 +33,7 @@ import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassTopUpService;
 import com.moovpark.moovparkbackend.services.NotificationService;
@@ -100,6 +103,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     private final TenantLanguageService tenantLanguageService;
     private final CallerContextService callerContextService;
     private final FinanceSettingsService financeSettingsService;
+    private final DelegationGuard delegationGuard;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -263,9 +267,12 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     public List<TopUpRequestSummary> listPendingForPartner(Integer partnerId) {
         // Cùng phạm vi với findOwnedRequestForStaff: node của người duyệt + chi nhánh/khu con
         //   (P4.6). Trước đây root DUYỆT được yêu cầu của khu nhưng danh sách không hiện ra.
+        // P4.11: bỏ đơn vị đối tác tự duyệt được — xem rootReviewsFor.
         List<Integer> nodeIds = new ArrayList<>();
         nodeIds.add(partnerId);
-        partnerRepository.findByParentId(partnerId).forEach(p -> nodeIds.add(p.getId()));
+        partnerRepository.findByParentId(partnerId).stream()
+                .filter(this::rootReviewsFor)
+                .forEach(p -> nodeIds.add(p.getId()));
         var requests = requestRepository.findByPartnerIdInAndStatusOrderByRequestedAtAsc(
                 nodeIds, MoovPassTopUpRequestStatus.PENDING);
         return mapWithKeys(requests);
@@ -602,18 +609,43 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
      * Staff sở hữu request khi partnerId khớp trực tiếp, HOẶC staff đang là Complex
      * cha của zone sở hữu request — mirror đúng "owned" check ở
      * {@code MoovPassKeyServiceImpl.topUpSessions}.
+     *
+     * <p>P4.11: node con phải là node root duyệt hộ — xem {@link #rootReviewsFor}.</p>
      */
     private MoovPassTopUpRequest findOwnedRequestForStaff(Integer requestId, Integer partnerId) {
         MoovPassTopUpRequest request = requestRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Top-up request not found: #" + requestId));
-        boolean owned = request.getPartnerId() != null && (
-                request.getPartnerId().equals(partnerId)
-                || partnerRepository.findById(request.getPartnerId())
-                        .map(p -> partnerId.equals(p.getParentId())).orElse(false));
-        if (!owned) {
+        if (request.getPartnerId() == null) {
             throw new ForbiddenException("You are not authorized to act on this top-up request.");
         }
+        if (request.getPartnerId().equals(partnerId)) {
+            return request;
+        }
+        Partner owner = partnerRepository.findById(request.getPartnerId())
+                .filter(p -> partnerId.equals(p.getParentId()))
+                .orElseThrow(() -> new ForbiddenException("You are not authorized to act on this top-up request."));
+        if (!rootReviewsFor(owner)) {
+            throw new ForbiddenException("\"" + owner.getName() + "\" is run by a partner company — "
+                    + "it reviews its own top-up requests.");
+        }
         return request;
+    }
+
+    /**
+     * P4.11 (docs/ROLE_FUNCTION_MAP.md §11.5): hàng chờ xếp theo ĐVVH. Root duyệt hộ chi nhánh
+     * trực thuộc và khu tự vận hành; đơn vị đối tác ({@code THIRD_PARTY}) tự chốt số buổi và giảm
+     * giá của mình.
+     *
+     * <p>WHY vẫn duyệt hộ đối tác chưa bật {@code MANAGE_MOOVPASS}: thẻ buổi học cấp kèm học phí
+     * mang node của lớp kể cả khi đơn vị không có màn MoovPass. Bỏ root ra thì yêu cầu của phụ
+     * huynh kẹt, không ai duyệt.</p>
+     *
+     * <p>Nạp tại quầy ({@code MoovPassKeyServiceImpl.topUpSessions}) không đổi: khu cho thuê mặc
+     * định thu chung tại quầy tổ hợp (§11.3 luật 3).</p>
+     */
+    private boolean rootReviewsFor(Partner child) {
+        return child.getOperatedBy() != OperatedBy.THIRD_PARTY
+                || !delegationGuard.isDelegated(child, DelegatedCapability.MANAGE_MOOVPASS);
     }
 
     /**

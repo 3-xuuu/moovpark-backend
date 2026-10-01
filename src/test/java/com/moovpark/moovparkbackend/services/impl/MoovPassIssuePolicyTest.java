@@ -1,10 +1,14 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
+import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.RejectRequest;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
@@ -32,6 +36,7 @@ import static org.mockito.Mockito.when;
 /**
  * P4.6 (docs/ROLE_FUNCTION_MAP.md §11.8): trụ sở CENTER không phát hành thẻ; loại vé đi qua
  * {@link PassTypePolicy}; root thấy được hàng chờ nạp buổi của chi nhánh/khu con mà nó duyệt được.
+ * P4.11: trừ đơn vị đối tác đã có màn MoovPass — họ tự duyệt.
  */
 @ExtendWith(MockitoExtension.class)
 class MoovPassIssuePolicyTest {
@@ -84,5 +89,36 @@ class MoovPassIssuePolicyTest {
                 List.of(1, 3), MoovPassTopUpRequestStatus.PENDING)).thenReturn(List.of(zoneRequest));
 
         assertThat(topUpService.listPendingForPartner(1)).hasSize(1);
+    }
+
+    @Test
+    void rootPendingTopUpsSkipPartnerRunUnitsThatReviewThemselves() {
+        Partner leasedWithMoovPass = Partner.builder().id(5).type(PartnerType.PARTNER).parentId(1)
+                .operatedBy(OperatedBy.THIRD_PARTY).build();
+        Partner leasedWithoutMoovPass = Partner.builder().id(6).type(PartnerType.PARTNER).parentId(1)
+                .operatedBy(OperatedBy.THIRD_PARTY).build();
+        when(partnerRepository.findByParentId(1)).thenReturn(List.of(
+                Partner.builder().id(3).type(PartnerType.PARTNER).parentId(1).build(),
+                leasedWithMoovPass, leasedWithoutMoovPass));
+        when(delegationGuard.isDelegated(leasedWithMoovPass, DelegatedCapability.MANAGE_MOOVPASS)).thenReturn(true);
+        when(requestRepository.findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+                List.of(1, 3, 6), MoovPassTopUpRequestStatus.PENDING)).thenReturn(List.of());
+
+        assertThat(topUpService.listPendingForPartner(1)).isEmpty();
+    }
+
+    @Test
+    void rootCannotDecideTopUpOfPartnerRunUnit() {
+        when(requestRepository.findById(9)).thenReturn(Optional.of(MoovPassTopUpRequest.builder()
+                .id(9).partnerId(5).moovPassKeyId(70).status(MoovPassTopUpRequestStatus.PENDING).build()));
+        Partner leased = Partner.builder().id(5).name("Khu Lego").type(PartnerType.PARTNER).parentId(1)
+                .operatedBy(OperatedBy.THIRD_PARTY).build();
+        when(partnerRepository.findById(5)).thenReturn(Optional.of(leased));
+        when(delegationGuard.isDelegated(leased, DelegatedCapability.MANAGE_MOOVPASS)).thenReturn(true);
+
+        assertThatThrownBy(() -> topUpService.reject(9, 1, new RejectRequest("no")))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("partner company");
+        verify(requestRepository, never()).save(any());
     }
 }
