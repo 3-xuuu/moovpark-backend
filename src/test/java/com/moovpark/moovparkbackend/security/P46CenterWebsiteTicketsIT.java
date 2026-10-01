@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.security;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
+import com.moovpark.moovparkbackend.services.AiContextService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ class P46CenterWebsiteTicketsIT extends RoleAuditTestSupport {
 
     @Autowired TenantService tenantService;
     @Autowired CenterKeyConfigRepository keyConfigRepository;
+    @Autowired AiContextService aiContextService;
 
     @Test
     @DisplayName("P4.6: website CENTER không rao vé nào, kể cả thẻ buổi học và vé cổng cũ trong DB")
@@ -38,5 +40,7 @@ class P46CenterWebsiteTicketsIT extends RoleAuditTestSupport {
         var tenant = tenantService.getTenantBySlug(center.getSlug(), "vi");
 
         assertThat(tenant.tickets()).isEmpty();
+        // Chatbot Moov AI trên website dùng cùng luật — không rao vé nào của trung tâm.
+        assertThat(aiContextService.getPricing(center.getId(), "vi").data()).isEmpty();
     }
 }

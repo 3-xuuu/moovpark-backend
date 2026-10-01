@@ -88,6 +88,7 @@ public class AiContextServiceImpl implements AiContextService {
      */
     private final TuitionPlanRepository tuitionPlanRepository;
     private final ClassTuitionPlanRepository classTuitionPlanRepository;
+    private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
 
     /** Base domain build subdomain URL: {slug}.{base-domain}. Blank khi chưa cấu hình env. */
     @Value("${app.tenant.base-domain:}")
@@ -110,7 +111,7 @@ public class AiContextServiceImpl implements AiContextService {
 
         PublicLandingResponse landing = tenantService.getPublicLanding(partner.getSlug(), resolvedLang);
         List<Faq> faqs = faqService.getPublicFaqs(partnerId, resolvedLang);
-        List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
+        List<KeyConfigSummary> pricing = sellablePasses(partner);
         ReviewList reviews = reviewService.forPartner(partnerId);
         List<Testimonial> testimonials = testimonialRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
         List<String> suggestedQuestions = aiSuggestedQuestionService.getPublic(partnerId, resolvedLang).stream()
@@ -216,7 +217,7 @@ public class AiContextServiceImpl implements AiContextService {
     public AiContextSlice<List<AiContextResponse.Pricing>> getPricing(Integer partnerId, String lang) {
         Partner partner = requirePublicPartner(partnerId);
         String resolvedLang = resolveLang(partner, lang);
-        List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
+        List<KeyConfigSummary> pricing = sellablePasses(partner);
         return new AiContextSlice<>(partnerId, resolvedLang, mapPricing(pricing));
     }
 
@@ -338,6 +339,17 @@ public class AiContextServiceImpl implements AiContextService {
      * Load partner + guard phải có trang public (slug). Dùng chung mọi slice.
      * WHY yêu cầu slug: không có slug = chưa mở trang public → không có gì cho AI trả lời.
      */
+    /**
+     * Vé MoovPass AI được phép nhắc tới như hàng đang bán — cùng luật với trang tenant (chốt
+     * 2026-10-01): chỉ tổ hợp rao vé. Trước đây chatbot website trung tâm vẫn đọc vé cổng cũ và
+     * thẻ buổi học (giá nạp buổi nội bộ) như hàng đang bán.
+     */
+    private List<KeyConfigSummary> sellablePasses(Partner partner) {
+        return keyConfigService.listByPartnerId(partner.getId()).stream()
+                .filter(c -> passTypePolicy.sellsOnWebsite(partner, c.passType()))
+                .toList();
+    }
+
     private Partner requirePublicPartner(Integer partnerId) {
         Partner partner = partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
