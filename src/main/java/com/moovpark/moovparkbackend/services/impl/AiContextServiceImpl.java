@@ -233,7 +233,8 @@ public class AiContextServiceImpl implements AiContextService {
                         // PER_SESSION không khai số buổi → giá phụ thuộc lớp → null (ClassInfo.tuition có giá thật).
                         p.getChargeType() == TuitionChargeType.ONE_TIME || p.getSessions() != null
                                 ? p.resolveAmount(null) : null,
-                        p.getPricePerSession(), p.getCurrencyCode()))
+                        p.getPricePerSession(), p.getCurrencyCode(),
+                        !isCenterTree(partner) || p.isShowOnWebsite()))
                 .toList();
         return new AiContextSlice<>(partnerId, resolvedLang, items);
     }
@@ -268,6 +269,7 @@ public class AiContextServiceImpl implements AiContextService {
     public AiContextSlice<List<AiContextResponse.ClassInfo>> getClasses(Integer partnerId, String lang) {
         Partner partner = requirePublicPartner(partnerId);
         String resolvedLang = resolveLang(partner, lang);
+        boolean centerTree = isCenterTree(partner);
         // Chỉ lớp đang mở (closedAt == null) — lớp đóng không nhận HS mới nên AI
         // không nên mời đăng ký.
         List<AiContextResponse.ClassInfo> classes = classService
@@ -278,7 +280,7 @@ public class AiContextServiceImpl implements AiContextService {
                         c.className(), c.teacherName(), c.capacity(), c.numberOfSessions(),
                         c.capacity() == null || c.capacity() <= 0 || c.studentCount() < c.capacity(),
                         c.studentCount(),
-                        classTuition(c.id(), c.numberOfSessions())))
+                        classTuition(c.id(), c.numberOfSessions(), centerTree)))
                 .toList();
         return new AiContextSlice<>(partnerId, resolvedLang, classes);
     }
@@ -348,6 +350,13 @@ public class AiContextServiceImpl implements AiContextService {
         return keyConfigService.listByPartnerId(partner.getId()).stream()
                 .filter(c -> passTypePolicy.sellsOnWebsite(partner, c.passType()))
                 .toList();
+    }
+
+    /** Cây trung tâm (CENTER, kể cả chi nhánh của nó) — nơi có công tắc "Hiện trên website" của học phí. */
+    private boolean isCenterTree(Partner partner) {
+        if (partner.isCenter()) return true;
+        return partner.getParentId() != null
+                && partnerRepository.findById(partner.getParentId()).map(Partner::isCenter).orElse(false);
     }
 
     private Partner requirePublicPartner(Integer partnerId) {
@@ -463,7 +472,7 @@ public class AiContextServiceImpl implements AiContextService {
     }
 
     /** Gói học phí gắn vào lớp, giá đã resolve (override thắng, PER_SESSION ăn theo số buổi lớp). */
-    private List<AiContextResponse.ClassTuition> classTuition(Integer classId, Integer classSessions) {
+    private List<AiContextResponse.ClassTuition> classTuition(Integer classId, Integer classSessions, boolean centerTree) {
         return classTuitionPlanRepository.findActiveByClassId(classId).stream()
                 .map(link -> {
                     TuitionPlan p = link.getTuitionPlan();
@@ -472,7 +481,8 @@ public class AiContextServiceImpl implements AiContextService {
                     Integer sessions = p.getChargeType() == TuitionChargeType.PER_SESSION
                             ? (p.getSessions() != null ? p.getSessions() : classSessions) : p.getSessions();
                     return new AiContextResponse.ClassTuition(
-                            p.getName(), p.getChargeType().name(), sessions, amount, p.getCurrencyCode());
+                            p.getName(), p.getChargeType().name(), sessions, amount, p.getCurrencyCode(),
+                            !centerTree || p.isShowOnWebsite());
                 })
                 .toList();
     }

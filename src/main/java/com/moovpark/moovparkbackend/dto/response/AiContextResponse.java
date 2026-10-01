@@ -107,11 +107,19 @@ public record AiContextResponse(
      * null khi số buổi ăn theo lớp (xem {@link ClassTuition} cho giá đã resolve theo lớp).
      */
     public record TuitionPlanItem(String name, String chargeType, Integer sessions,
-                                  BigDecimal amount, BigDecimal pricePerSession, String currency) {}
+                                  BigDecimal amount, BigDecimal pricePerSession, String currency,
+                                  /** Được báo cho khách CHƯA đăng nhập (chatbot website) — xem ClassTuition. */
+                                  boolean publicListed) {}
 
     /** Gói học phí đã gắn vào 1 lớp — `amount` đã tính override + số buổi thật của lớp. */
     public record ClassTuition(String planName, String chargeType, Integer sessions,
-                               BigDecimal amount, String currency) {}
+                               BigDecimal amount, String currency,
+                               /**
+                                * Chốt 2026-10-01 (§11.22): chatbot trên WEBSITE chỉ báo giá trung tâm đã
+                                * công khai ("Hiện trên website", V17); phụ huynh đã đăng nhập (app) thấy đủ.
+                                * Cây COMPLEX không có công tắc này → luôn true.
+                                */
+                               boolean publicListed) {}
 
     /**
      * `average`/`count` CHỈ tính từ review thật (customer submit). Testimonial

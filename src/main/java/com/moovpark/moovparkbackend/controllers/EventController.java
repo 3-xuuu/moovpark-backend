@@ -3,10 +3,13 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.EventRequests.*;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.EventService;
+import com.moovpark.moovparkbackend.services.OperatingUnitService;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -30,6 +33,8 @@ public class EventController {
     private final EventService eventService;
     private final EventRepository eventRepository;
     private final CallerContextService callerContextService;
+    private final PartnerRepository partnerRepository;
+    private final OperatingUnitService operatingUnitService;
 
     @Operation(summary = "Get all events for a partner")
     @GetMapping
@@ -53,6 +58,7 @@ public class EventController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
         requirePartnerInScope(user, partnerId);
+        requireEventHost(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(eventService.createEvent(partnerId, request));
     }
@@ -90,6 +96,24 @@ public class EventController {
                 .map(Event::getPartnerId)
                 .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Event not found: " + eventId));
         requirePartnerInScope(user, partnerId);
+    }
+
+    /**
+     * Chốt 2026-10-01 (docs/ROLE_FUNCTION_MAP.md §11.22): trụ sở CENTER không tổ chức sự kiện riêng —
+     * sự kiện, kể cả sự kiện toàn chuỗi, phải gắn chi nhánh tổ chức (chọn ở bộ chọn header như lớp
+     * học) để phí đăng ký về đúng chi nhánh, khớp luật "trụ sở không bán, mọi đồng tiền gắn chi
+     * nhánh". Tổ hợp COMPLEX vẫn tự tổ chức (tổ hợp là địa điểm). Đơn vị đối tác: người ở root chỉ
+     * xem (P4.3). Sự kiện cũ của trụ sở vẫn sửa / ẩn được.
+     */
+    private void requireEventHost(User user, Integer partnerId) {
+        partnerRepository.findById(partnerId)
+                .filter(node -> node.getParentId() == null && node.isCenter())
+                .ifPresent(node -> {
+                    throw new BusinessException(
+                            "Choose the branch hosting this event — a center's headquarters does not run events or collect their fees.");
+                });
+        var context = callerContextService.resolve(user);
+        operatingUnitService.assertRootMayOperate(context.isRootNode() && context.persona().isTenant(), partnerId);
     }
 
     private void requirePartnerInScope(User user, Integer partnerId) {
