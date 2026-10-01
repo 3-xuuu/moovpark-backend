@@ -641,6 +641,11 @@ public class Endpoints {
             "/api/reports", "/api/reports/page",
     };
 
+    /** Internal growth evidence. Parent-facing profiles will use a separate approved-only route. */
+    public static final String[] GROWTH_PROFILE_ROUTES = {
+            "/api/growth-profiles/students/{studentId}/context",
+    };
+
     /**
      * ROLE-AUDIT Đợt F2 (23/09/2026): domain riêng + bản đồ 2D là cấu hình hạ
      * tầng/thương hiệu của CẢ CHUỖI, không phải việc vận hành hàng ngày —

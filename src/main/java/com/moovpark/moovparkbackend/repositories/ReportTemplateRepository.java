@@ -48,6 +48,9 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
     @EntityGraph(attributePaths = {"sections"})
     Optional<ReportTemplate> findWithSectionsByIdAndRootTenantId(Integer id, Integer rootTenantId);
 
+    @EntityGraph(attributePaths = {"sections"})
+    List<ReportTemplate> findWithSectionsByIdInAndRootTenantId(List<Integer> ids, Integer rootTenantId);
+
     // ──────────────── Branch delegation (P4) scope queries ────────────────
     // root caller (branchId null) -> chỉ mẫu trung tâm; zone caller -> mẫu zone + fallback root.
 

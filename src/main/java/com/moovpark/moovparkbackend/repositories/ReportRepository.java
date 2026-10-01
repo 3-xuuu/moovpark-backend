@@ -31,6 +31,28 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
 
     List<Report> findByStudentIdAndRootTenantId(Integer studentId, Integer rootTenantId);
 
+    @Query("""
+            SELECT r FROM Report r
+            WHERE r.studentId = :studentId
+              AND r.rootTenantId = :rootTenantId
+              AND r.status = 'APPROVED'
+            """)
+    List<Report> findApprovedForGrowthProfile(
+            @Param("studentId") Integer studentId,
+            @Param("rootTenantId") Integer rootTenantId);
+
+    @Query("""
+            SELECT r FROM Report r JOIN r.classEntity c
+            WHERE r.studentId = :studentId
+              AND r.rootTenantId = :rootTenantId
+              AND c.partnerId = :branchId
+              AND r.status = 'APPROVED'
+            """)
+    List<Report> findApprovedForGrowthProfileInBranch(
+            @Param("studentId") Integer studentId,
+            @Param("rootTenantId") Integer rootTenantId,
+            @Param("branchId") Integer branchId);
+
     /**
      * WHY: Report list needs Student, Teacher, Class, Program names — single query prevents N+1.
      */
