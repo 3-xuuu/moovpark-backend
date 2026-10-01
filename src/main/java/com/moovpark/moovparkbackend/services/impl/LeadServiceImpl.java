@@ -767,6 +767,33 @@ public class LeadServiceImpl implements LeadService {
         notifyUnassignedAtNode(lead);
     }
 
+    @Override
+    @Transactional
+    public Integer submitGrowthProfileConsultation(Integer ownerPartnerId, String parentName, String parentPhone,
+                                                    String parentEmail, String childName, String courseTitle,
+                                                    Integer profileId) {
+        if (!partnerRepository.existsById(ownerPartnerId)) {
+            throw new ResourceNotFoundException("Partner not found: " + ownerPartnerId);
+        }
+        Lead lead = Lead.builder()
+                .partnerId(ownerPartnerId)
+                .sourcePartnerId(ownerPartnerId)
+                .assignedPartnerId(ownerPartnerId)
+                .parentName(parentName)
+                .parentPhone(parentPhone)
+                .parentEmail(parentEmail)
+                .childName(childName)
+                .source(LeadSource.WEB_FORM)
+                .stage(LeadStage.NEW)
+                .note("[GROWTH_PROFILE] Approved profile #" + profileId)
+                .interests("Course consultation: " + courseTitle)
+                .build();
+        leadRepository.save(lead);
+        recordEvent(lead, null, LeadStage.NEW, null);
+        notifyUnassignedAtNode(lead);
+        return lead.getId();
+    }
+
     // ─────────────────────── AI intake (moovpark-ai-service) ───────────────────────
 
     /** Trùng SĐT hoặc email trong cửa sổ này = cùng phụ huynh đang chat lại → gộp. */

@@ -80,6 +80,11 @@ public interface LeadService {
     /** Intake public (form/fanpage/Zalo) theo slug tenant — không auth. */
     void submitPublic(String slug, PublicLeadRequest request);
 
+    /** Authenticated parent CTA from an approved growth profile. Returns the new CRM lead ID. */
+    Integer submitGrowthProfileConsultation(Integer ownerPartnerId, String parentName, String parentPhone,
+                                             String parentEmail, String childName, String courseTitle,
+                                             Integer profileId);
+
     /**
      * Intake từ moovpark-ai-service (tool {@code create_lead}). Trùng SĐT tại node trong
      * 7 ngày → CẬP NHẬT lead cũ (append note, mốc hoạt động) thay vì đẻ lead mới.
