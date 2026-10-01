@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.ClassScheduleLesson;
 import com.moovpark.moovparkbackend.models.Lesson;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
@@ -556,6 +557,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 cs.getTeacher() != null ? cs.getTeacher().getFullName() : "N/A",
                 cs.getPartnerId(),
                 cs.getPartner() != null ? cs.getPartner().getName() : "N/A",
+                partnerAddressOf(cs.getPartner()),
                 cs.getCourseId(),
                 cs.getCourse() != null ? cs.getCourse().getTitle() : null,
                 cs.getDate(), cs.getStartTime(), cs.getEndTime(),
@@ -566,6 +568,13 @@ public class ScheduleServiceImpl implements ScheduleService {
                 lessons,
                 students
         );
+    }
+
+    /** Địa chỉ hiện cho phụ huynh / giáo viên (P4.5): bản đồ trước, hồ sơ sau. */
+    private static String partnerAddressOf(Partner partner) {
+        if (partner == null) return null;
+        if (partner.getMapAddress() != null && !partner.getMapAddress().isBlank()) return partner.getMapAddress();
+        return partner.getAddress() != null && !partner.getAddress().isBlank() ? partner.getAddress() : null;
     }
 
     /**

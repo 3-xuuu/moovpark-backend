@@ -25,6 +25,12 @@ public class KidsmoovResponses {
     public record ScheduleDto(
             Integer id, Integer classId, String className,
             Integer teacherId, String teacherName, Integer partnerId, String partnerName,
+            /**
+             * Địa chỉ đơn vị dạy buổi này (P4.5, §11.7) — app phụ huynh / giáo viên hiện cạnh tên
+             * chi nhánh, vì một trường nhiều chi nhánh thì "lớp Toán 3" chưa nói được phải tới đâu.
+             * Ưu tiên địa chỉ trên bản đồ, rồi địa chỉ hồ sơ; null khi chưa khai.
+             */
+            String partnerAddress,
             Integer courseId, String courseTitle,
             LocalDate date, LocalTime startTime, LocalTime endTime,
             String status, List<ScheduleLessonDto> scheduleLessons,
