@@ -3,10 +3,13 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportRequest;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.models.enums.Gender;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AiServiceClient;
 import com.moovpark.moovparkbackend.services.ReportService;
@@ -85,6 +88,56 @@ class ReportServiceImplAiDraftDataTest {
 
     @MockitoBean
     private AiServiceClient aiServiceClient;
+
+    @Test
+    void createReport_forcesPendingAndPersistsReviewedAiDraftPayload() {
+        Partner partner = partnerRepository.saveAndFlush(Partner.builder()
+                .name("Batch Report Center")
+                .type(PartnerType.CENTER)
+                .build());
+        int rootId = partner.getId();
+        Teacher teacher = teacherRepository.saveAndFlush(Teacher.builder().fullName("Teacher Batch").build());
+        ClassEntity clazz = classRepository.saveAndFlush(ClassEntity.builder()
+                .partnerId(rootId)
+                .className("Batch Class")
+                .teacherId(teacher.getId())
+                .build());
+        Student student = studentRepository.saveAndFlush(Student.builder()
+                .rootTenantId(rootId)
+                .fullName("Batch Student")
+                .build());
+        studentClassRepository.saveAndFlush(StudentClass.builder()
+                .studentId(student.getId())
+                .classId(clazz.getId())
+                .registrationDate(LocalDateTime.now().minusDays(30))
+                .build());
+        ReportTemplate template = reportTemplateRepository.saveAndFlush(ReportTemplate.builder()
+                .rootTenantId(rootId)
+                .title("Batch Template")
+                .status("PUBLISHED")
+                .build());
+
+        CreateReportRequest request = new CreateReportRequest(
+                student.getId(), clazz.getId(), null, teacher.getId(), template.getId(),
+                "K2", "TERM", "2026-T1", "Reviewed teacher comment", List.of(),
+                LocalDate.of(2026, 10, 1), "Original AI comment",
+                List.of("Clear speech"), List.of("Listen longer"), List.of("Practise weekly"));
+
+        ReportDetail created = reportService.createReport(request, null, rootId, null);
+        Report stored = reportRepository.findById(created.id()).orElseThrow();
+
+        assertThat(created.status()).isEqualTo("PENDING");
+        assertThat(created.aiDraftUsed()).isTrue();
+        assertThat(created.aiDraftEditRatio()).isNotNull();
+        assertThat(stored.getStatus()).isEqualTo("PENDING");
+        assertThat(stored.getPeriodType()).isEqualTo("TERM");
+        assertThat(stored.getTerm()).isEqualTo("2026-T1");
+        assertThat(stored.getSessionDate()).isNull();
+        assertThat(stored.getComment()).isEqualTo("Reviewed teacher comment");
+        assertThat(stored.getAiStrengths()).containsExactly("Clear speech");
+        assertThat(stored.getAiImprovements()).containsExactly("Listen longer");
+        assertThat(stored.getAiNextSteps()).containsExactly("Practise weekly");
+    }
 
     @Test
     @SuppressWarnings("unchecked")
