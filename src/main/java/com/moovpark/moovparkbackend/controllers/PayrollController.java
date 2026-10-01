@@ -213,6 +213,12 @@ public class PayrollController {
     }
 
     @Operation(summary = "[MANAGER] Card dashboard: kỳ tháng này + việc đang chờ")
+    @GetMapping("/branch-cost")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollCost> branchCost(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.branchCost(user));
+    }
+
     @GetMapping("/overview")
     public ResponseEntity<PayrollOverview> overview(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(service.overview(user));

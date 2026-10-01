@@ -108,6 +108,17 @@ public class PayrollResponses {
      * <p>{@code currentPeriod} null = tháng này chưa tạo kỳ. {@code subjectsWithoutContract}
      * = số nhân sự/GV đang hoạt động mà chưa ký lương — họ sẽ KHÔNG có dòng BASE.</p>
      */
+    /**
+     * Chi phí lương của MỘT chi nhánh theo tháng — cho chủ / kế toán chi nhánh, kể cả khi trụ sở
+     * đang trả lương thay (chưa bật "Tự chạy bảng lương"). Chỉ đọc; chỉ kỳ đã chốt trở đi.
+     *
+     * @param paidByHeadquarters true = trụ sở đang chạy lương cho chi nhánh này
+     */
+    public record BranchPayrollCost(String currency, boolean paidByHeadquarters, List<MonthCost> months) {}
+
+    /** {@code period} = mùng 1 của tháng; {@code amount} = tổng các dòng lương ghi cho chi nhánh. */
+    public record MonthCost(LocalDate period, BigDecimal amount) {}
+
     public record PayrollOverview(
             PeriodSummary currentPeriod,
             /** Kỳ của chi nhánh đã chốt, chờ trụ sở duyệt (P4.10). Luôn 0 với chi nhánh. */

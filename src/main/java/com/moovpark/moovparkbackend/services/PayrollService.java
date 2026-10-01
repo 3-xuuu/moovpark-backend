@@ -85,6 +85,9 @@ public interface PayrollService {
     /** Card dashboard: kỳ tháng hiện tại + việc đang chờ. */
     PayrollOverview overview(User caller);
 
+    /** Chi phí lương 6 tháng gần nhất của chi nhánh người gọi (chủ / kế toán chi nhánh). */
+    com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollCost branchCost(User caller);
+
     // --- Chi trả từng người (kỳ APPROVED) ---
     PeriodDetail recordPayout(User caller, Integer periodId, PayoutRequest request);
 

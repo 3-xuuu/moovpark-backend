@@ -253,6 +253,8 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "HR", "SYSTEM_ADMIN")
                         .requestMatchers(Endpoints.PARTNER_ACADEMIC_ROUTES).hasAnyRole("PARTNER", "ACADEMIC")
+                        .requestMatchers(HttpMethod.GET, Endpoints.INVOICE_LIST_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT", "RECEPTION")
                         .requestMatchers(Endpoints.INVOICE_VIEW_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         // REVENUE_ROUTES đăng ký sớm hơn (trước CHAIN_MANAGEMENT_ROUTES) —

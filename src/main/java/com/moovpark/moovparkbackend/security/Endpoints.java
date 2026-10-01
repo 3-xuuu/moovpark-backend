@@ -452,6 +452,15 @@ public class Endpoints {
             "/api/partner/teacher-assignments", "/api/partner/teacher-assignments/**",
     };
 
+    /**
+     * Soát menu 2026-10-01: lễ tân XEM danh sách hoá đơn (in cho khách tại quầy) — chỉ GET đúng
+     * đường danh sách. Đánh dấu đã xuất hoá đơn điện tử ({@code PATCH .../einvoice}) vẫn là việc
+     * của kế toán/chủ (INVOICE_VIEW_ROUTES bên dưới). PHẢI đăng ký TRƯỚC INVOICE_VIEW_ROUTES.
+     */
+    public static final String[] INVOICE_LIST_ROUTES = {
+            "/api/partner/invoices",
+    };
+
     // CENTER/COMPLEX/PARTNER + ACCOUNTANT — xem hóa đơn học phí của center.
     public static final String[] INVOICE_VIEW_ROUTES = {
             "/api/partner/invoices", "/api/partner/invoices/**",

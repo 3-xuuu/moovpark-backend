@@ -139,6 +139,9 @@ final class SecurityRuleSnapshot {
             new Rule(List.of("/api/partner/teacher-assignments", "/api/partner/teacher-assignments/**"),
                     of("PARTNER", "ACADEMIC")),
 
+            new Rule(HttpMethod.GET, List.of("/api/partner/invoices"),
+                    of("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT", "RECEPTION")),
+
             new Rule(List.of("/api/partner/invoices", "/api/partner/invoices/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")),
 

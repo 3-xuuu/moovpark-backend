@@ -1126,6 +1126,40 @@ public class PayrollServiceImpl implements PayrollService {
         return new PayrollOverview(current, pendingBranchApprovals, open.size(), without);
     }
 
+    /**
+     * Chủ chi nhánh xem được chi phí lương của chi nhánh mình kể cả khi trụ sở đang trả lương
+     * thay — trước đây trang Bảng lương trả 403 và họ không biết người của mình tốn bao nhiêu.
+     * Chỉ đọc số đã chốt (cùng nguồn với trục chi phí lương của Ma trận, theo node của dòng
+     * lương); sửa / chốt / chi vẫn là việc của đơn vị trả lương (P4.10).
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollCost branchCost(User caller) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        boolean branchManager = !ctx.isRootNode()
+                && (ctx.isBranchOwner() || (ctx.isStaff() && ctx.role() == StaffRole.ACCOUNTANT));
+        if (!branchManager) {
+            throw new ForbiddenException("Only a branch owner or branch accountant can view branch payroll cost.");
+        }
+        Integer branchId = ctx.partnerId();
+        PayrollUnit unit = unitOf(branchId);
+        YearMonth now = YearMonth.now();
+        LocalDate from = now.minusMonths(5).atDay(1);
+        LocalDate to = now.atDay(1);
+        Map<LocalDate, BigDecimal> byMonth = new java.util.HashMap<>();
+        itemRepository.staffCostTrend(unit.rootId(), List.of(branchId), from, to)
+                .forEach(row -> byMonth.put(row.getBucket(), row.getValue()));
+        List<com.moovpark.moovparkbackend.dto.response.PayrollResponses.MonthCost> months = new ArrayList<>();
+        for (int i = 5; i >= 0; i--) {
+            LocalDate month = now.minusMonths(i).atDay(1);
+            months.add(new com.moovpark.moovparkbackend.dto.response.PayrollResponses.MonthCost(
+                    month, byMonth.getOrDefault(month, BigDecimal.ZERO)));
+        }
+        return new com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollCost(
+                CurrencyResolver.fromCountry(resolvePartnerCountry(branchId)),
+                !unit.selfPaidBranchIds().contains(branchId), months);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public PeriodDetail periodDetail(User caller, Integer periodId) {
