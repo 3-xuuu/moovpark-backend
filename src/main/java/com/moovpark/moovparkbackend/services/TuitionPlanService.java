@@ -35,6 +35,9 @@ public interface TuitionPlanService {
     /** Đóng gói đang active — KHÔNG thay bằng version mới (retire hẳn). */
     void close(Integer id, Integer partnerId);
 
+    /** Bật/tắt "Hiện trên website" của gói đang áp dụng — sửa tại chỗ, không tạo version giá mới. */
+    TuitionPlanSummary setShowOnWebsite(Integer id, boolean show, Integer partnerId);
+
     /** Gói đã gắn vào 1 lớp, kèm giá thật sẽ thu (resolvedAmount). */
     List<ClassTuitionPlanSummary> listForClass(Integer classId, Integer partnerId);
 

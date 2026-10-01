@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepositor
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TuitionPlanService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +47,8 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
     private final PartnerPaymentProviderRepository paymentProviderRepository;
     private final PartnerRepository partnerRepository;
     private final TuitionPaymentGatewayResolver gatewayResolver;
+    /** Website trung tâm cache trang tenant — gói công khai đổi thì phải xả (V17). */
+    private final RevalidationService revalidationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -98,6 +101,8 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
                     .orElseThrow(() -> new BusinessException("Active plan to edit not found: #" + req.id()));
             old.setEffectiveTo(now);
             tuitionPlanRepository.save(old);
+            // Sửa giá không được âm thầm gỡ gói khỏi website (hoặc tự đưa lên) — chép cờ V17.
+            boolean showOnWebsite = old.isShowOnWebsite();
 
             saved = TuitionPlan.builder()
                     .partnerId(partnerId)
@@ -109,9 +114,11 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
                     .currencyCode(req.currencyCode())
                     .dueDays(req.dueDays())
                     .effectiveFrom(now)
+                    .showOnWebsite(showOnWebsite)
                     .build();
             tuitionPlanRepository.save(saved);
             log.info("TuitionPlan updated: old={}, new={}, partner={}", old.getId(), saved.getId(), partnerId);
+            if (showOnWebsite) revalidationService.invalidateByPartnerId(partnerId);
         }
 
         return toSummary(saved);
@@ -126,6 +133,20 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
         plan.setEffectiveTo(LocalDateTime.now());
         tuitionPlanRepository.save(plan);
         log.info("TuitionPlan closed: id={}, partner={}", id, partnerId);
+        if (plan.isShowOnWebsite()) revalidationService.invalidateByPartnerId(partnerId);
+    }
+
+    @Override
+    @Transactional
+    public TuitionPlanSummary setShowOnWebsite(Integer id, boolean show, Integer partnerId) {
+        TuitionPlan plan = tuitionPlanRepository.findByIdAndEffectiveToIsNull(id)
+                .filter(p -> p.getPartnerId().equals(partnerId))
+                .orElseThrow(() -> new BusinessException("Active plan not found: #" + id));
+        plan.setShowOnWebsite(show);
+        tuitionPlanRepository.save(plan);
+        revalidationService.invalidateByPartnerId(partnerId);
+        log.info("TuitionPlan showOnWebsite={}: id={}, partner={}", show, id, partnerId);
+        return toSummary(plan);
     }
 
     @Override
@@ -292,7 +313,7 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
                 p.getPrice(), p.getPricePerSession(), p.getCurrencyCode(), p.getDueDays(),
                 p.getEffectiveFrom() != null ? p.getEffectiveFrom().toString() : null,
                 p.getEffectiveTo() != null ? p.getEffectiveTo().toString() : null,
-                p.isActive());
+                p.isActive(), p.isShowOnWebsite());
     }
 
     private ClassTuitionPlanSummary toClassSummary(ClassTuitionPlan link, ClassEntity classEntity) {

@@ -18,7 +18,9 @@ public class TuitionPlanResponses {
             Integer dueDays,
             String effectiveFrom,
             String effectiveTo,
-            boolean active
+            boolean active,
+            /** Hiện trên website công khai của trung tâm (V17). */
+            boolean showOnWebsite
     ) {}
 
     /**

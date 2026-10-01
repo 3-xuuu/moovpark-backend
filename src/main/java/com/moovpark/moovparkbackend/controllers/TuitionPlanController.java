@@ -97,6 +97,17 @@ public class TuitionPlanController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "Bật/tắt 'Hiện trên website' (mục Học phí của website trung tâm) — sửa tại chỗ")
+    @PostMapping("/{id}/website")
+    public ResponseEntity<TuitionPlanSummary> setShowOnWebsite(
+            @PathVariable Integer id,
+            @RequestParam boolean show,
+            @RequestParam(required = false) Integer zoneId, @AuthenticationPrincipal User user) {
+        assertCanManagePricing(user);
+        return ResponseEntity.ok(
+                tuitionPlanService.setShowOnWebsite(id, show, zoneScopeResolver.resolveForWrite(user, zoneId)));
+    }
+
     @Operation(summary = "Gói đã gắn vào 1 lớp, kèm giá thật sẽ thu")
     @GetMapping("/for-class/{classId}")
     public ResponseEntity<List<ClassTuitionPlanSummary>> listForClass(

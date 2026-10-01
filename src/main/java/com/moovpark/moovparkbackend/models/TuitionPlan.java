@@ -67,6 +67,14 @@ public class TuitionPlan extends BaseEntity {
     @Column(name = "created_by")
     private Integer createdBy;
 
+    /**
+     * Hiện trên website công khai của trung tâm (mục "Học phí", V17). Mặc định false. Sửa giá tạo
+     * version mới thì service chép cờ sang; bật/tắt cờ sửa tại chỗ.
+     */
+    @Column(name = "is_public", nullable = false)
+    @Builder.Default
+    private boolean showOnWebsite = false;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;

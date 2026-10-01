@@ -64,7 +64,8 @@ class TuitionPlanServiceImplTest {
 
         service = new TuitionPlanServiceImpl(
                 tuitionPlanRepository, classTuitionPlanRepository, classRepository,
-                paymentProviderRepository, partnerRepository, gatewayResolver);
+                paymentProviderRepository, partnerRepository, gatewayResolver,
+                mock(com.moovpark.moovparkbackend.services.RevalidationService.class));
 
         when(tuitionPlanRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(paymentProviderRepository.findByPartnerId(any())).thenReturn(Optional.empty());

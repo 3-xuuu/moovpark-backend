@@ -83,6 +83,7 @@ public class TenantServiceImpl implements TenantService {
     private final RevalidationService revalidationService;
     private final ApplicationEventPublisher eventPublisher;
     private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
+    private final TuitionPlanRepository tuitionPlanRepository;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -249,8 +250,43 @@ public class TenantServiceImpl implements TenantService {
                 teachers,
                 mapBrief,
                 landingCopy,
-                tenantLanguageService.enabledLangsFor(partner.getId())
+                tenantLanguageService.enabledLangsFor(partner.getId()),
+                buildPublicTuitionPlans(partner)
         );
+    }
+
+    /**
+     * Mục "Học phí" của website trung tâm (chốt 2026-10-01, V17): gói đang áp dụng mà trung tâm bật
+     * "Hiện trên website", của trụ sở + mọi chi nhánh chưa bị đình chỉ. Một nguồn giá duy nhất với
+     * học phí thật thu khi đăng ký. COMPLEX: rỗng — tổ hợp rao vé qua {@code tickets}.
+     *
+     * <p>WHY không dùng {@code activeChildren} ở trên: danh sách đó bỏ chi nhánh gói Trial (thẻ
+     * directory), mà chi nhánh đầu tiên của trung tâm Trial (P4.7) vẫn có học phí thật.</p>
+     */
+    private List<PublicTuitionPlan> buildPublicTuitionPlans(Partner root) {
+        if (root.getType() != PartnerType.CENTER) return List.of();
+        Map<Integer, String> nodeNames = new java.util.LinkedHashMap<>();
+        nodeNames.put(root.getId(), root.getName());
+        partnerRepository.findByParentId(root.getId()).stream()
+                .filter(child -> child.getStatus() != PartnerStatus.SUSPENDED)
+                .forEach(child -> nodeNames.put(child.getId(), child.getName()));
+        return tuitionPlanRepository
+                .findByPartnerIdInAndEffectiveToIsNullAndShowOnWebsiteTrueOrderByCreatedAtAsc(nodeNames.keySet())
+                .stream()
+                .map(p -> new PublicTuitionPlan(
+                        p.getId(), p.getName(), p.getPartnerId(), nodeNames.get(p.getPartnerId()),
+                        p.getChargeType().name(), p.getSessions(), p.getPricePerSession(),
+                        publicAmount(p), p.getCurrencyCode()))
+                .toList();
+    }
+
+    private static java.math.BigDecimal publicAmount(TuitionPlan p) {
+        if (p.getChargeType() == com.moovpark.moovparkbackend.models.enums.TuitionChargeType.ONE_TIME) {
+            return p.getPrice();
+        }
+        return p.getSessions() != null && p.getPricePerSession() != null
+                ? p.getPricePerSession().multiply(java.math.BigDecimal.valueOf(p.getSessions()))
+                : null;
     }
 
     /**

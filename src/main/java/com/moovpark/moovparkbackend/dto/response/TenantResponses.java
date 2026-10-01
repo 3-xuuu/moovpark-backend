@@ -170,7 +170,28 @@ public class TenantResponses {
              * dich sang vai thu tieng; hien du 8 nut se dan khach vao ban dich khong ton
              * tai va roi ve ngon ngu goc — trong nhu loi. Luon chua it nhat ngon ngu nguon.</p>
              */
-            List<String> enabledLangs
+            List<String> enabledLangs,
+            /**
+             * Gói học phí bật "Hiện trên website" (V17) — chỉ cây CENTER; COMPLEX rỗng (tổ hợp rao
+             * vé qua {@code tickets}). Mục "Học phí" của website trung tâm đọc từ đây.
+             */
+            List<PublicTuitionPlan> tuitionPlans
+    ) {}
+
+    /**
+     * Một gói học phí công khai (V17). {@code amount} = giá trọn gói, hoặc giá/buổi × số buổi khi
+     * gói tính theo buổi có số buổi cố định; null khi số buổi theo lớp (website hiện giá/buổi).
+     */
+    public record PublicTuitionPlan(
+            Integer id,
+            String name,
+            Integer branchId,
+            String branchName,
+            String chargeType,
+            Integer sessions,
+            java.math.BigDecimal pricePerSession,
+            java.math.BigDecimal amount,
+            String currency
     ) {}
 
     /**
