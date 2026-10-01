@@ -198,10 +198,11 @@ public class TenantServiceImpl implements TenantService {
                 .toList();
 
         // Lấy danh sách vé (tickets) — localize marketingName/Features theo target lang.
-        // P4.6 (§11.8): vé cổng / vé ngày chỉ có ở COMPLEX. Cấu hình cũ tạo trước khi chặn vẫn
-        //   còn trong DB của CENTER → lọc ở đây, nếu không website trung tâm vẫn rao bán vé cổng.
+        // P4.6 (§11.8) + chốt 2026-10-01: chỉ tổ hợp rao vé trên website. Trung tâm không rao vé
+        //   nào — kể cả thẻ buổi học (cấu hình vận hành, đặt ở trang MoovPass) và cấu hình vé cổng
+        //   cũ tạo trước khi chặn.
         List<TicketBrief> tickets = keyConfigRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId()).stream()
-                .filter(c -> passTypePolicy.allows(partner, c.getPassType()))
+                .filter(c -> passTypePolicy.sellsOnWebsite(partner, c.getPassType()))
                 .map(c -> toTicketBrief(c, targetLang, sourceLang))
                 .toList();
 

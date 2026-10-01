@@ -43,6 +43,22 @@ public class PassTypePolicy {
         }
     }
 
+    /**
+     * Có rao / bán vé này trên WEBSITE không (danh sách vé + đơn vé website). Chốt 2026-10-01:
+     * website trung tâm không bán vé nào — thẻ buổi học của trung tâm chỉ cấp kèm học phí và nạp
+     * thêm trên app, phụ huynh mua khoá học qua tư vấn. Chỉ tổ hợp rao vé trên web.
+     */
+    public boolean sellsOnWebsite(Partner node, int passType) {
+        return isComplexTree(node) && allows(node, passType);
+    }
+
+    public void assertSellsOnWebsite(Partner node, int passType) {
+        if (!sellsOnWebsite(node, passType)) {
+            throw new BusinessException(
+                    "This school does not sell passes on its website. Please contact the school for a trial class.");
+        }
+    }
+
     private boolean isComplexTree(Partner node) {
         if (node.isComplex()) return true;
         if (node.getParentId() == null) return false;

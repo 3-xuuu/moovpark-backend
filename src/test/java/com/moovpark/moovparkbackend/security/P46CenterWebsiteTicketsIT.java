@@ -1,6 +1,5 @@
 package com.moovpark.moovparkbackend.security;
 
-import com.moovpark.moovparkbackend.dto.response.TenantResponses.TicketBrief;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
@@ -14,8 +13,8 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * P4.6 (docs/ROLE_FUNCTION_MAP.md §11.8) — website CENTER không rao vé cổng / vé ngày, kể cả khi
- * DB còn cấu hình cũ tạo trước khi chặn. Chỉ còn thẻ buổi học.
+ * P4.6 (docs/ROLE_FUNCTION_MAP.md §11.8) + chốt 2026-10-01 — website CENTER không rao vé nào: vé cổng /
+ * vé ngày chỉ có ở tổ hợp, thẻ buổi học là cấu hình vận hành (giá nạp buổi), không phải hàng trên web.
  */
 class P46CenterWebsiteTicketsIT extends RoleAuditTestSupport {
 
@@ -23,8 +22,8 @@ class P46CenterWebsiteTicketsIT extends RoleAuditTestSupport {
     @Autowired CenterKeyConfigRepository keyConfigRepository;
 
     @Test
-    @DisplayName("P4.6: website CENTER chỉ còn thẻ buổi học dù DB còn vé cổng/vé ngày cũ")
-    void centerWebsiteListsSessionPassesOnly() {
+    @DisplayName("P4.6: website CENTER không rao vé nào, kể cả thẻ buổi học và vé cổng cũ trong DB")
+    void centerWebsiteListsNoPasses() {
         Partner center = rootCenter("P46w");
         center.setSlug("p46w-" + uid().toLowerCase());
         center.setPlanName("Hyper License"); // website có sẵn trong gói
@@ -38,6 +37,6 @@ class P46CenterWebsiteTicketsIT extends RoleAuditTestSupport {
 
         var tenant = tenantService.getTenantBySlug(center.getSlug(), "vi");
 
-        assertThat(tenant.tickets()).extracting(TicketBrief::passType).containsExactly(3);
+        assertThat(tenant.tickets()).isEmpty();
     }
 }

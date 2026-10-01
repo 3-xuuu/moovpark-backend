@@ -92,8 +92,8 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         List<CenterKeyConfig> configs = configRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId());
 
         List<TicketOption> tickets = configs.stream()
-                // §11.8: website CENTER không bán vé cổng / vé ngày, kể cả cấu hình cũ còn sót.
-                .filter(c -> passTypePolicy.allows(partner, c.getPassType()))
+                // §11.8 + chốt 2026-10-01: website trung tâm không bán vé nào.
+                .filter(c -> passTypePolicy.sellsOnWebsite(partner, c.getPassType()))
                 .map(c -> TicketOption.builder()
                         .passType(c.getPassType())
                         .passTypeName(c.getPassTypeName())
@@ -127,7 +127,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         Partner partner = findPartnerBySlug(slug);
 
         // 1. Validate pass type exists + get price
-        passTypePolicy.assertAllowed(partner, request.passType());
+        passTypePolicy.assertSellsOnWebsite(partner, request.passType());
         CenterKeyConfig config = configRepository
                 .findByPartnerIdAndEffectiveToIsNull(partner.getId())
                 .stream()
