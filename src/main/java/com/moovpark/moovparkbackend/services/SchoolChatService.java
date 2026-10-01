@@ -93,7 +93,7 @@ public class SchoolChatService {
         Integer userId = user.getId();
         List<DeskThread> out = new ArrayList<>();
 
-        for (String room : membership.openDeskRooms(ctx.rootId())) {
+        for (String room : membership.visibleDeskRooms(userId, ctx.rootId())) {
             var parsed = membership.parseDeskRoom(room);
             if (parsed == null) continue;
 

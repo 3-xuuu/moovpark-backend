@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
@@ -22,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * ChatMembershipService — nguồn chân lý kiểm tra quyền vào mọi room chat NHÓM.
@@ -219,11 +221,18 @@ public class ChatMembershipService {
     }
 
     /**
-     * Người hỏi, HOẶC lễ tân của trường, HOẶC chủ trường.
+     * Người hỏi, HOẶC lễ tân / chủ của đơn vị phụ trách người hỏi, HOẶC chủ trường.
      *
-     * <p>Lễ tân chi nhánh cũng thấy hàng đợi của root: với phụ huynh, một trường nhiều
-     * chi nhánh vẫn là một trường, và tin nhắn không nên chết vì hôm đó lễ tân ở root
-     * nghỉ phép.</p>
+     * <p>P4.5 (docs/ROLE_FUNCTION_MAP.md §11.7): hàng đợi xếp theo ĐVVH của người hỏi
+     * ({@link #deskUnitsOf}). Trước đây mọi lễ tân trong cây thấy mọi phụ huynh — chi nhánh
+     * nhượng quyền đọc được khách của chi nhánh khác.</p>
+     * <ul>
+     *   <li>Chủ root: mọi hàng đợi (trường chịu trách nhiệm cho hội thoại nhân danh nó).</li>
+     *   <li>Lễ tân gắn root: người hỏi của root và của đơn vị trực thuộc — tin không chết vì
+     *       chi nhánh không có lễ tân (chi nhánh đầu tiên của CENTER một cơ sở không có ai
+     *       riêng, P4.7). Không thấy khách của đơn vị đối tác: đó là khách của công ty khác.</li>
+     *   <li>Lễ tân / chủ của một chi nhánh, khu: chỉ người hỏi thuộc đơn vị đó.</li>
+     * </ul>
      */
     private boolean isDeskMember(Integer userId, DeskRoom room) {
         if (userId.equals(room.askerUserId())) return true;
@@ -231,9 +240,41 @@ public class ChatMembershipService {
         Optional<Staff> staff = staffRepository.findByUserId(userId);
         if (staff.isPresent()) {
             Staff s = staff.get();
-            return s.getRole() == FRONT_DESK_ROLE && nodeInRootScope(s.getPartnerId(), room.rootId());
+            return s.getRole() == FRONT_DESK_ROLE && nodeInRootScope(s.getPartnerId(), room.rootId())
+                    && deskNodeServes(s.getPartnerId(), room);
         }
-        return ownsNodeOrChild(userId, room.rootId());
+        Optional<Partner> owner = partnerRepository.findByUserId(userId);
+        if (owner.isEmpty()) return false;
+        Integer nodeId = owner.get().getId();
+        if (nodeId.equals(room.rootId())) return true;
+        return nodeInRootScope(nodeId, room.rootId()) && deskNodeServes(nodeId, room);
+    }
+
+    /** Lễ tân đứng ở {@code nodeId} có phụ trách người hỏi của {@code room} không (P4.5). */
+    private boolean deskNodeServes(Integer nodeId, DeskRoom room) {
+        Set<Integer> units = deskUnitsOf(room.askerUserId(), room.rootId());
+        if (!nodeId.equals(room.rootId())) return units.contains(nodeId);
+        return units.stream().anyMatch(unit -> unit.equals(room.rootId())
+                || partnerRepository.findById(unit).map(p -> p.getOperatedBy() != OperatedBy.THIRD_PARTY).orElse(true));
+    }
+
+    /**
+     * ĐVVH của người hỏi trong một trường — P4.5 (§11.3 luật 5): đơn vị nhà các con của phụ
+     * huynh ({@code students.branch_id}). Khu tự vận hành quy về tổ hợp. Con chưa có đơn vị nhà,
+     * hoặc người hỏi là giáo viên (pool của root) → root. Không bao giờ rỗng.
+     */
+    public Set<Integer> deskUnitsOf(Integer askerUserId, Integer rootId) {
+        Set<Integer> units = new LinkedHashSet<>();
+        Partner root = partnerRepository.findById(rootId).orElse(null);
+        parentRepository.findByUserId(askerUserId).ifPresent(parent ->
+                studentRepository.findByParentId(parent.getId()).forEach(student -> {
+                    Integer home = student.getBranchId();
+                    if (home == null || !rootId.equals(student.getRootTenantId())) return;
+                    partnerRepository.findById(home).ifPresent(node -> units.add(
+                            OperatingUnitService.isSelfOperatedZone(node, root) ? rootId : node.getId()));
+                }));
+        if (units.isEmpty()) units.add(rootId);
+        return units;
     }
 
     /**
@@ -415,13 +456,17 @@ public class ChatMembershipService {
             if (d == null) return List.of();
             LinkedHashSet<Integer> ids = new LinkedHashSet<>();
             ids.add(d.askerUserId());
-            // Lễ tân của MỌI node trong phạm vi root, không riêng root: isDeskMember cho
-            // lễ tân chi nhánh vào, nên họ cũng phải được đánh thức.
+            // Lễ tân của đúng các node phụ trách người hỏi (P4.5, isDeskMember) — đánh thức
+            // ai đọc được, không hơn.
             for (Integer nodeId : rootScopeNodeIds(d.rootId())) {
+                if (!deskNodeServes(nodeId, d)) continue;
                 staffRepository.findWithUserByPartnerIdAndRole(nodeId, FRONT_DESK_ROLE).stream()
                         .map(Staff::getUserId)
                         .filter(Objects::nonNull)
                         .forEach(ids::add);
+                if (!nodeId.equals(d.rootId())) {
+                    partnerRepository.findById(nodeId).map(Partner::getUserId).ifPresent(ids::add);
+                }
             }
             ids.addAll(ownerUserIdsOf(d.rootId()));
             return List.copyOf(ids);
@@ -493,7 +538,7 @@ public class ChatMembershipService {
             Staff s = staff.get();
             if (s.getRole() != null) rooms.add(deptRoom(s.getPartnerId(), s.getRole()));
             if (s.getRole() == FRONT_DESK_ROLE) {
-                rooms.addAll(openDeskRooms(rootOf(s.getPartnerId())));
+                rooms.addAll(visibleDeskRooms(userId, rootOf(s.getPartnerId())));
             }
             if (s.getPartnerId() != null) rooms.add(hqRoom(s.getPartnerId(), userId));
             return rooms;
@@ -505,7 +550,7 @@ public class ChatMembershipService {
             for (StaffRole role : StaffRole.values()) {
                 rooms.add(deptRoom(nodeId, role));
             }
-            rooms.addAll(openDeskRooms(rootOf(nodeId)));
+            rooms.addAll(visibleDeskRooms(userId, rootOf(nodeId)));
             rooms.add(hqRoom(nodeId, userId));
             return rooms;
         }
@@ -541,6 +586,16 @@ public class ChatMembershipService {
         return teacherRepository.findByUserId(userId)
                 .map(t -> t.getRootTenantId() != null ? deskRoom(t.getRootTenantId(), userId) : null)
                 .orElse(null);
+    }
+
+    /** {@link #openDeskRooms} lọc theo người xem — P4.5: chỉ hàng đợi của đơn vị mình. */
+    public List<String> visibleDeskRooms(Integer userId, Integer rootId) {
+        return openDeskRooms(rootId).stream()
+                .filter(room -> {
+                    DeskRoom d = parseDeskRoom(room);
+                    return d != null && isDeskMember(userId, d);
+                })
+                .toList();
     }
 
     /** Room hàng đợi đã có ít nhất một tin, thuộc một trường. */
