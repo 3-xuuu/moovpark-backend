@@ -67,6 +67,8 @@ public class PointWalletService {
      */
     private static final Set<PointLedgerEntryType> CUSTOMER_FLOWS = EnumSet.of(
             PointLedgerEntryType.TOPUP, PointLedgerEntryType.BONUS_GRANT, PointLedgerEntryType.REDEEM);
+    /** Cột {@code idempotency_key} dài 80; chừa chỗ cho tiền tố ví {@code w<id>:}. */
+    static final int MAX_IDEMPOTENCY_KEY_LENGTH = 64;
 
     private final PointWalletRepository walletRepository;
     private final PointLedgerEntryRepository ledgerRepository;
@@ -136,7 +138,10 @@ public class PointWalletService {
         expireDueLots(wallet, c.actorUserId());
 
         int paidAfter = wallet.getPaidBalance() + c.paidPoints();
-        if (c.paidPoints() > 0 && program.getMaxBalancePoints() != null && paidAfter > program.getMaxBalancePoints()) {
+        // Trần (Q13) chỉ chặn tiền MỚI vào ví. Huỷ đơn (REDEEM_VOID) và sửa sai (ADJUST) trả lại điểm
+        // khách đã có — chặn chúng ở trần là để ví chạm trần không huỷ được đơn.
+        if (c.type() == PointLedgerEntryType.TOPUP && program.getMaxBalancePoints() != null
+                && paidAfter > program.getMaxBalancePoints()) {
             throw new BusinessException("POINT_BALANCE_LIMIT",
                     "This wallet can hold at most %d paid points.".formatted(program.getMaxBalancePoints()));
         }
@@ -216,17 +221,33 @@ public class PointWalletService {
         return wallet;
     }
 
-    /** Dòng sổ đã ghi với cùng khoá, hoặc {@code null}. Cùng khoá ở ví khác là lỗi của bên gọi. */
+    /** Dòng sổ đã ghi với cùng khoá trên CÙNG ví, hoặc {@code null}. */
     private PointLedgerEntry replayed(String idempotencyKey, PointWallet wallet) {
-        if (idempotencyKey == null || idempotencyKey.isBlank()) return null;
-        PointLedgerEntry existing = ledgerRepository.findByIdempotencyKey(idempotencyKey).orElse(null);
-        if (existing == null) return null;
-        if (!existing.getWalletId().equals(wallet.getId())) {
-            throw new BusinessException("POINT_IDEMPOTENCY_CONFLICT",
-                    "This request key was already used for another wallet.");
+        String scoped = scopedKey(idempotencyKey, wallet);
+        if (scoped == null) return null;
+        PointLedgerEntry existing = ledgerRepository.findByIdempotencyKey(scoped).orElse(null);
+        if (existing != null) {
+            log.info("Points request replayed: wallet={}, key={}, entry={}", wallet.getId(), scoped, existing.getId());
         }
-        log.info("Points request replayed: wallet={}, key={}, entry={}", wallet.getId(), idempotencyKey, existing.getId());
         return existing;
+    }
+
+    /**
+     * Khoá lưu trong sổ = {@code w<walletId>:<khoá của bên gọi>}.
+     *
+     * <p><b>WHY gắn ví vào khoá:</b> cột {@code idempotency_key} UNIQUE trên toàn hệ thống, còn khoá
+     * ở quầy (W3) do máy của nhân viên sinh ra. Không gắn ví thì hai tổ hợp trùng khoá sẽ đụng nhau,
+     * và lỗi "khoá đã dùng ở ví khác" cho người gọi biết có ví khác dùng khoá đó. Gắn ví thì cùng
+     * khoá ở hai ví là hai thao tác độc lập, đúng nghĩa.</p>
+     */
+    private static String scopedKey(String idempotencyKey, PointWallet wallet) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) return null;
+        String key = idempotencyKey.trim();
+        if (key.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+            throw new BusinessException("POINT_IDEMPOTENCY_KEY_TOO_LONG",
+                    "The request key can be at most %d characters.".formatted(MAX_IDEMPOTENCY_KEY_LENGTH));
+        }
+        return "w" + wallet.getId() + ":" + key;
     }
 
     private static void assertCustomerFlowAllowed(PointLedgerEntryType type, PointProgram program, PointWallet wallet) {
@@ -290,7 +311,7 @@ public class PointWalletService {
                 .bonusAfter(wallet.getBonusBalance())
                 .refId(refId)
                 .actorUserId(actorUserId)
-                .idempotencyKey(idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey)
+                .idempotencyKey(scopedKey(idempotencyKey, wallet))
                 .note(note)
                 .build());
     }

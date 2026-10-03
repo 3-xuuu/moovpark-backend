@@ -154,6 +154,41 @@ class PointWalletServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("Cùng khoá ở hai ví (hai tổ hợp): hai thao tác độc lập, khoá lưu kèm ví")
+    void sameKeyOnTwoWalletsIsIndependent() {
+        Fixture a = fixture(true, null);
+        Fixture b = fixture(true, null);
+        String key = "pos-" + uid();
+
+        PointLedgerEntry first = walletService.credit(topUp(a, 100, 0, key));
+        PointLedgerEntry second = walletService.credit(topUp(b, 100, 0, key));
+
+        assertThat(second.getId()).isNotEqualTo(first.getId());
+        assertThat(first.getIdempotencyKey()).isEqualTo("w" + a.wallet().getId() + ":" + key);
+        assertThat(walletRepository.findById(b.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(100);
+        assertThatThrownBy(() -> walletService.credit(topUp(a, 1, 0, "k".repeat(65))))
+                .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                        .isEqualTo("POINT_IDEMPOTENCY_KEY_TOO_LONG"));
+    }
+
+    @Test
+    @DisplayName("Ví đã chạm trần điểm nạp: nạp thêm bị chặn, nhưng huỷ đơn / sửa sai vẫn trả điểm được")
+    void balanceCapOnlyBlocksTopUps() {
+        Fixture f = fixture(true, 100);
+        walletService.credit(topUp(f, 100, 0, null));
+        walletService.debit(redeem(f, 30, false, null));
+        walletService.credit(topUp(f, 30, 0, null)); // lại chạm trần 100
+
+        PointLedgerEntry voided = walletService.credit(new Credit(f.wallet().getId(), PointLedgerEntryType.REDEEM_VOID,
+                30, 0, null, null, null, null, "Huỷ đơn"));
+        assertThat(voided.getPaidAfter()).isEqualTo(130);
+        walletService.credit(new Credit(f.wallet().getId(), PointLedgerEntryType.ADJUST, 5, 0, null,
+                null, null, null, "Sửa sai"));
+        assertThatThrownBy(() -> walletService.credit(topUp(f, 1, 0, null)))
+                .satisfies(e -> assertThat(((BusinessException) e).getErrorCode()).isEqualTo("POINT_BALANCE_LIMIT"));
+    }
+
+    @Test
     @DisplayName("Không đủ điểm: từ chối, ví và sổ giữ nguyên")
     void insufficientPointsChangeNothing() {
         Fixture f = fixture(true, null);
