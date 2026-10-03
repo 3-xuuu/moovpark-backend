@@ -668,8 +668,12 @@ cổng** (`GATE_SCANNER` — admin web chặn vai trò này nên họ chỉ vào
 chốt quét cổng **không** trừ điểm → staff web không có ai dùng chế độ này. Lễ tân dùng Quầy thu điểm trên admin web; nếu
 sau này cần quét bằng camera điện thoại thì thêm vào màn quầy của admin web, không mở staff web cho lễ tân.
 
-**Còn lại:** trang chờ `/admin/marketplace` chưa bỏ / chuyển hướng; tab Doanh thu chưa có dòng "Tiền nạp điểm khách chưa
-tiêu" (§5.1, số đã có ở Tổng quan Ví điểm).
+**Hoàn tất W4 (2026-10-03, admin web):**
+- Bỏ trang chờ `/admin/marketplace` (xoá page + gỡ khỏi `ROOT_ALLOWED_ROUTES`).
+- Tab Doanh thu → Tiền tạm giữ: thẻ "Tiền nạp điểm khách chưa tiêu" (§5.1) lấy `outstandingValue` từ Tổng quan Ví điểm;
+  chỉ hiện với cây COMPLEX cho chủ tổ hợp / kế toán gốc; lỗi API thì ẩn thẻ, không làm hỏng trang.
+- Sửa thiếu sót của W3 phía FE: trang Doanh thu và widget sổ doanh thu chưa nhận nguồn `POINT_REDEMPTION` /
+  `POINT_REDEMPTION_REVERSAL` → đã thêm nhãn, màu; khoản hoàn gộp vào dòng "Tiêu điểm" để số ròng đúng.
 
 ---
 
@@ -681,7 +685,7 @@ tiêu" (§5.1, số đã có ở Tổng quan Ví điểm).
 | **W1** | Bảng, chương trình điểm, gói nạp, danh mục, dịch vụ ví (cộng / trừ / sổ), cờ gói, test đồng thời — **xong 2026-10-03, xem §7.5** | BE | V22 |
 | **W2** | Nạp: app (cổng), chuyển khoản (ảnh), tại quầy; hoá đơn; Collection Hub; thông báo — **code xong 2026-10-03, §7.6** | BE | V23: `point_topups`, `invoices.point_topup_id` |
 | **W3** | Trả: pay token, trừ / huỷ tại quầy, sổ doanh thu, đối soát, royalty theo Q6, job hết hạn điểm thưởng — **code xong 2026-10-03, §7.7** | BE | V24 |
-| **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ. ~~Staff web: chế độ "Thu điểm"~~ — bỏ, xem §7.8 | BE, moovpark-web | — |
+| **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ — **code xong 2026-10-03, §7.8**. ~~Staff web: chế độ "Thu điểm"~~ — bỏ, xem §7.8 | BE, moovpark-web | — |
 | **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ | family-web, teacher-web, mobile-rn (family + teacher) | — |
 | **W6** | Mở rộng: Q8, Q10, Q11, Q12; mua vé MoovPass bằng điểm; chiến dịch thưởng | Nhiều repo | Tuỳ việc |
 | **W7** | Tích hợp nhà cung cấp hoá đơn điện tử (khởi tạo từ máy tính tiền) để Quầy thu điểm tự lập hoá đơn từng đơn — sau khi kế toán chọn nhà cung cấp và Cục Thuế trả lời công văn | BE (+ web hiện trạng thái hoá đơn) | Có thể có |
