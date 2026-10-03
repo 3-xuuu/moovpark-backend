@@ -21,6 +21,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
 
     Optional<Invoice> findByEventRegistrationId(Integer eventRegistrationId);
 
+    /** Hoá đơn (chứng từ thu) của các lần nạp điểm — ví điểm W2. */
+    List<Invoice> findByPointTopupIdIn(java.util.Collection<Integer> pointTopupIds);
+
     /**
      * Hoá đơn của nhiều đơn đăng ký cùng lúc. Hồ sơ 360° gom mọi học viên của một
      * phụ huynh rồi mọi đơn của họ — hỏi từng đơn một là N+1 ngay trên đường render.
@@ -55,8 +58,16 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
             @org.springframework.data.repository.query.Param("leadIds") List<Integer> leadIds,
             @org.springframework.data.repository.query.Param("status") InvoiceStatus status);
 
+    /**
+     * Hoá đơn CONFIRMED tính DOANH THU (thống kê tháng, phí nền tảng {@code PlatformFeeCalculator}).
+     *
+     * <p>Loại hoá đơn nạp điểm ({@code pointTopupId} khác null): tiền nạp là tiền khách gửi trước,
+     * doanh thu và royalty ghi lúc khách TIÊU điểm (docs/WALLET_POINTS_PLAN.md §3.3 luật 5, Q6).
+     * Lọc ngay ở query để mọi nơi gọi đều đúng, không phải nhớ lọc lại ở từng service.</p>
+     */
     @Query("SELECT i FROM Invoice i WHERE i.partnerId IN :partnerIds AND i.status = :status "
-            + "AND i.confirmedAt IS NOT NULL AND i.confirmedAt BETWEEN :from AND :to")
+            + "AND i.confirmedAt IS NOT NULL AND i.confirmedAt BETWEEN :from AND :to "
+            + "AND i.pointTopupId IS NULL")
     List<Invoice> findConfirmedInRange(
             @org.springframework.data.repository.query.Param("partnerIds") List<Integer> partnerIds,
             @org.springframework.data.repository.query.Param("status") InvoiceStatus status,

@@ -43,6 +43,14 @@ public class Invoice {
     @Column(name = "event_registration_id", unique = true)
     private Integer eventRegistrationId;
 
+    /**
+     * Hoá đơn của một lần nạp điểm (V23, docs/WALLET_POINTS_PLAN.md W2). Đây là CHỨNG TỪ THU, không
+     * phải doanh thu: tiền nạp là tiền khách gửi trước, doanh thu ghi lúc tiêu (§3.3 luật 5). Mọi
+     * chỗ cộng Invoice CONFIRMED làm doanh thu phải loại dòng có cột này.
+     */
+    @Column(name = "point_topup_id", unique = true)
+    private Integer pointTopupId;
+
     @Column(name = "partner_id")
     private Integer partnerId;
 

@@ -679,6 +679,15 @@ public class Endpoints {
             "/api/partner/points", "/api/partner/points/**",
     };
 
+    /**
+     * Ví điểm — quầy (W2: nạp tại quầy; W3 thêm trừ điểm). Mở cho chủ tổ hợp / chủ khu, lễ tân, kế
+     * toán; service chặn tiếp theo node (nạp: chỉ chủ tổ hợp + lễ tân / kế toán GẮN TỔ HỢP, §5.2).
+     * Phải khai TRƯỚC {@link #POINTS_ROUTES} vì rule đó chỉ cho tài khoản chủ ghi.
+     */
+    public static final String[] POINTS_POS_ROUTES = {
+            "/api/partner/points/pos", "/api/partner/points/pos/**",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/certificate-templates", "/api/certificate-templates/**",

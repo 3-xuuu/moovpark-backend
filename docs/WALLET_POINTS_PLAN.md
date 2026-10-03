@@ -3,7 +3,7 @@
 > Lập 2026-10-03. Soát trên code hiện tại: admin web (`moovpark-web`), BE (`moovpark-backend`), màn "Ví" của
 > family-web / teacher-web.
 > **Trạng thái (2026-10-03):** **W1 xong và đã lên `main`** (commit `024c7a9`, migration **V22** — đổi từ V21 vì
-> V20/V21 thuộc churn risk). **W2 chưa có code trên origin** (branch `claude/points-w2` không tồn tại lúc soát) — đọc
+> V20/V21 thuộc churn risk). **W2 code xong** trên branch `claude/wonderful-pasteur-xjwif2` (migration **V23**), chờ merge `main` — đọc
 > mục **"Làm tiếp"** ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết: mọi câu theo đề xuất, riêng Q9 giao quầy thu điểm cho
 > **lễ tân**, không thêm vai trò Thu ngân; Q7 xuất hoá đơn lúc tiêu (§2.6). Việc ngoài code còn lại: kế toán xác nhận Q7,
 > tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở cho khách thật, không chặn W2–W5.
@@ -19,7 +19,7 @@
 |---|---|---|
 | W0 | Chốt §6; hỏi kế toán (§2.5) và luật sư (§2.4) | ✅ §6 chốt hết 2026-10-03 (cả Q7) · ⏳ kế toán xác nhận Q7 + công văn hỏi Cục Thuế · ⏳ luật sư xem §2.4 — trước khi mở cho khách thật |
 | W1 | BE nền: bảng, sổ điểm, chương trình điểm, gói nạp, danh mục món | ✅ Xong 2026-10-03 · commit `dd768ae`, **đã merge `main` 2026-10-03** (`024c7a9`, full suite 1024 test xanh) · migration **V22** (đổi số từ V21 khi merge) · chi tiết §7.5 |
-| W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | 📝 Chưa có code trên origin (soát 2026-10-03: không có branch `claude/points-w2`, không có `POINT_TOPUP`). Làm lại **tách từ `main`**, migration **V23** |
+| W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | ✅ Code xong 2026-10-03 trên branch `claude/wonderful-pasteur-xjwif2` (tách từ `main`), migration **V23** · chi tiết §7.6 |
 | W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | 📝 Chưa làm |
 | W4 | Admin web (Ví điểm, Quầy thu điểm) + chế độ "Thu điểm" ở staff web | 📝 Chưa làm |
 | W5 | Màn ví mới ở app phụ huynh và app giáo viên | 📝 Chưa làm |
@@ -43,42 +43,28 @@
 - Merge `main` mới nhất vào branch, chạy **full suite** trên đúng commit sẽ push.
 - Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment `production`) — chỉ push khi user bảo.
 
-**Sửa lõi ví trước khi W2 / W3 gọi vào** (review W1, 2026-10-03)
-- `PointWalletService.credit`: chỉ kiểm trần số dư (Q13) với `TOPUP`. Hiện kiểm cả `REDEEM_VOID` / `ADJUST`, nên ví
-  chạm trần thì không huỷ đơn được.
-- `idempotency_key` là UNIQUE toàn hệ thống: BE tự ghép namespace (vd `pos:{sellerNodeId}:{staffId}:{key}`,
-  `topup-{id}`), không lưu khoá thô của client — tránh đụng khoá giữa các tổ hợp và lộ thông tin qua lỗi conflict.
+**Sửa lõi ví** (review W1, 2026-10-03)
+- ✅ (W2) Trần số dư (Q13) chỉ chặn `TOPUP`; huỷ đơn / sửa sai không bị trần chặn.
+- ✅ (W2) `idempotency_key` lưu dạng `w<walletId>:<khoá>`, khoá của bên gọi tối đa 64 ký tự — hai tổ hợp trùng khoá
+  không đụng nhau, không còn lỗi "khoá đã dùng ở ví khác".
 - W3: thêm bảng `point_ledger_lot_use` (ledger_id, lot_id, points) ghi lúc `debit`, để `REDEEM_VOID` trả điểm thưởng
   về **đúng lô cũ với hạn cũ** (hiện `credit` tạo lô mới hạn +90 ngày → huỷ đơn là gia hạn điểm thưởng).
 - Job đối soát hằng đêm: `paid_balance = Σ paid_delta`, `bonus_balance = Σ remaining_points` của lô còn hạn; lệch thì
   cảnh báo.
 - W5 → làm sớm: gỡ `WalletController.assertWalletReadable` cho phụ huynh đọc ví của trường (lỗ quyền, độc lập với ví điểm).
 
-**W2 — nạp điểm (việc kế tiếp)**
-1. Migration mới (dự kiến **V23**, kiểm lại số): bảng `point_topups` (§7.1) và cột `invoices.point_topup_id` UNIQUE.
-2. Entity `PointTopup` + repository có `findByIdForUpdate`.
-3. Thêm `TuitionPaymentSourceType.POINT_TOPUP`. Tạo một service implement `TuitionPaymentApplier` và
-   `ManualPaymentApplier`, làm theo `MoovPassTopUpServiceImpl.applyOnlinePayment` / `applyManualPayment`:
-   - khoá intent, rồi khoá lần nạp;
-   - kiểm số tiền;
-   - gọi `PointWalletService.credit(TOPUP, paid, bonus, refId = topup.id)` với `idempotencyKey = "topup-" + topupId`.
-4. Hoá đơn nạp: `Invoice` CONFIRMED, `custodianNodeId` = root, `invoiceRequested = false` (Q7 — chứng từ thu).
-   **Không** ghi `revenue_ledger` (§3.3 luật 5).
-5. ⚠️ Soát mọi chỗ cộng `Invoice` CONFIRMED như doanh thu — hoá đơn nạp điểm là tiền nhận trước, phải loại ra:
-   `PlatformFeeCalculator` (Q6: royalty tính lúc tiêu), `StatisticsServiceImpl`, `KpiServiceImpl`,
-   `LeadParentProfileService`.
-6. API app (`/api/app/**` đã mở cho TEACHER + PARENT ở URL; kiểm chủ ví trong service):
-   - `GET /api/app/points/wallet`
-   - `GET /api/app/points/packages`
-   - `POST /api/app/points/topups` — tạo lần nạp + link thanh toán; merchant = root
-     (`TuitionPaymentGatewayResolver.resolveFor(rootId)`)
-   - `POST /api/app/points/topups/{id}/manual-proof`
-7. Nạp tại quầy: `POST /api/partner/points/pos/topups` cho chủ tổ hợp, kế toán và lễ tân **gắn tổ hợp** (§5.2), hoá đơn
-   `CASH` / `BANK_TRANSFER`.
-8. `CollectionHubServiceImpl`: thêm nhánh `POINT_TOPUP` (nhãn; người trả có thể là giáo viên).
-9. Thông báo khi nạp xong: `notifyParentUser` / `notifyTeacherUser`.
-10. Test: webhook về 2 lần chỉ cộng một lần; sai số tiền thì không cộng; hoá đơn nạp không lọt vào royalty / doanh thu;
-    lễ tân gắn khu bị chặn nạp.
+**W2 — nạp điểm: ĐÃ LÀM (2026-10-03, branch `claude/wonderful-pasteur-xjwif2`, migration V23)** — chi tiết §7.6.
+- API app (chủ ví lấy từ token, không nhận `parentId` / `teacherId`): `GET /api/app/points/wallet`, `GET .../packages`,
+  `GET .../topups`, `POST .../topups` (tạo lần nạp PENDING), `POST .../topups/{id}/payment-intent` (link cổng của root).
+- Chuyển khoản + ảnh: **không** thêm endpoint riêng — dùng luồng chung `/api/app/manual-payments` với
+  `sourceType=POINT_TOPUP`, `sourceRefId` = id lần nạp; mã nội dung chuyển khoản `ND<id>`. **Chỉ phụ huynh**
+  (proof gắn `parentId`); giáo viên nạp bằng cổng hoặc tại quầy.
+- Nạp tại quầy: `POST /api/partner/points/pos/topups` (CASH / BANK_TRANSFER, `requestKey` chống bấm 2 lần).
+- Hoá đơn nạp = chứng từ thu, loại khỏi doanh thu / royalty ngay ở `InvoiceRepository.findConfirmedInRange` (nguồn
+  duy nhất của `PlatformFeeCalculator` và `StatisticsServiceImpl`; `KpiServiceImpl`, `LeadParentProfileService` chỉ
+  đọc hoá đơn đăng ký nên không dính).
+- Còn lại cho W4 (admin web): danh sách lần nạp / tra ví khách cho quầy; huỷ lần nạp PENDING (`CANCELLED` chưa có đường
+  nào đặt).
 
 **W3 nhắc trước:** khi trừ điểm, `allowBonus` = `item.acceptsBonus` **và** người bán **lúc đó** không phải khu cho thuê.
 Job hết hạn điểm thưởng dùng lại bước "trừ lô quá hạn" của lõi ví.
@@ -490,7 +476,7 @@ risk; ban đầu viết là V21, đổi số khi merge `main`).
 
 | Đợt | Bảng / cột |
 |---|---|
-| W2 | `point_topups` (`wallet_id`, `package_id`, `amount`, `currency_code`, `paid_points`, `bonus_points`, `channel` APP / MANUAL / COUNTER, `status`, `invoice_id`, `created_by`, `paid_at`); `invoices.point_topup_id` UNIQUE; nếu cần: `point_programs.refund_enabled`, kênh nạp bật / tắt |
+| W2 ✅ V23 | `point_topups` (`root_partner_id`, `wallet_id`, `package_id`, `channel` APP / COUNTER, `status` PENDING / PAID / CANCELLED, `amount`, `currency_code`, `paid_points`, `bonus_points`, `request_key` UNIQUE theo tổ hợp, `created_by_user_id`, `paid_at`); `invoices.point_topup_id` UNIQUE + FK. Bỏ so với bản phác: kênh MANUAL (chuyển khoản là cách trả của lần nạp APP, nằm ở hoá đơn), cột `invoice_id` (một chiều qua `invoices.point_topup_id`, tránh hai FK ngược nhau). Chưa làm: `refund_enabled`, bật / tắt từng kênh |
 | W3 | `point_orders` (`wallet_id`, `seller_node_id`, `channel`, `status`, `paid_points`, `bonus_points`, `money_value`, `staff_id`, `einvoice_status`, `einvoice_ref`) + `point_order_items` (`item_id`, `name_snapshot`, `unit_points`, `quantity`, `vat_rate_snapshot`); `point_pay_tokens` (`token_hash`, `wallet_id`, `max_points`, `expires_at`, `used_at`); `point_programs.no_pin_limit_points`; `point_wallets.pin_hash` |
 | W4 | `name_i18n` cho món / gói / tên đơn vị nếu đi qua luồng dịch tự động |
 | — | `audience` của gói (chỉ phụ huynh / chỉ giáo viên): bỏ khỏi bản đầu, thêm khi có nhu cầu thật |
@@ -586,6 +572,38 @@ công, số dư không âm), `PointConfigAccessIT` (4 ca), `PlanFeaturePointsTes
 theo request mới). **Full suite BE trên commit `dd768ae`: 1021 test, 0 lỗi, 1 skip có sẵn (BUILD SUCCESSFUL, 10 phút, 2026-10-03).**
 **Full suite sau khi merge `main` (`024c7a9`): 1024 test, 0 lỗi, 1 skip có sẵn (2026-10-03).**
 
+### 7.6 W2 đã làm (2026-10-03)
+
+Branch `claude/wonderful-pasteur-xjwif2` của `moovpark-backend`, tách từ `main` (`ad87e3b`). Migration **V23__points_topups.sql**.
+
+**Luồng:**
+- `PointTopupService` implement `TuitionPaymentApplier` + `ManualPaymentApplier` (nguồn `POINT_TOPUP`). Ba kênh cùng
+  kết thúc ở một bước: cộng điểm (`idempotencyKey = topup-<id>`) → hoá đơn CONFIRMED (chứng từ thu, `partnerId` = root,
+  `invoiceRequested = false`) → lần nạp PAID. Không ghi `revenue_ledger`.
+- Webhook: khoá intent → kiểm số tiền → khoá lần nạp. Webhook về 2 lần: lần sau no-op. Lần nạp đã PAID qua đường khác
+  mà cổng vẫn thu tiền: không cộng lần hai, log ERROR để tổ hợp hoàn tiền thừa.
+- Duyệt ảnh chuyển khoản khi lần nạp đã PAID: applier trả `false` → luồng duyệt bắt nhân viên từ chối ảnh (tiền đó cần
+  hoàn), không đánh dấu "đã nhận".
+
+**Quyết định trong lúc làm:**
+- **Chặn khách kiểm lúc TẠO lần nạp, không kiểm lúc tiền về.** Chương trình tắt, ví khoá, trần điểm nạp (Q13) chặn ở
+  `createAppTopup` / `counterTopup`. Khi tiền đã về, `PointWalletService.creditPaidTopUp` cộng luôn — từ chối lúc đó thì
+  webhook lỗi, cổng gửi lại mãi, khách mất tiền mà không có điểm. Ví khoá vẫn nhận điểm nhưng không tiêu được.
+- Kiểm tổ hợp có ví điểm **trước** `getOrCreate`: không sinh ví rác cho người bấm thử ở tổ hợp chưa bật.
+- Nạp tại quầy: chủ tổ hợp, lễ tân / kế toán **gắn tổ hợp** (persona `ROOT_STAFF`). Chủ khu, lễ tân gắn khu, quét cổng:
+  403. URL `/api/partner/points/pos/**` mở cho COMPLEX, PARTNER, RECEPTION, ACCOUNTANT (W3 dùng chung cho trừ điểm);
+  service chặn tiếp.
+- Cùng `requestKey` ở quầy → trả lần nạp cũ; cùng khoá mà khác người / gói → 400 `POINT_TOPUP_KEY_REUSED`.
+- Trang hoá đơn (`PartnerInvoiceController`): thêm loại `POINT_TOPUP` — trước đó hoá đơn không có id nguồn rơi xuống
+  `EVENT_REGISTRATION`.
+- Thông báo `POINTS_TOPUP_DONE_*` (8 ngôn ngữ) cho phụ huynh / giáo viên sau khi nạp qua cổng hoặc tại quầy. Nạp bằng
+  chuyển khoản không báo thêm: luồng duyệt ảnh đã báo "đã xác nhận chuyển khoản".
+
+**Test:** `PointTopupFlowIT` (6 ca, HTTP + JWT thật): webhook 2 lần cộng 1 lần, hoá đơn không lọt vào doanh thu; sai số
+tiền không cộng; ví giáo viên; tổ hợp không bật ví → `available=false`; luật quầy (lễ tân / kế toán / chủ tổ hợp được,
+gắn khu / quét cổng bị chặn, bấm 2 lần); chuyển khoản chỉ chủ ví; trần chặn lúc tạo nhưng tiền về vẫn cộng.
+`PointWalletServiceIntegrationTest` thêm 2 ca (khoá theo ví, trần chỉ chặn TOPUP).
+
 ---
 
 ## 8. Lộ trình
@@ -594,7 +612,7 @@ theo request mới). **Full suite BE trên commit `dd768ae`: 1021 test, 0 lỗi,
 |---|---|---|---|
 | **W0** | ✅ Chốt §6 (2026-10-03). Còn: kế toán xác nhận Q7, công văn hỏi Cục Thuế, luật sư xem §2.4 | — | — |
 | **W1** | Bảng, chương trình điểm, gói nạp, danh mục, dịch vụ ví (cộng / trừ / sổ), cờ gói, test đồng thời — **xong 2026-10-03, xem §7.5** | BE | V22 |
-| **W2** | Nạp: app (cổng), chuyển khoản (ảnh), tại quầy; hoá đơn; Collection Hub; thông báo | BE | Có: `point_topups`, `invoices.point_topup_id` (dự kiến V23, kiểm lại số) |
+| **W2** | Nạp: app (cổng), chuyển khoản (ảnh), tại quầy; hoá đơn; Collection Hub; thông báo — **code xong 2026-10-03, §7.6** | BE | V23: `point_topups`, `invoices.point_topup_id` |
 | **W3** | Trả: pay token, trừ / huỷ tại quầy, sổ doanh thu, đối soát, royalty theo Q6, job hết hạn điểm thưởng | BE | Có: đơn, dòng đơn, pay token (dự kiến V24, kiểm lại số) |
 | **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ. Staff web: chế độ "Thu điểm" cho lễ tân | moovpark-web, moovpark-staff-web | — |
 | **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ | family-web, teacher-web, mobile-rn (family + teacher) | — |

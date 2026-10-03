@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.PointCatalogCategory;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
@@ -53,5 +55,25 @@ public class PointRequests {
             Boolean acceptsBonus,
             @DecimalMin(value = "0") @DecimalMax(value = "100") BigDecimal vatRate,
             Integer sortOrder
+    ) {}
+
+    /** Khách tự nạp trên app (W2). Số tiền / số điểm KHÔNG gửi lên: lấy từ gói ở BE. */
+    public record AppTopupRequest(
+            @NotNull Integer packageId
+    ) {}
+
+    /**
+     * Nạp tại quầy (W2). Lễ tân / kế toán / chủ tổ hợp đã thu tiền xong rồi mới bấm.
+     *
+     * @param paymentMethod {@code CASH} hoặc {@code BANK_TRANSFER} (khách chuyển khoản ngay tại quầy)
+     * @param requestKey    khoá máy quầy sinh cho MỖI lần bấm — bấm lại cùng khoá trả lần nạp cũ
+     */
+    public record CounterTopupRequest(
+            @NotNull PointWalletOwnerType ownerType,
+            @NotNull Integer ownerId,
+            @NotNull Integer packageId,
+            @NotNull InvoicePaymentMethod paymentMethod,
+            @NotBlank @Size(max = 64) String requestKey,
+            @Size(max = 500) String note
     ) {}
 }

@@ -1,0 +1,28 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.PointTopup;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface PointTopupRepository extends JpaRepository<PointTopup, Integer> {
+
+    /**
+     * Khoá dòng nạp trước khi áp tiền — mirror {@code MoovPassTopUpRequestRepository.findByIdForUpdate}.
+     * Phải là lần chạm DB đầu tiên tới dòng này trong transaction, nếu không L1 cache trả bản cũ.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM PointTopup t WHERE t.id = :id")
+    Optional<PointTopup> findByIdForUpdate(@Param("id") Integer id);
+
+    Optional<PointTopup> findByRootPartnerIdAndRequestKey(Integer rootPartnerId, String requestKey);
+
+    List<PointTopup> findTop50ByWalletIdOrderByCreatedAtDesc(Integer walletId);
+}

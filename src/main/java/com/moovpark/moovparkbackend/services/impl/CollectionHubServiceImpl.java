@@ -28,6 +28,12 @@ import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.CollectionHubService;
+import com.moovpark.moovparkbackend.models.PointTopup;
+import com.moovpark.moovparkbackend.models.PointWallet;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -62,6 +68,9 @@ public class CollectionHubServiceImpl implements CollectionHubService {
     private final GuestOrderRepository guestOrderRepository;
     private final MoovPassTopUpRequestRepository topUpRequestRepository;
     private final MoovPassKeyRepository keyRepository;
+    private final PointTopupRepository pointTopupRepository;
+    private final PointWalletRepository pointWalletRepository;
+    private final TeacherRepository teacherRepository;
     private final StudentRepository studentRepository;
     private final ParentRepository parentRepository;
     private final PartnerRepository partnerRepository;
@@ -239,6 +248,8 @@ public class CollectionHubServiceImpl implements CollectionHubService {
                                Map<Integer, GuestOrder> guestOrders,
                                Map<Integer, MoovPassTopUpRequest> topUps,
                                Map<Integer, MoovPassKey> keys,
+                               Map<Integer, PointTopup> pointTopups,
+                               Map<Integer, String> pointPayers,
                                Map<Integer, String> studentNames,
                                Map<Integer, String> parentNames) {
         Source describe(TuitionPaymentSourceType type, Integer refId) {
@@ -272,6 +283,13 @@ public class CollectionHubServiceImpl implements CollectionHubService {
                             key != null && key.getStudent() != null ? key.getStudent().getFullName() : null,
                             parentNames.get(r.getParentId()));
                 }
+                case POINT_TOPUP -> {
+                    // Ví điểm W2: người trả là chủ ví — phụ huynh hoặc giáo viên (không có học viên).
+                    PointTopup t = pointTopups.get(refId);
+                    if (t == null) return new Source("Nạp điểm #" + refId, null, null);
+                    return new Source("Nạp " + (t.getPaidPoints() + t.getBonusPoints()) + " điểm",
+                            null, pointPayers.get(t.getWalletId()));
+                }
                 default -> { return new Source(type.name() + " #" + refId, null, null); }
             }
         }
@@ -290,6 +308,9 @@ public class CollectionHubServiceImpl implements CollectionHubService {
         Map<Integer, MoovPassKey> keys = byId(keyRepository.findAllById(
                 topUps.values().stream().map(MoovPassTopUpRequest::getMoovPassKeyId).filter(Objects::nonNull).distinct().toList()),
                 MoovPassKey::getId);
+        Map<Integer, PointTopup> pointTopups = byId(pointTopupRepository.findAllById(
+                refs.getOrDefault(TuitionPaymentSourceType.POINT_TOPUP, Set.of())), PointTopup::getId);
+        Map<Integer, String> pointPayers = pointPayers(pointTopups.values());
         Set<Integer> studentIds = new HashSet<>();
         Set<Integer> parentIds = new HashSet<>();
         charges.values().forEach(c -> { if (c.getStudentId() != null) studentIds.add(c.getStudentId());
@@ -297,7 +318,29 @@ public class CollectionHubServiceImpl implements CollectionHubService {
         topUps.values().forEach(r -> { if (r.getParentId() != null) parentIds.add(r.getParentId()); });
         Map<Integer, String> studentNames = names(studentRepository.findAllById(studentIds), st -> st.getId(), st -> st.getFullName());
         Map<Integer, String> parentNames = names(parentRepository.findAllById(parentIds), pa -> pa.getId(), pa -> pa.getFullName());
-        return new SourceIndex(registrations, charges, guestOrders, topUps, keys, studentNames, parentNames);
+        return new SourceIndex(registrations, charges, guestOrders, topUps, keys, pointTopups, pointPayers,
+                studentNames, parentNames);
+    }
+
+    /** walletId → tên người trả; giáo viên gắn nhãn để không nhầm với phụ huynh. Batch, không N+1. */
+    private Map<Integer, String> pointPayers(Collection<PointTopup> topups) {
+        if (topups.isEmpty()) return Map.of();
+        List<PointWallet> wallets = pointWalletRepository.findAllById(
+                topups.stream().map(PointTopup::getWalletId).distinct().toList());
+        Map<Integer, String> parents = names(parentRepository.findAllById(wallets.stream()
+                        .filter(w -> w.getOwnerType() == PointWalletOwnerType.PARENT).map(PointWallet::getOwnerId).toList()),
+                pa -> pa.getId(), pa -> pa.getFullName());
+        Map<Integer, String> teachers = names(teacherRepository.findAllById(wallets.stream()
+                        .filter(w -> w.getOwnerType() == PointWalletOwnerType.TEACHER).map(PointWallet::getOwnerId).toList()),
+                t -> t.getId(), t -> t.getFullName());
+        Map<Integer, String> out = new HashMap<>();
+        for (PointWallet w : wallets) {
+            String name = w.getOwnerType() == PointWalletOwnerType.TEACHER
+                    ? (teachers.get(w.getOwnerId()) != null ? teachers.get(w.getOwnerId()) + " (giáo viên)" : null)
+                    : parents.get(w.getOwnerId());
+            if (name != null) out.put(w.getId(), name);
+        }
+        return out;
     }
 
     // ──────────────────────────────────────────────────────────────────────────

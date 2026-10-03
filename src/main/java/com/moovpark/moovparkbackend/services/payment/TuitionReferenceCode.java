@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
  *   <li>{@code HP} — TUITION_CHARGE (Học Phí), ví dụ HP12345</li>
  *   <li>{@code NB} — MOOVPASS_TOPUP (Nạp Buổi), ví dụ NB77</li>
  *   <li>{@code DK} — REGISTRATION (luồng cũ staff tạo link), ví dụ DK9</li>
+ *   <li>{@code ND} — POINT_TOPUP (Nạp Điểm, ví điểm W2), ví dụ ND31</li>
  * </ul>
  * GUEST_ORDER dùng {@code orderCode} riêng của đơn (đã có sẵn trên order), không đi qua đây.
  *
@@ -31,7 +32,7 @@ public final class TuitionReferenceCode {
     /** Mã đã tách: loại nguồn + id. */
     public record Ref(TuitionPaymentSourceType sourceType, Integer sourceRefId) {}
 
-    private static final Pattern EXTRACT_PATTERN = Pattern.compile("\\b(HP|NB|DK)(\\d{1,9})\\b");
+    private static final Pattern EXTRACT_PATTERN = Pattern.compile("\\b(HP|NB|DK|ND)(\\d{1,9})\\b");
 
     private TuitionReferenceCode() {}
 
@@ -64,6 +65,7 @@ public final class TuitionReferenceCode {
             case "HP" -> TuitionPaymentSourceType.TUITION_CHARGE;
             case "NB" -> TuitionPaymentSourceType.MOOVPASS_TOPUP;
             case "DK" -> TuitionPaymentSourceType.REGISTRATION;
+            case "ND" -> TuitionPaymentSourceType.POINT_TOPUP;
             default -> null;
         };
         if (type == null) return null;
@@ -79,6 +81,7 @@ public final class TuitionReferenceCode {
             case TUITION_CHARGE -> "HP";
             case MOOVPASS_TOPUP -> "NB";
             case REGISTRATION -> "DK";
+            case POINT_TOPUP -> "ND";
             default -> null;
         };
     }

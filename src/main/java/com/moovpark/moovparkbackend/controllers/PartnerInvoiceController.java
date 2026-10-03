@@ -100,7 +100,9 @@ public class PartnerInvoiceController {
                         boolean isTopUp = inv.getMoovPassKeyId() != null;
                         boolean isGuestOrder = inv.getGuestOrderId() != null;
                         boolean isEventRegistration = inv.getEventRegistrationId() != null;
+                        boolean isPointTopup = inv.getPointTopupId() != null;
                         if ("REGISTRATION".equals(sourceType) && !isRegistration) return false;
+                        if ("POINT_TOPUP".equals(sourceType) && !isPointTopup) return false;
                         if ("MOOVPASS_TOPUP".equals(sourceType) && !isTopUp) return false;
                         if ("GUEST_ORDER".equals(sourceType) && !isGuestOrder) return false;
                         if ("EVENT_REGISTRATION".equals(sourceType) && !isEventRegistration) return false;
@@ -186,12 +188,17 @@ public class PartnerInvoiceController {
         boolean isRegistration = inv.getRegistrationRequestId() != null;
         boolean isTopUp = inv.getMoovPassKeyId() != null;
         boolean isGuestOrder = inv.getGuestOrderId() != null;
+        // Hoá đơn nạp điểm (W2) không có id nguồn nào khác — trước khi có nhánh này nó rơi
+        // xuống EVENT_REGISTRATION với srcId null. Người trả nằm trong note của hoá đơn.
+        boolean isPointTopup = inv.getPointTopupId() != null;
         String srcType = isRegistration ? "REGISTRATION"
                 : isTopUp ? "MOOVPASS_TOPUP"
-                : isGuestOrder ? "GUEST_ORDER" : "EVENT_REGISTRATION";
+                : isGuestOrder ? "GUEST_ORDER"
+                : isPointTopup ? "POINT_TOPUP" : "EVENT_REGISTRATION";
         Integer srcId = isRegistration ? inv.getRegistrationRequestId()
                 : isTopUp ? inv.getMoovPassKeyId()
-                : isGuestOrder ? inv.getGuestOrderId() : inv.getEventRegistrationId();
+                : isGuestOrder ? inv.getGuestOrderId()
+                : isPointTopup ? inv.getPointTopupId() : inv.getEventRegistrationId();
 
         String studentName = null;
         String className = null;

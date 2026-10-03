@@ -45,7 +45,9 @@ public final class ParentNotificationI18n {
         TOPUP_REJECTED_TITLE,
         /** Staff đối chiếu ảnh chuyển khoản. */
         TRANSFER_CONFIRMED_TITLE, TRANSFER_CONFIRMED_BODY,
-        TRANSFER_REJECTED_TITLE
+        TRANSFER_REJECTED_TITLE,
+        /** Ví điểm W2: nạp điểm xong. {0}=số điểm cộng, {1}=tên đơn vị, {2}=tổng số dư, {3}=tên đơn vị. */
+        POINTS_TOPUP_DONE_TITLE, POINTS_TOPUP_DONE_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -161,6 +163,27 @@ public final class ParentNotificationI18n {
                 "Bukti pemindahan ditolak",
                 "Justificatif de virement refusé",
                 "Comprobante de transferencia rechazado");
+    }
+
+    static {
+        reg(Key.POINTS_TOPUP_DONE_TITLE,
+                "Nạp điểm thành công",
+                "Points topped up",
+                "积分充值成功",
+                "เติมพอยต์สำเร็จ",
+                "Isi ulang poin berhasil",
+                "Tambah nilai mata berjaya",
+                "Points rechargés",
+                "Puntos recargados");
+        reg(Key.POINTS_TOPUP_DONE_BODY,
+                "Đã cộng %d %s vào ví. Số dư: %d %s.",
+                "%d %s added to your wallet. Balance: %d %s.",
+                "已向钱包充入 %d %s。余额：%d %s。",
+                "เพิ่ม %d %s เข้ากระเป๋าแล้ว ยอดคงเหลือ: %d %s",
+                "%d %s ditambahkan ke dompet. Saldo: %d %s.",
+                "%d %s ditambah ke dompet. Baki: %d %s.",
+                "%d %s ajoutés à votre portefeuille. Solde : %d %s.",
+                "Se añadieron %d %s a tu monedero. Saldo: %d %s.");
     }
 
     /** Chuỗi thuần, không tham số. */

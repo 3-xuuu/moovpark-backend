@@ -27,6 +27,11 @@ package com.moovpark.moovparkbackend.models.enums;
  *   Số buổi CỘNG VÀO THẺ lấy từ {@code MoovPassTopUpRequest.approvedSessions}
  *   (chốt lúc duyệt), KHÔNG suy lại từ số tiền lúc webhook về.
  *
+ * - POINT_TOPUP → sourceRefId = point_topups.id (ví điểm W2,
+ *   docs/WALLET_POINTS_PLAN.md §4.1) — phụ huynh / giáo viên mua gói điểm của
+ *   tổ hợp. Merchant luôn là ROOT (tiền nạp về tổ hợp, §3.3 luật 2). Hoá đơn
+ *   sinh ra là chứng từ thu, KHÔNG vào doanh thu (§3.3 luật 5).
+ *
  * WHY chưa thêm EVENT_REGISTRATION?
  * -> Chưa có code nào dùng tới — thêm enum value trước khi có
  *    gateway/service thật là dead code không test được (EventRegistration
@@ -36,5 +41,6 @@ public enum TuitionPaymentSourceType {
     REGISTRATION,
     GUEST_ORDER,
     TUITION_CHARGE,
-    MOOVPASS_TOPUP
+    MOOVPASS_TOPUP,
+    POINT_TOPUP
 }

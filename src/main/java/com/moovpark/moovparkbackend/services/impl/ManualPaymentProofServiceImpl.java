@@ -22,6 +22,11 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.ManualPaymentProofRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
+import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.models.PointTopup;
+import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -73,6 +78,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     private final ManualPaymentProofRepository proofRepository;
     private final TuitionChargeRepository tuitionChargeRepository;
     private final MoovPassTopUpRequestRepository topUpRequestRepository;
+    /** Ví điểm W2: lần nạp điểm trả bằng chuyển khoản + ảnh (chỉ phụ huynh — proof gắn parentId). */
+    private final PointTopupRepository pointTopupRepository;
+    private final PointWalletRepository pointWalletRepository;
     private final MoovPassKeyRepository keyRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
@@ -317,6 +325,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         return switch (sourceType) {
             case TUITION_CHARGE -> resolveTuitionCharge(sourceRefId, parentId);
             case MOOVPASS_TOPUP -> resolveTopUpRequest(sourceRefId, parentId);
+            case POINT_TOPUP -> resolvePointTopup(sourceRefId, parentId);
             default -> throw new BusinessException(
                     "Source " + sourceType + " does not support manual bank transfers yet.");
         };
@@ -350,6 +359,30 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 + (key != null ? " — thẻ #" + key.getKeyCode() : "");
         return new SourceInfo(request.getPartnerId(), parentId, request.getTotalAmount(), request.getCurrencyCode(),
                 label, eligible, eligible ? null : "This request has not been approved or has already been completed.");
+    }
+
+    /**
+     * Ví điểm W2: lần nạp PENDING của ví PHỤ HUYNH này. Nguồn = root (tiền nạp luôn về tổ hợp, §3.3
+     * luật 2), nên STK và người duyệt đều của tổ hợp. Giáo viên chưa đi được đường này: proof gắn
+     * {@code parentId} — giáo viên nạp bằng cổng hoặc tại quầy.
+     */
+    private SourceInfo resolvePointTopup(Integer topupId, Integer parentId) {
+        PointTopup topup = pointTopupRepository.findById(topupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up not found: #" + topupId));
+        boolean own = pointWalletRepository.findById(topup.getWalletId())
+                .filter(w -> w.getOwnerType() == PointWalletOwnerType.PARENT && Objects.equals(w.getOwnerId(), parentId))
+                .isPresent();
+        if (!own) {
+            throw new ForbiddenException("Parents may only pay for their own points top-ups.");
+        }
+        boolean eligible = topup.getStatus() == PointTopupStatus.PENDING;
+        return new SourceInfo(topup.getRootPartnerId(), parentId, topup.getAmount(), topup.getCurrencyCode(),
+                pointTopupLabel(topup), eligible,
+                eligible ? null : "This top-up has already been paid or cancelled.");
+    }
+
+    private static String pointTopupLabel(PointTopup t) {
+        return "Nạp " + (t.getPaidPoints() + t.getBonusPoints()) + " điểm";
     }
 
     /**
@@ -439,6 +472,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
      */
     private record Enrichment(Map<Integer, TuitionCharge> charges,
                               Map<Integer, MoovPassTopUpRequest> requests,
+                              Map<Integer, PointTopup> pointTopups,
                               Map<Integer, MoovPassKey> keys,
                               Map<Integer, String> parentNames,
                               Map<Integer, String> studentNames,
@@ -447,7 +481,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
 
     private Enrichment enrich(List<ManualPaymentProof> proofs) {
         if (proofs.isEmpty()) {
-            return new Enrichment(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+            return new Enrichment(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
         }
         var chargeIds = ids(proofs, p -> p.getSourceType() == TuitionPaymentSourceType.TUITION_CHARGE
                 ? p.getSourceRefId() : null);
@@ -456,6 +490,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         Map<Integer, TuitionCharge> charges = byId(tuitionChargeRepository.findAllById(chargeIds), TuitionCharge::getId);
         Map<Integer, MoovPassTopUpRequest> requests = byId(topUpRequestRepository.findAllById(requestIds),
                 MoovPassTopUpRequest::getId);
+        Map<Integer, PointTopup> pointTopups = byId(pointTopupRepository.findAllById(ids(proofs,
+                p -> p.getSourceType() == TuitionPaymentSourceType.POINT_TOPUP ? p.getSourceRefId() : null)),
+                PointTopup::getId);
         var keyIds = requests.values().stream().map(MoovPassTopUpRequest::getMoovPassKeyId)
                 .filter(Objects::nonNull).distinct().toList();
         Map<Integer, MoovPassKey> keys = byId(keyRepository.findAllById(keyIds), MoovPassKey::getId);
@@ -473,7 +510,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         Map<Integer, String> userNames = new java.util.HashMap<>();
         userRepository.findAllById(ids(proofs, ManualPaymentProof::getReviewedBy)).forEach(u -> userNames.put(u.getId(),
                 u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getUsername()));
-        return new Enrichment(charges, requests, keys, parentNames, studentNames, partnerNames, userNames);
+        return new Enrichment(charges, requests, pointTopups, keys, parentNames, studentNames, partnerNames, userNames);
     }
 
     private static String nz(String v) { return v == null ? "" : v; }
@@ -510,6 +547,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                     if (key.getClassEntity() != null) className = key.getClassEntity().getClassName();
                 }
             }
+        } else if (p.getSourceType() == TuitionPaymentSourceType.POINT_TOPUP) {
+            PointTopup t = e.pointTopups().get(p.getSourceRefId());
+            if (t != null) label = pointTopupLabel(t);
         }
         return new ProofSummary(
                 p.getId(),

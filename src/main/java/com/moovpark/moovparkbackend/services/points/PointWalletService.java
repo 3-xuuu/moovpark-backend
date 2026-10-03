@@ -119,6 +119,26 @@ public class PointWalletService {
 
     @Transactional
     public PointLedgerEntry credit(Credit c) {
+        return doCredit(c, true);
+    }
+
+    /**
+     * Cộng điểm cho một lần nạp ĐÃ THU TIỀN (W2: webhook cổng, duyệt ảnh chuyển khoản, nạp tại quầy).
+     *
+     * <p><b>WHY bỏ qua các chặn của luồng khách</b> (chương trình tắt, ví khoá, trần điểm nạp): các
+     * chặn đó đã chạy lúc TẠO lần nạp. Tới đây tiền đã nằm trong tài khoản tổ hợp — từ chối cộng điểm
+     * thì webhook lỗi, cổng gửi lại mãi, và khách mất tiền mà không có điểm. Ví khoá vẫn nhận điểm
+     * nhưng không tiêu được; chương trình tắt thì tổ hợp hoàn tiền theo luồng hoàn (§4.3).</p>
+     */
+    @Transactional
+    public PointLedgerEntry creditPaidTopUp(Credit c) {
+        if (c.type() != PointLedgerEntryType.TOPUP) {
+            throw new IllegalArgumentException("Only TOPUP entries can be credited as a paid top-up: " + c.type());
+        }
+        return doCredit(c, false);
+    }
+
+    private PointLedgerEntry doCredit(Credit c, boolean enforceCustomerGuards) {
         if (!CREDIT_TYPES.contains(c.type())) {
             throw new IllegalArgumentException("Not a credit entry type: " + c.type());
         }
@@ -134,13 +154,15 @@ public class PointWalletService {
         if (replay != null) return replay;
 
         PointProgram program = programService.requireProgram(wallet.getRootPartnerId());
-        assertCustomerFlowAllowed(c.type(), program, wallet);
+        if (enforceCustomerGuards) {
+            assertCustomerFlowAllowed(c.type(), program, wallet);
+        }
         expireDueLots(wallet, c.actorUserId());
 
         int paidAfter = wallet.getPaidBalance() + c.paidPoints();
         // Trần (Q13) chỉ chặn tiền MỚI vào ví. Huỷ đơn (REDEEM_VOID) và sửa sai (ADJUST) trả lại điểm
         // khách đã có — chặn chúng ở trần là để ví chạm trần không huỷ được đơn.
-        if (c.type() == PointLedgerEntryType.TOPUP && program.getMaxBalancePoints() != null
+        if (enforceCustomerGuards && c.type() == PointLedgerEntryType.TOPUP && program.getMaxBalancePoints() != null
                 && paidAfter > program.getMaxBalancePoints()) {
             throw new BusinessException("POINT_BALANCE_LIMIT",
                     "This wallet can hold at most %d paid points.".formatted(program.getMaxBalancePoints()));
