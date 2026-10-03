@@ -1,14 +1,22 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.PointRequests.AppTopupRequest;
+import com.moovpark.moovparkbackend.dto.request.PointRequests.PayTokenRequest;
+import com.moovpark.moovparkbackend.dto.request.PointRequests.SetPinRequest;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.AppCatalogItemView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.LedgerEntryView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PayTokenView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PinStatusView;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PackageView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletView;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.points.PointRedemptionService;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
-import com.moovpark.moovparkbackend.services.points.PointTopupService.Owner;
+import com.moovpark.moovparkbackend.services.points.PointOwnerResolver;
+import com.moovpark.moovparkbackend.services.points.PointOwnerResolver.Owner;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,6 +45,8 @@ public class AppPointsController {
 
     private final CallerContextService callerContextService;
     private final PointTopupService topupService;
+    private final PointOwnerResolver ownerResolver;
+    private final PointRedemptionService redemptionService;
 
     @Operation(summary = "Caller's points wallet; available=false when the complex has no points program")
     @GetMapping("/wallet")
@@ -70,7 +80,40 @@ public class AppPointsController {
         return topupService.createPaymentIntent(owner(user), topupId);
     }
 
+    // ───────────────────────────── W3: trả bằng điểm ─────────────────────────────
+
+    @Operation(summary = "Issue a one-time QR (90 s) to pay with points; PIN needed above the no-PIN limit")
+    @PostMapping("/pay-tokens")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PayTokenView issuePayToken(@Valid @RequestBody PayTokenRequest request, @AuthenticationPrincipal User user) {
+        return redemptionService.issuePayToken(owner(user), request);
+    }
+
+    @Operation(summary = "Whether a payment PIN is set, and the no-PIN limit of the complex")
+    @GetMapping("/pin")
+    public PinStatusView pinStatus(@AuthenticationPrincipal User user) {
+        return redemptionService.pinStatus(owner(user));
+    }
+
+    @Operation(summary = "Set or change the payment PIN (current PIN required when one is set)")
+    @PutMapping("/pin")
+    public PinStatusView setPin(@Valid @RequestBody SetPinRequest request, @AuthenticationPrincipal User user) {
+        return redemptionService.setPin(owner(user), request);
+    }
+
+    @Operation(summary = "Latest 50 wallet movements")
+    @GetMapping("/ledger")
+    public List<LedgerEntryView> ledger(@AuthenticationPrincipal User user) {
+        return redemptionService.ledger(owner(user));
+    }
+
+    @Operation(summary = "Items sold for points in the caller's complex")
+    @GetMapping("/catalog")
+    public List<AppCatalogItemView> catalog(@AuthenticationPrincipal User user) {
+        return redemptionService.catalog(owner(user));
+    }
+
     private Owner owner(User user) {
-        return topupService.resolveOwner(callerContextService.resolve(user));
+        return ownerResolver.resolve(callerContextService.resolve(user));
     }
 }

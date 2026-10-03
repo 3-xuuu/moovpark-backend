@@ -1,0 +1,42 @@
+package com.moovpark.moovparkbackend.models;
+
+import jakarta.persistence.*;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
+
+import java.math.BigDecimal;
+
+/**
+ * Dòng đơn tiêu điểm — chụp tên, giá, cờ nhận thưởng và thuế suất LÚC BÁN (V24). Sửa danh mục sau đó
+ * không đổi đơn cũ hay bảng kê hoá đơn (Q7). {@code itemId} null = "nhập số điểm".
+ */
+@Entity
+@Table(name = "point_order_items")
+@Getter
+@Setter
+@SuperBuilder
+@NoArgsConstructor
+@AllArgsConstructor
+public class PointOrderItem extends BaseEntity {
+
+    @Column(name = "order_id", nullable = false)
+    private Integer orderId;
+
+    @Column(name = "item_id")
+    private Integer itemId;
+
+    @Column(name = "name_snapshot", nullable = false, length = 160)
+    private String nameSnapshot;
+
+    @Column(name = "unit_points", nullable = false)
+    private int unitPoints;
+
+    @Column(name = "quantity", nullable = false)
+    private int quantity;
+
+    @Column(name = "accepts_bonus", nullable = false)
+    private boolean acceptsBonus;
+
+    @Column(name = "vat_rate_snapshot", precision = 5, scale = 2)
+    private BigDecimal vatRateSnapshot;
+}

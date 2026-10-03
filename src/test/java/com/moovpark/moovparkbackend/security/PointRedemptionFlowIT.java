@@ -1,0 +1,338 @@
+package com.moovpark.moovparkbackend.security;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PointBonusLot;
+import com.moovpark.moovparkbackend.models.PointPayToken;
+import com.moovpark.moovparkbackend.models.RevenueLedger;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
+import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.PointBonusLotRepository;
+import com.moovpark.moovparkbackend.repositories.PointPayTokenRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.services.points.PointBonusExpiryJob;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+/**
+ * Ví điểm W3 (docs/WALLET_POINTS_PLAN.md §3.4, §4.2, §5.2, §7.4): QR, trừ điểm, huỷ đơn, sổ doanh thu —
+ * qua HTTP thật, JWT thật. Số liệu theo ví dụ §3.4: nạp 500 + 50 thưởng, nước 30, lượt khu cho thuê 100,
+ * bánh 40.
+ */
+class PointRedemptionFlowIT extends RoleAuditTestSupport {
+
+    @Autowired ObjectMapper objectMapper;
+    @Autowired PointWalletRepository walletRepository;
+    @Autowired PointPayTokenRepository tokenRepository;
+    @Autowired PointBonusLotRepository lotRepository;
+    @Autowired RevenueLedgerRepository revenueRepository;
+    @Autowired PointBonusExpiryJob expiryJob;
+
+    /** {@code RoleAuditTestSupport} mock {@code PlanQuotaValidator} — xem {@code PointTopupFlowIT}. */
+    @BeforeEach
+    void planAllowsPoints() {
+        when(planQuotaValidator.isFeatureAllowed(any(), any())).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("Ví dụ §3.4: thưởng trước, khu cho thuê chỉ nhận điểm nạp; doanh thu đúng người bán, tổng khớp tiền đã thu")
+    void workedExampleFromThePlan() throws Exception {
+        Shop s = shop("PtEx");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        User reception = staffOf(s.complex(), StaffRole.RECEPTION);
+
+        // Nước ở quầy tổ hợp, 30 điểm: trừ toàn bằng điểm thưởng → doanh thu 0.
+        JsonNode drink = charge(reception, s.complex().getId(), token(parent, 200), "k1-" + uid(), s.drink(), 1, 201);
+        assertThat(drink.get("bonusPoints").asInt()).isEqualTo(30);
+        assertThat(drink.get("moneyValue").decimalValue()).isEqualByComparingTo("0");
+
+        // Lượt RoboKids 100 điểm, chủ khu cho thuê tự trừ: không nhận điểm thưởng.
+        String robotToken = token(parent, 200);
+        JsonNode preview = json(call(post("/api/partner/points/pos/resolve")
+                .content("{\"token\":\"" + robotToken + "\",\"sellerNodeId\":" + s.leased().getId() + "}"),
+                ownerUserOf(s.leased()), 200));
+        assertThat(preview.get("usablePaidPoints").asInt()).isEqualTo(500);
+        assertThat(preview.get("usableBonusPoints").asInt()).as("luật 8").isZero();
+        JsonNode robot = charge(ownerUserOf(s.leased()), s.leased().getId(), robotToken, "k2-" + uid(), s.robot(), 1, 201);
+        assertThat(robot.get("paidPoints").asInt()).isEqualTo(100);
+        assertThat(robot.get("bonusPoints").asInt()).isZero();
+
+        // Bánh 40 điểm ở quầy tổ hợp: 20 thưởng còn lại + 20 điểm nạp.
+        JsonNode cake = charge(reception, s.complex().getId(), token(parent, 200), "k3-" + uid(), s.cake(), 1, 201);
+        assertThat(cake.get("bonusPoints").asInt()).isEqualTo(20);
+        assertThat(cake.get("paidPoints").asInt()).isEqualTo(20);
+
+        JsonNode wallet = json(call(get("/api/app/points/wallet"), parent, 200));
+        assertThat(wallet.get("paidBalance").asInt()).isEqualTo(380);
+        assertThat(wallet.get("bonusBalance").asInt()).isZero();
+
+        RevenueLedger robotRow = revenue(robot.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION);
+        assertThat(robotRow.getZoneId()).isEqualTo(s.leased().getId());
+        assertThat(robotRow.getCustodianNodeId()).as("tiền nạp nằm ở tổ hợp").isEqualTo(s.complex().getId());
+        assertThat(robotRow.getGrossAmount()).isEqualByComparingTo("100000");
+        assertThat(robotRow.getComplexNet()).as("hoa hồng 15%").isEqualByComparingTo("15000");
+        assertThat(robotRow.getZoneNet()).isEqualByComparingTo("85000");
+        RevenueLedger cakeRow = revenue(cake.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION);
+        assertThat(cakeRow.getZoneId()).isNull();
+        assertThat(cakeRow.getGrossAmount()).isEqualByComparingTo("20000");
+        assertThat(revenueRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.POINT_REDEMPTION,
+                drink.get("id").asInt())).as("toàn điểm thưởng: không phải doanh thu").isFalse();
+
+        // Kiểm tra §3.4: 500.000 đã thu = 120.000 doanh thu + 380 điểm × 1.000 đang lưu hành.
+        BigDecimal revenue = robotRow.getGrossAmount().add(cakeRow.getGrossAmount());
+        assertThat(revenue.add(new BigDecimal(380_000))).isEqualByComparingTo("500000");
+    }
+
+    @Test
+    @DisplayName("QR: dùng 1 lần, hết hạn bị từ chối, vượt trần bị từ chối; bấm lại cùng Idempotency-Key ra đúng 1 đơn")
+    void tokenAndIdempotencyRules() throws Exception {
+        Shop s = shop("PtTok");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        User reception = staffOf(s.complex(), StaffRole.RECEPTION);
+
+        String t = token(parent, 100);
+        String key = "dup-" + uid();
+        JsonNode first = charge(reception, s.complex().getId(), t, key, s.drink(), 1, 201);
+        JsonNode again = charge(reception, s.complex().getId(), t, key, s.drink(), 1, 201);
+        assertThat(again.get("id").asInt()).isEqualTo(first.get("id").asInt());
+        assertThat(json(call(get("/api/app/points/wallet"), parent, 200)).get("bonusBalance").asInt()).isEqualTo(20);
+
+        assertThat(error(charge(reception, s.complex().getId(), t, "used-" + uid(), s.drink(), 1, 400)))
+                .isEqualTo("POINT_TOKEN_USED");
+        assertThat(error(charge(reception, s.complex().getId(), token(parent, 50), "lim-" + uid(), s.drink(), 2, 400)))
+                .isEqualTo("POINT_TOKEN_LIMIT");
+
+        String expired = token(parent, 100);
+        PointPayToken row = tokenRepository.findByTokenHash(
+                com.moovpark.moovparkbackend.services.points.PointRedemptionService.sha256(expired)).orElseThrow();
+        row.setExpiresAt(LocalDateTime.now().minusSeconds(1));
+        tokenRepository.save(row);
+        assertThat(error(charge(reception, s.complex().getId(), expired, "exp-" + uid(), s.drink(), 1, 400)))
+                .isEqualTo("POINT_TOKEN_EXPIRED");
+
+        // Món của khu khác không bán ở quầy tổ hợp.
+        assertThat(error(charge(reception, s.complex().getId(), token(parent, 200), "x-" + uid(), s.robot(), 1, 400)))
+                .isEqualTo("POINT_ITEM_NOT_AT_COUNTER");
+    }
+
+    @Test
+    @DisplayName("Ai trừ được ở quầy nào: lễ tân gắn khu chỉ quầy khu mình; kế toán, quét cổng không trừ điểm")
+    void counterScope() throws Exception {
+        Shop s = shop("PtScope");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+
+        User zoneReception = staffOf(s.leased(), StaffRole.RECEPTION);
+        charge(zoneReception, s.complex().getId(), token(parent, 100), "z1-" + uid(), s.drink(), 1, 403);
+        charge(zoneReception, s.leased().getId(), token(parent, 200), "z2-" + uid(), s.robot(), 1, 201);
+        charge(staffOf(s.complex(), StaffRole.ACCOUNTANT), s.complex().getId(), token(parent, 100), "a-" + uid(),
+                s.drink(), 1, 403);
+        charge(staffOf(s.complex(), StaffRole.GATE_SCANNER), s.complex().getId(), token(parent, 100), "g-" + uid(),
+                s.drink(), 1, 403);
+        charge(ownerUserOf(s.leased()), s.complex().getId(), token(parent, 100), "lo-" + uid(), s.drink(), 1, 403);
+        // QR của tổ hợp khác: như QR không tồn tại.
+        Shop other = shop("PtOther");
+        assertThat(error(charge(staffOf(other.complex(), StaffRole.RECEPTION), other.complex().getId(),
+                token(parent, 100), "o-" + uid(), other.drink(), 1, 400))).isEqualTo("POINT_TOKEN_INVALID");
+    }
+
+    @Test
+    @DisplayName("Huỷ đơn: lễ tân huỷ đơn của mình; thưởng về đúng lô cũ, doanh thu đảo; người khác bị chặn, kế toán hoàn được")
+    void voidRules() throws Exception {
+        Shop s = shop("PtVoid");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        User reception = staffOf(s.complex(), StaffRole.RECEPTION);
+        Integer walletId = json(call(get("/api/app/points/wallet"), parent, 200)).get("walletId").asInt();
+        LocalDateTime lotExpiry = openLot(walletId).getExpiresAt();
+
+        JsonNode cake = charge(reception, s.complex().getId(), token(parent, 200), "v1-" + uid(), s.cake(), 2, 201);
+        assertThat(cake.get("bonusPoints").asInt()).isEqualTo(50);
+        assertThat(cake.get("paidPoints").asInt()).isEqualTo(30);
+        String voidUrl = "/api/partner/points/pos/orders/" + cake.get("id").asInt() + "/void";
+
+        call(post(voidUrl).content("{\"reason\":\"Bấm nhầm\"}"), staffOf(s.complex(), StaffRole.RECEPTION), 403);
+        JsonNode voided = json(call(post(voidUrl).content("{\"reason\":\"Bấm nhầm\"}"), reception, 200));
+        assertThat(voided.get("status").asText()).isEqualTo("VOIDED");
+        call(post(voidUrl).content("{\"reason\":\"Lần hai\"}"), reception, 200);
+
+        JsonNode wallet = json(call(get("/api/app/points/wallet"), parent, 200));
+        assertThat(wallet.get("paidBalance").asInt()).isEqualTo(500);
+        assertThat(wallet.get("bonusBalance").asInt()).isEqualTo(50);
+        assertThat(openLot(walletId).getExpiresAt()).as("không gia hạn điểm thưởng").isEqualTo(lotExpiry);
+        RevenueLedger reversal = revenue(cake.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION_REVERSAL);
+        assertThat(reversal.getGrossAmount()).isEqualByComparingTo("-30000");
+
+        JsonNode robot = charge(ownerUserOf(s.leased()), s.leased().getId(), token(parent, 200), "v2-" + uid(),
+                s.robot(), 1, 201);
+        call(post("/api/partner/points/pos/orders/" + robot.get("id").asInt() + "/void")
+                .content("{\"reason\":\"Khách trả lại\"}"), staffOf(s.complex(), StaffRole.ACCOUNTANT), 200);
+        assertThat(json(call(get("/api/app/points/wallet"), parent, 200)).get("paidBalance").asInt()).isEqualTo(500);
+
+        JsonNode shift = json(call(get("/api/partner/points/pos/shift-summary"), reception, 200));
+        assertThat(shift.get("orderCount").asInt()).isZero();
+        assertThat(shift.get("voidedCount").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("PIN: QR trên trần không-PIN cần PIN; sai 5 lần thì khoá, kể cả PIN đúng")
+    void pinRules() throws Exception {
+        Shop s = shop("PtPin");
+        User teacher = teacherOf(s.complex());
+        topUp(s, teacher);
+
+        assertThat(error(call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":400}"), teacher, 400)))
+                .isEqualTo("POINT_PIN_NOT_SET");
+        call(put("/api/app/points/pin").content("{\"newPin\":\"2468\"}"), teacher, 200);
+        assertThat(json(call(get("/api/app/points/pin"), teacher, 200)).get("pinSet").asBoolean()).isTrue();
+        call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":400,\"pin\":\"2468\"}"), teacher, 201);
+        call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":300}"), teacher, 201);
+        call(put("/api/app/points/pin").content("{\"newPin\":\"1357\"}"), teacher, 400);
+
+        for (int i = 0; i < 5; i++) {
+            call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":400,\"pin\":\"0000\"}"), teacher, 400);
+        }
+        assertThat(error(call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":400,\"pin\":\"2468\"}"),
+                teacher, 400))).isEqualTo("POINT_PIN_LOCKED");
+    }
+
+    @Test
+    @DisplayName("Job hết hạn dọn lô thưởng quá hạn của ví không ai chạm; app thấy lịch sử và danh mục")
+    void expiryJobAndAppViews() throws Exception {
+        Shop s = shop("PtExp");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        Integer walletId = json(call(get("/api/app/points/wallet"), parent, 200)).get("walletId").asInt();
+        PointBonusLot lot = openLot(walletId);
+        lot.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        lotRepository.save(lot);
+
+        expiryJob.run();
+
+        assertThat(walletRepository.findById(walletId).orElseThrow().getBonusBalance()).isZero();
+        JsonNode ledger = json(call(get("/api/app/points/ledger"), parent, 200));
+        assertThat(ledger.get(0).get("type").asText()).isEqualTo("BONUS_EXPIRE");
+        JsonNode catalog = json(call(get("/api/app/points/catalog"), parent, 200));
+        assertThat(catalog).hasSize(3);
+        for (JsonNode item : catalog) {
+            if (item.get("sellerNodeId").asInt() == s.leased().getId()) {
+                assertThat(item.get("acceptsBonus").asBoolean()).isFalse();
+            }
+        }
+    }
+
+    // ─────────────────────────── helpers ───────────────────────────
+
+    /** Tổ hợp có chương trình (trần không-PIN 300), gói 500 + 50, quầy nước / bánh và khu cho thuê 15%. */
+    private record Shop(Partner complex, Partner leased, int packageId, int drink, int cake, int robot) {}
+
+    private Shop shop(String name) throws Exception {
+        User owner = user("owner-" + name, UserRole.COMPLEX);
+        Partner complex = partnerRepository.save(Partner.builder()
+                .name(name + "-" + uid()).type(PartnerType.COMPLEX).userId(owner.getId())
+                .status(PartnerStatus.ACTIVATE).planName("Hyper License").country("VN").build());
+        call(put("/api/partner/points/program").content("{\"enabled\":true,\"unitName\":\"điểm\",\"faceValue\":1000,"
+                + "\"bonusExpiryDays\":90,\"noPinLimitPoints\":300}"), owner, 200);
+        int pkg = json(call(post("/api/partner/points/packages")
+                .content("{\"name\":\"Gói 500k\",\"paidPoints\":500,\"bonusPoints\":50}"), owner, 201)).get("id").asInt();
+
+        Partner leased = branchOf(complex, "RoboKids");
+        leased.setOperatedBy(OperatedBy.THIRD_PARTY);
+        leased.setCommissionPercent(new BigDecimal("15"));
+        leased = partnerRepository.save(leased);
+
+        int drink = item(owner, null, "Nước cam", "DRINK", 30);
+        int cake = item(owner, null, "Bánh", "FOOD", 40);
+        int robot = item(ownerUserOf(leased), null, "Lượt RoboKids", "PLAY", 100);
+        return new Shop(complex, leased, pkg, drink, cake, robot);
+    }
+
+    private int item(User as, Integer sellerNodeId, String name, String category, int points) throws Exception {
+        return json(call(post("/api/partner/points/catalog").content("{"
+                + (sellerNodeId != null ? "\"sellerNodeId\":" + sellerNodeId + "," : "")
+                + "\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"pricePoints\":" + points + "}"),
+                as, 201)).get("id").asInt();
+    }
+
+    /** Nạp gói 500 + 50 tại quầy cho phụ huynh / giáo viên đang dùng {@code customer}. */
+    private void topUp(Shop s, User customer) throws Exception {
+        boolean teacher = customer.getRoles().contains(UserRole.TEACHER);
+        Integer ownerId = teacher ? teacherIdOf(customer)
+                : parentRepository.findByUserId(customer.getId()).orElseThrow().getId();
+        call(post("/api/partner/points/pos/topups").content("{\"ownerType\":\"" + (teacher ? "TEACHER" : "PARENT")
+                + "\",\"ownerId\":" + ownerId + ",\"packageId\":" + s.packageId()
+                + ",\"paymentMethod\":\"CASH\",\"requestKey\":\"t-" + uid() + "\"}"), ownerUserOf(s.complex()), 201);
+    }
+
+    private String token(User customer, int maxPoints) throws Exception {
+        return json(call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":" + maxPoints + "}"), customer, 201))
+                .get("token").asText();
+    }
+
+    private JsonNode charge(User staff, Integer sellerNodeId, String token, String key, int itemId, int qty,
+                            int expectedStatus) throws Exception {
+        return json(call(post("/api/partner/points/pos/orders").header("Idempotency-Key", key)
+                .content("{\"token\":\"" + token + "\",\"sellerNodeId\":" + sellerNodeId
+                        + ",\"items\":[{\"itemId\":" + itemId + ",\"quantity\":" + qty + "}]}"), staff, expectedStatus));
+    }
+
+    private PointBonusLot openLot(Integer walletId) {
+        List<PointBonusLot> lots = lotRepository.findByWalletIdAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(walletId, 0);
+        assertThat(lots).hasSize(1);
+        return lots.get(0);
+    }
+
+    private RevenueLedger revenue(int orderId, RevenueSourceType type) {
+        List<RevenueLedger> rows = revenueRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(type, orderId);
+        assertThat(rows).hasSize(1);
+        return rows.get(0);
+    }
+
+    private static String error(JsonNode body) {
+        return body.get("errorCode").asText();
+    }
+
+    private String error(MvcResult result) throws Exception {
+        return error(json(result));
+    }
+
+    private MvcResult call(MockHttpServletRequestBuilder request, User as, int expectedStatus) throws Exception {
+        MvcResult result = mockMvc.perform(request
+                        .header("Authorization", bearer(as))
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andReturn();
+        String content = result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(expectedStatus, result.getResponse().getStatus(), () -> "Response body: " + content);
+        return result;
+    }
+
+    private JsonNode json(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+    }
+}

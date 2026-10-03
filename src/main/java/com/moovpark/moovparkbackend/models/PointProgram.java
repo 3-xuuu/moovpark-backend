@@ -48,6 +48,13 @@ public class PointProgram extends BaseEntity {
     @Column(name = "max_balance_points")
     private Integer maxBalancePoints;
 
+    /**
+     * Trần điểm của QR không cần PIN (V24, §4.2). QR mang trần cao hơn thì khách nhập PIN trong app trước.
+     * {@code null} = không bao giờ hỏi PIN.
+     */
+    @Column(name = "no_pin_limit_points")
+    private Integer noPinLimitPoints;
+
     @Column(name = "face_value_locked_at")
     private LocalDateTime faceValueLockedAt;
 

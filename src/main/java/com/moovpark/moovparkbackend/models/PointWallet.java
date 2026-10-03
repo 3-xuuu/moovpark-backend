@@ -42,4 +42,16 @@ public class PointWallet extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 10)
     private PointWalletStatus status;
+
+    /** BCrypt của PIN trả điểm (V24). {@code null} = chưa đặt PIN. */
+    @Column(name = "pin_hash", length = 100)
+    private String pinHash;
+
+    /** Số lần sai PIN liên tiếp; về 0 khi nhập đúng. */
+    @Column(name = "pin_failed_attempts", nullable = false)
+    private int pinFailedAttempts;
+
+    /** Sai PIN quá nhiều lần: không nhận PIN tới lúc này. */
+    @Column(name = "pin_locked_until")
+    private java.time.LocalDateTime pinLockedUntil;
 }

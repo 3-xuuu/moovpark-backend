@@ -56,7 +56,26 @@ public enum RevenueSourceType {
      * Huỷ đăng ký sự kiện đã duyệt (invoice chuyển REJECTED). Đảo dấu
      * EVENT_TICKET gốc, cùng {@code source_ref_id}. Số ÂM.
      */
-    EVENT_TICKET_REVERSAL;
+    EVENT_TICKET_REVERSAL,
+
+    /**
+     * Ví điểm W3: khách trả bằng điểm tại quầy (docs/WALLET_POINTS_PLAN.md §3.3 luật 5, 10). Người bán =
+     * {@code point_orders.seller_node_id}: root → {@code complex_net}; khu → chia theo % hoa hồng của
+     * khu như mọi nguồn khác. {@code custodian_node_id} luôn = root (tiền nạp nằm ở tổ hợp).
+     * {@code gross_amount} = phần điểm NẠP × mệnh giá — phần điểm thưởng là khuyến mại, không phải
+     * doanh thu. {@code source_ref_id} = point_orders.id. Số dương.
+     */
+    POINT_REDEMPTION,
+
+    /**
+     * Huỷ đơn tiêu điểm. Đảo dấu POINT_REDEMPTION gốc, cùng {@code source_ref_id}. Số ÂM.
+     *
+     * <p><b>WHY KHÔNG nằm trong {@link #isReversal()}:</b> các view tiền đang giữ / đối soát loại dòng đảo
+     * vì "huỷ học phí không làm tiền rời két". Với điểm thì ngược lại: huỷ đơn là đơn không xảy ra, điểm
+     * (và tiền nạp tương ứng) quay về ví khách — tổ hợp không còn nợ khu cho thuê khoản đó. Để dòng đảo
+     * cộng vào mọi tổng thì đối soát tự đúng.</p>
+     */
+    POINT_REDEMPTION_REVERSAL;
 
     /**
      * Dòng đảo dấu khi huỷ. Các view "tiền thu vào" (breakdown theo chi nhánh,

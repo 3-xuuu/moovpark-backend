@@ -189,6 +189,35 @@ class PointWalletServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("Huỷ đơn: thưởng về đúng lô cũ giữ hạn cũ; lô đã hết hạn thì chỉ trả điểm nạp")
+    void voidReturnsBonusToTheOriginalLotOnlyWhileItIsValid() {
+        Fixture f = fixture(true, null);
+        walletService.credit(topUp(f, 100, 20, null));
+        PointBonusLot lot = openLots(walletRepository.findById(f.wallet().getId()).orElseThrow()).get(0);
+
+        PointLedgerEntry first = walletService.redeem(new PointWalletService.Redeem(f.wallet().getId(), 30, 30,
+                null, null, null, null));
+        assertThat(first.getBonusDelta()).isEqualTo(-20);
+        walletService.voidRedeem(first.getId(), null, "void-a-" + uid(), "Huỷ");
+        PointBonusLot back = lotRepository.findById(lot.getId()).orElseThrow();
+        assertThat(back.getRemainingPoints()).isEqualTo(20);
+        assertThat(back.getExpiresAt()).isEqualTo(lot.getExpiresAt());
+
+        PointLedgerEntry second = walletService.redeem(new PointWalletService.Redeem(f.wallet().getId(), 30, 10,
+                null, null, null, null));
+        assertThat(second.getBonusDelta()).as("trần thưởng của đơn").isEqualTo(-10);
+        PointBonusLot expiring = lotRepository.findById(lot.getId()).orElseThrow(); // còn 10 sau lần trừ thứ hai
+        expiring.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        lotRepository.save(expiring);
+        PointLedgerEntry voided = walletService.voidRedeem(second.getId(), null, "void-b-" + uid(), "Huỷ");
+        assertThat(voided.getPaidDelta()).isEqualTo(20);
+        assertThat(voided.getBonusDelta()).as("lô đã hết hạn: không hồi sinh").isZero();
+        PointWallet wallet = walletRepository.findById(f.wallet().getId()).orElseThrow();
+        assertThat(wallet.getPaidBalance()).isEqualTo(100);
+        assertThat(wallet.getBonusBalance()).isZero();
+    }
+
+    @Test
     @DisplayName("Không đủ điểm: từ chối, ví và sổ giữ nguyên")
     void insufficientPointsChangeNothing() {
         Fixture f = fixture(true, null);

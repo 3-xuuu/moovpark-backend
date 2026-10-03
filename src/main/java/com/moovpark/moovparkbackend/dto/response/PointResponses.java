@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.enums.OperatedBy;
+import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
+import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
 import com.moovpark.moovparkbackend.models.enums.PointCatalogCategory;
 import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
 import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
@@ -8,7 +10,9 @@ import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /** Response cấu hình ví điểm (docs/WALLET_POINTS_PLAN.md W1). */
 public class PointResponses {
@@ -28,7 +32,8 @@ public class PointResponses {
             String currencyCode,
             int bonusExpiryDays,
             Integer maxBalancePoints,
-            boolean faceValueLocked
+            boolean faceValueLocked,
+            Integer noPinLimitPoints
     ) {}
 
     /** @param price {@code paidPoints × mệnh giá} — tính, không lưu (luật 6) */
@@ -102,5 +107,89 @@ public class PointResponses {
             Integer invoiceId,
             LocalDateTime createdAt,
             LocalDateTime paidAt
+    ) {}
+
+    /** QR trả điểm: app hiện {@code token} dạng QR tới {@code expiresAt}. Token chỉ trả về MỘT lần. */
+    public record PayTokenView(String token, int maxPoints, LocalDateTime expiresAt) {}
+
+    /** Trạng thái PIN của ví trên app. */
+    public record PinStatusView(boolean pinSet, Integer noPinLimitPoints, LocalDateTime lockedUntil) {}
+
+    /**
+     * Quầy quét QR: người trả và số điểm DÙNG ĐƯỢC TẠI QUẦY NÀY. Không có lịch sử ví — khu cho thuê / lễ
+     * tân gắn khu chỉ thấy đúng thứ cần để bán (§5.2).
+     *
+     * @param usableBonusPoints 0 khi người bán là khu cho thuê (luật 8)
+     */
+    public record PayTokenPreview(
+            String ownerName,
+            PointWalletOwnerType ownerType,
+            int usablePaidPoints,
+            int usableBonusPoints,
+            int tokenMaxPoints,
+            LocalDateTime expiresAt,
+            String unitName
+    ) {}
+
+    public record OrderLineView(Integer itemId, String name, int unitPoints, int quantity, boolean acceptsBonus) {}
+
+    /** Đơn tiêu điểm. {@code moneyValue} = phần điểm nạp × mệnh giá (doanh thu của người bán). */
+    public record OrderView(
+            Integer id,
+            Integer sellerNodeId,
+            String sellerName,
+            PointOrderStatus status,
+            int totalPoints,
+            int paidPoints,
+            int bonusPoints,
+            BigDecimal moneyValue,
+            String currencyCode,
+            String ownerName,
+            Integer staffUserId,
+            List<OrderLineView> items,
+            String note,
+            LocalDateTime createdAt,
+            LocalDateTime voidedAt,
+            String voidReason
+    ) {}
+
+    /** Chốt ca của nhân viên đang đăng nhập: đơn trừ điểm + tiền nạp tại quầy (đối chiếu két). */
+    public record ShiftSummaryView(
+            LocalDate date,
+            int orderCount,
+            int voidedCount,
+            int totalPoints,
+            int paidPoints,
+            int bonusPoints,
+            BigDecimal moneyValue,
+            int counterTopupCount,
+            BigDecimal cashTopupAmount,
+            BigDecimal transferTopupAmount,
+            String currencyCode,
+            List<OrderView> orders
+    ) {}
+
+    /** Một dòng lịch sử ví trên app. */
+    public record LedgerEntryView(
+            Integer id,
+            PointLedgerEntryType type,
+            int paidDelta,
+            int bonusDelta,
+            int paidAfter,
+            int bonusAfter,
+            String note,
+            LocalDateTime createdAt
+    ) {}
+
+    /** Món trên app (danh mục để khách xem giá). {@code acceptsBonus} đã tính theo người bán hiện tại. */
+    public record AppCatalogItemView(
+            Integer id,
+            Integer sellerNodeId,
+            String sellerName,
+            String name,
+            PointCatalogCategory category,
+            int pricePoints,
+            String imageUrl,
+            boolean acceptsBonus
     ) {}
 }

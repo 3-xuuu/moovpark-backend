@@ -25,4 +25,11 @@ public interface PointTopupRepository extends JpaRepository<PointTopup, Integer>
     Optional<PointTopup> findByRootPartnerIdAndRequestKey(Integer rootPartnerId, String requestKey);
 
     List<PointTopup> findTop50ByWalletIdOrderByCreatedAtDesc(Integer walletId);
+
+    /** Chốt ca: lần nạp tại quầy nhân viên này đã thu trong ngày. */
+    List<PointTopup> findByCreatedByUserIdAndRootPartnerIdAndChannelAndStatusAndPaidAtBetween(
+            Integer createdByUserId, Integer rootPartnerId,
+            com.moovpark.moovparkbackend.models.enums.PointTopupChannel channel,
+            com.moovpark.moovparkbackend.models.enums.PointTopupStatus status,
+            java.time.LocalDateTime from, java.time.LocalDateTime to);
 }

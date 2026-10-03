@@ -37,6 +37,8 @@ public class PointProgramService {
     private static final BigDecimal OTHER_FACE_VALUE = new BigDecimal("1.00");
     /** Q3: điểm thưởng hết hạn sau 90 ngày. */
     private static final int DEFAULT_BONUS_EXPIRY_DAYS = 90;
+    /** §4.2: QR tới 300 điểm (300.000đ) không cần PIN. Nước khác: không gợi ý — tổ hợp tự đặt. */
+    private static final int VND_NO_PIN_LIMIT_POINTS = 300;
     /** Q13: trần mặc định 5.000.000đ tiền nạp mỗi ví. Nước khác: không gợi ý trần. */
     private static final BigDecimal VND_MAX_BALANCE_MONEY = new BigDecimal("5000000");
 
@@ -79,6 +81,11 @@ public class PointProgramService {
         program.setUnitName(req.unitName().trim());
         program.setBonusExpiryDays(req.bonusExpiryDays());
         program.setMaxBalancePoints(req.maxBalancePoints());
+        if (req.noPinLimitPoints() != null) {
+            program.setNoPinLimitPoints(req.noPinLimitPoints());
+        } else if (program.getId() == null) {
+            program.setNoPinLimitPoints(defaultNoPinLimit(program.getCurrencyCode()));
+        }
         program = programRepository.save(program);
 
         log.info("Points program saved: root={}, enabled={}, faceValue={} {}, locked={}",
@@ -97,6 +104,16 @@ public class PointProgramService {
         return programRepository.findByRootPartnerId(rootId)
                 .orElseThrow(() -> new BusinessException("POINT_PROGRAM_MISSING",
                         "The complex has not set up its points program yet."));
+    }
+
+    /**
+     * Chương trình ĐANG MỞ cho khách: root là COMPLEX có cờ gói ({@link PointsAccessGuard#isAvailable}) và
+     * chương trình đã bật. Rỗng = app ẩn ví, mọi luồng của khách bị chặn.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<PointProgram> findOpen(Integer rootId) {
+        if (!accessGuard.isAvailable(rootId)) return java.util.Optional.empty();
+        return programRepository.findByRootPartnerId(rootId).filter(PointProgram::isEnabled);
     }
 
     /**
@@ -121,11 +138,16 @@ public class PointProgramService {
         BigDecimal faceValue = vnd ? VND_FACE_VALUE : OTHER_FACE_VALUE;
         Integer maxBalance = vnd ? VND_MAX_BALANCE_MONEY.divide(faceValue, 0, RoundingMode.DOWN).intValueExact() : null;
         return new ProgramView(null, false, false, vnd ? "điểm" : "points", faceValue, currency,
-                DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false);
+                DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false, defaultNoPinLimit(currency));
+    }
+
+    private static Integer defaultNoPinLimit(String currency) {
+        return "VND".equals(currency) ? VND_NO_PIN_LIMIT_POINTS : null;
     }
 
     static ProgramView toView(PointProgram p) {
         return new ProgramView(p.getId(), true, p.isEnabled(), p.getUnitName(), p.getFaceValue(),
-                p.getCurrencyCode(), p.getBonusExpiryDays(), p.getMaxBalancePoints(), p.isFaceValueLocked());
+                p.getCurrencyCode(), p.getBonusExpiryDays(), p.getMaxBalancePoints(), p.isFaceValueLocked(),
+                p.getNoPinLimitPoints());
     }
 }

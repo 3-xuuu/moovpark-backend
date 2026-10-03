@@ -28,7 +28,6 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PointProgramRepository;
 import com.moovpark.moovparkbackend.repositories.PointTopupPackageRepository;
 import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
@@ -43,6 +42,7 @@ import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionReferenceCode;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
+import com.moovpark.moovparkbackend.services.points.PointOwnerResolver.Owner;
 import com.moovpark.moovparkbackend.services.points.PointWalletService.Credit;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import lombok.RequiredArgsConstructor;
@@ -92,7 +92,8 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private final PointWalletRepository walletRepository;
     private final PointWalletService walletService;
     private final PointsAccessGuard accessGuard;
-    private final PartnerRepository partnerRepository;
+    private final PointProgramService programService;
+    private final PointOwnerResolver ownerResolver;
     private final ParentRepository parentRepository;
     private final TeacherRepository teacherRepository;
     private final InvoiceRepository invoiceRepository;
@@ -109,37 +110,6 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
 
     @Value("${app.tuition-payment.intent-ttl-minutes:30}")
     private int intentTtlMinutes;
-
-    /** Chủ ví đang dùng app: phụ huynh (cả nhà dùng chung) hoặc giáo viên, ở đúng một tổ hợp. */
-    public record Owner(Integer rootId, PointWalletOwnerType type, Integer id, Integer userId, String name) {}
-
-    // ───────────────────────────── app: đọc ─────────────────────────────
-
-    /**
-     * Phụ huynh: tổ hợp của node phụ huynh. Giáo viên: {@code rootTenantId}. Cùng cách
-     * {@code PointWalletService.getOrCreate} kiểm chủ ví thuộc tổ hợp.
-     */
-    @Transactional(readOnly = true)
-    public Owner resolveOwner(CallerContext ctx) {
-        if (ctx.isParent()) {
-            var parent = parentRepository.findById(ctx.parentId())
-                    .orElseThrow(() -> new ForbiddenException("Only parents may access this resource."));
-            Integer rootId = partnerRepository.findById(parent.getPartnerId())
-                    .map(Partner::resolveTenantRootId).orElse(null);
-            if (rootId == null) {
-                throw new ForbiddenException("This parent account does not belong to any complex.");
-            }
-            return new Owner(rootId, PointWalletOwnerType.PARENT, parent.getId(), parent.getUserId(),
-                    parent.getFullName());
-        }
-        if (ctx.isTeacher()) {
-            var teacher = teacherRepository.findById(ctx.teacherId())
-                    .orElseThrow(() -> new ForbiddenException("Only teachers may access this resource."));
-            return new Owner(ctx.rootId(), PointWalletOwnerType.TEACHER, teacher.getId(), teacher.getUserId(),
-                    teacher.getFullName());
-        }
-        throw new ForbiddenException("The points wallet is for parents and teachers.");
-    }
 
     /**
      * {@code available=false} (không ném lỗi) khi tổ hợp không có ví điểm: app hỏi để biết có hiện màn
@@ -482,10 +452,9 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 .build());
     }
 
-    /** Chương trình đang mở cho khách: root COMPLEX + cờ gói + chương trình bật. Không thì {@code null}. */
+    /** Chương trình đang mở cho khách, hoặc {@code null} — xem {@link PointProgramService#findOpen}. */
     private PointProgram openProgram(Integer rootId) {
-        if (!accessGuard.isAvailable(rootId)) return null;
-        return programRepository.findByRootPartnerId(rootId).filter(PointProgram::isEnabled).orElse(null);
+        return programService.findOpen(rootId).orElse(null);
     }
 
     private static BigDecimal priceOf(PointTopupPackage pkg, PointProgram program) {
@@ -516,10 +485,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     }
 
     private String payerName(PointWalletOwnerType type, Integer ownerId) {
-        return switch (type) {
-            case PARENT -> parentRepository.findById(ownerId).map(p -> p.getFullName()).orElse(null);
-            case TEACHER -> teacherRepository.findById(ownerId).map(t -> t.getFullName()).orElse(null);
-        };
+        return ownerResolver.nameOf(type, ownerId);
     }
 
     /**

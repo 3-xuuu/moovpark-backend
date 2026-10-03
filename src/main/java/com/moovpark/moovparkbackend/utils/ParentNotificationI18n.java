@@ -47,7 +47,9 @@ public final class ParentNotificationI18n {
         TRANSFER_CONFIRMED_TITLE, TRANSFER_CONFIRMED_BODY,
         TRANSFER_REJECTED_TITLE,
         /** Ví điểm W2: nạp điểm xong. {0}=số điểm cộng, {1}=tên đơn vị, {2}=tổng số dư, {3}=tên đơn vị. */
-        POINTS_TOPUP_DONE_TITLE, POINTS_TOPUP_DONE_BODY
+        POINTS_TOPUP_DONE_TITLE, POINTS_TOPUP_DONE_BODY,
+        /** Ví điểm W3: trừ điểm tại quầy. {0}=số điểm, {1}=đơn vị, {2}=tên quầy, {3}=số dư, {4}=đơn vị. */
+        POINTS_SPENT_TITLE, POINTS_SPENT_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -184,6 +186,24 @@ public final class ParentNotificationI18n {
                 "%d %s ditambah ke dompet. Baki: %d %s.",
                 "%d %s ajoutés à votre portefeuille. Solde : %d %s.",
                 "Se añadieron %d %s a tu monedero. Saldo: %d %s.");
+        reg(Key.POINTS_SPENT_TITLE,
+                "Đã trừ điểm",
+                "Points spent",
+                "积分已扣除",
+                "ตัดพอยต์แล้ว",
+                "Poin terpakai",
+                "Mata telah digunakan",
+                "Points débités",
+                "Puntos descontados");
+        reg(Key.POINTS_SPENT_BODY,
+                "Đã trừ %d %s tại %s. Còn %d %s.",
+                "%d %s spent at %s. Remaining: %d %s.",
+                "已在 %3$s 扣除 %1$d %2$s。剩余：%4$d %5$s。",
+                "ใช้ %d %s ที่ %s คงเหลือ %d %s",
+                "%d %s terpakai di %s. Sisa: %d %s.",
+                "%d %s digunakan di %s. Baki: %d %s.",
+                "%d %s débités à %s. Reste : %d %s.",
+                "Se descontaron %d %s en %s. Quedan: %d %s.");
     }
 
     /** Chuỗi thuần, không tham số. */

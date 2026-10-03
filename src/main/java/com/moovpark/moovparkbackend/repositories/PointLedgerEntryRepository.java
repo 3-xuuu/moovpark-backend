@@ -13,4 +13,11 @@ public interface PointLedgerEntryRepository extends JpaRepository<PointLedgerEnt
     Optional<PointLedgerEntry> findByIdempotencyKey(String idempotencyKey);
 
     List<PointLedgerEntry> findByWalletIdOrderByIdAsc(Integer walletId);
+
+    /** Lịch sử ví trên app (W3) — 50 dòng mới nhất. */
+    List<PointLedgerEntry> findTop50ByWalletIdOrderByIdDesc(Integer walletId);
+
+    /** Dòng REDEEM của một đơn tiêu điểm ({@code ref_id} = point_orders.id). */
+    Optional<PointLedgerEntry> findFirstByWalletIdAndEntryTypeAndRefId(
+            Integer walletId, com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType entryType, Integer refId);
 }

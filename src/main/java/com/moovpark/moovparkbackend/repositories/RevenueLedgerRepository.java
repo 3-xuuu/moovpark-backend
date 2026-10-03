@@ -65,6 +65,11 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      */
     boolean existsBySourceTypeAndSourceRefId(RevenueSourceType sourceType, Integer sourceRefId);
 
+    /** Dòng tiêu điểm (+ dòng đảo) của một root trong kỳ — nguồn 3 của {@code PlatformFeeCalculator} (Q6). */
+    List<RevenueLedger> findByComplexIdAndSourceTypeInAndOccurredAtBetween(
+            Integer complexId, java.util.Collection<RevenueSourceType> sourceTypes,
+            LocalDateTime from, LocalDateTime to);
+
     /**
      * Roll-up doanh thu Complex trong time range — query chinh cua dashboard.
      * Su dung index IX_revenue_ledger_complex_time, projection vao primitive
