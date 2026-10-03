@@ -248,7 +248,7 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
     @Transactional(readOnly = true)
     public Page<SnapshotDetail> list(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId,
                                      ChurnRiskHandlingStatus status, String level, Pageable pageable) {
-        Integer branchId = effectiveBranch(callerBranchId, requestedBranchId);
+        Integer branchId = effectiveBranch(rootTenantId, callerBranchId, requestedBranchId);
         String normalizedLevel = normalizeLevel(level);
         Page<StudentChurnRiskSnapshot> page = snapshotRepository.findVisible(
                 rootTenantId, branchId, status, normalizedLevel, pageable);
@@ -270,13 +270,13 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
     @Transactional(readOnly = true)
     public DashboardSummary dashboard(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId,
                                       LocalDate asOf) {
-        Integer branchId = effectiveBranch(callerBranchId, requestedBranchId);
-        Object[] counts = snapshotRepository.summarizeVisible(rootTenantId, branchId);
-        Object[] outcomes = snapshotRepository.summarizeOutcomes(rootTenantId, branchId);
-        long contactedEvaluated = number(outcomes, 0);
-        long contactedRetained = number(outcomes, 1);
-        long notContactedEvaluated = number(outcomes, 2);
-        long notContactedRetained = number(outcomes, 3);
+        Integer branchId = effectiveBranch(rootTenantId, callerBranchId, requestedBranchId);
+        var counts = snapshotRepository.summarizeVisible(rootTenantId, branchId);
+        var outcomes = snapshotRepository.summarizeOutcomes(rootTenantId, branchId);
+        long contactedEvaluated = value(outcomes.getContactedEvaluated());
+        long contactedRetained = value(outcomes.getContactedRetained());
+        long notContactedEvaluated = value(outcomes.getNotContactedEvaluated());
+        long notContactedRetained = value(outcomes.getNotContactedRetained());
         long pending = snapshotRepository.countPendingOutcomes(rootTenantId, branchId, asOf.minusDays(60));
 
         List<Partner> visibleBranches = branchId == null
@@ -287,7 +287,8 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
                 .sorted(java.util.Comparator.comparing(BranchOption::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
         return new DashboardSummary(
-                number(counts, 0), number(counts, 1), number(counts, 2), number(counts, 3), number(counts, 4),
+                value(counts.getTotalSnapshots()), value(counts.getOpenCount()), value(counts.getHighOpenCount()),
+                value(counts.getContactedCount()), value(counts.getResolvedCount()),
                 branches,
                 new OutcomeSummary(
                         cohort(contactedEvaluated, contactedRetained),
@@ -396,8 +397,12 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
         }
     }
 
-    private Integer effectiveBranch(Integer callerBranchId, Integer requestedBranchId) {
+    private Integer effectiveBranch(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId) {
         if (callerBranchId != null && requestedBranchId != null && !callerBranchId.equals(requestedBranchId)) {
+            throw new ForbiddenException("The requested branch is outside your scope.");
+        }
+        if (callerBranchId == null && requestedBranchId != null
+                && !partnerRepository.existsByIdAndParentId(requestedBranchId, rootTenantId)) {
             throw new ForbiddenException("The requested branch is outside your scope.");
         }
         return callerBranchId == null ? requestedBranchId : callerBranchId;
@@ -412,9 +417,8 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
         return normalized;
     }
 
-    private long number(Object[] values, int index) {
-        Object value = values != null && index < values.length ? values[index] : null;
-        return value instanceof Number number ? number.longValue() : 0L;
+    private long value(Number value) {
+        return value == null ? 0L : value.longValue();
     }
 
     private OutcomeCohort cohort(long evaluated, long retained) {

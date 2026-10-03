@@ -42,35 +42,35 @@ public interface StudentChurnRiskSnapshotRepository extends JpaRepository<Studen
             Pageable pageable);
 
     @Query("""
-            SELECT COUNT(s),
-                   COALESCE(SUM(CASE WHEN s.status = com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.OPEN THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN s.status = com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.OPEN AND s.level = 'HIGH' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN s.contactedAt IS NOT NULL THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN s.status = com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.RESOLVED THEN 1 ELSE 0 END), 0)
+            SELECT COUNT(s) AS totalSnapshots,
+                   COALESCE(SUM(CASE WHEN s.status = com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.OPEN THEN 1 ELSE 0 END), 0) AS openCount,
+                   COALESCE(SUM(CASE WHEN s.status = com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.OPEN AND s.level = 'HIGH' THEN 1 ELSE 0 END), 0) AS highOpenCount,
+                   COALESCE(SUM(CASE WHEN s.contactedAt IS NOT NULL THEN 1 ELSE 0 END), 0) AS contactedCount,
+                   COALESCE(SUM(CASE WHEN s.status = com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.RESOLVED THEN 1 ELSE 0 END), 0) AS resolvedCount
             FROM StudentChurnRiskSnapshot s
             WHERE s.rootTenantId = :rootId
               AND (:branchId IS NULL OR s.branchId = :branchId)
               AND s.status <> com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.GENERATING
             """)
-    Object[] summarizeVisible(@Param("rootId") Integer rootId, @Param("branchId") Integer branchId);
+    VisibleSummaryProjection summarizeVisible(@Param("rootId") Integer rootId, @Param("branchId") Integer branchId);
 
     @Query("""
-            SELECT COALESCE(SUM(CASE WHEN s.outcomeRetained IS NOT NULL AND s.contactedAt IS NOT NULL THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN s.outcomeRetained = true AND s.contactedAt IS NOT NULL THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN s.outcomeRetained IS NOT NULL AND s.contactedAt IS NULL THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN s.outcomeRetained = true AND s.contactedAt IS NULL THEN 1 ELSE 0 END), 0)
+            SELECT COALESCE(SUM(CASE WHEN s.retainedAfter60Days IS NOT NULL AND s.contactedAt IS NOT NULL THEN 1 ELSE 0 END), 0) AS contactedEvaluated,
+                   COALESCE(SUM(CASE WHEN s.retainedAfter60Days = true AND s.contactedAt IS NOT NULL THEN 1 ELSE 0 END), 0) AS contactedRetained,
+                   COALESCE(SUM(CASE WHEN s.retainedAfter60Days IS NOT NULL AND s.contactedAt IS NULL THEN 1 ELSE 0 END), 0) AS notContactedEvaluated,
+                   COALESCE(SUM(CASE WHEN s.retainedAfter60Days = true AND s.contactedAt IS NULL THEN 1 ELSE 0 END), 0) AS notContactedRetained
             FROM StudentChurnRiskSnapshot s
             WHERE s.rootTenantId = :rootId
               AND (:branchId IS NULL OR s.branchId = :branchId)
             """)
-    Object[] summarizeOutcomes(@Param("rootId") Integer rootId, @Param("branchId") Integer branchId);
+    OutcomeSummaryProjection summarizeOutcomes(@Param("rootId") Integer rootId, @Param("branchId") Integer branchId);
 
     @Query("""
             SELECT COUNT(s) FROM StudentChurnRiskSnapshot s
             WHERE s.rootTenantId = :rootId
               AND (:branchId IS NULL OR s.branchId = :branchId)
               AND s.assessedAt <= :cutoff
-              AND s.outcomeRetained IS NULL
+              AND s.retainedAfter60Days IS NULL
               AND s.status <> com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.GENERATING
             """)
     long countPendingOutcomes(@Param("rootId") Integer rootId,
@@ -80,10 +80,25 @@ public interface StudentChurnRiskSnapshotRepository extends JpaRepository<Studen
     @Query("""
             SELECT s FROM StudentChurnRiskSnapshot s
             WHERE s.assessedAt <= :cutoff
-              AND s.outcomeRetained IS NULL
+              AND s.retainedAfter60Days IS NULL
               AND s.status <> com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus.GENERATING
             ORDER BY s.id
             """)
     List<StudentChurnRiskSnapshot> findOutcomeCandidates(
             @Param("cutoff") LocalDate cutoff, Pageable pageable);
+
+    interface VisibleSummaryProjection {
+        Long getTotalSnapshots();
+        Long getOpenCount();
+        Long getHighOpenCount();
+        Long getContactedCount();
+        Long getResolvedCount();
+    }
+
+    interface OutcomeSummaryProjection {
+        Long getContactedEvaluated();
+        Long getContactedRetained();
+        Long getNotContactedEvaluated();
+        Long getNotContactedRetained();
+    }
 }
