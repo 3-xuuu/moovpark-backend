@@ -34,7 +34,10 @@ public enum StaffNotice {
     PAYROLL_APPROVED,
 
     /** Batch churn tuần đã tạo snapshot mới cần quản lý/học vụ xem. */
-    CHURN_RISK_READY;
+    CHURN_RISK_READY,
+
+    /** Low-rating or sensitive negative feedback needs same-day attention. */
+    SATISFACTION_ALERT;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -102,6 +105,16 @@ public enum StaffNotice {
                 case "fr" -> "Des élèves nécessitent une attention";
                 case "es" -> "Hay estudiantes que requieren atención";
                 default -> "Students need attention";
+            };
+            case SATISFACTION_ALERT -> switch (safe(lang)) {
+                case "vi" -> "Phản hồi cần được xử lý trong ngày";
+                case "th" -> "ความคิดเห็นที่ต้องดำเนินการภายในวันนี้";
+                case "id" -> "Umpan balik perlu ditangani hari ini";
+                case "ms" -> "Maklum balas perlu ditangani hari ini";
+                case "zh" -> "反馈需要今天处理";
+                case "fr" -> "Un avis doit être traité aujourd'hui";
+                case "es" -> "Un comentario requiere atención hoy";
+                default -> "Feedback needs attention today";
             };
         };
     }

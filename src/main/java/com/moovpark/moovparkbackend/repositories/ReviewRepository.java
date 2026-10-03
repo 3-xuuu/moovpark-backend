@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.enums.ReviewTargetType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -107,6 +108,17 @@ public interface ReviewRepository extends JpaRepository<Review, Integer> {
 
     /** Toan bo review cua 1 root tenant (admin dashboard), moi nhat truoc. */
     List<Review> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
+
+    @Query("""
+            SELECT r FROM Review r
+            WHERE r.partnerId = :rootId
+              AND r.createdAt >= :from
+              AND NULLIF(TRIM(r.comment), '') IS NOT NULL
+            ORDER BY r.createdAt, r.id
+            """)
+    List<Review> findSatisfactionCandidates(@Param("rootId") Integer rootId,
+                                             @Param("from") LocalDateTime from,
+                                             Pageable pageable);
 
     @Query("""
             SELECT r FROM Review r

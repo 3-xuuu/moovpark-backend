@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Map;
+import java.time.LocalDateTime;
 
 @Repository
 public interface TestimonialRepository extends JpaRepository<Testimonial, Integer> {
@@ -18,6 +19,9 @@ public interface TestimonialRepository extends JpaRepository<Testimonial, Intege
 
     /** Admin: lay tat ca (ke ca hidden). */
     List<Testimonial> findByPartnerIdOrderByDisplayOrderAsc(Integer partnerId);
+
+    List<Testimonial> findByPartnerIdInAndSourceAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(
+            List<Integer> partnerIds, String source, LocalDateTime from);
 
     /** Partial UPDATE i18n — xem FaqRepository.updateQuestionI18n. */
     @Modifying(clearAutomatically = true)

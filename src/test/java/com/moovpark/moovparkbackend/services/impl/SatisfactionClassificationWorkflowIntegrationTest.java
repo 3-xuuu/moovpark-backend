@@ -1,0 +1,122 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Testimonial;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.SatisfactionSentiment;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.SatisfactionFeedbackClassificationRepository;
+import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.AiServiceClient;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.SatisfactionClassificationWorkflowService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
+class SatisfactionClassificationWorkflowIntegrationTest {
+
+    @Autowired SatisfactionClassificationWorkflowService workflowService;
+    @Autowired SatisfactionFeedbackClassificationRepository classificationRepository;
+    @Autowired PartnerRepository partnerRepository;
+    @Autowired TestimonialRepository testimonialRepository;
+    @Autowired UserRepository userRepository;
+    @Autowired ObjectMapper objectMapper;
+    @MockBean AiServiceClient aiServiceClient;
+    @MockBean NotificationService notificationService;
+
+    @Test
+    void classifiesAllSourcesOnceAndSendsSameDayAlert() throws Exception {
+        Fixture fixture = fixture();
+        Testimonial testimonial = testimonialRepository.saveAndFlush(Testimonial.builder()
+                .partnerId(fixture.branch().getId()).customerName("Parent")
+                .rating(1).content("Teacher safety concern").source("CUSTOMER").build());
+        when(aiServiceClient.satisfactionFeedback(eq(fixture.root().getId()), any(), any(), eq(200)))
+                .thenReturn(objectMapper.readTree("""
+                        {"items":[{"id":501,"partnerId":%d,"thumbs":"down",
+                        "comment":"Unsafe pickup phone 0901234567","createdAt":"2026-10-03T08:00:00Z"}]}
+                        """.formatted(fixture.branch().getId())));
+        when(aiServiceClient.satisfactionClassification(any())).thenAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> items = (List<Map<String, Object>>) ((Map<?, ?>) invocation.getArgument(0)).get("items");
+            String firstId = (String) items.get(0).get("id");
+            String secondId = (String) items.get(1).get("id");
+            return objectMapper.readTree("""
+                    {"classifications":[
+                    {"id":"%s","topics":["TEACHER"],"sentiment":"NEGATIVE","summary":"Teacher concern."},
+                    {"id":"%s","topics":["SAFETY"],"sentiment":"NEGATIVE","summary":"Pickup safety concern."}],
+                    "model":"mock-satisfaction","usage":{"promptTokens":200,"completionTokens":50}}
+                    """.formatted(firstId, secondId));
+        });
+
+        var first = workflowService.runRoot(fixture.root().getId(), LocalDateTime.of(2026, 1, 1, 0, 0));
+        var second = workflowService.runRoot(fixture.root().getId(), LocalDateTime.of(2026, 1, 1, 0, 0));
+
+        assertThat(first.classified()).isEqualTo(2);
+        assertThat(first.alerts()).isEqualTo(2);
+        assertThat(second.skipped()).isEqualTo(2);
+        verify(aiServiceClient, times(1)).satisfactionClassification(any());
+        verify(notificationService).notifyStaffUser(fixture.root().getId(), fixture.branchOwner().getId(),
+                StaffNotice.SATISFACTION_ALERT, "2 feedback items need attention", "/admin/satisfaction-insights");
+
+        assertThat(classificationRepository.findAll()).hasSize(2).allSatisfy(item -> {
+            assertThat(item.getStatus()).isEqualTo("CLASSIFIED");
+            assertThat(item.getSentiment()).isEqualTo(SatisfactionSentiment.NEGATIVE);
+            assertThat(item.getAlertedAt()).isNotNull();
+            assertThat(item.getModel()).isEqualTo("mock-satisfaction");
+        });
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> body = ArgumentCaptor.forClass(Map.class);
+        verify(aiServiceClient).satisfactionClassification(body.capture());
+        assertThat(body.getValue()).containsEntry("root_id", fixture.root().getId())
+                .containsEntry("partner_id", fixture.branch().getId());
+        assertThat((List<Map<String, Object>>) body.getValue().get("items"))
+                .extracting(item -> item.get("id"))
+                .containsExactly("TESTIMONIAL:" + testimonial.getId(), "CHAT_FEEDBACK:501");
+    }
+
+    private Fixture fixture() {
+        User rootOwner = user("root");
+        User branchOwner = user("branch");
+        Partner root = partnerRepository.saveAndFlush(Partner.builder()
+                .userId(rootOwner.getId()).name("Satisfaction Root " + System.nanoTime())
+                .type(PartnerType.CENTER).sourceLang("en").build());
+        Partner branch = partnerRepository.saveAndFlush(Partner.builder()
+                .userId(branchOwner.getId()).parentId(root.getId())
+                .name("Satisfaction Branch").type(PartnerType.PARTNER).build());
+        return new Fixture(root, branch, branchOwner);
+    }
+
+    private User user(String prefix) {
+        return userRepository.saveAndFlush(User.builder()
+                .username(prefix + "-satisfaction-" + System.nanoTime() + "@test.local")
+                .password("x").roles(Set.of(UserRole.PARTNER)).build());
+    }
+
+    private record Fixture(Partner root, Partner branch, User branchOwner) {}
+}
