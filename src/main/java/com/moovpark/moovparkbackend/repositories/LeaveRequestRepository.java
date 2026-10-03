@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDate;
 
 @Repository
 public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Integer> {
@@ -29,6 +30,19 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Inte
             """)
     List<StudentCount> countByStudentIdIn(
             @org.springframework.data.repository.query.Param("studentIds") List<Integer> studentIds);
+
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT lr FROM LeaveRequest lr JOIN lr.classSchedule cs
+            WHERE lr.studentId IN :studentIds
+              AND cs.partnerId IN :partnerIds
+              AND cs.date BETWEEN :from AND :to
+              AND lr.status <> com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.REJECTED
+            """)
+    List<LeaveRequest> findChurnRiskEvidence(
+            @org.springframework.data.repository.query.Param("studentIds") List<Integer> studentIds,
+            @org.springframework.data.repository.query.Param("partnerIds") List<Integer> partnerIds,
+            @org.springframework.data.repository.query.Param("from") LocalDate from,
+            @org.springframework.data.repository.query.Param("to") LocalDate to);
 
     /** Projection dùng chung cho các aggregate "đếm theo học sinh". */
     interface StudentCount {

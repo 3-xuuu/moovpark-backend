@@ -53,6 +53,19 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
             @Param("rootTenantId") Integer rootTenantId,
             @Param("branchId") Integer branchId);
 
+    @Query("""
+            SELECT r FROM Report r JOIN r.classEntity c
+            WHERE r.studentId IN :studentIds
+              AND r.rootTenantId = :rootTenantId
+              AND c.partnerId IN :partnerIds
+              AND r.status = 'APPROVED'
+            ORDER BY r.studentId ASC, r.sessionDate ASC, r.createdAt ASC
+            """)
+    List<Report> findChurnRiskEvidence(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("rootTenantId") Integer rootTenantId,
+            @Param("partnerIds") List<Integer> partnerIds);
+
     /**
      * WHY: Report list needs Student, Teacher, Class, Program names — single query prevents N+1.
      */

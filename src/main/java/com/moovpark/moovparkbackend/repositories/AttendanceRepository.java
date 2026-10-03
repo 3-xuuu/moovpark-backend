@@ -100,6 +100,19 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Integer>
             @Param("from") LocalDate from,
             @Param("to") LocalDate to);
 
+    @Query("""
+            SELECT a FROM Attendance a
+            WHERE a.studentId IN :studentIds
+              AND a.partnerId IN :partnerIds
+              AND a.sessionDate BETWEEN :from AND :to
+            ORDER BY a.studentId ASC, a.sessionDate ASC, a.id ASC
+            """)
+    List<Attendance> findChurnRiskEvidence(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
+
     /**
      * Điểm danh CỦA 1 HỌC SINH, ĐÚNG 1 LỚP, trong khoảng ngày — dùng cho nháp AI (plan AI_SERVICE
      * §7, review 2026-09-17): trước đây gộp TOÀN BỘ lịch sử của HS ở MỌI lớp, HS học 2 năm thì

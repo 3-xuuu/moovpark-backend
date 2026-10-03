@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDate;
 
 @Repository
 public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, Integer> {
@@ -63,6 +64,12 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
 
     List<TuitionCharge> findByPartnerIdInAndStatusOrderByCreatedAtDesc(
             java.util.Collection<Integer> partnerIds, TuitionChargeStatus status);
+
+    List<TuitionCharge> findByStudentIdInAndPartnerIdInAndStatusAndDueDateBefore(
+            java.util.Collection<Integer> studentIds,
+            java.util.Collection<Integer> partnerIds,
+            TuitionChargeStatus status,
+            LocalDate asOf);
 
     /** Chặn tạo trùng khi staff bấm 2 lần — mirror DB partial unique index. */
     boolean existsByRegistrationRequestIdAndStatusNot(Integer registrationRequestId, TuitionChargeStatus status);

@@ -646,6 +646,11 @@ public class Endpoints {
             "/api/growth-profiles/**",
     };
 
+    /** Internal deterministic churn-risk evidence. Parents and teachers never receive this data. */
+    public static final String[] CHURN_RISK_ROUTES = {
+            "/api/churn-risks", "/api/churn-risks/**",
+    };
+
     /**
      * ROLE-AUDIT Đợt F2 (23/09/2026): domain riêng + bản đồ 2D là cấu hình hạ
      * tầng/thương hiệu của CẢ CHUỖI, không phải việc vận hành hàng ngày —

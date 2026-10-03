@@ -78,6 +78,32 @@ public interface ReviewRepository extends JpaRepository<Review, Integer> {
     /** Toan bo review cua 1 root tenant (admin dashboard), moi nhat truoc. */
     List<Review> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
 
+    @Query("""
+            SELECT r FROM Review r
+            WHERE r.studentId IN :studentIds
+              AND r.partnerId = :rootTenantId
+              AND r.createdAt >= :from
+            ORDER BY r.createdAt DESC
+            """)
+    List<Review> findChurnRiskEvidenceInRoot(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("rootTenantId") Integer rootTenantId,
+            @Param("from") LocalDateTime from);
+
+    @Query("""
+            SELECT r FROM Review r
+            WHERE r.studentId IN :studentIds
+              AND r.partnerId = :rootTenantId
+              AND r.branchId = :branchId
+              AND r.createdAt >= :from
+            ORDER BY r.createdAt DESC
+            """)
+    List<Review> findChurnRiskEvidenceInBranch(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("rootTenantId") Integer rootTenantId,
+            @Param("branchId") Integer branchId,
+            @Param("from") LocalDateTime from);
+
     /**
      * Review admin 1 partner duoc xem: root (partner_id) thay toan bo cay; zone
      * (branch_id) thay review thuoc lop/buoi/GV cua minh.

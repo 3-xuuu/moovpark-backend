@@ -313,6 +313,8 @@ public class SecurityConfig {
                                     "ACCOUNTANT", "HR", "TEACHER")
                         .requestMatchers(Endpoints.GROWTH_PROFILE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACADEMIC", "TEACHER")
+                        .requestMatchers(Endpoints.CHURN_RISK_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACADEMIC")
 
                         // ─── Đợt E MỤC 0: 4 nhóm route "mồ côi" khai tường minh (xem Endpoints.java) ───
                         // Đợt F3: KB/settings hẹp hơn — PHẢI đứng TRƯỚC AI_ADMIN_ROUTES

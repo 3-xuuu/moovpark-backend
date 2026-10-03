@@ -119,6 +119,20 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
 
     long countByStaffId(Integer staffId);
 
+    @EntityGraph(attributePaths = {"moovPassKey"})
+    @Query("""
+            SELECT s FROM MoovPassScanLog s
+            WHERE s.moovPassKey.studentId IN :studentIds
+              AND s.partnerId IN :partnerIds
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
+            ORDER BY s.moovPassKey.studentId ASC, s.scannedDate ASC
+            """)
+    List<MoovPassScanLog> findChurnRiskEvidence(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate);
+
     /**
      * Aggregate distinct keys scan PER DAY trong khoang thoi gian.
      *

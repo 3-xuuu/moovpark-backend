@@ -124,6 +124,27 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
         long getTotal();
     }
 
+    interface StudentClassEnd {
+        Integer getStudentId();
+        Integer getClassId();
+        LocalDate getEndDate();
+    }
+
+    @Query("""
+            SELECT sc.studentId AS studentId, sc.classId AS classId, MAX(cs.date) AS endDate
+            FROM StudentClass sc
+            JOIN ClassEntity c ON c.id = sc.classId
+            JOIN ClassSchedule cs ON cs.classId = sc.classId
+            WHERE sc.studentId IN :studentIds
+              AND sc.isWithdrawn = false
+              AND c.partnerId IN :partnerIds
+              AND (cs.status IS NULL OR cs.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED)
+            GROUP BY sc.studentId, sc.classId
+            """)
+    List<StudentClassEnd> findChurnRiskClassEnds(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("partnerIds") List<Integer> partnerIds);
+
         // ──────────────────── Notification audience scope ────────────────────
         // WHY: notification target theo CLASS. GV co the day buoi o lop ma minh
         // khong phai homeroom (ClassEntity.teacherId) → bo sung classId tu lich
