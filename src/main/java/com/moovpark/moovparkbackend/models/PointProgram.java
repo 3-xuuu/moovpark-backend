@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Chương trình điểm của một tổ hợp — đúng một dòng cho mỗi root (V21, docs/WALLET_POINTS_PLAN.md
+ * Chương trình điểm của một tổ hợp — đúng một dòng cho mỗi root (V22, docs/WALLET_POINTS_PLAN.md
  * §3.1).
  *
  * <p>{@link #faceValue} là giá trị tiền của 1 điểm nạp. Khoá ({@link #faceValueLockedAt}) ở lần đầu

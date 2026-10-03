@@ -7,7 +7,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 /**
- * Ví điểm: một người ở một tổ hợp (V21, docs/WALLET_POINTS_PLAN.md §3.1).
+ * Ví điểm: một người ở một tổ hợp (V22, docs/WALLET_POINTS_PLAN.md §3.1).
  *
  * <p>Hai số dư tách riêng: điểm nạp mang giá trị tiền, điểm thưởng giá trị doanh thu bằng 0 và có
  * hạn theo lô ({@link PointBonusLot}). Chỉ {@code PointWalletServiceImpl} được đổi số dư — luôn khoá

@@ -125,7 +125,7 @@ public class PlanLimit {
     private Boolean allowAffiliate = true;
 
     /**
-     * Ví điểm (V21, docs/WALLET_POINTS_PLAN.md). Mặc định false, khác các cờ khác: chỉ gói
+     * Ví điểm (V22, docs/WALLET_POINTS_PLAN.md). Mặc định false, khác các cờ khác: chỉ gói
      * HYPER_LICENSING bật. Cờ chỉ là một nửa điều kiện — xem {@code PointsAccessGuard}.
      */
     @Column(name = "allow_points", nullable = false)

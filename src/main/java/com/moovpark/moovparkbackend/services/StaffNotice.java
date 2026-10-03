@@ -31,7 +31,10 @@ public enum StaffNotice {
     PAYROLL_LOCKED,
 
     /** Chủ trường đã duyệt chi, kế toán có thể chuyển tiền. subject = "MM/yyyy". */
-    PAYROLL_APPROVED;
+    PAYROLL_APPROVED,
+
+    /** Batch churn tuần đã tạo snapshot mới cần quản lý/học vụ xem. */
+    CHURN_RISK_READY;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -89,6 +92,16 @@ public enum StaffNotice {
                 case "fr" -> "Période de paie approuvée pour paiement";
                 case "es" -> "Periodo de nómina aprobado para pago";
                 default -> "Payroll period approved for payout";
+            };
+            case CHURN_RISK_READY -> switch (safe(lang)) {
+                case "vi" -> "Có học viên cần được quan tâm";
+                case "th" -> "มีนักเรียนที่ควรได้รับการดูแล";
+                case "id" -> "Ada siswa yang perlu diperhatikan";
+                case "ms" -> "Ada pelajar yang memerlukan perhatian";
+                case "zh" -> "有学生需要关注";
+                case "fr" -> "Des élèves nécessitent une attention";
+                case "es" -> "Hay estudiantes que requieren atención";
+                default -> "Students need attention";
             };
         };
     }

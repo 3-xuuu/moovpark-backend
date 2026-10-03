@@ -5,7 +5,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 /**
- * Gói nạp điểm của tổ hợp (V21). Luật 6 (docs/WALLET_POINTS_PLAN.md §3.3): giá gói = {@code
+ * Gói nạp điểm của tổ hợp (V22). Luật 6 (docs/WALLET_POINTS_PLAN.md §3.3): giá gói = {@code
  * paidPoints × mệnh giá}, mọi ưu đãi chỉ nằm ở {@link #bonusPoints} — nhờ vậy điểm nạp luôn mang
  * đúng giá trị tiền đã thu.
  *

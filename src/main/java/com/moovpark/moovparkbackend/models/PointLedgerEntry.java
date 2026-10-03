@@ -6,7 +6,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 /**
- * Một dòng sổ điểm — chỉ ghi thêm, không sửa (V21, docs/WALLET_POINTS_PLAN.md §3.3 luật 4).
+ * Một dòng sổ điểm — chỉ ghi thêm, không sửa (V22, docs/WALLET_POINTS_PLAN.md §3.3 luật 4).
  *
  * <p>Mỗi thay đổi số dư ví là đúng một dòng, ghi cả phần thay đổi lẫn số dư SAU giao dịch, nên đọc
  * sổ là dựng lại được lịch sử ví mà không cần cộng dồn. Sửa sai bằng dòng đảo. {@link #refId} đổi

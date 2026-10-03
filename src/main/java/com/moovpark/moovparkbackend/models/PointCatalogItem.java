@@ -8,7 +8,7 @@ import lombok.experimental.SuperBuilder;
 import java.math.BigDecimal;
 
 /**
- * Món bán bằng điểm (V21, docs/WALLET_POINTS_PLAN.md §3.1).
+ * Món bán bằng điểm (V22, docs/WALLET_POINTS_PLAN.md §3.1).
  *
  * <p>{@link #sellerNodeId} là người bán: tổ hợp, hoặc một khu của tổ hợp (luật 10). Món của khu
  * cho thuê luôn {@code acceptsBonus = false} (luật 8) — {@code PointCatalogServiceImpl} ép khi lưu.</p>

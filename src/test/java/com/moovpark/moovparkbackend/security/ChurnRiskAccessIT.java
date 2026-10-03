@@ -31,5 +31,17 @@ class ChurnRiskAccessIT extends RoleAuditTestSupport {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/churn-risks").header("Authorization", bearer(teacherA)))
                 .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/churn-risks/snapshots").header("Authorization", bearer(academicA)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/churn-risks/dashboard").header("Authorization", bearer(academicA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.openCount").value(0));
+        mockMvc.perform(get("/api/churn-risks/snapshots").header("Authorization", bearer(parentA)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/churn-risks/dashboard").header("Authorization", bearer(parentA)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/churn-risks/snapshots").header("Authorization", bearer(teacherA)))
+                .andExpect(status().isForbidden());
     }
 }

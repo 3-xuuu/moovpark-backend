@@ -7,7 +7,7 @@ import lombok.experimental.SuperBuilder;
 import java.time.LocalDateTime;
 
 /**
- * Một lô điểm thưởng có hạn riêng (V21, docs/WALLET_POINTS_PLAN.md §4.3).
+ * Một lô điểm thưởng có hạn riêng (V22, docs/WALLET_POINTS_PLAN.md §4.3).
  *
  * <p>Tổng {@link #remainingPoints} của các lô còn hạn luôn bằng {@code PointWallet.bonusBalance} sau
  * mỗi lần ghi ví: lô quá hạn bị trừ khỏi ví ở lần chạm ví kế tiếp, trước mọi thao tác khác.</p>

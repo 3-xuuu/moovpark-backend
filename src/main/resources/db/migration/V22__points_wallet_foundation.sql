@@ -1,4 +1,7 @@
--- V21 — Ví điểm, đợt W1 (docs/WALLET_POINTS_PLAN.md §3, §7.1, §6 chốt 2026-10-03).
+-- V22 — Ví điểm, đợt W1 (docs/WALLET_POINTS_PLAN.md §3, §7.1, §6 chốt 2026-10-03).
+--
+-- Số V22 (không phải V21 như lúc viết W1): V20 / V21 đã thuộc churn risk trên main. Flyway từ chối hai
+-- migration trùng version, nên đổi số khi merge wallet vào main ngày 2026-10-03.
 --
 -- Tổ hợp COMPLEX bán ĐIỂM: khách (phụ huynh, giáo viên) nạp tiền lấy điểm rồi tiêu ở quầy của tổ
 -- hợp hoặc của khu. W1 chỉ dựng nền: cấu hình chương trình điểm, gói nạp, danh mục món, ví và sổ

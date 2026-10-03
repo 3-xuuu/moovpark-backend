@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Ví điểm tắt mặc định ở mọi gói — khác các cờ khác (V21 chỉ bật cho HYPER_LICENSING). */
+/** Ví điểm tắt mặc định ở mọi gói — khác các cờ khác (V22 chỉ bật cho HYPER_LICENSING). */
 class PlanFeaturePointsTest {
 
     @Test
