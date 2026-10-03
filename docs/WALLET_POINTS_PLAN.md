@@ -3,8 +3,8 @@
 > Lập 2026-10-03. Soát trên code hiện tại: admin web (`moovpark-web`), BE (`moovpark-backend`), màn "Ví" của
 > family-web / teacher-web.
 > **Trạng thái (2026-10-03):** **W1 xong và đã lên `main`** (commit `024c7a9`, migration **V22** — đổi từ V21 vì
-> V20/V21 thuộc churn risk). **W2 đã lên `main`** (`1fea12a`, migration **V23**). **W3 code xong** (migration **V24**),
-> chờ merge `main` — đọc
+> V20/V21 thuộc churn risk). **W2, W3 đã lên `main`** (`1fea12a`, `e1a8ff7`; migration **V23**, **V24**). **W4 code
+> xong** (BE `9c968fd` + web `8cc5e6d`, không có migration), chờ merge `main` — đọc
 > mục **"Làm tiếp"** ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết: mọi câu theo đề xuất, riêng Q9 giao quầy thu điểm cho
 > **lễ tân**, không thêm vai trò Thu ngân; Q7 xuất hoá đơn lúc tiêu (§2.6). Việc ngoài code còn lại: kế toán xác nhận Q7,
 > tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở cho khách thật, không chặn W2–W5.
@@ -21,8 +21,8 @@
 | W0 | Chốt §6; hỏi kế toán (§2.5) và luật sư (§2.4) | ✅ §6 chốt hết 2026-10-03 (cả Q7) · ⏳ kế toán xác nhận Q7 + công văn hỏi Cục Thuế · ⏳ luật sư xem §2.4 — trước khi mở cho khách thật |
 | W1 | BE nền: bảng, sổ điểm, chương trình điểm, gói nạp, danh mục món | ✅ Xong 2026-10-03 · commit `dd768ae`, **đã merge `main` 2026-10-03** (`024c7a9`, full suite 1024 test xanh) · migration **V22** (đổi số từ V21 khi merge) · chi tiết §7.5 |
 | W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | ✅ Xong, **đã lên `main` 2026-10-03** (`1fea12a`, full suite 1032 test xanh) · migration **V23** · chi tiết §7.6 |
-| W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | ✅ Code xong 2026-10-03 (tách từ `main` `1fea12a`), migration **V24** · chi tiết §7.7 |
-| W4 | Admin web (Ví điểm, Quầy thu điểm) + chế độ "Thu điểm" ở staff web | 📝 Chưa làm |
+| W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | ✅ Xong, **đã lên `main` 2026-10-03** (`e1a8ff7`, full suite 1040 test xanh) · migration **V24** · chi tiết §7.7 |
+| W4 | Admin web (Ví điểm, Quầy thu điểm) + chế độ "Thu điểm" ở staff web | ✅ Admin web + API quản lý xong 2026-10-03 (BE `9c968fd`, web `8cc5e6d`) · ⏳ staff web chưa làm (repo không có trong session) · chi tiết §7.8 |
 | W5 | Màn ví mới ở app phụ huynh và app giáo viên | 📝 Chưa làm |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | 💡 Sau khi kế toán chọn nhà cung cấp |
@@ -639,6 +639,33 @@ tổ hợp vẫn "nợ" khu cho thuê tiền của đơn đã huỷ.
 còn 380; doanh thu 120.000đ, hoa hồng khu 15.000đ; tổng khớp tiền đã thu); QR dùng 1 lần / hết hạn / vượt trần; bấm lại
 cùng khoá; phạm vi quầy; huỷ đơn và quyền huỷ; PIN và khoá PIN; job hết hạn + lịch sử + danh mục trên app.
 `PointWalletServiceIntegrationTest` thêm ca huỷ đơn trả đúng lô; `PlatformFeeCalculatorTest` thêm ca royalty lúc tiêu.
+
+### 7.8 W4 đã làm (2026-10-03)
+
+**BE (`9c968fd`, không migration)** — `PointAdminService` + `PointAdminController` (`/api/partner/points`):
+- `GET /customers?q=`: tìm phụ huynh / giáo viên của tổ hợp (tên, SĐT, email) kèm số dư; chưa nạp thì `walletId` null.
+- `GET /wallets/{id}` (100 dòng sổ + 20 đơn), `POST /wallets/{id}/lock|unlock`, `/adjustments` (điểm nạp ±; điểm thưởng +
+  chỉ chủ tổ hợp), `/refunds`.
+- Hoàn tiền (Q5): một dòng `REFUND` trừ hết điểm nạp + huỷ thưởng, đọc số sau khi khoá ví. **Không** hoá đơn âm: hoá đơn
+  nạp là chứng từ thu, không có doanh thu nào để đảo; tổ hợp chi tiền ngoài hệ thống theo số trả về.
+- `GET /orders`, `GET /topups`, `GET /reports/summary`, `GET /orders/export` (CSV bảng kê, Q7): mỗi dòng một món, thuế
+  suất, phần điểm nạp / thưởng (thưởng chia theo giá các món nhận thưởng, dư dồn món cuối), BOM UTF-8, chặn công thức Excel.
+- Ai: quầy tổ hợp (chủ, kế toán, lễ tân gắn tổ hợp) tìm khách + khoá ví; tài chính (chủ, kế toán gắn tổ hợp) lịch sử,
+  điều chỉnh, hoàn, báo cáo; chủ khu chỉ đơn + bảng kê của khu. Test `PointAdminFlowIT` (3 ca).
+
+**Web (`moovpark-web` `8cc5e6d`)**:
+- `/admin/points` — tab theo vai trò: Tổng quan, Gói nạp, Sản phẩm & dịch vụ, Ví khách, Giao dịch, Cài đặt.
+- `/admin/points/pos` — quét / dán QR (máy quét kiểu bàn phím), giỏ món, trừ điểm với một `Idempotency-Key` cho mỗi giỏ,
+  huỷ đơn vừa trừ, nạp tại quầy, chốt ca.
+- Menu: chủ tổ hợp (nhóm Bán tại tổ hợp), lễ tân, kế toán, khu cho thuê. Chỉ cây COMPLEX theo `rootType` thô (CENTER Hyper
+  không có) — cùng luật ở `hasRouteAccess` và pipeline menu; `verify-role-permissions` thêm 7 ca.
+- Màn plan-limits của MoovPark admin bật / tắt `allowPoints`. Từ điển 8 ngôn ngữ.
+- Đã chạy: `tsc` 0 lỗi, eslint, `verify:dictionaries`, `verify:role-permissions`, `verify:admin-edge-guard`, `next build`.
+  **Chưa** bấm thử trên trình duyệt với BE thật.
+
+**Còn lại:** staff web chế độ "Thu điểm" (camera quét QR) — repo `moovpark-staff-web` không có trong session; trang chờ
+`/admin/marketplace` chưa bỏ / chuyển hướng; tab Doanh thu chưa có dòng "Tiền nạp điểm khách chưa tiêu" (§5.1, số đã có ở
+Tổng quan Ví điểm).
 
 ---
 
