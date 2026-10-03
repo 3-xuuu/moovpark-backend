@@ -356,6 +356,7 @@ app:
     # Batch churn chạy mỗi tuần. Unique DB key chống nhiều instance sinh/trừ credit trùng.
     churn-risk-cron: ${APP_AI_CHURN_RISK_CRON:0 0 6 * * MON}
     churn-risk-zone: ${APP_AI_CHURN_RISK_ZONE:UTC}
+    churn-outcome-cron: ${APP_AI_CHURN_OUTCOME_CRON:0 30 0 * * *}
 
   # ──────────────────────────────────────────────────────────────────────
   # Google Cloud Storage — luu file (anh/video/tai lieu). Phuc vu qua Cloudflare CDN.

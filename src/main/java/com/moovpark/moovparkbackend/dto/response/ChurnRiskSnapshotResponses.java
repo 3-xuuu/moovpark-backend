@@ -22,6 +22,7 @@ public final class ChurnRiskSnapshotResponses {
             Integer studentId,
             String studentName,
             Integer branchId,
+            String branchName,
             LocalDate assessmentWeek,
             LocalDate assessedAt,
             int score,
@@ -36,11 +37,33 @@ public final class ChurnRiskSnapshotResponses {
             Integer handledByUserId,
             LocalDateTime handledAt,
             LocalDateTime contactedAt,
+            Boolean retainedAfter60Days,
+            LocalDateTime outcomeEvaluatedAt,
             String model,
             Integer promptTokens,
             Integer completionTokens,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
+    ) {}
+
+    public record BranchOption(Integer id, String name) {}
+
+    public record OutcomeCohort(long evaluated, long retained, double retentionRatePercent) {}
+
+    public record OutcomeSummary(
+            OutcomeCohort contacted,
+            OutcomeCohort notContacted,
+            long pendingEvaluation
+    ) {}
+
+    public record DashboardSummary(
+            long totalSnapshots,
+            long openCount,
+            long highOpenCount,
+            long contactedCount,
+            long resolvedCount,
+            List<BranchOption> branches,
+            OutcomeSummary outcome60Days
     ) {}
 
     public record BatchResult(

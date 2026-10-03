@@ -4,6 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.dto.response.ChurnRiskResponses.RiskSignal;
 import com.moovpark.moovparkbackend.dto.response.ChurnRiskResponses.StudentRisk;
 import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.BatchResult;
+import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.BranchOption;
+import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.DashboardSummary;
+import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.OutcomeCohort;
+import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.OutcomeSummary;
 import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.SnapshotDetail;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
@@ -15,6 +19,7 @@ import com.moovpark.moovparkbackend.models.StudentChurnRiskSnapshot.SignalEviden
 import com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.StudentChurnRiskSnapshotRepository;
@@ -29,6 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -240,17 +246,53 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<SnapshotDetail> list(Integer rootTenantId, Integer branchId,
-                                     ChurnRiskHandlingStatus status, Pageable pageable) {
+    public Page<SnapshotDetail> list(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId,
+                                     ChurnRiskHandlingStatus status, String level, Pageable pageable) {
+        Integer branchId = effectiveBranch(callerBranchId, requestedBranchId);
+        String normalizedLevel = normalizeLevel(level);
         Page<StudentChurnRiskSnapshot> page = snapshotRepository.findVisible(
-                rootTenantId, branchId, status, pageable);
+                rootTenantId, branchId, status, normalizedLevel, pageable);
         Map<Integer, String> names = studentRepository.findAllById(
                         page.getContent().stream().map(StudentChurnRiskSnapshot::getStudentId).distinct().toList())
                 .stream().collect(Collectors.toMap(Student::getId, Student::getFullName));
+        Map<Integer, String> branches = partnerRepository.findAllById(
+                        page.getContent().stream().map(StudentChurnRiskSnapshot::getBranchId)
+                                .filter(java.util.Objects::nonNull).distinct().toList())
+                .stream().collect(Collectors.toMap(Partner::getId, Partner::getName));
         List<SnapshotDetail> content = page.getContent().stream()
-                .map(snapshot -> toDetail(snapshot, names.get(snapshot.getStudentId())))
+                .map(snapshot -> toDetail(snapshot, names.get(snapshot.getStudentId()),
+                        branches.get(snapshot.getBranchId())))
                 .toList();
         return new PageImpl<>(content, pageable, page.getTotalElements());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DashboardSummary dashboard(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId,
+                                      LocalDate asOf) {
+        Integer branchId = effectiveBranch(callerBranchId, requestedBranchId);
+        Object[] counts = snapshotRepository.summarizeVisible(rootTenantId, branchId);
+        Object[] outcomes = snapshotRepository.summarizeOutcomes(rootTenantId, branchId);
+        long contactedEvaluated = number(outcomes, 0);
+        long contactedRetained = number(outcomes, 1);
+        long notContactedEvaluated = number(outcomes, 2);
+        long notContactedRetained = number(outcomes, 3);
+        long pending = snapshotRepository.countPendingOutcomes(rootTenantId, branchId, asOf.minusDays(60));
+
+        List<Partner> visibleBranches = branchId == null
+                ? partnerRepository.findByParentId(rootTenantId)
+                : partnerRepository.findById(branchId).stream().toList();
+        List<BranchOption> branches = visibleBranches.stream()
+                .map(partner -> new BranchOption(partner.getId(), partner.getName()))
+                .sorted(java.util.Comparator.comparing(BranchOption::name, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        return new DashboardSummary(
+                number(counts, 0), number(counts, 1), number(counts, 2), number(counts, 3), number(counts, 4),
+                branches,
+                new OutcomeSummary(
+                        cohort(contactedEvaluated, contactedRetained),
+                        cohort(notContactedEvaluated, notContactedRetained),
+                        pending));
     }
 
     @Override
@@ -258,7 +300,9 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
     public SnapshotDetail get(Integer id, Integer rootTenantId, Integer branchId) {
         StudentChurnRiskSnapshot snapshot = inScope(id, rootTenantId, branchId, false);
         String name = studentRepository.findById(snapshot.getStudentId()).map(Student::getFullName).orElse(null);
-        return toDetail(snapshot, name);
+        String branchName = snapshot.getBranchId() == null ? null
+                : partnerRepository.findById(snapshot.getBranchId()).map(Partner::getName).orElse(null);
+        return toDetail(snapshot, name, branchName);
     }
 
     @Override
@@ -280,7 +324,59 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
         }
         StudentChurnRiskSnapshot saved = snapshotRepository.save(snapshot);
         String name = studentRepository.findById(saved.getStudentId()).map(Student::getFullName).orElse(null);
-        return toDetail(saved, name);
+        String branchName = saved.getBranchId() == null ? null
+                : partnerRepository.findById(saved.getBranchId()).map(Partner::getName).orElse(null);
+        return toDetail(saved, name, branchName);
+    }
+
+    @Override
+    @Transactional
+    public SnapshotDetail updateMessageDraft(Integer id, String messageDraft,
+                                             Integer rootTenantId, Integer branchId) {
+        StudentChurnRiskSnapshot snapshot = snapshotRepository.lockByIdAndRootTenantId(id, rootTenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Churn risk snapshot not found."));
+        assertBranch(snapshot, branchId);
+        if (snapshot.getStatus() != ChurnRiskHandlingStatus.OPEN) {
+            throw new BusinessException("The outreach draft can only be edited before contact.");
+        }
+        String value = messageDraft.trim();
+        if (MEDICAL_OR_CHILD_LABEL.matcher(value).find()) {
+            throw new BusinessException("The outreach draft cannot contain a diagnosis or child label.");
+        }
+        if (INTERNAL_RISK_LABEL.matcher(value).find()) {
+            throw new BusinessException("The outreach draft cannot expose an internal churn label.");
+        }
+        snapshot.setMessageDraft(value);
+        StudentChurnRiskSnapshot saved = snapshotRepository.save(snapshot);
+        String name = studentRepository.findById(saved.getStudentId()).map(Student::getFullName).orElse(null);
+        String branchName = saved.getBranchId() == null ? null
+                : partnerRepository.findById(saved.getBranchId()).map(Partner::getName).orElse(null);
+        return toDetail(saved, name, branchName);
+    }
+
+    @Override
+    @Transactional
+    public int evaluateMaturedOutcomes(LocalDate asOf) {
+        int evaluated = 0;
+        LocalDate cutoff = asOf.minusDays(60);
+        while (true) {
+            List<StudentChurnRiskSnapshot> batch = snapshotRepository.findOutcomeCandidates(
+                    cutoff, PageRequest.of(0, 200));
+            if (batch.isEmpty()) return evaluated;
+            Map<Integer, Student> students = studentRepository.findAllById(
+                            batch.stream().map(StudentChurnRiskSnapshot::getStudentId).distinct().toList())
+                    .stream().collect(Collectors.toMap(Student::getId, student -> student));
+            LocalDateTime evaluatedAt = LocalDateTime.now();
+            for (StudentChurnRiskSnapshot snapshot : batch) {
+                Student student = students.get(snapshot.getStudentId());
+                boolean retained = student != null
+                        && !StudentStatus.NO_LONGER_STUDYING.equals(student.getStatus());
+                snapshot.setRetainedAfter60Days(retained);
+                snapshot.setOutcomeEvaluatedAt(evaluatedAt);
+            }
+            snapshotRepository.saveAllAndFlush(batch);
+            evaluated += batch.size();
+        }
     }
 
     private StudentChurnRiskSnapshot inScope(Integer id, Integer rootTenantId, Integer branchId,
@@ -298,6 +394,32 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
         if (branchId != null && !branchId.equals(snapshot.getBranchId())) {
             throw new ForbiddenException("The churn risk snapshot does not belong to your branch.");
         }
+    }
+
+    private Integer effectiveBranch(Integer callerBranchId, Integer requestedBranchId) {
+        if (callerBranchId != null && requestedBranchId != null && !callerBranchId.equals(requestedBranchId)) {
+            throw new ForbiddenException("The requested branch is outside your scope.");
+        }
+        return callerBranchId == null ? requestedBranchId : callerBranchId;
+    }
+
+    private String normalizeLevel(String level) {
+        if (level == null || level.isBlank()) return null;
+        String normalized = level.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("MEDIUM", "HIGH").contains(normalized)) {
+            throw new BusinessException("Risk level must be MEDIUM or HIGH.");
+        }
+        return normalized;
+    }
+
+    private long number(Object[] values, int index) {
+        Object value = values != null && index < values.length ? values[index] : null;
+        return value instanceof Number number ? number.longValue() : 0L;
+    }
+
+    private OutcomeCohort cohort(long evaluated, long retained) {
+        double rate = evaluated == 0 ? 0.0 : Math.round(retained * 1000.0 / evaluated) / 10.0;
+        return new OutcomeCohort(evaluated, retained, rate);
     }
 
     private void assertTransition(ChurnRiskHandlingStatus current, ChurnRiskHandlingStatus target) {
@@ -319,7 +441,7 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
                 .forEach(recipients::add);
         String subject = riskSubject(lang, count);
         recipients.forEach(userId -> notificationService.notifyStaffUser(
-                rootTenantId, userId, StaffNotice.CHURN_RISK_READY, subject, "/churn-risks"));
+                rootTenantId, userId, StaffNotice.CHURN_RISK_READY, subject, "/admin/churn-risks"));
     }
 
     private String riskSubject(String lang, int count) {
@@ -350,9 +472,9 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
                 signal.occurrences(), signal.evidenceDate());
     }
 
-    private SnapshotDetail toDetail(StudentChurnRiskSnapshot snapshot, String studentName) {
+    private SnapshotDetail toDetail(StudentChurnRiskSnapshot snapshot, String studentName, String branchName) {
         return new SnapshotDetail(
-                snapshot.getId(), snapshot.getStudentId(), studentName, snapshot.getBranchId(),
+                snapshot.getId(), snapshot.getStudentId(), studentName, snapshot.getBranchId(), branchName,
                 snapshot.getAssessmentWeek(), snapshot.getAssessedAt(), snapshot.getScore(), snapshot.getLevel(),
                 snapshot.getSignals().stream().map(signal ->
                         new com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.SignalEvidence(
@@ -360,7 +482,8 @@ public class ChurnRiskWorkflowServiceImpl implements ChurnRiskWorkflowService {
                                 signal.getBaselineValue(), signal.getOccurrences(), signal.getEvidenceDate())).toList(),
                 snapshot.getReason(), List.copyOf(snapshot.getEvidenceCodes()), List.copyOf(snapshot.getApproach()),
                 snapshot.getMessageDraft(), snapshot.getStatus().name(), snapshot.getHandlingNote(),
-                snapshot.getHandledByUserId(), snapshot.getHandledAt(), snapshot.getContactedAt(), snapshot.getModel(),
+                snapshot.getHandledByUserId(), snapshot.getHandledAt(), snapshot.getContactedAt(),
+                snapshot.getRetainedAfter60Days(), snapshot.getOutcomeEvaluatedAt(), snapshot.getModel(),
                 snapshot.getPromptTokens(), snapshot.getCompletionTokens(), snapshot.getCreatedAt(), snapshot.getUpdatedAt());
     }
 

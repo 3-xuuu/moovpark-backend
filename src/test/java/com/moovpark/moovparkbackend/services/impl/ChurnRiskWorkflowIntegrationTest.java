@@ -76,7 +76,7 @@ class ChurnRiskWorkflowIntegrationTest {
         assertThat(second.skippedDuplicates()).isEqualTo(1);
         verify(aiServiceClient, times(1)).churnExplanation(any());
         verify(notificationService).notifyStaffUser(fixture.root().getId(), fixture.branchOwner().getId(),
-                StaffNotice.CHURN_RISK_READY, "1 students need review", "/churn-risks");
+                StaffNotice.CHURN_RISK_READY, "1 students need review", "/admin/churn-risks");
 
         var snapshot = snapshotRepository.findAll().getFirst();
         assertThat(snapshot.getStatus()).isEqualTo(ChurnRiskHandlingStatus.OPEN);
@@ -97,12 +97,19 @@ class ChurnRiskWorkflowIntegrationTest {
                         .containsEntry("code", "CONSECUTIVE_UNEXCUSED_ABSENCE")
                         .containsEntry("points", 30));
 
-        var page = workflowService.list(fixture.root().getId(), fixture.branch().getId(),
-                ChurnRiskHandlingStatus.OPEN, PageRequest.of(0, 10));
+        var page = workflowService.list(fixture.root().getId(), fixture.branch().getId(), null,
+                ChurnRiskHandlingStatus.OPEN, "MEDIUM", PageRequest.of(0, 10));
         assertThat(page.getContent()).singleElement().satisfies(item ->
                 assertThat(item.studentName()).isEqualTo(fixture.student().getFullName()));
+        assertThat(workflowService.list(fixture.root().getId(), fixture.branch().getId(), null,
+                null, "HIGH", PageRequest.of(0, 10))).isEmpty();
         assertThatThrownBy(() -> workflowService.get(snapshot.getId(), fixture.root().getId(), fixture.otherBranch().getId()))
                 .isInstanceOf(ForbiddenException.class);
+
+        var edited = workflowService.updateMessageDraft(snapshot.getId(),
+                "Hello, we would like to listen and support Bé Minh together.",
+                fixture.root().getId(), fixture.branch().getId());
+        assertThat(edited.messageDraft()).contains("listen and support");
 
         var contacted = workflowService.updateStatus(snapshot.getId(), "CONTACTED", "Family called",
                 fixture.root().getId(), fixture.branch().getId(), fixture.branchOwner().getId());
@@ -115,6 +122,16 @@ class ChurnRiskWorkflowIntegrationTest {
                 fixture.root().getId(), fixture.branch().getId(), fixture.branchOwner().getId()))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Invalid churn risk status transition");
+
+        assertThat(workflowService.evaluateMaturedOutcomes(AS_OF.plusDays(60))).isEqualTo(1);
+        var summary = workflowService.dashboard(fixture.root().getId(), fixture.branch().getId(), null,
+                AS_OF.plusDays(60));
+        assertThat(summary.totalSnapshots()).isEqualTo(1);
+        assertThat(summary.resolvedCount()).isEqualTo(1);
+        assertThat(summary.outcome60Days().contacted().evaluated()).isEqualTo(1);
+        assertThat(summary.outcome60Days().contacted().retentionRatePercent()).isEqualTo(100.0);
+        assertThat(summary.branches()).singleElement().satisfies(branch ->
+                assertThat(branch.id()).isEqualTo(fixture.branch().getId()));
     }
 
     @Test

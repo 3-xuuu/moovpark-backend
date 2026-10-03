@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.ChurnRiskResponses.Dashboard;
 import com.moovpark.moovparkbackend.dto.request.ChurnRiskRequests.UpdateHandlingStatusRequest;
+import com.moovpark.moovparkbackend.dto.request.ChurnRiskRequests.UpdateMessageDraftRequest;
+import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.DashboardSummary;
 import com.moovpark.moovparkbackend.dto.response.ChurnRiskSnapshotResponses.SnapshotDetail;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.ChurnRiskHandlingStatus;
@@ -59,11 +61,25 @@ public class ChurnRiskController {
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] List persisted weekly churn-risk snapshots")
     public ResponseEntity<Page<SnapshotDetail>> listSnapshots(
+            @RequestParam(required = false) Integer branchId,
             @RequestParam(required = false) ChurnRiskHandlingStatus status,
+            @RequestParam(required = false) String level,
             @PageableDefault(size = 20, sort = {"assessmentWeek", "score"}, direction = DESC) Pageable pageable,
             @AuthenticationPrincipal User user) {
         CallerContext caller = callerContextService.resolve(user);
-        return ResponseEntity.ok(workflowService.list(caller.rootId(), caller.branchId(), status, pageable));
+        return ResponseEntity.ok(workflowService.list(
+                caller.rootId(), caller.branchId(), branchId, status, level, pageable));
+    }
+
+    @GetMapping("/dashboard")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Churn-risk dashboard counters and frozen 60-day retention outcomes")
+    public ResponseEntity<DashboardSummary> dashboard(
+            @RequestParam(required = false) Integer branchId,
+            @AuthenticationPrincipal User user) {
+        CallerContext caller = callerContextService.resolve(user);
+        return ResponseEntity.ok(workflowService.dashboard(
+                caller.rootId(), caller.branchId(), branchId, LocalDate.now()));
     }
 
     @GetMapping("/snapshots/{id}")
@@ -86,5 +102,17 @@ public class ChurnRiskController {
         CallerContext caller = callerContextService.resolve(user);
         return ResponseEntity.ok(workflowService.updateStatus(id, request.status(), request.note(),
                 caller.rootId(), caller.branchId(), user.getId()));
+    }
+
+    @PatchMapping("/snapshots/{id}/message-draft")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Edit a parent outreach draft before contact")
+    public ResponseEntity<SnapshotDetail> updateMessageDraft(
+            @PathVariable Integer id,
+            @Valid @RequestBody UpdateMessageDraftRequest request,
+            @AuthenticationPrincipal User user) {
+        CallerContext caller = callerContextService.resolve(user);
+        return ResponseEntity.ok(workflowService.updateMessageDraft(
+                id, request.messageDraft(), caller.rootId(), caller.branchId()));
     }
 }

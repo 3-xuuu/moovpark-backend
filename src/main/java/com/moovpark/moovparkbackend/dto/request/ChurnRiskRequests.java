@@ -15,4 +15,10 @@ public final class ChurnRiskRequests {
             @Size(max = 2000)
             String note
     ) {}
+
+    public record UpdateMessageDraftRequest(
+            @NotBlank
+            @Size(max = 2000)
+            String messageDraft
+    ) {}
 }

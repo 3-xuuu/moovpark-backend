@@ -92,6 +92,12 @@ public class StudentChurnRiskSnapshot extends BaseEntity {
     @Column(name = "contacted_at")
     private LocalDateTime contactedAt;
 
+    @Column(name = "retained_after_60_days")
+    private Boolean retainedAfter60Days;
+
+    @Column(name = "outcome_evaluated_at")
+    private LocalDateTime outcomeEvaluatedAt;
+
     @Column(length = 120)
     private String model;
 
