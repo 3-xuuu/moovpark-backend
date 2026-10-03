@@ -14,6 +14,36 @@ import java.time.LocalDateTime;
 @Repository
 public interface ReviewRepository extends JpaRepository<Review, Integer> {
 
+    interface SatisfactionReadinessRow {
+        Integer getBranchId();
+        Long getTotalRatings();
+        Long getCommentCount();
+        Long getLowRatingCount();
+        Long getRatingSum();
+        Double getAverageRating();
+    }
+
+    @Query(value = """
+            SELECT COALESCE(r.branch_id, r.partner_id) AS branchId,
+                   COUNT(*) AS totalRatings,
+                   COUNT(*) FILTER (WHERE NULLIF(BTRIM(r.comment), '') IS NOT NULL) AS commentCount,
+                   COUNT(*) FILTER (WHERE r.rating <= 2) AS lowRatingCount,
+                   COALESCE(SUM(r.rating), 0) AS ratingSum,
+                   AVG(r.rating) AS averageRating
+            FROM reviews r
+            WHERE r.partner_id = :rootId
+              AND (:branchId IS NULL OR r.branch_id = :branchId)
+              AND r.created_at >= :from
+              AND r.created_at < :toExclusive
+            GROUP BY COALESCE(r.branch_id, r.partner_id)
+            ORDER BY branchId
+            """, nativeQuery = true)
+    List<SatisfactionReadinessRow> satisfactionReadiness(
+            @Param("rootId") Integer rootId,
+            @Param("branchId") Integer branchId,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive);
+
     interface BranchPeriodRatingRow {
         Integer getBranchId();
         Double getCurValue();

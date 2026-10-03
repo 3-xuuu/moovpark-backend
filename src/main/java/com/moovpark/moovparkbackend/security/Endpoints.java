@@ -651,6 +651,11 @@ public class Endpoints {
             "/api/churn-risks", "/api/churn-risks/**",
     };
 
+    /** Internal satisfaction evidence and aggregates. Parent and teacher access stays forbidden. */
+    public static final String[] SATISFACTION_INSIGHT_ROUTES = {
+            "/api/satisfaction-insights", "/api/satisfaction-insights/**",
+    };
+
     /**
      * ROLE-AUDIT Đợt F2 (23/09/2026): domain riêng + bản đồ 2D là cấu hình hạ
      * tầng/thương hiệu của CẢ CHUỖI, không phải việc vận hành hàng ngày —
