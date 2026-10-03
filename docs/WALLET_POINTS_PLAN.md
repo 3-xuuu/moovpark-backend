@@ -22,7 +22,7 @@
 | W1 | BE nền: bảng, sổ điểm, chương trình điểm, gói nạp, danh mục món | ✅ Xong 2026-10-03 · commit `dd768ae`, **đã merge `main` 2026-10-03** (`024c7a9`, full suite 1024 test xanh) · migration **V22** (đổi số từ V21 khi merge) · chi tiết §7.5 |
 | W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | ✅ Xong, **đã lên `main` 2026-10-03** (`1fea12a`, full suite 1032 test xanh) · migration **V23** · chi tiết §7.6 |
 | W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | ✅ Xong, **đã lên `main` 2026-10-03** (`e1a8ff7`, full suite 1040 test xanh) · migration **V24** · chi tiết §7.7 |
-| W4 | Admin web (Ví điểm, Quầy thu điểm) + chế độ "Thu điểm" ở staff web | ✅ Admin web + API quản lý xong 2026-10-03 (BE `9c968fd`, web `8cc5e6d`) · ⏳ staff web chưa làm (repo không có trong session) · chi tiết §7.8 |
+| W4 | Admin web (Ví điểm, Quầy thu điểm) | ✅ Admin web + API quản lý, **đã lên `main` 2026-10-03** (BE `9c968fd`, web `8cc5e6d`) · ❌ bỏ chế độ "Thu điểm" ở staff web (§7.8) · chi tiết §7.8 |
 | W5 | Màn ví mới ở app phụ huynh và app giáo viên | 📝 Chưa làm |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | 💡 Sau khi kế toán chọn nhà cung cấp |
@@ -334,7 +334,7 @@ Tặng điểm thưởng (khuyến mãi, bồi thường): chỉ chủ tổ hợ
    - sống 90 giây, dùng được 1 lần;
    - mang **trần điểm** do khách chọn. Mặc định bằng trần không cần PIN (ví dụ 300 điểm); muốn cao hơn thì nhập PIN
      trong app trước khi hiện QR.
-2. Lễ tân ở quầy quét QR (staff.moovpark.com bằng camera, hoặc máy quét ở admin web). Màn hình hiện tên, ảnh đại diện
+2. Lễ tân ở quầy quét QR bằng Quầy thu điểm trên admin web (máy quét kiểu bàn phím hoặc dán mã). Màn hình hiện tên, ảnh đại diện
    và số điểm **dùng được tại quầy này** (điểm thưởng chỉ được tính nếu quầy nhận).
 3. Lễ tân chọn món trong danh mục của quầy (hoặc nhập số điểm), rồi bấm **Trừ điểm**.
 4. BE làm trong **một transaction**: khoá dòng ví; kiểm số dư, trần của QR, trạng thái ví; trừ điểm; ghi sổ điểm, đơn
@@ -506,8 +506,8 @@ chắc app cũ không còn người dùng.
   lại yêu cầu hoá đơn ở luồng nạp.
 - `plan_limits.allow_points` + feature mới trong `PlanQuotaValidator`; FE đọc qua `/subscription/plan-usage`.
 - Q9 = lễ tân: **không** thêm `StaffRole`. Quyền quầy lấy theo `StaffRole.RECEPTION` (+ chủ tổ hợp, chủ khu cho thuê):
-  BE kiểm vai trò ở endpoint `/pos/**`; web thêm `/admin/points/pos` vào `ROLE_ALLOWED_ROUTES[RECEPTION]`; staff web hiện
-  chế độ "Thu điểm" khi `role = RECEPTION` (profile đăng nhập đã trả `staff.getRole()`).
+  BE kiểm vai trò ở endpoint `/pos/**`; web thêm `/admin/points/pos` vào `ROLE_ALLOWED_ROUTES[RECEPTION]`. Staff web không
+  có chế độ thu điểm (xem §7.8).
 - `security/Endpoints.java`: đăng ký các nhóm URL mới.
 - Khoá dòng ví: khi làm W1 đổi từ `findByIdForUpdate` sang `EntityManager.refresh(ví, PESSIMISTIC_WRITE)` — xem §7.5.
 
@@ -663,9 +663,13 @@ cùng khoá; phạm vi quầy; huỷ đơn và quyền huỷ; PIN và khoá PIN;
 - Đã chạy: `tsc` 0 lỗi, eslint, `verify:dictionaries`, `verify:role-permissions`, `verify:admin-edge-guard`, `next build`.
   **Chưa** bấm thử trên trình duyệt với BE thật.
 
-**Còn lại:** staff web chế độ "Thu điểm" (camera quét QR) — repo `moovpark-staff-web` không có trong session; trang chờ
-`/admin/marketplace` chưa bỏ / chuyển hướng; tab Doanh thu chưa có dòng "Tiền nạp điểm khách chưa tiêu" (§5.1, số đã có ở
-Tổng quan Ví điểm).
+**Bỏ (chốt 2026-10-03): chế độ "Thu điểm" ở staff web.** Staff web (staff.moovpark.com) trên thực tế chỉ dành cho **quét
+cổng** (`GATE_SCANNER` — admin web chặn vai trò này nên họ chỉ vào được staff web). Lễ tân làm việc trên admin web. Q9 đã
+chốt quét cổng **không** trừ điểm → staff web không có ai dùng chế độ này. Lễ tân dùng Quầy thu điểm trên admin web; nếu
+sau này cần quét bằng camera điện thoại thì thêm vào màn quầy của admin web, không mở staff web cho lễ tân.
+
+**Còn lại:** trang chờ `/admin/marketplace` chưa bỏ / chuyển hướng; tab Doanh thu chưa có dòng "Tiền nạp điểm khách chưa
+tiêu" (§5.1, số đã có ở Tổng quan Ví điểm).
 
 ---
 
@@ -677,7 +681,7 @@ Tổng quan Ví điểm).
 | **W1** | Bảng, chương trình điểm, gói nạp, danh mục, dịch vụ ví (cộng / trừ / sổ), cờ gói, test đồng thời — **xong 2026-10-03, xem §7.5** | BE | V22 |
 | **W2** | Nạp: app (cổng), chuyển khoản (ảnh), tại quầy; hoá đơn; Collection Hub; thông báo — **code xong 2026-10-03, §7.6** | BE | V23: `point_topups`, `invoices.point_topup_id` |
 | **W3** | Trả: pay token, trừ / huỷ tại quầy, sổ doanh thu, đối soát, royalty theo Q6, job hết hạn điểm thưởng — **code xong 2026-10-03, §7.7** | BE | V24 |
-| **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ. Staff web: chế độ "Thu điểm" cho lễ tân | moovpark-web, moovpark-staff-web | — |
+| **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ. ~~Staff web: chế độ "Thu điểm"~~ — bỏ, xem §7.8 | BE, moovpark-web | — |
 | **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ | family-web, teacher-web, mobile-rn (family + teacher) | — |
 | **W6** | Mở rộng: Q8, Q10, Q11, Q12; mua vé MoovPass bằng điểm; chiến dịch thưởng | Nhiều repo | Tuỳ việc |
 | **W7** | Tích hợp nhà cung cấp hoá đơn điện tử (khởi tạo từ máy tính tiền) để Quầy thu điểm tự lập hoá đơn từng đơn — sau khi kế toán chọn nhà cung cấp và Cục Thuế trả lời công văn | BE (+ web hiện trạng thái hoá đơn) | Có thể có |
@@ -706,7 +710,7 @@ Sau W4 có thể demo nội bộ: nạp tại quầy + trừ tại quầy, chưa
 | App | Đợt | Việc |
 |---|---|---|
 | admin.moovpark.com (`moovpark-web`) | W4 | Menu, Ví điểm, Quầy thu điểm, màn tài chính; MoovPark admin bật cờ gói |
-| staff.moovpark.com (`moovpark-staff-web`) | W4 | Chế độ "Thu điểm" cho lễ tân: camera quét QR của khách. Quét cổng giữ nguyên |
+| staff.moovpark.com (`moovpark-staff-web`) | — | Không đổi. App chỉ dành cho quét cổng; quét cổng không trừ điểm (Q9) — xem §7.8 |
 | family.moovpark.com + app RN phụ huynh | W5 | Màn ví mới thay màn trang trí |
 | teacher.moovpark.com + app RN giáo viên | W5 | Màn ví mới |
 | Website tenant | — | Không đổi ở bản đầu (W6 có thể bán gói nạp online) |
