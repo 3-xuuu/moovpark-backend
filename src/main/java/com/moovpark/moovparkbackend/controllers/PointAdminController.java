@@ -1,0 +1,141 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.PointRequests.AdjustWalletRequest;
+import com.moovpark.moovparkbackend.dto.request.PointRequests.WalletReasonRequest;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.CustomerView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderPage;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PointsSummaryView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupPage;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletDetailView;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.points.PointAdminService;
+import com.moovpark.moovparkbackend.services.points.PointAdminService.RefundResult;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Quản lý ví điểm của tổ hợp (docs/WALLET_POINTS_PLAN.md W4, §5.1 — tab Tổng quan, Ví khách, Giao dịch).
+ * Cửa ngoài ở URL mở cho chủ, lễ tân, kế toán; ai thấy / sửa gì do {@link PointAdminService} quyết.
+ *
+ * <p>Kỳ mặc định = tháng hiện tại, để màn hình mở ra luôn có số mà không phải chọn ngày.</p>
+ */
+@RestController
+@RequestMapping("/api/partner/points")
+@RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('COMPLEX','PARTNER','RECEPTION','ACCOUNTANT')")
+@Tag(name = "Partner - Points admin", description = "Customer wallets, orders, top-ups, summary, order statement")
+public class PointAdminController {
+
+    private final CallerContextService callerContextService;
+    private final PointAdminService adminService;
+
+    @Operation(summary = "Find parents / teachers of the complex by name, phone or email, with their balance")
+    @GetMapping("/customers")
+    public List<CustomerView> customers(@RequestParam(required = false) String q, @AuthenticationPrincipal User user) {
+        return adminService.searchCustomers(callerContextService.resolve(user), q);
+    }
+
+    @Operation(summary = "Wallet detail: latest movements and orders (owner / accountant)")
+    @GetMapping("/wallets/{walletId}")
+    public WalletDetailView wallet(@PathVariable Integer walletId, @AuthenticationPrincipal User user) {
+        return adminService.walletDetail(callerContextService.resolve(user), walletId);
+    }
+
+    @Operation(summary = "Lock a wallet: no new QR, no charge, no top-up")
+    @PostMapping("/wallets/{walletId}/lock")
+    public CustomerView lock(@PathVariable Integer walletId, @Valid @RequestBody WalletReasonRequest request,
+                             @AuthenticationPrincipal User user) {
+        return adminService.setLocked(callerContextService.resolve(user), walletId, true, request.reason());
+    }
+
+    @Operation(summary = "Unlock a wallet")
+    @PostMapping("/wallets/{walletId}/unlock")
+    public CustomerView unlock(@PathVariable Integer walletId, @Valid @RequestBody WalletReasonRequest request,
+                               @AuthenticationPrincipal User user) {
+        return adminService.setLocked(callerContextService.resolve(user), walletId, false, request.reason());
+    }
+
+    @Operation(summary = "Adjust paid points (±) or grant bonus points (owner only)")
+    @PostMapping("/wallets/{walletId}/adjustments")
+    public CustomerView adjust(@PathVariable Integer walletId, @Valid @RequestBody AdjustWalletRequest request,
+                               @AuthenticationPrincipal User user) {
+        return adminService.adjust(callerContextService.resolve(user), user.getId(), walletId, request);
+    }
+
+    @Operation(summary = "Refund all unspent paid points and cancel bonus points; pay the customer outside the system")
+    @PostMapping("/wallets/{walletId}/refunds")
+    public RefundResult refund(@PathVariable Integer walletId, @Valid @RequestBody WalletReasonRequest request,
+                               @AuthenticationPrincipal User user) {
+        return adminService.refund(callerContextService.resolve(user), user.getId(), walletId, request.reason());
+    }
+
+    @Operation(summary = "Point orders in a period (zone owners see their own zone only)")
+    @GetMapping("/orders")
+    public OrderPage orders(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                            @RequestParam(required = false) Integer sellerNodeId,
+                            @RequestParam(required = false) PointOrderStatus status,
+                            @RequestParam(defaultValue = "0") int page,
+                            @RequestParam(defaultValue = "20") int size,
+                            @AuthenticationPrincipal User user) {
+        return adminService.orders(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to),
+                sellerNodeId, status, page, size);
+    }
+
+    /** Bảng kê để lập hoá đơn (Q7) — CSV, mỗi dòng một món. */
+    @Operation(summary = "Order statement as CSV for invoicing (one row per item)")
+    @GetMapping("/orders/export")
+    public ResponseEntity<byte[]> exportOrders(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer sellerNodeId,
+            @AuthenticationPrincipal User user) {
+        LocalDate f = fromOrMonthStart(from);
+        LocalDate t = toOrToday(to);
+        byte[] csv = adminService.exportOrdersCsv(callerContextService.resolve(user), f, t, sellerNodeId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-orders_" + f + "_" + t + ".csv\"")
+                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(csv);
+    }
+
+    @Operation(summary = "Paid top-ups in a period (owner / accountant)")
+    @GetMapping("/topups")
+    public TopupPage topups(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                            @RequestParam(defaultValue = "0") int page,
+                            @RequestParam(defaultValue = "20") int size,
+                            @AuthenticationPrincipal User user) {
+        return adminService.topups(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to), page, size);
+    }
+
+    @Operation(summary = "Points overview: outstanding points, top-ups, spending by seller (owner / accountant)")
+    @GetMapping("/reports/summary")
+    public PointsSummaryView summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                     @AuthenticationPrincipal User user) {
+        return adminService.summary(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to));
+    }
+
+    private static LocalDate fromOrMonthStart(LocalDate from) {
+        return from != null ? from : LocalDate.now().withDayOfMonth(1);
+    }
+
+    private static LocalDate toOrToday(LocalDate to) {
+        return to != null ? to : LocalDate.now();
+    }
+}

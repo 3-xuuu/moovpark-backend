@@ -32,4 +32,21 @@ public interface PointTopupRepository extends JpaRepository<PointTopup, Integer>
             com.moovpark.moovparkbackend.models.enums.PointTopupChannel channel,
             com.moovpark.moovparkbackend.models.enums.PointTopupStatus status,
             java.time.LocalDateTime from, java.time.LocalDateTime to);
+
+    /** Lần nạp đã thu tiền trong kỳ (W4: màn Giao dịch, báo cáo). */
+    org.springframework.data.domain.Page<PointTopup> findByRootPartnerIdAndStatusAndPaidAtBetweenOrderByPaidAtDesc(
+            Integer rootPartnerId, com.moovpark.moovparkbackend.models.enums.PointTopupStatus status,
+            java.time.LocalDateTime from, java.time.LocalDateTime to,
+            org.springframework.data.domain.Pageable pageable);
+
+    /** [Σ tiền nạp, số lần nạp] đã thu trong kỳ. */
+    @Query("""
+            SELECT COALESCE(SUM(t.amount), 0), COUNT(t) FROM PointTopup t
+            WHERE t.rootPartnerId = :rootId
+              AND t.status = com.moovpark.moovparkbackend.models.enums.PointTopupStatus.PAID
+              AND t.paidAt BETWEEN :from AND :to
+            """)
+    List<Object[]> paidTotals(@Param("rootId") Integer rootId,
+                              @Param("from") java.time.LocalDateTime from,
+                              @Param("to") java.time.LocalDateTime to);
 }

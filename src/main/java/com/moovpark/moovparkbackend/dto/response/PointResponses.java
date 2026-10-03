@@ -192,4 +192,68 @@ public class PointResponses {
             String imageUrl,
             boolean acceptsBonus
     ) {}
+
+    // ───────────────────────────── W4: quản lý ─────────────────────────────
+
+    /** Kết quả tìm khách ở quầy / màn Ví khách. {@code walletId} null = chưa có ví (chưa nạp lần nào). */
+    public record CustomerView(
+            PointWalletOwnerType ownerType,
+            Integer ownerId,
+            String name,
+            String phone,
+            Integer walletId,
+            int paidBalance,
+            int bonusBalance,
+            PointWalletStatus status
+    ) {}
+
+    public record WalletDetailView(
+            CustomerView customer,
+            String unitName,
+            BigDecimal faceValue,
+            String currencyCode,
+            boolean pinSet,
+            List<LedgerEntryView> ledger,
+            List<OrderView> recentOrders
+    ) {}
+
+    public record OrderPage(List<OrderView> items, int page, int size, long total, int totalPages) {}
+
+    public record TopupPage(List<TopupView> items, int page, int size, long total, int totalPages) {}
+
+    /** Doanh thu tiêu điểm của một người bán trong kỳ. */
+    public record SellerSummary(
+            Integer sellerNodeId,
+            String sellerName,
+            OperatedBy operatedBy,
+            int orderCount,
+            int paidPoints,
+            int bonusPoints,
+            BigDecimal moneyValue
+    ) {}
+
+    /**
+     * Tổng quan ví điểm của tổ hợp (W4, §5.1).
+     *
+     * @param outstandingValue điểm nạp đang lưu hành × mệnh giá = tiền tổ hợp đang nợ khách
+     * @param bonusSpentPoints điểm thưởng đã tiêu trong kỳ — chi phí khuyến mãi
+     */
+    public record PointsSummaryView(
+            LocalDate from,
+            LocalDate to,
+            String unitName,
+            String currencyCode,
+            long walletCount,
+            long outstandingPaidPoints,
+            BigDecimal outstandingValue,
+            long outstandingBonusPoints,
+            long bonusExpiringIn7Days,
+            BigDecimal topupAmount,
+            long topupCount,
+            int orderCount,
+            int spentPaidPoints,
+            int bonusSpentPoints,
+            BigDecimal spentValue,
+            List<SellerSummary> bySeller
+    ) {}
 }

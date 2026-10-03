@@ -31,4 +31,18 @@ public interface PointWalletRepository extends JpaRepository<PointWallet, Intege
     int insertIfAbsent(@Param("rootPartnerId") Integer rootPartnerId,
                        @Param("ownerType") String ownerType,
                        @Param("ownerId") Integer ownerId);
+
+    /** Ví của nhiều chủ cùng loại ở một tổ hợp — màn tìm khách, batch không N+1. */
+    java.util.List<PointWallet> findByRootPartnerIdAndOwnerTypeAndOwnerIdIn(
+            Integer rootPartnerId, PointWalletOwnerType ownerType, java.util.Collection<Integer> ownerIds);
+
+    /**
+     * Điểm đang lưu hành của một tổ hợp (W4): [Σ điểm nạp, Σ điểm thưởng, số ví]. Σ điểm nạp × mệnh giá =
+     * tiền tổ hợp đang nợ khách (§3.1).
+     */
+    @Query("""
+            SELECT COALESCE(SUM(w.paidBalance), 0), COALESCE(SUM(w.bonusBalance), 0), COUNT(w)
+            FROM PointWallet w WHERE w.rootPartnerId = :rootId
+            """)
+    java.util.List<Object[]> outstanding(@Param("rootId") Integer rootId);
 }

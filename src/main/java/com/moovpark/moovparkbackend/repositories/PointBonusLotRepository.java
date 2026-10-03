@@ -19,4 +19,14 @@ public interface PointBonusLotRepository extends JpaRepository<PointBonusLot, In
             WHERE l.remainingPoints > 0 AND l.expiresAt <= :now
             """)
     List<Integer> findWalletIdsWithExpiredLots(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
+    /** Điểm thưởng còn hiệu lực của một tổ hợp sẽ hết hạn trước {@code until} (báo cáo W4). */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT COALESCE(SUM(l.remainingPoints), 0) FROM PointBonusLot l, PointWallet w
+            WHERE w.id = l.walletId AND w.rootPartnerId = :rootId
+              AND l.remainingPoints > 0 AND l.expiresAt > :now AND l.expiresAt <= :until
+            """)
+    long sumExpiringBetween(@org.springframework.data.repository.query.Param("rootId") Integer rootId,
+                            @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now,
+                            @org.springframework.data.repository.query.Param("until") java.time.LocalDateTime until);
 }

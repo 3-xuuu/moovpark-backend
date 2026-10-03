@@ -311,6 +311,37 @@ public class PointWalletService {
         return entry;
     }
 
+    // ───────────────────────────── hoàn tiền ─────────────────────────────
+
+    /**
+     * Hoàn tiền (§4.3, Q5): trừ HẾT điểm nạp còn lại và huỷ điểm thưởng, trong một dòng sổ {@code REFUND}.
+     * Số điểm đọc SAU khi khoá ví và trừ lô quá hạn — đọc trước khi khoá thì một đơn trừ chen giữa sẽ làm
+     * con số hoàn sai. Tổ hợp chi tiền ngoài hệ thống theo {@code paidDelta} của dòng trả về.
+     *
+     * @return dòng REFUND, hoặc {@code null} khi ví không còn điểm nào
+     */
+    @Transactional
+    public PointLedgerEntry refundAll(Integer walletId, Integer actorUserId, String idempotencyKey, String note) {
+        PointWallet wallet = lockWallet(walletId);
+        PointLedgerEntry replay = replayed(idempotencyKey, wallet);
+        if (replay != null) return replay;
+        List<PointBonusLot> openLots = expireDueLots(wallet, actorUserId);
+        int paid = wallet.getPaidBalance();
+        int bonus = wallet.getBonusBalance();
+        if (paid + bonus == 0) return null;
+
+        Map<Integer, Integer> lotUses = consumeLots(openLots, bonus);
+        wallet.setPaidBalance(0);
+        wallet.setBonusBalance(0);
+        walletRepository.save(wallet);
+        PointLedgerEntry entry = record(wallet, PointLedgerEntryType.REFUND, -paid, -bonus, null, actorUserId,
+                idempotencyKey, note);
+        lotUses.forEach((lotId, used) -> lotUseRepository.save(PointLedgerLotUse.builder()
+                .ledgerId(entry.getId()).lotId(lotId).points(used).build()));
+        log.info("Points refunded: wallet={}, -{} paid, -{} bonus", wallet.getId(), paid, bonus);
+        return entry;
+    }
+
     // ───────────────────────────── hết hạn ─────────────────────────────
 
     /**

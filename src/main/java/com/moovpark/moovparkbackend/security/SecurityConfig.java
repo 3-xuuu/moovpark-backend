@@ -305,6 +305,8 @@ public class SecurityConfig {
                         // Ví điểm — quầy (W2): lễ tân / kế toán ghi được; service kiểm node + vai trò.
                         .requestMatchers(Endpoints.POINTS_POS_ROUTES)
                         .hasAnyRole("COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        .requestMatchers(Endpoints.POINTS_WALLET_ROUTES)
+                        .hasAnyRole("COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         // Ví điểm (W1): đọc cho chủ + lễ tân + kế toán, ghi chỉ tài khoản chủ.
                         .requestMatchers(HttpMethod.GET, Endpoints.POINTS_ROUTES)
                         .hasAnyRole("COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")

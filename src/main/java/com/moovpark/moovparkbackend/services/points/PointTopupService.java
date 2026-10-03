@@ -516,7 +516,8 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         }
     }
 
-    private List<TopupView> toViews(List<PointTopup> topups) {
+    /** Package-private: PointAdminService dựng cùng view cho màn quản lý. */
+    List<TopupView> toViews(List<PointTopup> topups) {
         if (topups.isEmpty()) return List.of();
         Map<Integer, Integer> invoiceByTopup = invoiceRepository.findByPointTopupIdIn(
                         topups.stream().map(PointTopup::getId).toList()).stream()

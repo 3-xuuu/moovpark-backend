@@ -582,7 +582,8 @@ public class PointRedemptionService {
         }
     }
 
-    private List<OrderView> toViews(List<PointOrder> orders) {
+    /** Package-private: PointAdminService dựng cùng view cho màn quản lý. */
+    List<OrderView> toViews(List<PointOrder> orders) {
         if (orders.isEmpty()) return List.of();
         Map<Integer, List<PointOrderItem>> lines = orderItemRepository.findByOrderIdInOrderByIdAsc(
                         orders.stream().map(PointOrder::getId).toList()).stream()

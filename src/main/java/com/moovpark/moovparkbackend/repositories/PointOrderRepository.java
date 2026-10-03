@@ -24,4 +24,37 @@ public interface PointOrderRepository extends JpaRepository<PointOrder, Integer>
 
     List<PointOrder> findByStaffUserIdAndRootPartnerIdAndCreatedAtBetweenOrderByCreatedAtDesc(
             Integer staffUserId, Integer rootPartnerId, LocalDateTime from, LocalDateTime to);
+
+    /** Danh sách đơn cho màn Giao dịch (W4). {@code sellerNodeId} / {@code status} null = mọi. */
+    @Query("""
+            SELECT o FROM PointOrder o
+            WHERE o.rootPartnerId = :rootId
+              AND o.createdAt BETWEEN :from AND :to
+              AND (:sellerNodeId IS NULL OR o.sellerNodeId = :sellerNodeId)
+              AND (:status IS NULL OR o.status = :status)
+            ORDER BY o.createdAt DESC, o.id DESC
+            """)
+    org.springframework.data.domain.Page<PointOrder> search(
+            @Param("rootId") Integer rootId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("sellerNodeId") Integer sellerNodeId,
+            @Param("status") com.moovpark.moovparkbackend.models.enums.PointOrderStatus status,
+            org.springframework.data.domain.Pageable pageable);
+
+    /** Bảng kê / báo cáo: mọi đơn ĐÃ HOÀN THÀNH trong kỳ, cũ trước. */
+    @Query("""
+            SELECT o FROM PointOrder o
+            WHERE o.rootPartnerId = :rootId
+              AND o.status = com.moovpark.moovparkbackend.models.enums.PointOrderStatus.COMPLETED
+              AND o.createdAt BETWEEN :from AND :to
+              AND (:sellerNodeId IS NULL OR o.sellerNodeId = :sellerNodeId)
+            ORDER BY o.createdAt ASC, o.id ASC
+            """)
+    List<PointOrder> findCompleted(@Param("rootId") Integer rootId,
+                                   @Param("from") LocalDateTime from,
+                                   @Param("to") LocalDateTime to,
+                                   @Param("sellerNodeId") Integer sellerNodeId);
+
+    List<PointOrder> findTop20ByWalletIdOrderByCreatedAtDesc(Integer walletId);
 }

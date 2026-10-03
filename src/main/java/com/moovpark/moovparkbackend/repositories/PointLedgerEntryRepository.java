@@ -20,4 +20,6 @@ public interface PointLedgerEntryRepository extends JpaRepository<PointLedgerEnt
     /** Dòng REDEEM của một đơn tiêu điểm ({@code ref_id} = point_orders.id). */
     Optional<PointLedgerEntry> findFirstByWalletIdAndEntryTypeAndRefId(
             Integer walletId, com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType entryType, Integer refId);
+
+    List<PointLedgerEntry> findTop100ByWalletIdOrderByIdDesc(Integer walletId);
 }

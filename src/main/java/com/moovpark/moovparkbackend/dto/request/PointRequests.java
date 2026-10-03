@@ -135,4 +135,19 @@ public class PointRequests {
     public record VoidOrderRequest(
             @NotBlank @Size(max = 500) String reason
     ) {}
+
+    /** Khoá / mở ví (W4): khách báo mất điện thoại, nghi gian lận. Bắt buộc lý do. */
+    public record WalletReasonRequest(
+            @NotBlank @Size(max = 500) String reason
+    ) {}
+
+    /**
+     * Điều chỉnh ví (W4). {@code bonus=false}: cộng / trừ điểm NẠP (sửa sai, có audit). {@code bonus=true}:
+     * tặng điểm thưởng — chỉ số dương, chỉ chủ tổ hợp.
+     */
+    public record AdjustWalletRequest(
+            @NotNull Integer points,
+            boolean bonus,
+            @NotBlank @Size(max = 500) String reason
+    ) {}
 }

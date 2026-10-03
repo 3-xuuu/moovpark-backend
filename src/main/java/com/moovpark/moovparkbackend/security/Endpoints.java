@@ -688,6 +688,15 @@ public class Endpoints {
             "/api/partner/points/pos", "/api/partner/points/pos/**",
     };
 
+    /**
+     * Ví điểm — thao tác trên ví khách (W4: khoá / mở, điều chỉnh, hoàn). Lễ tân gắn tổ hợp khoá ví được, kế toán
+     * điều chỉnh / hoàn được — nên phải khai TRƯỚC {@link #POINTS_ROUTES} (ghi chỉ tài khoản chủ). Service chặn
+     * tiếp theo vai trò + node.
+     */
+    public static final String[] POINTS_WALLET_ROUTES = {
+            "/api/partner/points/wallets/**",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/certificate-templates", "/api/certificate-templates/**",
