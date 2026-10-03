@@ -55,6 +55,9 @@ public class AiServiceClient {
             return auth(spec)
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (req, res) -> {
+                        if (res.getStatusCode().value() == 402) {
+                            throw new BusinessException("AI_CREDITS_EXHAUSTED", "AI credits are insufficient.");
+                        }
                         throw new BusinessException("AI service " + what + " failed: " + res.getStatusCode());
                     })
                     .body(JsonNode.class);
@@ -126,6 +129,12 @@ public class AiServiceClient {
     public JsonNode growthProfile(Map<String, Object> body) {
         return call(rest.post().uri("/api/evaluation/growth-profile")
                 .contentType(MediaType.APPLICATION_JSON).body(body), "growth profile");
+    }
+
+    /** Evidence-bound churn explanation; ai-service owns one-credit reserve/settle. */
+    public JsonNode churnExplanation(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/churn-explanation")
+                .contentType(MediaType.APPLICATION_JSON).body(body), "churn explanation");
     }
 
     // ── Usage (plan §16.7) ───────────────────────────────────────────────
