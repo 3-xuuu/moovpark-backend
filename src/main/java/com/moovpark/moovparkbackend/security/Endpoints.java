@@ -669,6 +669,16 @@ public class Endpoints {
             "/api/partner/custom-domain", "/api/partner/custom-domain/**",
     };
 
+    /**
+     * Ví điểm — cấu hình của tổ hợp (docs/WALLET_POINTS_PLAN.md W1). Đọc: chủ tổ hợp / chủ khu, lễ
+     * tân (nạp và thu ở quầy cần gói + món), kế toán. Ghi: chỉ tài khoản chủ. Ai sửa cái gì (chủ tổ hợp:
+     * chương trình, gói, món của tổ hợp và khu tự vận hành; chủ khu cho thuê: món của khu mình) do
+     * service quyết. CENTER không có: ví điểm chỉ cho COMPLEX (Q1).
+     */
+    public static final String[] POINTS_ROUTES = {
+            "/api/partner/points", "/api/partner/points/**",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/certificate-templates", "/api/certificate-templates/**",

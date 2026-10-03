@@ -65,6 +65,7 @@ public class AdminPlanLimitRequests {
             Boolean allowLiveSessions,
             Boolean allowCustomDomain,
             Boolean allowAffiliate,
-            Boolean allowPayroll
+            Boolean allowPayroll,
+            Boolean allowPoints
     ) {}
 }

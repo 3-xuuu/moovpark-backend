@@ -1,0 +1,34 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.PointWallet;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface PointWalletRepository extends JpaRepository<PointWallet, Integer> {
+
+    Optional<PointWallet> findByRootPartnerIdAndOwnerTypeAndOwnerId(
+            Integer rootPartnerId, PointWalletOwnerType ownerType, Integer ownerId);
+
+    /**
+     * Tạo ví nếu chưa có. WHY {@code ON CONFLICT DO NOTHING} thay vì bắt lỗi trùng khoá: hai yêu cầu
+     * cùng lúc cho cùng một người (mở app + nạp tại quầy) đều thấy "chưa có ví". Ở Postgres một lỗi
+     * UNIQUE làm hỏng cả transaction đang chạy, nên không thể "bắt rồi đọc lại" — câu lệnh này không
+     * bao giờ lỗi, bên chậm hơn chỉ không chèn gì.
+     */
+    @Modifying
+    @Query(value = """
+            INSERT INTO point_wallets (root_partner_id, owner_type, owner_id)
+            VALUES (:rootPartnerId, :ownerType, :ownerId)
+            ON CONFLICT (root_partner_id, owner_type, owner_id) DO NOTHING
+            """, nativeQuery = true)
+    int insertIfAbsent(@Param("rootPartnerId") Integer rootPartnerId,
+                       @Param("ownerType") String ownerType,
+                       @Param("ownerId") Integer ownerId);
+}

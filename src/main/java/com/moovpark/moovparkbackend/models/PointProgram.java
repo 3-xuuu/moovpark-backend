@@ -1,0 +1,58 @@
+package com.moovpark.moovparkbackend.models;
+
+import jakarta.persistence.*;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/**
+ * Chương trình điểm của một tổ hợp — đúng một dòng cho mỗi root (V21, docs/WALLET_POINTS_PLAN.md
+ * §3.1).
+ *
+ * <p>{@link #faceValue} là giá trị tiền của 1 điểm nạp. Khoá ({@link #faceValueLockedAt}) ở lần đầu
+ * cộng điểm vào một ví: từ đó đổi mệnh giá là đổi giá trị tiền khách đang giữ (luật 7). Muốn "tăng
+ * giá" thì tăng giá điểm của món.</p>
+ */
+@Entity
+@Table(name = "point_programs")
+@Getter
+@Setter
+@SuperBuilder
+@NoArgsConstructor
+@AllArgsConstructor
+public class PointProgram extends BaseEntity {
+
+    @Column(name = "root_partner_id", nullable = false)
+    private Integer rootPartnerId;
+
+    /** Tắt thì không nạp, không tiêu được — tổ hợp cấu hình xong mới bật. */
+    @Column(name = "enabled", nullable = false)
+    private boolean enabled;
+
+    @Column(name = "unit_name", nullable = false, length = 40)
+    private String unitName;
+
+    @Column(name = "face_value", nullable = false, precision = 18, scale = 2)
+    private BigDecimal faceValue;
+
+    /** Theo nước của tổ hợp lúc tạo chương trình; khoá cùng mệnh giá. */
+    @Column(name = "currency_code", nullable = false, length = 3)
+    private String currencyCode;
+
+    @Column(name = "bonus_expiry_days", nullable = false)
+    private int bonusExpiryDays;
+
+    /** Trần điểm NẠP mỗi ví (Q13); {@code null} = không giới hạn. */
+    @Column(name = "max_balance_points")
+    private Integer maxBalancePoints;
+
+    @Column(name = "face_value_locked_at")
+    private LocalDateTime faceValueLockedAt;
+
+    @Transient
+    public boolean isFaceValueLocked() {
+        return faceValueLockedAt != null;
+    }
+}

@@ -302,6 +302,10 @@ public class SecurityConfig {
                         // nằm trong mảng đó, chuyển ra đây thì phải khai TRƯỚC để không lọt
                         // xuống rule rộng hơn.
                         .requestMatchers(Endpoints.TENANT_INFRA_ROUTES).hasAnyRole("CENTER", "COMPLEX")
+                        // Ví điểm (W1): đọc cho chủ + lễ tân + kế toán, ghi chỉ tài khoản chủ.
+                        .requestMatchers(HttpMethod.GET, Endpoints.POINTS_ROUTES)
+                        .hasAnyRole("COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        .requestMatchers(Endpoints.POINTS_ROUTES).hasAnyRole("COMPLEX", "PARTNER")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         // Danh sách chứng chỉ / báo cáo (P0-5): path chính xác, không /**, để

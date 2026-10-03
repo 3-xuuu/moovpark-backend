@@ -1,0 +1,313 @@
+package com.moovpark.moovparkbackend.services.points;
+
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PointBonusLot;
+import com.moovpark.moovparkbackend.models.PointLedgerEntry;
+import com.moovpark.moovparkbackend.models.PointProgram;
+import com.moovpark.moovparkbackend.models.PointWallet;
+import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.PointBonusLotRepository;
+import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Lõi ví điểm (docs/WALLET_POINTS_PLAN.md §3.3, §4, W1) — chỗ DUY NHẤT được đổi số dư ví.
+ *
+ * <p>W1 chưa có endpoint gọi vào đây: nạp điểm (W2) và trừ điểm tại quầy (W3) sẽ gọi
+ * {@link #credit} / {@link #debit} trong transaction của chúng.</p>
+ *
+ * <p><b>Mỗi lần ghi theo đúng thứ tự:</b></p>
+ * <ol>
+ *   <li>Khoá dòng ví ({@code SELECT ... FOR UPDATE}). Hai quầy trừ cùng một ví thì xếp hàng ở đây.</li>
+ *   <li>Đã có dòng sổ cùng {@code idempotencyKey} → trả lại dòng đó, không ghi gì (bấm 2 lần, webhook
+ *       về 2 lần). Kiểm SAU khi khoá, nên yêu cầu trùng chạy song song cũng thấy dòng của bên trước.</li>
+ *   <li>Trừ các lô điểm thưởng đã quá hạn (dòng {@code BONUS_EXPIRE}) — số dư thưởng luôn bằng tổng
+ *       các lô còn hạn trước khi làm bất cứ gì khác.</li>
+ *   <li>Áp thao tác, ghi đúng một dòng sổ kèm số dư sau.</li>
+ * </ol>
+ *
+ * <p><b>WHY khoá bằng {@code EntityManager.refresh(..., PESSIMISTIC_WRITE)}</b> thay vì một
+ * {@code findByIdForUpdate} như các bảng khác: nếu ví đã nằm trong persistence context từ trước (vd
+ * vừa {@link #getOrCreate} trong cùng transaction), truy vấn khoá vẫn trả về bản cũ trong bộ nhớ, và
+ * trừ điểm trên số dư cũ là mất tiền. {@code refresh} có khoá luôn đọc lại từ DB.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PointWalletService {
+
+    private static final Set<PointLedgerEntryType> CREDIT_TYPES = EnumSet.of(
+            PointLedgerEntryType.TOPUP, PointLedgerEntryType.BONUS_GRANT,
+            PointLedgerEntryType.REDEEM_VOID, PointLedgerEntryType.ADJUST);
+    private static final Set<PointLedgerEntryType> DEBIT_TYPES = EnumSet.of(
+            PointLedgerEntryType.REDEEM, PointLedgerEntryType.REFUND, PointLedgerEntryType.ADJUST);
+    /**
+     * Thao tác do khách tạo ra: chương trình phải đang bật và ví không bị khoá. Hoàn tiền, sửa sai,
+     * huỷ đơn vẫn chạy được khi tổ hợp đã tắt chương trình hoặc ví đang khoá — đó là lúc cần chúng.
+     */
+    private static final Set<PointLedgerEntryType> CUSTOMER_FLOWS = EnumSet.of(
+            PointLedgerEntryType.TOPUP, PointLedgerEntryType.BONUS_GRANT, PointLedgerEntryType.REDEEM);
+
+    private final PointWalletRepository walletRepository;
+    private final PointLedgerEntryRepository ledgerRepository;
+    private final PointBonusLotRepository lotRepository;
+    private final PointProgramService programService;
+    private final PartnerRepository partnerRepository;
+    private final ParentRepository parentRepository;
+    private final TeacherRepository teacherRepository;
+    private final EntityManager entityManager;
+
+    /**
+     * Cộng điểm nạp và / hoặc điểm thưởng.
+     *
+     * @param bonusExpiresAt hạn của lô thưởng; {@code null} = hôm nay + hạn của chương trình
+     */
+    public record Credit(Integer walletId, PointLedgerEntryType type, int paidPoints, int bonusPoints,
+                         LocalDateTime bonusExpiresAt, Integer refId, Integer actorUserId,
+                         String idempotencyKey, String note) {}
+
+    /**
+     * Trừ điểm.
+     *
+     * @param allowBonus món nhận điểm thưởng — khi đó trừ điểm thưởng trước (luật 9)
+     */
+    public record Debit(Integer walletId, PointLedgerEntryType type, int points, boolean allowBonus,
+                        Integer refId, Integer actorUserId, String idempotencyKey, String note) {}
+
+    // ───────────────────────────── ví ─────────────────────────────
+
+    /**
+     * Ví của một phụ huynh / giáo viên ở một tổ hợp, tạo nếu chưa có.
+     *
+     * @throws ForbiddenException người đó không thuộc tổ hợp này
+     */
+    @Transactional
+    public PointWallet getOrCreate(Integer rootId, PointWalletOwnerType ownerType, Integer ownerId) {
+        assertOwnerBelongsToRoot(rootId, ownerType, ownerId);
+        return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(rootId, ownerType, ownerId)
+                .orElseGet(() -> {
+                    walletRepository.insertIfAbsent(rootId, ownerType.name(), ownerId);
+                    return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(rootId, ownerType, ownerId)
+                            .orElseThrow(() -> new IllegalStateException("Wallet insert did not stick: root="
+                                    + rootId + ", " + ownerType + "#" + ownerId));
+                });
+    }
+
+    // ───────────────────────────── cộng ─────────────────────────────
+
+    @Transactional
+    public PointLedgerEntry credit(Credit c) {
+        if (!CREDIT_TYPES.contains(c.type())) {
+            throw new IllegalArgumentException("Not a credit entry type: " + c.type());
+        }
+        if (c.paidPoints() < 0 || c.bonusPoints() < 0 || c.paidPoints() + c.bonusPoints() == 0) {
+            throw new IllegalArgumentException("Credit must add a positive number of points.");
+        }
+        if (c.type() == PointLedgerEntryType.BONUS_GRANT && c.paidPoints() != 0) {
+            throw new IllegalArgumentException("A bonus grant cannot add paid points.");
+        }
+
+        PointWallet wallet = lockWallet(c.walletId());
+        PointLedgerEntry replay = replayed(c.idempotencyKey(), wallet);
+        if (replay != null) return replay;
+
+        PointProgram program = programService.requireProgram(wallet.getRootPartnerId());
+        assertCustomerFlowAllowed(c.type(), program, wallet);
+        expireDueLots(wallet, c.actorUserId());
+
+        int paidAfter = wallet.getPaidBalance() + c.paidPoints();
+        if (c.paidPoints() > 0 && program.getMaxBalancePoints() != null && paidAfter > program.getMaxBalancePoints()) {
+            throw new BusinessException("POINT_BALANCE_LIMIT",
+                    "This wallet can hold at most %d paid points.".formatted(program.getMaxBalancePoints()));
+        }
+        programService.lockFaceValueIfNeeded(program);
+
+        wallet.setPaidBalance(paidAfter);
+        wallet.setBonusBalance(wallet.getBonusBalance() + c.bonusPoints());
+        walletRepository.save(wallet);
+        PointLedgerEntry entry = record(wallet, c.type(), c.paidPoints(), c.bonusPoints(),
+                c.refId(), c.actorUserId(), c.idempotencyKey(), c.note());
+
+        if (c.bonusPoints() > 0) {
+            LocalDateTime expiresAt = c.bonusExpiresAt() != null
+                    ? c.bonusExpiresAt()
+                    : LocalDateTime.now().plusDays(program.getBonusExpiryDays());
+            lotRepository.save(PointBonusLot.builder()
+                    .walletId(wallet.getId())
+                    .ledgerId(entry.getId())
+                    .grantedPoints(c.bonusPoints())
+                    .remainingPoints(c.bonusPoints())
+                    .expiresAt(expiresAt)
+                    .build());
+        }
+        log.info("Points credited: wallet={}, type={}, +{} paid, +{} bonus → {} / {}",
+                wallet.getId(), c.type(), c.paidPoints(), c.bonusPoints(), entry.getPaidAfter(), entry.getBonusAfter());
+        return entry;
+    }
+
+    // ───────────────────────────── trừ ─────────────────────────────
+
+    /**
+     * Trừ {@code points}: điểm thưởng trước (nếu {@code allowBonus}), lô hết hạn sớm nhất trước;
+     * phần còn lại trừ điểm nạp.
+     *
+     * @throws BusinessException {@code POINT_INSUFFICIENT_BALANCE} khi không đủ điểm
+     */
+    @Transactional
+    public PointLedgerEntry debit(Debit d) {
+        if (!DEBIT_TYPES.contains(d.type())) {
+            throw new IllegalArgumentException("Not a debit entry type: " + d.type());
+        }
+        if (d.points() <= 0) {
+            throw new IllegalArgumentException("Debit must take a positive number of points.");
+        }
+
+        PointWallet wallet = lockWallet(d.walletId());
+        PointLedgerEntry replay = replayed(d.idempotencyKey(), wallet);
+        if (replay != null) return replay;
+
+        PointProgram program = programService.requireProgram(wallet.getRootPartnerId());
+        assertCustomerFlowAllowed(d.type(), program, wallet);
+        List<PointBonusLot> openLots = expireDueLots(wallet, d.actorUserId());
+
+        int bonusUsed = d.allowBonus() ? Math.min(d.points(), wallet.getBonusBalance()) : 0;
+        int paidUsed = d.points() - bonusUsed;
+        if (paidUsed > wallet.getPaidBalance()) {
+            throw new BusinessException("POINT_INSUFFICIENT_BALANCE", "Not enough points in this wallet.");
+        }
+
+        consumeLots(openLots, bonusUsed);
+        wallet.setPaidBalance(wallet.getPaidBalance() - paidUsed);
+        wallet.setBonusBalance(wallet.getBonusBalance() - bonusUsed);
+        walletRepository.save(wallet);
+        PointLedgerEntry entry = record(wallet, d.type(), -paidUsed, -bonusUsed,
+                d.refId(), d.actorUserId(), d.idempotencyKey(), d.note());
+        log.info("Points debited: wallet={}, type={}, -{} paid, -{} bonus → {} / {}",
+                wallet.getId(), d.type(), paidUsed, bonusUsed, entry.getPaidAfter(), entry.getBonusAfter());
+        return entry;
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private PointWallet lockWallet(Integer walletId) {
+        PointWallet wallet = walletRepository.findById(walletId)
+                .orElseThrow(() -> new ResourceNotFoundException("Points wallet not found: #" + walletId));
+        entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
+        return wallet;
+    }
+
+    /** Dòng sổ đã ghi với cùng khoá, hoặc {@code null}. Cùng khoá ở ví khác là lỗi của bên gọi. */
+    private PointLedgerEntry replayed(String idempotencyKey, PointWallet wallet) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) return null;
+        PointLedgerEntry existing = ledgerRepository.findByIdempotencyKey(idempotencyKey).orElse(null);
+        if (existing == null) return null;
+        if (!existing.getWalletId().equals(wallet.getId())) {
+            throw new BusinessException("POINT_IDEMPOTENCY_CONFLICT",
+                    "This request key was already used for another wallet.");
+        }
+        log.info("Points request replayed: wallet={}, key={}, entry={}", wallet.getId(), idempotencyKey, existing.getId());
+        return existing;
+    }
+
+    private static void assertCustomerFlowAllowed(PointLedgerEntryType type, PointProgram program, PointWallet wallet) {
+        if (!CUSTOMER_FLOWS.contains(type)) return;
+        if (!program.isEnabled()) {
+            throw new BusinessException("POINT_PROGRAM_DISABLED", "The complex has turned the points program off.");
+        }
+        if (wallet.getStatus() == PointWalletStatus.LOCKED) {
+            throw new BusinessException("POINT_WALLET_LOCKED", "This points wallet is locked.");
+        }
+    }
+
+    /**
+     * Trừ khỏi ví các lô thưởng đã quá hạn, trả về các lô còn hạn (hết hạn sớm nhất trước) để
+     * {@link #debit} dùng tiếp.
+     */
+    private List<PointBonusLot> expireDueLots(PointWallet wallet, Integer actorUserId) {
+        LocalDateTime now = LocalDateTime.now();
+        List<PointBonusLot> open = lotRepository
+                .findByWalletIdAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(wallet.getId(), 0);
+        int expired = 0;
+        for (PointBonusLot lot : open) {
+            if (lot.getExpiresAt().isAfter(now)) continue;
+            expired += lot.getRemainingPoints();
+            lot.setRemainingPoints(0);
+            lotRepository.save(lot);
+        }
+        if (expired > 0) {
+            wallet.setBonusBalance(wallet.getBonusBalance() - expired);
+            walletRepository.save(wallet);
+            record(wallet, PointLedgerEntryType.BONUS_EXPIRE, 0, -expired, null, actorUserId, null,
+                    "Bonus points expired");
+            log.info("Bonus points expired: wallet={}, -{}", wallet.getId(), expired);
+        }
+        return open.stream().filter(lot -> lot.getRemainingPoints() > 0).toList();
+    }
+
+    private void consumeLots(List<PointBonusLot> openLots, int bonusUsed) {
+        int left = bonusUsed;
+        for (PointBonusLot lot : openLots) {
+            if (left == 0) break;
+            int take = Math.min(left, lot.getRemainingPoints());
+            lot.setRemainingPoints(lot.getRemainingPoints() - take);
+            lotRepository.save(lot);
+            left -= take;
+        }
+        if (left != 0) {
+            // Số dư thưởng lệch tổng lô còn hạn — dữ liệu hỏng, dừng hẳn thay vì trừ âm.
+            throw new IllegalStateException("Bonus lots do not cover the bonus balance (missing " + left + ").");
+        }
+    }
+
+    private PointLedgerEntry record(PointWallet wallet, PointLedgerEntryType type, int paidDelta, int bonusDelta,
+                                    Integer refId, Integer actorUserId, String idempotencyKey, String note) {
+        return ledgerRepository.save(PointLedgerEntry.builder()
+                .walletId(wallet.getId())
+                .entryType(type)
+                .paidDelta(paidDelta)
+                .bonusDelta(bonusDelta)
+                .paidAfter(wallet.getPaidBalance())
+                .bonusAfter(wallet.getBonusBalance())
+                .refId(refId)
+                .actorUserId(actorUserId)
+                .idempotencyKey(idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey)
+                .note(note)
+                .build());
+    }
+
+    private void assertOwnerBelongsToRoot(Integer rootId, PointWalletOwnerType ownerType, Integer ownerId) {
+        Integer ownerRoot = switch (ownerType) {
+            case PARENT -> parentRepository.findById(ownerId)
+                    .map(parent -> partnerRepository.findById(parent.getPartnerId())
+                            .map(Partner::resolveTenantRootId)
+                            .orElse(null))
+                    .orElseThrow(() -> new ResourceNotFoundException("Parent not found: #" + ownerId));
+            case TEACHER -> teacherRepository.findById(ownerId)
+                    .map(teacher -> teacher.getRootTenantId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Teacher not found: #" + ownerId));
+        };
+        if (!Objects.equals(ownerRoot, rootId)) {
+            throw new ForbiddenException("This person does not belong to the complex.");
+        }
+    }
+}

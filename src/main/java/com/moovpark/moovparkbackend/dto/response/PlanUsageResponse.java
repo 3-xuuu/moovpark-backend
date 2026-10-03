@@ -35,7 +35,9 @@ public record PlanUsageResponse(
         boolean allowLiveSessions,
         boolean allowCustomDomain,
         boolean allowAffiliate,
-        boolean allowPayroll
+        boolean allowPayroll,
+        /** Ví điểm: cờ gói VÀ root là COMPLEX ({@code PointsAccessGuard.isAvailable}). */
+        boolean allowPoints
 ) {
     /**
      * @param limit     tran cua goi (-1 = unlimited).
@@ -50,13 +52,18 @@ public record PlanUsageResponse(
     }
 
     public static PlanUsageResponse from(QuotaSnapshot s) {
-        return from(s, s.feature(PlanFeature.RECRUITMENT), s.feature(PlanFeature.CUSTOM_DOMAIN));
+        return from(s, s.feature(PlanFeature.RECRUITMENT), s.feature(PlanFeature.CUSTOM_DOMAIN),
+                s.feature(PlanFeature.POINTS));
     }
 
-    /** Feature flags for separately sold modules are resolved from live entitlements. */
+    /**
+     * Feature flags for separately sold modules are resolved from live entitlements; the points
+     * wallet also needs the tree type, so the caller resolves it.
+     */
     public static PlanUsageResponse from(QuotaSnapshot s,
                                          boolean allowRecruitment,
-                                         boolean allowCustomDomain) {
+                                         boolean allowCustomDomain,
+                                         boolean allowPoints) {
         return new PlanUsageResponse(
                 s.planDisplayName(),
                 Quota.from(s.quota(QuotaResource.STUDENT)),
@@ -79,7 +86,8 @@ public record PlanUsageResponse(
                 s.feature(PlanFeature.LIVE_SESSIONS),
                 allowCustomDomain,
                 s.feature(PlanFeature.AFFILIATE),
-                s.feature(PlanFeature.PAYROLL)
+                s.feature(PlanFeature.PAYROLL),
+                allowPoints
         );
     }
 }

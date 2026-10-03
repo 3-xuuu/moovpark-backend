@@ -28,7 +28,12 @@ public enum PlanFeature {
     /** Được KIẾM hoa hồng khi giới thiệu khách mua gói. KHÔNG chặn việc "được giới thiệu". */
     AFFILIATE("Affiliate referral program", PlanLimit::getAllowAffiliate),
     /** Bảng lương: gate thao tác ghi; đọc/xuất luôn mở. */
-    PAYROLL("Payroll", PlanLimit::getAllowPayroll);
+    PAYROLL("Payroll", PlanLimit::getAllowPayroll),
+    /**
+     * Ví điểm. Một nửa điều kiện: root còn phải là COMPLEX (gói HYPER_LICENSING dùng chung với
+     * CENTER Hyper) — luôn hỏi qua {@code PointsAccessGuard}, không hỏi thẳng cờ này.
+     */
+    POINTS("Points wallet", PlanLimit::getAllowPoints);
 
     private final String label;
     private final Function<PlanLimit, Boolean> extractor;

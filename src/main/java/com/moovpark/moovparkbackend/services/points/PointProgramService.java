@@ -1,0 +1,131 @@
+package com.moovpark.moovparkbackend.services.points;
+
+import com.moovpark.moovparkbackend.dto.request.PointRequests.SaveProgramRequest;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.ProgramView;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PointProgram;
+import com.moovpark.moovparkbackend.repositories.PointProgramRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+
+/**
+ * Chương trình điểm của tổ hợp (docs/WALLET_POINTS_PLAN.md §3.1, W1): mệnh giá, tên đơn vị, hạn điểm
+ * thưởng, trần số dư, bật / tắt.
+ *
+ * <p>Khoá mệnh giá (luật 7) dùng khoá dòng {@code point_programs}: lần cộng điểm đầu tiên và lần
+ * chủ tổ hợp lưu chương trình xếp hàng trên cùng một dòng, nên không thể vừa đổi mệnh giá vừa phát
+ * hành điểm theo mệnh giá cũ.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PointProgramService {
+
+    /** Q2: mặc định 1 điểm = 1.000đ. Nước khác: 1 đơn vị tiền — tổ hợp tự sửa trước khi khoá. */
+    private static final BigDecimal VND_FACE_VALUE = new BigDecimal("1000.00");
+    private static final BigDecimal OTHER_FACE_VALUE = new BigDecimal("1.00");
+    /** Q3: điểm thưởng hết hạn sau 90 ngày. */
+    private static final int DEFAULT_BONUS_EXPIRY_DAYS = 90;
+    /** Q13: trần mặc định 5.000.000đ tiền nạp mỗi ví. Nước khác: không gợi ý trần. */
+    private static final BigDecimal VND_MAX_BALANCE_MONEY = new BigDecimal("5000000");
+
+    private final PointProgramRepository programRepository;
+    private final PointsAccessGuard accessGuard;
+    private final EntityManager entityManager;
+
+    @Transactional(readOnly = true)
+    public ProgramView get(CallerContext ctx) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        return programRepository.findByRootPartnerId(root.getId())
+                .map(PointProgramService::toView)
+                .orElseGet(() -> defaultsFor(root));
+    }
+
+    @Transactional
+    public ProgramView save(CallerContext ctx, SaveProgramRequest req) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        accessGuard.requireRootOwner(ctx);
+        accessGuard.assertPlanAllows(root.getId());
+
+        BigDecimal faceValue = req.faceValue().setScale(2, RoundingMode.HALF_UP);
+        PointProgram program = programRepository.findByRootPartnerId(root.getId()).orElse(null);
+        if (program == null) {
+            program = PointProgram.builder()
+                    .rootPartnerId(root.getId())
+                    .currencyCode(CurrencyResolver.fromCountry(root.getCountry()))
+                    .faceValue(faceValue)
+                    .build();
+        } else {
+            entityManager.refresh(program, LockModeType.PESSIMISTIC_WRITE);
+            if (program.isFaceValueLocked() && program.getFaceValue().compareTo(faceValue) != 0) {
+                throw new BusinessException("POINT_FACE_VALUE_LOCKED",
+                        "Points have already been issued, so the point value can no longer change. "
+                                + "Change item prices instead.");
+            }
+            program.setFaceValue(faceValue);
+        }
+        program.setEnabled(req.enabled());
+        program.setUnitName(req.unitName().trim());
+        program.setBonusExpiryDays(req.bonusExpiryDays());
+        program.setMaxBalancePoints(req.maxBalancePoints());
+        program = programRepository.save(program);
+
+        log.info("Points program saved: root={}, enabled={}, faceValue={} {}, locked={}",
+                root.getId(), program.isEnabled(), program.getFaceValue(), program.getCurrencyCode(),
+                program.isFaceValueLocked());
+        return toView(program);
+    }
+
+    /**
+     * Chương trình phải tồn tại để cộng / trừ điểm — gọi bởi {@code PointWalletService}.
+     *
+     * @throws BusinessException tổ hợp chưa cấu hình chương trình điểm
+     */
+    @Transactional(readOnly = true)
+    public PointProgram requireProgram(Integer rootId) {
+        return programRepository.findByRootPartnerId(rootId)
+                .orElseThrow(() -> new BusinessException("POINT_PROGRAM_MISSING",
+                        "The complex has not set up its points program yet."));
+    }
+
+    /**
+     * Khoá mệnh giá ở lần cộng điểm đầu tiên (luật 7). Chạy trong transaction của lần cộng điểm:
+     * dòng chương trình bị khoá tới khi transaction đó xong, nên lần lưu chương trình chạy song song
+     * phải chờ và sẽ thấy mệnh giá đã khoá.
+     */
+    @Transactional
+    public void lockFaceValueIfNeeded(PointProgram program) {
+        if (program.isFaceValueLocked()) return;
+        entityManager.refresh(program, LockModeType.PESSIMISTIC_WRITE);
+        if (program.isFaceValueLocked()) return;
+        program.setFaceValueLockedAt(LocalDateTime.now());
+        programRepository.save(program);
+        log.info("Points face value locked: root={}, faceValue={} {}",
+                program.getRootPartnerId(), program.getFaceValue(), program.getCurrencyCode());
+    }
+
+    private static ProgramView defaultsFor(Partner root) {
+        String currency = CurrencyResolver.fromCountry(root.getCountry());
+        boolean vnd = "VND".equals(currency);
+        BigDecimal faceValue = vnd ? VND_FACE_VALUE : OTHER_FACE_VALUE;
+        Integer maxBalance = vnd ? VND_MAX_BALANCE_MONEY.divide(faceValue, 0, RoundingMode.DOWN).intValueExact() : null;
+        return new ProgramView(null, false, false, vnd ? "điểm" : "points", faceValue, currency,
+                DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false);
+    }
+
+    static ProgramView toView(PointProgram p) {
+        return new ProgramView(p.getId(), true, p.isEnabled(), p.getUnitName(), p.getFaceValue(),
+                p.getCurrencyCode(), p.getBonusExpiryDays(), p.getMaxBalancePoints(), p.isFaceValueLocked());
+    }
+}
