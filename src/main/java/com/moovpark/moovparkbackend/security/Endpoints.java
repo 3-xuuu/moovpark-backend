@@ -656,6 +656,11 @@ public class Endpoints {
             "/api/satisfaction-insights", "/api/satisfaction-insights/**",
     };
 
+    /** Private teacher coaching. Method-level guard limits to ACADEMIC and teacher self. */
+    public static final String[] TEACHER_COACHING_ROUTES = {
+            "/api/teacher-coaching", "/api/teacher-coaching/**",
+    };
+
     /**
      * ROLE-AUDIT Đợt F2 (23/09/2026): domain riêng + bản đồ 2D là cấu hình hạ
      * tầng/thương hiệu của CẢ CHUỖI, không phải việc vận hành hàng ngày —
