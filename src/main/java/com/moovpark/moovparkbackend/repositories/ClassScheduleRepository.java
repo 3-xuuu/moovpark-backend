@@ -17,6 +17,9 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
 
     boolean existsByClassIdAndTeacherId(Integer classId, Integer teacherId);
 
+    /** Giáo viên có dạy (kể cả dạy thay) ít nhất một buổi của một trong các lớp — guard đánh giá giáo viên. */
+    boolean existsByTeacherIdAndClassIdIn(Integer teacherId, java.util.Collection<Integer> classIds);
+
     /**
      * ROLE-AUDIT P1-11 (22/09/2026, sửa lại cùng ngày): khoá GV không còn CHẶN theo
      * danh sách này (mâu thuẫn P1-4 — cắt quyền truy cập không được phụ thuộc dữ

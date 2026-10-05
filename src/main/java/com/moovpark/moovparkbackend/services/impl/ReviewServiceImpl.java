@@ -169,8 +169,11 @@ public class ReviewServiceImpl implements ReviewService {
                 List<Integer> studentClassIds = studentClassRepository.findByStudentId(studentId).stream()
                         .map(sc -> sc.getClassId()).toList();
                 if (studentClassIds.isEmpty()) return false;
+                // Giáo viên chủ nhiệm lớp, HOẶC giáo viên được xếp dạy một buổi của lớp (dạy thay / đổi GV từng buổi qua
+                // ScheduleServiceImpl.updateSchedule) — màn Đánh giá của phụ huynh liệt kê GV theo lịch từng buổi.
                 return classRepository.findByTeacherId(targetId).stream()
-                        .anyMatch(c -> studentClassIds.contains(c.getId()));
+                        .anyMatch(c -> studentClassIds.contains(c.getId()))
+                        || scheduleRepository.existsByTeacherIdAndClassIdIn(targetId, studentClassIds);
             }
             default:
                 return false;
