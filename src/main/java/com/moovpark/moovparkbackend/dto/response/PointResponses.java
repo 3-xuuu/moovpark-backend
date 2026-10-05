@@ -135,7 +135,9 @@ public class PointResponses {
             int usableBonusPoints,
             int tokenMaxPoints,
             LocalDateTime expiresAt,
-            String unitName
+            String unitName,
+            /** W6: quét thẻ MoovPass — tên bé; trần = hạn mức còn lại hôm nay, {@code expiresAt} null. */
+            String childName
     ) {}
 
     public record OrderLineView(Integer itemId, String name, int unitPoints, int quantity, boolean acceptsBonus) {}

@@ -19,7 +19,12 @@ public enum InvoicePaymentMethod {
     CASH,
     PAYOS,
     VNPAY,
-    STRIPE;
+    STRIPE,
+    /**
+     * Trả bằng điểm nạp của ví điểm (W6: nạp buổi MoovPass). Tiền thật đã vào lúc khách nạp điểm (chứng từ thu
+     * riêng); chứng từ này là lúc tiền trả trước thành doanh thu.
+     */
+    POINTS;
 
     /** Tên vendor cổng (PayOS/VNPAY/Stripe, không phân biệt hoa thường) → method. */
     public static InvoicePaymentMethod fromProvider(String provider) {

@@ -118,6 +118,7 @@ public class PointRedemptionService {
     private final PointCatalogItemRepository catalogRepository;
     private final PointLedgerEntryRepository ledgerRepository;
     private final PointBonusLotRepository bonusLotRepository;
+    private final PointCardService cardService;
     private final PointTopupRepository topupRepository;
     private final InvoiceRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
@@ -232,15 +233,23 @@ public class PointRedemptionService {
     public PayTokenPreview resolve(CallerContext ctx, String rawToken, Integer sellerNodeId) {
         Partner root = accessGuard.requirePointsRoot(ctx);
         Partner seller = requireSeller(ctx, root, sellerNodeId);
-        PointPayToken token = tokenRepository.findByTokenHash(sha256(rawToken))
-                .orElseThrow(PointRedemptionService::invalidToken);
-        PointWallet wallet = usableTokenWallet(token, root);
         PointProgram program = programService.requireProgram(root.getId());
+        PointPayToken token = tokenRepository.findByTokenHash(sha256(rawToken)).orElse(null);
+        if (token == null) {
+            // W6: không phải QR động → thử thẻ MoovPass của con (QR tĩnh = mã thẻ).
+            var card = cardService.findChargeable(root, rawToken, false);
+            if (card == null) throw invalidToken();
+            PointWallet wallet = card.wallet();
+            return new PayTokenPreview(ownerResolver.nameOf(wallet.getOwnerType(), wallet.getOwnerId()),
+                    wallet.getOwnerType(), wallet.getPaidBalance(), isLeased(seller) ? 0 : wallet.getBonusBalance(),
+                    card.remainingToday(), null, program.getUnitName(), card.key().getChildName());
+        }
+        PointWallet wallet = usableTokenWallet(token, root);
         // Không trừ lô hết hạn ở đây (GET không ghi) — lõi ví trừ lúc charge; số này có thể cao hơn vài điểm
         // thưởng vừa hết hạn tối qua nếu job chưa chạy. Chấp nhận: charge mới là con số thật.
         return new PayTokenPreview(ownerResolver.nameOf(wallet.getOwnerType(), wallet.getOwnerId()),
                 wallet.getOwnerType(), wallet.getPaidBalance(), isLeased(seller) ? 0 : wallet.getBonusBalance(),
-                token.getMaxPoints(), token.getExpiresAt(), program.getUnitName());
+                token.getMaxPoints(), token.getExpiresAt(), program.getUnitName(), null);
     }
 
     /**
@@ -266,17 +275,23 @@ public class PointRedemptionService {
         }
 
         PointProgram program = programService.requireProgram(root.getId());
-        PointPayToken token = tokenRepository.findByTokenHashForUpdate(sha256(req.token()))
-                .orElseThrow(PointRedemptionService::invalidToken);
-        PointWallet wallet = usableTokenWallet(token, root);
+        PointPayToken token = tokenRepository.findByTokenHashForUpdate(sha256(req.token())).orElse(null);
+        // W6: không phải QR động → thẻ MoovPass của con; khoá cài đặt thẻ (thẻ → ví) để không vượt hạn mức ngày.
+        PointCardService.ChargeableCard card = token == null ? cardService.findChargeable(root, req.token(), true) : null;
+        if (token == null && card == null) throw invalidToken();
+        PointWallet wallet = token != null ? usableTokenWallet(token, root) : card.wallet();
 
         List<PointOrderItem> lines = buildLines(root, seller, req);
         int total = lines.stream().mapToInt(l -> l.getUnitPoints() * l.getQuantity()).sum();
         int maxBonus = lines.stream().filter(PointOrderItem::isAcceptsBonus)
                 .mapToInt(l -> l.getUnitPoints() * l.getQuantity()).sum();
-        if (total > token.getMaxPoints()) {
+        if (token != null && total > token.getMaxPoints()) {
             throw new BusinessException("POINT_TOKEN_LIMIT",
                     "This QR allows at most %d points — ask the customer for a new one.".formatted(token.getMaxPoints()));
+        }
+        if (card != null && total > card.remainingToday()) {
+            throw new BusinessException("POINT_CARD_LIMIT",
+                    "This card can spend %d more points today.".formatted(card.remainingToday()));
         }
 
         // Đơn lưu trước để dòng sổ điểm mang ref_id = đơn; điểm nạp / thưởng thật cập nhật ngay sau khi trừ.
@@ -291,7 +306,8 @@ public class PointRedemptionService {
                 .moneyValue(BigDecimal.ZERO)
                 .currencyCode(program.getCurrencyCode())
                 .staffUserId(actorUserId)
-                .payTokenId(token.getId())
+                .payTokenId(token != null ? token.getId() : null)
+                .moovPassKeyId(card != null ? card.key().getId() : null)
                 .requestKey(key)
                 .note(blankToNull(req.note()))
                 .build());
@@ -306,8 +322,10 @@ public class PointRedemptionService {
         lines.forEach(l -> l.setOrderId(order.getId()));
         orderItemRepository.saveAll(lines);
 
-        token.setUsedAt(LocalDateTime.now());
-        tokenRepository.save(token);
+        if (token != null) {
+            token.setUsedAt(LocalDateTime.now());
+            tokenRepository.save(token);
+        }
 
         // §3.3 luật 5: doanh thu ghi lúc tiêu, cho đúng người bán; phần thưởng = 0 nên không ghi.
         revenueLedgerService.recordPointRedemption(order);
@@ -336,6 +354,10 @@ public class PointRedemptionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Point order not found: #" + orderId));
         if (order.getStatus() == PointOrderStatus.VOIDED) {
             return toViews(List.of(order)).get(0);
+        }
+        if (PointMoovPassPayService.isMoovPassTopUp(order)) {
+            throw new BusinessException("POINT_ORDER_NOT_VOIDABLE",
+                    "This order paid for MoovPass sessions that are already on the card — it cannot be voided here.");
         }
         assertMayVoid(ctx, actorUserId, order);
 

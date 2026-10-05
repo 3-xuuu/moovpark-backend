@@ -162,4 +162,10 @@ public class PointRequests {
             boolean bonus,
             @NotBlank @Size(max = 500) String reason
     ) {}
+
+    /** W6: phụ huynh bật / tắt thẻ MoovPass của con và hạn mức điểm mỗi ngày. */
+    public record SaveCardRequest(
+            @NotNull Boolean enabled,
+            @NotNull @Positive Integer dailyLimitPoints
+    ) {}
 }

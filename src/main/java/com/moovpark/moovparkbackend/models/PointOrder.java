@@ -57,6 +57,14 @@ public class PointOrder extends BaseEntity {
     @Column(name = "pay_token_id")
     private Integer payTokenId;
 
+    /** W6 (V29): đơn trừ bằng thẻ MoovPass của con — {@code payTokenId} null. */
+    @Column(name = "moov_pass_key_id")
+    private Integer moovPassKeyId;
+
+    /** W6 (V29): đơn trả yêu cầu nạp buổi MoovPass — không huỷ ở quầy được (buổi đã cộng vào thẻ). */
+    @Column(name = "moov_pass_topup_request_id")
+    private Integer moovPassTopUpRequestId;
+
     @Column(name = "request_key", nullable = false, length = 64)
     private String requestKey;
 

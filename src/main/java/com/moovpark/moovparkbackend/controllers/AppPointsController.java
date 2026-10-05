@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.PointRequests.AppTopupRequest;
 import com.moovpark.moovparkbackend.dto.request.PointRequests.PayTokenRequest;
+import com.moovpark.moovparkbackend.dto.request.PointRequests.SaveCardRequest;
 import com.moovpark.moovparkbackend.dto.request.PointRequests.SetPinRequest;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.AppCatalogItemView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.BonusLotView;
@@ -14,6 +15,8 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletView;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.points.PointCardService;
+import com.moovpark.moovparkbackend.services.points.PointMoovPassPayService;
 import com.moovpark.moovparkbackend.services.points.PointRedemptionService;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
 import com.moovpark.moovparkbackend.services.points.PointOwnerResolver;
@@ -48,6 +51,8 @@ public class AppPointsController {
     private final PointTopupService topupService;
     private final PointOwnerResolver ownerResolver;
     private final PointRedemptionService redemptionService;
+    private final PointCardService cardService;
+    private final PointMoovPassPayService moovPassPayService;
 
     @Operation(summary = "Caller's points wallet; available=false when the complex has no points program")
     @GetMapping("/wallet")
@@ -118,6 +123,33 @@ public class AppPointsController {
     @GetMapping("/bonus-lots")
     public List<BonusLotView> bonusLots(@AuthenticationPrincipal User user) {
         return redemptionService.bonusLots(owner(user));
+    }
+
+    @Operation(summary = "Parent's MoovPass cards and whether each may pay with points (W6)")
+    @GetMapping("/cards")
+    public List<PointCardService.CardView> cards(@AuthenticationPrincipal User user) {
+        return cardService.listForParent(owner(user));
+    }
+
+    @Operation(summary = "Turn paying with a MoovPass card on or off and set its daily points limit")
+    @PutMapping("/cards/{keyId}")
+    public PointCardService.CardView saveCard(@PathVariable Integer keyId, @Valid @RequestBody SaveCardRequest request,
+                                              @AuthenticationPrincipal User user) {
+        return cardService.save(owner(user), keyId, request.enabled(), request.dailyLimitPoints());
+    }
+
+    @Operation(summary = "Points needed to pay an approved MoovPass session top-up (W6)")
+    @GetMapping("/moovpass-topups/{requestId}/quote")
+    public java.util.Map<String, Integer> moovPassTopUpQuote(@PathVariable Integer requestId,
+                                                             @AuthenticationPrincipal User user) {
+        return java.util.Map.of("points", moovPassPayService.quotePoints(owner(user), requestId));
+    }
+
+    @Operation(summary = "Pay an approved MoovPass session top-up with paid points (W6)")
+    @PostMapping("/moovpass-topups/{requestId}/pay")
+    public PointMoovPassPayService.PayResult payMoovPassTopUp(@PathVariable Integer requestId,
+                                                              @AuthenticationPrincipal User user) {
+        return moovPassPayService.pay(owner(user), requestId);
     }
 
     @Operation(summary = "Items sold for points in the caller's complex")

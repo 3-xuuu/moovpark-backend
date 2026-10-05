@@ -57,4 +57,14 @@ public interface PointOrderRepository extends JpaRepository<PointOrder, Integer>
                                    @Param("sellerNodeId") Integer sellerNodeId);
 
     List<PointOrder> findTop20ByWalletIdOrderByCreatedAtDesc(Integer walletId);
+
+    /** Điểm đã trừ bằng thẻ trong khoảng — hạn mức ngày của thẻ (W6). Đơn đã huỷ không tính. */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT COALESCE(SUM(o.totalPoints), 0) FROM PointOrder o
+            WHERE o.moovPassKeyId = :keyId AND o.status = com.moovpark.moovparkbackend.models.enums.PointOrderStatus.COMPLETED
+              AND o.createdAt >= :from AND o.createdAt < :to
+            """)
+    long sumCardPointsBetween(@org.springframework.data.repository.query.Param("keyId") Integer keyId,
+                              @org.springframework.data.repository.query.Param("from") java.time.LocalDateTime from,
+                              @org.springframework.data.repository.query.Param("to") java.time.LocalDateTime to);
 }

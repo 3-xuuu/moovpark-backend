@@ -25,7 +25,7 @@
 | W5 | Màn ví mới ở app phụ huynh và app giáo viên | ✅ Lên prod 2026-10-05 (BE `aec1f7f` + `c05c22e` migration **V27**, family-web, teacher-web, mobile-rn `a272ee8`) · app RN cần build `versionCode` ≥ 4 · chi tiết §7.9 |
 | W5+ | Chuỗi trung tâm Hyper License (Q1 mở rộng) | ✅ Lên prod 2026-10-05 (BE `f8d149f`, web `92b488c2`) · nhượng quyền chưa tham gia (Q1b) · chi tiết §7.10 |
 | W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đang push · chi tiết §7.11 |
-| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
+| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 🔄 Đợt 1 code xong 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (migration **V29**, §7.12) · còn lại để sau |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -54,7 +54,7 @@
 
 **Migration**
 - Hiện có trên `main`: V20–V21 (churn risk), **V22–V24 (ví điểm W1–W3)**, V25–V26 (satisfaction), **V27 (báo điểm
-  thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
+  thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**, **V29 (thẻ MoovPass, W6)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
   số hoặc số nhỏ hơn số đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
 - Chạy test trên đúng commit sẽ push. Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment
   `production`) — chỉ push khi user bảo.
@@ -778,6 +778,35 @@ Migration **V28** (`point_programs`: `topup_gateway_enabled`, `topup_transfer_en
 
 Test: `PointTopupFlowIT` (huỷ + job, công tắc), `PointRedemptionFlowIT` (push huỷ đơn, đối soát).
 FE: family-web, teacher-web, mobile-rn (nút huỷ, ẩn kênh), moovpark-web (4 công tắc).
+
+### 7.12 W6 đợt 1: thẻ MoovPass và điểm (2026-10-05)
+
+User chọn đợt này: **con tiêu bằng thẻ MoovPass** + **trả buổi MoovPass bằng điểm**. Các việc W6 khác (đặt món trong
+app, khách vãng lai, điểm phúc lợi GV, chiến dịch thưởng, bán gói trên website) để sau. Migration **V29**.
+
+**1. Con tiêu bằng thẻ MoovPass (Q10).** QR in trên thẻ = mã thẻ (`keyCode`, QR tĩnh).
+- Bảng `point_card_settings` (mỗi thẻ một dòng: ví phụ huynh, `enabled`, `daily_limit_points`). **Mặc định tắt**;
+  phụ huynh bật từng thẻ trong app (family: Ví → "Thẻ của bé"). Hạn mức ≤ trần không-PIN của chương trình (không có PIN
+  để hỏi). App: `GET /api/app/points/cards`, `PUT /api/app/points/cards/{keyId}`.
+- Quầy: ô "Quét hoặc dán mã QR" nhận cả mã thẻ. `resolve` / `charge` thử QR động trước, không có thì tìm thẻ cùng cây:
+  thẻ chưa bật / đã thu hồi → `POINT_CARD_NOT_ENABLED`; vượt hạn mức còn lại hôm nay → `POINT_CARD_LIMIT`. Xem trước hiện
+  tên bé, trần = hạn mức còn lại. Đơn ghi `point_orders.moov_pass_key_id`; khoá `point_card_settings` FOR UPDATE (thẻ →
+  ví) để hai quầy không cùng vượt hạn mức. "Hôm nay" theo giờ tổ hợp (`app.points.zone`). Phụ huynh nhận push như trả QR.
+- Mọi luật ví giữ nguyên (thưởng trước, khu cho thuê chỉ điểm nạp, ví khoá thì không trừ).
+
+**2. Trả yêu cầu nạp buổi MoovPass bằng điểm.** Yêu cầu ĐÃ DUYỆT có thêm nút "Trả bằng N điểm" cạnh cổng và chuyển
+khoản (family-web + app RN, màn thẻ MoovPass). `GET .../moovpass-topups/{id}/quote`, `POST .../moovpass-topups/{id}/pay`.
+- **Chỉ điểm nạp** (điểm thưởng không có tiền đứng sau). Số điểm = giá ÷ mệnh giá, làm tròn lên.
+- Doanh thu ghi **một lần** như nạp buổi thường: `MOOVPASS_TOPUP` + chứng từ `payment_method = POINTS` (enum mới), giữ
+  tiền = root. Không ghi thêm `POINT_REDEMPTION`.
+- Vẫn tạo đơn điểm (`moov_pass_topup_request_id`, UNIQUE) để có trong sổ, lịch sử, bảng kê; quầy **không huỷ** được
+  (`POINT_ORDER_NOT_VOIDABLE`) vì buổi đã cộng vào thẻ.
+
+**Vé cổng / vé ngày bằng điểm:** không cần code — tổ hợp tạo món "Vé ngày" trong danh mục, quầy trừ như món thường rồi
+phát vé như cũ.
+
+Test `PointMoovPassFlowIT` (2 ca). FE: admin web (quầy hiện tên bé + hạn mức còn lại; nhãn phương thức "Điểm"),
+family-web, mobile-rn (core `CardsSheet`, nút trả bằng điểm).
 
 ---
 
