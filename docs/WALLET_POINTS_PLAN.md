@@ -28,20 +28,28 @@
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
 
-**Code ở đâu**
-- W1 đã nằm trên `main` của `moovpark-backend`. W2 / W3 **tách branch từ `main`** (vd `points-w2`), mở bằng worktree
-  riêng nếu working tree chính đang có việc của phiên khác.
-- Branch `wallet` (cũ, còn file V21) **không dùng nữa** — xoá được. Phiên nào đã làm trên `wallet` phải rebase sang
-  `main` và đổi số migration.
-- Test nhanh phần ví: `./gradlew test --tests "*Point*"` (khoảng 3 phút). Full suite: `./gradlew test` (~4–10 phút).
+**Việc kế tiếp (2026-10-05)**
+1. Push W5 (BE `aec1f7f` → `7be9c8f`, family-web, teacher-web, mobile-rn) khi user bảo. BE deploy chạy **V27**.
+2. Bấm thử trên prod: MoovPark admin bật `allowPoints` cho một tổ hợp COMPLEX test → tạo gói nạp + món → nạp tại quầy
+   và trên app (cổng, chuyển khoản) → mở QR trên app, quầy quét trừ điểm → huỷ đơn → kiểm số dư, sổ, doanh thu.
+3. Build app RN mới (`versionCode` ≥ 4) để màn ví điểm lên store — xem ghi chú release Android.
+4. BE còn lại: job đối soát số dư hằng đêm; huỷ lần nạp PENDING; báo khách khi quầy huỷ đơn; bật / tắt từng kênh nạp.
+
+**Cách làm (từ 2026-10-05)**
+- Làm thẳng trên `main` ở mọi repo, không tách branch / worktree. Nhiều phiên dùng chung một working tree: chỉ commit
+  file của mình, không đụng file chưa commit của phiên khác.
+- Branch cũ `wallet`, `claude/wonderful-pasteur-xjwif2` đã merge hết vào `main`.
+- Test nhanh phần ví: `./gradlew test --tests "*Point*"` (khoảng 5 phút). Full suite: `./gradlew test` (~15 phút).
+  Phiên khác đang chạy test cùng thư mục thì Gradle báo `Unable to delete directory ... build	est-results` hoặc
+  context Spring thiếu bean lạ — chờ phiên kia xong rồi chạy lại.
 - Trên máy cloud / Linux: nếu `./gradlew` báo "Permission denied" thì chạy `bash gradlew ...`.
 
-**Trước khi merge vào `main`**
-- Migration hiện có trên `main`: V20, V21 (churn risk), **V22 (ví điểm W1)**. W2 dự kiến **V23**, W3 **V24** — kiểm
-  lại `db/migration` của `main` ngay trước khi merge, vì phiên khác cũng thêm migration. Trùng số hoặc số nhỏ hơn số
-  đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
-- Merge `main` mới nhất vào branch, chạy **full suite** trên đúng commit sẽ push.
-- Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment `production`) — chỉ push khi user bảo.
+**Migration**
+- Hiện có trên `main`: V20–V21 (churn risk), **V22–V24 (ví điểm W1–W3)**, V25–V26 (satisfaction), **V27 (báo điểm
+  thưởng sắp hết hạn, W5)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
+  số hoặc số nhỏ hơn số đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
+- Chạy test trên đúng commit sẽ push. Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment
+  `production`) — chỉ push khi user bảo.
 
 **Sửa lõi ví** (review W1, 2026-10-03)
 - ✅ (W2) Trần số dư (Q13) chỉ chặn `TOPUP`; huỷ đơn / sửa sai không bị trần chặn.
@@ -63,15 +71,14 @@
 - Hoá đơn nạp = chứng từ thu, loại khỏi doanh thu / royalty ngay ở `InvoiceRepository.findConfirmedInRange` (nguồn
   duy nhất của `PlatformFeeCalculator` và `StatisticsServiceImpl`; `KpiServiceImpl`, `LeadParentProfileService` chỉ
   đọc hoá đơn đăng ký nên không dính).
-- Còn lại cho W4 (admin web): danh sách lần nạp / tra ví khách cho quầy; huỷ lần nạp PENDING (`CANCELLED` chưa có đường
-  nào đặt).
+- ✅ W4 đã làm danh sách lần nạp / tra ví khách. Còn: huỷ lần nạp PENDING (`CANCELLED` chưa có đường nào đặt).
 
 **W3 — trả bằng điểm: ĐÃ LÀM (2026-10-03, migration V24)** — chi tiết §7.7.
 - App: `POST /api/app/points/pay-tokens` (QR 90 giây), `GET/PUT /api/app/points/pin`, `GET .../ledger`, `GET .../catalog`.
 - Quầy: `POST /api/partner/points/pos/resolve`, `POST .../pos/orders` (header `Idempotency-Key`),
   `POST .../pos/orders/{id}/void`, `GET .../pos/shift-summary`.
-- Còn lại cho W4 trở đi: bảng kê đơn tiêu điểm theo ngày / khu (CSV cho kế toán lập hoá đơn, Q7); màn quản lý ví khách
-  (khoá ví, điều chỉnh, hoàn tiền §4.3); thông báo khi huỷ đơn; job đối soát số dư ví.
+- ✅ W4 đã làm bảng kê CSV (Q7) và màn quản lý ví khách (khoá, điều chỉnh, hoàn tiền §4.3). Còn: thông báo khi huỷ
+  đơn; job đối soát số dư ví.
 
 ---
 
@@ -723,7 +730,7 @@ Profile đổi sang điểm. `npm run typecheck` sạch. Cần dev build để t
 | **W2** | Nạp: app (cổng), chuyển khoản (ảnh), tại quầy; hoá đơn; Collection Hub; thông báo — **code xong 2026-10-03, §7.6** | BE | V23: `point_topups`, `invoices.point_topup_id` |
 | **W3** | Trả: pay token, trừ / huỷ tại quầy, sổ doanh thu, đối soát, royalty theo Q6, job hết hạn điểm thưởng — **code xong 2026-10-03, §7.7** | BE | V24 |
 | **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ — **code xong 2026-10-03, §7.8**. ~~Staff web: chế độ "Thu điểm"~~ — bỏ, xem §7.8 | BE, moovpark-web | — |
-| **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ | family-web, teacher-web, mobile-rn (family + teacher) | — |
+| **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ; báo điểm thưởng sắp hết hạn — **code xong 2026-10-05, §7.9** | BE, family-web, teacher-web, mobile-rn (family + teacher) | V27 |
 | **W6** | Mở rộng: Q8, Q10, Q11, Q12; mua vé MoovPass bằng điểm; chiến dịch thưởng | Nhiều repo | Tuỳ việc |
 | **W7** | Tích hợp nhà cung cấp hoá đơn điện tử (khởi tạo từ máy tính tiền) để Quầy thu điểm tự lập hoá đơn từng đơn — sau khi kế toán chọn nhà cung cấp và Cục Thuế trả lời công văn | BE (+ web hiện trạng thái hoá đơn) | Có thể có |
 
