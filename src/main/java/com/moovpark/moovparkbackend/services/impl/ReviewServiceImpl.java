@@ -182,7 +182,10 @@ public class ReviewServiceImpl implements ReviewService {
 
     // ──────────────────── Mapping ────────────────────
 
-    /** Cache ten trong 1 lan map list de tranh N+1. */
+    /**
+     * Cache ten trong 1 lan map list de tranh N+1. Nhãn KHÔNG có chữ (không "Buổi" / "Lớp" / "GV"): app đã hiện loại đối
+     * tượng bằng nhãn dịch riêng, nên ở đây chỉ còn tên / ngày / mã — dùng được ở mọi ngôn ngữ.
+     */
     private final class HashCaches {
         final Map<Integer, String> studentNames = new java.util.HashMap<>();
         final Map<Integer, String> parentNames = new java.util.HashMap<>();
@@ -200,17 +203,17 @@ public class ReviewServiceImpl implements ReviewService {
         }
         String classLabel(Integer id) {
             return classNames.computeIfAbsent(id, k ->
-                    classRepository.findById(k).map(c -> c.getClassName()).orElse("Lớp #" + k));
+                    classRepository.findById(k).map(c -> c.getClassName()).orElse("#" + k));
         }
         String teacherLabel(Integer id) {
             return teacherNames.computeIfAbsent(id, k ->
-                    teacherRepository.findById(k).map(t -> t.getFullName()).orElse("GV #" + k));
+                    teacherRepository.findById(k).map(t -> t.getFullName()).orElse("#" + k));
         }
         String sessionLabel(Integer id) {
             return sessionLabels.computeIfAbsent(id, k ->
                     scheduleRepository.findById(k)
-                            .map(cs -> cs.getDate() != null ? "Buổi " + cs.getDate().format(DMY) : "Buổi #" + k)
-                            .orElse("Buổi #" + k));
+                            .map(cs -> cs.getDate() != null ? cs.getDate().format(DMY) : "#" + k)
+                            .orElse("#" + k));
         }
     }
 

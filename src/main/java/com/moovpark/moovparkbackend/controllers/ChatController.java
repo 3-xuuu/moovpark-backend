@@ -865,7 +865,7 @@ public class ChatController {
         if (recipients.isEmpty()) return;
         String className = classRepository.findById(classId)
                 .map(ClassEntity::getClassName).filter(n -> n != null && !n.isBlank())
-                .orElse("Lớp #" + classId);
+                .orElse("#" + classId);
         String heading = resolveUserName(senderId) + " · " + className;
         notificationService.pushChatMessage(heading, previewBody, room, recipients);
     }
@@ -895,7 +895,7 @@ public class ChatController {
         if (classId != null) {
             String className = classRepository.findById(classId)
                     .map(ClassEntity::getClassName).filter(n -> n != null && !n.isBlank())
-                    .orElse("Lớp #" + classId);
+                    .orElse("#" + classId);
             return sender + " · " + className;
         }
         var dept = membership.parseDeptRoom(room);
@@ -903,7 +903,11 @@ public class ChatController {
             return sender + " · " + dept.role().name();
         }
         if (membership.isDeskRoom(room)) {
-            return sender + " · Nhà trường";
+            // Tên trường (root) thay cho chữ "Nhà trường" cứng — dùng được ở mọi ngôn ngữ của người nhận.
+            var desk = membership.parseDeskRoom(room);
+            String school = desk == null ? null : partnerRepository.findById(desk.rootId())
+                    .map(p -> p.getName()).filter(n -> n != null && !n.isBlank()).orElse(null);
+            return school != null ? sender + " · " + school : sender;
         }
         return sender;
     }
@@ -974,12 +978,16 @@ public class ChatController {
      * Dòng preview cho notification/last-message: ưu tiên text; nếu chỉ có đính kèm
      * thì mô tả tệp (📷 ảnh / 📎 tên) — ngoài app người nhận chỉ thấy dòng này.
      */
+    /**
+     * Preview cho danh sách hội thoại + nội dung push. Tin chỉ có tệp đính kèm: chỉ emoji (+ tên tệp) — không chữ, vì
+     * một chuỗi này đi tới mọi ngôn ngữ của app (trước đây "📷 Ảnh" / "📎 Tệp" lộ tiếng Việt ở app tiếng Anh, Thái...).
+     */
     private String previewFor(String text, Message m) {
         if (text != null && !text.isBlank()) return preview(text);
         if (m.getAttachmentUrl() != null) {
             return "image".equals(m.getAttachmentType())
-                    ? "📷 Ảnh"
-                    : "📎 " + (m.getAttachmentName() != null ? m.getAttachmentName() : "Tệp");
+                    ? "📷"
+                    : m.getAttachmentName() != null ? "📎 " + m.getAttachmentName() : "📎";
         }
         return preview(text);
     }
