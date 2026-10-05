@@ -36,4 +36,8 @@ public class PointBonusLot extends BaseEntity {
 
     @Column(name = "expires_at", nullable = false)
     private LocalDateTime expiresAt;
+
+    /** Đã báo chủ ví "sắp hết hạn" (V27); null = chưa báo. */
+    @Column(name = "expiry_warned_at")
+    private LocalDateTime expiryWarnedAt;
 }

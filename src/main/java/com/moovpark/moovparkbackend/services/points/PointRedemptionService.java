@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.PointRequests.ChargeRequest;
 import com.moovpark.moovparkbackend.dto.request.PointRequests.PayTokenRequest;
 import com.moovpark.moovparkbackend.dto.request.PointRequests.SetPinRequest;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.AppCatalogItemView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.BonusLotView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.LedgerEntryView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderLineView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderView;
@@ -35,6 +36,7 @@ import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.PointBonusLotRepository;
 import com.moovpark.moovparkbackend.repositories.PointCatalogItemRepository;
 import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
 import com.moovpark.moovparkbackend.repositories.PointOrderItemRepository;
@@ -115,6 +117,7 @@ public class PointRedemptionService {
     private final PointOrderItemRepository orderItemRepository;
     private final PointCatalogItemRepository catalogRepository;
     private final PointLedgerEntryRepository ledgerRepository;
+    private final PointBonusLotRepository bonusLotRepository;
     private final PointTopupRepository topupRepository;
     private final InvoiceRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
@@ -185,6 +188,17 @@ public class PointRedemptionService {
                 .map(w -> ledgerRepository.findTop50ByWalletIdOrderByIdDesc(w.getId()).stream()
                         .map(e -> new LedgerEntryView(e.getId(), e.getEntryType(), e.getPaidDelta(), e.getBonusDelta(),
                                 e.getPaidAfter(), e.getBonusAfter(), e.getNote(), e.getCreatedAt()))
+                        .toList())
+                .orElse(List.of());
+    }
+
+    /** Lô điểm thưởng còn hạn của chủ ví, hết hạn sớm nhất trước. */
+    @Transactional(readOnly = true)
+    public List<BonusLotView> bonusLots(Owner owner) {
+        LocalDateTime now = LocalDateTime.now();
+        return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
+                .map(w -> bonusLotRepository.findLiveLots(w.getId(), now).stream()
+                        .map(l -> new BonusLotView(l.getRemainingPoints(), l.getExpiresAt()))
                         .toList())
                 .orElse(List.of());
     }

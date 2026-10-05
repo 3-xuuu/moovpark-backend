@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.PointRequests.AppTopupRequest;
 import com.moovpark.moovparkbackend.dto.request.PointRequests.PayTokenRequest;
 import com.moovpark.moovparkbackend.dto.request.PointRequests.SetPinRequest;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.AppCatalogItemView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.BonusLotView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.LedgerEntryView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PayTokenView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PinStatusView;
@@ -105,6 +106,12 @@ public class AppPointsController {
     @GetMapping("/ledger")
     public List<LedgerEntryView> ledger(@AuthenticationPrincipal User user) {
         return redemptionService.ledger(owner(user));
+    }
+
+    @Operation(summary = "Caller's live bonus-point lots, soonest expiry first")
+    @GetMapping("/bonus-lots")
+    public List<BonusLotView> bonusLots(@AuthenticationPrincipal User user) {
+        return redemptionService.bonusLots(owner(user));
     }
 
     @Operation(summary = "Items sold for points in the caller's complex")

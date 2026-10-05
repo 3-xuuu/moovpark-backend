@@ -49,7 +49,9 @@ public final class ParentNotificationI18n {
         /** Ví điểm W2: nạp điểm xong. {0}=số điểm cộng, {1}=tên đơn vị, {2}=tổng số dư, {3}=tên đơn vị. */
         POINTS_TOPUP_DONE_TITLE, POINTS_TOPUP_DONE_BODY,
         /** Ví điểm W3: trừ điểm tại quầy. {0}=số điểm, {1}=đơn vị, {2}=tên quầy, {3}=số dư, {4}=đơn vị. */
-        POINTS_SPENT_TITLE, POINTS_SPENT_BODY
+        POINTS_SPENT_TITLE, POINTS_SPENT_BODY,
+        /** Ví điểm W5: điểm thưởng sắp hết hạn. {0}=số điểm, {1}=đơn vị, {2}=ngày hết hạn sớm nhất. */
+        POINTS_BONUS_EXPIRING_TITLE, POINTS_BONUS_EXPIRING_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -204,6 +206,24 @@ public final class ParentNotificationI18n {
                 "%d %s digunakan di %s. Baki: %d %s.",
                 "%d %s débités à %s. Reste : %d %s.",
                 "Se descontaron %d %s en %s. Quedan: %d %s.");
+        reg(Key.POINTS_BONUS_EXPIRING_TITLE,
+                "Điểm thưởng sắp hết hạn",
+                "Bonus points expiring soon",
+                "奖励积分即将过期",
+                "แต้มโบนัสใกล้หมดอายุ",
+                "Poin bonus segera kedaluwarsa",
+                "Mata bonus hampir tamat tempoh",
+                "Points bonus bientôt expirés",
+                "Puntos de bonificación por caducar");
+        reg(Key.POINTS_BONUS_EXPIRING_BODY,
+                "%d %s thưởng sẽ hết hạn từ ngày %s. Dùng trước khi hết hạn nhé.",
+                "%d bonus %s expire from %s. Use them before then.",
+                "%d %s 奖励积分将于 %s 起过期，请尽快使用。",
+                "โบนัส %d %s จะหมดอายุตั้งแต่ %s ใช้ก่อนหมดอายุนะ",
+                "%d %s bonus akan kedaluwarsa mulai %s. Gunakan sebelum itu.",
+                "%d %s bonus akan tamat tempoh mulai %s. Gunakan sebelum itu.",
+                "%d %s bonus expirent à partir du %s. Utilisez-les avant.",
+                "%d %s de bonificación caducan desde el %s. Úsalos antes.");
     }
 
     /** Chuỗi thuần, không tham số. */

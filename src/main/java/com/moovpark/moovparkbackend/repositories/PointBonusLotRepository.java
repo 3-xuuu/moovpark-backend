@@ -29,4 +29,23 @@ public interface PointBonusLotRepository extends JpaRepository<PointBonusLot, In
     long sumExpiringBetween(@org.springframework.data.repository.query.Param("rootId") Integer rootId,
                             @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now,
                             @org.springframework.data.repository.query.Param("until") java.time.LocalDateTime until);
+
+    /** Lô còn hạn và còn điểm, hết hạn sớm nhất trước — app hiện "sắp hết hạn". */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT l FROM PointBonusLot l
+            WHERE l.walletId = :walletId AND l.remainingPoints > 0 AND l.expiresAt > :now
+            ORDER BY l.expiresAt ASC, l.id ASC
+            """)
+    List<PointBonusLot> findLiveLots(@org.springframework.data.repository.query.Param("walletId") Integer walletId,
+                                     @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
+    /** Lô còn điểm sẽ hết hạn trong (now, until] mà chưa báo — job báo trước hạn. */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT l FROM PointBonusLot l
+            WHERE l.remainingPoints > 0 AND l.expiryWarnedAt IS NULL
+              AND l.expiresAt > :now AND l.expiresAt <= :until
+            ORDER BY l.walletId ASC, l.expiresAt ASC
+            """)
+    List<PointBonusLot> findLotsToWarn(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now,
+                                       @org.springframework.data.repository.query.Param("until") java.time.LocalDateTime until);
 }

@@ -170,6 +170,9 @@ public class PointResponses {
     ) {}
 
     /** Một dòng lịch sử ví trên app. */
+    /** Một lô điểm thưởng còn hạn — app báo "N điểm hết hạn ngày D". */
+    public record BonusLotView(int remainingPoints, LocalDateTime expiresAt) {}
+
     public record LedgerEntryView(
             Integer id,
             PointLedgerEntryType type,

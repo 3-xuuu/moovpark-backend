@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.repositories.PointPayTokenRepository;
 import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.services.points.PointBonusExpiryJob;
+import com.moovpark.moovparkbackend.services.points.PointBonusExpiryWarningJob;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,7 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     @Autowired PointBonusLotRepository lotRepository;
     @Autowired RevenueLedgerRepository revenueRepository;
     @Autowired PointBonusExpiryJob expiryJob;
+    @Autowired PointBonusExpiryWarningJob expiryWarningJob;
 
     /** {@code RoleAuditTestSupport} mock {@code PlanQuotaValidator} — xem {@code PointTopupFlowIT}. */
     @BeforeEach
@@ -245,6 +247,36 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
                 assertThat(item.get("acceptsBonus").asBoolean()).isFalse();
             }
         }
+    }
+
+    @Test
+    @DisplayName("App thấy lô thưởng còn hạn; job báo trước hạn gửi một lần cho mỗi lô")
+    void bonusLotsAndExpiryWarning() throws Exception {
+        Shop s = shop("PtWarn");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        Integer walletId = json(call(get("/api/app/points/wallet"), parent, 200)).get("walletId").asInt();
+
+        JsonNode lots = json(call(get("/api/app/points/bonus-lots"), parent, 200));
+        assertThat(lots).hasSize(1);
+        assertEquals(50, lots.get(0).get("remainingPoints").asInt());
+
+        // 90 ngày còn xa: chưa báo.
+        expiryWarningJob.run();
+        assertThat(openLot(walletId).getExpiryWarnedAt()).isNull();
+
+        PointBonusLot lot = openLot(walletId);
+        lot.setExpiresAt(LocalDateTime.now().plusDays(3));
+        lotRepository.save(lot);
+        expiryWarningJob.run();
+        expiryWarningJob.run();
+
+        assertThat(openLot(walletId).getExpiryWarnedAt()).isNotNull();
+        long warnings = notificationRepository.findAll().stream()
+                .filter(n -> parent.getId().equals(n.getRecipientUserId()))
+                .filter(n -> "Điểm thưởng sắp hết hạn".equals(n.getTitle()))
+                .count();
+        assertEquals(1, warnings);
     }
 
     // ─────────────────────────── helpers ───────────────────────────
