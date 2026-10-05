@@ -154,6 +154,11 @@ public class AiServiceClient {
                 .contentType(MediaType.APPLICATION_JSON).body(body), "teacher coaching");
     }
 
+    public JsonNode voiceNotes(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/voice-notes")
+                .contentType(MediaType.APPLICATION_JSON).body(body), "voice notes");
+    }
+
     /** Tenant-scoped chat thumbs/comments stored by ai-service. */
     public JsonNode satisfactionFeedback(Integer rootId, java.util.List<Integer> partnerIds,
                                          java.time.LocalDateTime from, int limit, Long afterId) {

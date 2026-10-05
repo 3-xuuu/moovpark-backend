@@ -19,6 +19,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.validation.Valid;
+import com.moovpark.moovparkbackend.dto.request.VoiceNoteRequests;
+import com.moovpark.moovparkbackend.dto.response.VoiceNoteResponses;
+import com.moovpark.moovparkbackend.services.VoiceNoteService;
 
 import java.time.LocalDate;
 
@@ -30,6 +35,7 @@ public class TeacherCoachingController {
 
     private final TeacherCoachingService teacherCoachingService;
     private final CallerContextService callerContextService;
+    private final VoiceNoteService voiceNoteService;
 
     @GetMapping("/readiness")
     @PreAuthorize("hasAnyRole('ACADEMIC','TEACHER')")
@@ -65,5 +71,14 @@ public class TeacherCoachingController {
         CallerContext caller = callerContextService.resolve(user);
         Integer effectiveTeacherId = callerContextService.requireTeacher(caller, teacherId);
         return ResponseEntity.ok(teacherCoachingService.missingData(caller.rootId(), effectiveTeacherId, month));
+    }
+
+    @PostMapping("/voice-notes")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<VoiceNoteResponses.Draft> voiceNotes(@Valid @RequestBody VoiceNoteRequests.Draft request,
+                                                               @AuthenticationPrincipal User user) {
+        CallerContext caller = callerContextService.resolve(user);
+        Integer teacherId = callerContextService.requireTeacher(caller, null);
+        return ResponseEntity.ok(voiceNoteService.draft(caller.rootId(), teacherId, request.scheduleId(), request.transcript()));
     }
 }
