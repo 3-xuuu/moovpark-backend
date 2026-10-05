@@ -26,7 +26,7 @@
 | W5+ | Chuỗi trung tâm Hyper License (Q1 mở rộng) | ✅ Lên prod 2026-10-05 (BE `f8d149f`, web `92b488c2`) · nhượng quyền chưa tham gia (Q1b) · chi tiết §7.10 |
 | W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đang push · chi tiết §7.11 |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
-| W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | 💡 Sau khi kế toán chọn nhà cung cấp |
+| W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
 
@@ -40,7 +40,8 @@
 3. ✅ W5b (§7.11, migration **V28**): huỷ lần nạp PENDING + job dọn; báo khách khi quầy huỷ đơn; job đối soát số dư;
    công tắc kênh nạp + hoàn tiền. Push BE trước (web gọi API huỷ lần nạp mới), deploy cần Approve.
 4. Ngoài code: kế toán xác nhận Q7, công văn Cục Thuế, luật sư §2.4 (gồm Q1b nhượng quyền) — trước khi mở khách thật.
-5. Sau đó: W6 (con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên), W7 (HĐĐT).
+5. Tiếp theo: **W6** (con tiêu bằng thẻ MoovPass, mua vé / buổi MoovPass bằng điểm, đặt món trong app, thẻ khách vãng
+   lai, điểm phúc lợi giáo viên, chiến dịch thưởng, bán gói nạp trên website). W7 (HĐĐT) đã bỏ — kế toán xuất thủ công.
 
 **Cách làm (từ 2026-10-05)**
 - Làm thẳng trên `main` ở mọi repo, không tách branch / worktree. Nhiều phiên dùng chung một working tree: chỉ commit
@@ -245,7 +246,7 @@
   cho số dư treo lâu (ví dụ 24 tháng không hoạt động).
 - Hệ thống **chưa tích hợp nhà cung cấp hoá đơn điện tử nào** — chỉ có đánh dấu tay "đã xuất ngoài hệ thống"
   (`VatInvoiceRequestService.markIssued`, cột `einvoice_status`). Bản đầu: xuất bảng kê đơn tiêu điểm theo ngày cho kế
-  toán. Tích hợp API nhà cung cấp HĐĐT (MISA, Viettel, VNPT, BKAV...) là đợt riêng (W7).
+  toán. **Không tích hợp** API nhà cung cấp HĐĐT (W7 bỏ 2026-10-05): kế toán xuất hoá đơn thủ công ở phần mềm riêng.
 
 ---
 
@@ -791,7 +792,7 @@ FE: family-web, teacher-web, mobile-rn (nút huỷ, ẩn kênh), moovpark-web (4
 | **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ — **code xong 2026-10-03, §7.8**. ~~Staff web: chế độ "Thu điểm"~~ — bỏ, xem §7.8 | BE, moovpark-web | — |
 | **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ; báo điểm thưởng sắp hết hạn — **code xong 2026-10-05, §7.9** | BE, family-web, teacher-web, mobile-rn (family + teacher) | V27 |
 | **W6** | Mở rộng: Q8, Q10, Q11, Q12; mua vé MoovPass bằng điểm; chiến dịch thưởng | Nhiều repo | Tuỳ việc |
-| **W7** | Tích hợp nhà cung cấp hoá đơn điện tử (khởi tạo từ máy tính tiền) để Quầy thu điểm tự lập hoá đơn từng đơn — sau khi kế toán chọn nhà cung cấp và Cục Thuế trả lời công văn | BE (+ web hiện trạng thái hoá đơn) | Có thể có |
+| ~~W7~~ | ❌ Bỏ 2026-10-05 — kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV | — | — |
 
 Sau W4 có thể demo nội bộ: nạp tại quầy + trừ tại quầy, chưa cần app.
 
