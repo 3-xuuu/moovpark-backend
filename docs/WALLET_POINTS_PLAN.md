@@ -2,8 +2,8 @@
 
 > Lập 2026-10-03. Soát trên code hiện tại: admin web (`moovpark-web`), BE (`moovpark-backend`), màn "Ví" của
 > family-web / teacher-web.
-> **Trạng thái (2026-10-05):** **W1–W4 đã lên prod** (BE migration **V22–V24**, admin web). **W5 web xong** (family-web
-> `e103a05`, teacher-web `62ab2ea`, BE gỡ quyền đọc ví trường `aec1f7f`), chưa push; **W5 app RN chưa làm**. Đọc mục
+> **Trạng thái (2026-10-05):** **W1–W4 đã lên prod** (BE migration **V22–V24**, admin web). **W5 code xong** (web, app RN, báo
+> điểm thưởng sắp hết hạn — §7.9), chưa push; app RN cần build mới để lên store. Đọc mục
 > **"Làm tiếp"** ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết: mọi câu theo đề xuất, riêng Q9 giao quầy thu
 > điểm cho **lễ tân**, không thêm vai trò Thu ngân; Q7 xuất hoá đơn lúc tiêu (§2.6). Việc ngoài code còn lại: kế toán xác
 > nhận Q7, tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở cho khách thật.
@@ -22,7 +22,7 @@
 | W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | ✅ Xong, **đã lên `main` 2026-10-03** (`1fea12a`, full suite 1032 test xanh) · migration **V23** · chi tiết §7.6 |
 | W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | ✅ Xong, **đã lên `main` 2026-10-03** (`e1a8ff7`, full suite 1040 test xanh) · migration **V24** · chi tiết §7.7 |
 | W4 | Admin web (Ví điểm, Quầy thu điểm) | ✅ Admin web + API quản lý, **đã lên `main` 2026-10-03** (BE `9c968fd`, web `8cc5e6d`) · ❌ bỏ chế độ "Thu điểm" ở staff web (§7.8) · chi tiết §7.8 |
-| W5 | Màn ví mới ở app phụ huynh và app giáo viên | 🔄 Web xong 2026-10-05 (family-web `e103a05`, teacher-web `62ab2ea`, BE `aec1f7f`), chưa push · app RN (family + teacher) chưa làm · chi tiết §7.9 |
+| W5 | Màn ví mới ở app phụ huynh và app giáo viên | ✅ Code xong 2026-10-05 (BE `aec1f7f` + `c05c22e` migration **V27**, family-web, teacher-web, mobile-rn `a272ee8`), chưa push · app RN cần build `versionCode` ≥ 4 · chi tiết §7.9 |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | 💡 Sau khi kế toán chọn nhà cung cấp |
 
@@ -693,10 +693,24 @@ Test `SchoolWalletAccessIT`.
   `wallet.service.ts` cũ.
 - Đã chạy: `tsc`, eslint. **Chưa** bấm thử với BE thật.
 
+**Báo điểm thưởng sắp hết hạn (BE `c05c22e`, migration V27):**
+- `GET /api/app/points/bonus-lots`: lô thưởng còn hạn, hết hạn sớm nhất trước. App hiện banner khi có lô hết hạn trong
+  7 ngày (family-web `6da71c4`, teacher-web `c9a1d61`).
+- `PointBonusExpiryWarningJob` 09:00 hằng ngày (`app.points.bonus-warning-cron`): lô còn điểm hết hạn trong
+  `app.points.bonus-warning-days` (7) mà chưa báo → push "Điểm thưởng sắp hết hạn" (8 ngôn ngữ), gộp theo ví.
+  Cột `point_bonus_lots.expiry_warned_at`: mỗi lô báo một lần; lỡ một đêm thì báo bù. Đánh dấu cả khi push lỗi (app
+  vẫn có banner). Test trong `PointRedemptionFlowIT`.
+- Hạn điểm thưởng là cài đặt của từng tổ hợp (`bonus_expiry_days`, ≥ 1). Muốn "gần như không hết hạn" thì đặt số lớn;
+  chưa có lựa chọn "không bao giờ" (khuyến mại theo NĐ 81/2018 cần thời hạn — hỏi luật sư cùng §2.4).
+
+**App RN (`moovpark-mobile-rn` `a272ee8`):** `PointsWalletPanel` trong `packages/core/src/points/` dùng chung 2 app
+(chủ ví lấy từ token). Family thêm chuyển khoản kèm ảnh và giữ QR thẻ MoovPass; teacher bỏ nút Withdraw giả, thẻ ở
+Profile đổi sang điểm. `npm run typecheck` sạch. Cần dev build để thử (QR, mở cổng thanh toán).
+
 **Chưa làm:**
-- App RN (`moovpark-mobile-rn`, family + teacher): chép màn ví web; cần build mới (`versionCode` ≥ 4).
-- Báo trước 7 ngày khi điểm thưởng sắp hết hạn (§4.3): `WalletView` chưa trả hạn từng lô — cần thêm API lô thưởng còn hạn.
+- Bấm thử toàn luồng với BE thật (web + app).
 - Job đối soát số dư hằng đêm; huỷ lần nạp PENDING; bật / tắt từng kênh nạp; báo khách khi quầy huỷ đơn.
+- Gỡ `walletRepo` ví cũ khỏi core RN / family-web khi không app nào gọi nữa; xoá bảng `wallets` ở đợt dọn.
 
 ---
 
