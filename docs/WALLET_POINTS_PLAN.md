@@ -2,11 +2,11 @@
 
 > Lập 2026-10-03. Soát trên code hiện tại: admin web (`moovpark-web`), BE (`moovpark-backend`), màn "Ví" của
 > family-web / teacher-web.
-> **Trạng thái (2026-10-05):** **W1–W4 đã lên prod** (BE migration **V22–V24**, admin web). **W5 code xong** (web, app RN, báo
-> điểm thưởng sắp hết hạn — §7.9), chưa push; app RN cần build mới để lên store. Đọc mục
-> **"Làm tiếp"** ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết: mọi câu theo đề xuất, riêng Q9 giao quầy thu
-> điểm cho **lễ tân**, không thêm vai trò Thu ngân; Q7 xuất hoá đơn lúc tiêu (§2.6). Việc ngoài code còn lại: kế toán xác
-> nhận Q7, tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở cho khách thật.
+> **Trạng thái (2026-10-05 tối):** **W1–W5 + chuỗi trung tâm Hyper đã lên prod** (BE migration **V22–V24, V27**).
+> **W5b code xong** (§7.11, migration **V28**), đang push. App RN cần build mới để lên store. Đọc mục **"Làm tiếp"**
+> ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết (Q1 mở rộng cho CENTER Hyper, Q1b nhượng quyền: chưa).
+> Việc ngoài code còn lại: kế toán xác nhận Q7, tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở
+> cho khách thật.
 > File này nằm trong git: `moovpark-backend/docs/WALLET_POINTS_PLAN.md` (từ 2026-10-03; code ví trỏ về đường dẫn
 > này). `ROLE_FUNCTION_MAP.md` vẫn ở `d:\moovpark\docs`.
 > Mermaid: GitHub hiển thị sẵn; VS Code cần extension *Markdown Preview Mermaid Support*.
@@ -22,13 +22,15 @@
 | W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | ✅ Xong, **đã lên `main` 2026-10-03** (`1fea12a`, full suite 1032 test xanh) · migration **V23** · chi tiết §7.6 |
 | W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | ✅ Xong, **đã lên `main` 2026-10-03** (`e1a8ff7`, full suite 1040 test xanh) · migration **V24** · chi tiết §7.7 |
 | W4 | Admin web (Ví điểm, Quầy thu điểm) | ✅ Admin web + API quản lý, **đã lên `main` 2026-10-03** (BE `9c968fd`, web `8cc5e6d`) · ❌ bỏ chế độ "Thu điểm" ở staff web (§7.8) · chi tiết §7.8 |
-| W5 | Màn ví mới ở app phụ huynh và app giáo viên | ✅ Lên prod 2026-10-05 (BE `aec1f7f` + `c05c22e` migration **V27**, family-web, teacher-web, mobile-rn `a272ee8`), chưa push · app RN cần build `versionCode` ≥ 4 · chi tiết §7.9 |
+| W5 | Màn ví mới ở app phụ huynh và app giáo viên | ✅ Lên prod 2026-10-05 (BE `aec1f7f` + `c05c22e` migration **V27**, family-web, teacher-web, mobile-rn `a272ee8`) · app RN cần build `versionCode` ≥ 4 · chi tiết §7.9 |
+| W5+ | Chuỗi trung tâm Hyper License (Q1 mở rộng) | ✅ Lên prod 2026-10-05 (BE `f8d149f`, web `92b488c2`) · nhượng quyền chưa tham gia (Q1b) · chi tiết §7.10 |
+| W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đang push · chi tiết §7.11 |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | 💡 Sau khi kế toán chọn nhà cung cấp |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
 
-**Việc kế tiếp (cập nhật 2026-10-05 chiều)**
+**Việc kế tiếp (cập nhật 2026-10-05 tối)**
 - ✅ W5 + chuỗi trung tâm Hyper (§7.10) đã push lên prod (BE tới `c60b0f4`, V27). Sửa kèm: giờ từ BE là UTC không kèm
   múi giờ — FE phải parse như UTC (`safeParseDate` / `parseBeDate`), không `new Date(chuỗi)`; trước đó QR trả điểm hết
   hạn ngay khi tạo và giờ ở admin lệch 7 tiếng. Ảnh chuyển khoản nạp điểm ở hàng chờ duyệt giờ ghi "Nạp điểm".
@@ -36,7 +38,7 @@
    → QR trả, quầy trừ → huỷ đơn → kiểm số dư, sổ, doanh thu, bảng kê CSV.
 2. Build app RN mới (`versionCode` ≥ 4) để màn ví điểm lên store.
 3. ✅ W5b (§7.11, migration **V28**): huỷ lần nạp PENDING + job dọn; báo khách khi quầy huỷ đơn; job đối soát số dư;
-   công tắc kênh nạp + hoàn tiền.
+   công tắc kênh nạp + hoàn tiền. Push BE trước (web gọi API huỷ lần nạp mới), deploy cần Approve.
 4. Ngoài code: kế toán xác nhận Q7, công văn Cục Thuế, luật sư §2.4 (gồm Q1b nhượng quyền) — trước khi mở khách thật.
 5. Sau đó: W6 (con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên), W7 (HĐĐT).
 
