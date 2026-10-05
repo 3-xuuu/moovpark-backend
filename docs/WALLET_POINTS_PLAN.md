@@ -2,12 +2,11 @@
 
 > Lập 2026-10-03. Soát trên code hiện tại: admin web (`moovpark-web`), BE (`moovpark-backend`), màn "Ví" của
 > family-web / teacher-web.
-> **Trạng thái (2026-10-03):** **W1 xong và đã lên `main`** (commit `024c7a9`, migration **V22** — đổi từ V21 vì
-> V20/V21 thuộc churn risk). **W2, W3 đã lên `main`** (`1fea12a`, `e1a8ff7`; migration **V23**, **V24**). **W4 code
-> xong** (BE `9c968fd` + web `8cc5e6d`, không có migration), chờ merge `main` — đọc
-> mục **"Làm tiếp"** ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết: mọi câu theo đề xuất, riêng Q9 giao quầy thu điểm cho
-> **lễ tân**, không thêm vai trò Thu ngân; Q7 xuất hoá đơn lúc tiêu (§2.6). Việc ngoài code còn lại: kế toán xác nhận Q7,
-> tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở cho khách thật, không chặn W2–W5.
+> **Trạng thái (2026-10-05):** **W1–W4 đã lên prod** (BE migration **V22–V24**, admin web). **W5 web xong** (family-web
+> `e103a05`, teacher-web `62ab2ea`, BE gỡ quyền đọc ví trường `aec1f7f`), chưa push; **W5 app RN chưa làm**. Đọc mục
+> **"Làm tiếp"** ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết: mọi câu theo đề xuất, riêng Q9 giao quầy thu
+> điểm cho **lễ tân**, không thêm vai trò Thu ngân; Q7 xuất hoá đơn lúc tiêu (§2.6). Việc ngoài code còn lại: kế toán xác
+> nhận Q7, tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở cho khách thật.
 > File này nằm trong git: `moovpark-backend/docs/WALLET_POINTS_PLAN.md` (từ 2026-10-03; code ví trỏ về đường dẫn
 > này). `ROLE_FUNCTION_MAP.md` vẫn ở `d:\moovpark\docs`.
 > Mermaid: GitHub hiển thị sẵn; VS Code cần extension *Markdown Preview Mermaid Support*.
@@ -23,7 +22,7 @@
 | W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | ✅ Xong, **đã lên `main` 2026-10-03** (`1fea12a`, full suite 1032 test xanh) · migration **V23** · chi tiết §7.6 |
 | W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | ✅ Xong, **đã lên `main` 2026-10-03** (`e1a8ff7`, full suite 1040 test xanh) · migration **V24** · chi tiết §7.7 |
 | W4 | Admin web (Ví điểm, Quầy thu điểm) | ✅ Admin web + API quản lý, **đã lên `main` 2026-10-03** (BE `9c968fd`, web `8cc5e6d`) · ❌ bỏ chế độ "Thu điểm" ở staff web (§7.8) · chi tiết §7.8 |
-| W5 | Màn ví mới ở app phụ huynh và app giáo viên | 📝 Chưa làm |
+| W5 | Màn ví mới ở app phụ huynh và app giáo viên | 🔄 Web xong 2026-10-05 (family-web `e103a05`, teacher-web `62ab2ea`, BE `aec1f7f`), chưa push · app RN (family + teacher) chưa làm · chi tiết §7.9 |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | 💡 Sau khi kế toán chọn nhà cung cấp |
 
@@ -52,7 +51,7 @@
   thì không hồi sinh.
 - Job đối soát hằng đêm: `paid_balance = Σ paid_delta`, `bonus_balance = Σ remaining_points` của lô còn hạn; lệch thì
   cảnh báo.
-- W5 → làm sớm: gỡ `WalletController.assertWalletReadable` cho phụ huynh đọc ví của trường (lỗ quyền, độc lập với ví điểm).
+- ✅ (W5, `aec1f7f`) Gỡ quyền đọc ví trường: phụ huynh / giáo viên nhận ví rỗng, staff 403, chỉ chủ tenant đọc thật.
 
 **W2 — nạp điểm: ĐÃ LÀM (2026-10-03, branch `claude/wonderful-pasteur-xjwif2`, migration V23)** — chi tiết §7.6.
 - API app (chủ ví lấy từ token, không nhận `parentId` / `teacherId`): `GET /api/app/points/wallet`, `GET .../packages`,
@@ -674,6 +673,30 @@ sau này cần quét bằng camera điện thoại thì thêm vào màn quầy c
   chỉ hiện với cây COMPLEX cho chủ tổ hợp / kế toán gốc; lỗi API thì ẩn thẻ, không làm hỏng trang.
 - Sửa thiếu sót của W3 phía FE: trang Doanh thu và widget sổ doanh thu chưa nhận nguồn `POINT_REDEMPTION` /
   `POINT_REDEMPTION_REVERSAL` → đã thêm nhãn, màu; khoản hoàn gộp vào dòng "Tiêu điểm" để số ròng đúng.
+
+### 7.9 W5 đã làm (2026-10-05)
+
+**BE (`aec1f7f`, không migration):** `WalletController` (ví cũ `wallets` = tiền của trường). Trước đó phụ huynh đọc được số dư
+và giao dịch của trường qua màn ví app, giáo viên và mọi staff gắn node cũng đọc được (`ownsNode`). Giờ GET chỉ cho
+CENTER / COMPLEX / PARTNER trong phạm vi; PARENT / TEACHER nhận ví rỗng (không 403, vì app RN đã cài vẫn gọi), staff 403.
+Test `SchoolWalletAccessIT`.
+
+**Web (family-web `e103a05`, teacher-web `62ab2ea`):** màn Ví đọc `/api/app/points`:
+- Thẻ số dư: tổng điểm, điểm nạp, điểm thưởng, giá trị điểm nạp; nhãn "Đã khoá" khi ví LOCKED (vẫn xem, không tạo QR).
+- `available=false` → báo "chưa mở ví điểm", không gọi API khác.
+- Nạp: chọn gói → `POST topups` → cổng (`payment-intent`, mở `checkoutUrl`) hoặc chuyển khoản (`ManualTransferSheet`,
+  `sourceType=POINT_TOPUP`, chỉ phụ huynh). Lần nạp PENDING hiện thành danh sách, bấm để trả tiếp.
+- Trả: nhập trần điểm → PIN nếu vượt `noPinLimitPoints` → QR (chỉ mã token) đếm ngược 90 giây, hết hạn thì tạo mã mới.
+- Đặt / đổi PIN, danh mục món theo người bán (đánh dấu món chỉ nhận điểm nạp), lịch sử sổ điểm.
+- Lỗi `POINT_*` dịch theo `errorCode`. Chuỗi 8 ngôn ngữ (`points_*`).
+- teacher-web: thẻ ví ở Profile đổi sang ví điểm; bỏ nút "Rút tiền" / "Ngân hàng" giả (ví đóng, không rút). Xoá
+  `wallet.service.ts` cũ.
+- Đã chạy: `tsc`, eslint. **Chưa** bấm thử với BE thật.
+
+**Chưa làm:**
+- App RN (`moovpark-mobile-rn`, family + teacher): chép màn ví web; cần build mới (`versionCode` ≥ 4).
+- Báo trước 7 ngày khi điểm thưởng sắp hết hạn (§4.3): `WalletView` chưa trả hạn từng lô — cần thêm API lô thưởng còn hạn.
+- Job đối soát số dư hằng đêm; huỷ lần nạp PENDING; bật / tắt từng kênh nạp; báo khách khi quầy huỷ đơn.
 
 ---
 
