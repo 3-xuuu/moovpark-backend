@@ -7,6 +7,20 @@ public final class TeacherCoachingResponses {
 
     private TeacherCoachingResponses() {}
 
+    public record MissingDataSummary(
+            Integer teacherId,
+            LocalDate month,
+            int totalMissingStudents,
+            List<MissingDataClass> classes
+    ) {}
+
+    public record MissingDataClass(
+            Integer classId,
+            String className,
+            long activeStudentCount,
+            long missingNoteCount
+    ) {}
+
     public record Readiness(
             Integer teacherId,
             LocalDate month,

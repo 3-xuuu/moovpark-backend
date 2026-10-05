@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Readiness;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Snapshot;
+import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.MissingDataSummary;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
@@ -52,5 +53,17 @@ public class TeacherCoachingController {
         CallerContext caller = callerContextService.resolve(user);
         Integer effectiveTeacherId = callerContextService.requireTeacher(caller, teacherId);
         return ResponseEntity.ok(teacherCoachingService.generate(caller.rootId(), effectiveTeacherId, month));
+    }
+
+    @GetMapping("/missing-data")
+    @PreAuthorize("hasAnyRole('ACADEMIC','TEACHER')")
+    @Operation(summary = "[WEB] List classes with students missing monthly session notes")
+    public ResponseEntity<MissingDataSummary> missingData(
+            @RequestParam(required = false) Integer teacherId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate month,
+            @AuthenticationPrincipal User user) {
+        CallerContext caller = callerContextService.resolve(user);
+        Integer effectiveTeacherId = callerContextService.requireTeacher(caller, teacherId);
+        return ResponseEntity.ok(teacherCoachingService.missingData(caller.rootId(), effectiveTeacherId, month));
     }
 }

@@ -5,6 +5,8 @@ import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Coachi
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Evidence;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.MetricStatus;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Metrics;
+import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.MissingDataClass;
+import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.MissingDataSummary;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Ratio;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Readiness;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Snapshot;
@@ -136,6 +138,58 @@ public class TeacherCoachingServiceImpl implements TeacherCoachingService {
                 .completionTokens(ai.path("usage").path("completionTokens").isNumber() ? ai.path("usage").path("completionTokens").asInt() : null)
                 .build());
         return response(saved, readiness.metrics(), readiness.evidence());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MissingDataSummary missingData(Integer rootTenantId, Integer teacherId, LocalDate month) {
+        LocalDate effectiveMonth = (month == null ? LocalDate.now() : month).withDayOfMonth(1);
+        if (effectiveMonth.isAfter(LocalDate.now().withDayOfMonth(1))) {
+            throw new BusinessException("Missing-data month cannot be in the future.");
+        }
+        LocalDate toExclusive = effectiveMonth.plusMonths(1);
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                WITH active_students AS (
+                  SELECT c.id AS class_id, c.class_name, sc.student_id
+                  FROM classes c
+                  JOIN partners p ON p.id = c.partner_id
+                  JOIN student_classes sc ON sc.class_id = c.id AND sc.is_withdrawn = FALSE
+                  WHERE c.teacher_id = :teacherId
+                    AND (p.id = :rootId OR p.parent_id = :rootId)
+                    AND EXISTS (
+                      SELECT 1 FROM class_schedules cs
+                      WHERE cs.class_id = c.id AND cs.teacher_id = :teacherId
+                        AND cs.status = 'COMPLETED'
+                        AND cs.date >= :from AND cs.date < :toExclusive
+                    )
+                ), note_students AS (
+                  SELECT DISTINCT cs.class_id, a.student_id
+                  FROM class_schedules cs
+                  JOIN attendances a ON a.class_schedule_id = cs.id
+                  WHERE cs.teacher_id = :teacherId
+                    AND cs.status = 'COMPLETED'
+                    AND cs.date >= :from AND cs.date < :toExclusive
+                    AND (NULLIF(BTRIM(COALESCE(a.note, '')), '') IS NOT NULL
+                      OR NULLIF(BTRIM(COALESCE(a.teacher_comment, '')), '') IS NOT NULL)
+                )
+                SELECT s.class_id, s.class_name, COUNT(*),
+                       COUNT(*) FILTER (WHERE n.student_id IS NULL) AS missing_count
+                FROM active_students s
+                LEFT JOIN note_students n ON n.class_id = s.class_id AND n.student_id = s.student_id
+                GROUP BY s.class_id, s.class_name
+                HAVING COUNT(*) FILTER (WHERE n.student_id IS NULL) > 0
+                ORDER BY missing_count DESC, s.class_name ASC
+                """)
+                .setParameter("rootId", rootTenantId)
+                .setParameter("teacherId", teacherId)
+                .setParameter("from", Date.valueOf(effectiveMonth))
+                .setParameter("toExclusive", Date.valueOf(toExclusive))
+                .getResultList();
+        List<MissingDataClass> classes = rows.stream().map(row -> new MissingDataClass(
+                ((Number) row[0]).intValue(), String.valueOf(row[1]), longValue(row[2]), longValue(row[3]))).toList();
+        int total = classes.stream().mapToInt(item -> Math.toIntExact(item.missingNoteCount())).sum();
+        return new MissingDataSummary(teacherId, effectiveMonth, total, classes);
     }
 
     private ReviewStats reviewStats(Integer rootTenantId, Integer teacherId, LocalDateTime from, LocalDateTime toExclusive) {
