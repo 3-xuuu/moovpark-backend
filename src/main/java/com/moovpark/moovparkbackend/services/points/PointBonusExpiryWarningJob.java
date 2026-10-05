@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,6 +51,10 @@ public class PointBonusExpiryWarningJob {
 
     @Value("${app.points.bonus-warning-days:7}")
     private int warningDays;
+
+    /** Ngày ghi trong push theo giờ tổ hợp — {@code expires_at} lưu theo giờ máy chủ (UTC trên prod). */
+    @Value("${app.points.zone:Asia/Ho_Chi_Minh}")
+    private String zone;
 
     @Scheduled(cron = "${app.points.bonus-warning-cron:0 0 9 * * *}", zone = "${app.points.zone:Asia/Ho_Chi_Minh}")
     public void run() {
@@ -89,7 +94,7 @@ public class PointBonusExpiryWarningJob {
             String lang = tenantLanguageService.uiLangFor(rootId);
             String title = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_BONUS_EXPIRING_TITLE);
             String body = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_BONUS_EXPIRING_BODY,
-                    points, unit, expiresAt.format(DATE));
+                    points, unit, expiresAt.atZone(ZoneId.systemDefault()).withZoneSameInstant(ZoneId.of(zone)).format(DATE));
             switch (wallet.getOwnerType()) {
                 case PARENT -> notificationService.notifyParentUser(rootId, userId, title, body, null);
                 case TEACHER -> notificationService.notifyTeacherUser(rootId, userId, title, body, null);
