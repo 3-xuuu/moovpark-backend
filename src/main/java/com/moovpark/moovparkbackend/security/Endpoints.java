@@ -573,7 +573,7 @@ public class Endpoints {
     // Staff-only — trước đây hở: bất kỳ token JWT nào (kể cả PARENT/TEACHER) gọi được.
     // Đã verify family-web + teacher-web KHÔNG gọi các path này → siết về STAFF_ROLES an toàn.
     // CHỪA LẠI (mixed, cần method-level, KHÔNG đưa vào đây):
-    //   /api/partners/*/wallet        → family-web (PARENT) đọc ví → mixed
+    //   /api/partners/*/wallet        → app cũ (PARENT/TEACHER) vẫn gọi GET → nhận ví rỗng; chỉ chủ tenant đọc thật (WalletController)
     //   /api/report-templates         → teacher-web (TEACHER) đọc template → mixed
     //   /api/partners/*/banners       → [BOTH] list cho app + [WEB] CRUD
     //   /api/reports,/certificates,/assignments → [WEB] parent đọc được (family-web)
