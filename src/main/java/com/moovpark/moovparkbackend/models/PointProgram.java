@@ -75,6 +75,14 @@ public class PointProgram extends BaseEntity {
     @Column(name = "refund_enabled", nullable = false)
     private boolean refundEnabled = true;
 
+    /** W6 (V30): ngân sách điểm thưởng học tập mỗi tháng của cả cây; {@code null} = không giới hạn. */
+    @Column(name = "reward_monthly_budget_points")
+    private Integer rewardMonthlyBudgetPoints;
+
+    /** W6 (V30): trần điểm thưởng học tập mỗi bé mỗi tháng; {@code null} = không giới hạn. */
+    @Column(name = "reward_student_monthly_cap")
+    private Integer rewardStudentMonthlyCap;
+
     @Column(name = "face_value_locked_at")
     private LocalDateTime faceValueLockedAt;
 

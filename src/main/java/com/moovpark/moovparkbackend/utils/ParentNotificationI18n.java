@@ -53,7 +53,9 @@ public final class ParentNotificationI18n {
         /** Ví điểm W5: điểm thưởng sắp hết hạn. {0}=số điểm, {1}=đơn vị, {2}=ngày hết hạn sớm nhất. */
         POINTS_BONUS_EXPIRING_TITLE, POINTS_BONUS_EXPIRING_BODY,
         /** Ví điểm W5b: quầy huỷ đơn. {0}=mã đơn, {1}=số điểm hoàn, {2}=đơn vị, {3}=số dư, {4}=đơn vị. */
-        POINTS_VOIDED_TITLE, POINTS_VOIDED_BODY
+        POINTS_VOIDED_TITLE, POINTS_VOIDED_BODY,
+        /** Ví điểm W6: thưởng học tập. ATTENDANCE: {0}=tên bé, {1}=tháng, {2}=điểm, {3}=đơn vị. HOMEWORK: {0}=tên bé, {1}=điểm, {2}=đơn vị. */
+        POINTS_REWARD_TITLE, POINTS_REWARD_ATTENDANCE_BODY, POINTS_REWARD_HOMEWORK_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -244,6 +246,33 @@ public final class ParentNotificationI18n {
                 "Pesanan #%d dibatalkan, %d %s dikembalikan ke dompet. Baki: %d %s.",
                 "Commande n°%d annulée, %d %s rendus à votre portefeuille. Solde : %d %s.",
                 "Pedido #%d anulado, se devolvieron %d %s a tu monedero. Saldo: %d %s.");
+        reg(Key.POINTS_REWARD_TITLE,
+                "Bé được thưởng điểm",
+                "Your child earned bonus points",
+                "孩子获得奖励积分",
+                "ลูกได้รับแต้มโบนัส",
+                "Anak mendapat poin bonus",
+                "Anak mendapat mata bonus",
+                "Votre enfant a gagné des points bonus",
+                "Tu hijo ganó puntos de bonificación");
+        reg(Key.POINTS_REWARD_ATTENDANCE_BODY,
+                "%s đi học đủ tháng %s — được thưởng %d %s.",
+                "%s attended every class in %s and earned %d %s.",
+                "%s 在 %s 全勤，获得 %d %s 奖励。",
+                "%s มาเรียนครบเดือน %s ได้รับ %d %s",
+                "%s hadir penuh bulan %s dan mendapat %d %s.",
+                "%s hadir penuh bulan %s dan mendapat %d %s.",
+                "%s a été présent(e) à tous les cours en %s et gagne %d %s.",
+                "%s asistió a todas las clases en %s y ganó %d %s.");
+        reg(Key.POINTS_REWARD_HOMEWORK_BODY,
+                "%s nộp bài đúng hạn — được thưởng %d %s.",
+                "%s handed in homework on time and earned %d %s.",
+                "%s 按时提交作业，获得 %d %s 奖励。",
+                "%s ส่งการบ้านตรงเวลา ได้รับ %d %s",
+                "%s mengumpulkan tugas tepat waktu dan mendapat %d %s.",
+                "%s menghantar kerja rumah tepat pada masanya dan mendapat %d %s.",
+                "%s a rendu ses devoirs à temps et gagne %d %s.",
+                "%s entregó la tarea a tiempo y ganó %d %s.");
     }
 
     /** Chuỗi thuần, không tham số. */

@@ -25,7 +25,7 @@
 | W5 | Màn ví mới ở app phụ huynh và app giáo viên | ✅ Lên prod 2026-10-05 (BE `aec1f7f` + `c05c22e` migration **V27**, family-web, teacher-web, mobile-rn `a272ee8`) · app RN cần build `versionCode` ≥ 4 · chi tiết §7.9 |
 | W5+ | Chuỗi trung tâm Hyper License (Q1 mở rộng) | ✅ Lên prod 2026-10-05 (BE `f8d149f`, web `92b488c2`) · nhượng quyền chưa tham gia (Q1b) · chi tiết §7.10 |
 | W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đang push · chi tiết §7.11 |
-| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 🔄 Đợt 1 code xong 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (migration **V29**, §7.12) · còn lại để sau |
+| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 🔄 Code xong 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13) · còn lại để sau |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -54,7 +54,7 @@
 
 **Migration**
 - Hiện có trên `main`: V20–V21 (churn risk), **V22–V24 (ví điểm W1–W3)**, V25–V26 (satisfaction), **V27 (báo điểm
-  thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**, **V29 (thẻ MoovPass, W6)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
+  thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**, **V29 (thẻ MoovPass, W6)**, **V30 (thưởng học tập, W6)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
   số hoặc số nhỏ hơn số đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
 - Chạy test trên đúng commit sẽ push. Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment
   `production`) — chỉ push khi user bảo.
@@ -807,6 +807,33 @@ phát vé như cũ.
 
 Test `PointMoovPassFlowIT` (2 ca). FE: admin web (quầy hiện tên bé + hạn mức còn lại; nhãn phương thức "Điểm"),
 family-web, mobile-rn (core `CardsSheet`, nút trả bằng điểm).
+
+### 7.13 W6: thưởng học tập (2026-10-05)
+
+Trước đây điểm thưởng chỉ đến từ gói nạp và chủ tặng tay. Giờ trung tâm / tổ hợp tự đặt **luật thưởng học tập**; job
+cộng điểm THƯỞNG vào ví phụ huynh khi bé đạt. Migration **V30**. Admin: Ví điểm → tab **"Thưởng học tập"** (chủ sửa, kế
+toán gắn root xem). API `/api/partner/points/rewards` (+ `/settings`, `/rules`, `/rules/{id}`).
+
+**Luật đợt này (user: "cái nào hợp lý ngoài đời thì làm"):**
+- **Đi học đủ tháng** (`ATTENDANCE_FULL_MONTH`): trong tháng ≥ `min_sessions` (mặc định 4) buổi PRESENT / LATE và
+  **không có** ABSENT (vắng không phép) hay LEAVE_REQUESTED (đơn chưa duyệt). LEAVE_APPROVED (nghỉ có phép) không mất
+  thưởng; đi muộn vẫn tính có mặt. Xét THÁNG TRƯỚC, job chạy ngày 1–5 (giáo viên kịp sửa điểm danh muộn); kỳ `yyyy-MM`.
+- **Nộp bài đúng hạn** (`HOMEWORK_ON_TIME`): bài có `due_at`, `submitted_at ≤ due_at`, `is_late = false`; xét bài nộp
+  trong 7 ngày qua (bù đêm job không chạy); kỳ `sub-<id>` — mỗi bài thưởng một lần.
+- Luật có phạm vi: cả cây hoặc một chi nhánh / khu. Bé học ở nút do công ty khác vận hành (khu cho thuê, chi nhánh
+  nhượng quyền) **không** được thưởng — nơi đó không nhận điểm thưởng.
+
+**Chặn chi phí:** điểm thưởng là quà (bé tiêu ở căng tin thì trung tâm chịu giá vốn), nên có **ngân sách tháng** của cả
+cây (`reward_monthly_budget_points`) và **trần mỗi bé mỗi tháng** (`reward_student_monthly_cap`), để trống = không giới
+hạn. Hết ngân sách / chạm trần thì ngừng phát (không âm thầm vượt). Tháng tính theo giờ tổ hợp.
+
+**Chạy:** `PointRewardJob` 02:00 hằng ngày. Mỗi lần thưởng: dòng `point_reward_grants` (UNIQUE luật + bé + kỳ — chạy lại
+không cộng trùng) → `BONUS_GRANT` vào ví phụ huynh của bé (`students.parent_id`), hạn theo `bonus_expiry_days`, ghi chú
+"Thưởng học tập: <bé> <lý do>" → push "Bé được thưởng điểm" (8 ngôn ngữ). App hiện ghi chú dưới dòng điểm thưởng.
+Ví khoá / chương trình tắt → không thưởng (luồng khách của lõi ví chặn).
+
+**Để sau:** giáo viên thưởng tay trong hạn mức; luật theo kết quả học tập (điểm kiểm tra / báo cáo); ngân sách theo
+chi nhánh. Test `PointRewardFlowIT`.
 
 ---
 
