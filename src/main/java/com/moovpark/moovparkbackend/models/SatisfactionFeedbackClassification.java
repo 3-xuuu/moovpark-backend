@@ -46,6 +46,12 @@ public class SatisfactionFeedbackClassification extends BaseEntity {
 
     private Integer rating;
 
+    @Column(name = "target_type", length = 16)
+    private String targetType;
+
+    @Column(name = "target_id")
+    private Integer targetId;
+
     @Column(name = "feedback_at", nullable = false)
     private LocalDateTime feedbackAt;
 

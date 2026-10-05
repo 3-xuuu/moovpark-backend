@@ -2,11 +2,26 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.BranchReadiness;
 import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.Readiness;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.Dashboard;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.TopicMetric;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.BranchMetric;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.SourceMetric;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.ClassMetric;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.FeedbackExample;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.MonthlySummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.SatisfactionFeedbackClassification;
+import com.moovpark.moovparkbackend.models.SatisfactionMonthlySummary;
+import com.moovpark.moovparkbackend.models.enums.SatisfactionSentiment;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
+import com.moovpark.moovparkbackend.repositories.SatisfactionFeedbackClassificationRepository;
+import com.moovpark.moovparkbackend.repositories.SatisfactionMonthlySummaryRepository;
+import com.moovpark.moovparkbackend.services.AiServiceClient;
 import com.moovpark.moovparkbackend.services.SatisfactionInsightService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -16,6 +31,11 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -27,6 +47,10 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
 
     private final ReviewRepository reviewRepository;
     private final PartnerRepository partnerRepository;
+    private final ClassRepository classRepository;
+    private final SatisfactionFeedbackClassificationRepository classificationRepository;
+    private final SatisfactionMonthlySummaryRepository monthlySummaryRepository;
+    private final AiServiceClient aiServiceClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -61,6 +85,131 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
         return new Readiness(effectiveFrom, effectiveTo, MINIMUM_COMMENTS, totalRatings, commentCount,
                 lowRatingCount, averageRating, gaps.isEmpty(), List.copyOf(gaps), branches);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Dashboard dashboard(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId,
+                               LocalDate from, LocalDate to) {
+        LocalDate effectiveTo = to == null ? LocalDate.now() : to;
+        LocalDate effectiveFrom = from == null ? effectiveTo.withDayOfMonth(1) : from;
+        validatePeriod(effectiveFrom, effectiveTo);
+        Integer branchId = effectiveBranch(rootTenantId, callerBranchId, requestedBranchId);
+        List<SatisfactionFeedbackClassification> rows = classified(rootTenantId, branchId, effectiveFrom, effectiveTo);
+        Map<Integer, String> names = partnerRepository.findAllById(rows.stream().map(SatisfactionFeedbackClassification::getBranchId)
+                .filter(java.util.Objects::nonNull).distinct().toList()).stream().collect(Collectors.toMap(Partner::getId, Partner::getName));
+        List<TopicMetric> topics = topicMetrics(rows);
+        List<BranchMetric> branches = rows.stream().collect(Collectors.groupingBy(row -> row.getBranchId() == null ? rootTenantId : row.getBranchId()))
+                .entrySet().stream().map(entry -> new BranchMetric(entry.getKey(), names.getOrDefault(entry.getKey(), entry.getKey().equals(rootTenantId) ? "Root" : "Branch"), entry.getValue().size(),
+                        entry.getValue().stream().filter(row -> row.getSentiment() == SatisfactionSentiment.NEGATIVE).count(), average(entry.getValue())))
+                .sorted(Comparator.comparingLong(BranchMetric::total).reversed()).toList();
+        List<SourceMetric> sources = rows.stream().collect(Collectors.groupingBy(row -> row.getSourceType().name(), Collectors.counting()))
+                .entrySet().stream().map(entry -> new SourceMetric(entry.getKey(), entry.getValue())).sorted(Comparator.comparingLong(SourceMetric::count).reversed()).toList();
+        Map<Integer, List<SatisfactionFeedbackClassification>> classRows = rows.stream()
+                .filter(row -> "CLASS".equals(row.getTargetType()) && row.getTargetId() != null)
+                .collect(Collectors.groupingBy(SatisfactionFeedbackClassification::getTargetId));
+        Map<Integer, String> classNames = classRepository.findAllById(classRows.keySet()).stream()
+                .collect(Collectors.toMap(ClassEntity::getId, ClassEntity::getClassName));
+        List<ClassMetric> classes = classRows.entrySet().stream()
+                .map(entry -> new ClassMetric(entry.getKey(), classNames.get(entry.getKey()), entry.getValue().size(),
+                        count(entry.getValue(), SatisfactionSentiment.NEGATIVE), average(entry.getValue())))
+                .sorted(Comparator.comparingLong(ClassMetric::total).reversed()).toList();
+        List<FeedbackExample> examples = rows.stream().sorted(Comparator.comparing(SatisfactionFeedbackClassification::getFeedbackAt).reversed())
+                .limit(30).map(this::example).toList();
+        LocalDate month = effectiveFrom.withDayOfMonth(1);
+        MonthlySummary summary = effectiveFrom.getMonth() == effectiveTo.getMonth() && effectiveFrom.getYear() == effectiveTo.getYear()
+                ? findSummary(rootTenantId, branchId, month).map(this::response).orElse(null) : null;
+        return new Dashboard(effectiveFrom, effectiveTo, rows.size(), count(rows, SatisfactionSentiment.POSITIVE),
+                count(rows, SatisfactionSentiment.NEUTRAL), count(rows, SatisfactionSentiment.NEGATIVE), average(rows), topics, branches, classes, sources, examples, summary);
+    }
+
+    @Override
+    @Transactional
+    public MonthlySummary generateMonthlySummary(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId, LocalDate month) {
+        Integer branchId = effectiveBranch(rootTenantId, callerBranchId, requestedBranchId);
+        if (month == null) throw new BusinessException("Summary month is required.");
+        LocalDate first = month.withDayOfMonth(1);
+        if (first.isAfter(LocalDate.now().withDayOfMonth(1))) {
+            throw new BusinessException("Satisfaction summary cannot be generated for a future month.");
+        }
+        long lockKey = (((long) rootTenantId) << 32) ^ ((branchId == null ? 0 : branchId) * 10_000L) ^ first.toEpochDay();
+        monthlySummaryRepository.lock(lockKey);
+        var existing = findSummary(rootTenantId, branchId, first);
+        if (existing.isPresent()) return response(existing.get());
+        List<SatisfactionFeedbackClassification> rows = classified(rootTenantId, branchId, first, first.plusMonths(1).minusDays(1));
+        if (rows.size() < MINIMUM_COMMENTS) {
+            throw new BusinessException("At least " + MINIMUM_COMMENTS + " classified feedback items are required.");
+        }
+        List<TopicMetric> topicMetrics = topicMetrics(rows);
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        metrics.put("total", rows.size()); metrics.put("positive", count(rows, SatisfactionSentiment.POSITIVE));
+        metrics.put("neutral", count(rows, SatisfactionSentiment.NEUTRAL)); metrics.put("negative", count(rows, SatisfactionSentiment.NEGATIVE));
+        metrics.put("average_rating", average(rows));
+        metrics.put("topics", topicMetrics.stream().map(metric -> Map.of(
+                "topic", metric.topic(), "count", metric.count(), "positive", metric.positive(),
+                "neutral", metric.neutral(), "negative", metric.negative())).toList());
+        List<Map<String, Object>> examples = rows.stream()
+                .sorted(Comparator.comparing(SatisfactionFeedbackClassification::getFeedbackAt).reversed())
+                .limit(30).map(row -> Map.<String, Object>of(
+                "id", sourceId(row), "topics", row.getTopics(), "sentiment", row.getSentiment().name(), "summary", row.getSummary())).toList();
+        Partner outputPartner = partnerRepository.findById(branchId == null ? rootTenantId : branchId).orElseThrow();
+        var body = new LinkedHashMap<String, Object>();
+        body.put("root_id", rootTenantId); body.put("partner_id", branchId == null ? rootTenantId : branchId);
+        body.put("output_lang", normalizeLanguage(outputPartner.getSourceLang())); body.put("month", first.toString().substring(0, 7));
+        body.put("metrics", metrics); body.put("examples", examples);
+        var ai = aiServiceClient.satisfactionSummary(body);
+        List<String> topPraises = strings(ai.path("top_praises"), "top_praises", 0, 3);
+        List<String> recurringIssues = strings(ai.path("recurring_issues"), "recurring_issues", 0, 3);
+        List<String> representativeIds = strings(ai.path("representative_quote_ids"), "representative_quote_ids", 2, 3);
+        Set<String> allowedIds = examples.stream().map(item -> String.valueOf(item.get("id"))).collect(Collectors.toSet());
+        if (new HashSet<>(representativeIds).size() != representativeIds.size()
+                || representativeIds.stream().anyMatch(id -> !allowedIds.contains(id))) {
+            throw new BusinessException("AI satisfaction summary returned invalid representative feedback IDs.");
+        }
+        SatisfactionMonthlySummary saved = monthlySummaryRepository.saveAndFlush(SatisfactionMonthlySummary.builder()
+                .rootTenantId(rootTenantId).branchId(branchId).summaryMonth(first)
+                .topPraises(topPraises).recurringIssues(recurringIssues)
+                .representativeSourceIds(representativeIds).model(ai.path("model").asText(null))
+                .promptTokens(ai.path("usage").path("promptTokens").isNumber() ? ai.path("usage").path("promptTokens").asInt() : null)
+                .completionTokens(ai.path("usage").path("completionTokens").isNumber() ? ai.path("usage").path("completionTokens").asInt() : null).build());
+        return response(saved);
+    }
+
+    private List<SatisfactionFeedbackClassification> classified(Integer rootId, Integer branchId, LocalDate from, LocalDate to) {
+        if (branchId == null) {
+            return classificationRepository.findByRootTenantIdAndStatusAndFeedbackAtGreaterThanEqualAndFeedbackAtLessThanOrderByFeedbackAtAsc(
+                    rootId, "CLASSIFIED", from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+        }
+        return classificationRepository.findByRootTenantIdAndBranchIdAndStatusAndFeedbackAtGreaterThanEqualAndFeedbackAtLessThanOrderByFeedbackAtAsc(
+                rootId, branchId, "CLASSIFIED", from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+    }
+    private List<TopicMetric> topicMetrics(List<SatisfactionFeedbackClassification> rows) {
+        return rows.stream().flatMap(row -> row.getTopics().stream().distinct().map(topic -> Map.entry(topic, row.getSentiment())))
+                .collect(Collectors.groupingBy(Map.Entry::getKey)).entrySet().stream().map(entry -> new TopicMetric(entry.getKey(), entry.getValue().size(),
+                        entry.getValue().stream().filter(value -> value.getValue() == SatisfactionSentiment.POSITIVE).count(),
+                        entry.getValue().stream().filter(value -> value.getValue() == SatisfactionSentiment.NEUTRAL).count(),
+                        entry.getValue().stream().filter(value -> value.getValue() == SatisfactionSentiment.NEGATIVE).count()))
+                .sorted(Comparator.comparingLong(TopicMetric::count).reversed()).toList();
+    }
+    private long count(List<SatisfactionFeedbackClassification> rows, SatisfactionSentiment sentiment) { return rows.stream().filter(row -> row.getSentiment() == sentiment).count(); }
+    private Double average(List<SatisfactionFeedbackClassification> rows) { var ratings = rows.stream().map(SatisfactionFeedbackClassification::getRating).filter(java.util.Objects::nonNull).toList(); return ratings.isEmpty() ? null : round(ratings.stream().mapToInt(Integer::intValue).average().orElse(0)); }
+    private String sourceId(SatisfactionFeedbackClassification row) { return row.getSourceType() + ":" + row.getSourceId(); }
+    private FeedbackExample example(SatisfactionFeedbackClassification row) { return new FeedbackExample(sourceId(row), row.getBranchId(), row.getRating(), row.getTopics(), row.getSentiment().name(), row.getSummary(), row.getFeedbackAt().toLocalDate()); }
+    private java.util.Optional<SatisfactionMonthlySummary> findSummary(Integer root, Integer branch, LocalDate month) { return branch == null ? monthlySummaryRepository.findByRootTenantIdAndBranchIdIsNullAndSummaryMonth(root, month) : monthlySummaryRepository.findByRootTenantIdAndBranchIdAndSummaryMonth(root, branch, month); }
+    private MonthlySummary response(SatisfactionMonthlySummary item) { return new MonthlySummary(item.getId(), item.getSummaryMonth(), item.getTopPraises(), item.getRecurringIssues(), item.getRepresentativeSourceIds(), item.getModel()); }
+    private List<String> strings(com.fasterxml.jackson.databind.JsonNode node, String field, int minimum, int maximum) {
+        if (!node.isArray() || node.size() < minimum || node.size() > maximum) {
+            throw new BusinessException("AI satisfaction summary returned invalid " + field + ".");
+        }
+        List<String> values = new ArrayList<>();
+        node.forEach(value -> {
+            if (!value.isTextual() || value.asText().isBlank()) {
+                throw new BusinessException("AI satisfaction summary returned invalid " + field + ".");
+            }
+            values.add(value.asText().trim());
+        });
+        return List.copyOf(values);
+    }
+    private String normalizeLanguage(String value) { String lang = value == null ? "en" : value.trim().toLowerCase(Locale.ROOT); return List.of("vi", "en", "th", "id", "ms", "zh", "fr", "es").contains(lang) ? lang : "en"; }
 
     private void validatePeriod(LocalDate from, LocalDate to) {
         if (from.isAfter(to)) throw new BusinessException("Satisfaction period start must not be after end.");

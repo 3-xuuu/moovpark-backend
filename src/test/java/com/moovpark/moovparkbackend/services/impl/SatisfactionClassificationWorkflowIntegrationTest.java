@@ -3,17 +3,21 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Testimonial;
+import com.moovpark.moovparkbackend.models.SatisfactionFeedbackClassification;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.SatisfactionSentiment;
+import com.moovpark.moovparkbackend.models.enums.SatisfactionSourceType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.SatisfactionFeedbackClassificationRepository;
 import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
+import com.moovpark.moovparkbackend.repositories.SatisfactionMonthlySummaryRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.AiServiceClient;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.SatisfactionClassificationWorkflowService;
+import com.moovpark.moovparkbackend.services.SatisfactionInsightService;
 import com.moovpark.moovparkbackend.services.StaffNotice;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -27,6 +31,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +47,8 @@ class SatisfactionClassificationWorkflowIntegrationTest {
 
     @Autowired SatisfactionClassificationWorkflowService workflowService;
     @Autowired SatisfactionFeedbackClassificationRepository classificationRepository;
+    @Autowired SatisfactionMonthlySummaryRepository monthlySummaryRepository;
+    @Autowired SatisfactionInsightService satisfactionInsightService;
     @Autowired PartnerRepository partnerRepository;
     @Autowired TestimonialRepository testimonialRepository;
     @Autowired UserRepository userRepository;
@@ -98,6 +105,46 @@ class SatisfactionClassificationWorkflowIntegrationTest {
         assertThat((List<Map<String, Object>>) body.getValue().get("items"))
                 .extracting(item -> item.get("id"))
                 .containsExactly("TESTIMONIAL:" + testimonial.getId(), "CHAT_FEEDBACK:501");
+    }
+
+    @Test
+    void dashboardComputesNumbersAndMonthlySummaryChargesOnlyOnce() throws Exception {
+        Fixture fixture = fixture();
+        classificationRepository.saveAllAndFlush(IntStream.rangeClosed(1, 10)
+                .mapToObj(index -> classified(fixture, String.valueOf(index), index <= 5 ? 5 : 1,
+                        index <= 5 ? SatisfactionSentiment.POSITIVE : SatisfactionSentiment.NEGATIVE,
+                        index <= 5 ? "Teacher support was valued." : "Communication needs attention."))
+                .toList());
+        when(aiServiceClient.satisfactionSummary(any())).thenReturn(objectMapper.readTree("""
+                {"top_praises":["Families value teacher support."],
+                "recurring_issues":["Communication needs follow-up."],
+                "representative_quote_ids":["REVIEW:1","REVIEW:2"],
+                "model":"mock-summary","usage":{"promptTokens":300,"completionTokens":60}}
+                """));
+
+        var dashboard = satisfactionInsightService.dashboard(fixture.root().getId(), null,
+                fixture.branch().getId(), java.time.LocalDate.of(2026, 10, 1), java.time.LocalDate.of(2026, 10, 31));
+        var first = satisfactionInsightService.generateMonthlySummary(fixture.root().getId(), null,
+                fixture.branch().getId(), java.time.LocalDate.of(2026, 10, 1));
+        var second = satisfactionInsightService.generateMonthlySummary(fixture.root().getId(), null,
+                fixture.branch().getId(), java.time.LocalDate.of(2026, 10, 20));
+
+        assertThat(dashboard.total()).isEqualTo(10);
+        assertThat(dashboard.averageRating()).isEqualTo(3.0);
+        assertThat(dashboard.positive()).isEqualTo(5);
+        assertThat(dashboard.negative()).isEqualTo(5);
+        assertThat(first.id()).isEqualTo(second.id());
+        assertThat(monthlySummaryRepository.findAll()).hasSize(1);
+        verify(aiServiceClient, times(1)).satisfactionSummary(any());
+    }
+
+    private SatisfactionFeedbackClassification classified(Fixture fixture, String id, int rating,
+                                                            SatisfactionSentiment sentiment, String summary) {
+        return SatisfactionFeedbackClassification.builder().rootTenantId(fixture.root().getId())
+                .branchId(fixture.branch().getId()).sourceType(SatisfactionSourceType.REVIEW).sourceId(id)
+                .rating(rating).feedbackAt(LocalDateTime.of(2026, 10, Integer.parseInt(id), 8, 0))
+                .topics(List.of(sentiment == SatisfactionSentiment.POSITIVE ? "TEACHER" : "COMMUNICATION"))
+                .sentiment(sentiment).summary(summary).status("CLASSIFIED").build();
     }
 
     private Fixture fixture() {

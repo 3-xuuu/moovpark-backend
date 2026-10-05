@@ -5,6 +5,10 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.SatisfactionFeedbackClassificationRepository;
+import com.moovpark.moovparkbackend.repositories.SatisfactionMonthlySummaryRepository;
+import com.moovpark.moovparkbackend.services.AiServiceClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,11 +29,16 @@ class SatisfactionInsightServiceImplTest {
 
     @Mock ReviewRepository reviewRepository;
     @Mock PartnerRepository partnerRepository;
+    @Mock ClassRepository classRepository;
+    @Mock SatisfactionFeedbackClassificationRepository classificationRepository;
+    @Mock SatisfactionMonthlySummaryRepository monthlySummaryRepository;
+    @Mock AiServiceClient aiServiceClient;
     SatisfactionInsightServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new SatisfactionInsightServiceImpl(reviewRepository, partnerRepository);
+        service = new SatisfactionInsightServiceImpl(reviewRepository, partnerRepository, classRepository,
+                classificationRepository, monthlySummaryRepository, aiServiceClient);
     }
 
     @Test

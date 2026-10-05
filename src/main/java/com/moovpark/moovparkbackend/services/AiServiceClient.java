@@ -143,6 +143,11 @@ public class AiServiceClient {
                 .contentType(MediaType.APPLICATION_JSON).body(body), "satisfaction classification");
     }
 
+    public JsonNode satisfactionSummary(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/satisfaction-summary")
+                .contentType(MediaType.APPLICATION_JSON).body(body), "satisfaction summary");
+    }
+
     /** Tenant-scoped chat thumbs/comments stored by ai-service. */
     public JsonNode satisfactionFeedback(Integer rootId, java.util.List<Integer> partnerIds,
                                          java.time.LocalDateTime from, int limit) {

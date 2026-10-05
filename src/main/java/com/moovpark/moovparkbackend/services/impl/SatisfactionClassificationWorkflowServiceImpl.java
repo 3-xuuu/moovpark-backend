@@ -126,12 +126,12 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
         for (Review review : reviewRepository.findSatisfactionCandidates(rootId, from, PageRequest.of(0, 500))) {
             result.add(new Candidate(SatisfactionSourceType.REVIEW, String.valueOf(review.getId()),
                     review.getBranchId() == null ? rootId : review.getBranchId(), review.getRating(),
-                    review.getComment(), review.getCreatedAt()));
+                    review.getComment(), review.getCreatedAt(), review.getTargetType().name(), review.getTargetId()));
         }
         for (Testimonial item : testimonialRepository
                 .findByPartnerIdInAndSourceAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(partnerIds, "CUSTOMER", from)) {
             result.add(new Candidate(SatisfactionSourceType.TESTIMONIAL, String.valueOf(item.getId()),
-                    item.getPartnerId(), item.getRating(), item.getContent(), item.getCreatedAt()));
+                    item.getPartnerId(), item.getRating(), item.getContent(), item.getCreatedAt(), null, null));
         }
         try {
             JsonNode feedback = aiServiceClient.satisfactionFeedback(rootId, partnerIds, from, 200).path("items");
@@ -141,7 +141,7 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
                 if (text == null) text = "down".equals(thumbs) ? "Negative AI chat feedback." : "Positive AI chat feedback.";
                 result.add(new Candidate(SatisfactionSourceType.CHAT_FEEDBACK, item.path("id").asText(),
                         item.path("partnerId").asInt(rootId), "down".equals(thumbs) ? 1 : 5,
-                        text, parseDateTime(item.path("createdAt").asText())));
+                        text, parseDateTime(item.path("createdAt").asText()), null, null));
             }
         } catch (RuntimeException error) {
             log.warn("Could not collect AI chat feedback for root {}: {}", rootId, error.getMessage());
@@ -155,6 +155,7 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
             return classificationRepository.saveAndFlush(SatisfactionFeedbackClassification.builder()
                     .rootTenantId(rootId).branchId(candidate.branchId()).sourceType(candidate.sourceType())
                     .sourceId(candidate.sourceId()).rating(candidate.rating()).feedbackAt(candidate.feedbackAt())
+                    .targetType(candidate.targetType()).targetId(candidate.targetId())
                     .status("GENERATING").build());
         } catch (DataIntegrityViolationException duplicate) {
             return null;
@@ -256,6 +257,6 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
     }
 
     private record Candidate(SatisfactionSourceType sourceType, String sourceId, Integer branchId,
-                             Integer rating, String text, LocalDateTime feedbackAt) {}
+                             Integer rating, String text, LocalDateTime feedbackAt, String targetType, Integer targetId) {}
     private record Claim(Candidate candidate, SatisfactionFeedbackClassification entity) {}
 }

@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.Readiness;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.Dashboard;
+import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.MonthlySummary;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PostMapping;
 
 import java.time.LocalDate;
 
@@ -39,5 +42,24 @@ public class SatisfactionInsightController {
         CallerContext caller = callerContextService.resolve(user);
         return ResponseEntity.ok(satisfactionInsightService.readiness(
                 caller.rootId(), caller.branchId(), branchId, from, to));
+    }
+
+    @GetMapping("/dashboard")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    public ResponseEntity<Dashboard> dashboard(@RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @AuthenticationPrincipal User user) {
+        CallerContext caller = callerContextService.resolve(user);
+        return ResponseEntity.ok(satisfactionInsightService.dashboard(caller.rootId(), caller.branchId(), branchId, from, to));
+    }
+
+    @PostMapping("/monthly-summary")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    public ResponseEntity<MonthlySummary> monthlySummary(@RequestParam LocalDate month,
+            @RequestParam(required = false) Integer branchId, @AuthenticationPrincipal User user) {
+        CallerContext caller = callerContextService.resolve(user);
+        return ResponseEntity.ok(satisfactionInsightService.generateMonthlySummary(
+                caller.rootId(), caller.branchId(), branchId, month));
     }
 }
