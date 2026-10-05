@@ -25,7 +25,7 @@
 | W5 | Màn ví mới ở app phụ huynh và app giáo viên | ✅ Lên prod 2026-10-05 (BE `aec1f7f` + `c05c22e` migration **V27**, family-web, teacher-web, mobile-rn `a272ee8`) · app RN cần build `versionCode` ≥ 4 · chi tiết §7.9 |
 | W5+ | Chuỗi trung tâm Hyper License (Q1 mở rộng) | ✅ Lên prod 2026-10-05 (BE `f8d149f`, web `92b488c2`) · nhượng quyền chưa tham gia (Q1b) · chi tiết §7.10 |
 | W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đang push · chi tiết §7.11 |
-| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 🔄 Code xong 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13) · còn lại để sau |
+| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 🔄 Code xong 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13); giáo viên thưởng tay + chiến dịch nạp + thưởng theo điểm bài (**V33**, §7.14, chưa push) · còn lại để sau |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -837,8 +837,36 @@ chỉ tháng đã kết thúc, nộp bài xét 31 ngày qua, chống trùng như
 thưởng"** (`GET /api/app/points/reward-rules`). Quầy thu điểm: **in biên nhận** nạp tại quầy (cửa sổ in của trình duyệt;
 ghi rõ "không phải hoá đơn GTGT").
 
-**Để sau:** giáo viên thưởng tay trong hạn mức; luật theo kết quả học tập (điểm kiểm tra / báo cáo); ngân sách theo
-chi nhánh. Test `PointRewardFlowIT`.
+**Để sau:** ngân sách theo chi nhánh; luật theo báo cáo học tập. (Giáo viên thưởng tay và luật theo điểm bài: xong ở
+§7.14.) Test `PointRewardFlowIT`.
+
+### 7.14 W6: giáo viên thưởng tay, chiến dịch nạp, thưởng theo điểm bài (2026-10-05)
+
+Migration **V33**. BE `ccaf3e5`, admin web `df8f8463`, family-web `7a103ed`, teacher-web `60a5975`, mobile-rn `b5c0720`.
+Chưa push. Test `PointRewardsW6bFlowIT` (3 luồng) và `GradePercentTest`.
+
+**1. Giáo viên thưởng tay.** Chủ đặt ở tab "Thưởng học tập": **hạn mức mỗi giáo viên mỗi tháng** (để trống = tắt) và
+**tối đa mỗi lần**. Giáo viên mở **"Thưởng điểm"** (menu bên và trang cá nhân, web + app RN): thấy còn bao nhiêu điểm
+tháng này, danh sách bé mình dạy (bé ghi danh ở lớp giáo viên chủ nhiệm hoặc có lịch dạy; bỏ nút khu cho thuê), chọn bé,
+nhập điểm và **lý do bắt buộc**. API `GET/POST /api/app/points/teacher-rewards`. BE kiểm: tối đa mỗi lần → hạn mức tháng
+của giáo viên → giáo viên có dạy bé (403 nếu không) → ngân sách tháng và trần mỗi bé của §7.13 (thưởng tay vẫn tính vào
+hai giới hạn này). Ghi `point_reward_grants` với `granted_by_teacher_id` (không có `rule_id`), ví phụ huynh nhận
+`BONUS_GRANT` có hạn, push "<bé> được giáo viên <tên> thưởng N điểm: <lý do>". Admin thấy tên giáo viên ở bảng thưởng gần đây.
+Mã lỗi: `POINT_TEACHER_REWARD_OFF`, `POINT_TEACHER_REWARD_MAX`, `POINT_TEACHER_ALLOWANCE`, `POINT_REWARD_BUDGET`,
+`POINT_REWARD_STUDENT_CAP`.
+
+**2. Chiến dịch thưởng khi nạp.** Ví điểm → Gói nạp → **"Chiến dịch thưởng khi nạp"** (chủ sửa, kế toán xem). Mỗi chiến
+dịch: tặng thêm **% điểm nạp** hoặc **số điểm cố định**, **luôn có ngày bắt đầu / kết thúc** (khuyến mại phải có thời
+hạn), tuỳ chọn **chỉ lần nạp đầu** của ví. Nhiều chiến dịch cùng chạy: khách được **cái có lợi nhất**, không cộng dồn.
+Điểm tặng thêm là điểm THƯỞNG (có hạn, không quy ra tiền), giá gói không đổi. Lúc tạo lần nạp, BE chốt chiến dịch vào
+`point_topups.campaign_id` / `campaign_bonus_points` — đổi hay tắt chiến dịch sau đó không ảnh hưởng lần nạp đang chờ.
+App hiện dòng "<tên chiến dịch>: tặng thêm N điểm thưởng" dưới gói. Giờ nhập theo giờ tổ hợp (`app.points.zone`).
+API `/api/partner/points/campaigns` (GET, POST, PUT `/{id}`).
+
+**3. Thưởng theo điểm bài** (`HOMEWORK_SCORE`). Luật mới ở tab "Thưởng học tập", ngưỡng `min_score_percent` (mặc định
+80%). Job xét bài đã chấm trong cửa sổ như luật nộp đúng hạn, kỳ `score-<id>` (mỗi bài thưởng một lần). Điểm chấm là
+chuỗi tự do nên quy về %: điểm chữ lấy cận dưới (A+ 97, A 93, B- 80 …), số ≤ 10 nhân 10, số ≤ 100 giữ nguyên, `x/y`,
+`85%`. Không đọc được (VD "Giỏi") thì bỏ qua, không thưởng. App phụ huynh hiện "Mỗi bài được từ N% điểm trở lên".
 
 ---
 
