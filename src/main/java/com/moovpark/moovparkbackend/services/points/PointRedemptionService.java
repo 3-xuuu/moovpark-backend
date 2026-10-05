@@ -354,6 +354,7 @@ public class PointRedemptionService {
         order.setVoidReason(reason);
         orderRepository.save(order);
         log.info("Points order voided: order={}, by user={}, reason={}", order.getId(), actorUserId, reason);
+        notifyVoided(order, programService.findOpen(root.getId()).map(PointProgram::getUnitName).orElse(""));
         return toViews(List.of(order)).get(0);
     }
 
@@ -580,6 +581,29 @@ public class PointRedemptionService {
                                         InvoicePaymentMethod method) {
         return topups.stream().filter(t -> methods.get(t.getId()) == method)
                 .map(PointTopup::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /**
+     * "Đơn #N đã huỷ, hoàn M điểm — số dư Y" (W5b). Khách đã nhận push lúc trừ; huỷ mà im lặng thì khách thấy số dư
+     * nhảy mà không biết vì sao. Nuốt mọi lỗi như {@link #notifySpent}.
+     */
+    private void notifyVoided(PointOrder order, String unit) {
+        try {
+            PointWallet wallet = walletRepository.findById(order.getWalletId()).orElseThrow();
+            Integer userId = ownerResolver.userIdOf(wallet.getOwnerType(), wallet.getOwnerId());
+            if (userId == null) return;
+            String lang = tenantLanguageService.uiLangFor(order.getRootPartnerId());
+            String title = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_VOIDED_TITLE);
+            String body = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_VOIDED_BODY,
+                    order.getId(), order.getTotalPoints(), unit,
+                    wallet.getPaidBalance() + wallet.getBonusBalance(), unit);
+            switch (wallet.getOwnerType()) {
+                case PARENT -> notificationService.notifyParentUser(order.getRootPartnerId(), userId, title, body, null);
+                case TEACHER -> notificationService.notifyTeacherUser(order.getRootPartnerId(), userId, title, body, null);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not notify the owner of voided point order {}: {}", order.getId(), ex.getMessage());
+        }
     }
 
     /** "Đã trừ N điểm tại X — còn Y". Nuốt mọi lỗi: điểm đã trừ xong, push hỏng không được rollback. */

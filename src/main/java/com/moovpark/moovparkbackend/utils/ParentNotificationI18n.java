@@ -51,7 +51,9 @@ public final class ParentNotificationI18n {
         /** Ví điểm W3: trừ điểm tại quầy. {0}=số điểm, {1}=đơn vị, {2}=tên quầy, {3}=số dư, {4}=đơn vị. */
         POINTS_SPENT_TITLE, POINTS_SPENT_BODY,
         /** Ví điểm W5: điểm thưởng sắp hết hạn. {0}=số điểm, {1}=đơn vị, {2}=ngày hết hạn sớm nhất. */
-        POINTS_BONUS_EXPIRING_TITLE, POINTS_BONUS_EXPIRING_BODY
+        POINTS_BONUS_EXPIRING_TITLE, POINTS_BONUS_EXPIRING_BODY,
+        /** Ví điểm W5b: quầy huỷ đơn. {0}=mã đơn, {1}=số điểm hoàn, {2}=đơn vị, {3}=số dư, {4}=đơn vị. */
+        POINTS_VOIDED_TITLE, POINTS_VOIDED_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -224,6 +226,24 @@ public final class ParentNotificationI18n {
                 "%d %s bonus akan tamat tempoh mulai %s. Gunakan sebelum itu.",
                 "%d %s bonus expirent à partir du %s. Utilisez-les avant.",
                 "%d %s de bonificación caducan desde el %s. Úsalos antes.");
+        reg(Key.POINTS_VOIDED_TITLE,
+                "Đơn điểm đã huỷ",
+                "Points order cancelled",
+                "积分订单已取消",
+                "ยกเลิกคำสั่งซื้อด้วยพอยต์แล้ว",
+                "Pesanan poin dibatalkan",
+                "Pesanan mata dibatalkan",
+                "Commande en points annulée",
+                "Pedido con puntos anulado");
+        reg(Key.POINTS_VOIDED_BODY,
+                "Đơn #%d đã huỷ, hoàn %d %s vào ví. Số dư: %d %s.",
+                "Order #%d was cancelled and %d %s returned to your wallet. Balance: %d %s.",
+                "订单 #%d 已取消，%d %s 已退回钱包。余额：%d %s。",
+                "คำสั่งซื้อ #%d ถูกยกเลิก คืน %d %s เข้ากระเป๋าแล้ว ยอดคงเหลือ %d %s",
+                "Pesanan #%d dibatalkan, %d %s dikembalikan ke dompet. Saldo: %d %s.",
+                "Pesanan #%d dibatalkan, %d %s dikembalikan ke dompet. Baki: %d %s.",
+                "Commande n°%d annulée, %d %s rendus à votre portefeuille. Solde : %d %s.",
+                "Pedido #%d anulado, se devolvieron %d %s a tu monedero. Saldo: %d %s.");
     }
 
     /** Chuỗi thuần, không tham số. */

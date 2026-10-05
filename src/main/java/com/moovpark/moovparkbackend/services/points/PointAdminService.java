@@ -216,6 +216,9 @@ public class PointAdminService {
         Partner root = requireFinance(ctx);
         ownedWallet(root, walletId);
         PointProgram program = programService.requireProgram(root.getId());
+        if (!program.isRefundEnabled()) {
+            throw new BusinessException("POINT_REFUND_DISABLED", "Refunds are turned off in the points settings.");
+        }
         PointLedgerEntry entry = walletService.refundAll(walletId, actorUserId, "refund-" + UUID.randomUUID(),
                 "Hoàn tiền: " + reason.trim());
         int paid = entry != null ? -entry.getPaidDelta() : 0;

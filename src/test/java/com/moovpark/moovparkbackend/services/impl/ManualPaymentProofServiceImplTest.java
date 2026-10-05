@@ -84,7 +84,8 @@ class ManualPaymentProofServiceImplTest {
         service = new ManualPaymentProofServiceImpl(
                 proofRepository, tuitionChargeRepository, topUpRequestRepository,
                 mock(com.moovpark.moovparkbackend.repositories.PointTopupRepository.class),
-                mock(com.moovpark.moovparkbackend.repositories.PointWalletRepository.class), keyRepository,
+                mock(com.moovpark.moovparkbackend.repositories.PointWalletRepository.class),
+                mock(com.moovpark.moovparkbackend.repositories.PointProgramRepository.class), keyRepository,
                 partnerRepository, parentRepository, studentRepository, userRepository,
                 bankAccountService, fileService,
                 notificationRepository, notificationService, mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class), applyDispatcher,

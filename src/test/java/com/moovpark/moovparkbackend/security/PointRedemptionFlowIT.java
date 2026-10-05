@@ -17,8 +17,10 @@ import com.moovpark.moovparkbackend.repositories.PointBonusLotRepository;
 import com.moovpark.moovparkbackend.repositories.PointPayTokenRepository;
 import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.models.PointWallet;
 import com.moovpark.moovparkbackend.services.points.PointBonusExpiryJob;
 import com.moovpark.moovparkbackend.services.points.PointBonusExpiryWarningJob;
+import com.moovpark.moovparkbackend.services.points.PointBalanceReconciliationJob;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,7 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     @Autowired RevenueLedgerRepository revenueRepository;
     @Autowired PointBonusExpiryJob expiryJob;
     @Autowired PointBonusExpiryWarningJob expiryWarningJob;
+    @Autowired PointBalanceReconciliationJob reconciliationJob;
 
     /** {@code RoleAuditTestSupport} mock {@code PlanQuotaValidator} — xem {@code PointTopupFlowIT}. */
     @BeforeEach
@@ -277,6 +280,30 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
                 .filter(n -> "Điểm thưởng sắp hết hạn".equals(n.getTitle()))
                 .count();
         assertEquals(1, warnings);
+    }
+
+    @Test
+    @DisplayName("Quầy huỷ đơn: khách nhận thông báo hoàn điểm; job đối soát thấy ví khớp, sửa tay lệch thì báo")
+    void voidNoticeAndReconciliation() throws Exception {
+        Shop s = shop("PtVoidRec");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        Integer walletId = json(call(get("/api/app/points/wallet"), parent, 200)).get("walletId").asInt();
+        User owner = ownerUserOf(s.complex());
+        int orderId = charge(owner, s.complex().getId(), token(parent, 100), "k-" + uid(), s.drink(), 1, 201)
+                .get("id").asInt();
+        call(post("/api/partner/points/pos/orders/" + orderId + "/void").content("{\"reason\":\"Nhầm món\"}"), owner, 200);
+
+        assertThat(notificationRepository.findAll().stream()
+                .filter(n -> parent.getId().equals(n.getRecipientUserId()))
+                .filter(n -> "Đơn điểm đã huỷ".equals(n.getTitle()))
+                .count()).isEqualTo(1);
+
+        assertThat(reconciliationJob.run()).doesNotContain(walletId);
+        PointWallet w = walletRepository.findById(walletId).orElseThrow();
+        w.setPaidBalance(w.getPaidBalance() + 1);
+        walletRepository.save(w);
+        assertThat(reconciliationJob.run()).contains(walletId);
     }
 
     // ─────────────────────────── helpers ───────────────────────────

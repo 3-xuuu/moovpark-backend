@@ -81,6 +81,12 @@ public class AppPointsController {
         return topupService.createPaymentIntent(owner(user), topupId);
     }
 
+    @Operation(summary = "Cancel a top-up that is still PENDING (not while a transfer receipt is under review)")
+    @PostMapping("/topups/{topupId}/cancel")
+    public TopupView cancelTopup(@PathVariable Integer topupId, @AuthenticationPrincipal User user) {
+        return topupService.cancelAppTopup(owner(user), topupId);
+    }
+
     // ───────────────────────────── W3: trả bằng điểm ─────────────────────────────
 
     @Operation(summary = "Issue a one-time QR (90 s) to pay with points; PIN needed above the no-PIN limit")

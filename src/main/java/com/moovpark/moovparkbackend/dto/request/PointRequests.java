@@ -36,12 +36,24 @@ public class PointRequests {
             @NotNull @DecimalMin(value = "0.01") BigDecimal faceValue,
             @NotNull @Min(1) Integer bonusExpiryDays,
             @Positive Integer maxBalancePoints,
-            @Positive Integer noPinLimitPoints
+            @Positive Integer noPinLimitPoints,
+            /** W5b: {@code null} = giữ nguyên (FE cũ không gửi). */
+            Boolean topupGatewayEnabled,
+            Boolean topupTransferEnabled,
+            Boolean topupCounterEnabled,
+            Boolean refundEnabled
     ) {
         /** Constructor cũ (W1–W2) — chưa gửi {@code noPinLimitPoints}. */
         public SaveProgramRequest(Boolean enabled, String unitName, BigDecimal faceValue, Integer bonusExpiryDays,
                                   Integer maxBalancePoints) {
             this(enabled, unitName, faceValue, bonusExpiryDays, maxBalancePoints, null);
+        }
+
+        /** Constructor W3–W5 — chưa có công tắc kênh nạp. */
+        public SaveProgramRequest(Boolean enabled, String unitName, BigDecimal faceValue, Integer bonusExpiryDays,
+                                  Integer maxBalancePoints, Integer noPinLimitPoints) {
+            this(enabled, unitName, faceValue, bonusExpiryDays, maxBalancePoints, noPinLimitPoints,
+                    null, null, null, null);
         }
     }
 

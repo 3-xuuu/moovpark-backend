@@ -45,4 +45,17 @@ public interface PointWalletRepository extends JpaRepository<PointWallet, Intege
             FROM PointWallet w WHERE w.rootPartnerId = :rootId
             """)
     java.util.List<Object[]> outstanding(@Param("rootId") Integer rootId);
+
+    /**
+     * Ví lệch sổ (job đối soát W5b): số dư điểm nạp / thưởng khác tổng {@code paid_delta} / {@code bonus_delta} của sổ,
+     * hoặc số dư thưởng khác tổng điểm còn lại của các lô. Lô quá hạn chưa dọn vẫn tính — số dư chỉ giảm lúc dọn lô.
+     */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT w.id FROM PointWallet w
+            WHERE w.paidBalance <> (SELECT COALESCE(SUM(e.paidDelta), 0) FROM PointLedgerEntry e WHERE e.walletId = w.id)
+               OR w.bonusBalance <> (SELECT COALESCE(SUM(e.bonusDelta), 0) FROM PointLedgerEntry e WHERE e.walletId = w.id)
+               OR w.bonusBalance <> (SELECT COALESCE(SUM(l.remainingPoints), 0) FROM PointBonusLot l WHERE l.walletId = w.id)
+            ORDER BY w.id
+            """)
+    java.util.List<Integer> findWalletIdsOutOfBalance();
 }

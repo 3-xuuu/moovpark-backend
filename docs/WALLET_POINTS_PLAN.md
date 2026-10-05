@@ -35,8 +35,8 @@
 1. Bấm thử toàn luồng trên prod (đang làm): bật `allowPoints` → cài đặt, gói, món → nạp (quầy, cổng, chuyển khoản)
    → QR trả, quầy trừ → huỷ đơn → kiểm số dư, sổ, doanh thu, bảng kê CSV.
 2. Build app RN mới (`versionCode` ≥ 4) để màn ví điểm lên store.
-3. BE còn lại (W5b): huỷ lần nạp PENDING (app + admin); báo khách khi quầy huỷ đơn; job đối soát số dư hằng đêm;
-   bật / tắt từng kênh nạp + `refund_enabled`.
+3. ✅ W5b (§7.11, migration **V28**): huỷ lần nạp PENDING + job dọn; báo khách khi quầy huỷ đơn; job đối soát số dư;
+   công tắc kênh nạp + hoàn tiền.
 4. Ngoài code: kế toán xác nhận Q7, công văn Cục Thuế, luật sư §2.4 (gồm Q1b nhượng quyền) — trước khi mở khách thật.
 5. Sau đó: W6 (con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên), W7 (HĐĐT).
 
@@ -51,7 +51,7 @@
 
 **Migration**
 - Hiện có trên `main`: V20–V21 (churn risk), **V22–V24 (ví điểm W1–W3)**, V25–V26 (satisfaction), **V27 (báo điểm
-  thưởng sắp hết hạn, W5)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
+  thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
   số hoặc số nhỏ hơn số đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
 - Chạy test trên đúng commit sẽ push. Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment
   `production`) — chỉ push khi user bảo.
@@ -753,6 +753,28 @@ lễ tân / kế toán chi nhánh trực thuộc. `verify-role-permissions` thê
 
 **Còn để ý:** nhãn trong admin còn chữ "tổ hợp" ở vài chỗ của màn Ví điểm; chốt ca của lễ tân chi nhánh chỉ thấy
 đơn / tiền nạp của chính mình (đối chiếu két theo người).
+
+### 7.11 W5b đã làm (2026-10-05)
+
+Migration **V28** (`point_programs`: `topup_gateway_enabled`, `topup_transfer_enabled`, `topup_counter_enabled`,
+`refund_enabled`, mặc định `true`).
+
+1. **Huỷ lần nạp PENDING.** App: `POST /api/app/points/topups/{id}/cancel` (chủ ví). Chặn `POINT_TOPUP_PROOF_PENDING`
+   khi đã gửi ảnh chuyển khoản chờ duyệt. `PointTopupCleanupJob` 00:30 hằng đêm huỷ lần nạp treo quá
+   `app.points.pending-topup-days` (7) — bỏ qua lần còn ảnh chờ duyệt hoặc còn link cổng chưa hết hạn. **Tiền về sau
+   khi huỷ vẫn cộng** (webhook / duyệt ảnh đưa lần nạp CANCELLED về PAID, log WARN): khách không phải đòi hoàn. Không
+   làm nút huỷ ở admin — lần nạp treo là của khách, job tự dọn.
+2. **Báo khách khi quầy huỷ đơn:** push "Đơn điểm đã huỷ — hoàn N điểm, số dư Y" (8 ngôn ngữ).
+3. **Đối soát số dư hằng đêm:** `PointBalanceReconciliationJob` 01:00 — ví có số dư khác tổng sổ điểm (nạp / thưởng)
+   hoặc khác tổng điểm còn lại của các lô → log ERROR danh sách ví. Không tự sửa.
+4. **Công tắc kênh nạp + hoàn tiền** (admin → Ví điểm → Cài đặt): tắt cổng → `payment-intent` 400
+   `POINT_CHANNEL_DISABLED`; tắt chuyển khoản → không nhận ảnh mới; tắt quầy → nạp tại quầy 400 (khung nạp ẩn); tắt hoàn
+   → 400 `POINT_REFUND_DISABLED` (nút ẩn). App không còn kênh nào (cổng tắt, và chuyển khoản tắt hoặc là giáo viên) →
+   không tạo lần nạp, app báo "chỉ nạp tại quầy". `WalletView` thêm `topupGatewayEnabled`, `topupTransferEnabled`.
+   Lưu cài đặt không gửi công tắc (FE cũ) thì giữ nguyên giá trị.
+
+Test: `PointTopupFlowIT` (huỷ + job, công tắc), `PointRedemptionFlowIT` (push huỷ đơn, đối soát).
+FE: family-web, teacher-web, mobile-rn (nút huỷ, ẩn kênh), moovpark-web (4 công tắc).
 
 ---
 

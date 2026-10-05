@@ -23,7 +23,9 @@ import com.moovpark.moovparkbackend.repositories.ManualPaymentProofRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
 import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
+import com.moovpark.moovparkbackend.repositories.PointProgramRepository;
 import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.models.PointProgram;
 import com.moovpark.moovparkbackend.models.PointTopup;
 import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
 import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
@@ -81,6 +83,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     /** Ví điểm W2: lần nạp điểm trả bằng chuyển khoản + ảnh (chỉ phụ huynh — proof gắn parentId). */
     private final PointTopupRepository pointTopupRepository;
     private final PointWalletRepository pointWalletRepository;
+    private final PointProgramRepository pointProgramRepository;
     private final MoovPassKeyRepository keyRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
@@ -375,10 +378,15 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         if (!own) {
             throw new ForbiddenException("Parents may only pay for their own points top-ups.");
         }
-        boolean eligible = topup.getStatus() == PointTopupStatus.PENDING;
+        boolean pending = topup.getStatus() == PointTopupStatus.PENDING;
+        // W5b: tổ hợp tắt kênh chuyển khoản — không nhận ảnh mới (ảnh đã gửi trước đó vẫn duyệt được).
+        boolean transferOpen = pointProgramRepository.findByRootPartnerId(topup.getRootPartnerId())
+                .map(PointProgram::isTopupTransferEnabled).orElse(true);
+        boolean eligible = pending && transferOpen;
         return new SourceInfo(topup.getRootPartnerId(), parentId, topup.getAmount(), topup.getCurrencyCode(),
                 pointTopupLabel(topup), eligible,
-                eligible ? null : "This top-up has already been paid or cancelled.");
+                !pending ? "This top-up has already been paid or cancelled."
+                        : !transferOpen ? "Bank transfer is turned off for points top-ups." : null);
     }
 
     private static String pointTopupLabel(PointTopup t) {

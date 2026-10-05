@@ -33,7 +33,11 @@ public class PointResponses {
             int bonusExpiryDays,
             Integer maxBalancePoints,
             boolean faceValueLocked,
-            Integer noPinLimitPoints
+            Integer noPinLimitPoints,
+            boolean topupGatewayEnabled,
+            boolean topupTransferEnabled,
+            boolean topupCounterEnabled,
+            boolean refundEnabled
     ) {}
 
     /** @param price {@code paidPoints × mệnh giá} — tính, không lưu (luật 6) */
@@ -86,7 +90,10 @@ public class PointResponses {
             int paidBalance,
             int bonusBalance,
             BigDecimal paidValue,
-            PointWalletStatus status
+            PointWalletStatus status,
+            /** W5b: app ẩn nút nạp qua cổng / chuyển khoản khi tổ hợp tắt kênh đó. */
+            boolean topupGatewayEnabled,
+            boolean topupTransferEnabled
     ) {}
 
     /** Một lần nạp điểm (W2). {@code payerName} = phụ huynh hoặc giáo viên chủ ví. */

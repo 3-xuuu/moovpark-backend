@@ -55,6 +55,26 @@ public class PointProgram extends BaseEntity {
     @Column(name = "no_pin_limit_points")
     private Integer noPinLimitPoints;
 
+    /** W5b (V28): kênh nạp qua cổng thanh toán trên app. */
+    @Builder.Default
+    @Column(name = "topup_gateway_enabled", nullable = false)
+    private boolean topupGatewayEnabled = true;
+
+    /** W5b: kênh chuyển khoản + ảnh (chỉ phụ huynh). */
+    @Builder.Default
+    @Column(name = "topup_transfer_enabled", nullable = false)
+    private boolean topupTransferEnabled = true;
+
+    /** W5b: nạp tại quầy. */
+    @Builder.Default
+    @Column(name = "topup_counter_enabled", nullable = false)
+    private boolean topupCounterEnabled = true;
+
+    /** W5b: cho hoàn tiền điểm nạp (§4.3). Tắt khi tổ hợp có chính sách không hoàn. */
+    @Builder.Default
+    @Column(name = "refund_enabled", nullable = false)
+    private boolean refundEnabled = true;
+
     @Column(name = "face_value_locked_at")
     private LocalDateTime faceValueLockedAt;
 

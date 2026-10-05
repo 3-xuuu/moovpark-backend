@@ -6,7 +6,6 @@ import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.ManualPaymentProof;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PointLedgerEntry;
-import com.moovpark.moovparkbackend.models.PointTopup;
 import com.moovpark.moovparkbackend.models.PointWallet;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.User;
@@ -32,6 +31,9 @@ import com.moovpark.moovparkbackend.services.ManualPaymentProofService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplyDispatcher;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.PointTopup;
+import com.moovpark.moovparkbackend.repositories.ManualPaymentProofRepository;
+import com.moovpark.moovparkbackend.services.points.PointTopupCleanupJob;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,6 +70,9 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
     @Autowired PointLedgerEntryRepository ledgerRepository;
     @Autowired InvoiceRepository invoiceRepository;
     @Autowired ManualPaymentProofService proofService;
+    @Autowired ManualPaymentProofRepository proofRepository;
+    @Autowired PointTopupCleanupJob cleanupJob;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     /**
      * {@code RoleAuditTestSupport} mock {@code PlanQuotaValidator}: {@code assertFeatureAllowed} không ném
@@ -222,6 +227,82 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
         Invoice receipt = onlyReceipt(topupId);
         assertThat(receipt.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.BANK_TRANSFER);
         assertThat(receipt.getConfirmedBy()).isEqualTo(ownerUserOf(s.complex()).getId());
+    }
+
+    @Test
+    @DisplayName("Huỷ lần nạp chưa trả: chủ ví huỷ được, có ảnh chờ duyệt thì không; tiền về sau khi huỷ vẫn cộng; job dọn lần nạp treo")
+    void cancelPendingTopUps() throws Exception {
+        Setup s = setup("PtCancel", null);
+        User parent = parentOf(s.complex());
+        Integer parentId = parentRepository.findByUserId(parent.getId()).orElseThrow().getId();
+
+        int first = json(call(post("/api/app/points/topups").content(pkgBody(s)), parent, 201)).get("id").asInt();
+        call(post("/api/app/points/topups/" + first + "/cancel"), parentOf(s.complex()), 404);
+        assertThat(json(call(post("/api/app/points/topups/" + first + "/cancel"), parent, 200))
+                .get("status").asText()).isEqualTo("CANCELLED");
+        assertThat(json(call(post("/api/app/points/topups/" + first + "/cancel"), parent, 400))
+                .get("errorCode").asText()).isEqualTo("POINT_TOPUP_NOT_PENDING");
+
+        // Khách lỡ trả trên trang cổng còn mở sau khi huỷ: tiền về là cộng.
+        long intentId = intentFor(s, first, "500000").getId();
+        assertThat(applyDispatcher.apply(intentId, 500_000, "TX-" + uid(), "PAYOS")).isTrue();
+        assertThat(json(call(get("/api/app/points/wallet"), parent, 200)).get("paidBalance").asInt()).isEqualTo(500);
+        assertThat(topupRepository.findById(first).orElseThrow().getStatus()).isEqualTo(PointTopupStatus.PAID);
+
+        // Đã gửi ảnh chuyển khoản chờ duyệt: không huỷ được.
+        int second = json(call(post("/api/app/points/topups").content(pkgBody(s)), parent, 201)).get("id").asInt();
+        proofRepository.save(ManualPaymentProof.builder()
+                .sourceType(TuitionPaymentSourceType.POINT_TOPUP).sourceRefId(second)
+                .partnerId(s.complex().getId()).bankOwnerPartnerId(s.complex().getId()).parentId(parentId)
+                .amount(new BigDecimal("500000")).currencyCode("VND")
+                .proofUrl("https://example.test/proof.png").build());
+        assertThat(json(call(post("/api/app/points/topups/" + second + "/cancel"), parent, 400))
+                .get("errorCode").asText()).isEqualTo("POINT_TOPUP_PROOF_PENDING");
+
+        // Job: lần nạp treo quá hạn bị huỷ; lần còn ảnh chờ duyệt thì giữ.
+        int stale = json(call(post("/api/app/points/topups").content(pkgBody(s)), parent, 201)).get("id").asInt();
+        // created_at không cập nhật được qua JPA (updatable = false) — lùi ngày bằng SQL.
+        jdbcTemplate.update("UPDATE point_topups SET created_at = ? WHERE id IN (?, ?)",
+                LocalDateTime.now().minusDays(10), second, stale);
+        cleanupJob.run();
+        assertThat(topupRepository.findById(stale).orElseThrow().getStatus()).isEqualTo(PointTopupStatus.CANCELLED);
+        assertThat(topupRepository.findById(second).orElseThrow().getStatus()).isEqualTo(PointTopupStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("Công tắc kênh nạp và hoàn tiền: tắt thì app thấy, cổng / quầy / hoàn trả lỗi rõ ràng")
+    void channelSwitches() throws Exception {
+        Setup s = setup("PtSwitch", null);
+        User owner = ownerUserOf(s.complex());
+        User parent = parentOf(s.complex());
+        Integer parentId = parentRepository.findByUserId(parent.getId()).orElseThrow().getId();
+        call(post("/api/partner/points/pos/topups").content(counterBody(parentId, s, "CASH", "k-" + uid())), owner, 201);
+        int topupId = json(call(post("/api/app/points/topups").content(pkgBody(s)), parent, 201)).get("id").asInt();
+
+        JsonNode program = json(call(put("/api/partner/points/program").content("{\"enabled\":true,\"unitName\":\"điểm\","
+                + "\"faceValue\":1000,\"bonusExpiryDays\":90,\"topupGatewayEnabled\":false,\"topupTransferEnabled\":false,"
+                + "\"topupCounterEnabled\":false,\"refundEnabled\":false}"), owner, 200));
+        assertThat(program.get("topupGatewayEnabled").asBoolean()).isFalse();
+        assertThat(program.get("refundEnabled").asBoolean()).isFalse();
+
+        JsonNode wallet = json(call(get("/api/app/points/wallet"), parent, 200));
+        assertThat(wallet.get("topupGatewayEnabled").asBoolean()).isFalse();
+        assertThat(wallet.get("topupTransferEnabled").asBoolean()).isFalse();
+
+        assertThat(json(call(post("/api/app/points/topups").content(pkgBody(s)), parent, 400))
+                .get("errorCode").asText()).isEqualTo("POINT_CHANNEL_DISABLED");
+        assertThat(json(call(post("/api/app/points/topups/" + topupId + "/payment-intent"), parent, 400))
+                .get("errorCode").asText()).isEqualTo("POINT_CHANNEL_DISABLED");
+        assertThat(json(call(post("/api/partner/points/pos/topups").content(counterBody(parentId, s, "CASH", "k-" + uid())),
+                owner, 400)).get("errorCode").asText()).isEqualTo("POINT_CHANNEL_DISABLED");
+        assertThat(json(call(post("/api/partner/points/wallets/" + wallet.get("walletId").asInt() + "/refunds")
+                .content("{\"reason\":\"Khách chuyển nhà\"}"), owner, 400))
+                .get("errorCode").asText()).isEqualTo("POINT_REFUND_DISABLED");
+
+        // FE cũ không gửi công tắc: giữ nguyên giá trị đã lưu.
+        JsonNode kept = json(call(put("/api/partner/points/program").content("{\"enabled\":true,\"unitName\":\"điểm\","
+                + "\"faceValue\":1000,\"bonusExpiryDays\":90}"), owner, 200));
+        assertThat(kept.get("topupCounterEnabled").asBoolean()).isFalse();
     }
 
     @Test

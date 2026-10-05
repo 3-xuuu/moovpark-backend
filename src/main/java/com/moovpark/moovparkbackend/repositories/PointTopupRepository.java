@@ -49,4 +49,12 @@ public interface PointTopupRepository extends JpaRepository<PointTopup, Integer>
     List<Object[]> paidTotals(@Param("rootId") Integer rootId,
                               @Param("from") java.time.LocalDateTime from,
                               @Param("to") java.time.LocalDateTime to);
+
+    /** Lần nạp còn treo tạo trước mốc — job dọn lần nạp PENDING (W5b). */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT t.id FROM PointTopup t WHERE t.status = :status AND t.createdAt < :before ORDER BY t.id
+            """)
+    List<Integer> findIdsByStatusCreatedBefore(
+            @org.springframework.data.repository.query.Param("status") com.moovpark.moovparkbackend.models.enums.PointTopupStatus status,
+            @org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before);
 }
