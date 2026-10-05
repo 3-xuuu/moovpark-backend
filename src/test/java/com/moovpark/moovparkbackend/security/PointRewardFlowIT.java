@@ -140,6 +140,15 @@ class PointRewardFlowIT extends RoleAuditTestSupport {
         Map<GrantOutcome, Integer> budget = new EnumMap<>(GrantOutcome.class);
         rewardJob.runAttendance(attendanceRule, last, budget);
         assertEquals(1, budget.get(GrantOutcome.BUDGET_REACHED));
+
+        // App phụ huynh thấy luật đang bật; "Xét thưởng ngay": chỉ chủ, chỉ tháng đã kết thúc, không cộng trùng.
+        assertThat(json(call(get("/api/app/points/reward-rules"), parentA, 200))).hasSize(2);
+        call(post("/api/partner/points/rewards/run"), staffOf(complex, StaffRole.ACCOUNTANT), 403);
+        assertEquals("POINT_REWARD_MONTH_NOT_OVER", json(call(post("/api/partner/points/rewards/run")
+                .param("month", YearMonth.now().toString()), owner, 400)).get("errorCode").asText());
+        JsonNode run = json(call(post("/api/partner/points/rewards/run").param("month", last.toString()), owner, 200));
+        assertThat(run.has("GRANTED")).isFalse();
+        assertThat(run.get("ALREADY_GRANTED").asInt()).isGreaterThanOrEqualTo(2);
     }
 
     // ─────────────────────────── helpers ───────────────────────────

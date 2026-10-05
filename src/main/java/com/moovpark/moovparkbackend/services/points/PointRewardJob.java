@@ -66,6 +66,25 @@ public class PointRewardJob {
         if (!outcomes.isEmpty()) log.info("Points reward job: {}", outcomes);
     }
 
+    /**
+     * Chủ bấm "Xét thưởng ngay" (admin): chạy mọi luật đang bật của MỘT cây, không chờ 02:00 / ngày 1–5. Nộp bài xét
+     * 31 ngày qua; đi học đủ tháng xét {@code attendanceMonth} (bên gọi đã chặn tháng chưa kết thúc). Chống trùng như
+     * job — bấm nhiều lần không cộng hai lần.
+     */
+    public Map<GrantOutcome, Integer> runNowForRoot(Integer rootId, YearMonth attendanceMonth) {
+        Map<GrantOutcome, Integer> outcomes = new EnumMap<>(GrantOutcome.class);
+        for (PointRewardRule rule : ruleRepository.findByRootPartnerIdOrderByIdAsc(rootId)) {
+            if (!rule.isEnabled()) continue;
+            if (rule.getRuleType() == PointRewardRuleType.HOMEWORK_ON_TIME) {
+                runHomework(rule, LocalDateTime.now().minusDays(31), outcomes);
+            } else if (rule.getRuleType() == PointRewardRuleType.ATTENDANCE_FULL_MONTH) {
+                runAttendance(rule, attendanceMonth, outcomes);
+            }
+        }
+        log.info("Points reward run-now: root={}, month={}, {}", rootId, attendanceMonth, outcomes);
+        return outcomes;
+    }
+
     /** Xét một luật nộp bài từ mốc {@code since} (public cho test / chạy tay). */
     public void runHomework(PointRewardRule rule, LocalDateTime since, Map<GrantOutcome, Integer> outcomes) {
         @SuppressWarnings("unchecked")

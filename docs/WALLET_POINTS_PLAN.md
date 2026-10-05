@@ -832,6 +832,11 @@ không cộng trùng) → `BONUS_GRANT` vào ví phụ huynh của bé (`student
 "Thưởng học tập: <bé> <lý do>" → push "Bé được thưởng điểm" (8 ngôn ngữ). App hiện ghi chú dưới dòng điểm thưởng.
 Ví khoá / chương trình tắt → không thưởng (luồng khách của lõi ví chặn).
 
+**Thêm (không migration):** nút **"Xét thưởng ngay"** ở tab (chủ; `POST /api/partner/points/rewards/run?month=yyyy-MM`,
+chỉ tháng đã kết thúc, nộp bài xét 31 ngày qua, chống trùng như job); app phụ huynh hiện mục **"Cách nhận điểm
+thưởng"** (`GET /api/app/points/reward-rules`). Quầy thu điểm: **in biên nhận** nạp tại quầy (cửa sổ in của trình duyệt;
+ghi rõ "không phải hoá đơn GTGT").
+
 **Để sau:** giáo viên thưởng tay trong hạn mức; luật theo kết quả học tập (điểm kiểm tra / báo cáo); ngân sách theo
 chi nhánh. Test `PointRewardFlowIT`.
 

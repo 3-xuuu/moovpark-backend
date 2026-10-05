@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.points.PointRewardJob;
 import com.moovpark.moovparkbackend.services.points.PointRewardService;
 import com.moovpark.moovparkbackend.services.points.PointRewardService.RewardsView;
 import com.moovpark.moovparkbackend.services.points.PointRewardService.SaveRuleRequest;
@@ -25,6 +26,7 @@ public class PointRewardController {
 
     private final CallerContextService callerContextService;
     private final PointRewardService rewardService;
+    private final PointRewardJob rewardJob;
 
     public record SettingsRequest(Integer monthlyBudgetPoints, Integer studentMonthlyCap) {}
 
@@ -52,5 +54,18 @@ public class PointRewardController {
     public RewardsView updateRule(@PathVariable Integer ruleId, @RequestBody SaveRuleRequest request,
                                   @AuthenticationPrincipal User user) {
         return rewardService.saveRule(callerContextService.resolve(user), user.getId(), ruleId, request);
+    }
+
+    /**
+     * "Xét thưởng ngay": chạy luật đang bật của cây này luôn (không chờ job đêm). {@code month} = tháng xét đi học đủ
+     * (yyyy-MM, mặc định tháng trước). Trả số lần theo kết quả: GRANTED, ALREADY_GRANTED, BUDGET_REACHED...
+     */
+    @Operation(summary = "Run learning rewards now for this tree (attendance month defaults to last month)")
+    @PostMapping("/run")
+    public java.util.Map<PointRewardService.GrantOutcome, Integer> runNow(
+            @RequestParam(required = false) String month, @AuthenticationPrincipal User user) {
+        var target = rewardService.requireRunNow(callerContextService.resolve(user),
+                month != null && !month.isBlank() ? java.time.YearMonth.parse(month) : null);
+        return rewardJob.runNowForRoot(target.rootId(), target.month());
     }
 }

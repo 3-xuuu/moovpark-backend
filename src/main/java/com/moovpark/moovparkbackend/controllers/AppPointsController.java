@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.points.PointCardService;
 import com.moovpark.moovparkbackend.services.points.PointMoovPassPayService;
 import com.moovpark.moovparkbackend.services.points.PointRedemptionService;
+import com.moovpark.moovparkbackend.services.points.PointRewardService;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
 import com.moovpark.moovparkbackend.services.points.PointOwnerResolver;
 import com.moovpark.moovparkbackend.services.points.PointOwnerResolver.Owner;
@@ -53,6 +54,7 @@ public class AppPointsController {
     private final PointRedemptionService redemptionService;
     private final PointCardService cardService;
     private final PointMoovPassPayService moovPassPayService;
+    private final PointRewardService rewardService;
 
     @Operation(summary = "Caller's points wallet; available=false when the complex has no points program")
     @GetMapping("/wallet")
@@ -150,6 +152,12 @@ public class AppPointsController {
     public PointMoovPassPayService.PayResult payMoovPassTopUp(@PathVariable Integer requestId,
                                                               @AuthenticationPrincipal User user) {
         return moovPassPayService.pay(owner(user), requestId);
+    }
+
+    @Operation(summary = "Learning reward rules that are on — how a child earns bonus points (W6)")
+    @GetMapping("/reward-rules")
+    public List<PointRewardService.RuleView> rewardRules(@AuthenticationPrincipal User user) {
+        return rewardService.appRules(owner(user));
     }
 
     @Operation(summary = "Items sold for points in the caller's complex")

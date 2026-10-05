@@ -163,6 +163,41 @@ public class PointRewardService {
         return view(ctx);
     }
 
+    /**
+     * Kiểm quyền + tháng cho "Xét thưởng ngay": chỉ chủ root, chỉ THÁNG ĐÃ KẾT THÚC (thưởng đi học đủ tháng giữa tháng
+     * là sai — bé còn có thể vắng). {@code null} = tháng trước.
+     */
+    @Transactional(readOnly = true)
+    public RunTarget requireRunNow(CallerContext ctx, YearMonth month) {
+        Partner root = accessGuard.requirePointsRoot(ctx);
+        accessGuard.requireRootOwner(ctx);
+        accessGuard.assertPlanAllows(root.getId());
+        programService.findOpen(root.getId()).orElseThrow(() ->
+                new BusinessException("POINT_PROGRAM_DISABLED", "The points wallet is turned off."));
+        YearMonth current = YearMonth.now(ZoneId.of(zone));
+        YearMonth target = month != null ? month : current.minusMonths(1);
+        if (!target.isBefore(current)) {
+            throw new BusinessException("POINT_REWARD_MONTH_NOT_OVER", "Full attendance can only be rewarded for a finished month.");
+        }
+        return new RunTarget(root.getId(), target);
+    }
+
+    public record RunTarget(Integer rootId, YearMonth month) {}
+
+    /** Luật đang bật cho app phụ huynh xem "cách nhận điểm thưởng". Giáo viên / cây chưa có ví: danh sách rỗng. */
+    @Transactional(readOnly = true)
+    public List<RuleView> appRules(PointOwnerResolver.Owner owner) {
+        if (owner.type() != PointWalletOwnerType.PARENT || programService.findOpen(owner.rootId()).isEmpty()) {
+            return List.of();
+        }
+        Partner root = partnerRepository.findById(owner.rootId()).orElse(null);
+        if (root == null) return List.of();
+        Map<Integer, Partner> nodes = treeNodes(root);
+        return ruleRepository.findByRootPartnerIdOrderByIdAsc(root.getId()).stream()
+                .filter(PointRewardRule::isEnabled)
+                .map(r -> toView(r, nodes)).toList();
+    }
+
     // ───────────────────────────── job ─────────────────────────────
 
     /**
