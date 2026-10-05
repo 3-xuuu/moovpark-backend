@@ -17,8 +17,12 @@ public class PointRewardGrant extends BaseEntity {
     @Column(name = "root_partner_id", nullable = false)
     private Integer rootPartnerId;
 
-    @Column(name = "rule_id", nullable = false)
+    /** {@code null} khi giáo viên thưởng tay (V33) — khi đó {@link #grantedByTeacherId} khác null. */
+    @Column(name = "rule_id")
     private Integer ruleId;
+
+    @Column(name = "granted_by_teacher_id")
+    private Integer grantedByTeacherId;
 
     @Column(name = "student_id", nullable = false)
     private Integer studentId;

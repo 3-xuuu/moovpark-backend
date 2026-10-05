@@ -96,6 +96,6 @@ public class PointPackageService {
                 : null;
         return new PackageView(p.getId(), p.getName(), price,
                 program != null ? program.getCurrencyCode() : null,
-                p.getPaidPoints(), p.getBonusPoints(), p.isActive(), p.getSortOrder());
+                p.getPaidPoints(), p.getBonusPoints(), p.isActive(), p.getSortOrder(), 0, null);
     }
 }

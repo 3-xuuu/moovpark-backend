@@ -28,19 +28,17 @@ public class PointRewardController {
     private final PointRewardService rewardService;
     private final PointRewardJob rewardJob;
 
-    public record SettingsRequest(Integer monthlyBudgetPoints, Integer studentMonthlyCap) {}
-
     @Operation(summary = "Learning reward rules, monthly budget and the latest grants")
     @GetMapping
     public RewardsView view(@AuthenticationPrincipal User user) {
         return rewardService.view(callerContextService.resolve(user));
     }
 
-    @Operation(summary = "Set the monthly reward budget and the per-student monthly cap (empty = no limit)")
+    @Operation(summary = "Set the monthly reward budget, per-student cap and teacher allowance (empty = no limit / off)")
     @PutMapping("/settings")
-    public RewardsView saveSettings(@RequestBody SettingsRequest request, @AuthenticationPrincipal User user) {
-        return rewardService.saveSettings(callerContextService.resolve(user),
-                request.monthlyBudgetPoints(), request.studentMonthlyCap());
+    public RewardsView saveSettings(@RequestBody PointRewardService.SettingsRequest request,
+                                    @AuthenticationPrincipal User user) {
+        return rewardService.saveSettings(callerContextService.resolve(user), request);
     }
 
     @Operation(summary = "Create a learning reward rule")

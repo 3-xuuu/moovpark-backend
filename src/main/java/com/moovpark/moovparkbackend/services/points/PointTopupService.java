@@ -94,6 +94,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private final PointWalletRepository walletRepository;
     private final PointWalletService walletService;
     private final PointsAccessGuard accessGuard;
+    private final PointCampaignService campaignService;
     private final PointProgramService programService;
     private final PointOwnerResolver ownerResolver;
     private final ParentRepository parentRepository;
@@ -140,9 +141,16 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     public List<PackageView> packages(Owner owner) {
         PointProgram program = openProgram(owner.rootId());
         if (program == null) return List.of();
+        Integer walletId = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
+                .map(PointWallet::getId).orElse(null);
         return packageRepository.findByRootPartnerIdAndActiveTrueOrderBySortOrderAscIdAsc(owner.rootId()).stream()
-                .map(p -> new PackageView(p.getId(), p.getName(), priceOf(p, program), program.getCurrencyCode(),
-                        p.getPaidPoints(), p.getBonusPoints(), true, p.getSortOrder()))
+                .map(p -> {
+                    var campaign = campaignService.best(owner.rootId(), walletId, p.getPaidPoints());
+                    return new PackageView(p.getId(), p.getName(), priceOf(p, program), program.getCurrencyCode(),
+                            p.getPaidPoints(), p.getBonusPoints(), true, p.getSortOrder(),
+                            campaign.map(PointCampaignService.Applied::extraPoints).orElse(0),
+                            campaign.map(a -> a.campaign().getName()).orElse(null));
+                })
                 .toList();
     }
 
@@ -513,6 +521,9 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
             throw new BusinessException("POINT_BALANCE_LIMIT",
                     "This wallet can hold at most %d paid points.".formatted(program.getMaxBalancePoints()));
         }
+        // W6: chiến dịch đang chạy lúc TẠO lần nạp (có lợi nhất, không cộng dồn) — chụp vào lần nạp.
+        var campaign = campaignService.best(wallet.getRootPartnerId(), wallet.getId(), pkg.getPaidPoints()).orElse(null);
+        int extra = campaign != null ? campaign.extraPoints() : 0;
         return topupRepository.save(PointTopup.builder()
                 .rootPartnerId(wallet.getRootPartnerId())
                 .walletId(wallet.getId())
@@ -522,7 +533,9 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 .amount(priceOf(pkg, program))
                 .currencyCode(program.getCurrencyCode())
                 .paidPoints(pkg.getPaidPoints())
-                .bonusPoints(pkg.getBonusPoints())
+                .bonusPoints(pkg.getBonusPoints() + extra)
+                .campaignId(campaign != null ? campaign.campaign().getId() : null)
+                .campaignBonusPoints(extra)
                 .requestKey(requestKey)
                 .createdByUserId(createdBy)
                 .build());

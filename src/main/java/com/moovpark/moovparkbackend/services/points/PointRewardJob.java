@@ -56,6 +56,8 @@ public class PointRewardJob {
             try {
                 if (rule.getRuleType() == PointRewardRuleType.HOMEWORK_ON_TIME) {
                     runHomework(rule, LocalDateTime.now().minusDays(homeworkLookbackDays), outcomes);
+                } else if (rule.getRuleType() == PointRewardRuleType.HOMEWORK_SCORE) {
+                    runScore(rule, LocalDateTime.now().minusDays(homeworkLookbackDays), outcomes);
                 } else if (rule.getRuleType() == PointRewardRuleType.ATTENDANCE_FULL_MONTH && today.getDayOfMonth() <= 5) {
                     runAttendance(rule, YearMonth.from(today).minusMonths(1), outcomes);
                 }
@@ -77,6 +79,8 @@ public class PointRewardJob {
             if (!rule.isEnabled()) continue;
             if (rule.getRuleType() == PointRewardRuleType.HOMEWORK_ON_TIME) {
                 runHomework(rule, LocalDateTime.now().minusDays(31), outcomes);
+            } else if (rule.getRuleType() == PointRewardRuleType.HOMEWORK_SCORE) {
+                runScore(rule, LocalDateTime.now().minusDays(31), outcomes);
             } else if (rule.getRuleType() == PointRewardRuleType.ATTENDANCE_FULL_MONTH) {
                 runAttendance(rule, attendanceMonth, outcomes);
             }
@@ -111,7 +115,42 @@ public class PointRewardJob {
             int studentId = ((Number) row[1]).intValue();
             String title = row[2] != null ? row[2].toString() : "";
             record(outcomes, rewardService.grant(rule, studentId, "sub-" + submissionId,
-                    "nộp bài \"%s\" đúng hạn".formatted(title)));
+                    "nộp bài \"%s\" đúng hạn".formatted(title), PointRewardService.Notice.homework()));
+        }
+    }
+
+    /**
+     * Xét luật "bài được điểm tốt": bài CHẤM trong khoảng (graded_at ≥ since), điểm quy về % ≥ ngưỡng
+     * ({@link com.moovpark.moovparkbackend.utils.GradePercent}; điểm không đọc được → bỏ qua). Kỳ = "score-&lt;id bài nộp&gt;":
+     * chấm lại sau đó không thưởng lần hai.
+     */
+    public void runScore(PointRewardRule rule, LocalDateTime since, Map<GrantOutcome, Integer> outcomes) {
+        int threshold = rule.getMinScorePercent() != null
+                ? rule.getMinScorePercent() : PointRewardService.DEFAULT_MIN_SCORE_PERCENT;
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                SELECT s.id, s.student_id, s.grade
+                FROM assignment_submissions s
+                JOIN assignments a ON a.id = s.assignment_id
+                JOIN class_schedules cs ON cs.id = a.class_schedule_id
+                JOIN partners p ON p.id = cs.partner_id
+                WHERE (p.id = :root OR p.parent_id = :root)
+                  AND (p.parent_id IS NULL OR p.operated_by <> 'THIRD_PARTY')
+                  AND (:scope = 0 OR cs.partner_id = :scope)
+                  AND s.grade IS NOT NULL AND s.graded_at IS NOT NULL AND s.graded_at >= :since
+                ORDER BY s.id
+                """)
+                .setParameter("root", rule.getRootPartnerId())
+                .setParameter("scope", rule.getScopePartnerId() != null ? rule.getScopePartnerId() : 0)
+                .setParameter("since", since)
+                .getResultList();
+        for (Object[] row : rows) {
+            String grade = row[2] != null ? row[2].toString().trim() : null;
+            Integer percent = com.moovpark.moovparkbackend.utils.GradePercent.of(grade);
+            if (percent == null || percent < threshold) continue;
+            record(outcomes, rewardService.grant(rule, ((Number) row[1]).intValue(),
+                    "score-" + ((Number) row[0]).intValue(), "được điểm %s".formatted(grade),
+                    PointRewardService.Notice.score(grade)));
         }
     }
 
@@ -141,7 +180,8 @@ public class PointRewardJob {
         String period = month.toString();
         String label = PointRewardService.monthLabel(period);
         for (Object id : students) {
-            record(outcomes, rewardService.grant(rule, ((Number) id).intValue(), period, "đi học đủ tháng " + label));
+            record(outcomes, rewardService.grant(rule, ((Number) id).intValue(), period, "đi học đủ tháng " + label,
+                    PointRewardService.Notice.attendance(label)));
         }
     }
 

@@ -83,6 +83,14 @@ public class PointProgram extends BaseEntity {
     @Column(name = "reward_student_monthly_cap")
     private Integer rewardStudentMonthlyCap;
 
+    /** W6 (V33): hạn mức điểm mỗi giáo viên được thưởng tay mỗi tháng; {@code null} = tắt thưởng tay. */
+    @Column(name = "teacher_reward_monthly_points")
+    private Integer teacherRewardMonthlyPoints;
+
+    /** W6 (V33): tối đa điểm mỗi lần giáo viên thưởng; {@code null} = không giới hạn riêng. */
+    @Column(name = "teacher_reward_max_points")
+    private Integer teacherRewardMaxPoints;
+
     @Column(name = "face_value_locked_at")
     private LocalDateTime faceValueLockedAt;
 

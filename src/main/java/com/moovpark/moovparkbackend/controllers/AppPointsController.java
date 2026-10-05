@@ -160,6 +160,19 @@ public class AppPointsController {
         return rewardService.appRules(owner(user));
     }
 
+    @Operation(summary = "Teacher: monthly allowance, used points and the children the teacher teaches (W6)")
+    @GetMapping("/teacher-rewards")
+    public PointRewardService.TeacherRewardsView teacherRewards(@AuthenticationPrincipal User user) {
+        return rewardService.teacherView(owner(user));
+    }
+
+    @Operation(summary = "Teacher: give bonus points to a child they teach, within the monthly allowance (W6)")
+    @PostMapping("/teacher-rewards")
+    public PointRewardService.TeacherRewardsView giveTeacherReward(@RequestBody PointRewardService.TeacherGrantRequest request,
+                                                                   @AuthenticationPrincipal User user) {
+        return rewardService.teacherGrant(owner(user), request);
+    }
+
     @Operation(summary = "Items sold for points in the caller's complex")
     @GetMapping("/catalog")
     public List<AppCatalogItemView> catalog(@AuthenticationPrincipal User user) {

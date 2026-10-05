@@ -5,5 +5,7 @@ public enum PointRewardRuleType {
     /** Không vắng không phép buổi nào trong tháng (nghỉ có phép đã duyệt vẫn được), đủ số buổi tối thiểu. */
     ATTENDANCE_FULL_MONTH,
     /** Mỗi bài có hạn nộp, nộp trước hạn và không bị đánh dấu trễ. */
-    HOMEWORK_ON_TIME
+    HOMEWORK_ON_TIME,
+    /** Mỗi bài được chấm từ {@code min_score_percent}% trở lên (điểm chữ / thang 10 / "x/y" quy về %). V33. */
+    HOMEWORK_SCORE
 }

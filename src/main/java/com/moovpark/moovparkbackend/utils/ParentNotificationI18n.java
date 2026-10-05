@@ -55,7 +55,9 @@ public final class ParentNotificationI18n {
         /** Ví điểm W5b: quầy huỷ đơn. {0}=mã đơn, {1}=số điểm hoàn, {2}=đơn vị, {3}=số dư, {4}=đơn vị. */
         POINTS_VOIDED_TITLE, POINTS_VOIDED_BODY,
         /** Ví điểm W6: thưởng học tập. ATTENDANCE: {0}=tên bé, {1}=tháng, {2}=điểm, {3}=đơn vị. HOMEWORK: {0}=tên bé, {1}=điểm, {2}=đơn vị. */
-        POINTS_REWARD_TITLE, POINTS_REWARD_ATTENDANCE_BODY, POINTS_REWARD_HOMEWORK_BODY
+        POINTS_REWARD_TITLE, POINTS_REWARD_ATTENDANCE_BODY, POINTS_REWARD_HOMEWORK_BODY,
+        /** W6: SCORE {0}=tên bé, {1}=điểm chấm, {2}=điểm thưởng, {3}=đơn vị. TEACHER {0}=bé, {1}=giáo viên, {2}=điểm, {3}=đơn vị, {4}=lý do. */
+        POINTS_REWARD_SCORE_BODY, POINTS_REWARD_TEACHER_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -273,6 +275,24 @@ public final class ParentNotificationI18n {
                 "%s menghantar kerja rumah tepat pada masanya dan mendapat %d %s.",
                 "%s a rendu ses devoirs à temps et gagne %d %s.",
                 "%s entregó la tarea a tiempo y ganó %d %s.");
+        reg(Key.POINTS_REWARD_SCORE_BODY,
+                "%s được điểm %s — được thưởng %d %s.",
+                "%s scored %s and earned %d %s.",
+                "%s 获得 %s 的成绩，奖励 %d %s。",
+                "%s ได้คะแนน %s ได้รับ %d %s",
+                "%s mendapat nilai %s dan mendapat %d %s.",
+                "%s mendapat markah %s dan mendapat %d %s.",
+                "%s a obtenu %s et gagne %d %s.",
+                "%s obtuvo %s y ganó %d %s.");
+        reg(Key.POINTS_REWARD_TEACHER_BODY,
+                "%s được giáo viên %s thưởng %d %s: %s",
+                "%s got %3$d %4$s from teacher %2$s: %5$s",
+                "%s 获得 %s 老师奖励的 %d %s：%s",
+                "%s ได้รับ %3$d %4$s จากครู %2$s: %5$s",
+                "%s mendapat %3$d %4$s dari guru %2$s: %5$s",
+                "%s mendapat %3$d %4$s daripada guru %2$s: %5$s",
+                "%s a reçu %3$d %4$s de l'enseignant %2$s : %5$s",
+                "%s recibió %3$d %4$s del profesor %2$s: %5$s");
     }
 
     /** Chuỗi thuần, không tham số. */

@@ -55,6 +55,14 @@ public class PointTopup extends BaseEntity {
     @Column(name = "bonus_points", nullable = false)
     private int bonusPoints;
 
+    /** W6 (V33): chiến dịch áp lúc tạo lần nạp; {@code bonusPoints} đã gồm {@link #campaignBonusPoints}. */
+    @Column(name = "campaign_id")
+    private Integer campaignId;
+
+    @Builder.Default
+    @Column(name = "campaign_bonus_points", nullable = false)
+    private int campaignBonusPoints = 0;
+
     /** Khoá chống bấm 2 lần ở quầy; UNIQUE theo tổ hợp. {@code null} ở luồng app. */
     @Column(name = "request_key", length = 64)
     private String requestKey;

@@ -49,7 +49,10 @@ public class PointResponses {
             int paidPoints,
             int bonusPoints,
             boolean active,
-            int sortOrder
+            int sortOrder,
+            /** W6: chiến dịch đang chạy áp cho gói này (app hiện "+N thưởng khuyến mãi"); 0 / null nếu không có. */
+            int campaignBonusPoints,
+            String campaignName
     ) {}
 
     /**

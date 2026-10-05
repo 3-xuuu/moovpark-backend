@@ -36,6 +36,10 @@ public class PointRewardRule extends BaseEntity {
     @Column(name = "min_sessions")
     private Integer minSessions;
 
+    /** Thưởng theo điểm chấm: ngưỡng %, 1–100 (V33). */
+    @Column(name = "min_score_percent")
+    private Integer minScorePercent;
+
     @Column(name = "updated_by_user_id")
     private Integer updatedByUserId;
 }

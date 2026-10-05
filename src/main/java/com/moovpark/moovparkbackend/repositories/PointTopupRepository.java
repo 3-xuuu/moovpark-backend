@@ -57,4 +57,7 @@ public interface PointTopupRepository extends JpaRepository<PointTopup, Integer>
     List<Integer> findIdsByStatusCreatedBefore(
             @org.springframework.data.repository.query.Param("status") com.moovpark.moovparkbackend.models.enums.PointTopupStatus status,
             @org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before);
+
+    /** Ví đã có lần nạp thành công chưa — chiến dịch "chỉ lần nạp đầu" (W6). */
+    boolean existsByWalletIdAndStatus(Integer walletId, com.moovpark.moovparkbackend.models.enums.PointTopupStatus status);
 }
