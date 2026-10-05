@@ -2,14 +2,17 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Review;
 import com.moovpark.moovparkbackend.models.Testimonial;
 import com.moovpark.moovparkbackend.models.SatisfactionFeedbackClassification;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.ReviewTargetType;
 import com.moovpark.moovparkbackend.models.enums.SatisfactionSentiment;
 import com.moovpark.moovparkbackend.models.enums.SatisfactionSourceType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.ReviewRepository;
 import com.moovpark.moovparkbackend.repositories.SatisfactionFeedbackClassificationRepository;
 import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
 import com.moovpark.moovparkbackend.repositories.SatisfactionMonthlySummaryRepository;
@@ -24,6 +27,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +40,7 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,6 +55,7 @@ class SatisfactionClassificationWorkflowIntegrationTest {
     @Autowired SatisfactionMonthlySummaryRepository monthlySummaryRepository;
     @Autowired SatisfactionInsightService satisfactionInsightService;
     @Autowired PartnerRepository partnerRepository;
+    @Autowired ReviewRepository reviewRepository;
     @Autowired TestimonialRepository testimonialRepository;
     @Autowired UserRepository userRepository;
     @Autowired ObjectMapper objectMapper;
@@ -62,7 +68,7 @@ class SatisfactionClassificationWorkflowIntegrationTest {
         Testimonial testimonial = testimonialRepository.saveAndFlush(Testimonial.builder()
                 .partnerId(fixture.branch().getId()).customerName("Parent")
                 .rating(1).content("Teacher safety concern").source("CUSTOMER").build());
-        when(aiServiceClient.satisfactionFeedback(eq(fixture.root().getId()), any(), any(), eq(200)))
+        when(aiServiceClient.satisfactionFeedback(eq(fixture.root().getId()), any(), any(), eq(200), isNull()))
                 .thenReturn(objectMapper.readTree("""
                         {"items":[{"id":501,"partnerId":%d,"thumbs":"down",
                         "comment":"Unsafe pickup phone 0901234567","createdAt":"2026-10-03T08:00:00Z"}]}
@@ -85,7 +91,7 @@ class SatisfactionClassificationWorkflowIntegrationTest {
 
         assertThat(first.classified()).isEqualTo(2);
         assertThat(first.alerts()).isEqualTo(2);
-        assertThat(second.skipped()).isEqualTo(2);
+        assertThat(second.skipped()).isEqualTo(1);
         verify(aiServiceClient, times(1)).satisfactionClassification(any());
         verify(notificationService).notifyStaffUser(fixture.root().getId(), fixture.branchOwner().getId(),
                 StaffNotice.SATISFACTION_ALERT, "2 feedback items need attention", "/admin/satisfaction-insights");
@@ -136,6 +142,68 @@ class SatisfactionClassificationWorkflowIntegrationTest {
         assertThat(first.id()).isEqualTo(second.id());
         assertThat(monthlySummaryRepository.findAll()).hasSize(1);
         verify(aiServiceClient, times(1)).satisfactionSummary(any());
+    }
+
+    @Test
+    void reviewCandidateQueryMovesPastFiveHundredClassifiedRows() {
+        Fixture fixture = fixture();
+        List<Review> pendingReviews = IntStream.rangeClosed(1, 501)
+                .<Review>mapToObj(index -> Review.builder()
+                        .partnerId(fixture.root().getId()).branchId(fixture.branch().getId())
+                        .parentId(index).studentId(index).targetType(ReviewTargetType.CLASS).targetId(index)
+                        .rating(5).comment("Review " + index).build())
+                .toList();
+        List<Review> reviews = reviewRepository.saveAllAndFlush(pendingReviews);
+        classificationRepository.saveAllAndFlush(reviews.subList(0, 500).stream()
+                .map(review -> SatisfactionFeedbackClassification.builder()
+                        .rootTenantId(fixture.root().getId()).branchId(fixture.branch().getId())
+                        .sourceType(SatisfactionSourceType.REVIEW).sourceId(String.valueOf(review.getId()))
+                        .rating(5).feedbackAt(review.getCreatedAt()).topics(List.of("TEACHER"))
+                        .sentiment(SatisfactionSentiment.POSITIVE).summary("Done").status("CLASSIFIED").build())
+                .toList());
+
+        var candidates = reviewRepository.findUnclassifiedSatisfactionCandidates(
+                fixture.root().getId(), LocalDateTime.now().minusDays(1), PageRequest.of(0, 500));
+
+        assertThat(candidates).extracting(Review::getId).containsExactly(reviews.get(500).getId());
+    }
+
+    @Test
+    void chatCollectionContinuesAfterFirstTwoHundredClassifiedRows() throws Exception {
+        Fixture fixture = fixture();
+        classificationRepository.saveAllAndFlush(IntStream.rangeClosed(1, 200)
+                .mapToObj(index -> SatisfactionFeedbackClassification.builder()
+                        .rootTenantId(fixture.root().getId()).branchId(fixture.branch().getId())
+                        .sourceType(SatisfactionSourceType.CHAT_FEEDBACK).sourceId(String.valueOf(index))
+                        .rating(5).feedbackAt(LocalDateTime.of(2026, 10, 1, 8, 0))
+                        .topics(List.of("TEACHER")).sentiment(SatisfactionSentiment.POSITIVE)
+                        .summary("Done").status("CLASSIFIED").build())
+                .toList());
+        var firstPage = objectMapper.createArrayNode();
+        IntStream.rangeClosed(1, 200).forEach(index -> firstPage.addObject()
+                .put("id", index).put("partnerId", fixture.branch().getId()).put("thumbs", "up")
+                .put("comment", "Existing").put("createdAt", "2026-10-03T08:00:00Z"));
+        var secondPage = objectMapper.createArrayNode();
+        secondPage.addObject().put("id", 201).put("partnerId", fixture.branch().getId()).put("thumbs", "up")
+                .put("comment", "New feedback").put("createdAt", "2026-10-03T09:00:00Z");
+        when(aiServiceClient.satisfactionFeedback(eq(fixture.root().getId()), any(), any(), eq(200), isNull()))
+                .thenReturn(objectMapper.createObjectNode().set("items", firstPage));
+        when(aiServiceClient.satisfactionFeedback(eq(fixture.root().getId()), any(), any(), eq(200), eq(200L)))
+                .thenReturn(objectMapper.createObjectNode().set("items", secondPage));
+        when(aiServiceClient.satisfactionClassification(any())).thenReturn(objectMapper.readTree("""
+                {"classifications":[{"id":"CHAT_FEEDBACK:201","topics":["TEACHER"],
+                "sentiment":"POSITIVE","summary":"Helpful answer."}],
+                "model":"mock-satisfaction","usage":{"promptTokens":20,"completionTokens":5}}
+                """));
+
+        var result = workflowService.runRoot(fixture.root().getId(), LocalDateTime.of(2026, 1, 1, 0, 0));
+
+        assertThat(result.classified()).isEqualTo(1);
+        assertThat(result.skipped()).isZero();
+        assertThat(classificationRepository.existsBySourceTypeAndSourceId(
+                SatisfactionSourceType.CHAT_FEEDBACK, "201")).isTrue();
+        verify(aiServiceClient).satisfactionFeedback(
+                eq(fixture.root().getId()), any(), any(), eq(200), eq(200L));
     }
 
     private SatisfactionFeedbackClassification classified(Fixture fixture, String id, int rating,

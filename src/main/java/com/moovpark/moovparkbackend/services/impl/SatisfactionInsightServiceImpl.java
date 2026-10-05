@@ -13,11 +13,13 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.SatisfactionFeedbackClassification;
 import com.moovpark.moovparkbackend.models.SatisfactionMonthlySummary;
 import com.moovpark.moovparkbackend.models.enums.SatisfactionSentiment;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
 import com.moovpark.moovparkbackend.repositories.SatisfactionFeedbackClassificationRepository;
 import com.moovpark.moovparkbackend.repositories.SatisfactionMonthlySummaryRepository;
@@ -48,6 +50,7 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
     private final ReviewRepository reviewRepository;
     private final PartnerRepository partnerRepository;
     private final ClassRepository classRepository;
+    private final ClassScheduleRepository classScheduleRepository;
     private final SatisfactionFeedbackClassificationRepository classificationRepository;
     private final SatisfactionMonthlySummaryRepository monthlySummaryRepository;
     private final AiServiceClient aiServiceClient;
@@ -104,9 +107,19 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
                 .sorted(Comparator.comparingLong(BranchMetric::total).reversed()).toList();
         List<SourceMetric> sources = rows.stream().collect(Collectors.groupingBy(row -> row.getSourceType().name(), Collectors.counting()))
                 .entrySet().stream().map(entry -> new SourceMetric(entry.getKey(), entry.getValue())).sorted(Comparator.comparingLong(SourceMetric::count).reversed()).toList();
-        Map<Integer, List<SatisfactionFeedbackClassification>> classRows = rows.stream()
-                .filter(row -> "CLASS".equals(row.getTargetType()) && row.getTargetId() != null)
-                .collect(Collectors.groupingBy(SatisfactionFeedbackClassification::getTargetId));
+        List<Integer> sessionIds = rows.stream()
+                .filter(row -> "SESSION".equals(row.getTargetType()) && row.getTargetId() != null)
+                .map(SatisfactionFeedbackClassification::getTargetId).distinct().toList();
+        Map<Integer, Integer> sessionClassIds = classScheduleRepository.findAllById(sessionIds).stream()
+                .filter(schedule -> schedule.getClassId() != null)
+                .collect(Collectors.toMap(ClassSchedule::getId, ClassSchedule::getClassId));
+        Map<Integer, List<SatisfactionFeedbackClassification>> classRows = new LinkedHashMap<>();
+        for (SatisfactionFeedbackClassification row : rows) {
+            Integer rowClassId = classId(row, sessionClassIds);
+            if (rowClassId != null) {
+                classRows.computeIfAbsent(rowClassId, ignored -> new ArrayList<>()).add(row);
+            }
+        }
         Map<Integer, String> classNames = classRepository.findAllById(classRows.keySet()).stream()
                 .collect(Collectors.toMap(ClassEntity::getId, ClassEntity::getClassName));
         List<ClassMetric> classes = classRows.entrySet().stream()
@@ -192,6 +205,12 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
     }
     private long count(List<SatisfactionFeedbackClassification> rows, SatisfactionSentiment sentiment) { return rows.stream().filter(row -> row.getSentiment() == sentiment).count(); }
     private Double average(List<SatisfactionFeedbackClassification> rows) { var ratings = rows.stream().map(SatisfactionFeedbackClassification::getRating).filter(java.util.Objects::nonNull).toList(); return ratings.isEmpty() ? null : round(ratings.stream().mapToInt(Integer::intValue).average().orElse(0)); }
+    private Integer classId(SatisfactionFeedbackClassification row, Map<Integer, Integer> sessionClassIds) {
+        if (row.getTargetId() == null) return null;
+        if ("CLASS".equals(row.getTargetType())) return row.getTargetId();
+        if ("SESSION".equals(row.getTargetType())) return sessionClassIds.get(row.getTargetId());
+        return null;
+    }
     private String sourceId(SatisfactionFeedbackClassification row) { return row.getSourceType() + ":" + row.getSourceId(); }
     private FeedbackExample example(SatisfactionFeedbackClassification row) { return new FeedbackExample(sourceId(row), row.getBranchId(), row.getRating(), row.getTopics(), row.getSentiment().name(), row.getSummary(), row.getFeedbackAt().toLocalDate()); }
     private java.util.Optional<SatisfactionMonthlySummary> findSummary(Integer root, Integer branch, LocalDate month) { return branch == null ? monthlySummaryRepository.findByRootTenantIdAndBranchIdIsNullAndSummaryMonth(root, month) : monthlySummaryRepository.findByRootTenantIdAndBranchIdAndSummaryMonth(root, branch, month); }

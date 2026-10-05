@@ -150,14 +150,17 @@ public class AiServiceClient {
 
     /** Tenant-scoped chat thumbs/comments stored by ai-service. */
     public JsonNode satisfactionFeedback(Integer rootId, java.util.List<Integer> partnerIds,
-                                         java.time.LocalDateTime from, int limit) {
+                                         java.time.LocalDateTime from, int limit, Long afterId) {
         String ids = partnerIds.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
-        return call(rest.get().uri(builder -> builder.path("/api/evaluation/satisfaction-feedback")
-                .queryParam("root_id", rootId)
-                .queryParam("partner_ids", ids)
-                .queryParam("from", from.toString())
-                .queryParam("limit", limit)
-                .build()), "satisfaction feedback");
+        return call(rest.get().uri(builder -> {
+            builder.path("/api/evaluation/satisfaction-feedback")
+                    .queryParam("root_id", rootId)
+                    .queryParam("partner_ids", ids)
+                    .queryParam("from", from.toString())
+                    .queryParam("limit", limit);
+            if (afterId != null) builder.queryParam("after_id", afterId);
+            return builder.build();
+        }), "satisfaction feedback");
     }
 
     // ── Usage (plan §16.7) ───────────────────────────────────────────────

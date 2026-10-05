@@ -109,16 +109,22 @@ public interface ReviewRepository extends JpaRepository<Review, Integer> {
     /** Toan bo review cua 1 root tenant (admin dashboard), moi nhat truoc. */
     List<Review> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
 
-    @Query("""
-            SELECT r FROM Review r
-            WHERE r.partnerId = :rootId
-              AND r.createdAt >= :from
-              AND NULLIF(TRIM(r.comment), '') IS NOT NULL
-            ORDER BY r.createdAt, r.id
-            """)
-    List<Review> findSatisfactionCandidates(@Param("rootId") Integer rootId,
-                                             @Param("from") LocalDateTime from,
-                                             Pageable pageable);
+    @Query(value = """
+            SELECT r.* FROM reviews r
+            WHERE r.partner_id = :rootId
+              AND r.created_at >= :from
+              AND NULLIF(BTRIM(r.comment), '') IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM satisfaction_feedback_classifications c
+                  WHERE c.source_type = 'REVIEW'
+                    AND c.source_id = CAST(r.id AS TEXT)
+              )
+            ORDER BY r.created_at, r.id
+            """, nativeQuery = true)
+    List<Review> findUnclassifiedSatisfactionCandidates(@Param("rootId") Integer rootId,
+                                                         @Param("from") LocalDateTime from,
+                                                         Pageable pageable);
 
     @Query("""
             SELECT r FROM Review r

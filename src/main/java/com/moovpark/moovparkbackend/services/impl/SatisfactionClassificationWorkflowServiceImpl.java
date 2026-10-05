@@ -41,6 +41,9 @@ import java.util.Set;
 public class SatisfactionClassificationWorkflowServiceImpl implements SatisfactionClassificationWorkflowService {
 
     private static final int BATCH_SIZE = 20;
+    private static final int REVIEW_CANDIDATE_LIMIT = 500;
+    private static final int CHAT_PAGE_SIZE = 200;
+    private static final int CHAT_CANDIDATE_LIMIT = 200;
     private static final Set<String> TOPICS = Set.of(
             "TEACHER", "CURRICULUM", "FACILITIES", "SCHEDULE", "TUITION", "COMMUNICATION", "SAFETY", "OTHER");
     private static final Set<String> LANGUAGES = Set.of("vi", "en", "th", "id", "ms", "zh", "fr", "es");
@@ -123,7 +126,8 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
 
     private List<Candidate> collectCandidates(Integer rootId, List<Integer> partnerIds, LocalDateTime from) {
         List<Candidate> result = new ArrayList<>();
-        for (Review review : reviewRepository.findSatisfactionCandidates(rootId, from, PageRequest.of(0, 500))) {
+        for (Review review : reviewRepository.findUnclassifiedSatisfactionCandidates(
+                rootId, from, PageRequest.of(0, REVIEW_CANDIDATE_LIMIT))) {
             result.add(new Candidate(SatisfactionSourceType.REVIEW, String.valueOf(review.getId()),
                     review.getBranchId() == null ? rootId : review.getBranchId(), review.getRating(),
                     review.getComment(), review.getCreatedAt(), review.getTargetType().name(), review.getTargetId()));
@@ -133,20 +137,56 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
             result.add(new Candidate(SatisfactionSourceType.TESTIMONIAL, String.valueOf(item.getId()),
                     item.getPartnerId(), item.getRating(), item.getContent(), item.getCreatedAt(), null, null));
         }
-        try {
-            JsonNode feedback = aiServiceClient.satisfactionFeedback(rootId, partnerIds, from, 200).path("items");
-            if (feedback.isArray()) for (JsonNode item : feedback) {
+        collectChatCandidates(rootId, partnerIds, from, result);
+        return result;
+    }
+
+    private void collectChatCandidates(Integer rootId, List<Integer> partnerIds, LocalDateTime from,
+                                       List<Candidate> result) {
+        Long afterId = null;
+        int collected = 0;
+        while (collected < CHAT_CANDIDATE_LIMIT) {
+            JsonNode feedback;
+            try {
+                feedback = aiServiceClient.satisfactionFeedback(
+                        rootId, partnerIds, from, CHAT_PAGE_SIZE, afterId).path("items");
+            } catch (RuntimeException error) {
+                log.warn("Could not collect AI chat feedback for root {}: {}", rootId, error.getMessage());
+                return;
+            }
+            if (!feedback.isArray() || feedback.isEmpty()) return;
+
+            List<String> sourceIds = new ArrayList<>();
+            long pageLastId = afterId == null ? 0L : afterId;
+            for (JsonNode item : feedback) {
+                long itemId = item.path("id").asLong(0L);
+                if (itemId > 0L) {
+                    sourceIds.add(String.valueOf(itemId));
+                    pageLastId = Math.max(pageLastId, itemId);
+                }
+            }
+            if (sourceIds.isEmpty() || (afterId != null && pageLastId <= afterId)) return;
+
+            Set<String> existing = new LinkedHashSet<>(classificationRepository.findExistingSourceIds(
+                    SatisfactionSourceType.CHAT_FEEDBACK, sourceIds));
+            for (JsonNode item : feedback) {
+                String sourceId = item.path("id").asText();
+                if (existing.contains(sourceId) || !sourceIds.contains(sourceId)) continue;
                 String text = textOrNull(item.get("comment"));
                 String thumbs = item.path("thumbs").asText();
-                if (text == null) text = "down".equals(thumbs) ? "Negative AI chat feedback." : "Positive AI chat feedback.";
-                result.add(new Candidate(SatisfactionSourceType.CHAT_FEEDBACK, item.path("id").asText(),
+                if (text == null) {
+                    text = "down".equals(thumbs)
+                            ? "Negative AI chat feedback." : "Positive AI chat feedback.";
+                }
+                result.add(new Candidate(SatisfactionSourceType.CHAT_FEEDBACK, sourceId,
                         item.path("partnerId").asInt(rootId), "down".equals(thumbs) ? 1 : 5,
                         text, parseDateTime(item.path("createdAt").asText()), null, null));
+                collected++;
+                if (collected == CHAT_CANDIDATE_LIMIT) break;
             }
-        } catch (RuntimeException error) {
-            log.warn("Could not collect AI chat feedback for root {}: {}", rootId, error.getMessage());
+            afterId = pageLastId;
+            if (feedback.size() < CHAT_PAGE_SIZE) return;
         }
-        return result;
     }
 
     private SatisfactionFeedbackClassification claim(Integer rootId, Candidate candidate) {

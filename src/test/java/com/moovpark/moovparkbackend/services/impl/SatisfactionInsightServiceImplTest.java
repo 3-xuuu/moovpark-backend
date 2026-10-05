@@ -3,9 +3,15 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.SatisfactionFeedbackClassification;
+import com.moovpark.moovparkbackend.models.enums.SatisfactionSentiment;
+import com.moovpark.moovparkbackend.models.enums.SatisfactionSourceType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.ReviewRepository;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.SatisfactionFeedbackClassificationRepository;
 import com.moovpark.moovparkbackend.repositories.SatisfactionMonthlySummaryRepository;
 import com.moovpark.moovparkbackend.services.AiServiceClient;
@@ -30,6 +36,7 @@ class SatisfactionInsightServiceImplTest {
     @Mock ReviewRepository reviewRepository;
     @Mock PartnerRepository partnerRepository;
     @Mock ClassRepository classRepository;
+    @Mock ClassScheduleRepository classScheduleRepository;
     @Mock SatisfactionFeedbackClassificationRepository classificationRepository;
     @Mock SatisfactionMonthlySummaryRepository monthlySummaryRepository;
     @Mock AiServiceClient aiServiceClient;
@@ -38,7 +45,7 @@ class SatisfactionInsightServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new SatisfactionInsightServiceImpl(reviewRepository, partnerRepository, classRepository,
-                classificationRepository, monthlySummaryRepository, aiServiceClient);
+                classScheduleRepository, classificationRepository, monthlySummaryRepository, aiServiceClient);
     }
 
     @Test
@@ -95,6 +102,43 @@ class SatisfactionInsightServiceImplTest {
         assertThatThrownBy(() -> service.readiness(1, null, null,
                 LocalDate.of(2025, 1, 1), LocalDate.of(2026, 1, 2)))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void mapsSessionFeedbackIntoItsClassMetric() {
+        LocalDate from = LocalDate.of(2026, 9, 1);
+        LocalDate to = LocalDate.of(2026, 10, 1);
+        var direct = classified("1", "CLASS", 7, 5, SatisfactionSentiment.POSITIVE);
+        var session = classified("2", "SESSION", 70, 1, SatisfactionSentiment.NEGATIVE);
+        when(classificationRepository
+                .findByRootTenantIdAndStatusAndFeedbackAtGreaterThanEqualAndFeedbackAtLessThanOrderByFeedbackAtAsc(
+                        1, "CLASSIFIED", from.atStartOfDay(), to.plusDays(1).atStartOfDay()))
+                .thenReturn(List.of(direct, session));
+        when(partnerRepository.findAllById(List.of(11)))
+                .thenReturn(List.of(Partner.builder().id(11).name("North").build()));
+        when(classScheduleRepository.findAllById(List.of(70)))
+                .thenReturn(List.of(ClassSchedule.builder().id(70).classId(7).build()));
+        when(classRepository.findAllById(java.util.Set.of(7)))
+                .thenReturn(List.of(ClassEntity.builder().id(7).className("Robotics").build()));
+
+        var result = service.dashboard(1, null, null, from, to);
+
+        assertThat(result.classes()).hasSize(1);
+        assertThat(result.classes().get(0).classId()).isEqualTo(7);
+        assertThat(result.classes().get(0).className()).isEqualTo("Robotics");
+        assertThat(result.classes().get(0).total()).isEqualTo(2);
+        assertThat(result.classes().get(0).negative()).isEqualTo(1);
+        assertThat(result.classes().get(0).averageRating()).isEqualTo(3.0);
+    }
+
+    private SatisfactionFeedbackClassification classified(String sourceId, String targetType, int targetId,
+                                                            int rating, SatisfactionSentiment sentiment) {
+        return SatisfactionFeedbackClassification.builder()
+                .rootTenantId(1).branchId(11).sourceType(SatisfactionSourceType.REVIEW).sourceId(sourceId)
+                .rating(rating).targetType(targetType).targetId(targetId)
+                .feedbackAt(LocalDateTime.of(2026, 9, 15, 8, 0))
+                .topics(List.of("TEACHER")).sentiment(sentiment).summary("Summary")
+                .status("CLASSIFIED").build();
     }
 
     private ReviewRepository.SatisfactionReadinessRow row(int branchId, long total, long comments,
