@@ -446,7 +446,8 @@ giữ đường lùi "lập hoá đơn lúc nạp".
 
 | # | Câu hỏi | Đề xuất (= quyết định, trừ Q9) | Vì sao |
 |---|---|---|---|
-| Q1 | Phạm vi: chỉ COMPLEX, hay cả CENTER (bán sách, đồng phục)? | **Chỉ COMPLEX** ở bản đầu; gate bằng cờ gói `allow_points` | Tổ hợp mới là địa điểm có quầy hàng và dịch vụ (ROLE_FUNCTION_MAP §11.2). Muốn mở cho CENTER sau này chỉ cần bật cờ |
+| Q1 | Phạm vi: chỉ COMPLEX, hay cả CENTER (bán sách, đồng phục)? | Bản đầu chỉ COMPLEX. **Mở rộng 2026-10-05: cả chuỗi trung tâm gói Hyper License** (sách, đồng phục, sự kiện, căng tin ở chi nhánh); CENTER gói khác không có. Gate: cờ gói `allow_points` + loại cây (`PointsAccessGuard.supportsPoints`) | Chuỗi Hyper có nhiều chi nhánh bán hàng. Một ví cho cả chuỗi, tiêu ở mọi chi nhánh trực thuộc (user chốt). Chi tiết §7.10 |
+| Q1b | Chi nhánh nhượng quyền của chuỗi trung tâm có bán / nhận nạp bằng điểm không? | **Không** ở bản đầu (quyết 2026-10-05) | Tiền nạp nằm ở trụ sở mà tiêu ở công ty khác — gần ví điện tử nhiều bên (NĐ 52/2024). Mở sau khi luật sư xem §2.4. Khu cho thuê của tổ hợp vẫn bán (mô hình khu ẩm thực, cùng địa điểm) |
 | Q2 | Mệnh giá và tên đơn vị? | Tổ hợp tự đặt; mặc định **1 điểm = 1.000đ**, tên "điểm"; khoá sau lần phát hành đầu | Số tròn dễ nhẩm; khoá để không đổi giá trị tiền của khách |
 | Q3 | Có điểm thưởng không? Hạn bao lâu? | **Có**; mặc định **90 ngày**; khu cho thuê không nhận | Thưởng khi nạp là đòn bẩy bán hàng chính của khu vui chơi; luật 8 tránh nợ thật với khu |
 | Q4 | Điểm nạp có hết hạn không? | **Không** ở bản đầu | Ít khiếu nại, ít rủi ro pháp lý; xem lại khi có số liệu thật |
@@ -719,6 +720,35 @@ Profile đổi sang điểm. `npm run typecheck` sạch. Cần dev build để t
 - Job đối soát số dư hằng đêm; huỷ lần nạp PENDING; bật / tắt từng kênh nạp; báo khách khi quầy huỷ đơn.
 - Gỡ `walletRepo` ví cũ khỏi core RN / family-web khi không app nào gọi nữa; xoá bảng `wallets` ở đợt dọn.
 
+### 7.10 Chuỗi trung tâm Hyper License (2026-10-05)
+
+User chốt: chuỗi trung tâm bán sách, đồng phục, sự kiện, căng tin bằng điểm; điểm nạp ở chi nhánh A tiêu được ở
+chi nhánh B; lễ tân chi nhánh thu tiền nạp hộ trụ sở. Q1b (nhượng quyền) quyết: không tham gia ở bản đầu.
+
+**Ánh xạ:** chi nhánh của CENTER dùng đúng trục `OperatedBy` như khu của COMPLEX — `ROOT` = chi nhánh trực thuộc
+(≈ khu tự vận hành), `THIRD_PARTY` = nhượng quyền (≈ khu cho thuê). Mọi luật tiền giữ nguyên: ví theo root, tiền nạp về
+trụ sở, doanh thu ghi lúc tiêu cho chi nhánh bán, royalty theo gói Hyper.
+
+**BE:**
+- `PointsAccessGuard.supportsPoints`: COMPLEX, hoặc CENTER có `PlanType.HYPER_LICENSE`. `requireComplexRoot` đổi tên
+  `requirePointsRoot`; `isAvailable` (menu FE) dùng cùng luật.
+- `isExcludedSeller`: chi nhánh `THIRD_PARTY` của CENTER — không tạo món (`PointCatalogService`), quầy không trừ
+  (`requireSeller` → 400 `POINT_FRANCHISE_NOT_SUPPORTED`), món cũ ẩn khỏi danh mục app.
+- `isCenterBranchDesk`: lễ tân / kế toán ở chi nhánh trực thuộc của CENTER được nạp tại quầy và tìm khách. Tổ hợp
+  giữ luật cũ (khu không nạp, chỉ két quầy tổ hợp nhận tiền nạp).
+- URL / controller: `SecurityConfig` (4 rule `/api/partner/points/**`) và `@PreAuthorize` của 3 controller ví điểm
+  thêm role CENTER; guard chặn CENTER gói khác.
+- Test `PointCenterChainFlowIT` (2 ca); `PointWalletServiceIntegrationTest` đổi ca "chỉ COMPLEX". 35 test ví điểm xanh.
+
+**Admin web:** `canUsePoints(role, rootType, planName, operatedBy)` — COMPLEX, hoặc chuỗi trung tâm Hyper trừ chi
+nhánh nhượng quyền. Menu trụ sở Hyper có Ví điểm + Quầy thu điểm. Quầy: `isBranchDesk` hiện khung "Nạp tại quầy" cho
+lễ tân / kế toán chi nhánh trực thuộc. `verify-role-permissions` thêm 3 ca.
+
+**App:** không đổi — `/api/app/points` lấy chủ ví từ token, trung tâm bật chương trình là màn ví hiện.
+
+**Còn để ý:** nhãn trong admin còn chữ "tổ hợp" ở vài chỗ của màn Ví điểm; chốt ca của lễ tân chi nhánh chỉ thấy
+đơn / tiền nạp của chính mình (đối chiếu két theo người).
+
 ---
 
 ## 8. Lộ trình
@@ -762,7 +792,7 @@ Sau W4 có thể demo nội bộ: nạp tại quầy + trừ tại quầy, chưa
 | family.moovpark.com + app RN phụ huynh | W5 | Màn ví mới thay màn trang trí |
 | teacher.moovpark.com + app RN giáo viên | W5 | Màn ví mới |
 | Website tenant | — | Không đổi ở bản đầu (W6 có thể bán gói nạp online) |
-| center.moovpark.com | — | Không (Q1) |
+| center.moovpark.com | — | Không |
 | moovpark-ai-service | — | Không |
 | App Flutter cũ (`moovpark-mobile`) | — | Không sửa; xem lưu ý ở §7.1 |
 

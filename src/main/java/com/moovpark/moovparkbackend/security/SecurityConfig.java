@@ -303,14 +303,15 @@ public class SecurityConfig {
                         // xuống rule rộng hơn.
                         .requestMatchers(Endpoints.TENANT_INFRA_ROUTES).hasAnyRole("CENTER", "COMPLEX")
                         // Ví điểm — quầy (W2): lễ tân / kế toán ghi được; service kiểm node + vai trò.
+                        // CENTER: chuỗi trung tâm Hyper (Q1, 2026-10-05) — PointsAccessGuard chặn CENTER gói khác.
                         .requestMatchers(Endpoints.POINTS_POS_ROUTES)
-                        .hasAnyRole("COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         .requestMatchers(Endpoints.POINTS_WALLET_ROUTES)
-                        .hasAnyRole("COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         // Ví điểm (W1): đọc cho chủ + lễ tân + kế toán, ghi chỉ tài khoản chủ.
                         .requestMatchers(HttpMethod.GET, Endpoints.POINTS_ROUTES)
-                        .hasAnyRole("COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
-                        .requestMatchers(Endpoints.POINTS_ROUTES).hasAnyRole("COMPLEX", "PARTNER")
+                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        .requestMatchers(Endpoints.POINTS_ROUTES).hasAnyRole("COMPLEX", "CENTER", "PARTNER")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         // Danh sách chứng chỉ / báo cáo (P0-5): path chính xác, không /**, để

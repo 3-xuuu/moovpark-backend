@@ -48,7 +48,7 @@ public class PointProgramService {
 
     @Transactional(readOnly = true)
     public ProgramView get(CallerContext ctx) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         return programRepository.findByRootPartnerId(root.getId())
                 .map(PointProgramService::toView)
                 .orElseGet(() -> defaultsFor(root));
@@ -56,7 +56,7 @@ public class PointProgramService {
 
     @Transactional
     public ProgramView save(CallerContext ctx, SaveProgramRequest req) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         accessGuard.requireRootOwner(ctx);
         accessGuard.assertPlanAllows(root.getId());
 

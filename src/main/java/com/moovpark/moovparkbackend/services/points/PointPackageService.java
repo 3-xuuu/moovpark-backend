@@ -33,7 +33,7 @@ public class PointPackageService {
 
     @Transactional(readOnly = true)
     public List<PackageView> list(CallerContext ctx, boolean includeInactive) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         PointProgram program = programRepository.findByRootPartnerId(root.getId()).orElse(null);
         List<PointTopupPackage> packages = includeInactive
                 ? packageRepository.findByRootPartnerIdOrderBySortOrderAscIdAsc(root.getId())
@@ -77,7 +77,7 @@ public class PointPackageService {
     }
 
     private Partner requireWritableRoot(CallerContext ctx) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         accessGuard.requireRootOwner(ctx);
         accessGuard.assertPlanAllows(root.getId());
         return root;

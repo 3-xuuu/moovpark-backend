@@ -311,15 +311,19 @@ class PointWalletServiceIntegrationTest {
     }
 
     @Test
-    @DisplayName("Ví điểm chỉ có ở cây COMPLEX (gói HYPER_LICENSING dùng chung với CENTER Hyper)")
-    void availabilityNeedsAComplexRoot() {
+    @DisplayName("Ví điểm có ở cây COMPLEX và CENTER Hyper License; CENTER gói khác thì không")
+    void availabilityNeedsAComplexOrHyperCenterRoot() {
         Partner complex = complex();
-        Partner center = partnerRepository.save(Partner.builder()
+        Partner hyper = partnerRepository.save(Partner.builder()
                 .name("Center " + uid()).type(PartnerType.CENTER).userId(owner(UserRole.CENTER).getId())
                 .status(PartnerStatus.ACTIVATE).planName("Hyper License").build());
+        Partner pro = partnerRepository.save(Partner.builder()
+                .name("Center " + uid()).type(PartnerType.CENTER).userId(owner(UserRole.CENTER).getId())
+                .status(PartnerStatus.ACTIVATE).planName("PRO").build());
 
         assertThat(accessGuard.isAvailable(complex.getId())).isTrue();
-        assertThat(accessGuard.isAvailable(center.getId())).isFalse();
+        assertThat(accessGuard.isAvailable(hyper.getId())).isTrue();
+        assertThat(accessGuard.isAvailable(pro.getId())).isFalse();
     }
 
     // ─────────────────────────── fixtures ───────────────────────────

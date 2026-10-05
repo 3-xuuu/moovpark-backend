@@ -234,11 +234,11 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
      */
     @Transactional
     public TopupView counterTopup(CallerContext ctx, Integer actorUserId, CounterTopupRequest req) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         boolean rootStaff = ctx.persona() == CallerContext.Persona.ROOT_STAFF && COUNTER_ROLES.contains(ctx.role());
-        if (!ctx.isRootOwner() && !rootStaff) {
-            throw new ForbiddenException("Only the complex owner, or reception and accountants of the complex itself, "
-                    + "can top up points at the counter.");
+        if (!ctx.isRootOwner() && !rootStaff && !accessGuard.isCenterBranchDesk(ctx, root)) {
+            throw new ForbiddenException("Only the owner, or reception and accountants of the head office "
+                    + "(or of a center's own branch), can top up points at the counter.");
         }
         accessGuard.assertPlanAllows(root.getId());
         if (req.paymentMethod() != InvoicePaymentMethod.CASH && req.paymentMethod() != InvoicePaymentMethod.BANK_TRANSFER) {

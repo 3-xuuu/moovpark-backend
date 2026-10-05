@@ -212,7 +212,12 @@ public class PointRedemptionService {
         Map<Integer, Partner> sellers = partnerRepository.findAllById(
                         items.stream().map(PointCatalogItem::getSellerNodeId).distinct().toList()).stream()
                 .collect(Collectors.toMap(Partner::getId, Function.identity()));
-        return items.stream().map(i -> {
+        Partner root = partnerRepository.findById(owner.rootId()).orElse(null);
+        // Chi nhánh đổi sang nhượng quyền sau khi đã có món: ẩn món đó, quầy cũng không trừ được nữa.
+        return items.stream()
+                .filter(i -> root == null || sellers.get(i.getSellerNodeId()) == null
+                        || !PointsAccessGuard.isExcludedSeller(root, sellers.get(i.getSellerNodeId())))
+                .map(i -> {
             Partner seller = sellers.get(i.getSellerNodeId());
             return new AppCatalogItemView(i.getId(), i.getSellerNodeId(), seller != null ? seller.getName() : null,
                     i.getName(), i.getCategory(), i.getPricePoints(), i.getImageUrl(),
@@ -225,7 +230,7 @@ public class PointRedemptionService {
     /** Quầy quét QR: xem trước, không trừ, không đánh dấu đã dùng. */
     @Transactional(readOnly = true)
     public PayTokenPreview resolve(CallerContext ctx, String rawToken, Integer sellerNodeId) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         Partner seller = requireSeller(ctx, root, sellerNodeId);
         PointPayToken token = tokenRepository.findByTokenHash(sha256(rawToken))
                 .orElseThrow(PointRedemptionService::invalidToken);
@@ -245,7 +250,7 @@ public class PointRedemptionService {
      */
     @Transactional
     public OrderView charge(CallerContext ctx, Integer actorUserId, String requestKey, ChargeRequest req) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         accessGuard.assertPlanAllows(root.getId());
         Partner seller = requireSeller(ctx, root, req.sellerNodeId());
         String key = requireRequestKey(requestKey);
@@ -325,7 +330,7 @@ public class PointRedemptionService {
      */
     @Transactional
     public OrderView voidOrder(CallerContext ctx, Integer actorUserId, Integer orderId, String reason) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         PointOrder order = orderRepository.findByIdForUpdate(orderId)
                 .filter(o -> o.getRootPartnerId().equals(root.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Point order not found: #" + orderId));
@@ -355,7 +360,7 @@ public class PointRedemptionService {
     /** Chốt ca của người đang đăng nhập trong một ngày: đơn đã trừ + tiền nạp đã thu tại quầy (đối chiếu két). */
     @Transactional(readOnly = true)
     public ShiftSummaryView shiftSummary(CallerContext ctx, Integer actorUserId, LocalDate date) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         LocalDateTime from = date.atStartOfDay();
         LocalDateTime to = date.plusDays(1).atStartOfDay().minusNanos(1);
         List<PointOrder> orders = orderRepository
@@ -393,6 +398,7 @@ public class PointRedemptionService {
                 : partnerRepository.findById(sellerNodeId)
                         .filter(p -> root.getId().equals(p.getParentId()))
                         .orElseThrow(() -> new ResourceNotFoundException("Counter not found: #" + sellerNodeId));
+        accessGuard.requireAllowedSeller(root, seller);
         boolean reception = ctx.role() == StaffRole.RECEPTION;
         boolean allowed = switch (ctx.persona()) {
             case ROOT_OWNER -> true;

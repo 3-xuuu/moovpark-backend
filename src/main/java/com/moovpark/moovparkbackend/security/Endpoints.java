@@ -678,7 +678,7 @@ public class Endpoints {
      * Ví điểm — cấu hình của tổ hợp (docs/WALLET_POINTS_PLAN.md W1). Đọc: chủ tổ hợp / chủ khu, lễ
      * tân (nạp và thu ở quầy cần gói + món), kế toán. Ghi: chỉ tài khoản chủ. Ai sửa cái gì (chủ tổ hợp:
      * chương trình, gói, món của tổ hợp và khu tự vận hành; chủ khu cho thuê: món của khu mình) do
-     * service quyết. CENTER không có: ví điểm chỉ cho COMPLEX (Q1).
+     * service quyết. CENTER: chỉ chuỗi gói Hyper License có ví điểm (Q1) — {@code PointsAccessGuard} chặn gói khác.
      */
     public static final String[] POINTS_ROUTES = {
             "/api/partner/points", "/api/partner/points/**",

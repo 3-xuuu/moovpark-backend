@@ -33,7 +33,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/partner/points")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('COMPLEX','PARTNER','RECEPTION','ACCOUNTANT')")
+@PreAuthorize("hasAnyRole('COMPLEX','CENTER','PARTNER','RECEPTION','ACCOUNTANT')")
 @Tag(name = "Partner - Points", description = "Points wallet setup: program, top-up packages, catalog")
 public class PointConfigController {
 

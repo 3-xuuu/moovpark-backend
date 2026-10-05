@@ -107,7 +107,9 @@ public class PointAdminService {
      */
     @Transactional(readOnly = true)
     public List<CustomerView> searchCustomers(CallerContext ctx, String q) {
-        Partner root = requireRootDesk(ctx);
+        // Lễ tân chi nhánh trực thuộc của chuỗi trung tâm cũng tìm khách — để nạp tại quầy của mình.
+        Partner root = accessGuard.requirePointsRoot(ctx);
+        if (!accessGuard.isCenterBranchDesk(ctx, root)) requireRootDesk(ctx);
         String needle = q == null ? "" : q.trim();
         if (needle.length() < 2) return List.of();
 
@@ -372,14 +374,14 @@ public class PointAdminService {
 
     /** Tài chính xem mọi quầy (lọc tuỳ chọn); chủ khu bị khoá vào khu mình. Người khác: 403. */
     private Scope requireOrderScope(CallerContext ctx, Integer sellerNodeId) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         if (isFinance(ctx)) return new Scope(root, sellerNodeId);
         if (ctx.isBranchOwner()) return new Scope(root, ctx.partnerId());
         throw new ForbiddenException("Only the complex owner, the accountant or a zone owner can see point orders.");
     }
 
     private Partner requireFinance(CallerContext ctx) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         if (!isFinance(ctx)) {
             throw new ForbiddenException("Only the complex owner or the accountant can do this.");
         }
@@ -388,7 +390,7 @@ public class PointAdminService {
 
     /** Chủ tổ hợp, kế toán và lễ tân GẮN TỔ HỢP — quầy nạp / tra cứu (§5.2). */
     private Partner requireRootDesk(CallerContext ctx) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         boolean desk = isFinance(ctx)
                 || (ctx.persona() == CallerContext.Persona.ROOT_STAFF && ctx.role() == StaffRole.RECEPTION);
         if (!desk) {

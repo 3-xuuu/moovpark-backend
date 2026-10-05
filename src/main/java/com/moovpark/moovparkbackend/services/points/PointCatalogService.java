@@ -43,7 +43,7 @@ public class PointCatalogService {
 
     @Transactional(readOnly = true)
     public List<CatalogItemView> list(CallerContext ctx, Integer zoneId, boolean includeInactive) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         Map<Integer, Partner> nodes = treeNodes(root);
         List<PointCatalogItem> items;
         if (!ctx.isRootNode()) {
@@ -62,7 +62,7 @@ public class PointCatalogService {
 
     @Transactional
     public CatalogItemView create(CallerContext ctx, SaveCatalogItemRequest req) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         accessGuard.assertPlanAllows(root.getId());
         Map<Integer, Partner> nodes = treeNodes(root);
         Partner seller = requireEditableSeller(ctx, root, nodes,
@@ -78,7 +78,7 @@ public class PointCatalogService {
 
     @Transactional
     public CatalogItemView update(CallerContext ctx, Integer itemId, SaveCatalogItemRequest req) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         accessGuard.assertPlanAllows(root.getId());
         Map<Integer, Partner> nodes = treeNodes(root);
         PointCatalogItem item = findOwned(itemId, root.getId());
@@ -91,7 +91,7 @@ public class PointCatalogService {
 
     @Transactional
     public CatalogItemView setActive(CallerContext ctx, Integer itemId, boolean active) {
-        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner root = accessGuard.requirePointsRoot(ctx);
         accessGuard.assertPlanAllows(root.getId());
         Map<Integer, Partner> nodes = treeNodes(root);
         PointCatalogItem item = findOwned(itemId, root.getId());
@@ -116,6 +116,9 @@ public class PointCatalogService {
 
     /** {@code null} = được sửa; khác {@code null} = lý do bị chặn (dùng làm thông báo 403). */
     private static String editRefusal(CallerContext ctx, Partner root, Map<Integer, Partner> nodes, Partner seller) {
+        if (PointsAccessGuard.isExcludedSeller(root, seller)) {
+            return "\"" + seller.getName() + "\" is a franchise branch — franchise branches do not sell for points yet.";
+        }
         if (ctx.isRootOwner()) {
             if (isLeasedZone(seller, root)) {
                 return "\"" + seller.getName() + "\" is run by a partner company — it manages its own items.";
