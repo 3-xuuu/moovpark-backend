@@ -1,0 +1,451 @@
+package com.moovpark.moovparkbackend.services.points;
+
+import com.moovpark.moovparkbackend.dto.request.PointRequests.AdjustWalletRequest;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.CustomerView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.LedgerEntryView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderPage;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PointsSummaryView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.SellerSummary;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupPage;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletDetailView;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Parent;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PointLedgerEntry;
+import com.moovpark.moovparkbackend.models.PointOrder;
+import com.moovpark.moovparkbackend.models.PointOrderItem;
+import com.moovpark.moovparkbackend.models.PointProgram;
+import com.moovpark.moovparkbackend.models.PointTopup;
+import com.moovpark.moovparkbackend.models.PointWallet;
+import com.moovpark.moovparkbackend.models.Teacher;
+import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
+import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
+import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.PointBonusLotRepository;
+import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
+import com.moovpark.moovparkbackend.repositories.PointOrderItemRepository;
+import com.moovpark.moovparkbackend.repositories.PointOrderRepository;
+import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.points.PointWalletService.Credit;
+import com.moovpark.moovparkbackend.services.points.PointWalletService.Debit;
+import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
+import com.moovpark.moovparkbackend.utils.PhoneBlindIndex;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Quản lý ví điểm của tổ hợp — đợt W4 (docs/WALLET_POINTS_PLAN.md §5.1, §5.2, §4.3): tìm khách, xem / khoá ví,
+ * điều chỉnh, hoàn tiền, danh sách đơn và lần nạp, tổng quan, bảng kê đơn tiêu điểm (Q7).
+ *
+ * <p><b>Ai làm gì (§5.2):</b></p>
+ * <ul>
+ *   <li><b>Quầy tổ hợp</b> (chủ tổ hợp, kế toán, lễ tân gắn tổ hợp): tìm khách kèm số dư, khoá / mở ví.</li>
+ *   <li><b>Tài chính</b> (chủ tổ hợp, kế toán gắn tổ hợp): lịch sử ví, điều chỉnh, hoàn tiền, tổng quan, mọi
+ *       đơn và lần nạp. Tặng điểm thưởng: riêng chủ tổ hợp.</li>
+ *   <li><b>Chủ khu</b>: đơn và bảng kê của RIÊNG khu mình — để xuất hoá đơn cho tổ hợp (§2.6). Không thấy ví
+ *       khách.</li>
+ * </ul>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PointAdminService {
+
+    private static final int SEARCH_LIMIT = 20;
+
+    private final PointsAccessGuard accessGuard;
+    private final PointProgramService programService;
+    private final PointWalletService walletService;
+    private final PointRedemptionService redemptionService;
+    private final PointTopupService topupService;
+    private final PointWalletRepository walletRepository;
+    private final PointLedgerEntryRepository ledgerRepository;
+    private final PointOrderRepository orderRepository;
+    private final PointOrderItemRepository orderItemRepository;
+    private final PointTopupRepository topupRepository;
+    private final PointBonusLotRepository lotRepository;
+    private final ParentRepository parentRepository;
+    private final TeacherRepository teacherRepository;
+    private final PartnerRepository partnerRepository;
+    private final PhoneBlindIndex phoneBlindIndex;
+    private final EntityManager entityManager;
+
+    // ═════════════════════════════ khách & ví ═════════════════════════════
+
+    /**
+     * Tìm phụ huynh và giáo viên của tổ hợp theo tên / SĐT / email, kèm số dư (§4.1 nạp tại quầy). Khách chưa
+     * nạp lần nào vẫn hiện, {@code walletId} null — nạp tại quầy sẽ tạo ví.
+     */
+    @Transactional(readOnly = true)
+    public List<CustomerView> searchCustomers(CallerContext ctx, String q) {
+        Partner root = requireRootDesk(ctx);
+        String needle = q == null ? "" : q.trim();
+        if (needle.length() < 2) return List.of();
+
+        var phone = phoneBlindIndex.searchTerms(needle);
+        List<Parent> parents = parentRepository.searchByPartnerId(root.getId(), needle, phone.phoneHash(),
+                phone.phoneTail(), IdentityBlindIndex.searchHash(needle), PageRequest.of(0, SEARCH_LIMIT));
+        String lower = needle.toLowerCase(Locale.ROOT);
+        String digits = needle.replaceAll("\\D", "");
+        List<Teacher> teachers = teacherRepository.findByRootTenantId(root.getId()).stream()
+                .filter(t -> (t.getFullName() != null && t.getFullName().toLowerCase(Locale.ROOT).contains(lower))
+                        || (digits.length() >= 4 && t.getPhoneNumber() != null
+                            && t.getPhoneNumber().replaceAll("\\D", "").contains(digits)))
+                .limit(SEARCH_LIMIT)
+                .toList();
+
+        Map<Integer, PointWallet> parentWallets = walletsOf(root.getId(), PointWalletOwnerType.PARENT,
+                parents.stream().map(Parent::getId).toList());
+        Map<Integer, PointWallet> teacherWallets = walletsOf(root.getId(), PointWalletOwnerType.TEACHER,
+                teachers.stream().map(Teacher::getId).toList());
+        List<CustomerView> out = new ArrayList<>();
+        parents.forEach(p -> out.add(customer(PointWalletOwnerType.PARENT, p.getId(), p.getFullName(), p.getPhone(),
+                parentWallets.get(p.getId()))));
+        teachers.forEach(t -> out.add(customer(PointWalletOwnerType.TEACHER, t.getId(), t.getFullName(),
+                t.getPhoneNumber(), teacherWallets.get(t.getId()))));
+        return out;
+    }
+
+    /** Chi tiết ví: 100 dòng sổ gần nhất + 20 đơn gần nhất. Chỉ tài chính — lễ tân chỉ thấy số dư lúc tìm / quét. */
+    @Transactional(readOnly = true)
+    public WalletDetailView walletDetail(CallerContext ctx, Integer walletId) {
+        Partner root = requireFinance(ctx);
+        PointWallet wallet = ownedWallet(root, walletId);
+        PointProgram program = programService.requireProgram(root.getId());
+        List<LedgerEntryView> ledger = ledgerRepository.findTop100ByWalletIdOrderByIdDesc(walletId).stream()
+                .map(e -> new LedgerEntryView(e.getId(), e.getEntryType(), e.getPaidDelta(), e.getBonusDelta(),
+                        e.getPaidAfter(), e.getBonusAfter(), e.getNote(), e.getCreatedAt()))
+                .toList();
+        return new WalletDetailView(customerOf(wallet), program.getUnitName(), program.getFaceValue(),
+                program.getCurrencyCode(), wallet.getPinHash() != null, ledger,
+                redemptionService.toViews(orderRepository.findTop20ByWalletIdOrderByCreatedAtDesc(walletId)));
+    }
+
+    /**
+     * Khoá / mở ví (§4.3). Khoá: mọi QR mới bị từ chối, quầy không trừ được, khách không nạp được. Hoàn tiền,
+     * điều chỉnh, huỷ đơn vẫn chạy — đó là lúc cần chúng.
+     */
+    @Transactional
+    public CustomerView setLocked(CallerContext ctx, Integer walletId, boolean locked, String reason) {
+        Partner root = requireRootDesk(ctx);
+        PointWallet wallet = ownedWallet(root, walletId);
+        entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
+        wallet.setStatus(locked ? PointWalletStatus.LOCKED : PointWalletStatus.ACTIVE);
+        walletRepository.save(wallet);
+        log.info("Points wallet {}: wallet={}, root={}, reason={}", locked ? "locked" : "unlocked",
+                walletId, root.getId(), reason);
+        return customerOf(wallet);
+    }
+
+    /**
+     * Điều chỉnh (§4.1, §4.3). Điểm nạp ±: sửa sai của quầy, dòng {@code ADJUST}. Điểm thưởng +: tặng điểm
+     * (khuyến mãi, bồi thường) — dòng {@code BONUS_GRANT}, riêng chủ tổ hợp, có hạn theo chương trình.
+     *
+     * <p>WHY không cho trừ điểm thưởng bằng tay: lõi trừ thưởng theo lô sắp hết hạn trước; muốn bỏ thưởng của
+     * khách thì dùng hoàn tiền (huỷ cả thưởng) hoặc để lô tự hết hạn — tránh thêm một đường làm lệch lô.</p>
+     */
+    @Transactional
+    public CustomerView adjust(CallerContext ctx, Integer actorUserId, Integer walletId, AdjustWalletRequest req) {
+        Partner root = requireFinance(ctx);
+        PointWallet wallet = ownedWallet(root, walletId);
+        int points = req.points();
+        if (points == 0) {
+            throw new BusinessException("POINT_ADJUST_ZERO", "Enter a non-zero number of points.");
+        }
+        String note = "Điều chỉnh: " + req.reason().trim();
+        String key = "adjust-" + UUID.randomUUID();
+        if (req.bonus()) {
+            if (!ctx.isRootOwner()) {
+                throw new ForbiddenException("Only the complex owner can grant bonus points.");
+            }
+            if (points < 0) {
+                throw new BusinessException("POINT_ADJUST_BONUS_NEGATIVE",
+                        "Bonus points can only be granted. Use a refund to cancel them.");
+            }
+            walletService.credit(new Credit(walletId, PointLedgerEntryType.BONUS_GRANT, 0, points, null, null,
+                    actorUserId, key, note));
+        } else if (points > 0) {
+            walletService.credit(new Credit(walletId, PointLedgerEntryType.ADJUST, points, 0, null, null,
+                    actorUserId, key, note));
+        } else {
+            walletService.debit(new Debit(walletId, PointLedgerEntryType.ADJUST, -points, false, null,
+                    actorUserId, key, note));
+        }
+        return customerOf(walletRepository.findById(walletId).orElseThrow());
+    }
+
+    /**
+     * Hoàn tiền (Q5): trừ hết điểm nạp, huỷ điểm thưởng; tổ hợp chi tiền ngoài hệ thống theo số trả về. Không
+     * sinh hoá đơn âm — hoá đơn nạp là chứng từ thu, không phải doanh thu, nên không có doanh thu nào để đảo.
+     *
+     * @return khách sau khi hoàn; {@code refundAmount} = điểm nạp đã hoàn × mệnh giá nằm trong log / sổ điểm
+     */
+    @Transactional
+    public RefundResult refund(CallerContext ctx, Integer actorUserId, Integer walletId, String reason) {
+        Partner root = requireFinance(ctx);
+        ownedWallet(root, walletId);
+        PointProgram program = programService.requireProgram(root.getId());
+        PointLedgerEntry entry = walletService.refundAll(walletId, actorUserId, "refund-" + UUID.randomUUID(),
+                "Hoàn tiền: " + reason.trim());
+        int paid = entry != null ? -entry.getPaidDelta() : 0;
+        int bonus = entry != null ? -entry.getBonusDelta() : 0;
+        BigDecimal amount = program.getFaceValue().multiply(BigDecimal.valueOf(paid));
+        log.info("Points refund: wallet={}, root={}, {} paid points = {} {}, {} bonus cancelled, by user={}",
+                walletId, root.getId(), paid, amount, program.getCurrencyCode(), bonus, actorUserId);
+        return new RefundResult(customerOf(walletRepository.findById(walletId).orElseThrow()), paid, bonus,
+                amount, program.getCurrencyCode());
+    }
+
+    public record RefundResult(CustomerView customer, int refundedPaidPoints, int cancelledBonusPoints,
+                               BigDecimal refundAmount, String currencyCode) {}
+
+    // ═════════════════════════════ giao dịch ═════════════════════════════
+
+    /** Đơn tiêu điểm trong kỳ. Chủ khu chỉ thấy đơn của khu mình, tham số {@code sellerNodeId} bị bỏ qua. */
+    @Transactional(readOnly = true)
+    public OrderPage orders(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId,
+                            PointOrderStatus status, int page, int size) {
+        Scope scope = requireOrderScope(ctx, sellerNodeId);
+        Page<PointOrder> result = orderRepository.search(scope.root().getId(), from.atStartOfDay(), endOf(to),
+                scope.sellerNodeId(), status, PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
+        return new OrderPage(redemptionService.toViews(result.getContent()), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public TopupPage topups(CallerContext ctx, LocalDate from, LocalDate to, int page, int size) {
+        Partner root = requireFinance(ctx);
+        Page<com.moovpark.moovparkbackend.models.PointTopup> result = topupRepository
+                .findByRootPartnerIdAndStatusAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), PointTopupStatus.PAID,
+                        from.atStartOfDay(), endOf(to), PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
+        return new TopupPage(topupService.toViews(result.getContent()), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
+    }
+
+    // ═════════════════════════════ báo cáo ═════════════════════════════
+
+    /** Tổng quan (§5.1 tab Tổng quan): điểm đang lưu hành, nạp, tiêu theo người bán, thưởng sắp hết hạn. */
+    @Transactional(readOnly = true)
+    public PointsSummaryView summary(CallerContext ctx, LocalDate from, LocalDate to) {
+        Partner root = requireFinance(ctx);
+        PointProgram program = programService.requireProgram(root.getId());
+        Object[] outstanding = walletRepository.outstanding(root.getId()).get(0);
+        long paid = ((Number) outstanding[0]).longValue();
+        long bonus = ((Number) outstanding[1]).longValue();
+        long wallets = ((Number) outstanding[2]).longValue();
+        Object[] topups = topupRepository.paidTotals(root.getId(), from.atStartOfDay(), endOf(to)).get(0);
+        LocalDateTime now = LocalDateTime.now();
+        long expiring = lotRepository.sumExpiringBetween(root.getId(), now, now.plusDays(7));
+
+        List<PointOrder> orders = orderRepository.findCompleted(root.getId(), from.atStartOfDay(), endOf(to), null);
+        Map<Integer, Partner> sellers = partnerRepository.findAllById(
+                        orders.stream().map(PointOrder::getSellerNodeId).distinct().toList()).stream()
+                .collect(Collectors.toMap(Partner::getId, Function.identity()));
+        Map<Integer, List<PointOrder>> bySellerId = orders.stream()
+                .collect(Collectors.groupingBy(PointOrder::getSellerNodeId, LinkedHashMap::new, Collectors.toList()));
+        List<SellerSummary> bySeller = bySellerId.entrySet().stream().map(e -> {
+            Partner seller = sellers.get(e.getKey());
+            List<PointOrder> list = e.getValue();
+            return new SellerSummary(e.getKey(), seller != null ? seller.getName() : null,
+                    seller != null && seller.getParentId() != null ? seller.getOperatedBy() : null,
+                    list.size(),
+                    list.stream().mapToInt(PointOrder::getPaidPoints).sum(),
+                    list.stream().mapToInt(PointOrder::getBonusPoints).sum(),
+                    list.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add));
+        }).toList();
+
+        return new PointsSummaryView(from, to, program.getUnitName(), program.getCurrencyCode(), wallets,
+                paid, program.getFaceValue().multiply(BigDecimal.valueOf(paid)), bonus, expiring,
+                (BigDecimal) topups[0], ((Number) topups[1]).longValue(),
+                orders.size(),
+                orders.stream().mapToInt(PointOrder::getPaidPoints).sum(),
+                orders.stream().mapToInt(PointOrder::getBonusPoints).sum(),
+                orders.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
+                bySeller);
+    }
+
+    /**
+     * Bảng kê đơn tiêu điểm (Q7, §2.6) dạng CSV: mỗi dòng một món, kèm thuế suất và phần trả bằng điểm nạp /
+     * điểm thưởng. Kế toán tổ hợp lập hoá đơn theo bảng này; chủ khu cho thuê dùng bảng của khu mình để xuất
+     * hoá đơn cho tổ hợp theo kỳ đối soát.
+     *
+     * <p><b>Chia điểm thưởng của đơn về từng món:</b> điểm thưởng chỉ trả cho món nhận thưởng (luật 8), nên
+     * chia theo tỷ lệ giá các món nhận thưởng, phần dư làm tròn dồn vào món cuối — tổng từng cột luôn khớp
+     * đúng đơn.</p>
+     *
+     * <p>Có BOM UTF-8: Excel mở đúng tiếng Việt mà không phải chọn bảng mã.</p>
+     */
+    @Transactional(readOnly = true)
+    public byte[] exportOrdersCsv(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId) {
+        Scope scope = requireOrderScope(ctx, sellerNodeId);
+        PointProgram program = programService.requireProgram(scope.root().getId());
+        List<PointOrder> orders = orderRepository.findCompleted(scope.root().getId(), from.atStartOfDay(), endOf(to),
+                scope.sellerNodeId());
+        Map<Integer, List<PointOrderItem>> lines = orders.isEmpty() ? Map.of()
+                : orderItemRepository.findByOrderIdInOrderByIdAsc(orders.stream().map(PointOrder::getId).toList())
+                        .stream().collect(Collectors.groupingBy(PointOrderItem::getOrderId));
+        Map<Integer, String> sellerNames = partnerRepository.findAllById(
+                        orders.stream().map(PointOrder::getSellerNodeId).distinct().toList()).stream()
+                .collect(Collectors.toMap(Partner::getId, p -> p.getName() != null ? p.getName() : ""));
+
+        DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        StringBuilder csv = new StringBuilder("﻿");
+        csv.append("order_id,created_at,seller,item,quantity,unit_points,line_points,vat_rate,paid_points,bonus_points,money_value,currency\n");
+        for (PointOrder o : orders) {
+            List<PointOrderItem> items = lines.getOrDefault(o.getId(), List.of());
+            int[] bonusShare = splitBonus(items, o.getBonusPoints());
+            for (int i = 0; i < items.size(); i++) {
+                PointOrderItem l = items.get(i);
+                int linePoints = l.getUnitPoints() * l.getQuantity();
+                int linePaid = linePoints - bonusShare[i];
+                csv.append(o.getId()).append(',')
+                        .append(o.getCreatedAt() != null ? o.getCreatedAt().format(ts) : "").append(',')
+                        .append(cell(sellerNames.get(o.getSellerNodeId()))).append(',')
+                        .append(cell(l.getNameSnapshot())).append(',')
+                        .append(l.getQuantity()).append(',')
+                        .append(l.getUnitPoints()).append(',')
+                        .append(linePoints).append(',')
+                        .append(l.getVatRateSnapshot() != null ? l.getVatRateSnapshot().toPlainString() : "").append(',')
+                        .append(linePaid).append(',')
+                        .append(bonusShare[i]).append(',')
+                        .append(program.getFaceValue().multiply(BigDecimal.valueOf(linePaid)).toPlainString()).append(',')
+                        .append(o.getCurrencyCode()).append('\n');
+            }
+        }
+        return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Điểm thưởng của đơn chia về các món nhận thưởng theo tỷ lệ giá; dư làm tròn vào món nhận thưởng cuối. */
+    static int[] splitBonus(List<PointOrderItem> items, int orderBonus) {
+        int[] share = new int[items.size()];
+        int eligibleTotal = 0;
+        int last = -1;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).isAcceptsBonus()) {
+                eligibleTotal += items.get(i).getUnitPoints() * items.get(i).getQuantity();
+                last = i;
+            }
+        }
+        if (orderBonus <= 0 || eligibleTotal == 0) return share;
+        int given = 0;
+        for (int i = 0; i < items.size(); i++) {
+            if (!items.get(i).isAcceptsBonus() || i == last) continue;
+            share[i] = (int) ((long) orderBonus * items.get(i).getUnitPoints() * items.get(i).getQuantity() / eligibleTotal);
+            given += share[i];
+        }
+        share[last] = orderBonus - given;
+        return share;
+    }
+
+    // ═════════════════════════════ helpers ═════════════════════════════
+
+    private record Scope(Partner root, Integer sellerNodeId) {}
+
+    /** Tài chính xem mọi quầy (lọc tuỳ chọn); chủ khu bị khoá vào khu mình. Người khác: 403. */
+    private Scope requireOrderScope(CallerContext ctx, Integer sellerNodeId) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        if (isFinance(ctx)) return new Scope(root, sellerNodeId);
+        if (ctx.isBranchOwner()) return new Scope(root, ctx.partnerId());
+        throw new ForbiddenException("Only the complex owner, the accountant or a zone owner can see point orders.");
+    }
+
+    private Partner requireFinance(CallerContext ctx) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        if (!isFinance(ctx)) {
+            throw new ForbiddenException("Only the complex owner or the accountant can do this.");
+        }
+        return root;
+    }
+
+    /** Chủ tổ hợp, kế toán và lễ tân GẮN TỔ HỢP — quầy nạp / tra cứu (§5.2). */
+    private Partner requireRootDesk(CallerContext ctx) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        boolean desk = isFinance(ctx)
+                || (ctx.persona() == CallerContext.Persona.ROOT_STAFF && ctx.role() == StaffRole.RECEPTION);
+        if (!desk) {
+            throw new ForbiddenException("Only the complex's own desk can look up customer wallets.");
+        }
+        return root;
+    }
+
+    private static boolean isFinance(CallerContext ctx) {
+        return ctx.isRootOwner()
+                || (ctx.persona() == CallerContext.Persona.ROOT_STAFF && ctx.role() == StaffRole.ACCOUNTANT);
+    }
+
+    /** Ví của tổ hợp khác coi như không tồn tại — không lộ id chéo tenant. */
+    private PointWallet ownedWallet(Partner root, Integer walletId) {
+        return walletRepository.findById(walletId)
+                .filter(w -> w.getRootPartnerId().equals(root.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Points wallet not found: #" + walletId));
+    }
+
+    private Map<Integer, PointWallet> walletsOf(Integer rootId, PointWalletOwnerType type, List<Integer> ownerIds) {
+        if (ownerIds.isEmpty()) return Map.of();
+        return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerIdIn(rootId, type, ownerIds).stream()
+                .collect(Collectors.toMap(PointWallet::getOwnerId, Function.identity()));
+    }
+
+    private CustomerView customerOf(PointWallet w) {
+        String name;
+        String phone;
+        if (w.getOwnerType() == PointWalletOwnerType.PARENT) {
+            Parent p = parentRepository.findById(w.getOwnerId()).orElse(null);
+            name = p != null ? p.getFullName() : null;
+            phone = p != null ? p.getPhone() : null;
+        } else {
+            Teacher t = teacherRepository.findById(w.getOwnerId()).orElse(null);
+            name = t != null ? t.getFullName() : null;
+            phone = t != null ? t.getPhoneNumber() : null;
+        }
+        return customer(w.getOwnerType(), w.getOwnerId(), name, phone, w);
+    }
+
+    private static CustomerView customer(PointWalletOwnerType type, Integer ownerId, String name, String phone,
+                                         PointWallet w) {
+        return new CustomerView(type, ownerId, name, phone, w != null ? w.getId() : null,
+                w != null ? w.getPaidBalance() : 0, w != null ? w.getBonusBalance() : 0,
+                w != null ? w.getStatus() : PointWalletStatus.ACTIVE);
+    }
+
+    private static LocalDateTime endOf(LocalDate to) {
+        return to.plusDays(1).atStartOfDay().minusNanos(1);
+    }
+
+    /** Ô CSV: bọc ngoặc kép, nhân đôi ngoặc trong; chặn công thức Excel (=, +, -, @) bằng dấu nháy đơn. */
+    private static String cell(String v) {
+        if (v == null) return "";
+        String s = v;
+        if (!s.isEmpty() && "=+-@".indexOf(s.charAt(0)) >= 0) s = "'" + s;
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+}

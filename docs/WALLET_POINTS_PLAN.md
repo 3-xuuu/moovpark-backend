@@ -1,0 +1,754 @@
+# VÍ ĐIỂM — nạp tiền lấy điểm, tiêu điểm trong tổ hợp
+
+> Lập 2026-10-03. Soát trên code hiện tại: admin web (`moovpark-web`), BE (`moovpark-backend`), màn "Ví" của
+> family-web / teacher-web.
+> **Trạng thái (2026-10-03):** **W1 xong và đã lên `main`** (commit `024c7a9`, migration **V22** — đổi từ V21 vì
+> V20/V21 thuộc churn risk). **W2, W3 đã lên `main`** (`1fea12a`, `e1a8ff7`; migration **V23**, **V24**). **W4 code
+> xong** (BE `9c968fd` + web `8cc5e6d`, không có migration), chờ merge `main` — đọc
+> mục **"Làm tiếp"** ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết: mọi câu theo đề xuất, riêng Q9 giao quầy thu điểm cho
+> **lễ tân**, không thêm vai trò Thu ngân; Q7 xuất hoá đơn lúc tiêu (§2.6). Việc ngoài code còn lại: kế toán xác nhận Q7,
+> tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở cho khách thật, không chặn W2–W5.
+> File này nằm trong git: `moovpark-backend/docs/WALLET_POINTS_PLAN.md` (từ 2026-10-03; code ví trỏ về đường dẫn
+> này). `ROLE_FUNCTION_MAP.md` vẫn ở `d:\moovpark\docs`.
+> Mermaid: GitHub hiển thị sẵn; VS Code cần extension *Markdown Preview Mermaid Support*.
+
+---
+
+## TIẾN ĐỘ
+
+| Đợt | Việc | Trạng thái |
+|---|---|---|
+| W0 | Chốt §6; hỏi kế toán (§2.5) và luật sư (§2.4) | ✅ §6 chốt hết 2026-10-03 (cả Q7) · ⏳ kế toán xác nhận Q7 + công văn hỏi Cục Thuế · ⏳ luật sư xem §2.4 — trước khi mở cho khách thật |
+| W1 | BE nền: bảng, sổ điểm, chương trình điểm, gói nạp, danh mục món | ✅ Xong 2026-10-03 · commit `dd768ae`, **đã merge `main` 2026-10-03** (`024c7a9`, full suite 1024 test xanh) · migration **V22** (đổi số từ V21 khi merge) · chi tiết §7.5 |
+| W2 | Nạp điểm: app (cổng thanh toán), chuyển khoản + ảnh, tại quầy | ✅ Xong, **đã lên `main` 2026-10-03** (`1fea12a`, full suite 1032 test xanh) · migration **V23** · chi tiết §7.6 |
+| W3 | Trả bằng điểm tại quầy + ghi doanh thu + đối soát khu cho thuê | ✅ Xong, **đã lên `main` 2026-10-03** (`e1a8ff7`, full suite 1040 test xanh) · migration **V24** · chi tiết §7.7 |
+| W4 | Admin web (Ví điểm, Quầy thu điểm) | ✅ Admin web + API quản lý, **đã lên `main` 2026-10-03** (BE `9c968fd`, web `8cc5e6d`) · ❌ bỏ chế độ "Thu điểm" ở staff web (§7.8) · chi tiết §7.8 |
+| W5 | Màn ví mới ở app phụ huynh và app giáo viên | 📝 Chưa làm |
+| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 💡 Ý tưởng |
+| W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | 💡 Sau khi kế toán chọn nhà cung cấp |
+
+## Làm tiếp — đọc trước khi bắt đầu session mới
+
+**Code ở đâu**
+- W1 đã nằm trên `main` của `moovpark-backend`. W2 / W3 **tách branch từ `main`** (vd `points-w2`), mở bằng worktree
+  riêng nếu working tree chính đang có việc của phiên khác.
+- Branch `wallet` (cũ, còn file V21) **không dùng nữa** — xoá được. Phiên nào đã làm trên `wallet` phải rebase sang
+  `main` và đổi số migration.
+- Test nhanh phần ví: `./gradlew test --tests "*Point*"` (khoảng 3 phút). Full suite: `./gradlew test` (~4–10 phút).
+- Trên máy cloud / Linux: nếu `./gradlew` báo "Permission denied" thì chạy `bash gradlew ...`.
+
+**Trước khi merge vào `main`**
+- Migration hiện có trên `main`: V20, V21 (churn risk), **V22 (ví điểm W1)**. W2 dự kiến **V23**, W3 **V24** — kiểm
+  lại `db/migration` của `main` ngay trước khi merge, vì phiên khác cũng thêm migration. Trùng số hoặc số nhỏ hơn số
+  đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
+- Merge `main` mới nhất vào branch, chạy **full suite** trên đúng commit sẽ push.
+- Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment `production`) — chỉ push khi user bảo.
+
+**Sửa lõi ví** (review W1, 2026-10-03)
+- ✅ (W2) Trần số dư (Q13) chỉ chặn `TOPUP`; huỷ đơn / sửa sai không bị trần chặn.
+- ✅ (W2) `idempotency_key` lưu dạng `w<walletId>:<khoá>`, khoá của bên gọi tối đa 64 ký tự — hai tổ hợp trùng khoá
+  không đụng nhau, không còn lỗi "khoá đã dùng ở ví khác".
+- ✅ (W3) Bảng `point_ledger_lot_use` ghi lúc trừ; huỷ đơn trả điểm thưởng về **đúng lô cũ, giữ hạn cũ**; lô đã hết hạn
+  thì không hồi sinh.
+- Job đối soát hằng đêm: `paid_balance = Σ paid_delta`, `bonus_balance = Σ remaining_points` của lô còn hạn; lệch thì
+  cảnh báo.
+- W5 → làm sớm: gỡ `WalletController.assertWalletReadable` cho phụ huynh đọc ví của trường (lỗ quyền, độc lập với ví điểm).
+
+**W2 — nạp điểm: ĐÃ LÀM (2026-10-03, branch `claude/wonderful-pasteur-xjwif2`, migration V23)** — chi tiết §7.6.
+- API app (chủ ví lấy từ token, không nhận `parentId` / `teacherId`): `GET /api/app/points/wallet`, `GET .../packages`,
+  `GET .../topups`, `POST .../topups` (tạo lần nạp PENDING), `POST .../topups/{id}/payment-intent` (link cổng của root).
+- Chuyển khoản + ảnh: **không** thêm endpoint riêng — dùng luồng chung `/api/app/manual-payments` với
+  `sourceType=POINT_TOPUP`, `sourceRefId` = id lần nạp; mã nội dung chuyển khoản `ND<id>`. **Chỉ phụ huynh**
+  (proof gắn `parentId`); giáo viên nạp bằng cổng hoặc tại quầy.
+- Nạp tại quầy: `POST /api/partner/points/pos/topups` (CASH / BANK_TRANSFER, `requestKey` chống bấm 2 lần).
+- Hoá đơn nạp = chứng từ thu, loại khỏi doanh thu / royalty ngay ở `InvoiceRepository.findConfirmedInRange` (nguồn
+  duy nhất của `PlatformFeeCalculator` và `StatisticsServiceImpl`; `KpiServiceImpl`, `LeadParentProfileService` chỉ
+  đọc hoá đơn đăng ký nên không dính).
+- Còn lại cho W4 (admin web): danh sách lần nạp / tra ví khách cho quầy; huỷ lần nạp PENDING (`CANCELLED` chưa có đường
+  nào đặt).
+
+**W3 — trả bằng điểm: ĐÃ LÀM (2026-10-03, migration V24)** — chi tiết §7.7.
+- App: `POST /api/app/points/pay-tokens` (QR 90 giây), `GET/PUT /api/app/points/pin`, `GET .../ledger`, `GET .../catalog`.
+- Quầy: `POST /api/partner/points/pos/resolve`, `POST .../pos/orders` (header `Idempotency-Key`),
+  `POST .../pos/orders/{id}/void`, `GET .../pos/shift-summary`.
+- Còn lại cho W4 trở đi: bảng kê đơn tiêu điểm theo ngày / khu (CSV cho kế toán lập hoá đơn, Q7); màn quản lý ví khách
+  (khoá ví, điều chỉnh, hoàn tiền §4.3); thông báo khi huỷ đơn; job đối soát số dư ví.
+
+---
+
+## 0. Đọc trong 1 phút
+
+1. **Là gì:** tổ hợp COMPLEX bán **điểm**. Phụ huynh và giáo viên nạp tiền (trên app hoặc tại quầy) để nhận điểm, rồi
+   dùng điểm mua đồ ăn, đồ uống, đồ chơi, lượt chơi, dịch vụ trong tổ hợp. Giá của từng món do tổ hợp (hoặc khu cho
+   thuê) cấu hình **bằng điểm**.
+2. **Ngoài đời đã có:** thẻ nạp tiền của khu vui chơi (ROLLER, Semnox) và thẻ trả trước của khu ẩm thực. Khách nạp một
+   lần, tiêu ở nhiều quầy; cuối kỳ hệ thống chia tiền cho từng quầy (§2).
+3. **Code hiện chưa có gì dùng được** (§1):
+   - Bảng `wallets` cũ là ví của **trường**, không phải của phụ huynh.
+   - Màn "Ví" trong app chỉ để trang trí.
+   - Trang `/admin/marketplace` ("Cửa Hàng") là trang chờ.
+4. **Ba luật tiền** (chi tiết §3.3):
+   - Nạp điểm **không phải doanh thu**: đó là tiền khách gửi trước. Doanh thu ghi khi khách **tiêu**, cho đúng người
+     bán (tổ hợp hoặc khu).
+   - Tiền nạp **luôn về tài khoản / cổng thanh toán của tổ hợp** (thu chung, giống khu ẩm thực). Khu cho thuê nhận
+     tiền qua **đối soát** đã có từ P3, không phải sửa công thức.
+   - **Ví đóng:** không rút tiền, không chuyển điểm cho người khác, chỉ tiêu trong tổ hợp phát hành; MoovPark không
+     giữ tiền. Lý do: Nghị định 52/2024 chỉ cho ngân hàng và tổ chức được cấp phép làm ví điện tử (§2.4).
+5. **Hai loại điểm:**
+   - *Điểm nạp*: mua bằng tiền, mang giá trị tiền.
+   - *Điểm thưởng*: khuyến mãi, có hạn, giá trị doanh thu bằng 0, khu cho thuê không nhận.
+   - Nhờ luật "giá gói = điểm nạp × mệnh giá", tổng doanh thu cuối cùng luôn bằng đúng số tiền đã thu (§3.4).
+6. **Bản đầu (W1–W5):**
+   - Cấu hình chương trình điểm, gói nạp, danh mục món.
+   - Nạp qua app, chuyển khoản hoặc tại quầy.
+   - Khách đưa QR động, lễ tân quét để trừ điểm.
+   - Sổ điểm, báo cáo, đối soát khu cho thuê.
+   - Màn ví mới cho app phụ huynh và app giáo viên.
+7. **§6 đã chốt (2026-10-03):** làm theo đề xuất — chỉ COMPLEX, 1 điểm = 1.000đ, điểm thưởng 90 ngày, điểm nạp
+   không hết hạn, hoàn tiền là ngoại lệ, royalty tính lúc tiêu. Riêng Q9: **lễ tân** làm quầy thu điểm, không thêm vai
+   trò mới. Hoá đơn VAT (Q7): xuất **lúc tiêu**, tổ hợp là bên xuất (§2.6); kế toán xác nhận và tổ hợp hỏi Cục Thuế
+   trước khi mở cho khách thật.
+
+---
+
+## 1. Hiện trạng code (soát 2026-10-03)
+
+| # | Sự thật | Bằng chứng | Hệ quả cho ví điểm |
+|---|---|---|---|
+| 1 | Bảng `wallets` / `wallet_transactions` (V0) là **ví của PARTNER (trường)**. Bảng có cột `parent_id`, `student_id`, `teacher_id`, `pass_point`, nhưng service chỉ dùng `partner_id`. Nạp / rút / chuyển chỉ cộng trừ một con số, không gắn cổng thanh toán, và không app nào gọi ghi | `WalletServiceImpl`, `WalletController.java:23` (`/api/partners/{partnerId}/wallet`) | **Không tái dùng**: sai chủ ví, sai đơn vị (tiền, không phải điểm), không có sổ đúng nghĩa |
+| 2 | Màn "Ví" của app phụ huynh và app giáo viên hiện chữ "Poin" nhưng đọc **ví của trường** | family-web `screens/wallet.tsx:29` (`walletRepo.byPartner(parent.partnerId)`), teacher-web `services/wallet.service.ts:19`; bản RN chép y hệt; `TUITION_PLAN.md` §0 dòng 6 đã ghi "màn trang trí" | Thay bằng màn mới (W5). ⚠️ Phát hiện kèm: `WalletController.assertWalletReadable` (dòng 99) cho phụ huynh đọc **số dư và giao dịch ví của trường**. Ví đang rỗng nên chưa lộ gì, nhưng quyền này sai — gỡ ở W5 |
+| 3 | `/admin/marketplace` ("Cửa Hàng") là trang chờ "Phase 3". Route có trong allow-list của root (`role-routes.ts:497`) nhưng **không nằm trong menu nào** | `app/admin/(dashboard)/marketplace/page.tsx` | Bỏ trang này, hoặc chuyển hướng sang tab "Sản phẩm & dịch vụ" (§5.1) |
+| 4 | Pipeline thanh toán **cắm thêm nguồn được**: enum `TuitionPaymentSourceType` + `TuitionPaymentApplier` (webhook PayOS / VNPAY / Stripe) + `ManualPaymentApplier` (ảnh chuyển khoản) + dispatcher. `TuitionPaymentGatewayResolver.resolveFor(partnerId)` chọn merchant nhận tiền; `gatewayPartnerId` ghi nơi giữ tiền (L5) | `TuitionPaymentSourceType.java:35`; mẫu gần nhất là `MoovPassTopUpServiceImpl.java:82` (xin → duyệt → trả → cộng buổi) | Nạp điểm = thêm nguồn `POINT_TOPUP` + một applier. Trang Giao dịch (Collection Hub) tự hiện, chỉ thêm nhãn |
+| 5 | Sổ doanh thu `revenue_ledger` chỉ ghi thêm, không sửa. Có `zone_id` (người bán), `custodian_node_id` (nơi giữ tiền), `commission_rate / zone_net / complex_net`. Javadoc đã dự trù "Wallet topup" | `RevenueLedger.java:23` | Ghi dòng **tiêu điểm** vào đây; **không** ghi dòng nạp (§3.3 luật 5) |
+| 6 | Đối soát P3: tiền phải chuyển cho chi nhánh / khu = (root giữ hộ) − (hoa hồng), tính từ ledger | `SettlementServiceImpl.java:245` | Dòng tiêu điểm ở khu cho thuê (người bán = khu, giữ tiền = tổ hợp, % = `commission_percent` của khu) **tự vào đối soát**, không sửa công thức |
+| 7 | Phí nền tảng MoovPark tính trên **Invoice CONFIRMED** + MoovPass bán lẻ | `PlatformFeeCalculator.java:42-55` | Nạp điểm sinh Invoice nên mặc định royalty sẽ tính lúc nạp. Muốn tính lúc tiêu thì phải sửa calculator (Q6) |
+| 8 | Bật / tắt tính năng theo gói bằng `plan_limits.allow_*` (ví dụ `allow_moovpass`); MoovPark admin sửa ở `/admin/system/plan-limits` | `PlanLimit.java:76` | Thêm cờ `allow_points` — đúng luật "gate bằng entitlement, không bằng loại cây" (ROLE_FUNCTION_MAP §3 luật 7) |
+| 9 | Quét hiện chỉ dùng để check-in MoovPass: `/admin/scan` (máy quét kiểu bàn phím) và staff.moovpark.com (`components/scanner/QrScanner.tsx`, camera). Nhân viên chỉ quét được thẻ của node mình và node con. Staff web đăng nhập qua `/api/auth/app/login` (clientType=Staff), nhận **mọi vai trò nhân viên** đang hoạt động | `MoovPassServiceImpl.java:420` (`isAuthorized`), `AuthServiceImpl.processStaffAppLogin` | Quầy trừ điểm làm ở 2 chỗ này, dùng cùng luật phạm vi node. Lễ tân đăng nhập staff web được, không phải sửa đăng nhập |
+| 10 | Vai trò nhân viên: RECEPTION, ACADEMIC, SALES, ACCOUNTANT, HR, GATE_SCANNER — chưa có thu ngân | `StaffRole.java` | Q9 chốt: **lễ tân** làm quầy thu điểm, không thêm vai trò |
+| 11 | **Chưa có bảng sản phẩm / dịch vụ nào.** Giá đang có chỉ gồm MoovPass (`center_key_configs`), gói học phí và sự kiện | `models/` | Cần bảng danh mục mới |
+| 12 | Đã có hàm gửi thông báo đích danh: `notifyParentUser`, `notifyTeacherUser` | `NotificationService.java:163`, `:170` | Báo khách sau mỗi lần nạp / trừ điểm |
+| 13 | Migration kế tiếp lúc soát: V20. Churn risk lấy V20 + V21 → ví W1 thành **V22** khi merge `main` (2026-10-03) | `db/migration` | Kiểm lại số trước mỗi đợt có migration |
+
+---
+
+## 2. Ngoài đời làm thế nào
+
+### 2.1 Khu vui chơi (FEC)
+
+- Khách nạp giá trị vào **thẻ / vòng tay RFID hoặc app**: online, ở kiosk, hoặc ở quầy (nhân viên chọn số tiền rồi
+  quét thẻ khách). Mua online trước thì tới nơi được gán vào thẻ.
+- Khách chạm thẻ để trả ở trò chơi, quầy ăn, quầy lưu niệm, tủ đồ.
+- **Một ví gắn được nhiều thẻ** để cả nhà dùng chung; phụ huynh nạp sẵn tiền tiêu cho thẻ của con.
+- Mọi lần bán thẻ, nạp, trả đều được ghi cạnh các giao dịch khác để đối soát.
+- ROLLER chia giá trị thẻ thành 3 loại: tiền, thời gian (phút), lượt hoạt động. Mất thẻ thì gộp số dư sang thẻ mới.
+
+### 2.2 Khu ẩm thực (food court) — gần nhất với tổ hợp có khu cho thuê
+
+- Thu ngân chung hoặc thẻ trả trước dùng được ở **mọi quầy**; các quầy không cầm tiền.
+- Cuối ngày hệ thống tự chia doanh số cho từng quầy **sau khi trừ phí**; hai bên cùng nhìn một bộ số liệu.
+- Khách trả thẻ thì được hoàn số dư còn lại. Số dư không ai dùng (breakage) thì chủ khu giữ.
+- Đây đúng là cách "thu chung" đã chốt cho khu cho thuê (ROLE_FUNCTION_MAP §11.3 luật 3, §11.9).
+
+### 2.3 Kế toán
+
+- Tiền nạp trước là **khoản nhận trước**: tổ hợp còn nợ khách hàng hoá / dịch vụ, nên chưa phải doanh thu.
+- Doanh thu ghi khi khách tiêu. Phần chắc chắn không được dùng (hết hạn) mới ghi doanh thu.
+- Royalty trong hợp đồng nhượng quyền **tuỳ hợp đồng**: có nơi tính lúc bán thẻ, có nơi tính lúc tiêu; breakage
+  thường bị loại khỏi doanh số tính phí. Xem Q6.
+
+### 2.4 Pháp lý Việt Nam
+
+> Đây không phải tư vấn pháp lý. Cần luật sư xác nhận trước khi mở cho khách thật.
+
+- **Nghị định 52/2024/NĐ-CP, Điều 3 khoản 16:** dịch vụ ví điện tử là dịch vụ của ngân hàng, chi nhánh ngân hàng nước
+  ngoài hoặc tổ chức trung gian thanh toán, cho khách **nạp, rút tiền và thanh toán**. Tổ chức không phải ngân hàng
+  phải được NHNN cấp phép (vốn tối thiểu 50 tỷ đồng).
+- **Điều 8 cấm:**
+  - phát hành, cung ứng, sử dụng phương tiện thanh toán không hợp pháp (khoản 6);
+  - cung ứng dịch vụ trung gian thanh toán khi chưa được NHNN cấp phép (khoản 7).
+- **Thiết kế để không thành ví điện tử:**
+  - Điểm chỉ đổi được hàng hoá / dịch vụ trong tổ hợp phát hành.
+  - **Không rút tiền**; không chuyển điểm giữa người dùng; không dùng chéo sang tổ hợp khác.
+  - Tiền nạp vào thẳng STK / cổng của tổ hợp. MoovPark không đứng giữa dòng tiền — giống cổng thu học phí hiện nay
+    (mỗi trung tâm tự kết nối PayOS / VNPAY / Stripe của mình).
+  - Trên giao diện gọi là **"điểm"**; không dùng chữ "ví điện tử" hay "số dư tiền".
+- **Điểm luật sư cần xem kỹ:** khu cho thuê là **pháp nhân khác** nhưng vẫn nhận điểm của tổ hợp, tức là nhiều người
+  bán. Nên ghi rõ trong hợp đồng thuê theo cách khu ẩm thực làm: với khách, tổ hợp là bên bán; khu là bên cung cấp
+  theo hợp đồng với tổ hợp.
+
+### 2.5 Hoá đơn VAT
+
+- **Nghị định 123/2020/NĐ-CP, Điều 9:**
+  - Bán **hàng hoá**: lập hoá đơn lúc chuyển giao hàng, dù đã thu tiền hay chưa (khoản 1).
+  - Cung cấp **dịch vụ**: lập lúc hoàn thành dịch vụ; nhưng nếu thu tiền **trước** thì lập hoá đơn **lúc thu tiền**
+    (trừ tiền đặt cọc / tạm ứng) (khoản 2).
+  - Điều 4 khoản 1: hàng hoá, dịch vụ dùng để **khuyến mại** cũng phải lập hoá đơn.
+- **Cục Thuế hướng dẫn về voucher / phiếu quà tặng** (công văn trả lời doanh nghiệp, ví dụ 54963/CTHN-TTHT ngày
+  31/7/2023, 73223/CT-TTHT ngày 19/9/2019, 96153/CT-TTHT ngày 25/12/2019):
+  - Phiếu dùng mua **hàng hoá**: lúc bán phiếu chỉ lập chứng từ thu, chưa lập hoá đơn.
+  - Phiếu dùng mua **dịch vụ**: lập hoá đơn lúc thu tiền bán phiếu.
+  - Khi khách đổi phiếu lấy hàng / dịch vụ: **bên cung cấp** lập hoá đơn.
+- **Nghị định 70/2025/NĐ-CP** (sửa NĐ 123, hiệu lực 1/6/2025): doanh nghiệp bán thẳng cho người tiêu dùng trong các ngành
+  ăn uống, nhà hàng, vui chơi, giải trí... dùng **hoá đơn điện tử khởi tạo từ máy tính tiền**, kết nối cơ quan thuế —
+  mỗi lần bán ở quầy sinh một hoá đơn.
+- Điểm của tổ hợp dùng được cho **cả hàng hoá lẫn dịch vụ**, của **nhiều đơn vị** — không khớp hẳn trường hợp nào ở
+  trên. Cách đã chốt ở §2.6.
+
+### 2.6 Q7 (chốt 2026-10-03): xuất hoá đơn lúc tiêu, tổ hợp là bên xuất
+
+**Cách làm:**
+1. **Lúc nạp:** tổ hợp lập **chứng từ thu** (biên nhận nạp điểm), không lập hoá đơn GTGT.
+2. **Lúc tiêu:** tổ hợp lập hoá đơn cho khách theo từng **đơn tiêu điểm**, đúng tên món và thuế suất của từng món — kể
+   cả món của khu cho thuê.
+3. **Khu cho thuê xuất hoá đơn cho tổ hợp** theo kỳ đối soát. Hai cách, kế toán chọn:
+   - khu xuất giá trị phần khu được nhận (gross − hoa hồng);
+   - hoặc khu xuất gross, tổ hợp xuất lại hoá đơn hoa hồng cho khu.
+4. **Trước khi mở cho khách thật:** gửi công văn hỏi Cục Thuế quản lý tổ hợp, mô tả đúng mô hình: điểm đa mục đích,
+   dùng cho cả hàng hoá và dịch vụ, nhiều đơn vị cung cấp.
+
+**Vì sao:**
+- Lúc nạp chưa biết khách mua hàng hoá hay dịch vụ, của khu nào, thuế suất bao nhiêu. Hoá đơn lúc tiêu ghi đúng món
+  thật.
+- Khớp NĐ 70/2025: Quầy thu điểm chính là chỗ "máy tính tiền" sinh hoá đơn cho từng lần bán.
+- Khớp mọi thứ đã chốt: doanh thu (§3.3 luật 5), royalty (Q6) và đối soát đều tính lúc tiêu. Một mốc thời gian cho
+  mọi con số.
+- Hoàn tiền điểm chưa tiêu (Q5) không phải điều chỉnh hoá đơn nào.
+- Phần trả bằng điểm thưởng ghi trên hoá đơn là khuyến mại hoặc giảm giá (kế toán chọn cách ghi). Hệ thống đã tách
+  điểm nạp / điểm thưởng theo từng đơn nên làm được.
+- Tổ hợp là bên bán duy nhất với khách:
+  - Khách nhận một hoá đơn cho một đơn, dù mua ở quầy nào.
+  - Khớp cách đóng khung pháp lý ở §2.4.
+  - Tránh việc tổ hợp "thu hộ" tiền cho pháp nhân khác. NĐ 52/2024 xếp dịch vụ hỗ trợ thu hộ, chi hộ vào nhóm trung
+    gian thanh toán phải xin phép — luật sư xác nhận điểm này.
+- Khác học phí: học phí của khu cho thuê vẫn do khu là bên bán (P3/P4 giữ nguyên). Điểm là công cụ của riêng tổ hợp nên
+  tổ hợp đứng tên bán.
+
+**Rủi ro và đường lùi:**
+- Cơ quan thuế có thể coi phần điểm dùng cho dịch vụ (lượt chơi) là "thu tiền trước khi cung cấp dịch vụ", tức phải
+  lập hoá đơn lúc nạp (Điều 9 khoản 2). Công văn hỏi ở bước 4 để chốt.
+- Nếu Cục Thuế trả lời "lập lúc nạp": tổ hợp lập hoá đơn ở lần nạp (dòng hoá đơn nạp đã có trong hệ thống), lúc tiêu
+  chỉ còn lập hoá đơn cho phần khuyến mại. Hệ thống làm được cả hai cách nên không chặn code.
+- Điểm nạp không hết hạn (Q4) mà khách không bao giờ tiêu thì phần đó không bao giờ có hoá đơn. Kế toán cần chính sách
+  cho số dư treo lâu (ví dụ 24 tháng không hoạt động).
+- Hệ thống **chưa tích hợp nhà cung cấp hoá đơn điện tử nào** — chỉ có đánh dấu tay "đã xuất ngoài hệ thống"
+  (`VatInvoiceRequestService.markIssued`, cột `einvoice_status`). Bản đầu: xuất bảng kê đơn tiêu điểm theo ngày cho kế
+  toán. Tích hợp API nhà cung cấp HĐĐT (MISA, Viettel, VNPT, BKAV...) là đợt riêng (W7).
+
+---
+
+## 3. Mô hình đề xuất
+
+### 3.1 Khái niệm
+
+| Khái niệm | Nghĩa | Ai cấu hình |
+|---|---|---|
+| **Chương trình điểm** | Mỗi tổ hợp có đúng một chương trình: tên đơn vị (ví dụ "Moov Point", "Xu"), **mệnh giá** (ví dụ 1 điểm = 1.000đ), tiền tệ theo nước của tổ hợp, hạn điểm thưởng, số dư tối đa mỗi ví, trần không cần PIN, chính sách hoàn | Chủ tổ hợp |
+| **Gói nạp** | Trả A tiền, nhận P điểm nạp + B điểm thưởng. Có thể thêm kiểu "tự nhập số tiền" (bội số mệnh giá, không thưởng) | Chủ tổ hợp |
+| **Ví điểm** | 1 ví cho 1 người ở 1 tổ hợp. Chủ ví: **phụ huynh** (cả nhà dùng chung) và **giáo viên** | Hệ thống tự tạo khi người dùng mở màn ví lần đầu |
+| **Điểm nạp** | Mua bằng tiền; giá trị tiền = số điểm × mệnh giá; hoàn được theo chính sách | — |
+| **Điểm thưởng** | Tặng kèm gói, khuyến mãi, bồi thường; có hạn; giá trị doanh thu bằng 0; không hoàn | — |
+| **Món** (sản phẩm / dịch vụ) | Đồ ăn, đồ uống, đồ chơi, lượt chơi, dịch vụ, cho thuê... Mỗi món có **người bán** (tổ hợp hoặc một khu), giá bằng điểm, ảnh, nhóm, bật / tắt, cờ "nhận điểm thưởng" | Tổ hợp (món của tổ hợp và khu tự vận hành); khu cho thuê tự quản món của mình |
+| **Đơn tiêu điểm** | Một lần trừ điểm tại một quầy, gồm một hoặc nhiều món | Lễ tân (hoặc chủ tổ hợp / chủ khu) tạo ở quầy |
+| **Điểm đang lưu hành** | Tổng điểm nạp chưa tiêu × mệnh giá = số tiền tổ hợp đang nợ khách | Hệ thống tính |
+
+### 3.2 Dòng tiền và dòng điểm
+
+```mermaid
+flowchart LR
+    KH["Phụ huynh / Giáo viên"] -->|"nạp tiền: app, chuyển khoản, quầy"| TK[("STK / cổng của TỔ HỢP")]
+    TK --> HD["Hoá đơn nạp điểm<br/>người giữ tiền = tổ hợp<br/>KHÔNG vào doanh thu"]
+    HD --> VI["Ví: + điểm nạp, + điểm thưởng"]
+    VI -->|"khách đưa QR, nhân viên quét"| DON["Đơn tiêu điểm"]
+    DON -->|"món của tổ hợp / khu tự vận hành"| DT1["Sổ doanh thu:<br/>doanh thu tổ hợp"]
+    DON -->|"món của khu cho thuê"| DT2["Sổ doanh thu:<br/>người bán = khu, giữ tiền = tổ hợp,<br/>% hoa hồng của khu"]
+    DT2 --> DS["Đối soát P3:<br/>tổ hợp trả khu = giữ hộ − hoa hồng"]
+    DT1 --> RY["Royalty MoovPark (Q6)"]
+    DT2 --> RY
+```
+
+### 3.3 Luật (bất biến)
+
+1. **Một tổ hợp = một chương trình điểm.** Điểm không dùng được ở tổ hợp khác; ví gắn với root của tổ hợp.
+2. **Tiền nạp luôn về merchant của root**, kể cả khi khu cho thuê "tự thu" học phí. Ví là công cụ thu chung, giống thẻ
+   khu ẩm thực.
+3. **Không rút tiền, không chuyển điểm.** Hoàn tiền là thao tác ngoại lệ của chủ tổ hợp hoặc kế toán: bắt buộc có lý
+   do, chỉ hoàn **điểm nạp chưa tiêu**, điểm thưởng bị huỷ cùng lúc.
+4. **Mọi thay đổi số dư = 1 dòng sổ điểm.** Sổ chỉ ghi thêm và ghi kèm số dư sau giao dịch. Sửa sai bằng dòng đảo,
+   không sửa dòng cũ — cùng cách làm của `revenue_ledger`.
+5. **Nạp không phải doanh thu; tiêu mới là doanh thu.** Đây là ngoại lệ có chủ ý của luật §3 số 3 trong
+   ROLE_FUNCTION_MAP ("mọi hoá đơn CONFIRMED có đúng 1 dòng ledger"): hoá đơn nạp điểm không có dòng doanh thu, doanh
+   thu ghi lúc tiêu. Muốn giữ nửa sau của luật đó ("doanh thu tenant và phí nền tảng dùng cùng một nguồn") thì royalty
+   cũng phải tính lúc tiêu (Q6).
+6. **Giá gói = số điểm nạp × mệnh giá.** Mọi ưu đãi chỉ nằm ở điểm thưởng. Ví dụ "nạp 450.000đ được 500 điểm" phải
+   khai là 450 điểm nạp + 50 điểm thưởng. Nhờ vậy điểm nạp luôn mang đúng giá trị tiền, và doanh thu cộng dồn luôn bằng
+   tiền đã thu.
+7. **Mệnh giá bị khoá sau khi phát hành điểm đầu tiên.** Muốn "tăng giá" thì tăng giá điểm của món. Đổi mệnh giá khi
+   khách đang giữ điểm là đổi giá trị tiền của khách.
+8. **Điểm thưởng chỉ tiêu được ở món của tổ hợp và khu tự vận hành.** Món của khu cho thuê luôn "không nhận điểm
+   thưởng". Nếu không, tổ hợp phải trả tiền thật cho khu vì điểm do chính mình tặng.
+9. **Thứ tự trừ:** điểm thưởng sắp hết hạn trừ trước, rồi tới điểm nạp. Món không nhận điểm thưởng thì chỉ trừ điểm
+   nạp.
+10. **Người bán theo đơn vị vận hành** (ĐVVH, ROLE_FUNCTION_MAP §11.3 luật 5):
+    - Món của tổ hợp: `zone_id` NULL.
+    - Món của khu tự vận hành: `zone_id` = khu, chỉ để thống kê; hoa hồng 0; đối soát đã bỏ khu tự vận hành (giống học
+      phí hiện nay).
+    - Món của khu cho thuê: `zone_id` = khu; `commission_rate` lấy từ `partners.commission_percent` của khu.
+    - Mọi dòng: `custodian_node_id` = tổ hợp.
+11. **Quyền trừ điểm (Q9):** chủ tổ hợp, chủ khu cho thuê và **lễ tân**. Lễ tân gắn tổ hợp trừ được món của mọi khu;
+    lễ tân gắn khu chỉ trừ được món của khu mình (cùng luật phạm vi node với `isAuthorized`). Quét cổng (GATE_SCANNER)
+    và các vai trò khác không trừ điểm.
+12. **Đồ của khu cho thuê, tổ hợp chỉ xem** (P4.3): danh mục và giá điểm của khu cho thuê do chính khu sửa.
+
+### 3.4 Ví dụ bằng số
+
+Giả định: mệnh giá 1 điểm = 1.000đ; khu cho thuê "RoboKids" có hoa hồng 15%.
+
+| Bước | Ví (nạp / thưởng) | Sổ doanh thu | Điểm đang lưu hành |
+|---|---|---|---|
+| Phụ huynh nạp gói 500.000đ = 500 nạp + 50 thưởng (hạn 90 ngày); tiền vào PayOS của tổ hợp | 500 / 50 | Không ghi. Chỉ có hoá đơn 500.000đ, người giữ tiền = tổ hợp | 500.000đ |
+| Mua nước ở quầy của tổ hợp, 30 điểm | 500 / 20 | 0đ (trừ toàn bộ bằng điểm thưởng) | 500.000đ |
+| Mua 1 lượt RoboKids, 100 điểm (món không nhận thưởng) | 400 / 20 | Khu RoboKids: gross 100.000đ, hoa hồng 15.000đ, phần khu 85.000đ, giữ tiền = tổ hợp | 400.000đ |
+| Mua bánh ở quầy của tổ hợp, 40 điểm | 380 / 0 | Tổ hợp: 20.000đ (20 điểm thưởng + 20 điểm nạp) | 380.000đ |
+| Cuối kỳ đối soát | | Tổ hợp chuyển cho RoboKids 100.000 − 15.000 = **85.000đ** | |
+
+Kiểm tra: tiền đã thu 500.000đ = doanh thu 120.000đ (100.000 + 20.000) + điểm đang lưu hành 380.000đ. Không lệch
+đồng nào.
+
+---
+
+## 4. Luồng nghiệp vụ
+
+### 4.1 Nạp điểm — 3 kênh
+
+| Kênh | Ai | Cách | Có cần duyệt? |
+|---|---|---|---|
+| **App** | Phụ huynh, giáo viên | Chọn gói → mở link PayOS / VNPAY / Stripe của tổ hợp (`TuitionPaymentIntent` nguồn `POINT_TOPUP`) → webhook xác nhận đúng số tiền → cộng điểm | **Không.** Khác nạp buổi MoovPass (phải tư vấn số buổi): giá ở đây đã cố định theo gói |
+| **Chuyển khoản + ảnh** | Phụ huynh, giáo viên | Chuyển vào STK của tổ hợp, nộp ảnh chứng từ (`ManualPaymentProof`) → người có quyền xác nhận (`finance_settings.confirmRoles`) duyệt → cộng điểm | Có, như học phí hiện nay |
+| **Tại quầy** | Lễ tân, kế toán | Thu tiền mặt / chuyển khoản / quẹt thẻ; tìm khách theo tên, SĐT hoặc quét QR; nạp → hoá đơn `CASH` hoặc `BANK_TRANSFER` → cộng điểm. Cuối ca đối chiếu két | Nhân viên làm luôn |
+
+Tặng điểm thưởng (khuyến mãi, bồi thường): chỉ chủ tổ hợp, bắt buộc lý do, có audit.
+
+### 4.2 Trả bằng điểm tại quầy
+
+1. Khách mở app, bấm **"Trả bằng điểm"**. App hiện **QR động**:
+   - sống 90 giây, dùng được 1 lần;
+   - mang **trần điểm** do khách chọn. Mặc định bằng trần không cần PIN (ví dụ 300 điểm); muốn cao hơn thì nhập PIN
+     trong app trước khi hiện QR.
+2. Lễ tân ở quầy quét QR bằng Quầy thu điểm trên admin web (máy quét kiểu bàn phím hoặc dán mã). Màn hình hiện tên, ảnh đại diện
+   và số điểm **dùng được tại quầy này** (điểm thưởng chỉ được tính nếu quầy nhận).
+3. Lễ tân chọn món trong danh mục của quầy (hoặc nhập số điểm), rồi bấm **Trừ điểm**.
+4. BE làm trong **một transaction**: khoá dòng ví; kiểm số dư, trần của QR, trạng thái ví; trừ điểm; ghi sổ điểm, đơn
+   và sổ doanh thu. Mỗi lần bấm kèm `Idempotency-Key`, nên mạng chập chờn cũng không trừ 2 lần.
+5. Khách nhận thông báo, ví dụ: "Đã trừ 120 điểm tại Quầy nước — còn 380 điểm".
+6. **Huỷ đơn:**
+   - Lễ tân huỷ được đơn của chính mình trong 15 phút (trong ca). Hệ thống ghi dòng đảo ở sổ điểm và sổ doanh thu.
+   - Quá 15 phút thì chỉ chủ tổ hợp hoặc kế toán hoàn được.
+
+Bản đầu không có chế độ offline: mất mạng thì quầy tạm thu tiền mặt.
+
+### 4.3 Hết hạn, hoàn tiền, khoá ví
+
+- **Điểm thưởng hết hạn:** job hằng đêm trừ theo từng lô (lô cũ trước), ghi dòng `BONUS_EXPIRE`. Không có doanh thu vì
+  giá trị bằng 0. App báo trước 7 ngày.
+- **Điểm nạp:** đề xuất **không hết hạn** ở bản đầu (Q4). Nếu sau này đặt hạn thì phần hết hạn ghi doanh thu tổ hợp,
+  loại `POINT_BREAKAGE`.
+- **Hoàn tiền:**
+  1. Khách yêu cầu tại quầy.
+  2. Chủ tổ hợp hoặc kế toán duyệt.
+  3. Hệ thống trừ hết điểm nạp còn lại và huỷ điểm thưởng.
+  4. Tổ hợp chi tiền ngoài hệ thống (tiền mặt / chuyển khoản). Hệ thống ghi dòng sổ điểm `REFUND` và cách ghi ngược
+     hoá đơn nạp (hoá đơn âm hoặc trạng thái "đã hoàn" — chọn khi làm W2).
+- **Khoá ví:** khách báo mất điện thoại hoặc có dấu hiệu gian lận thì nhân viên khoá ví; mọi QR mới bị từ chối.
+
+---
+
+## 5. Admin web (moovpark-web)
+
+### 5.1 Menu và màn hình
+
+Root COMPLEX, nhóm **"Bán tại tổ hợp"** (`role-config.ts:455`; `COMPLEX_MENU` ở dòng 550):
+
+```
+BÁN TẠI TỔ HỢP   MoovPass & vé · Sự kiện · Quét cổng · Ví điểm [Mới] · Quầy thu điểm [Mới]
+```
+
+**Ví điểm** (`/admin/points`) — một trang nhiều tab, giống MoovPass hub:
+- *Tổng quan:* điểm đang lưu hành (quy ra tiền), nạp hôm nay / tháng này, điểm tiêu theo khu, món bán chạy, điểm
+  thưởng đã dùng (chi phí khuyến mãi), điểm thưởng sắp hết hạn.
+- *Gói nạp:* thêm / sửa / ẩn gói; kiểm luật "giá = điểm nạp × mệnh giá".
+- *Sản phẩm & dịch vụ:* bảng món theo khu (lọc bằng bộ chọn khu ở header). Món của khu cho thuê có nhãn "chỉ xem".
+  Tên món đa ngôn ngữ như các nội dung tenant khác (đi qua duyệt bản dịch nếu tổ hợp bật).
+- *Ví khách:* tìm theo tên / SĐT; xem số dư, lịch sử; khoá ví; điều chỉnh / hoàn tiền (chủ và kế toán).
+- *Giao dịch điểm:* sổ điểm; lọc theo khu, nhân viên, loại, ngày; xuất CSV.
+- *Cài đặt:* mệnh giá (khoá sau lần phát hành đầu), tên đơn vị, hạn điểm thưởng, số dư tối đa, trần không PIN, chính
+  sách hoàn, bật / tắt từng kênh nạp.
+
+**Quầy thu điểm** (`/admin/points/pos`): chọn quầy (khu), quét QR, giỏ món, trừ điểm, huỷ đơn vừa tạo, nạp tại quầy,
+chốt ca. Lễ tân có mục này trong menu của mình (thêm route vào `ROLE_ALLOWED_ROUTES[RECEPTION]`).
+
+Trang chờ `/admin/marketplace`: đề xuất **bỏ**, hoặc chuyển hướng sang tab *Sản phẩm & dịch vụ*.
+
+**Khu cho thuê** (menu chi nhánh, nhóm "Sự kiện & MoovPass"): thêm *Sản phẩm & dịch vụ* (món của khu) và *Quầy thu
+điểm*. Doanh thu điểm hiện sẵn trong *Doanh thu của tôi* và *Đối soát*.
+
+**Khu tự vận hành:** không có màn quản lý (tổ hợp quản). Lễ tân gắn khu vẫn dùng *Quầy thu điểm* cho món của khu.
+
+**Các màn tài chính có sẵn — sửa nhẹ:**
+- *Doanh thu:* thêm nguồn "Tiêu điểm"; phần "Tiền đang giữ" thêm dòng "Tiền nạp điểm khách chưa tiêu".
+- *Hoá đơn / Giao dịch:* hiện hoá đơn nạp điểm. Người trả có thể là giáo viên — Collection Hub hiện chỉ hiện tên học
+  viên / phụ huynh.
+- *Đối soát:* không sửa (§1 dòng 6).
+
+**MoovPark admin (SYSTEM_ADMIN):**
+- Bật cờ `allow_points` cho gói COMPLEX ở `/admin/system/plan-limits`.
+- Trang royalty theo Q6.
+- Về sau: bảng "điểm đang lưu hành" của mọi tổ hợp để theo dõi rủi ro.
+
+### 5.2 Ai làm gì
+
+Ký hiệu: ● toàn quyền · ◐ giới hạn · ○ chỉ xem · — không có.
+
+Q9 đã chốt: **lễ tân** làm quầy thu điểm; không thêm vai trò Thu ngân. "Lễ tân gắn khu" là nhân viên vai trò RECEPTION
+có `staff.partnerId` = khu.
+
+| Việc | Chủ tổ hợp | Kế toán | Lễ tân gắn tổ hợp | Chủ khu cho thuê | Lễ tân gắn khu |
+|---|---|---|---|---|---|
+| Cài đặt chương trình, gói nạp, tặng điểm | ● | ○ | — | — | — |
+| Món của tổ hợp và khu tự vận hành | ● | ○ | ○ | — | ○ (khu tự vận hành) |
+| Món của khu cho thuê | ○ | ○ | ○ | ● | ○ |
+| Trừ điểm (quầy) | ● | — | ● (mọi khu) | ● (món của khu) | ● (món của khu) |
+| Nạp tại quầy | ● | ● | ● | — | — |
+| Duyệt chuyển khoản nạp | theo `confirmRoles` | theo `confirmRoles` | theo `confirmRoles` | — | — |
+| Huỷ đơn trong 15 phút | ● | — | ◐ đơn của mình | ● | ◐ đơn của mình |
+| Hoàn tiền, điều chỉnh điểm | ● | ● | — | — | — |
+| Xem ví khách | ● | ● | ◐ tra cứu, lúc quét | — | ◐ lúc quét |
+| Báo cáo | ● | ● | ◐ chốt ca của mình | ● (của khu) | ◐ chốt ca của mình |
+
+- Quét cổng (GATE_SCANNER), Học vụ, Kinh doanh, HR: không có quyền điểm.
+- Khu cho thuê **không thấy số dư ví của khách**; chỉ thấy đơn bán của mình. Lễ tân gắn khu chỉ thấy số điểm dùng được
+  lúc quét, không xem được lịch sử ví.
+- Lễ tân gắn khu (cả khu tự vận hành lẫn khu cho thuê) **không nạp điểm**. Tiền nạp luôn về tổ hợp (§3.3 luật 2), nên
+  chỉ quầy của tổ hợp thu tiền nạp; tiền nạp và két tiền mặt nằm một chỗ, dễ chốt ca.
+
+---
+
+## 6. Câu hỏi đã chốt
+
+✅ **Chốt 2026-10-03:** mọi câu làm theo cột "Đề xuất", riêng **Q9** đổi thành *lễ tân làm quầy thu điểm, không thêm
+vai trò Thu ngân*. Q7 chốt cùng ngày theo §2.6; kế toán vẫn xác nhận và tổ hợp gửi công văn hỏi Cục Thuế, nên hệ thống
+giữ đường lùi "lập hoá đơn lúc nạp".
+
+| # | Câu hỏi | Đề xuất (= quyết định, trừ Q9) | Vì sao |
+|---|---|---|---|
+| Q1 | Phạm vi: chỉ COMPLEX, hay cả CENTER (bán sách, đồng phục)? | **Chỉ COMPLEX** ở bản đầu; gate bằng cờ gói `allow_points` | Tổ hợp mới là địa điểm có quầy hàng và dịch vụ (ROLE_FUNCTION_MAP §11.2). Muốn mở cho CENTER sau này chỉ cần bật cờ |
+| Q2 | Mệnh giá và tên đơn vị? | Tổ hợp tự đặt; mặc định **1 điểm = 1.000đ**, tên "điểm"; khoá sau lần phát hành đầu | Số tròn dễ nhẩm; khoá để không đổi giá trị tiền của khách |
+| Q3 | Có điểm thưởng không? Hạn bao lâu? | **Có**; mặc định **90 ngày**; khu cho thuê không nhận | Thưởng khi nạp là đòn bẩy bán hàng chính của khu vui chơi; luật 8 tránh nợ thật với khu |
+| Q4 | Điểm nạp có hết hạn không? | **Không** ở bản đầu | Ít khiếu nại, ít rủi ro pháp lý; xem lại khi có số liệu thật |
+| Q5 | Có hoàn tiền điểm nạp chưa tiêu không? | **Có, như ngoại lệ:** tại quầy, chủ hoặc kế toán duyệt, huỷ điểm thưởng | Khu ẩm thực vẫn hoàn số dư khi khách trả thẻ; không hoàn thì dễ bị khiếu nại |
+| Q6 | Royalty MoovPark tính lúc **nạp** hay lúc **tiêu**? | **Lúc tiêu** | Giữ luật "doanh thu tenant và phí nền tảng dùng cùng một nguồn"; hoàn tiền không phải đảo phí. Cái giá: sửa `PlatformFeeCalculator` (bỏ hoá đơn nạp, thêm dòng tiêu điểm từ ledger). Tính lúc nạp thì không phải sửa calculator, nhưng hai con số sẽ lệch nhau theo thời gian |
+| Q7 | Hoá đơn VAT xuất lúc nạp hay lúc tiêu? Món của khu cho thuê thì ai xuất? | ✅ **Chốt 2026-10-03: xuất lúc tiêu, tổ hợp xuất cho mọi món** (kể cả món khu cho thuê); lúc nạp chỉ lập chứng từ thu; khu cho thuê xuất hoá đơn cho tổ hợp theo kỳ đối soát. ⏳ Kế toán xác nhận + công văn hỏi Cục Thuế trước khi mở cho khách thật | Chi tiết §2.6. Hệ thống làm được cả hai cách, nên không chặn W1–W5 |
+| Q8 | Giáo viên nạp bằng tiền, hay tổ hợp cấp điểm phúc lợi hằng tháng? | Bản đầu: **nạp như phụ huynh**. Điểm phúc lợi để W6 | Điểm phúc lợi là thu nhập: dính bảng lương P4.10 và thuế |
+| Q9 | Thêm vai trò **Thu ngân** (CASHIER) hay dùng Lễ tân + Quét cổng? | ~~Thêm CASHIER~~ → **Chốt: lễ tân (RECEPTION)**, không thêm vai trò. Quét cổng không trừ điểm | Quyết định của user 2026-10-03. Không phải sửa enum, JWT, `HR_ASSIGNABLE`. Đổi lại: người đứng quầy ăn / đồ chơi mang đủ quyền lễ tân (học viên, đăng ký, MoovPass) — cần thì khoá bớt bằng phạm vi node (gắn khu) |
+| Q10 | Con tiêu bằng thẻ MoovPass của con (QR tĩnh), có hạn mức theo ngày? | **Để W6** | Ai chụp được QR tĩnh là tiêu được; cần hạn mức nhỏ và phụ huynh tự bật |
+| Q11 | Khách vãng lai không có app: bán thẻ điểm in QR tại quầy? | **Để W6** | Cần ví vô danh; khó hoàn tiền |
+| Q12 | Đặt món trong app, nhận tại quầy? | **Để W6** | Cần màn hình nhận đơn ở quầy / bếp |
+| Q13 | Số dư tối đa mỗi ví? | **Có**, tổ hợp đặt; mặc định **5.000.000đ** | Giới hạn rủi ro và số tiền khách gửi trước |
+| Q14 | Có dùng điểm trả **học phí** hoặc vé sự kiện không? | **Không** ở bản đầu | Học phí thuộc lớp và có luồng thu riêng theo hợp đồng của từng khu (§11.3); trộn vào ví làm rối đối soát |
+
+---
+
+## 7. Thiết kế kỹ thuật (cho W1–W3)
+
+### 7.1 Bảng — mỗi đợt một migration
+
+Bản đầu của plan định gộp mọi bảng vào một migration. Khi làm W1 (2026-10-03) đổi thành **mỗi đợt một migration**: bảng
+của W2/W3 chốt cột khi làm tới đợt đó, không tạo trước những bảng chưa có code. **V22** = W1 (V20, V21 thuộc churn
+risk; ban đầu viết là V21, đổi số khi merge `main`).
+
+**Đã có ở V22 (W1):**
+
+| Bảng | Cột chính |
+|---|---|
+| `plan_limits` | thêm `allow_points` (mặc định false; V22 bật cho gói HYPER_LICENSING) |
+| `point_programs` | `root_partner_id` UNIQUE, `enabled`, `unit_name`, `face_value`, `currency_code`, `bonus_expiry_days`, `max_balance_points`, `face_value_locked_at`, timestamps |
+| `point_topup_packages` | `root_partner_id`, `name`, `paid_points`, `bonus_points`, `active`, `sort_order`. **Không có cột giá**: giá = `paid_points × face_value`, tính lúc đọc (luật 6 đúng sẵn từ cấu trúc) |
+| `point_catalog_items` | `root_partner_id`, `seller_node_id`, `name`, `category`, `price_points`, `image_url`, `accepts_bonus`, `vat_rate` (Q7), `active`, `sort_order` |
+| `point_wallets` | `root_partner_id`, `owner_type` (PARENT / TEACHER), `owner_id`, `paid_balance`, `bonus_balance`, `status` (ACTIVE / LOCKED). UNIQUE (`root_partner_id`, `owner_type`, `owner_id`); CHECK số dư ≥ 0 |
+| `point_ledger` | `wallet_id`, `entry_type` (TOPUP, BONUS_GRANT, REDEEM, REDEEM_VOID, REFUND, BONUS_EXPIRE, ADJUST), `paid_delta`, `bonus_delta`, `paid_after`, `bonus_after`, `ref_id`, `actor_user_id`, `idempotency_key` UNIQUE, `note`. `ref_id` đổi nghĩa theo `entry_type` như `revenue_ledger.source_ref_id` (TOPUP → lần nạp, REDEEM → đơn) — thay cho các cột `topup_id` / `order_id` / `seller_node_id` / `money_amount` ở bản đầu: tiền và người bán nằm ở lần nạp và đơn |
+| `point_bonus_lots` | `wallet_id`, `ledger_id`, `granted_points`, `remaining_points`, `expires_at` |
+
+**Để các đợt sau:**
+
+| Đợt | Bảng / cột |
+|---|---|
+| W2 ✅ V23 | `point_topups` (`root_partner_id`, `wallet_id`, `package_id`, `channel` APP / COUNTER, `status` PENDING / PAID / CANCELLED, `amount`, `currency_code`, `paid_points`, `bonus_points`, `request_key` UNIQUE theo tổ hợp, `created_by_user_id`, `paid_at`); `invoices.point_topup_id` UNIQUE + FK. Bỏ so với bản phác: kênh MANUAL (chuyển khoản là cách trả của lần nạp APP, nằm ở hoá đơn), cột `invoice_id` (một chiều qua `invoices.point_topup_id`, tránh hai FK ngược nhau). Chưa làm: `refund_enabled`, bật / tắt từng kênh |
+| W3 ✅ V24 | `point_orders` (`root_partner_id`, `wallet_id`, `seller_node_id`, `status` COMPLETED / VOIDED, `total_points`, `paid_points`, `bonus_points`, `money_value`, `currency_code`, `staff_user_id`, `pay_token_id`, `request_key` UNIQUE theo tổ hợp, `note`, `voided_*`, `einvoice_status`) + `point_order_items` (`item_id`, `name_snapshot`, `unit_points`, `quantity`, `accepts_bonus`, `vat_rate_snapshot`); `point_pay_tokens` (`token_hash` SHA-256 UNIQUE, `wallet_id`, `max_points`, `expires_at`, `used_at`); `point_ledger_lot_use`; `point_programs.no_pin_limit_points`; `point_wallets.pin_hash`, `pin_failed_attempts`, `pin_locked_until`; `revenue_ledger` thêm `POINT_REDEMPTION`, `POINT_REDEMPTION_REVERSAL`. Bỏ so với bản phác: `channel` của đơn (chỉ có quầy), `einvoice_ref` (để W7) |
+| W4 | `name_i18n` cho món / gói / tên đơn vị nếu đi qua luồng dịch tự động |
+| — | `audience` của gói (chỉ phụ huynh / chỉ giáo viên): bỏ khỏi bản đầu, thêm khi có nhu cầu thật |
+
+Bảng cũ `wallets` / `wallet_transactions`: ngừng dùng. Gỡ quyền đọc của phụ huynh ở W5; xoá bảng ở một đợt dọn sau.
+Lưu ý: app Flutter cũ (`moovpark-mobile`) vẫn gọi API ví cũ, nên gỡ quyền thì màn ví của app đó báo lỗi. Chỉ gỡ khi
+chắc app cũ không còn người dùng.
+
+### 7.2 Enum và chỗ sửa trong code có sẵn
+
+- `TuitionPaymentSourceType.POINT_TOPUP` + một service implement `TuitionPaymentApplier` và `ManualPaymentApplier`. Làm
+  theo mẫu `MoovPassTopUpServiceImpl`: khoá intent trước rồi khoá lần nạp, kiểm số tiền, idempotent.
+- `RevenueSourceType.POINT_REDEMPTION`, `POINT_REDEMPTION_REVERSAL` (thêm vào `isReversal()`), và `POINT_BREAKAGE`
+  nếu Q4 đổi.
+- `Invoice.point_topup_id` (UNIQUE) để hoá đơn nạp trỏ về lần nạp.
+- `RevenueLedgerService.recordPointRedemption(order)` và `recordPointRedemptionReversal(...)`.
+- `PlatformFeeCalculator`: sửa theo Q6.
+- `CollectionHubServiceImpl`: thêm nhánh `POINT_TOPUP` (nhãn nguồn; người trả có thể là giáo viên).
+- Q7 (§2.6): hoá đơn nạp điểm là **chứng từ thu** — tắt ô "yêu cầu hoá đơn VAT" ở luồng nạp. Thêm **bảng kê đơn
+  tiêu điểm** theo ngày / theo khu (CSV: món, số lượng, thuế suất, phần điểm nạp, phần điểm thưởng) cho kế toán lập hoá
+  đơn, và bảng kê theo kỳ đối soát để khu cho thuê xuất hoá đơn cho tổ hợp. Nếu Cục Thuế trả lời "lập lúc nạp" thì bật
+  lại yêu cầu hoá đơn ở luồng nạp.
+- `plan_limits.allow_points` + feature mới trong `PlanQuotaValidator`; FE đọc qua `/subscription/plan-usage`.
+- Q9 = lễ tân: **không** thêm `StaffRole`. Quyền quầy lấy theo `StaffRole.RECEPTION` (+ chủ tổ hợp, chủ khu cho thuê):
+  BE kiểm vai trò ở endpoint `/pos/**`; web thêm `/admin/points/pos` vào `ROLE_ALLOWED_ROUTES[RECEPTION]`. Staff web không
+  có chế độ thu điểm (xem §7.8).
+- `security/Endpoints.java`: đăng ký các nhóm URL mới.
+- Khoá dòng ví: khi làm W1 đổi từ `findByIdForUpdate` sang `EntityManager.refresh(ví, PESSIMISTIC_WRITE)` — xem §7.5.
+
+### 7.3 API (phác thảo)
+
+| Nhóm | Endpoint | Ai gọi |
+|---|---|---|
+| Cấu hình | `GET/PUT /api/partner/points/program` · CRUD `/api/partner/points/packages` · CRUD `/api/partner/points/catalog` | Chủ tổ hợp; khu cho thuê sửa danh mục của mình |
+| Quản lý ví | `GET /api/partner/points/wallets?q=` · `GET /api/partner/points/ledger` · `POST /api/partner/points/wallets/{id}/lock` · `POST .../wallets/{id}/adjust` · `POST .../wallets/{id}/refund` | Chủ, kế toán |
+| Quầy | `POST /api/partner/points/pos/resolve` (token → xem trước ví) · `POST .../pos/charge` (header `Idempotency-Key`) · `POST .../pos/orders/{id}/void` · `POST .../pos/topups` · `GET .../pos/shift-summary` | Chủ tổ hợp, chủ khu cho thuê, lễ tân (gắn tổ hợp hoặc gắn khu). `pos/topups` chỉ chủ tổ hợp, kế toán, lễ tân gắn tổ hợp |
+| App | `GET /api/app/points/wallet` · `GET /api/app/points/packages` · `POST /api/app/points/topups` (trả về link thanh toán) · `POST /api/app/points/topups/{id}/manual-proof` · `GET /api/app/points/ledger` · `POST /api/app/points/pay-token` · `PUT /api/app/points/pin` · `GET /api/app/points/catalog` | Phụ huynh, giáo viên |
+| Báo cáo | `GET /api/partner/points/reports/summary` · `.../reports/by-zone` | Chủ, kế toán, chủ khu (số của khu) |
+
+### 7.4 Test bắt buộc
+
+- Hai quầy cùng trừ một ví một lúc: không âm, tổng đúng.
+- Bấm "Trừ điểm" 2 lần với cùng `Idempotency-Key`: chỉ ra 1 đơn.
+- Webhook nạp về 2 lần: cộng điểm 1 lần. Sai số tiền: không cộng.
+- Thứ tự trừ điểm thưởng / điểm nạp; món của khu cho thuê không trừ điểm thưởng.
+- Dòng tiêu điểm ở khu cho thuê vào đối soát đúng (giữ hộ − hoa hồng).
+- QR hết hạn, đã dùng, hoặc vượt trần: bị từ chối.
+- Huỷ đơn trong và ngoài 15 phút; hoàn tiền thì điểm thưởng bị huỷ.
+- ~~Gói sai luật "giá = điểm nạp × mệnh giá": trả 400.~~ Không cần nữa: giá gói tính từ mệnh giá, không có đường lưu giá
+  sai (§7.1).
+
+### 7.5 W1 đã làm (2026-10-03)
+
+Commit `dd768ae` trên branch `wallet` (2026-10-03). **Đã merge `main` cùng ngày** (`024c7a9`); khi merge đổi
+`V21__points_wallet_foundation.sql` → `V22__points_wallet_foundation.sql` vì `main` đã có V21 churn risk.
+
+**Đã có:**
+- Migration `V22__points_wallet_foundation.sql` (§7.1).
+- Entity + repository: `PointProgram`, `PointTopupPackage`, `PointCatalogItem`, `PointWallet`, `PointLedgerEntry`,
+  `PointBonusLot`; enum `PointWalletOwnerType`, `PointWalletStatus`, `PointLedgerEntryType`, `PointCatalogCategory`.
+- Cờ gói: `PlanLimit.allowPoints`, `PlanFeature.POINTS`, màn plan-limits của MoovPark admin (request / response /
+  controller), `/subscription/plan-usage` trả `allowPoints`.
+- `services/points/`:
+  - `PointsAccessGuard` — ví điểm cần cờ gói **và** root là COMPLEX (gói HYPER_LICENSING dùng chung với CENTER Hyper).
+    Đọc cấu hình chỉ cần root COMPLEX; ghi cần thêm cờ gói.
+  - `PointProgramService` — mặc định theo nước (VN: 1 điểm = 1.000đ, tên "điểm", trần 5.000 điểm nạp); khoá mệnh giá ở
+    lần cộng điểm đầu bằng khoá dòng chương trình.
+  - `PointPackageService` — chỉ chủ tổ hợp sửa; giá tính, không lưu.
+  - `PointCatalogService` — luật §5.2: chủ tổ hợp sửa món của tổ hợp + khu tự vận hành; chủ khu cho thuê sửa món của khu
+    mình và món đó luôn `acceptsBonus = false`; người gắn khu chỉ thấy món của khu; mỗi món trả `editable` theo người gọi.
+  - `PointWalletService` — lõi ví, chưa có endpoint: `getOrCreate`, `credit`, `debit`.
+- Endpoint `/api/partner/points/{program, packages, catalog}`: GET cho COMPLEX, PARTNER, RECEPTION, ACCOUNTANT; ghi chỉ
+  COMPLEX, PARTNER (`Endpoints.POINTS_ROUTES`).
+
+**Luật của lõi ví (W2 / W3 gọi vào):**
+- Thứ tự mỗi lần ghi: khoá dòng ví → kiểm `idempotencyKey` → trừ lô thưởng quá hạn → áp thao tác + đúng một dòng sổ.
+- WHY `refresh` có khoá thay `findByIdForUpdate`: nếu ví đã nằm trong persistence context (vd vừa `getOrCreate` trong cùng
+  transaction), truy vấn khoá trả bản cũ trong bộ nhớ và trừ trên số dư cũ. `refresh` luôn đọc lại từ DB.
+- Luồng của khách (TOPUP, BONUS_GRANT, REDEEM) cần chương trình đang bật và ví không khoá. REFUND / ADJUST / REDEEM_VOID
+  vẫn chạy khi tổ hợp tắt chương trình hoặc ví đang khoá — đó là lúc cần chúng.
+- Trần số dư chỉ tính điểm nạp (Q13).
+- Ví tạo bằng `INSERT ... ON CONFLICT DO NOTHING`: hai yêu cầu cùng lúc không làm hỏng transaction.
+- Chủ ví phải thuộc tổ hợp (phụ huynh: node của phụ huynh → root; giáo viên: `rootTenantId`).
+
+**Ghi chú cho đợt sau:**
+- W3 phải tính `allowBonus` lúc trừ = `item.acceptsBonus` **và** người bán không phải khu cho thuê **ngay lúc đó** — khu
+  có thể đổi sang cho thuê sau khi món đã tạo.
+- W3 job hết hạn điểm thưởng hằng đêm: dùng lại đúng bước "trừ lô quá hạn" của lõi ví (ví không ai chạm thì vẫn được dọn).
+- **Thứ tự merge:** ✅ đã xử lý — V20, V21 (churn risk) lên `main` trước, ví thành V22.
+
+**Test (đều xanh 2026-10-03):** `PointWalletServiceIntegrationTest` (9 ca, gồm 8 luồng cùng trừ một ví: đúng 3 lần thành
+công, số dư không âm), `PointConfigAccessIT` (4 ca), `PlanFeaturePointsTest`, `AdminPlanLimitControllerStorageTest` (sửa
+theo request mới). **Full suite BE trên commit `dd768ae`: 1021 test, 0 lỗi, 1 skip có sẵn (BUILD SUCCESSFUL, 10 phút, 2026-10-03).**
+**Full suite sau khi merge `main` (`024c7a9`): 1024 test, 0 lỗi, 1 skip có sẵn (2026-10-03).**
+
+### 7.6 W2 đã làm (2026-10-03)
+
+Branch `claude/wonderful-pasteur-xjwif2` của `moovpark-backend`, tách từ `main` (`ad87e3b`). Migration **V23__points_topups.sql**.
+
+**Luồng:**
+- `PointTopupService` implement `TuitionPaymentApplier` + `ManualPaymentApplier` (nguồn `POINT_TOPUP`). Ba kênh cùng
+  kết thúc ở một bước: cộng điểm (`idempotencyKey = topup-<id>`) → hoá đơn CONFIRMED (chứng từ thu, `partnerId` = root,
+  `invoiceRequested = false`) → lần nạp PAID. Không ghi `revenue_ledger`.
+- Webhook: khoá intent → kiểm số tiền → khoá lần nạp. Webhook về 2 lần: lần sau no-op. Lần nạp đã PAID qua đường khác
+  mà cổng vẫn thu tiền: không cộng lần hai, log ERROR để tổ hợp hoàn tiền thừa.
+- Duyệt ảnh chuyển khoản khi lần nạp đã PAID: applier trả `false` → luồng duyệt bắt nhân viên từ chối ảnh (tiền đó cần
+  hoàn), không đánh dấu "đã nhận".
+
+**Quyết định trong lúc làm:**
+- **Chặn khách kiểm lúc TẠO lần nạp, không kiểm lúc tiền về.** Chương trình tắt, ví khoá, trần điểm nạp (Q13) chặn ở
+  `createAppTopup` / `counterTopup`. Khi tiền đã về, `PointWalletService.creditPaidTopUp` cộng luôn — từ chối lúc đó thì
+  webhook lỗi, cổng gửi lại mãi, khách mất tiền mà không có điểm. Ví khoá vẫn nhận điểm nhưng không tiêu được.
+- Kiểm tổ hợp có ví điểm **trước** `getOrCreate`: không sinh ví rác cho người bấm thử ở tổ hợp chưa bật.
+- Nạp tại quầy: chủ tổ hợp, lễ tân / kế toán **gắn tổ hợp** (persona `ROOT_STAFF`). Chủ khu, lễ tân gắn khu, quét cổng:
+  403. URL `/api/partner/points/pos/**` mở cho COMPLEX, PARTNER, RECEPTION, ACCOUNTANT (W3 dùng chung cho trừ điểm);
+  service chặn tiếp.
+- Cùng `requestKey` ở quầy → trả lần nạp cũ; cùng khoá mà khác người / gói → 400 `POINT_TOPUP_KEY_REUSED`.
+- Trang hoá đơn (`PartnerInvoiceController`): thêm loại `POINT_TOPUP` — trước đó hoá đơn không có id nguồn rơi xuống
+  `EVENT_REGISTRATION`.
+- Thông báo `POINTS_TOPUP_DONE_*` (8 ngôn ngữ) cho phụ huynh / giáo viên sau khi nạp qua cổng hoặc tại quầy. Nạp bằng
+  chuyển khoản không báo thêm: luồng duyệt ảnh đã báo "đã xác nhận chuyển khoản".
+
+**Test:** `PointTopupFlowIT` (6 ca, HTTP + JWT thật): webhook 2 lần cộng 1 lần, hoá đơn không lọt vào doanh thu; sai số
+tiền không cộng; ví giáo viên; tổ hợp không bật ví → `available=false`; luật quầy (lễ tân / kế toán / chủ tổ hợp được,
+gắn khu / quét cổng bị chặn, bấm 2 lần); chuyển khoản chỉ chủ ví; trần chặn lúc tạo nhưng tiền về vẫn cộng.
+`PointWalletServiceIntegrationTest` thêm 2 ca (khoá theo ví, trần chỉ chặn TOPUP).
+
+### 7.7 W3 đã làm (2026-10-03)
+
+Tách từ `main` (`1fea12a`). Migration **V24__points_redemption.sql**. Service chính: `PointRedemptionService`.
+
+**Luồng:**
+- QR: token ngẫu nhiên 32 byte, DB chỉ giữ SHA-256; sống 90 giây, dùng 1 lần, mang trần điểm. Trần > `no_pin_limit_points`
+  (mặc định VN 300 điểm) thì phải đúng PIN (BCrypt). Sai 5 lần → khoá nhập PIN 15 phút. Ghi số lần sai bằng
+  `noRollbackFor`: rollback thì bộ đếm không bao giờ tăng.
+- Trừ: một transaction — khoá QR → khoá ví (lõi) → trừ → đơn + dòng đơn (chụp tên, giá, thuế suất) → QR đã dùng → sổ doanh
+  thu → thông báo. Cùng `Idempotency-Key` ở cùng tổ hợp → trả lại đơn cũ.
+- **Một đơn = một người bán (một quầy).** Doanh thu, hoa hồng khu và hoá đơn Q7 đều theo người bán.
+- Điểm thưởng: lõi ví nhận `maxBonusPoints` = tổng giá các món nhận thưởng; cờ nhận thưởng tính LẠI lúc bán (món nhận thưởng
+  **và** người bán lúc đó không phải khu cho thuê). Đơn trộn món nhận / không nhận vẫn đúng luật 8, 9.
+- `money_value` = điểm nạp × mệnh giá → dòng `POINT_REDEMPTION` (người bán = quầy, giữ tiền = tổ hợp, % hoa hồng của khu
+  qua `splitNet` có sẵn). Đơn trả toàn bằng điểm thưởng: không ghi doanh thu. Đối soát P3 không sửa công thức.
+- Royalty (Q6): `PlatformFeeCalculator` thêm nguồn 3 = dòng `POINT_REDEMPTION` (+ dòng đảo) của `revenue_ledger`.
+- Huỷ: chủ tổ hợp / kế toán gắn tổ hợp mọi lúc; chủ khu đơn của khu và lễ tân đơn của chính mình trong 15 phút.
+  Sổ điểm `REDEEM_VOID` (thưởng về đúng lô), sổ doanh thu `POINT_REDEMPTION_REVERSAL`.
+- Ai trừ ở quầy nào (luật 11): chủ tổ hợp + lễ tân gắn tổ hợp mọi quầy; chủ khu + lễ tân gắn khu quầy khu mình; kế toán,
+  quét cổng: 403.
+- Job `PointBonusExpiryJob` 00:15 hằng đêm (giờ VN) dọn lô thưởng quá hạn, mỗi ví một transaction.
+
+**Khác plan:** `POINT_REDEMPTION_REVERSAL` **không** nằm trong `RevenueSourceType.isReversal()`. Đối soát loại dòng đảo
+khỏi "tiền đang giữ" vì huỷ học phí không làm tiền rời két; với điểm, huỷ đơn là đơn không xảy ra — nếu loại dòng đảo thì
+tổ hợp vẫn "nợ" khu cho thuê tiền của đơn đã huỷ.
+
+**Test:** `PointRedemptionFlowIT` (6 ca, HTTP + JWT thật): ví dụ §3.4 từng số (500 + 50 → nước 30, RoboKids 100, bánh 40 →
+còn 380; doanh thu 120.000đ, hoa hồng khu 15.000đ; tổng khớp tiền đã thu); QR dùng 1 lần / hết hạn / vượt trần; bấm lại
+cùng khoá; phạm vi quầy; huỷ đơn và quyền huỷ; PIN và khoá PIN; job hết hạn + lịch sử + danh mục trên app.
+`PointWalletServiceIntegrationTest` thêm ca huỷ đơn trả đúng lô; `PlatformFeeCalculatorTest` thêm ca royalty lúc tiêu.
+
+### 7.8 W4 đã làm (2026-10-03)
+
+**BE (`9c968fd`, không migration)** — `PointAdminService` + `PointAdminController` (`/api/partner/points`):
+- `GET /customers?q=`: tìm phụ huynh / giáo viên của tổ hợp (tên, SĐT, email) kèm số dư; chưa nạp thì `walletId` null.
+- `GET /wallets/{id}` (100 dòng sổ + 20 đơn), `POST /wallets/{id}/lock|unlock`, `/adjustments` (điểm nạp ±; điểm thưởng +
+  chỉ chủ tổ hợp), `/refunds`.
+- Hoàn tiền (Q5): một dòng `REFUND` trừ hết điểm nạp + huỷ thưởng, đọc số sau khi khoá ví. **Không** hoá đơn âm: hoá đơn
+  nạp là chứng từ thu, không có doanh thu nào để đảo; tổ hợp chi tiền ngoài hệ thống theo số trả về.
+- `GET /orders`, `GET /topups`, `GET /reports/summary`, `GET /orders/export` (CSV bảng kê, Q7): mỗi dòng một món, thuế
+  suất, phần điểm nạp / thưởng (thưởng chia theo giá các món nhận thưởng, dư dồn món cuối), BOM UTF-8, chặn công thức Excel.
+- Ai: quầy tổ hợp (chủ, kế toán, lễ tân gắn tổ hợp) tìm khách + khoá ví; tài chính (chủ, kế toán gắn tổ hợp) lịch sử,
+  điều chỉnh, hoàn, báo cáo; chủ khu chỉ đơn + bảng kê của khu. Test `PointAdminFlowIT` (3 ca).
+
+**Web (`moovpark-web` `8cc5e6d`)**:
+- `/admin/points` — tab theo vai trò: Tổng quan, Gói nạp, Sản phẩm & dịch vụ, Ví khách, Giao dịch, Cài đặt.
+- `/admin/points/pos` — quét / dán QR (máy quét kiểu bàn phím), giỏ món, trừ điểm với một `Idempotency-Key` cho mỗi giỏ,
+  huỷ đơn vừa trừ, nạp tại quầy, chốt ca.
+- Menu: chủ tổ hợp (nhóm Bán tại tổ hợp), lễ tân, kế toán, khu cho thuê. Chỉ cây COMPLEX theo `rootType` thô (CENTER Hyper
+  không có) — cùng luật ở `hasRouteAccess` và pipeline menu; `verify-role-permissions` thêm 7 ca.
+- Màn plan-limits của MoovPark admin bật / tắt `allowPoints`. Từ điển 8 ngôn ngữ.
+- Đã chạy: `tsc` 0 lỗi, eslint, `verify:dictionaries`, `verify:role-permissions`, `verify:admin-edge-guard`, `next build`.
+  **Chưa** bấm thử trên trình duyệt với BE thật.
+
+**Bỏ (chốt 2026-10-03): chế độ "Thu điểm" ở staff web.** Staff web (staff.moovpark.com) trên thực tế chỉ dành cho **quét
+cổng** (`GATE_SCANNER` — admin web chặn vai trò này nên họ chỉ vào được staff web). Lễ tân làm việc trên admin web. Q9 đã
+chốt quét cổng **không** trừ điểm → staff web không có ai dùng chế độ này. Lễ tân dùng Quầy thu điểm trên admin web; nếu
+sau này cần quét bằng camera điện thoại thì thêm vào màn quầy của admin web, không mở staff web cho lễ tân.
+
+**Hoàn tất W4 (2026-10-03, admin web):**
+- Bỏ trang chờ `/admin/marketplace` (xoá page + gỡ khỏi `ROOT_ALLOWED_ROUTES`).
+- Tab Doanh thu → Tiền tạm giữ: thẻ "Tiền nạp điểm khách chưa tiêu" (§5.1) lấy `outstandingValue` từ Tổng quan Ví điểm;
+  chỉ hiện với cây COMPLEX cho chủ tổ hợp / kế toán gốc; lỗi API thì ẩn thẻ, không làm hỏng trang.
+- Sửa thiếu sót của W3 phía FE: trang Doanh thu và widget sổ doanh thu chưa nhận nguồn `POINT_REDEMPTION` /
+  `POINT_REDEMPTION_REVERSAL` → đã thêm nhãn, màu; khoản hoàn gộp vào dòng "Tiêu điểm" để số ròng đúng.
+
+---
+
+## 8. Lộ trình
+
+| Đợt | Việc | Repo | Migration |
+|---|---|---|---|
+| **W0** | ✅ Chốt §6 (2026-10-03). Còn: kế toán xác nhận Q7, công văn hỏi Cục Thuế, luật sư xem §2.4 | — | — |
+| **W1** | Bảng, chương trình điểm, gói nạp, danh mục, dịch vụ ví (cộng / trừ / sổ), cờ gói, test đồng thời — **xong 2026-10-03, xem §7.5** | BE | V22 |
+| **W2** | Nạp: app (cổng), chuyển khoản (ảnh), tại quầy; hoá đơn; Collection Hub; thông báo — **code xong 2026-10-03, §7.6** | BE | V23: `point_topups`, `invoices.point_topup_id` |
+| **W3** | Trả: pay token, trừ / huỷ tại quầy, sổ doanh thu, đối soát, royalty theo Q6, job hết hạn điểm thưởng — **code xong 2026-10-03, §7.7** | BE | V24 |
+| **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ — **code xong 2026-10-03, §7.8**. ~~Staff web: chế độ "Thu điểm"~~ — bỏ, xem §7.8 | BE, moovpark-web | — |
+| **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ | family-web, teacher-web, mobile-rn (family + teacher) | — |
+| **W6** | Mở rộng: Q8, Q10, Q11, Q12; mua vé MoovPass bằng điểm; chiến dịch thưởng | Nhiều repo | Tuỳ việc |
+| **W7** | Tích hợp nhà cung cấp hoá đơn điện tử (khởi tạo từ máy tính tiền) để Quầy thu điểm tự lập hoá đơn từng đơn — sau khi kế toán chọn nhà cung cấp và Cục Thuế trả lời công văn | BE (+ web hiện trạng thái hoá đơn) | Có thể có |
+
+Sau W4 có thể demo nội bộ: nạp tại quầy + trừ tại quầy, chưa cần app.
+
+---
+
+## 9. Rủi ro và cách chặn
+
+| Rủi ro | Cách chặn |
+|---|---|
+| Trừ trùng khi mạng chậm | `Idempotency-Key` cho mỗi lần bấm |
+| Hai quầy trừ cùng lúc | Khoá dòng ví trong transaction; CHECK số dư ≥ 0 |
+| QR bị chụp lại | QR động 90 giây, dùng 1 lần, có trần điểm |
+| Nhân viên gian lận (huỷ đơn sau khi đã giao hàng) | Chỉ huỷ đơn của mình, trong 15 phút; báo cáo chốt ca theo từng nhân viên |
+| Tiền nạp lệch | Dùng lại bước kiểm số tiền + idempotent của pipeline cổng thanh toán sẵn có |
+| Bị coi là ví điện tử không phép | Ví đóng (luật 1–3); luật sư xem trước khi mở cho khách thật |
+| Tổ hợp hoặc khu đóng cửa khi khách còn điểm | Báo cáo điểm đang lưu hành; quy trình hoàn hàng loạt (làm sau) |
+| Đổi mệnh giá làm lệch giá trị điểm | Khoá mệnh giá (luật 7) |
+
+---
+
+## 10. Ảnh hưởng theo app
+
+| App | Đợt | Việc |
+|---|---|---|
+| admin.moovpark.com (`moovpark-web`) | W4 | Menu, Ví điểm, Quầy thu điểm, màn tài chính; MoovPark admin bật cờ gói |
+| staff.moovpark.com (`moovpark-staff-web`) | — | Không đổi. App chỉ dành cho quét cổng; quét cổng không trừ điểm (Q9) — xem §7.8 |
+| family.moovpark.com + app RN phụ huynh | W5 | Màn ví mới thay màn trang trí |
+| teacher.moovpark.com + app RN giáo viên | W5 | Màn ví mới |
+| Website tenant | — | Không đổi ở bản đầu (W6 có thể bán gói nạp online) |
+| center.moovpark.com | — | Không (Q1) |
+| moovpark-ai-service | — | Không |
+| App Flutter cũ (`moovpark-mobile`) | — | Không sửa; xem lưu ý ở §7.1 |
+
+---
+
+## Nguồn
+
+Khu vui chơi:
+- https://www.roller.software/features/cashless-wallets
+- https://mysupport.roller.software/16259326980751-get-started-with-cashless-cards
+- https://www.roller.software/products/rfid
+- https://parafait.com/industry/family-entertainment-center-software.html
+- https://www.semnox.com/solution/debit-cards.html
+
+Khu ẩm thực:
+- https://www.chefdesk.in/food-court-billing-software
+- https://foodcourtbilling.com/blog/Cashless-Dining-Prepaid-Cards-at-Food-Courts.html
+
+Kế toán, royalty:
+- https://stephsbooks.com/blog/franchise-royalty-accounting
+- https://www.pacificabs.com/knowledge-center/blog/franchise-accounting-101-take-control-of-financial-complexity/
+
+Pháp lý Việt Nam:
+- https://english.luatvietnam.vn/tai-chinh/decree-52-2024-nd-cp-on-non-cash-payment-336447-d1.html (NĐ 52/2024, Điều 3, Điều 6, Điều 8)
+- https://thuvienphapluat.vn/van-ban/Tien-te-Ngan-hang/Nghi-dinh-52-2024-ND-CP-thanh-toan-khong-dung-tien-mat-427855.aspx
+- https://vneconomy.vn/to-chuc-cung-ung-vi-dien-tu-phai-co-von-toi-thieu-50-ty-dong.htm
+- https://lsvn.vn/thoi-diem-lap-hoa-don-theo-nghi-dinh-1232020nd-cp-va-thong-tu-782021tt-btc1659153297-a121910.html (NĐ 123/2020, Điều 9)
+
+Hoá đơn voucher, hoá đơn máy tính tiền (Q7, §2.5–2.6):
+- https://easyinvoice.vn/ban-phieu-qua-tang-voucher-co-xuat-hoa-don-khong/
+- https://hethongphapluat.com/cong-van-54963-cthn-ttht-nam-2023-quy-dinh-ve-hoa-don-khi-ban-voucher-phieu-qua-tang-qua-san-thuong-mai-dien-tu-do-cuc-thue-thanh-pho-ha-noi-ban-hanh.html
+- https://vbpl.ts24.com.vn/support/solutions/articles/16000100217-c%C3%B4ng-v%C4%83n-73223-ct-ttht-h%C3%B3a-%C4%91%C6%A1n-ch%E1%BB%A9ng-t%E1%BB%AB-khi-s%E1%BB%AD-d%E1%BB%A5ng-voucher-phi%E1%BA%BFu-qu%C3%A0-t%E1%BA%B7ng
+- https://baochinhphu.vn/nhung-noi-dung-moi-cua-nghi-dinh-so-70-2025-nd-cp-ve-hoa-don-chung-tu-102250903091616929.htm (NĐ 70/2025)

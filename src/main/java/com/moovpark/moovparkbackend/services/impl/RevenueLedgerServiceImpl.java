@@ -223,6 +223,35 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 eventRegistrationId, reason);
     }
 
+    // ──────────────────── POINTS (vi diem W3) ────────────────────
+
+    @Override
+    @Transactional
+    public void recordPointRedemption(com.moovpark.moovparkbackend.models.PointOrder order) {
+        BigDecimal gross = order.getMoneyValue();
+        if (gross == null || gross.signum() <= 0) {
+            // Tra toan bang diem thuong: khuyen mai, gia tri doanh thu 0 (plan §3.3).
+            return;
+        }
+        if (ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.POINT_REDEMPTION, order.getId())) {
+            return;
+        }
+        var seller = partnerRepository.findById(order.getSellerNodeId())
+                .orElseThrow(() -> new BusinessException("Seller not found for point order: " + order.getId()));
+        // Luat 10: nguoi ban = khu (zone_id) hoac to hop; giu tien = to hop (tien nap nam o root).
+        var entry = buildEntry(LocalDateTime.now(), seller, RevenueSourceType.POINT_REDEMPTION, order.getId(),
+                gross, "Point order #" + order.getId(), order.getRootPartnerId());
+        ledgerRepository.save(entry);
+        log.info("Ledger recorded POINT_REDEMPTION: order={}, gross={}, complex={}, zone={}, commission={}",
+                order.getId(), gross, entry.getComplexId(), entry.getZoneId(), entry.getComplexNet());
+    }
+
+    @Override
+    @Transactional
+    public void recordPointRedemptionReversal(Integer pointOrderId, String reason) {
+        reverse(RevenueSourceType.POINT_REDEMPTION, RevenueSourceType.POINT_REDEMPTION_REVERSAL, pointOrderId, reason);
+    }
+
     /**
      * Ghi 1 dong cho khoan tien theo luat chia net chung ({@link #splitNet}): chi nhanh ban
      * → zone_net + hoa hong sang complex_net, root ban → complex_net tron. Cung quy uoc

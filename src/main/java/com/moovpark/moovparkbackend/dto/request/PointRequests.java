@@ -1,0 +1,153 @@
+package com.moovpark.moovparkbackend.dto.request;
+
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
+import com.moovpark.moovparkbackend.models.enums.PointCatalogCategory;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/** Request cấu hình ví điểm (docs/WALLET_POINTS_PLAN.md W1). */
+public class PointRequests {
+
+    private PointRequests() {}
+
+    /**
+     * Lưu chương trình điểm của tổ hợp. Tiền tệ không nằm ở đây: theo nước của tổ hợp, chốt lúc
+     * tạo, khoá cùng mệnh giá.
+     *
+     * @param maxBalancePoints trần điểm nạp mỗi ví; {@code null} = không giới hạn
+     * @param noPinLimitPoints trần điểm của QR không cần PIN (W3); {@code null} = giữ giá trị đang có
+     *                         (chương trình mới: mặc định theo nước)
+     */
+    public record SaveProgramRequest(
+            @NotNull Boolean enabled,
+            @NotBlank @Size(max = 40) String unitName,
+            @NotNull @DecimalMin(value = "0.01") BigDecimal faceValue,
+            @NotNull @Min(1) Integer bonusExpiryDays,
+            @Positive Integer maxBalancePoints,
+            @Positive Integer noPinLimitPoints
+    ) {
+        /** Constructor cũ (W1–W2) — chưa gửi {@code noPinLimitPoints}. */
+        public SaveProgramRequest(Boolean enabled, String unitName, BigDecimal faceValue, Integer bonusExpiryDays,
+                                  Integer maxBalancePoints) {
+            this(enabled, unitName, faceValue, bonusExpiryDays, maxBalancePoints, null);
+        }
+    }
+
+    /** Gói nạp. Không gửi giá: giá = {@code paidPoints × mệnh giá} (luật 6), BE tự tính. */
+    public record SavePackageRequest(
+            @NotBlank @Size(max = 120) String name,
+            @NotNull @Positive Integer paidPoints,
+            @NotNull @Min(0) Integer bonusPoints,
+            Integer sortOrder
+    ) {}
+
+    /**
+     * Món bán bằng điểm.
+     *
+     * @param sellerNodeId người bán: tổ hợp hoặc một khu. {@code null} = node của người gọi.
+     * @param acceptsBonus bị ép {@code false} khi người bán là khu cho thuê (luật 8)
+     */
+    public record SaveCatalogItemRequest(
+            Integer sellerNodeId,
+            @NotBlank @Size(max = 160) String name,
+            @NotNull PointCatalogCategory category,
+            @NotNull @Positive Integer pricePoints,
+            @Size(max = 500) String imageUrl,
+            Boolean acceptsBonus,
+            @DecimalMin(value = "0") @DecimalMax(value = "100") BigDecimal vatRate,
+            Integer sortOrder
+    ) {}
+
+    /** Khách tự nạp trên app (W2). Số tiền / số điểm KHÔNG gửi lên: lấy từ gói ở BE. */
+    public record AppTopupRequest(
+            @NotNull Integer packageId
+    ) {}
+
+    /**
+     * Nạp tại quầy (W2). Lễ tân / kế toán / chủ tổ hợp đã thu tiền xong rồi mới bấm.
+     *
+     * @param paymentMethod {@code CASH} hoặc {@code BANK_TRANSFER} (khách chuyển khoản ngay tại quầy)
+     * @param requestKey    khoá máy quầy sinh cho MỖI lần bấm — bấm lại cùng khoá trả lần nạp cũ
+     */
+    public record CounterTopupRequest(
+            @NotNull PointWalletOwnerType ownerType,
+            @NotNull Integer ownerId,
+            @NotNull Integer packageId,
+            @NotNull InvoicePaymentMethod paymentMethod,
+            @NotBlank @Size(max = 64) String requestKey,
+            @Size(max = 500) String note
+    ) {}
+
+    /**
+     * Xin QR trả điểm (W3, §4.2).
+     *
+     * @param maxPoints trần điểm quầy được trừ bằng QR này
+     * @param pin       bắt buộc khi {@code maxPoints} vượt trần không-PIN của tổ hợp
+     */
+    public record PayTokenRequest(
+            @NotNull @Positive Integer maxPoints,
+            @Pattern(regexp = "\\d{4,6}") String pin
+    ) {}
+
+    /** Đặt / đổi PIN trả điểm. Đã có PIN thì phải nhập PIN cũ. */
+    public record SetPinRequest(
+            @Pattern(regexp = "\\d{4,6}") String currentPin,
+            @NotBlank @Pattern(regexp = "\\d{4,6}") String newPin
+    ) {}
+
+    /** Quầy quét QR, xem trước ví (không trừ gì). */
+    public record ResolvePayTokenRequest(
+            @NotBlank @Size(max = 100) String token,
+            @NotNull Integer sellerNodeId
+    ) {}
+
+    /** Một dòng của đơn: món trong danh mục của quầy. */
+    public record ChargeLine(
+            @NotNull Integer itemId,
+            @NotNull @Min(1) @Max(99) Integer quantity
+    ) {}
+
+    /**
+     * Trừ điểm (W3). Chọn món ({@code items}) và / hoặc nhập số điểm ({@code customPoints}). Khoá chống
+     * bấm 2 lần đi ở header {@code Idempotency-Key}.
+     */
+    public record ChargeRequest(
+            @NotBlank @Size(max = 100) String token,
+            @NotNull Integer sellerNodeId,
+            @Valid @Size(max = 50) List<ChargeLine> items,
+            @Positive Integer customPoints,
+            @Size(max = 500) String note
+    ) {}
+
+    /** Huỷ đơn tiêu điểm — bắt buộc lý do (audit chốt ca). */
+    public record VoidOrderRequest(
+            @NotBlank @Size(max = 500) String reason
+    ) {}
+
+    /** Khoá / mở ví (W4): khách báo mất điện thoại, nghi gian lận. Bắt buộc lý do. */
+    public record WalletReasonRequest(
+            @NotBlank @Size(max = 500) String reason
+    ) {}
+
+    /**
+     * Điều chỉnh ví (W4). {@code bonus=false}: cộng / trừ điểm NẠP (sửa sai, có audit). {@code bonus=true}:
+     * tặng điểm thưởng — chỉ số dương, chỉ chủ tổ hợp.
+     */
+    public record AdjustWalletRequest(
+            @NotNull Integer points,
+            boolean bonus,
+            @NotBlank @Size(max = 500) String reason
+    ) {}
+}

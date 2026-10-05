@@ -37,6 +37,7 @@ import static org.mockito.Mockito.when;
  */
 class PlatformFeeCalculatorTest {
 
+    private com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository ledgerRepository;
     private static final int ROOT_ID = 1;
     private static final int BRANCH_ID = 2;
     private static final LocalDateTime FROM = LocalDateTime.of(2026, 9, 1, 0, 0);
@@ -56,8 +57,9 @@ class PlatformFeeCalculatorTest {
         keyConfigRepository = mock(CenterKeyConfigRepository.class);
         invoiceRepository = mock(InvoiceRepository.class);
         PlatformFeeRuleRepository feeRuleRepository = mock(PlatformFeeRuleRepository.class);
+        ledgerRepository = mock(com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository.class);
         calculator = new PlatformFeeCalculator(partnerRepository, keyRepository, keyConfigRepository,
-                invoiceRepository, feeRuleRepository);
+                invoiceRepository, ledgerRepository, feeRuleRepository);
 
         Partner complex = Partner.builder().type(PartnerType.COMPLEX).country("VN").name("Park").build();
         complex.setId(ROOT_ID);
@@ -73,6 +75,19 @@ class PlatformFeeCalculatorTest {
         when(feeRuleRepository.findActiveDefault(any())).thenReturn(Optional.empty());
         stubInvoices();
         stubKeys();
+    }
+
+    /** Q6 (ví điểm W3): royalty tính lúc tiêu điểm, huỷ đơn tự đảo phí. */
+    @Test
+    void pointRedemptions_areChargedWhenSpent_andVoidsReverseTheFee() {
+        var spend = com.moovpark.moovparkbackend.models.RevenueLedger.builder()
+                .occurredAt(AT).grossAmount(new BigDecimal("100000")).build();
+        var voided = com.moovpark.moovparkbackend.models.RevenueLedger.builder()
+                .occurredAt(AT).grossAmount(new BigDecimal("-40000")).build();
+        when(ledgerRepository.findByComplexIdAndSourceTypeInAndOccurredAtBetween(eq(ROOT_ID), any(), eq(FROM), eq(TO)))
+                .thenReturn(List.of(spend, voided));
+
+        assertThat(totalBase()).isEqualByComparingTo("60000");
     }
 
     @Test

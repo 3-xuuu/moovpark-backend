@@ -124,6 +124,14 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowAffiliate = true;
 
+    /**
+     * Ví điểm (V22, docs/WALLET_POINTS_PLAN.md). Mặc định false, khác các cờ khác: chỉ gói
+     * HYPER_LICENSING bật. Cờ chỉ là một nửa điều kiện — xem {@code PointsAccessGuard}.
+     */
+    @Column(name = "allow_points", nullable = false)
+    @Builder.Default
+    private Boolean allowPoints = false;
+
     /** Trần dung lượng file chat + file bài học (MB). -1 = unlimited. */
     @Column(name = "max_storage_mb", nullable = false)
     @Builder.Default

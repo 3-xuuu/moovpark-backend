@@ -1,0 +1,52 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.PointTopup;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface PointTopupRepository extends JpaRepository<PointTopup, Integer> {
+
+    /**
+     * Khoá dòng nạp trước khi áp tiền — mirror {@code MoovPassTopUpRequestRepository.findByIdForUpdate}.
+     * Phải là lần chạm DB đầu tiên tới dòng này trong transaction, nếu không L1 cache trả bản cũ.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM PointTopup t WHERE t.id = :id")
+    Optional<PointTopup> findByIdForUpdate(@Param("id") Integer id);
+
+    Optional<PointTopup> findByRootPartnerIdAndRequestKey(Integer rootPartnerId, String requestKey);
+
+    List<PointTopup> findTop50ByWalletIdOrderByCreatedAtDesc(Integer walletId);
+
+    /** Chốt ca: lần nạp tại quầy nhân viên này đã thu trong ngày. */
+    List<PointTopup> findByCreatedByUserIdAndRootPartnerIdAndChannelAndStatusAndPaidAtBetween(
+            Integer createdByUserId, Integer rootPartnerId,
+            com.moovpark.moovparkbackend.models.enums.PointTopupChannel channel,
+            com.moovpark.moovparkbackend.models.enums.PointTopupStatus status,
+            java.time.LocalDateTime from, java.time.LocalDateTime to);
+
+    /** Lần nạp đã thu tiền trong kỳ (W4: màn Giao dịch, báo cáo). */
+    org.springframework.data.domain.Page<PointTopup> findByRootPartnerIdAndStatusAndPaidAtBetweenOrderByPaidAtDesc(
+            Integer rootPartnerId, com.moovpark.moovparkbackend.models.enums.PointTopupStatus status,
+            java.time.LocalDateTime from, java.time.LocalDateTime to,
+            org.springframework.data.domain.Pageable pageable);
+
+    /** [Σ tiền nạp, số lần nạp] đã thu trong kỳ. */
+    @Query("""
+            SELECT COALESCE(SUM(t.amount), 0), COUNT(t) FROM PointTopup t
+            WHERE t.rootPartnerId = :rootId
+              AND t.status = com.moovpark.moovparkbackend.models.enums.PointTopupStatus.PAID
+              AND t.paidAt BETWEEN :from AND :to
+            """)
+    List<Object[]> paidTotals(@Param("rootId") Integer rootId,
+                              @Param("from") java.time.LocalDateTime from,
+                              @Param("to") java.time.LocalDateTime to);
+}

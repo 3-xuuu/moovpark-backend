@@ -50,6 +50,7 @@ public class AdminPlanLimitResponses {
             boolean allowCustomDomain,
             boolean allowAffiliate,
             boolean allowPayroll,
+            boolean allowPoints,
             boolean configured
     ) {
         /** Goi DA co row plan_limits → map gia tri thuc. */
@@ -72,6 +73,7 @@ public class AdminPlanLimitResponses {
                     Boolean.TRUE.equals(l.getAllowCustomDomain()),
                     Boolean.TRUE.equals(l.getAllowAffiliate()),
                     Boolean.TRUE.equals(l.getAllowPayroll()),
+                    Boolean.TRUE.equals(l.getAllowPoints()),
                     true
             );
         }
@@ -82,7 +84,7 @@ public class AdminPlanLimitResponses {
                     plan.getId(), plan.getCode(), plan.getDisplayName(), plan.getSortOrder(),
                     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
                     true, true, true, true,
-                    true, true, true, true, true, true, true, true,
+                    true, true, true, true, true, true, true, true, true,
                     false
             );
         }

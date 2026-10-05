@@ -1,0 +1,610 @@
+package com.moovpark.moovparkbackend.services.points;
+
+import com.moovpark.moovparkbackend.dto.request.PointRequests.ChargeLine;
+import com.moovpark.moovparkbackend.dto.request.PointRequests.ChargeRequest;
+import com.moovpark.moovparkbackend.dto.request.PointRequests.PayTokenRequest;
+import com.moovpark.moovparkbackend.dto.request.PointRequests.SetPinRequest;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.AppCatalogItemView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.LedgerEntryView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderLineView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PayTokenPreview;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PayTokenView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PinStatusView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.ShiftSummaryView;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PointCatalogItem;
+import com.moovpark.moovparkbackend.models.PointLedgerEntry;
+import com.moovpark.moovparkbackend.models.PointOrder;
+import com.moovpark.moovparkbackend.models.PointOrderItem;
+import com.moovpark.moovparkbackend.models.PointPayToken;
+import com.moovpark.moovparkbackend.models.PointProgram;
+import com.moovpark.moovparkbackend.models.PointTopup;
+import com.moovpark.moovparkbackend.models.PointWallet;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
+import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
+import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
+import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
+import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.PointCatalogItemRepository;
+import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
+import com.moovpark.moovparkbackend.repositories.PointOrderItemRepository;
+import com.moovpark.moovparkbackend.repositories.PointOrderRepository;
+import com.moovpark.moovparkbackend.repositories.PointPayTokenRepository;
+import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
+import com.moovpark.moovparkbackend.services.points.PointOwnerResolver.Owner;
+import com.moovpark.moovparkbackend.services.points.PointWalletService.Redeem;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Trả bằng điểm tại quầy — ví điểm đợt W3 (docs/WALLET_POINTS_PLAN.md §4.2, §3.3, §5.2).
+ *
+ * <ol>
+ *   <li>App xin QR ({@link #issuePayToken}): sống 90 giây, dùng 1 lần, mang trần điểm; trần vượt mức
+ *       không-PIN thì phải đúng PIN.</li>
+ *   <li>Quầy quét ({@link #resolve}): thấy tên và số điểm dùng được TẠI QUẦY NÀY, không thấy lịch sử ví.</li>
+ *   <li>Quầy trừ ({@link #charge}), một transaction: khoá QR → khoá ví (lõi) → trừ → đơn + dòng đơn →
+ *       sổ doanh thu. {@code Idempotency-Key} chặn bấm 2 lần.</li>
+ *   <li>Huỷ ({@link #voidOrder}): dòng đảo ở sổ điểm (điểm thưởng về đúng lô cũ) và sổ doanh thu.</li>
+ * </ol>
+ *
+ * <p><b>WHY một đơn = một người bán:</b> doanh thu, hoa hồng khu và hoá đơn (Q7) đều theo người bán. Đơn
+ * trộn quầy của tổ hợp với quầy khu cho thuê sẽ phải tách dòng sổ doanh thu và luật điểm thưởng theo
+ * từng món — ngoài đời mỗi quầy cũng tính tiền riêng.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PointRedemptionService {
+
+    /** §4.2: QR sống 90 giây. */
+    static final Duration TOKEN_TTL = Duration.ofSeconds(90);
+    /** §4.2 bước 6: nhân viên tự huỷ đơn của mình trong 15 phút. */
+    static final Duration SELF_VOID_WINDOW = Duration.ofMinutes(15);
+    /** Sai PIN liên tiếp tới mức này thì khoá nhập PIN {@link #PIN_LOCK}. */
+    static final int MAX_PIN_ATTEMPTS = 5;
+    static final Duration PIN_LOCK = Duration.ofMinutes(15);
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final PointWalletService walletService;
+    private final PointProgramService programService;
+    private final PointOwnerResolver ownerResolver;
+    private final PointsAccessGuard accessGuard;
+    private final PointWalletRepository walletRepository;
+    private final PointPayTokenRepository tokenRepository;
+    private final PointOrderRepository orderRepository;
+    private final PointOrderItemRepository orderItemRepository;
+    private final PointCatalogItemRepository catalogRepository;
+    private final PointLedgerEntryRepository ledgerRepository;
+    private final PointTopupRepository topupRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final PartnerRepository partnerRepository;
+    private final RevenueLedgerService revenueLedgerService;
+    private final NotificationService notificationService;
+    private final TenantLanguageService tenantLanguageService;
+    private final PasswordEncoder passwordEncoder;
+    private final EntityManager entityManager;
+
+    // ═════════════════════════════ app ═════════════════════════════
+
+    /**
+     * QR trả điểm. Token thô chỉ trả về đúng lần này; DB giữ SHA-256.
+     *
+     * <p>{@code noRollbackFor}: sai PIN phải GHI số lần sai rồi mới báo lỗi — rollback thì bộ đếm không bao
+     * giờ tăng và PIN 4 số dò được trong vài phút.</p>
+     */
+    @Transactional(noRollbackFor = BusinessException.class)
+    public PayTokenView issuePayToken(Owner owner, PayTokenRequest req) {
+        PointProgram program = requireOpenProgram(owner.rootId());
+        PointWallet wallet = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(
+                        owner.rootId(), owner.type(), owner.id())
+                .orElseThrow(() -> new BusinessException("POINT_INSUFFICIENT_BALANCE", "This wallet has no points yet."));
+        if (wallet.getStatus() == PointWalletStatus.LOCKED) {
+            throw new BusinessException("POINT_WALLET_LOCKED", "This points wallet is locked.");
+        }
+        if (program.getNoPinLimitPoints() != null && req.maxPoints() > program.getNoPinLimitPoints()) {
+            verifyPin(lock(wallet), req.pin());
+        }
+
+        String token = randomToken();
+        LocalDateTime expiresAt = LocalDateTime.now().plus(TOKEN_TTL);
+        tokenRepository.save(PointPayToken.builder()
+                .walletId(wallet.getId())
+                .tokenHash(sha256(token))
+                .maxPoints(req.maxPoints())
+                .expiresAt(expiresAt)
+                .build());
+        return new PayTokenView(token, req.maxPoints(), expiresAt);
+    }
+
+    @Transactional(readOnly = true)
+    public PinStatusView pinStatus(Owner owner) {
+        Integer limit = programService.findOpen(owner.rootId()).map(PointProgram::getNoPinLimitPoints).orElse(null);
+        return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
+                .map(w -> new PinStatusView(w.getPinHash() != null, limit, lockedUntil(w)))
+                .orElse(new PinStatusView(false, limit, null));
+    }
+
+    /** Đặt / đổi PIN. Đã có PIN thì phải đúng PIN cũ (cùng bộ đếm sai như lúc xin QR). */
+    @Transactional(noRollbackFor = BusinessException.class)
+    public PinStatusView setPin(Owner owner, SetPinRequest req) {
+        PointProgram program = requireOpenProgram(owner.rootId());
+        PointWallet wallet = lock(walletService.getOrCreate(owner.rootId(), owner.type(), owner.id()));
+        if (wallet.getPinHash() != null) {
+            verifyPin(wallet, req.currentPin());
+        }
+        wallet.setPinHash(passwordEncoder.encode(req.newPin()));
+        wallet.setPinFailedAttempts(0);
+        wallet.setPinLockedUntil(null);
+        walletRepository.save(wallet);
+        return new PinStatusView(true, program.getNoPinLimitPoints(), null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LedgerEntryView> ledger(Owner owner) {
+        return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
+                .map(w -> ledgerRepository.findTop50ByWalletIdOrderByIdDesc(w.getId()).stream()
+                        .map(e -> new LedgerEntryView(e.getId(), e.getEntryType(), e.getPaidDelta(), e.getBonusDelta(),
+                                e.getPaidAfter(), e.getBonusAfter(), e.getNote(), e.getCreatedAt()))
+                        .toList())
+                .orElse(List.of());
+    }
+
+    /** Danh mục để khách xem giá. {@code acceptsBonus} tính theo người bán HIỆN TẠI (luật 8). */
+    @Transactional(readOnly = true)
+    public List<AppCatalogItemView> catalog(Owner owner) {
+        if (programService.findOpen(owner.rootId()).isEmpty()) return List.of();
+        List<PointCatalogItem> items = catalogRepository.findByRootPartnerIdOrderBySortOrderAscIdAsc(owner.rootId())
+                .stream().filter(PointCatalogItem::isActive).toList();
+        Map<Integer, Partner> sellers = partnerRepository.findAllById(
+                        items.stream().map(PointCatalogItem::getSellerNodeId).distinct().toList()).stream()
+                .collect(Collectors.toMap(Partner::getId, Function.identity()));
+        return items.stream().map(i -> {
+            Partner seller = sellers.get(i.getSellerNodeId());
+            return new AppCatalogItemView(i.getId(), i.getSellerNodeId(), seller != null ? seller.getName() : null,
+                    i.getName(), i.getCategory(), i.getPricePoints(), i.getImageUrl(),
+                    i.isAcceptsBonus() && seller != null && !isLeased(seller));
+        }).toList();
+    }
+
+    // ═════════════════════════════ quầy ═════════════════════════════
+
+    /** Quầy quét QR: xem trước, không trừ, không đánh dấu đã dùng. */
+    @Transactional(readOnly = true)
+    public PayTokenPreview resolve(CallerContext ctx, String rawToken, Integer sellerNodeId) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        Partner seller = requireSeller(ctx, root, sellerNodeId);
+        PointPayToken token = tokenRepository.findByTokenHash(sha256(rawToken))
+                .orElseThrow(PointRedemptionService::invalidToken);
+        PointWallet wallet = usableTokenWallet(token, root);
+        PointProgram program = programService.requireProgram(root.getId());
+        // Không trừ lô hết hạn ở đây (GET không ghi) — lõi ví trừ lúc charge; số này có thể cao hơn vài điểm
+        // thưởng vừa hết hạn tối qua nếu job chưa chạy. Chấp nhận: charge mới là con số thật.
+        return new PayTokenPreview(ownerResolver.nameOf(wallet.getOwnerType(), wallet.getOwnerId()),
+                wallet.getOwnerType(), wallet.getPaidBalance(), isLeased(seller) ? 0 : wallet.getBonusBalance(),
+                token.getMaxPoints(), token.getExpiresAt(), program.getUnitName());
+    }
+
+    /**
+     * Trừ điểm. Thứ tự khoá: QR → ví (trong lõi). Mọi đường trừ đều theo thứ tự này nên không khoá chéo.
+     *
+     * @param requestKey header {@code Idempotency-Key}: cùng khoá ở cùng tổ hợp → trả lại đơn cũ
+     */
+    @Transactional
+    public OrderView charge(CallerContext ctx, Integer actorUserId, String requestKey, ChargeRequest req) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        accessGuard.assertPlanAllows(root.getId());
+        Partner seller = requireSeller(ctx, root, req.sellerNodeId());
+        String key = requireRequestKey(requestKey);
+
+        var replay = orderRepository.findByRootPartnerIdAndRequestKey(root.getId(), key);
+        if (replay.isPresent()) {
+            PointOrder existing = replay.get();
+            if (!existing.getSellerNodeId().equals(seller.getId())) {
+                throw new BusinessException("POINT_ORDER_KEY_REUSED", "This request key was already used for another order.");
+            }
+            log.info("Points charge replayed: order={}, key={}", existing.getId(), key);
+            return toViews(List.of(existing)).get(0);
+        }
+
+        PointProgram program = programService.requireProgram(root.getId());
+        PointPayToken token = tokenRepository.findByTokenHashForUpdate(sha256(req.token()))
+                .orElseThrow(PointRedemptionService::invalidToken);
+        PointWallet wallet = usableTokenWallet(token, root);
+
+        List<PointOrderItem> lines = buildLines(root, seller, req);
+        int total = lines.stream().mapToInt(l -> l.getUnitPoints() * l.getQuantity()).sum();
+        int maxBonus = lines.stream().filter(PointOrderItem::isAcceptsBonus)
+                .mapToInt(l -> l.getUnitPoints() * l.getQuantity()).sum();
+        if (total > token.getMaxPoints()) {
+            throw new BusinessException("POINT_TOKEN_LIMIT",
+                    "This QR allows at most %d points — ask the customer for a new one.".formatted(token.getMaxPoints()));
+        }
+
+        // Đơn lưu trước để dòng sổ điểm mang ref_id = đơn; điểm nạp / thưởng thật cập nhật ngay sau khi trừ.
+        PointOrder order = orderRepository.save(PointOrder.builder()
+                .rootPartnerId(root.getId())
+                .walletId(wallet.getId())
+                .sellerNodeId(seller.getId())
+                .status(PointOrderStatus.COMPLETED)
+                .totalPoints(total)
+                .paidPoints(total)
+                .bonusPoints(0)
+                .moneyValue(BigDecimal.ZERO)
+                .currencyCode(program.getCurrencyCode())
+                .staffUserId(actorUserId)
+                .payTokenId(token.getId())
+                .requestKey(key)
+                .note(blankToNull(req.note()))
+                .build());
+
+        PointLedgerEntry entry = walletService.redeem(new Redeem(wallet.getId(), total, maxBonus, order.getId(),
+                actorUserId, "order-" + order.getId(), "Đơn #%d tại %s".formatted(order.getId(), seller.getName())));
+
+        order.setPaidPoints(-entry.getPaidDelta());
+        order.setBonusPoints(-entry.getBonusDelta());
+        order.setMoneyValue(program.getFaceValue().multiply(BigDecimal.valueOf(order.getPaidPoints())));
+        orderRepository.save(order);
+        lines.forEach(l -> l.setOrderId(order.getId()));
+        orderItemRepository.saveAll(lines);
+
+        token.setUsedAt(LocalDateTime.now());
+        tokenRepository.save(token);
+
+        // §3.3 luật 5: doanh thu ghi lúc tiêu, cho đúng người bán; phần thưởng = 0 nên không ghi.
+        revenueLedgerService.recordPointRedemption(order);
+        notifySpent(order, seller, wallet.getId(), program.getUnitName());
+
+        log.info("Points charged: order={}, wallet={}, seller={}, {} points ({} paid + {} bonus), money={} {}, by user={}",
+                order.getId(), wallet.getId(), seller.getId(), total, order.getPaidPoints(), order.getBonusPoints(),
+                order.getMoneyValue(), order.getCurrencyCode(), actorUserId);
+        return toViews(List.of(order)).get(0);
+    }
+
+    /**
+     * Huỷ đơn (§4.2 bước 6, §5.2).
+     * <ul>
+     *   <li>Chủ tổ hợp, kế toán gắn tổ hợp: mọi đơn, mọi lúc (hoàn cho khách).</li>
+     *   <li>Chủ khu: đơn của khu mình, trong 15 phút.</li>
+     *   <li>Lễ tân: đơn CHÍNH MÌNH tạo, trong 15 phút — chặn kiểu "giao hàng rồi huỷ đơn".</li>
+     * </ul>
+     * Huỷ lại đơn đã huỷ: trả đơn, không đảo lần hai.
+     */
+    @Transactional
+    public OrderView voidOrder(CallerContext ctx, Integer actorUserId, Integer orderId, String reason) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        PointOrder order = orderRepository.findByIdForUpdate(orderId)
+                .filter(o -> o.getRootPartnerId().equals(root.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Point order not found: #" + orderId));
+        if (order.getStatus() == PointOrderStatus.VOIDED) {
+            return toViews(List.of(order)).get(0);
+        }
+        assertMayVoid(ctx, actorUserId, order);
+
+        PointLedgerEntry redeem = ledgerRepository.findFirstByWalletIdAndEntryTypeAndRefId(
+                        order.getWalletId(), PointLedgerEntryType.REDEEM, order.getId())
+                .orElseThrow(() -> new IllegalStateException("Point order #" + orderId + " has no REDEEM entry."));
+        walletService.voidRedeem(redeem.getId(), actorUserId, "void-order-" + order.getId(),
+                "Huỷ đơn #%d: %s".formatted(order.getId(), reason));
+        if (order.getMoneyValue().signum() > 0) {
+            revenueLedgerService.recordPointRedemptionReversal(order.getId(), reason);
+        }
+
+        order.setStatus(PointOrderStatus.VOIDED);
+        order.setVoidedAt(LocalDateTime.now());
+        order.setVoidedByUserId(actorUserId);
+        order.setVoidReason(reason);
+        orderRepository.save(order);
+        log.info("Points order voided: order={}, by user={}, reason={}", order.getId(), actorUserId, reason);
+        return toViews(List.of(order)).get(0);
+    }
+
+    /** Chốt ca của người đang đăng nhập trong một ngày: đơn đã trừ + tiền nạp đã thu tại quầy (đối chiếu két). */
+    @Transactional(readOnly = true)
+    public ShiftSummaryView shiftSummary(CallerContext ctx, Integer actorUserId, LocalDate date) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        LocalDateTime from = date.atStartOfDay();
+        LocalDateTime to = date.plusDays(1).atStartOfDay().minusNanos(1);
+        List<PointOrder> orders = orderRepository
+                .findByStaffUserIdAndRootPartnerIdAndCreatedAtBetweenOrderByCreatedAtDesc(actorUserId, root.getId(), from, to);
+        List<PointOrder> done = orders.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
+
+        List<PointTopup> topups = topupRepository.findByCreatedByUserIdAndRootPartnerIdAndChannelAndStatusAndPaidAtBetween(
+                actorUserId, root.getId(), PointTopupChannel.COUNTER, PointTopupStatus.PAID, from, to);
+        Map<Integer, InvoicePaymentMethod> methods = topups.isEmpty() ? Map.of()
+                : invoiceRepository.findByPointTopupIdIn(topups.stream().map(PointTopup::getId).toList()).stream()
+                        .filter(i -> i.getPaymentMethod() != null)
+                        .collect(Collectors.toMap(Invoice::getPointTopupId, Invoice::getPaymentMethod, (a, b) -> a));
+        BigDecimal cash = sumTopups(topups, methods, InvoicePaymentMethod.CASH);
+        BigDecimal transfer = sumTopups(topups, methods, InvoicePaymentMethod.BANK_TRANSFER);
+
+        String currency = programService.findOpen(root.getId()).map(PointProgram::getCurrencyCode)
+                .orElse(done.isEmpty() ? null : done.get(0).getCurrencyCode());
+        return new ShiftSummaryView(date, done.size(), orders.size() - done.size(),
+                done.stream().mapToInt(PointOrder::getTotalPoints).sum(),
+                done.stream().mapToInt(PointOrder::getPaidPoints).sum(),
+                done.stream().mapToInt(PointOrder::getBonusPoints).sum(),
+                done.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
+                topups.size(), cash, transfer, currency, toViews(orders));
+    }
+
+    // ═════════════════════════════ helpers ═════════════════════════════
+
+    /**
+     * Luật 11 (Q9): ai trừ điểm cho người bán nào. Chủ tổ hợp và lễ tân gắn tổ hợp: mọi quầy trong tổ hợp.
+     * Chủ khu và lễ tân gắn khu: chỉ quầy của khu mình — cùng luật phạm vi node với quét thẻ MoovPass. Kế
+     * toán, quét cổng, học vụ...: không trừ điểm.
+     */
+    private Partner requireSeller(CallerContext ctx, Partner root, Integer sellerNodeId) {
+        Partner seller = root.getId().equals(sellerNodeId) ? root
+                : partnerRepository.findById(sellerNodeId)
+                        .filter(p -> root.getId().equals(p.getParentId()))
+                        .orElseThrow(() -> new ResourceNotFoundException("Counter not found: #" + sellerNodeId));
+        boolean reception = ctx.role() == StaffRole.RECEPTION;
+        boolean allowed = switch (ctx.persona()) {
+            case ROOT_OWNER -> true;
+            case ROOT_STAFF -> reception;
+            case BRANCH_OWNER -> ctx.partnerId().equals(seller.getId());
+            case BRANCH_STAFF -> reception && ctx.partnerId().equals(seller.getId());
+            default -> false;
+        };
+        if (!allowed) {
+            throw new ForbiddenException("You cannot take points at this counter.");
+        }
+        return seller;
+    }
+
+    private static void assertMayVoid(CallerContext ctx, Integer actorUserId, PointOrder order) {
+        boolean anytime = ctx.isRootOwner()
+                || (ctx.persona() == CallerContext.Persona.ROOT_STAFF && ctx.role() == StaffRole.ACCOUNTANT);
+        if (anytime) return;
+        boolean fresh = order.getCreatedAt() != null
+                && order.getCreatedAt().isAfter(LocalDateTime.now().minus(SELF_VOID_WINDOW));
+        boolean zoneOwner = ctx.isBranchOwner() && ctx.partnerId().equals(order.getSellerNodeId());
+        boolean ownOrder = ctx.role() == StaffRole.RECEPTION && Objects.equals(order.getStaffUserId(), actorUserId);
+        if ((zoneOwner || ownOrder) && fresh) return;
+        throw new ForbiddenException(fresh
+                ? "You can only void your own orders."
+                : "Orders older than 15 minutes can only be refunded by the complex owner or accountant.");
+    }
+
+    /** QR phải còn hạn, chưa dùng, của ví ở chính tổ hợp này; ví không khoá. */
+    private PointWallet usableTokenWallet(PointPayToken token, Partner root) {
+        if (token.getUsedAt() != null) {
+            throw new BusinessException("POINT_TOKEN_USED", "This QR has already been used — ask the customer for a new one.");
+        }
+        if (!token.getExpiresAt().isAfter(LocalDateTime.now())) {
+            throw new BusinessException("POINT_TOKEN_EXPIRED", "This QR has expired — ask the customer for a new one.");
+        }
+        PointWallet wallet = walletRepository.findById(token.getWalletId()).orElseThrow(PointRedemptionService::invalidToken);
+        if (!wallet.getRootPartnerId().equals(root.getId())) {
+            // QR của tổ hợp khác: nói như QR không tồn tại, không lộ ví ngoài tenant.
+            throw invalidToken();
+        }
+        if (wallet.getStatus() == PointWalletStatus.LOCKED) {
+            throw new BusinessException("POINT_WALLET_LOCKED", "This points wallet is locked.");
+        }
+        return wallet;
+    }
+
+    /**
+     * Món phải đang bán, thuộc tổ hợp và đúng quầy. Cờ nhận thưởng tính LẠI lúc bán (luật 8): khu có thể
+     * đã chuyển sang cho thuê sau khi món được tạo.
+     */
+    private List<PointOrderItem> buildLines(Partner root, Partner seller, ChargeRequest req) {
+        boolean leased = isLeased(seller);
+        List<PointOrderItem> lines = new ArrayList<>();
+        List<ChargeLine> items = req.items() != null ? req.items() : List.of();
+        if (!items.isEmpty()) {
+            Map<Integer, PointCatalogItem> catalog = catalogRepository.findAllById(
+                            items.stream().map(ChargeLine::itemId).distinct().toList()).stream()
+                    .collect(Collectors.toMap(PointCatalogItem::getId, Function.identity()));
+            for (ChargeLine line : items) {
+                PointCatalogItem item = catalog.get(line.itemId());
+                if (item == null || !item.isActive() || !item.getRootPartnerId().equals(root.getId())
+                        || !item.getSellerNodeId().equals(seller.getId())) {
+                    throw new BusinessException("POINT_ITEM_NOT_AT_COUNTER",
+                            "Item #%d is not sold at this counter.".formatted(line.itemId()));
+                }
+                lines.add(PointOrderItem.builder()
+                        .itemId(item.getId())
+                        .nameSnapshot(item.getName())
+                        .unitPoints(item.getPricePoints())
+                        .quantity(line.quantity())
+                        .acceptsBonus(item.isAcceptsBonus() && !leased)
+                        .vatRateSnapshot(item.getVatRate())
+                        .build());
+            }
+        }
+        if (req.customPoints() != null) {
+            lines.add(PointOrderItem.builder()
+                    .nameSnapshot(req.note() != null && !req.note().isBlank() ? truncate(req.note().trim(), 160) : "Nhập số điểm")
+                    .unitPoints(req.customPoints())
+                    .quantity(1)
+                    .acceptsBonus(!leased)
+                    .build());
+        }
+        if (lines.isEmpty()) {
+            throw new BusinessException("POINT_ORDER_EMPTY", "Pick at least one item or enter the points to take.");
+        }
+        return lines;
+    }
+
+    private static boolean isLeased(Partner seller) {
+        return seller.getParentId() != null && seller.getOperatedBy() == OperatedBy.THIRD_PARTY;
+    }
+
+    private PointProgram requireOpenProgram(Integer rootId) {
+        return programService.findOpen(rootId).orElseThrow(() ->
+                new BusinessException("POINT_PROGRAM_DISABLED", "The complex has turned the points program off."));
+    }
+
+    /** Khoá dòng ví (đọc lại từ DB) trước khi sửa bộ đếm PIN — xem WHY ở {@code PointWalletService}. */
+    private PointWallet lock(PointWallet wallet) {
+        entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
+        return wallet;
+    }
+
+    private void verifyPin(PointWallet wallet, String pin) {
+        LocalDateTime now = LocalDateTime.now();
+        if (wallet.getPinLockedUntil() != null && wallet.getPinLockedUntil().isAfter(now)) {
+            throw new BusinessException("POINT_PIN_LOCKED", "Too many wrong PINs. Try again later.");
+        }
+        if (wallet.getPinHash() == null) {
+            throw new BusinessException("POINT_PIN_NOT_SET", "Set a payment PIN first.");
+        }
+        if (pin != null && passwordEncoder.matches(pin, wallet.getPinHash())) {
+            if (wallet.getPinFailedAttempts() != 0 || wallet.getPinLockedUntil() != null) {
+                wallet.setPinFailedAttempts(0);
+                wallet.setPinLockedUntil(null);
+                walletRepository.save(wallet);
+            }
+            return;
+        }
+        int failed = wallet.getPinFailedAttempts() + 1;
+        if (failed >= MAX_PIN_ATTEMPTS) {
+            wallet.setPinFailedAttempts(0);
+            wallet.setPinLockedUntil(now.plus(PIN_LOCK));
+        } else {
+            wallet.setPinFailedAttempts(failed);
+        }
+        walletRepository.save(wallet);
+        log.warn("Points PIN rejected: wallet={}, attempts={}", wallet.getId(), failed);
+        throw new BusinessException("POINT_PIN_INVALID", "Wrong PIN.");
+    }
+
+    private static LocalDateTime lockedUntil(PointWallet w) {
+        return w.getPinLockedUntil() != null && w.getPinLockedUntil().isAfter(LocalDateTime.now())
+                ? w.getPinLockedUntil() : null;
+    }
+
+    private static String requireRequestKey(String key) {
+        if (key == null || key.isBlank()) {
+            throw new BusinessException("POINT_REQUEST_KEY_REQUIRED", "The Idempotency-Key header is required.");
+        }
+        String k = key.trim();
+        if (k.length() > 64) {
+            throw new BusinessException("POINT_REQUEST_KEY_TOO_LONG", "The Idempotency-Key can be at most 64 characters.");
+        }
+        return k;
+    }
+
+    private static BusinessException invalidToken() {
+        return new BusinessException("POINT_TOKEN_INVALID", "This QR is not valid here.");
+    }
+
+    private static String randomToken() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /** SHA-256 hex của token thô — dạng lưu trong {@code point_pay_tokens.token_hash}. */
+    public static String sha256(String raw) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(raw.trim().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    private static String truncate(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+
+    private static BigDecimal sumTopups(List<PointTopup> topups, Map<Integer, InvoicePaymentMethod> methods,
+                                        InvoicePaymentMethod method) {
+        return topups.stream().filter(t -> methods.get(t.getId()) == method)
+                .map(PointTopup::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** "Đã trừ N điểm tại X — còn Y". Nuốt mọi lỗi: điểm đã trừ xong, push hỏng không được rollback. */
+    private void notifySpent(PointOrder order, Partner seller, Integer walletId, String unit) {
+        try {
+            PointWallet wallet = walletRepository.findById(walletId).orElseThrow();
+            Integer userId = ownerResolver.userIdOf(wallet.getOwnerType(), wallet.getOwnerId());
+            if (userId == null) return;
+            String lang = tenantLanguageService.uiLangFor(order.getRootPartnerId());
+            String title = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_SPENT_TITLE);
+            String body = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_SPENT_BODY,
+                    order.getTotalPoints(), unit, seller.getName(),
+                    wallet.getPaidBalance() + wallet.getBonusBalance(), unit);
+            switch (wallet.getOwnerType()) {
+                case PARENT -> notificationService.notifyParentUser(order.getRootPartnerId(), userId, title, body, null);
+                case TEACHER -> notificationService.notifyTeacherUser(order.getRootPartnerId(), userId, title, body, null);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not notify the owner of point order {}: {}", order.getId(), ex.getMessage());
+        }
+    }
+
+    /** Package-private: PointAdminService dựng cùng view cho màn quản lý. */
+    List<OrderView> toViews(List<PointOrder> orders) {
+        if (orders.isEmpty()) return List.of();
+        Map<Integer, List<PointOrderItem>> lines = orderItemRepository.findByOrderIdInOrderByIdAsc(
+                        orders.stream().map(PointOrder::getId).toList()).stream()
+                .collect(Collectors.groupingBy(PointOrderItem::getOrderId));
+        Map<Integer, String> sellers = partnerRepository.findAllById(
+                        orders.stream().map(PointOrder::getSellerNodeId).distinct().toList()).stream()
+                .collect(Collectors.toMap(Partner::getId, p -> p.getName() != null ? p.getName() : ""));
+        Map<Integer, PointWallet> wallets = walletRepository.findAllById(
+                        orders.stream().map(PointOrder::getWalletId).distinct().toList()).stream()
+                .collect(Collectors.toMap(PointWallet::getId, Function.identity()));
+        return orders.stream().map(o -> {
+            PointWallet w = wallets.get(o.getWalletId());
+            return new OrderView(o.getId(), o.getSellerNodeId(), sellers.get(o.getSellerNodeId()), o.getStatus(),
+                    o.getTotalPoints(), o.getPaidPoints(), o.getBonusPoints(), o.getMoneyValue(), o.getCurrencyCode(),
+                    w != null ? ownerResolver.nameOf(w.getOwnerType(), w.getOwnerId()) : null,
+                    o.getStaffUserId(),
+                    lines.getOrDefault(o.getId(), List.of()).stream()
+                            .map(l -> new OrderLineView(l.getItemId(), l.getNameSnapshot(), l.getUnitPoints(),
+                                    l.getQuantity(), l.isAcceptsBonus()))
+                            .toList(),
+                    o.getNote(), o.getCreatedAt(), o.getVoidedAt(), o.getVoidReason());
+        }).toList();
+    }
+}

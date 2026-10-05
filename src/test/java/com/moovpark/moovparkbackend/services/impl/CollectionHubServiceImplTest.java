@@ -61,6 +61,9 @@ class CollectionHubServiceImplTest {
         service = new CollectionHubServiceImpl(chargeRepository, intentRepository, proofRepository,
                 mock(RegistrationRequestRepository.class), mock(GuestOrderRepository.class),
                 mock(MoovPassTopUpRequestRepository.class), mock(MoovPassKeyRepository.class),
+                mock(com.moovpark.moovparkbackend.repositories.PointTopupRepository.class),
+                mock(com.moovpark.moovparkbackend.repositories.PointWalletRepository.class),
+                mock(com.moovpark.moovparkbackend.repositories.TeacherRepository.class),
                 studentRepository, parentRepository, partnerRepository);
         when(partnerRepository.findById(P)).thenReturn(Optional.of(
                 Partner.builder().id(P).type(PartnerType.CENTER).country("VN").name("Center").build()));

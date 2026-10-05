@@ -674,6 +674,34 @@ public class Endpoints {
             "/api/partner/custom-domain", "/api/partner/custom-domain/**",
     };
 
+    /**
+     * Ví điểm — cấu hình của tổ hợp (docs/WALLET_POINTS_PLAN.md W1). Đọc: chủ tổ hợp / chủ khu, lễ
+     * tân (nạp và thu ở quầy cần gói + món), kế toán. Ghi: chỉ tài khoản chủ. Ai sửa cái gì (chủ tổ hợp:
+     * chương trình, gói, món của tổ hợp và khu tự vận hành; chủ khu cho thuê: món của khu mình) do
+     * service quyết. CENTER không có: ví điểm chỉ cho COMPLEX (Q1).
+     */
+    public static final String[] POINTS_ROUTES = {
+            "/api/partner/points", "/api/partner/points/**",
+    };
+
+    /**
+     * Ví điểm — quầy (W2: nạp tại quầy; W3 thêm trừ điểm). Mở cho chủ tổ hợp / chủ khu, lễ tân, kế
+     * toán; service chặn tiếp theo node (nạp: chỉ chủ tổ hợp + lễ tân / kế toán GẮN TỔ HỢP, §5.2).
+     * Phải khai TRƯỚC {@link #POINTS_ROUTES} vì rule đó chỉ cho tài khoản chủ ghi.
+     */
+    public static final String[] POINTS_POS_ROUTES = {
+            "/api/partner/points/pos", "/api/partner/points/pos/**",
+    };
+
+    /**
+     * Ví điểm — thao tác trên ví khách (W4: khoá / mở, điều chỉnh, hoàn). Lễ tân gắn tổ hợp khoá ví được, kế toán
+     * điều chỉnh / hoàn được — nên phải khai TRƯỚC {@link #POINTS_ROUTES} (ghi chỉ tài khoản chủ). Service chặn
+     * tiếp theo vai trò + node.
+     */
+    public static final String[] POINTS_WALLET_ROUTES = {
+            "/api/partner/points/wallets/**",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/certificate-templates", "/api/certificate-templates/**",

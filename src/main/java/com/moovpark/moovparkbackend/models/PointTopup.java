@@ -1,0 +1,67 @@
+package com.moovpark.moovparkbackend.models;
+
+import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
+import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import jakarta.persistence.*;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/**
+ * Một lần nạp điểm (V23, docs/WALLET_POINTS_PLAN.md §4.1). Số tiền và số điểm chụp lại lúc tạo —
+ * khách nhận đúng thứ đã thấy khi bấm nạp, dù tổ hợp sửa gói sau đó.
+ *
+ * <p>Hoá đơn trỏ về đây qua {@code invoices.point_topup_id}; điểm vào ví qua dòng sổ {@code TOPUP}
+ * có {@code ref_id} = id lần nạp.</p>
+ */
+@Entity
+@Table(name = "point_topups")
+@Getter
+@Setter
+@SuperBuilder
+@NoArgsConstructor
+@AllArgsConstructor
+public class PointTopup extends BaseEntity {
+
+    @Column(name = "root_partner_id", nullable = false)
+    private Integer rootPartnerId;
+
+    @Column(name = "wallet_id", nullable = false)
+    private Integer walletId;
+
+    /** {@code null} khi gói đã bị xoá về sau; số điểm vẫn nằm trên chính dòng này. */
+    @Column(name = "package_id")
+    private Integer packageId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "channel", nullable = false, length = 10)
+    private PointTopupChannel channel;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 10)
+    private PointTopupStatus status;
+
+    @Column(name = "amount", nullable = false, precision = 18, scale = 2)
+    private BigDecimal amount;
+
+    @Column(name = "currency_code", nullable = false, length = 3)
+    private String currencyCode;
+
+    @Column(name = "paid_points", nullable = false)
+    private int paidPoints;
+
+    @Column(name = "bonus_points", nullable = false)
+    private int bonusPoints;
+
+    /** Khoá chống bấm 2 lần ở quầy; UNIQUE theo tổ hợp. {@code null} ở luồng app. */
+    @Column(name = "request_key", length = 64)
+    private String requestKey;
+
+    @Column(name = "created_by_user_id")
+    private Integer createdByUserId;
+
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
+}

@@ -80,6 +80,15 @@ public interface RevenueLedgerService {
     void recordEventTicketReversal(Integer eventRegistrationId, String reason);
 
     /**
+     * Ví điểm W3: một đơn tiêu điểm. Không ghi khi {@code moneyValue} = 0 (trả toàn bằng điểm thưởng —
+     * khuyến mại, không phải doanh thu). Idempotent theo order id.
+     */
+    void recordPointRedemption(com.moovpark.moovparkbackend.models.PointOrder order);
+
+    /** Huỷ đơn tiêu điểm: đảo dòng POINT_REDEMPTION gốc (nếu có). Idempotent. */
+    void recordPointRedemptionReversal(Integer pointOrderId, String reason);
+
+    /**
      * Roll-up doanh thu cho 1 partner trong time range.
      * <p>
      * <b>Scope resolution:</b>

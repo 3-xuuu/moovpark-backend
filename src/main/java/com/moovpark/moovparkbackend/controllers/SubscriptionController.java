@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.dto.request.FlexibleAddonRequests.ActivateTalentTrialRequest;
 import com.moovpark.moovparkbackend.dto.response.FlexibleAddonResponses.EntitlementView;
 import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
+import com.moovpark.moovparkbackend.services.points.PointsAccessGuard;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,6 +42,7 @@ public class SubscriptionController {
     private final PartnerService partnerService;
     private final PlanQuotaValidator quotaValidator;
     private final FlexibleAddonService flexibleAddonService;
+    private final PointsAccessGuard pointsAccessGuard;
 
     @Operation(summary = "Get subscription overview: current plan + all available plans with pricing")
     @GetMapping("/plans")
@@ -90,7 +92,8 @@ public class SubscriptionController {
         return ResponseEntity.ok(PlanUsageResponse.from(
                 quotaValidator.snapshot(partnerId),
                 flexibleAddonService.hasEntitlement(partnerId, FlexibleAddonCode.TALENT_NETWORK),
-                flexibleAddonService.hasEntitlement(partnerId, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN)));
+                flexibleAddonService.hasEntitlement(partnerId, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN),
+                pointsAccessGuard.isAvailable(partnerId)));
     }
 
     @Operation(summary = "Get Website/Talent add-on entitlement status for the current tenant")

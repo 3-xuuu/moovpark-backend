@@ -11,6 +11,9 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.models.RevenueLedger;
+import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlatformFeeRuleRepository;
@@ -45,6 +48,11 @@ import java.util.stream.Collectors;
  *       sự kiện, vé website (guest order), nạp buổi MoovPass.</li>
  *   <li><b>MoovPass bán lẻ tại quầy</b> — luồng DUY NHẤT thu tiền mà không sinh
  *       Invoice, nên phải đếm từ bảng key.</li>
+ *   <li><b>Tiêu điểm</b> (ví điểm W3, Q6) — royalty tính lúc khách TIÊU, không lúc nạp:
+ *       hoá đơn nạp đã bị loại ở {@code InvoiceRepository.findConfirmedInRange}; ở đây
+ *       cộng dòng {@code POINT_REDEMPTION} (và trừ dòng đảo) của {@code revenue_ledger}.
+ *       Nhờ vậy doanh thu tenant và phí nền tảng dùng chung một nguồn, và huỷ đơn tự
+ *       đảo phí.</li>
  * </ol>
  *
  * <p><b>Bài học L1 (2026-09-26):</b> trước đây còn SOURCE 3 đếm
@@ -73,6 +81,7 @@ public class PlatformFeeCalculator {
     private final MoovPassKeyRepository keyRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
     private final InvoiceRepository invoiceRepository;
+    private final RevenueLedgerRepository ledgerRepository;
     // WHY PlatformFeeRuleRepository truc tiep, KHONG phai RoyaltyService?
     // -> RoyaltyServiceImpl.recompute() can goi computeForPartner() o class nay de
     //    ky doi soat khop CHINH XAC /admin/system/revenue (xem javadoc computeForPartner).
@@ -211,8 +220,19 @@ public class PlatformFeeCalculator {
                     base, feeRate, base.multiply(feeRate), true));
         }
 
+        // SOURCE 3: tiêu điểm (Q6). gross = phần điểm nạp × mệnh giá; dòng đảo mang số âm.
+        for (RevenueLedger r : ledgerRepository.findByComplexIdAndSourceTypeInAndOccurredAtBetween(
+                rootId, POINT_SOURCES, from, to)) {
+            BigDecimal base = r.getGrossAmount();
+            out.add(new FeeAccrual(r.getOccurredAt().toLocalDate(), cur, rootId, name, type,
+                    base, feeRate, base.multiply(feeRate), false));
+        }
+
         return out;
     }
+
+    private static final List<RevenueSourceType> POINT_SOURCES =
+            List.of(RevenueSourceType.POINT_REDEMPTION, RevenueSourceType.POINT_REDEMPTION_REVERSAL);
 
     /**
      * Key bán lẻ tại quầy — loại DUY NHẤT thu tiền mà không có Invoice riêng.

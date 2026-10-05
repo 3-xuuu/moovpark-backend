@@ -1,0 +1,539 @@
+package com.moovpark.moovparkbackend.services.points;
+
+import com.moovpark.moovparkbackend.dto.request.PointRequests.CounterTopupRequest;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.PackageView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletView;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.ManualPaymentProof;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PointProgram;
+import com.moovpark.moovparkbackend.models.PointTopup;
+import com.moovpark.moovparkbackend.models.PointTopupPackage;
+import com.moovpark.moovparkbackend.models.PointWallet;
+import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
+import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
+import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PointProgramRepository;
+import com.moovpark.moovparkbackend.repositories.PointTopupPackageRepository;
+import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
+import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplier;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.TuitionReferenceCode;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
+import com.moovpark.moovparkbackend.services.points.PointOwnerResolver.Owner;
+import com.moovpark.moovparkbackend.services.points.PointWalletService.Credit;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Nạp điểm — ví điểm đợt W2 (docs/WALLET_POINTS_PLAN.md §4.1). Ba kênh, một chỗ áp tiền:
+ *
+ * <ul>
+ *   <li><b>App + cổng:</b> khách chọn gói → {@link #createAppTopup} → {@link #createPaymentIntent} (merchant
+ *       của ROOT) → webhook → {@link #applyOnlinePayment}.</li>
+ *   <li><b>App + chuyển khoản:</b> phụ huynh nộp ảnh qua luồng chung {@code /api/app/manual-payments}
+ *       (sourceType {@code POINT_TOPUP}) → người có quyền duyệt → {@link #applyManualPayment}.</li>
+ *   <li><b>Tại quầy:</b> {@link #counterTopup} — thu tiền rồi nạp ngay trong một transaction.</li>
+ * </ul>
+ *
+ * <p>Cả ba kết thúc ở {@link #settle}: cộng điểm qua {@link PointWalletService#creditPaidTopUp}, lập
+ * hoá đơn CONFIRMED làm <b>chứng từ thu</b>, đánh dấu PAID. <b>Không</b> ghi {@code revenue_ledger}: tiền
+ * nạp là tiền khách gửi trước, doanh thu ghi lúc tiêu (§3.3 luật 5); hoá đơn không xin VAT (Q7).</p>
+ *
+ * <p><b>WHY không cần duyệt như nạp buổi MoovPass:</b> giá cố định theo gói, không có gì để tư vấn
+ * hay giảm giá — duyệt chỉ làm chậm khách.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PointTopupService implements TuitionPaymentApplier, ManualPaymentApplier {
+
+    /** Q9 + §5.2: ngoài chủ tổ hợp, chỉ lễ tân và kế toán GẮN TỔ HỢP được nạp tại quầy. */
+    private static final Set<StaffRole> COUNTER_ROLES = Set.of(StaffRole.RECEPTION, StaffRole.ACCOUNTANT);
+
+    private final PointTopupRepository topupRepository;
+    private final PointTopupPackageRepository packageRepository;
+    private final PointProgramRepository programRepository;
+    private final PointWalletRepository walletRepository;
+    private final PointWalletService walletService;
+    private final PointsAccessGuard accessGuard;
+    private final PointProgramService programService;
+    private final PointOwnerResolver ownerResolver;
+    private final ParentRepository parentRepository;
+    private final TeacherRepository teacherRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final TuitionPaymentIntentRepository intentRepository;
+    private final TuitionPaymentGatewayResolver gatewayResolver;
+    private final NotificationService notificationService;
+    private final TenantLanguageService tenantLanguageService;
+
+    @Value("${app.payos-tuition.return-url}")
+    private String returnUrl;
+
+    @Value("${app.payos-tuition.cancel-url}")
+    private String cancelUrl;
+
+    @Value("${app.tuition-payment.intent-ttl-minutes:30}")
+    private int intentTtlMinutes;
+
+    /**
+     * {@code available=false} (không ném lỗi) khi tổ hợp không có ví điểm: app hỏi để biết có hiện màn
+     * ví không — "không" là câu trả lời bình thường. Chưa có ví thì KHÔNG tạo ở đây: GET không ghi DB;
+     * ví sinh ra ở lần nạp đầu.
+     */
+    @Transactional(readOnly = true)
+    public WalletView wallet(Owner owner) {
+        PointProgram program = openProgram(owner.rootId());
+        if (program == null) {
+            return new WalletView(false, null, owner.type(), null, null, null, 0, 0, BigDecimal.ZERO, null);
+        }
+        PointWallet w = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(
+                owner.rootId(), owner.type(), owner.id()).orElse(null);
+        int paid = w != null ? w.getPaidBalance() : 0;
+        int bonus = w != null ? w.getBonusBalance() : 0;
+        return new WalletView(true, w != null ? w.getId() : null, owner.type(), program.getUnitName(),
+                program.getFaceValue(), program.getCurrencyCode(), paid, bonus,
+                program.getFaceValue().multiply(BigDecimal.valueOf(paid)),
+                w != null ? w.getStatus() : PointWalletStatus.ACTIVE);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PackageView> packages(Owner owner) {
+        PointProgram program = openProgram(owner.rootId());
+        if (program == null) return List.of();
+        return packageRepository.findByRootPartnerIdAndActiveTrueOrderBySortOrderAscIdAsc(owner.rootId()).stream()
+                .map(p -> new PackageView(p.getId(), p.getName(), priceOf(p, program), program.getCurrencyCode(),
+                        p.getPaidPoints(), p.getBonusPoints(), true, p.getSortOrder()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<TopupView> listForOwner(Owner owner) {
+        return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
+                .map(w -> toViews(topupRepository.findTop50ByWalletIdOrderByCreatedAtDesc(w.getId())))
+                .orElse(List.of());
+    }
+
+    // ───────────────────────────── app: nạp ─────────────────────────────
+
+    /** Tạo lần nạp PENDING từ một gói; chưa thu tiền. Khách trả bằng cổng hoặc chuyển khoản + ảnh. */
+    @Transactional
+    public TopupView createAppTopup(Owner owner, Integer packageId) {
+        PointProgram program = requireOpenProgram(owner.rootId());
+        PointWallet wallet = walletService.getOrCreate(owner.rootId(), owner.type(), owner.id());
+        PointTopup topup = newTopup(wallet, program, packageId, PointTopupChannel.APP, null, owner.userId());
+        log.info("Points top-up created: id={}, wallet={}, package={}, {} + {} points, amount={} {}",
+                topup.getId(), wallet.getId(), packageId, topup.getPaidPoints(), topup.getBonusPoints(),
+                topup.getAmount(), topup.getCurrencyCode());
+        return toViews(List.of(topup)).get(0);
+    }
+
+    /**
+     * Link thanh toán của tổ hợp cho một lần nạp PENDING. Merchant = ROOT (§3.3 luật 2): khu cho thuê
+     * tự thu học phí nhưng tiền nạp điểm luôn về tổ hợp.
+     *
+     * <p>Dedupe theo intent PENDING chưa hết hạn — mirror {@code MoovPassTopUpServiceImpl}: bấm nhiều lần
+     * không sinh nhiều link cùng thu được tiền.</p>
+     */
+    @Transactional
+    public PaymentIntentResponse createPaymentIntent(Owner owner, Integer topupId) {
+        PointTopup topup = findOwnedTopup(owner, topupId);
+        if (topup.getStatus() != PointTopupStatus.PENDING) {
+            throw new BusinessException("POINT_TOPUP_NOT_PENDING", "This top-up has already been paid or cancelled.");
+        }
+        var existing = intentRepository
+                .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                        TuitionPaymentSourceType.POINT_TOPUP, topupId,
+                        TuitionPaymentIntentStatus.PENDING, LocalDateTime.now());
+        if (existing.isPresent()) {
+            var i = existing.get();
+            return new PaymentIntentResponse(i.getId(), i.getCheckoutUrl(), null);
+        }
+
+        var resolved = gatewayResolver.resolveFor(topup.getRootPartnerId());
+        if (!resolved.gateway().supportsCurrency(topup.getCurrencyCode())) {
+            throw new BusinessException("The complex's payment gateway cannot collect " + topup.getCurrencyCode() + ".");
+        }
+        TuitionPaymentIntent intent = intentRepository.save(TuitionPaymentIntent.builder()
+                .sourceType(TuitionPaymentSourceType.POINT_TOPUP)
+                .sourceRefId(topupId)
+                .partnerId(topup.getRootPartnerId())
+                .provider(resolved.gateway().provider())
+                .gatewayPartnerId(resolved.ownerPartnerId())
+                .amount(topup.getAmount())
+                .currencyCode(topup.getCurrencyCode())
+                .expiresAt(LocalDateTime.now().plusMinutes(intentTtlMinutes))
+                .createdBy(owner.userId())
+                .build());
+
+        var checkout = resolved.gateway().createCheckout(
+                TuitionCheckoutRequest.builder()
+                        .orderCode(intent.getId())
+                        .amount(topup.getAmount())
+                        .currency(topup.getCurrencyCode())
+                        // PayOS giới hạn mô tả 25 ký tự, không dấu.
+                        .description("Nap diem " + TuitionReferenceCode.forSource(TuitionPaymentSourceType.POINT_TOPUP, topupId))
+                        .returnUrl(returnUrl)
+                        .cancelUrl(cancelUrl)
+                        .build(),
+                resolved.credentials());
+        intent.setCheckoutUrl(checkout.checkoutUrl());
+        intent.setPaymentLinkId(checkout.paymentLinkId());
+        intentRepository.save(intent);
+
+        log.info("Points top-up payment intent created: intent={}, topup={}, amount={} {}",
+                intent.getId(), topupId, topup.getAmount(), topup.getCurrencyCode());
+        return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
+    }
+
+    // ───────────────────────────── quầy ─────────────────────────────
+
+    /**
+     * Nạp tại quầy: nhân viên đã thu tiền mặt / chuyển khoản tại chỗ rồi mới bấm.
+     *
+     * <p><b>Ai:</b> chủ tổ hợp, lễ tân và kế toán GẮN TỔ HỢP (§5.2). Lễ tân gắn khu không nạp: tiền nạp
+     * luôn về tổ hợp (luật 2), nên chỉ két của quầy tổ hợp nhận tiền nạp — chốt ca một chỗ.</p>
+     *
+     * <p><b>Bấm 2 lần:</b> {@code requestKey} UNIQUE theo tổ hợp. Cùng khoá → trả lại lần nạp cũ, không
+     * thu / cộng lần hai. Khoá trùng mà khác chủ ví hoặc gói là lỗi của máy quầy — báo lỗi, không đoán.</p>
+     */
+    @Transactional
+    public TopupView counterTopup(CallerContext ctx, Integer actorUserId, CounterTopupRequest req) {
+        Partner root = accessGuard.requireComplexRoot(ctx);
+        boolean rootStaff = ctx.persona() == CallerContext.Persona.ROOT_STAFF && COUNTER_ROLES.contains(ctx.role());
+        if (!ctx.isRootOwner() && !rootStaff) {
+            throw new ForbiddenException("Only the complex owner, or reception and accountants of the complex itself, "
+                    + "can top up points at the counter.");
+        }
+        accessGuard.assertPlanAllows(root.getId());
+        if (req.paymentMethod() != InvoicePaymentMethod.CASH && req.paymentMethod() != InvoicePaymentMethod.BANK_TRANSFER) {
+            throw new BusinessException("Counter top-ups are paid in cash or by bank transfer.");
+        }
+
+        String key = req.requestKey().trim();
+        var replay = topupRepository.findByRootPartnerIdAndRequestKey(root.getId(), key);
+        if (replay.isPresent()) {
+            return replayed(replay.get(), req);
+        }
+
+        PointProgram program = requireOpenProgram(root.getId());
+        PointWallet wallet = walletService.getOrCreate(root.getId(), req.ownerType(), req.ownerId());
+        PointTopup topup = newTopup(wallet, program, req.packageId(), PointTopupChannel.COUNTER, key, actorUserId);
+        String note = "Nạp %d điểm tại quầy (%s)%s".formatted(topup.getPaidPoints() + topup.getBonusPoints(),
+                req.paymentMethod() == InvoicePaymentMethod.CASH ? "tiền mặt" : "chuyển khoản",
+                req.note() != null && !req.note().isBlank() ? " — " + req.note().trim() : "");
+        settle(topup, wallet, Invoice.builder()
+                .custodianNodeId(root.getId())
+                .paymentMethod(req.paymentMethod())
+                .confirmedBy(actorUserId), note, actorUserId);
+        notifyOwner(topup, wallet);
+
+        log.info("Points counter top-up: topup={}, wallet={}, by user={}, method={}, amount={} {}",
+                topup.getId(), wallet.getId(), actorUserId, req.paymentMethod(), topup.getAmount(), topup.getCurrencyCode());
+        return toViews(List.of(topup)).get(0);
+    }
+
+    private TopupView replayed(PointTopup existing, CounterTopupRequest req) {
+        PointWallet wallet = walletRepository.findById(existing.getWalletId()).orElseThrow();
+        boolean same = wallet.getOwnerType() == req.ownerType() && wallet.getOwnerId().equals(req.ownerId())
+                && Objects.equals(existing.getPackageId(), req.packageId());
+        if (!same) {
+            throw new BusinessException("POINT_TOPUP_KEY_REUSED",
+                    "This request key was already used for a different top-up.");
+        }
+        log.info("Points counter top-up replayed: topup={}, key={}", existing.getId(), existing.getRequestKey());
+        return toViews(List.of(existing)).get(0);
+    }
+
+    // ───────────────────────────── áp tiền (webhook / duyệt ảnh) ─────────────────────────────
+
+    @Override
+    public TuitionPaymentSourceType sourceType() {
+        return TuitionPaymentSourceType.POINT_TOPUP;
+    }
+
+    /**
+     * Webhook cổng đã verify chữ ký. Khoá intent TRƯỚC rồi mới khoá lần nạp — cùng thứ tự mọi applier
+     * khác, để hai webhook về cùng lúc không khoá chéo nhau. Sai số tiền thì không cộng gì.
+     */
+    @Override
+    @Transactional
+    public boolean applyOnlinePayment(Long intentId, long paidAmount, String transactionId, String provider) {
+        var intent = intentRepository.findByIdForUpdate(intentId).orElse(null);
+        if (intent == null) {
+            log.warn("Points applyOnlinePayment: intent not found id={}", intentId);
+            return false;
+        }
+        if (intent.getStatus() == TuitionPaymentIntentStatus.PAID) {
+            log.info("Points applyOnlinePayment: intent {} already PAID — webhook retry, no-op", intentId);
+            return true;
+        }
+        if (intent.getStatus() == TuitionPaymentIntentStatus.CANCELLED) {
+            log.warn("Points applyOnlinePayment: intent {} is CANCELLED — ignored", intentId);
+            return false;
+        }
+        long expected = gatewayResolver.gatewayFor(intent.getProvider())
+                .toVendorAmount(intent.getAmount(), intent.getCurrencyCode());
+        if (expected != paidAmount) {
+            log.warn("Points applyOnlinePayment: amount mismatch intent={}, expected={} ({} {}), got={}",
+                    intentId, expected, intent.getAmount(), intent.getCurrencyCode(), paidAmount);
+            return false;
+        }
+
+        PointTopup topup = topupRepository.findByIdForUpdate(intent.getSourceRefId()).orElse(null);
+        if (topup == null) {
+            log.warn("Points applyOnlinePayment: top-up {} not found (intent={})", intent.getSourceRefId(), intentId);
+            return false;
+        }
+        if (topup.getStatus() == PointTopupStatus.PAID) {
+            // Đã PAID qua đường khác (vd ảnh chuyển khoản được duyệt trước). Không cộng lần hai; tiền
+            // thừa của khách xử lý bằng luồng hoàn (§4.3) — log ERROR để tổ hợp thấy.
+            log.error("Points applyOnlinePayment: top-up {} already PAID — intent {} collected money twice",
+                    topup.getId(), intentId);
+            markIntentPaid(intent, transactionId);
+            return true;
+        }
+        if (topup.getStatus() != PointTopupStatus.PENDING) {
+            log.error("Points applyOnlinePayment: top-up {} is {} — not credited", topup.getId(), topup.getStatus());
+            return false;
+        }
+
+        PointWallet wallet = walletRepository.findById(topup.getWalletId()).orElseThrow();
+        String note = "Nạp %d điểm qua %s (mã GD: %s)".formatted(
+                topup.getPaidPoints() + topup.getBonusPoints(), provider, transactionId);
+        settle(topup, wallet, Invoice.builder()
+                // L5: tiền nằm ở merchant đã tạo link — luôn là root (resolveFor(root)).
+                .custodianNodeId(intent.getGatewayPartnerId() != null ? intent.getGatewayPartnerId() : topup.getRootPartnerId())
+                .paymentProvider(provider)
+                .paymentReference(transactionId)
+                .paymentMethod(InvoicePaymentMethod.fromProvider(provider)), note, null);
+        markIntentPaid(intent, transactionId);
+        notifyOwner(topup, wallet);
+        return true;
+    }
+
+    /**
+     * Ảnh chuyển khoản đã được duyệt ({@code ManualPaymentProofServiceImpl.confirm} khoá proof trước
+     * khi gọi). Không có intent để khoá trước — khoá thẳng lần nạp. Người duyệt đã đối chiếu sao kê, không
+     * có "sai số tiền" nào để kiểm. Phụ huynh đã nhận thông báo "đã xác nhận chuyển khoản" từ luồng duyệt,
+     * nên ở đây không báo thêm.
+     */
+    @Override
+    @Transactional
+    public boolean applyManualPayment(Integer topupId, ManualPaymentProof proof) {
+        PointTopup topup = topupRepository.findByIdForUpdate(topupId).orElse(null);
+        if (topup == null) {
+            log.warn("Points applyManualPayment: top-up {} not found", topupId);
+            return false;
+        }
+        if (topup.getStatus() == PointTopupStatus.PAID) {
+            log.info("Points applyManualPayment: top-up {} already PAID — no-op", topupId);
+            return false; // proof service bắt staff từ chối ảnh: tiền này cần hoàn, không được tính là đã nhận
+        }
+        if (topup.getStatus() != PointTopupStatus.PENDING) {
+            return false;
+        }
+        PointWallet wallet = walletRepository.findById(topup.getWalletId()).orElseThrow();
+        String note = "Nạp %d điểm bằng chuyển khoản (ảnh chứng từ #%d)".formatted(
+                topup.getPaidPoints() + topup.getBonusPoints(), proof.getId());
+        settle(topup, wallet, Invoice.builder()
+                .custodianNodeId(proof.getBankOwnerPartnerId() != null ? proof.getBankOwnerPartnerId() : topup.getRootPartnerId())
+                .paymentProofUrl(proof.getProofUrl())
+                .bankInfoSnapshot(proof.getBankAccountSnapshot())
+                .paymentMethod(InvoicePaymentMethod.BANK_TRANSFER)
+                .sender(proof.getSender())
+                .confirmedBy(proof.getReviewedBy()), note, proof.getReviewedBy());
+        return true;
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    /**
+     * Cộng điểm + lập chứng từ thu + PAID, trong transaction của bên gọi. {@code idempotencyKey}
+     * {@code topup-<id>}: dù hai đường áp tiền cùng lọt qua, sổ điểm chỉ có một dòng TOPUP.
+     */
+    private void settle(PointTopup topup, PointWallet wallet, Invoice.InvoiceBuilder receipt,
+                        String note, Integer actorUserId) {
+        walletService.creditPaidTopUp(new Credit(wallet.getId(), PointLedgerEntryType.TOPUP,
+                topup.getPaidPoints(), topup.getBonusPoints(), null, topup.getId(), actorUserId,
+                "topup-" + topup.getId(), note));
+
+        LocalDateTime now = LocalDateTime.now();
+        invoiceRepository.save(receipt
+                .pointTopupId(topup.getId())
+                .partnerId(topup.getRootPartnerId())
+                .amount(topup.getAmount())
+                .note(note + " — " + payerLabel(wallet))
+                .status(InvoiceStatus.CONFIRMED)
+                .confirmedAt(now)
+                .createdAt(now)
+                // Q7 (§2.6): lúc nạp chỉ lập chứng từ thu; hoá đơn VAT lập lúc tiêu theo từng món.
+                .invoiceRequested(false)
+                .build());
+
+        topup.setStatus(PointTopupStatus.PAID);
+        topup.setPaidAt(now);
+        topupRepository.save(topup);
+    }
+
+    /**
+     * Kiểm TRƯỚC {@code getOrCreate}: tổ hợp không có / tắt ví điểm thì không sinh ví rác cho người
+     * chỉ bấm thử.
+     */
+    private PointProgram requireOpenProgram(Integer rootId) {
+        PointProgram program = openProgram(rootId);
+        if (program == null) {
+            throw new BusinessException("POINT_PROGRAM_DISABLED", "The complex has turned the points program off.");
+        }
+        return program;
+    }
+
+    private PointTopup newTopup(PointWallet wallet, PointProgram program, Integer packageId, PointTopupChannel channel,
+                                String requestKey, Integer createdBy) {
+        if (wallet.getStatus() == PointWalletStatus.LOCKED) {
+            throw new BusinessException("POINT_WALLET_LOCKED", "This points wallet is locked.");
+        }
+        PointTopupPackage pkg = packageRepository.findById(packageId)
+                .filter(p -> p.getRootPartnerId().equals(wallet.getRootPartnerId()) && p.isActive())
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up package not found: #" + packageId));
+        // Trần điểm nạp (Q13) kiểm ở đây — lúc khách chưa trả tiền. Khi tiền đã về, lõi ví cộng luôn.
+        if (program.getMaxBalancePoints() != null
+                && wallet.getPaidBalance() + pkg.getPaidPoints() > program.getMaxBalancePoints()) {
+            throw new BusinessException("POINT_BALANCE_LIMIT",
+                    "This wallet can hold at most %d paid points.".formatted(program.getMaxBalancePoints()));
+        }
+        return topupRepository.save(PointTopup.builder()
+                .rootPartnerId(wallet.getRootPartnerId())
+                .walletId(wallet.getId())
+                .packageId(pkg.getId())
+                .channel(channel)
+                .status(PointTopupStatus.PENDING)
+                .amount(priceOf(pkg, program))
+                .currencyCode(program.getCurrencyCode())
+                .paidPoints(pkg.getPaidPoints())
+                .bonusPoints(pkg.getBonusPoints())
+                .requestKey(requestKey)
+                .createdByUserId(createdBy)
+                .build());
+    }
+
+    /** Chương trình đang mở cho khách, hoặc {@code null} — xem {@link PointProgramService#findOpen}. */
+    private PointProgram openProgram(Integer rootId) {
+        return programService.findOpen(rootId).orElse(null);
+    }
+
+    private static BigDecimal priceOf(PointTopupPackage pkg, PointProgram program) {
+        return program.getFaceValue().multiply(BigDecimal.valueOf(pkg.getPaidPoints()));
+    }
+
+    private PointTopup findOwnedTopup(Owner owner, Integer topupId) {
+        PointTopup topup = topupRepository.findById(topupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up not found: #" + topupId));
+        PointWallet wallet = walletRepository.findById(topup.getWalletId()).orElseThrow();
+        if (wallet.getOwnerType() != owner.type() || !wallet.getOwnerId().equals(owner.id())) {
+            throw new ResourceNotFoundException("Top-up not found: #" + topupId);
+        }
+        return topup;
+    }
+
+    private void markIntentPaid(TuitionPaymentIntent intent, String transactionId) {
+        intent.setStatus(TuitionPaymentIntentStatus.PAID);
+        intent.setPaidAt(LocalDateTime.now());
+        intent.setPaidTransactionId(transactionId);
+        intentRepository.save(intent);
+    }
+
+    private String payerLabel(PointWallet wallet) {
+        String name = payerName(wallet.getOwnerType(), wallet.getOwnerId());
+        String role = wallet.getOwnerType() == PointWalletOwnerType.TEACHER ? "giáo viên" : "phụ huynh";
+        return name != null ? name + " (" + role + ")" : role + " #" + wallet.getOwnerId();
+    }
+
+    private String payerName(PointWalletOwnerType type, Integer ownerId) {
+        return ownerResolver.nameOf(type, ownerId);
+    }
+
+    /**
+     * "Đã cộng N điểm" cho chủ ví. Nuốt mọi lỗi — điểm đã cộng xong, push hỏng không được rollback nó.
+     */
+    private void notifyOwner(PointTopup topup, PointWallet wallet) {
+        try {
+            PointWallet fresh = walletRepository.findById(wallet.getId()).orElse(wallet);
+            String unit = programRepository.findByRootPartnerId(topup.getRootPartnerId())
+                    .map(PointProgram::getUnitName).orElse("");
+            String lang = tenantLanguageService.uiLangFor(topup.getRootPartnerId());
+            String title = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_TOPUP_DONE_TITLE);
+            String body = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_TOPUP_DONE_BODY,
+                    topup.getPaidPoints() + topup.getBonusPoints(), unit,
+                    fresh.getPaidBalance() + fresh.getBonusBalance(), unit);
+            switch (wallet.getOwnerType()) {
+                case PARENT -> parentRepository.findById(wallet.getOwnerId())
+                        .filter(p -> p.getUserId() != null)
+                        .ifPresent(p -> notificationService.notifyParentUser(
+                                topup.getRootPartnerId(), p.getUserId(), title, body, null));
+                case TEACHER -> teacherRepository.findById(wallet.getOwnerId())
+                        .filter(t -> t.getUserId() != null)
+                        .ifPresent(t -> notificationService.notifyTeacherUser(
+                                topup.getRootPartnerId(), t.getUserId(), title, body, null));
+            }
+        } catch (Exception ex) {
+            log.warn("Could not notify the owner of points top-up {}: {}", topup.getId(), ex.getMessage());
+        }
+    }
+
+    /** Package-private: PointAdminService dựng cùng view cho màn quản lý. */
+    List<TopupView> toViews(List<PointTopup> topups) {
+        if (topups.isEmpty()) return List.of();
+        Map<Integer, Integer> invoiceByTopup = invoiceRepository.findByPointTopupIdIn(
+                        topups.stream().map(PointTopup::getId).toList()).stream()
+                .collect(Collectors.toMap(Invoice::getPointTopupId, Invoice::getId, (a, b) -> a));
+        Map<Integer, PointWallet> wallets = walletRepository.findAllById(
+                        topups.stream().map(PointTopup::getWalletId).distinct().toList()).stream()
+                .collect(Collectors.toMap(PointWallet::getId, Function.identity()));
+        return topups.stream().map(t -> {
+            PointWallet w = wallets.get(t.getWalletId());
+            return new TopupView(t.getId(), t.getWalletId(),
+                    w != null ? w.getOwnerType() : null, w != null ? w.getOwnerId() : null,
+                    w != null ? payerName(w.getOwnerType(), w.getOwnerId()) : null,
+                    t.getPackageId(), t.getChannel(), t.getStatus(), t.getAmount(), t.getCurrencyCode(),
+                    t.getPaidPoints(), t.getBonusPoints(),
+                    TuitionReferenceCode.forSource(TuitionPaymentSourceType.POINT_TOPUP, t.getId()),
+                    invoiceByTopup.get(t.getId()), t.getCreatedAt(), t.getPaidAt());
+        }).toList();
+    }
+}
