@@ -102,8 +102,8 @@ public class GrowthProfileController {
                 user.getId(), caller.isTeacher()));
     }
 
-    @PreAuthorize("hasRole('ACADEMIC')")
-    @Operation(summary = "[WEB] Academic approval or return to PENDING")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Admin or academic approval, or return to PENDING")
     @PatchMapping("/{id}/approval")
     public ResponseEntity<GrowthProfileDetail> review(
             @PathVariable Integer id,

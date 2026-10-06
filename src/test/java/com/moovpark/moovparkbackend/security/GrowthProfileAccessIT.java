@@ -75,7 +75,7 @@ class GrowthProfileAccessIT extends RoleAuditTestSupport {
     }
 
     @Test
-    void onlyAcademicCanApproveAndTenantScopeFailsClosed() throws Exception {
+    void adminAndAcademicCanApproveWhileTenantScopeFailsClosed() throws Exception {
         Partner rootA = rootCenter("growth-review-a");
         Partner rootB = rootCenter("growth-review-b");
         User academicA = staffOf(rootA, StaffRole.ACADEMIC);
@@ -112,16 +112,26 @@ class GrowthProfileAccessIT extends RoleAuditTestSupport {
                         .header("Authorization", bearer(teacherA))
                         .contentType(MediaType.APPLICATION_JSON).content(approval))
                 .andExpect(status().isForbidden());
+        User adminA = ownerUserOf(rootA);
         mockMvc.perform(patch("/api/growth-profiles/{id}/approval", profile.getId())
-                        .header("Authorization", bearer(ownerUserOf(rootA)))
+                        .header("Authorization", bearer(adminA))
                         .contentType(MediaType.APPLICATION_JSON).content(approval))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.approvedByUserId").value(adminA.getId()));
         mockMvc.perform(get("/api/growth-profiles/{id}", profile.getId())
                         .header("Authorization", bearer(parentA)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/growth-profiles/{id}", profile.getId())
                         .header("Authorization", bearer(academicB)))
                 .andExpect(status().isForbidden());
+
+        String pending = "{\"status\":\"PENDING\"}";
+        mockMvc.perform(patch("/api/growth-profiles/{id}/approval", profile.getId())
+                        .header("Authorization", bearer(academicA))
+                        .contentType(MediaType.APPLICATION_JSON).content(pending))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"));
 
         mockMvc.perform(patch("/api/growth-profiles/{id}/approval", profile.getId())
                         .header("Authorization", bearer(academicA))
