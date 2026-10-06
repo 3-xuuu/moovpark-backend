@@ -78,6 +78,10 @@ public class TranslationListener {
     private final AcademyModuleRepository academyModuleRepository;
     private final AcademyLessonRepository academyLessonRepository;
     private final AcademyQuizQuestionRepository academyQuizQuestionRepository;
+    private final com.moovpark.moovparkbackend.repositories.PointProgramRepository pointProgramRepository;
+    private final com.moovpark.moovparkbackend.repositories.PointTopupPackageRepository pointTopupPackageRepository;
+    private final com.moovpark.moovparkbackend.repositories.PointCatalogItemRepository pointCatalogItemRepository;
+    private final com.moovpark.moovparkbackend.repositories.PointTopupCampaignRepository pointTopupCampaignRepository;
     private final ObjectMapper objectMapper;
 
     /**
@@ -656,6 +660,22 @@ public class TranslationListener {
                     logUpdated(col, "center_key_config", event.entityId(), i18n.size());
                 }
             }
+            // Ví điểm (§7.16): mỗi bảng một cột tên. Ghi theo id; bản ghi đã xoá → 0 dòng.
+            case "point_program", "point_topup_package", "point_catalog_item", "point_topup_campaign" -> {
+                String expected = "point_program".equals(event.entityType()) ? "unitName" : "name";
+                if (!expected.equals(event.fieldName())) {
+                    log.warn("Unknown field '{}' on {}", event.fieldName(), event.entityType());
+                    return;
+                }
+                int rows = switch (event.entityType()) {
+                    case "point_program" -> pointProgramRepository.updateUnitNameI18n(event.entityId(), i18n);
+                    case "point_topup_package" -> pointTopupPackageRepository.updateNameI18n(event.entityId(), i18n);
+                    case "point_catalog_item" -> pointCatalogItemRepository.updateNameI18n(event.entityId(), i18n);
+                    default -> pointTopupCampaignRepository.updateNameI18n(event.entityId(), i18n);
+                };
+                if (rows == 0) warnNotFound(event.entityType(), event);
+                else logUpdated(expected + "_i18n", event.entityType(), event.entityId(), i18n.size());
+            }
             case "subscription_plan" -> {
                 SubscriptionPlan plan =
                     subscriptionPlanRepository.findById(event.entityId()).orElse(null);
@@ -885,6 +905,14 @@ public class TranslationListener {
                 case "marketingName" -> kc.getMarketingNameI18n();
                 default -> null;
             }).orElse(Map.of());
+            case "point_program" -> pointProgramRepository.findById(entityId)
+                    .filter(x -> "unitName".equals(fieldName)).map(x -> x.getUnitNameI18n()).orElse(Map.of());
+            case "point_topup_package" -> pointTopupPackageRepository.findById(entityId)
+                    .filter(x -> "name".equals(fieldName)).map(x -> x.getNameI18n()).orElse(Map.of());
+            case "point_catalog_item" -> pointCatalogItemRepository.findById(entityId)
+                    .filter(x -> "name".equals(fieldName)).map(x -> x.getNameI18n()).orElse(Map.of());
+            case "point_topup_campaign" -> pointTopupCampaignRepository.findById(entityId)
+                    .filter(x -> "name".equals(fieldName)).map(x -> x.getNameI18n()).orElse(Map.of());
             case "subscription_plan" -> subscriptionPlanRepository.findById(entityId)
                 .filter(sp -> "features".equals(fieldName))
                 .map(sp -> {

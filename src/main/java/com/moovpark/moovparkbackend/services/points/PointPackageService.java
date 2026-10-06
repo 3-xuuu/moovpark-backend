@@ -30,6 +30,7 @@ public class PointPackageService {
     private final PointProgramRepository programRepository;
     private final PointProgramService programService;
     private final PointsAccessGuard accessGuard;
+    private final PointNameTranslations translations;
 
     @Transactional(readOnly = true)
     public List<PackageView> list(CallerContext ctx, boolean includeInactive) {
@@ -53,6 +54,7 @@ public class PointPackageService {
                 .active(true)
                 .sortOrder(req.sortOrder() != null ? req.sortOrder() : 0)
                 .build());
+        translations.saved(PointNameTranslations.PACKAGE, saved.getId(), "name", saved.getName(), root.getId());
         return toView(saved, program);
     }
 
@@ -65,7 +67,9 @@ public class PointPackageService {
         pkg.setPaidPoints(req.paidPoints());
         pkg.setBonusPoints(req.bonusPoints());
         if (req.sortOrder() != null) pkg.setSortOrder(req.sortOrder());
-        return toView(packageRepository.save(pkg), program);
+        PointTopupPackage saved = packageRepository.save(pkg);
+        translations.saved(PointNameTranslations.PACKAGE, saved.getId(), "name", saved.getName(), root.getId());
+        return toView(saved, program);
     }
 
     @Transactional

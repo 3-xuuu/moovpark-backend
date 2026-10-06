@@ -36,6 +36,10 @@ public class DatabaseTenantTranslationCatalog implements TenantTranslationCatalo
     private final CenterKeyConfigRepository centerKeyConfigRepository;
     private final TeacherRepository teacherRepository;
     private final TenantMapRepository tenantMapRepository;
+    private final PointProgramRepository pointProgramRepository;
+    private final PointTopupPackageRepository pointTopupPackageRepository;
+    private final PointCatalogItemRepository pointCatalogItemRepository;
+    private final PointTopupCampaignRepository pointTopupCampaignRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -110,6 +114,15 @@ public class DatabaseTenantTranslationCatalog implements TenantTranslationCatalo
             add(out, "center_key_config", c.getId(), "marketingName", c.getMarketingName(), sourceLang, partnerId);
             add(out, "center_key_config", c.getId(), "marketingFeatures", c.getMarketingFeatures(), sourceLang, partnerId);
         });
+        // Ví điểm (§7.16): bảng khoá theo root, nút con trả rỗng nên không lặp.
+        pointProgramRepository.findByRootPartnerId(partnerId).ifPresent(p ->
+                add(out, "point_program", p.getId(), "unitName", p.getUnitName(), sourceLang, partnerId));
+        pointTopupPackageRepository.findByRootPartnerIdOrderBySortOrderAscIdAsc(partnerId).forEach(p ->
+                add(out, "point_topup_package", p.getId(), "name", p.getName(), sourceLang, partnerId));
+        pointCatalogItemRepository.findByRootPartnerIdOrderBySortOrderAscIdAsc(partnerId).forEach(i ->
+                add(out, "point_catalog_item", i.getId(), "name", i.getName(), sourceLang, partnerId));
+        pointTopupCampaignRepository.findByRootPartnerIdOrderByStartsAtDescIdDesc(partnerId).forEach(c ->
+                add(out, "point_topup_campaign", c.getId(), "name", c.getName(), sourceLang, partnerId));
         // Landing page cua root aggregate noi dung cac chi nhanh/zone con.
         partnerRepository.findByParentId(partnerId).forEach(child -> out.addAll(scan(child.getId())));
         return out;

@@ -3,8 +3,6 @@ package com.moovpark.moovparkbackend.dto.request;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.DayOfWeek;
@@ -95,13 +93,6 @@ public class KidsmoovRequests {
             Integer courseId,   // optional: target specific course
             Integer classId,    // optional: target specific class
             Integer branchId    // optional (P4.9): root gửi riêng một chi nhánh; chi nhánh gửi thì BE tự lấy chi nhánh của người gửi
-    ) {}
-
-    // ── Wallet transfer ──
-    public record WalletTransferRequest(
-            @NotNull Integer recipientPartnerId,
-            @NotNull @Positive BigDecimal amount,
-            String description
     ) {}
 
     // ── Điểm danh 1 học sinh ──

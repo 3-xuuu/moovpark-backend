@@ -207,6 +207,12 @@ public class PointRedemptionService {
     /** Danh mục để khách xem giá. {@code acceptsBonus} tính theo người bán HIỆN TẠI (luật 8). */
     @Transactional(readOnly = true)
     public List<AppCatalogItemView> catalog(Owner owner) {
+        return catalog(owner, null);
+    }
+
+    /** @param lang ngôn ngữ app (§7.16) — tên món theo bản dịch; {@code null} = tên gốc */
+    @Transactional(readOnly = true)
+    public List<AppCatalogItemView> catalog(Owner owner, String lang) {
         if (programService.findOpen(owner.rootId()).isEmpty()) return List.of();
         List<PointCatalogItem> items = catalogRepository.findByRootPartnerIdOrderBySortOrderAscIdAsc(owner.rootId())
                 .stream().filter(PointCatalogItem::isActive).toList();
@@ -221,7 +227,7 @@ public class PointRedemptionService {
                 .map(i -> {
             Partner seller = sellers.get(i.getSellerNodeId());
             return new AppCatalogItemView(i.getId(), i.getSellerNodeId(), seller != null ? seller.getName() : null,
-                    i.getName(), i.getCategory(), i.getPricePoints(), i.getImageUrl(),
+                    PointNameTranslations.pick(i.getNameI18n(), i.getName(), lang), i.getCategory(), i.getPricePoints(), i.getImageUrl(),
                     i.isAcceptsBonus() && seller != null && !isLeased(seller));
         }).toList();
     }

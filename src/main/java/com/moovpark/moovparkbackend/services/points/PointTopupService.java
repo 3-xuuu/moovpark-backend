@@ -122,6 +122,12 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
      */
     @Transactional(readOnly = true)
     public WalletView wallet(Owner owner) {
+        return wallet(owner, null);
+    }
+
+    /** @param lang ngôn ngữ app (§7.16) — tên đơn vị điểm theo bản dịch; {@code null} = tên gốc */
+    @Transactional(readOnly = true)
+    public WalletView wallet(Owner owner, String lang) {
         PointProgram program = openProgram(owner.rootId());
         if (program == null) {
             return new WalletView(false, null, owner.type(), null, null, null, 0, 0, BigDecimal.ZERO, null, false, false);
@@ -130,7 +136,8 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 owner.rootId(), owner.type(), owner.id()).orElse(null);
         int paid = w != null ? w.getPaidBalance() : 0;
         int bonus = w != null ? w.getBonusBalance() : 0;
-        return new WalletView(true, w != null ? w.getId() : null, owner.type(), program.getUnitName(),
+        return new WalletView(true, w != null ? w.getId() : null, owner.type(),
+                PointNameTranslations.pick(program.getUnitNameI18n(), program.getUnitName(), lang),
                 program.getFaceValue(), program.getCurrencyCode(), paid, bonus,
                 program.getFaceValue().multiply(BigDecimal.valueOf(paid)),
                 w != null ? w.getStatus() : PointWalletStatus.ACTIVE,
@@ -139,6 +146,12 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
 
     @Transactional(readOnly = true)
     public List<PackageView> packages(Owner owner) {
+        return packages(owner, null);
+    }
+
+    /** @param lang ngôn ngữ app (§7.16) — tên gói và chiến dịch theo bản dịch; {@code null} = tên gốc */
+    @Transactional(readOnly = true)
+    public List<PackageView> packages(Owner owner, String lang) {
         PointProgram program = openProgram(owner.rootId());
         if (program == null) return List.of();
         Integer walletId = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
@@ -146,10 +159,12 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         return packageRepository.findByRootPartnerIdAndActiveTrueOrderBySortOrderAscIdAsc(owner.rootId()).stream()
                 .map(p -> {
                     var campaign = campaignService.best(owner.rootId(), walletId, p.getPaidPoints());
-                    return new PackageView(p.getId(), p.getName(), priceOf(p, program), program.getCurrencyCode(),
+                    return new PackageView(p.getId(), PointNameTranslations.pick(p.getNameI18n(), p.getName(), lang),
+                            priceOf(p, program), program.getCurrencyCode(),
                             p.getPaidPoints(), p.getBonusPoints(), true, p.getSortOrder(),
                             campaign.map(PointCampaignService.Applied::extraPoints).orElse(0),
-                            campaign.map(a -> a.campaign().getName()).orElse(null));
+                            campaign.map(a -> PointNameTranslations.pick(a.campaign().getNameI18n(),
+                                    a.campaign().getName(), lang)).orElse(null));
                 })
                 .toList();
     }

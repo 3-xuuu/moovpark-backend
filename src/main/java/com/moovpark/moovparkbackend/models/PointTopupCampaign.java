@@ -25,6 +25,11 @@ public class PointTopupCampaign extends BaseEntity {
     @Column(name = "name", nullable = false, length = 120)
     private String name;
 
+    /** Bản dịch tự động của {@link #name} — JSON {"vi":"...","en":"..."}, TranslationListener ghi (§7.16). */
+    @Column(name = "name_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> nameI18n;
+
     /** % điểm nạp của gói, cộng thêm thành điểm thưởng (làm tròn xuống). */
     @Column(name = "bonus_percent")
     private Integer bonusPercent;

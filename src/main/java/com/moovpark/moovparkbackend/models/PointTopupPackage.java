@@ -27,6 +27,11 @@ public class PointTopupPackage extends BaseEntity {
     @Column(name = "name", nullable = false, length = 120)
     private String name;
 
+    /** Bản dịch tự động của {@link #name} — JSON {"vi":"...","en":"..."}, TranslationListener ghi (§7.16). */
+    @Column(name = "name_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> nameI18n;
+
     @Column(name = "paid_points", nullable = false)
     private int paidPoints;
 

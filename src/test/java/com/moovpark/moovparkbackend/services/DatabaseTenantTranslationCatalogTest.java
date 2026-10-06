@@ -45,6 +45,10 @@ class DatabaseTenantTranslationCatalogTest {
     @Mock CenterKeyConfigRepository keyConfigs;
     @Mock TeacherRepository teachers;
     @Mock TenantMapRepository tenantMaps;
+    @Mock com.moovpark.moovparkbackend.repositories.PointProgramRepository pointPrograms;
+    @Mock com.moovpark.moovparkbackend.repositories.PointTopupPackageRepository pointPackages;
+    @Mock com.moovpark.moovparkbackend.repositories.PointCatalogItemRepository pointItems;
+    @Mock com.moovpark.moovparkbackend.repositories.PointTopupCampaignRepository pointCampaigns;
 
     @InjectMocks DatabaseTenantTranslationCatalog catalog;
 

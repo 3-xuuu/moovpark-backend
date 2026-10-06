@@ -31,6 +31,11 @@ public class PointCatalogItem extends BaseEntity {
     @Column(name = "name", nullable = false, length = 160)
     private String name;
 
+    /** Bản dịch tự động của {@link #name} — JSON {"vi":"...","en":"..."}, TranslationListener ghi (§7.16). */
+    @Column(name = "name_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> nameI18n;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "category", nullable = false, length = 20)
     private PointCatalogCategory category;

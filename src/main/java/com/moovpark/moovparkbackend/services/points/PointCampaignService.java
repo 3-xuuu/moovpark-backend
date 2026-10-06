@@ -40,6 +40,7 @@ public class PointCampaignService {
     private final PointTopupCampaignRepository campaignRepository;
     private final PointTopupRepository topupRepository;
     private final PointsAccessGuard accessGuard;
+    private final PointNameTranslations translations;
 
     @Value("${app.points.zone:Asia/Ho_Chi_Minh}")
     private String zone;
@@ -97,6 +98,7 @@ public class PointCampaignService {
         if (req.enabled() != null) c.setEnabled(req.enabled());
         c.setUpdatedByUserId(actorUserId);
         campaignRepository.save(c);
+        translations.saved(PointNameTranslations.CAMPAIGN, c.getId(), "name", c.getName(), root.getId());
         log.info("Points campaign saved: root={}, campaign={}, percent={}, fixed={}, firstOnly={}, {} → {}, enabled={}",
                 root.getId(), c.getId(), c.getBonusPercent(), c.getBonusPoints(), c.isFirstTopupOnly(),
                 c.getStartsAt(), c.getEndsAt(), c.isEnabled());

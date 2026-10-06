@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.points.PointCardService;
 import com.moovpark.moovparkbackend.services.points.PointMoovPassPayService;
+import com.moovpark.moovparkbackend.services.points.PointNameTranslations;
 import com.moovpark.moovparkbackend.services.points.PointRedemptionService;
 import com.moovpark.moovparkbackend.services.points.PointRewardService;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
@@ -58,14 +59,14 @@ public class AppPointsController {
 
     @Operation(summary = "Caller's points wallet; available=false when the complex has no points program")
     @GetMapping("/wallet")
-    public WalletView wallet(@AuthenticationPrincipal User user) {
-        return topupService.wallet(owner(user));
+    public WalletView wallet(@RequestParam(required = false) String lang, @AuthenticationPrincipal User user) {
+        return topupService.wallet(owner(user), PointNameTranslations.lang(lang));
     }
 
     @Operation(summary = "Active top-up packages of the caller's complex")
     @GetMapping("/packages")
-    public List<PackageView> packages(@AuthenticationPrincipal User user) {
-        return topupService.packages(owner(user));
+    public List<PackageView> packages(@RequestParam(required = false) String lang, @AuthenticationPrincipal User user) {
+        return topupService.packages(owner(user), PointNameTranslations.lang(lang));
     }
 
     @Operation(summary = "Caller's latest 50 top-ups")
@@ -175,8 +176,8 @@ public class AppPointsController {
 
     @Operation(summary = "Items sold for points in the caller's complex")
     @GetMapping("/catalog")
-    public List<AppCatalogItemView> catalog(@AuthenticationPrincipal User user) {
-        return redemptionService.catalog(owner(user));
+    public List<AppCatalogItemView> catalog(@RequestParam(required = false) String lang, @AuthenticationPrincipal User user) {
+        return redemptionService.catalog(owner(user), PointNameTranslations.lang(lang));
     }
 
     private Owner owner(User user) {

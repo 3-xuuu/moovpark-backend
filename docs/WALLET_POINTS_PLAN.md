@@ -27,6 +27,7 @@
 | W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đã lên prod · chi tiết §7.11 |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | ✅ Lên prod 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13); giáo viên thưởng tay + chiến dịch nạp + thưởng theo điểm bài (**V33**, §7.14) · ❌ **Bỏ phần còn lại (user chốt 2026-10-06):** đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên, bán gói nạp trên website, ngân sách theo chi nhánh |
 | W6+ | Dọn ví cũ ở FE, nhãn trung tính, thưởng theo báo cáo học tập, đóng ví + hoàn hàng loạt | ✅ Code xong 2026-10-06, commit trên máy, chưa push (BE `f1f09cc`, admin web `5543d69c`, family-web `d0379a9`, mobile-rn `9bdd06b`) · không migration · chi tiết §7.15 |
+| W6++ | Xoá ví cũ ở BE + bảng, dịch tự động tên của ví điểm | ✅ Code xong 2026-10-06, full suite 1073 test xanh, push 2026-10-06 (admin web `3f11ae44`, family-web `fc7b2df`, teacher-web `0541ddf`, mobile-rn `81d1078`) · migration **V36** (xoá bảng, KHÔNG hoàn tác) + **V37** · chi tiết §7.16 |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -47,12 +48,12 @@
 
 **Việc nhỏ (2026-10-06, §7.15 — commit trên máy, chưa push)**
 - ✅ Dọn ví cũ ở FE: gỡ `walletRepo` + type `Wallet` / `WalletTransaction` khỏi core RN (family + teacher) và family-web.
-  **Còn lại:** BE `WalletController` (`/api/partners/{id}/wallet`), `WalletServiceImpl`, bảng `wallets` — giữ tới khi
-  app RN bản cũ trên store không còn gọi (sau khi bản build `versionCode` ≥ 4 phổ biến), rồi xoá ở một đợt dọn.
+  ✅ (§7.16, user chốt làm luôn 2026-10-06) BE cũng đã gỡ `WalletController` và xoá bảng `wallets` /
+  `wallet_transactions` (**V36**).
 - ✅ Nhãn "tổ hợp": màn Ví điểm của admin đã trung tính; sửa nốt câu lỗi tiếng Anh của BE còn chữ "complex".
 - ✅ Luật thưởng theo báo cáo học tập (`REPORT_SCORE`).
 - ✅ Đóng ví điểm + hoàn hàng loạt, bảng kê hoàn tiền CSV.
-- Chưa làm: `name_i18n` cho món / gói / tên đơn vị nếu đi qua luồng dịch tự động (§7.1).
+- ✅ (§7.16, **V37**) Dịch tự động tên đơn vị điểm, gói nạp, món, chiến dịch; app đọc theo `?lang=`.
 
 **Cách làm (từ 2026-10-05)**
 - Làm thẳng trên `main` ở mọi repo, không tách branch / worktree. Nhiều phiên dùng chung một working tree: chỉ commit
@@ -66,7 +67,8 @@
 **Migration**
 - Hiện có trên `main`: V20–V21 (churn risk), **V22–V24 (ví điểm W1–W3)**, V25–V26 (satisfaction), **V27 (báo điểm
   thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**, **V29 (thẻ MoovPass, W6)**, **V30 (thưởng học tập, W6)**, V31–V32 (teacher coaching / nhắc thiếu dữ liệu),
-  **V33 (giáo viên thưởng tay + chiến dịch nạp, W6)**, V34 (voice note). Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
+  **V33 (giáo viên thưởng tay + chiến dịch nạp, W6)**, V34 (voice note), V35 (executive weekly summary — phiên khác),
+  **V36 (xoá ví cũ)**, **V37 (tên ví điểm i18n)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
   số hoặc số nhỏ hơn số đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
 - Chạy test trên đúng commit sẽ push. Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment
   `production`) — chỉ push khi user bảo.
@@ -510,10 +512,10 @@ risk; ban đầu viết là V21, đổi số khi merge `main`).
 |---|---|
 | W2 ✅ V23 | `point_topups` (`root_partner_id`, `wallet_id`, `package_id`, `channel` APP / COUNTER, `status` PENDING / PAID / CANCELLED, `amount`, `currency_code`, `paid_points`, `bonus_points`, `request_key` UNIQUE theo tổ hợp, `created_by_user_id`, `paid_at`); `invoices.point_topup_id` UNIQUE + FK. Bỏ so với bản phác: kênh MANUAL (chuyển khoản là cách trả của lần nạp APP, nằm ở hoá đơn), cột `invoice_id` (một chiều qua `invoices.point_topup_id`, tránh hai FK ngược nhau). `refund_enabled` và bật / tắt từng kênh: làm ở V28 (W5b, §7.11) |
 | W3 ✅ V24 | `point_orders` (`root_partner_id`, `wallet_id`, `seller_node_id`, `status` COMPLETED / VOIDED, `total_points`, `paid_points`, `bonus_points`, `money_value`, `currency_code`, `staff_user_id`, `pay_token_id`, `request_key` UNIQUE theo tổ hợp, `note`, `voided_*`, `einvoice_status`) + `point_order_items` (`item_id`, `name_snapshot`, `unit_points`, `quantity`, `accepts_bonus`, `vat_rate_snapshot`); `point_pay_tokens` (`token_hash` SHA-256 UNIQUE, `wallet_id`, `max_points`, `expires_at`, `used_at`); `point_ledger_lot_use`; `point_programs.no_pin_limit_points`; `point_wallets.pin_hash`, `pin_failed_attempts`, `pin_locked_until`; `revenue_ledger` thêm `POINT_REDEMPTION`, `POINT_REDEMPTION_REVERSAL`. Bỏ so với bản phác: `channel` của đơn (chỉ có quầy), `einvoice_ref` (W7 đã bỏ) |
-| W4 | `name_i18n` cho món / gói / tên đơn vị nếu đi qua luồng dịch tự động |
+| ✅ V37 | `point_programs.unit_name_i18n`, `name_i18n` của `point_topup_packages` / `point_catalog_items` / `point_topup_campaigns` (§7.16) |
 | — | `audience` của gói (chỉ phụ huynh / chỉ giáo viên): bỏ khỏi bản đầu, thêm khi có nhu cầu thật |
 
-Bảng cũ `wallets` / `wallet_transactions`: ngừng dùng. Gỡ quyền đọc của phụ huynh ở W5; xoá bảng ở một đợt dọn sau.
+Bảng cũ `wallets` / `wallet_transactions`: gỡ quyền đọc của phụ huynh ở W5; xoá hẳn ở V36 (§7.16).
 Lưu ý: app Flutter cũ (`moovpark-mobile`) vẫn gọi API ví cũ, nên gỡ quyền thì màn ví của app đó báo lỗi. Chỉ gỡ khi
 chắc app cũ không còn người dùng.
 
@@ -920,6 +922,29 @@ hoặc đóng cửa. Khu / chi nhánh đóng cửa **không** cần: điểm thu
   "Xuất bảng kê hoàn tiền" (tài chính).
 
 Test: `PointCloseOutFlowIT` (đóng ví; luật báo cáo), `ReportScoreTest`.
+
+### 7.16 Xoá ví cũ ở BE, dịch tự động tên của ví điểm (2026-10-06)
+
+User chốt làm luôn, không chờ app RN bản mới phổ biến. Migration **V36**, **V37**.
+
+**1. Xoá ví cũ.** Gỡ `WalletController` (`/api/partners/{id}/wallet` + `/deposits`, `/withdrawals`, `/transfers`,
+`/transactions`, `/statistics`), `WalletService(Impl)`, `Wallet`, `WalletTransaction`, hai repository, `WalletRequests`,
+`WalletResponses`, `KidsmoovRequests.WalletTransferRequest` (không ai dùng), các dòng trong `Endpoints`, test
+`SchoolWalletAccessIT`. **V36** `DROP TABLE wallet_transactions, wallets` — chỉ `wallet_transactions` trỏ khoá ngoại vào
+`wallets`. Không client nào còn gọi (admin web, staff web, center web, family-web, teacher-web, RN đã soát).
+- ⚠️ **Không hoàn tác được:** deploy V36 là mất hẳn dữ liệu hai bảng. Cần giữ thì `pg_dump -t wallets -t
+  wallet_transactions` trước khi Approve deploy.
+- ⚠️ App RN bản cũ trên store (`versionCode` ≤ 3) gọi `GET /api/partners/{id}/wallet` sẽ nhận 404 thay vì ví rỗng — màn
+  có số dư ví cũ có thể báo lỗi tới khi khách cập nhật app.
+
+**2. Dịch tự động tên** (`PointNameTranslations`). **V37** thêm `unit_name_i18n` (chương trình) và `name_i18n` (gói nạp,
+món, chiến dịch nạp). Lưu ở admin → bắn `TranslatableContentSavedEvent` (`point_program` / `point_topup_package` /
+`point_catalog_item` / `point_topup_campaign`, partner = root) → `TranslationListener` dịch theo ngôn ngữ của root, ghi
+cột, tạo hàng ở trang Duyệt bản dịch; "Dịch bổ sung" quét cả 4 loại (`DatabaseTenantTranslationCatalog`). App gửi
+`?lang=` ở `GET /api/app/points/wallet`, `/packages`, `/catalog` (family-web, teacher-web lấy `<html lang>`, RN lấy
+`i18n.language`); thiếu bản dịch hoặc không gửi `lang` → tên gốc. Admin web, quầy, bảng kê, tên chụp trong đơn giữ tên gốc.
+
+Test: `PointNameI18nFlowIT`; `DatabaseTenantTranslationCatalogTest` thêm mock 4 repository.
 
 ---
 

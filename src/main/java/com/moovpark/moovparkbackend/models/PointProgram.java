@@ -34,6 +34,11 @@ public class PointProgram extends BaseEntity {
     @Column(name = "unit_name", nullable = false, length = 40)
     private String unitName;
 
+    /** Bản dịch tự động của {@link #unitName} — JSON {"vi":"...","en":"..."}, TranslationListener ghi (§7.16). */
+    @Column(name = "unit_name_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> unitNameI18n;
+
     @Column(name = "face_value", nullable = false, precision = 18, scale = 2)
     private BigDecimal faceValue;
 

@@ -45,6 +45,7 @@ public class PointProgramService {
     private final PointProgramRepository programRepository;
     private final PointsAccessGuard accessGuard;
     private final EntityManager entityManager;
+    private final PointNameTranslations translations;
 
     @Transactional(readOnly = true)
     public ProgramView get(CallerContext ctx) {
@@ -91,6 +92,7 @@ public class PointProgramService {
             program.setNoPinLimitPoints(defaultNoPinLimit(program.getCurrencyCode()));
         }
         program = programRepository.save(program);
+        translations.saved(PointNameTranslations.PROGRAM, program.getId(), "unitName", program.getUnitName(), root.getId());
 
         log.info("Points program saved: root={}, enabled={}, faceValue={} {}, locked={}",
                 root.getId(), program.isEnabled(), program.getFaceValue(), program.getCurrencyCode(),

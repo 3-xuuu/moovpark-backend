@@ -40,6 +40,7 @@ public class PointCatalogService {
     private final PartnerRepository partnerRepository;
     private final PointsAccessGuard accessGuard;
     private final CallerContextService callerContextService;
+    private final PointNameTranslations translations;
 
     @Transactional(readOnly = true)
     public List<CatalogItemView> list(CallerContext ctx, Integer zoneId, boolean includeInactive) {
@@ -73,7 +74,9 @@ public class PointCatalogService {
                 .active(true)
                 .build();
         apply(item, req, seller, root);
-        return toView(itemRepository.save(item), nodes, ctx, root);
+        PointCatalogItem saved = itemRepository.save(item);
+        translations.saved(PointNameTranslations.CATALOG_ITEM, saved.getId(), "name", saved.getName(), root.getId());
+        return toView(saved, nodes, ctx, root);
     }
 
     @Transactional
@@ -86,7 +89,9 @@ public class PointCatalogService {
         Partner seller = requireEditableSeller(ctx, root, nodes,
                 req.sellerNodeId() != null ? req.sellerNodeId() : item.getSellerNodeId());
         apply(item, req, seller, root);
-        return toView(itemRepository.save(item), nodes, ctx, root);
+        PointCatalogItem saved = itemRepository.save(item);
+        translations.saved(PointNameTranslations.CATALOG_ITEM, saved.getId(), "name", saved.getName(), root.getId());
+        return toView(saved, nodes, ctx, root);
     }
 
     @Transactional
