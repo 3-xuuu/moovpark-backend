@@ -7,5 +7,10 @@ public enum PointRewardRuleType {
     /** Mỗi bài có hạn nộp, nộp trước hạn và không bị đánh dấu trễ. */
     HOMEWORK_ON_TIME,
     /** Mỗi bài được chấm từ {@code min_score_percent}% trở lên (điểm chữ / thang 10 / "x/y" quy về %). V33. */
-    HOMEWORK_SCORE
+    HOMEWORK_SCORE,
+    /**
+     * Mỗi báo cáo học tập đã duyệt đạt từ {@code min_score_percent}% trở lên (trung bình các tiêu chí chấm được của
+     * mẫu báo cáo). Không migration — dùng lại cột của V33.
+     */
+    REPORT_SCORE
 }

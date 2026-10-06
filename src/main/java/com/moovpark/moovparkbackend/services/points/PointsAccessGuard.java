@@ -43,7 +43,7 @@ public class PointsAccessGuard {
     @Transactional(readOnly = true)
     public Partner requirePointsRoot(CallerContext ctx) {
         if (!ctx.persona().isTenant()) {
-            throw new ForbiddenException("The points wallet is managed by the complex's own accounts.");
+            throw new ForbiddenException("The points wallet is managed by the head office accounts.");
         }
         Partner root = partnerRepository.findById(ctx.rootId())
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + ctx.rootId()));
@@ -89,7 +89,7 @@ public class PointsAccessGuard {
     /** Chỉ chủ tổ hợp: cài đặt chương trình điểm, gói nạp (plan §5.2). */
     public void requireRootOwner(CallerContext ctx) {
         if (!ctx.isRootOwner()) {
-            throw new ForbiddenException("Only the complex owner can change the points program.");
+            throw new ForbiddenException("Only the owner can change the points program.");
         }
     }
 

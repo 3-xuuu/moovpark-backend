@@ -518,7 +518,7 @@ public class PointRedemptionService {
 
     private PointProgram requireOpenProgram(Integer rootId) {
         return programService.findOpen(rootId).orElseThrow(() ->
-                new BusinessException("POINT_PROGRAM_DISABLED", "The complex has turned the points program off."));
+                new BusinessException("POINT_PROGRAM_DISABLED", "The points program is turned off."));
     }
 
     /** Khoá dòng ví (đọc lại từ DB) trước khi sửa bộ đếm PIN — xem WHY ở {@code PointWalletService}. */

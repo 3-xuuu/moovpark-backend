@@ -187,7 +187,7 @@ public class PointAdminService {
         String key = "adjust-" + UUID.randomUUID();
         if (req.bonus()) {
             if (!ctx.isRootOwner()) {
-                throw new ForbiddenException("Only the complex owner can grant bonus points.");
+                throw new ForbiddenException("Only the owner can grant bonus points.");
             }
             if (points < 0) {
                 throw new BusinessException("POINT_ADJUST_BONUS_NEGATIVE",
@@ -380,13 +380,13 @@ public class PointAdminService {
         Partner root = accessGuard.requirePointsRoot(ctx);
         if (isFinance(ctx)) return new Scope(root, sellerNodeId);
         if (ctx.isBranchOwner()) return new Scope(root, ctx.partnerId());
-        throw new ForbiddenException("Only the complex owner, the accountant or a zone owner can see point orders.");
+        throw new ForbiddenException("Only the owner, the accountant or a unit owner can see point orders.");
     }
 
     private Partner requireFinance(CallerContext ctx) {
         Partner root = accessGuard.requirePointsRoot(ctx);
         if (!isFinance(ctx)) {
-            throw new ForbiddenException("Only the complex owner or the accountant can do this.");
+            throw new ForbiddenException("Only the owner or the accountant can do this.");
         }
         return root;
     }
@@ -397,7 +397,7 @@ public class PointAdminService {
         boolean desk = isFinance(ctx)
                 || (ctx.persona() == CallerContext.Persona.ROOT_STAFF && ctx.role() == StaffRole.RECEPTION);
         if (!desk) {
-            throw new ForbiddenException("Only the complex's own desk can look up customer wallets.");
+            throw new ForbiddenException("Only the head office desk can look up customer wallets.");
         }
         return root;
     }

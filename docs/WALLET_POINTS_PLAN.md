@@ -2,8 +2,8 @@
 
 > Lập 2026-10-03. Soát trên code hiện tại: admin web (`moovpark-web`), BE (`moovpark-backend`), màn "Ví" của
 > family-web / teacher-web.
-> **Trạng thái (2026-10-05 tối):** **W1–W5 + chuỗi trung tâm Hyper đã lên prod** (BE migration **V22–V24, V27**).
-> **W5b code xong** (§7.11, migration **V28**), đang push. App RN cần build mới để lên store. Đọc mục **"Làm tiếp"**
+> **Trạng thái (2026-10-06):** **W1–W6 đã lên prod** (BE migration **V22–V24, V27–V30, V33**). **Không làm thêm tính
+> năng ví** (user chốt 2026-10-06): phần W6 còn lại và W7 đã bỏ. App RN cần build mới để lên store. Đọc mục **"Làm tiếp"**
 > ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết (Q1 mở rộng cho CENTER Hyper, Q1b nhượng quyền: chưa).
 > Việc ngoài code còn lại: kế toán xác nhận Q7, tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở
 > cho khách thật.
@@ -24,8 +24,9 @@
 | W4 | Admin web (Ví điểm, Quầy thu điểm) | ✅ Admin web + API quản lý, **đã lên `main` 2026-10-03** (BE `9c968fd`, web `8cc5e6d`) · ❌ bỏ chế độ "Thu điểm" ở staff web (§7.8) · chi tiết §7.8 |
 | W5 | Màn ví mới ở app phụ huynh và app giáo viên | ✅ Lên prod 2026-10-05 (BE `aec1f7f` + `c05c22e` migration **V27**, family-web, teacher-web, mobile-rn `a272ee8`) · app RN cần build `versionCode` ≥ 4 · chi tiết §7.9 |
 | W5+ | Chuỗi trung tâm Hyper License (Q1 mở rộng) | ✅ Lên prod 2026-10-05 (BE `f8d149f`, web `92b488c2`) · nhượng quyền chưa tham gia (Q1b) · chi tiết §7.10 |
-| W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đang push · chi tiết §7.11 |
-| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | 🔄 Code xong 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13); giáo viên thưởng tay + chiến dịch nạp + thưởng theo điểm bài (**V33**, §7.14, chưa push) · còn lại để sau |
+| W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đã lên prod · chi tiết §7.11 |
+| W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | ✅ Lên prod 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13); giáo viên thưởng tay + chiến dịch nạp + thưởng theo điểm bài (**V33**, §7.14) · ❌ **Bỏ phần còn lại (user chốt 2026-10-06):** đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên, bán gói nạp trên website, ngân sách theo chi nhánh |
+| W6+ | Dọn ví cũ ở FE, nhãn trung tính, thưởng theo báo cáo học tập, đóng ví + hoàn hàng loạt | ✅ Code xong 2026-10-06, chưa commit · không migration · chi tiết §7.15 |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -38,10 +39,20 @@
    → QR trả, quầy trừ → huỷ đơn → kiểm số dư, sổ, doanh thu, bảng kê CSV.
 2. Build app RN mới (`versionCode` ≥ 4) để màn ví điểm lên store.
 3. ✅ W5b (§7.11, migration **V28**): huỷ lần nạp PENDING + job dọn; báo khách khi quầy huỷ đơn; job đối soát số dư;
-   công tắc kênh nạp + hoàn tiền. Push BE trước (web gọi API huỷ lần nạp mới), deploy cần Approve.
+   công tắc kênh nạp + hoàn tiền. Đã lên prod.
 4. Ngoài code: kế toán xác nhận Q7, công văn Cục Thuế, luật sư §2.4 (gồm Q1b nhượng quyền) — trước khi mở khách thật.
-5. Tiếp theo: **W6** (con tiêu bằng thẻ MoovPass, mua vé / buổi MoovPass bằng điểm, đặt món trong app, thẻ khách vãng
-   lai, điểm phúc lợi giáo viên, chiến dịch thưởng, bán gói nạp trên website). W7 (HĐĐT) đã bỏ — kế toán xuất thủ công.
+5. ✅ W6 đã lên prod (§7.12–§7.14). **Không làm thêm tính năng ví** (user chốt 2026-10-06): bỏ đặt món trong app, thẻ
+   khách vãng lai, điểm phúc lợi giáo viên, bán gói nạp trên website, ngân sách theo chi nhánh. W7 (HĐĐT) cũng đã bỏ —
+   kế toán xuất thủ công. Việc còn lại chỉ là mục 1, 2, 4, sửa lỗi và các việc nhỏ dưới đây.
+
+**Việc nhỏ (2026-10-06, §7.15 — chưa commit lúc viết)**
+- ✅ Dọn ví cũ ở FE: gỡ `walletRepo` + type `Wallet` / `WalletTransaction` khỏi core RN (family + teacher) và family-web.
+  **Còn lại:** BE `WalletController` (`/api/partners/{id}/wallet`), `WalletServiceImpl`, bảng `wallets` — giữ tới khi
+  app RN bản cũ trên store không còn gọi (sau khi bản build `versionCode` ≥ 4 phổ biến), rồi xoá ở một đợt dọn.
+- ✅ Nhãn "tổ hợp": màn Ví điểm của admin đã trung tính; sửa nốt câu lỗi tiếng Anh của BE còn chữ "complex".
+- ✅ Luật thưởng theo báo cáo học tập (`REPORT_SCORE`).
+- ✅ Đóng ví điểm + hoàn hàng loạt, bảng kê hoàn tiền CSV.
+- Chưa làm: `name_i18n` cho món / gói / tên đơn vị nếu đi qua luồng dịch tự động (§7.1).
 
 **Cách làm (từ 2026-10-05)**
 - Làm thẳng trên `main` ở mọi repo, không tách branch / worktree. Nhiều phiên dùng chung một working tree: chỉ commit
@@ -54,7 +65,8 @@
 
 **Migration**
 - Hiện có trên `main`: V20–V21 (churn risk), **V22–V24 (ví điểm W1–W3)**, V25–V26 (satisfaction), **V27 (báo điểm
-  thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**, **V29 (thẻ MoovPass, W6)**, **V30 (thưởng học tập, W6)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
+  thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**, **V29 (thẻ MoovPass, W6)**, **V30 (thưởng học tập, W6)**, V31–V32 (teacher coaching / nhắc thiếu dữ liệu),
+  **V33 (giáo viên thưởng tay + chiến dịch nạp, W6)**, V34 (voice note). Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
   số hoặc số nhỏ hơn số đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
 - Chạy test trên đúng commit sẽ push. Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment
   `production`) — chỉ push khi user bảo.
@@ -65,8 +77,8 @@
   không đụng nhau, không còn lỗi "khoá đã dùng ở ví khác".
 - ✅ (W3) Bảng `point_ledger_lot_use` ghi lúc trừ; huỷ đơn trả điểm thưởng về **đúng lô cũ, giữ hạn cũ**; lô đã hết hạn
   thì không hồi sinh.
-- Job đối soát hằng đêm: `paid_balance = Σ paid_delta`, `bonus_balance = Σ remaining_points` của lô còn hạn; lệch thì
-  cảnh báo.
+- ✅ (W5b) Job đối soát hằng đêm: `paid_balance = Σ paid_delta`, `bonus_balance = Σ remaining_points` của lô còn hạn;
+  lệch thì cảnh báo (`PointBalanceReconciliationJob`, §7.11).
 - ✅ (W5, `aec1f7f`) Gỡ quyền đọc ví trường: phụ huynh / giáo viên nhận ví rỗng, staff 403, chỉ chủ tenant đọc thật.
 
 **W2 — nạp điểm: ĐÃ LÀM (2026-10-03, branch `claude/wonderful-pasteur-xjwif2`, migration V23)** — chi tiết §7.6.
@@ -79,14 +91,14 @@
 - Hoá đơn nạp = chứng từ thu, loại khỏi doanh thu / royalty ngay ở `InvoiceRepository.findConfirmedInRange` (nguồn
   duy nhất của `PlatformFeeCalculator` và `StatisticsServiceImpl`; `KpiServiceImpl`, `LeadParentProfileService` chỉ
   đọc hoá đơn đăng ký nên không dính).
-- ✅ W4 đã làm danh sách lần nạp / tra ví khách. Còn: huỷ lần nạp PENDING (`CANCELLED` chưa có đường nào đặt).
+- ✅ W4 đã làm danh sách lần nạp / tra ví khách. ✅ W5b đã làm huỷ lần nạp PENDING (§7.11).
 
 **W3 — trả bằng điểm: ĐÃ LÀM (2026-10-03, migration V24)** — chi tiết §7.7.
 - App: `POST /api/app/points/pay-tokens` (QR 90 giây), `GET/PUT /api/app/points/pin`, `GET .../ledger`, `GET .../catalog`.
 - Quầy: `POST /api/partner/points/pos/resolve`, `POST .../pos/orders` (header `Idempotency-Key`),
   `POST .../pos/orders/{id}/void`, `GET .../pos/shift-summary`.
-- ✅ W4 đã làm bảng kê CSV (Q7) và màn quản lý ví khách (khoá, điều chỉnh, hoàn tiền §4.3). Còn: thông báo khi huỷ
-  đơn; job đối soát số dư ví.
+- ✅ W4 đã làm bảng kê CSV (Q7) và màn quản lý ví khách (khoá, điều chỉnh, hoàn tiền §4.3). ✅ W5b đã làm thông
+  báo khi huỷ đơn và job đối soát số dư ví (§7.11).
 
 ---
 
@@ -462,11 +474,11 @@ giữ đường lùi "lập hoá đơn lúc nạp".
 | Q5 | Có hoàn tiền điểm nạp chưa tiêu không? | **Có, như ngoại lệ:** tại quầy, chủ hoặc kế toán duyệt, huỷ điểm thưởng | Khu ẩm thực vẫn hoàn số dư khi khách trả thẻ; không hoàn thì dễ bị khiếu nại |
 | Q6 | Royalty MoovPark tính lúc **nạp** hay lúc **tiêu**? | **Lúc tiêu** | Giữ luật "doanh thu tenant và phí nền tảng dùng cùng một nguồn"; hoàn tiền không phải đảo phí. Cái giá: sửa `PlatformFeeCalculator` (bỏ hoá đơn nạp, thêm dòng tiêu điểm từ ledger). Tính lúc nạp thì không phải sửa calculator, nhưng hai con số sẽ lệch nhau theo thời gian |
 | Q7 | Hoá đơn VAT xuất lúc nạp hay lúc tiêu? Món của khu cho thuê thì ai xuất? | ✅ **Chốt 2026-10-03: xuất lúc tiêu, tổ hợp xuất cho mọi món** (kể cả món khu cho thuê); lúc nạp chỉ lập chứng từ thu; khu cho thuê xuất hoá đơn cho tổ hợp theo kỳ đối soát. ⏳ Kế toán xác nhận + công văn hỏi Cục Thuế trước khi mở cho khách thật | Chi tiết §2.6. Hệ thống làm được cả hai cách, nên không chặn W1–W5 |
-| Q8 | Giáo viên nạp bằng tiền, hay tổ hợp cấp điểm phúc lợi hằng tháng? | Bản đầu: **nạp như phụ huynh**. Điểm phúc lợi để W6 | Điểm phúc lợi là thu nhập: dính bảng lương P4.10 và thuế |
+| Q8 | Giáo viên nạp bằng tiền, hay tổ hợp cấp điểm phúc lợi hằng tháng? | Bản đầu: **nạp như phụ huynh**. Điểm phúc lợi: **bỏ** (2026-10-06) | Điểm phúc lợi là thu nhập: dính bảng lương P4.10 và thuế |
 | Q9 | Thêm vai trò **Thu ngân** (CASHIER) hay dùng Lễ tân + Quét cổng? | ~~Thêm CASHIER~~ → **Chốt: lễ tân (RECEPTION)**, không thêm vai trò. Quét cổng không trừ điểm | Quyết định của user 2026-10-03. Không phải sửa enum, JWT, `HR_ASSIGNABLE`. Đổi lại: người đứng quầy ăn / đồ chơi mang đủ quyền lễ tân (học viên, đăng ký, MoovPass) — cần thì khoá bớt bằng phạm vi node (gắn khu) |
-| Q10 | Con tiêu bằng thẻ MoovPass của con (QR tĩnh), có hạn mức theo ngày? | **Để W6** | Ai chụp được QR tĩnh là tiêu được; cần hạn mức nhỏ và phụ huynh tự bật |
-| Q11 | Khách vãng lai không có app: bán thẻ điểm in QR tại quầy? | **Để W6** | Cần ví vô danh; khó hoàn tiền |
-| Q12 | Đặt món trong app, nhận tại quầy? | **Để W6** | Cần màn hình nhận đơn ở quầy / bếp |
+| Q10 | Con tiêu bằng thẻ MoovPass của con (QR tĩnh), có hạn mức theo ngày? | ✅ **Làm ở W6** (V29, §7.12): mặc định tắt, phụ huynh bật từng thẻ, hạn mức ngày | Ai chụp được QR tĩnh là tiêu được; cần hạn mức nhỏ và phụ huynh tự bật |
+| Q11 | Khách vãng lai không có app: bán thẻ điểm in QR tại quầy? | **Bỏ** (2026-10-06) | Cần ví vô danh; khó hoàn tiền |
+| Q12 | Đặt món trong app, nhận tại quầy? | **Bỏ** (2026-10-06) | Cần màn hình nhận đơn ở quầy / bếp |
 | Q13 | Số dư tối đa mỗi ví? | **Có**, tổ hợp đặt; mặc định **5.000.000đ** | Giới hạn rủi ro và số tiền khách gửi trước |
 | Q14 | Có dùng điểm trả **học phí** hoặc vé sự kiện không? | **Không** ở bản đầu | Học phí thuộc lớp và có luồng thu riêng theo hợp đồng của từng khu (§11.3); trộn vào ví làm rối đối soát |
 
@@ -496,8 +508,8 @@ risk; ban đầu viết là V21, đổi số khi merge `main`).
 
 | Đợt | Bảng / cột |
 |---|---|
-| W2 ✅ V23 | `point_topups` (`root_partner_id`, `wallet_id`, `package_id`, `channel` APP / COUNTER, `status` PENDING / PAID / CANCELLED, `amount`, `currency_code`, `paid_points`, `bonus_points`, `request_key` UNIQUE theo tổ hợp, `created_by_user_id`, `paid_at`); `invoices.point_topup_id` UNIQUE + FK. Bỏ so với bản phác: kênh MANUAL (chuyển khoản là cách trả của lần nạp APP, nằm ở hoá đơn), cột `invoice_id` (một chiều qua `invoices.point_topup_id`, tránh hai FK ngược nhau). Chưa làm: `refund_enabled`, bật / tắt từng kênh |
-| W3 ✅ V24 | `point_orders` (`root_partner_id`, `wallet_id`, `seller_node_id`, `status` COMPLETED / VOIDED, `total_points`, `paid_points`, `bonus_points`, `money_value`, `currency_code`, `staff_user_id`, `pay_token_id`, `request_key` UNIQUE theo tổ hợp, `note`, `voided_*`, `einvoice_status`) + `point_order_items` (`item_id`, `name_snapshot`, `unit_points`, `quantity`, `accepts_bonus`, `vat_rate_snapshot`); `point_pay_tokens` (`token_hash` SHA-256 UNIQUE, `wallet_id`, `max_points`, `expires_at`, `used_at`); `point_ledger_lot_use`; `point_programs.no_pin_limit_points`; `point_wallets.pin_hash`, `pin_failed_attempts`, `pin_locked_until`; `revenue_ledger` thêm `POINT_REDEMPTION`, `POINT_REDEMPTION_REVERSAL`. Bỏ so với bản phác: `channel` của đơn (chỉ có quầy), `einvoice_ref` (để W7) |
+| W2 ✅ V23 | `point_topups` (`root_partner_id`, `wallet_id`, `package_id`, `channel` APP / COUNTER, `status` PENDING / PAID / CANCELLED, `amount`, `currency_code`, `paid_points`, `bonus_points`, `request_key` UNIQUE theo tổ hợp, `created_by_user_id`, `paid_at`); `invoices.point_topup_id` UNIQUE + FK. Bỏ so với bản phác: kênh MANUAL (chuyển khoản là cách trả của lần nạp APP, nằm ở hoá đơn), cột `invoice_id` (một chiều qua `invoices.point_topup_id`, tránh hai FK ngược nhau). `refund_enabled` và bật / tắt từng kênh: làm ở V28 (W5b, §7.11) |
+| W3 ✅ V24 | `point_orders` (`root_partner_id`, `wallet_id`, `seller_node_id`, `status` COMPLETED / VOIDED, `total_points`, `paid_points`, `bonus_points`, `money_value`, `currency_code`, `staff_user_id`, `pay_token_id`, `request_key` UNIQUE theo tổ hợp, `note`, `voided_*`, `einvoice_status`) + `point_order_items` (`item_id`, `name_snapshot`, `unit_points`, `quantity`, `accepts_bonus`, `vat_rate_snapshot`); `point_pay_tokens` (`token_hash` SHA-256 UNIQUE, `wallet_id`, `max_points`, `expires_at`, `used_at`); `point_ledger_lot_use`; `point_programs.no_pin_limit_points`; `point_wallets.pin_hash`, `pin_failed_attempts`, `pin_locked_until`; `revenue_ledger` thêm `POINT_REDEMPTION`, `POINT_REDEMPTION_REVERSAL`. Bỏ so với bản phác: `channel` của đơn (chỉ có quầy), `einvoice_ref` (W7 đã bỏ) |
 | W4 | `name_i18n` cho món / gói / tên đơn vị nếu đi qua luồng dịch tự động |
 | — | `audience` của gói (chỉ phụ huynh / chỉ giáo viên): bỏ khỏi bản đầu, thêm khi có nhu cầu thật |
 
@@ -725,7 +737,7 @@ Profile đổi sang điểm. `npm run typecheck` sạch. Cần dev build để t
 
 **Chưa làm:**
 - Bấm thử toàn luồng với BE thật (web + app).
-- Job đối soát số dư hằng đêm; huỷ lần nạp PENDING; bật / tắt từng kênh nạp; báo khách khi quầy huỷ đơn.
+- ✅ (W5b, §7.11) Job đối soát số dư hằng đêm; huỷ lần nạp PENDING; bật / tắt từng kênh nạp; báo khách khi quầy huỷ đơn.
 - Gỡ `walletRepo` ví cũ khỏi core RN / family-web khi không app nào gọi nữa; xoá bảng `wallets` ở đợt dọn.
 
 ### 7.10 Chuỗi trung tâm Hyper License (2026-10-05)
@@ -782,7 +794,7 @@ FE: family-web, teacher-web, mobile-rn (nút huỷ, ẩn kênh), moovpark-web (4
 ### 7.12 W6 đợt 1: thẻ MoovPass và điểm (2026-10-05)
 
 User chọn đợt này: **con tiêu bằng thẻ MoovPass** + **trả buổi MoovPass bằng điểm**. Các việc W6 khác (đặt món trong
-app, khách vãng lai, điểm phúc lợi GV, chiến dịch thưởng, bán gói trên website) để sau. Migration **V29**.
+app, khách vãng lai, điểm phúc lợi GV, chiến dịch thưởng, bán gói trên website) để sau — đã bỏ 2026-10-06, trừ chiến dịch thưởng (xong ở §7.14). Migration **V29**.
 
 **1. Con tiêu bằng thẻ MoovPass (Q10).** QR in trên thẻ = mã thẻ (`keyCode`, QR tĩnh).
 - Bảng `point_card_settings` (mỗi thẻ một dòng: ví phụ huynh, `enabled`, `daily_limit_points`). **Mặc định tắt**;
@@ -837,13 +849,13 @@ chỉ tháng đã kết thúc, nộp bài xét 31 ngày qua, chống trùng như
 thưởng"** (`GET /api/app/points/reward-rules`). Quầy thu điểm: **in biên nhận** nạp tại quầy (cửa sổ in của trình duyệt;
 ghi rõ "không phải hoá đơn GTGT").
 
-**Để sau:** ngân sách theo chi nhánh; luật theo báo cáo học tập. (Giáo viên thưởng tay và luật theo điểm bài: xong ở
+**Bỏ (2026-10-06):** ngân sách theo chi nhánh. Luật theo báo cáo học tập: xong ở §7.15. (Giáo viên thưởng tay và luật theo điểm bài: xong ở
 §7.14.) Test `PointRewardFlowIT`.
 
 ### 7.14 W6: giáo viên thưởng tay, chiến dịch nạp, thưởng theo điểm bài (2026-10-05)
 
 Migration **V33**. BE `ccaf3e5`, admin web `df8f8463`, family-web `7a103ed`, teacher-web `60a5975`, mobile-rn `b5c0720`.
-Chưa push. Test `PointRewardsW6bFlowIT` (3 luồng) và `GradePercentTest`.
+Lên prod 2026-10-05 (BE tới `b880b77`). Test `PointRewardsW6bFlowIT` (3 luồng) và `GradePercentTest`.
 
 **1. Giáo viên thưởng tay.** Chủ đặt ở tab "Thưởng học tập": **hạn mức mỗi giáo viên mỗi tháng** (để trống = tắt) và
 **tối đa mỗi lần**. Giáo viên mở **"Thưởng điểm"** (menu bên và trang cá nhân, web + app RN): thấy còn bao nhiêu điểm
@@ -868,6 +880,47 @@ API `/api/partner/points/campaigns` (GET, POST, PUT `/{id}`).
 chuỗi tự do nên quy về %: điểm chữ lấy cận dưới (A+ 97, A 93, B- 80 …), số ≤ 10 nhân 10, số ≤ 100 giữ nguyên, `x/y`,
 `85%`. Không đọc được (VD "Giỏi") thì bỏ qua, không thưởng. App phụ huynh hiện "Mỗi bài được từ N% điểm trở lên".
 
+### 7.15 Việc nhỏ cuối: dọn ví cũ, nhãn, thưởng theo báo cáo, đóng ví (2026-10-06)
+
+Không migration. Chưa commit lúc viết.
+
+**1. Dọn ví cũ (FE).** Gỡ `walletRepo` và type `Wallet` / `WalletTransaction` (`WalletDto`, `WalletTransactionDto`) khỏi
+core RN (family + teacher; xoá `teacher/repos/wallet.ts`) và family-web — không màn nào còn gọi. Teacher-web, admin web
+không có. **Giữ ở BE:** `WalletController` `/api/partners/{id}/wallet`, `WalletServiceImpl`, bảng `wallets` — app RN bản cũ
+trên store vẫn gọi; xoá khi bản build mới đã phổ biến.
+
+**2. Nhãn "tổ hợp".** Từ điển admin của màn Ví điểm và menu đã trung tính từ §7.10 (menu CENTER dùng nhãn chuỗi). Còn
+câu lỗi tiếng Anh của BE (admin hiện thẳng `message`) ghi "complex": đổi thành "the owner", "head office", "this
+business", "The points program is turned off" ở `PointAdminService`, `PointsAccessGuard`, `PointWalletService`,
+`PointTopupService`, `PointRedemptionService`, `PointCatalogService`, `PointOwnerResolver`.
+
+**3. Thưởng theo báo cáo học tập** (`REPORT_SCORE`). Luật mới ở tab "Thưởng học tập", dùng lại cột `min_score_percent`
+(mặc định 80%). Job xét báo cáo **DUYỆT** (`reports.status = APPROVED`, `approved_at` trong cửa sổ như luật nộp bài — 7 ngày,
+"Xét thưởng ngay" 31 ngày). Điểm chung = trung bình (giá trị / thang) mọi tiêu chí chấm được của mẫu báo cáo
+(`utils/ReportScore`, cùng cách tính điểm section của nháp AI): STARS / SCALE_1_5 thang 5, CHECK thang 1 (ô không tick =
+0), TEXT không tính, STARS / SCALE chưa chấm bỏ qua. Báo cáo không có mẫu (legacy) → bỏ qua. Nút của báo cáo = khu / chi
+nhánh của lớp, không có lớp thì root; nút do công ty khác vận hành bị bỏ như luật khác. Kỳ `report-<id>`: sửa báo cáo (về
+PENDING) rồi duyệt lại không thưởng lần hai. Push "Báo cáo học tập của <bé> đạt N% — được thưởng …" (8 ngôn ngữ). App
+phụ huynh (family-web, RN) hiện "Mỗi báo cáo học tập đạt từ N% trở lên".
+
+**4. Đóng ví điểm + hoàn hàng loạt** (`PointCloseOutService`). Dùng khi root (tổ hợp / trụ sở chuỗi) ngừng hẳn ví điểm
+hoặc đóng cửa. Khu / chi nhánh đóng cửa **không** cần: điểm thuộc ví của root, khách tiêu ở nơi khác — chỉ ngừng bán món.
+- `GET /api/partner/points/close-out` (chủ): ví còn điểm, điểm nạp phải hoàn + số tiền, điểm thưởng sẽ huỷ, lần nạp chờ,
+  và những gì đang chặn.
+- `POST /api/partner/points/close-out` `{reason}` (chủ). Chặn: chương trình còn bật (`POINT_CLOSEOUT_PROGRAM_ON` — tắt ở
+  Cài đặt trước), còn ảnh chuyển khoản nạp chờ duyệt (`POINT_CLOSEOUT_PROOFS_PENDING`), còn link cổng nạp chưa hết hạn
+  (`POINT_CLOSEOUT_CHECKOUT_OPEN`). WHY: khách đã / đang trả tiền; huỷ lần nạp rồi tiền mới về thì không cộng được (chương
+  trình tắt) và không nằm trong bảng kê. Rồi: huỷ mọi lần nạp PENDING, hoàn từng ví bằng `refundAll` (dòng sổ `REFUND`,
+  ghi chú "Đóng ví điểm: <lý do>") — mỗi ví một transaction, bấm lại an toàn (ví đã về 0 bỏ qua). Không phụ thuộc công
+  tắc "Cho hoàn tiền".
+- `GET /api/partner/points/refunds/export?from&to` (chủ, kế toán): bảng kê hoàn tiền CSV — mọi dòng `REFUND` trong kỳ (cả
+  hoàn lẻ): thời điểm, ví, loại chủ ví, tên, SĐT, điểm nạp, số tiền, đơn vị tiền, điểm thưởng huỷ, ghi chú. Kế toán chi
+  tiền cho khách ngoài hệ thống theo bảng này.
+- Admin web: Cài đặt → khu "Đóng ví điểm" (chỉ chủ; số liệu, lý do chặn, hộp xác nhận nhập lý do); Giao dịch → nút
+  "Xuất bảng kê hoàn tiền" (tài chính).
+
+Test: `PointCloseOutFlowIT` (đóng ví; luật báo cáo), `ReportScoreTest`.
+
 ---
 
 ## 8. Lộ trình
@@ -880,7 +933,8 @@ chuỗi tự do nên quy về %: điểm chữ lấy cận dưới (A+ 97, A 93,
 | **W3** | Trả: pay token, trừ / huỷ tại quầy, sổ doanh thu, đối soát, royalty theo Q6, job hết hạn điểm thưởng — **code xong 2026-10-03, §7.7** | BE | V24 |
 | **W4** | Admin web: menu, hub Ví điểm, Quầy thu điểm (cả trong menu lễ tân), sửa nhẹ màn tài chính, i18n 8 ngôn ngữ — **code xong 2026-10-03, §7.8**. ~~Staff web: chế độ "Thu điểm"~~ — bỏ, xem §7.8 | BE, moovpark-web | — |
 | **W5** | App: màn ví mới (số dư, nạp, QR trả, lịch sử, danh mục, PIN) cho phụ huynh và giáo viên; gỡ đọc ví cũ; báo điểm thưởng sắp hết hạn — **code xong 2026-10-05, §7.9** | BE, family-web, teacher-web, mobile-rn (family + teacher) | V27 |
-| **W6** | Mở rộng: Q8, Q10, Q11, Q12; mua vé MoovPass bằng điểm; chiến dịch thưởng | Nhiều repo | Tuỳ việc |
+| **W5b** | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền — **xong 2026-10-05, §7.11** | BE, admin web, family-web, teacher-web, mobile-rn | V28 |
+| **W6** | Q10 thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (§7.12); thưởng học tập (§7.13); giáo viên thưởng tay, chiến dịch nạp, thưởng theo điểm bài (§7.14) — **xong 2026-10-05**. ❌ Bỏ 2026-10-06: Q8 điểm phúc lợi GV, Q11 khách vãng lai, Q12 đặt món trong app, bán gói nạp trên website, ngân sách theo chi nhánh | BE, admin web, family-web, teacher-web, mobile-rn | V29, V30, V33 |
 | ~~W7~~ | ❌ Bỏ 2026-10-05 — kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV | — | — |
 
 Sau W4 có thể demo nội bộ: nạp tại quầy + trừ tại quầy, chưa cần app.
@@ -897,7 +951,7 @@ Sau W4 có thể demo nội bộ: nạp tại quầy + trừ tại quầy, chưa
 | Nhân viên gian lận (huỷ đơn sau khi đã giao hàng) | Chỉ huỷ đơn của mình, trong 15 phút; báo cáo chốt ca theo từng nhân viên |
 | Tiền nạp lệch | Dùng lại bước kiểm số tiền + idempotent của pipeline cổng thanh toán sẵn có |
 | Bị coi là ví điện tử không phép | Ví đóng (luật 1–3); luật sư xem trước khi mở cho khách thật |
-| Tổ hợp hoặc khu đóng cửa khi khách còn điểm | Báo cáo điểm đang lưu hành; quy trình hoàn hàng loạt (làm sau) |
+| Tổ hợp hoặc khu đóng cửa khi khách còn điểm | Báo cáo điểm đang lưu hành; root đóng cửa: "Đóng ví điểm" hoàn hàng loạt + bảng kê hoàn tiền (§7.15); khu / chi nhánh đóng cửa: chỉ ngừng bán món, điểm vẫn tiêu ở nơi khác |
 | Đổi mệnh giá làm lệch giá trị điểm | Khoá mệnh giá (luật 7) |
 
 ---
@@ -910,7 +964,7 @@ Sau W4 có thể demo nội bộ: nạp tại quầy + trừ tại quầy, chưa
 | staff.moovpark.com (`moovpark-staff-web`) | — | Không đổi. App chỉ dành cho quét cổng; quét cổng không trừ điểm (Q9) — xem §7.8 |
 | family.moovpark.com + app RN phụ huynh | W5 | Màn ví mới thay màn trang trí |
 | teacher.moovpark.com + app RN giáo viên | W5 | Màn ví mới |
-| Website tenant | — | Không đổi ở bản đầu (W6 có thể bán gói nạp online) |
+| Website tenant | — | Không đổi (bán gói nạp online đã bỏ 2026-10-06) |
 | center.moovpark.com | — | Không |
 | moovpark-ai-service | — | Không |
 | App Flutter cũ (`moovpark-mobile`) | — | Không sửa; xem lưu ý ở §7.1 |

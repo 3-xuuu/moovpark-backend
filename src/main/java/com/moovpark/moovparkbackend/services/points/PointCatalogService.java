@@ -105,7 +105,7 @@ public class PointCatalogService {
     private Partner requireEditableSeller(CallerContext ctx, Partner root, Map<Integer, Partner> nodes, Integer sellerId) {
         Partner seller = nodes.get(sellerId);
         if (seller == null) {
-            throw new ForbiddenException("Unit " + sellerId + " is not part of this complex.");
+            throw new ForbiddenException("Unit " + sellerId + " is not part of this business.");
         }
         String refusal = editRefusal(ctx, root, nodes, seller);
         if (refusal != null) {

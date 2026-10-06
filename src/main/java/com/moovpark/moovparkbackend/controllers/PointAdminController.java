@@ -12,6 +12,9 @@ import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.points.PointAdminService;
 import com.moovpark.moovparkbackend.services.points.PointAdminService.RefundResult;
+import com.moovpark.moovparkbackend.services.points.PointCloseOutService;
+import com.moovpark.moovparkbackend.services.points.PointCloseOutService.CloseOutPreview;
+import com.moovpark.moovparkbackend.services.points.PointCloseOutService.CloseOutResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -42,6 +45,7 @@ public class PointAdminController {
 
     private final CallerContextService callerContextService;
     private final PointAdminService adminService;
+    private final PointCloseOutService closeOutService;
 
     @Operation(summary = "Find parents / teachers of the complex by name, phone or email, with their balance")
     @GetMapping("/customers")
@@ -129,6 +133,34 @@ public class PointAdminController {
                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                      @AuthenticationPrincipal User user) {
         return adminService.summary(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to));
+    }
+
+    @Operation(summary = "Close-out preview: points still to refund and what blocks closing (owner)")
+    @GetMapping("/close-out")
+    public CloseOutPreview closeOutPreview(@AuthenticationPrincipal User user) {
+        return closeOutService.preview(callerContextService.resolve(user));
+    }
+
+    /** §7.15: chương trình phải tắt trước; hoàn mọi ví, huỷ lần nạp chờ. Chi tiền ngoài hệ thống theo bảng kê hoàn. */
+    @Operation(summary = "Close the points wallets: refund every wallet and cancel pending top-ups (owner)")
+    @PostMapping("/close-out")
+    public CloseOutResult closeOut(@Valid @RequestBody WalletReasonRequest request, @AuthenticationPrincipal User user) {
+        return closeOutService.closeOut(callerContextService.resolve(user), user.getId(), request.reason());
+    }
+
+    @Operation(summary = "Refund statement as CSV: every refund in the period, with the amount to pay back")
+    @GetMapping("/refunds/export")
+    public ResponseEntity<byte[]> exportRefunds(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @AuthenticationPrincipal User user) {
+        LocalDate f = fromOrMonthStart(from);
+        LocalDate t = toOrToday(to);
+        byte[] csv = closeOutService.refundsCsv(callerContextService.resolve(user), f, t);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-refunds_" + f + "_" + t + ".csv\"")
+                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(csv);
     }
 
     private static LocalDate fromOrMonthStart(LocalDate from) {

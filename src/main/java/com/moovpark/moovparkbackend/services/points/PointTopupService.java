@@ -208,7 +208,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
 
         var resolved = gatewayResolver.resolveFor(topup.getRootPartnerId());
         if (!resolved.gateway().supportsCurrency(topup.getCurrencyCode())) {
-            throw new BusinessException("The complex's payment gateway cannot collect " + topup.getCurrencyCode() + ".");
+            throw new BusinessException("The payment gateway cannot collect " + topup.getCurrencyCode() + ".");
         }
         TuitionPaymentIntent intent = intentRepository.save(TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.POINT_TOPUP)
@@ -284,6 +284,20 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                         TuitionPaymentIntentStatus.PENDING, LocalDateTime.now())
                 .isPresent();
         if (liveCheckout) return false;
+        cancel(topup);
+        return true;
+    }
+
+    /**
+     * Đóng ví điểm (§7.15): huỷ một lần nạp PENDING của cây. Bên gọi ({@link PointCloseOutService}) đã chặn khi còn
+     * ảnh chuyển khoản chờ duyệt hoặc link cổng còn hạn — tiền không thể về sau khi huỷ.
+     *
+     * @return {@code true} nếu đã huỷ
+     */
+    @Transactional
+    public boolean cancelForCloseOut(Integer topupId) {
+        PointTopup topup = topupRepository.findByIdForUpdate(topupId).orElse(null);
+        if (topup == null || topup.getStatus() != PointTopupStatus.PENDING) return false;
         cancel(topup);
         return true;
     }
@@ -502,7 +516,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private PointProgram requireOpenProgram(Integer rootId) {
         PointProgram program = openProgram(rootId);
         if (program == null) {
-            throw new BusinessException("POINT_PROGRAM_DISABLED", "The complex has turned the points program off.");
+            throw new BusinessException("POINT_PROGRAM_DISABLED", "The points program is turned off.");
         }
         return program;
     }

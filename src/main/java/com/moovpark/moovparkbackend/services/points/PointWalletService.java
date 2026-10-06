@@ -399,7 +399,7 @@ public class PointWalletService {
     private static void assertCustomerFlowAllowed(PointLedgerEntryType type, PointProgram program, PointWallet wallet) {
         if (!CUSTOMER_FLOWS.contains(type)) return;
         if (!program.isEnabled()) {
-            throw new BusinessException("POINT_PROGRAM_DISABLED", "The complex has turned the points program off.");
+            throw new BusinessException("POINT_PROGRAM_DISABLED", "The points program is turned off.");
         }
         if (wallet.getStatus() == PointWalletStatus.LOCKED) {
             throw new BusinessException("POINT_WALLET_LOCKED", "This points wallet is locked.");
@@ -478,7 +478,7 @@ public class PointWalletService {
                     .orElseThrow(() -> new ResourceNotFoundException("Teacher not found: #" + ownerId));
         };
         if (!Objects.equals(ownerRoot, rootId)) {
-            throw new ForbiddenException("This person does not belong to the complex.");
+            throw new ForbiddenException("This person does not belong to this business.");
         }
     }
 }

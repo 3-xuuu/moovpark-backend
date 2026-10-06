@@ -37,7 +37,7 @@ public class PointOwnerResolver {
             Integer rootId = partnerRepository.findById(parent.getPartnerId())
                     .map(Partner::resolveTenantRootId).orElse(null);
             if (rootId == null) {
-                throw new ForbiddenException("This parent account does not belong to any complex.");
+                throw new ForbiddenException("This parent account does not belong to any complex or center.");
             }
             return new Owner(rootId, PointWalletOwnerType.PARENT, parent.getId(), parent.getUserId(),
                     parent.getFullName());

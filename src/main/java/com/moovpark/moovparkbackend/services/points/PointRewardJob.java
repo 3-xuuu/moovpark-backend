@@ -1,9 +1,13 @@
 package com.moovpark.moovparkbackend.services.points;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.PointRewardRule;
+import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import com.moovpark.moovparkbackend.models.enums.PointRewardRuleType;
 import com.moovpark.moovparkbackend.repositories.PointRewardRuleRepository;
 import com.moovpark.moovparkbackend.services.points.PointRewardService.GrantOutcome;
+import com.moovpark.moovparkbackend.utils.ReportScore;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +20,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +34,8 @@ import java.util.Map;
  *       {@code min_sessions} buổi có mặt / đi muộn và KHÔNG có buổi vắng không phép (ABSENT) hay xin nghỉ chưa duyệt
  *       (LEAVE_REQUESTED). Nghỉ có phép đã duyệt không mất thưởng. Chạy năm ngày (không chỉ ngày 1) để giáo viên kịp
  *       sửa điểm danh muộn; kỳ "yyyy-MM" nên mỗi bé chỉ thưởng một lần.</li>
+ *   <li><b>Báo cáo học tập tốt</b>: báo cáo DUYỆT trong cùng cửa sổ như nộp bài, điểm chung ({@link ReportScore}) đạt
+ *       ngưỡng. Kỳ = "report-&lt;id báo cáo&gt;" — sửa rồi duyệt lại không thưởng lần hai.</li>
  * </ul>
  * Điểm danh / bài ở chi nhánh, khu do công ty khác vận hành bị bỏ qua (không nhận điểm thưởng). Mỗi lần thưởng một
  * transaction riêng ({@link PointRewardService#grant}).
@@ -41,6 +48,7 @@ public class PointRewardJob {
     private final PointRewardRuleRepository ruleRepository;
     private final PointRewardService rewardService;
     private final EntityManager entityManager;
+    private final ObjectMapper objectMapper;
 
     @Value("${app.points.zone:Asia/Ho_Chi_Minh}")
     private String zone;
@@ -58,6 +66,8 @@ public class PointRewardJob {
                     runHomework(rule, LocalDateTime.now().minusDays(homeworkLookbackDays), outcomes);
                 } else if (rule.getRuleType() == PointRewardRuleType.HOMEWORK_SCORE) {
                     runScore(rule, LocalDateTime.now().minusDays(homeworkLookbackDays), outcomes);
+                } else if (rule.getRuleType() == PointRewardRuleType.REPORT_SCORE) {
+                    runReport(rule, LocalDateTime.now().minusDays(homeworkLookbackDays), outcomes);
                 } else if (rule.getRuleType() == PointRewardRuleType.ATTENDANCE_FULL_MONTH && today.getDayOfMonth() <= 5) {
                     runAttendance(rule, YearMonth.from(today).minusMonths(1), outcomes);
                 }
@@ -81,6 +91,8 @@ public class PointRewardJob {
                 runHomework(rule, LocalDateTime.now().minusDays(31), outcomes);
             } else if (rule.getRuleType() == PointRewardRuleType.HOMEWORK_SCORE) {
                 runScore(rule, LocalDateTime.now().minusDays(31), outcomes);
+            } else if (rule.getRuleType() == PointRewardRuleType.REPORT_SCORE) {
+                runReport(rule, LocalDateTime.now().minusDays(31), outcomes);
             } else if (rule.getRuleType() == PointRewardRuleType.ATTENDANCE_FULL_MONTH) {
                 runAttendance(rule, attendanceMonth, outcomes);
             }
@@ -151,6 +163,67 @@ public class PointRewardJob {
             record(outcomes, rewardService.grant(rule, ((Number) row[1]).intValue(),
                     "score-" + ((Number) row[0]).intValue(), "được điểm %s".formatted(grade),
                     PointRewardService.Notice.score(grade)));
+        }
+    }
+
+    /**
+     * Xét luật "báo cáo học tập tốt": báo cáo DUYỆT trong khoảng (approved_at ≥ since), điểm chung ≥ ngưỡng. Báo cáo không
+     * có mẫu / không có tiêu chí chấm được thì bỏ qua. Nút của báo cáo = khu / chi nhánh của lớp, không có lớp thì root.
+     */
+    public void runReport(PointRewardRule rule, LocalDateTime since, Map<GrantOutcome, Integer> outcomes) {
+        int threshold = rule.getMinScorePercent() != null
+                ? rule.getMinScorePercent() : PointRewardService.DEFAULT_MIN_SCORE_PERCENT;
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                SELECT r.id, r.student_id, r.report_template_id, r.detail_results
+                FROM reports r
+                LEFT JOIN classes c ON c.id = r.class_id
+                JOIN partners p ON p.id = COALESCE(c.partner_id, r.root_tenant_id)
+                WHERE (p.id = :root OR p.parent_id = :root)
+                  AND (p.parent_id IS NULL OR p.operated_by <> 'THIRD_PARTY')
+                  AND (:scope = 0 OR p.id = :scope)
+                  AND r.status = 'APPROVED' AND r.approved_at IS NOT NULL AND r.approved_at >= :since
+                  AND r.student_id IS NOT NULL AND r.report_template_id IS NOT NULL
+                ORDER BY r.id
+                """)
+                .setParameter("root", rule.getRootPartnerId())
+                .setParameter("scope", rule.getScopePartnerId() != null ? rule.getScopePartnerId() : 0)
+                .setParameter("since", since)
+                .getResultList();
+        Map<Integer, Map<Integer, String>> criteriaByTemplate = new HashMap<>();
+        for (Object[] row : rows) {
+            int templateId = ((Number) row[2]).intValue();
+            Integer percent = ReportScore.percent(
+                    criteriaByTemplate.computeIfAbsent(templateId, this::criteriaOf), parseResults(row[3]));
+            if (percent == null || percent < threshold) continue;
+            record(outcomes, rewardService.grant(rule, ((Number) row[1]).intValue(),
+                    "report-" + ((Number) row[0]).intValue(), "báo cáo học tập đạt %d%%".formatted(percent),
+                    PointRewardService.Notice.report(percent)));
+        }
+    }
+
+    /** Kiểu chấm của mọi tiêu chí trong mẫu báo cáo (id tiêu chí → CHECK / STARS / SCALE_1_5 / TEXT). */
+    private Map<Integer, String> criteriaOf(Integer templateId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                SELECT c.id, c.rating_type
+                FROM report_template_criteria c
+                JOIN report_template_sections s ON s.id = c.section_id
+                WHERE s.template_id = :tid
+                """)
+                .setParameter("tid", templateId)
+                .getResultList();
+        Map<Integer, String> out = new HashMap<>();
+        for (Object[] r : rows) out.put(((Number) r[0]).intValue(), r[1] != null ? r[1].toString() : null);
+        return out;
+    }
+
+    private List<ReportDetailInfo> parseResults(Object json) {
+        if (json == null) return List.of();
+        try {
+            return objectMapper.readValue(json.toString(), new TypeReference<List<ReportDetailInfo>>() {});
+        } catch (Exception ex) {
+            return List.of();
         }
     }
 

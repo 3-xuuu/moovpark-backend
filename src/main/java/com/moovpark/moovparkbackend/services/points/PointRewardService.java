@@ -47,8 +47,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Thưởng học tập (W6, docs/WALLET_POINTS_PLAN.md §7.13–§7.14): trung tâm / tổ hợp tự đặt luật (đi học đủ tháng, nộp bài
- * đúng hạn, bài được điểm tốt), giáo viên thưởng tay trong hạn mức. Điểm THƯỞNG vào ví của phụ huynh; giữ mọi luật cũ:
+ * Thưởng học tập (W6, docs/WALLET_POINTS_PLAN.md §7.13–§7.15): trung tâm / tổ hợp tự đặt luật (đi học đủ tháng, nộp bài
+ * đúng hạn, bài được điểm tốt, báo cáo học tập tốt), giáo viên thưởng tay trong hạn mức. Điểm THƯỞNG vào ví của phụ huynh; giữ mọi luật cũ:
  * có hạn, giá trị doanh thu 0, khu cho thuê / chi nhánh nhượng quyền không nhận.
  *
  * <p>WHY ngân sách tháng + trần mỗi bé (áp cho CẢ luật lẫn thưởng tay): điểm thưởng là quà — bé tiêu ở căng tin thì
@@ -191,7 +191,9 @@ public class PointRewardService {
         rule.setPoints(req.points());
         rule.setScopePartnerId(req.scopePartnerId());
         rule.setMinSessions(rule.getRuleType() == PointRewardRuleType.ATTENDANCE_FULL_MONTH ? req.minSessions() : null);
-        rule.setMinScorePercent(rule.getRuleType() == PointRewardRuleType.HOMEWORK_SCORE
+        boolean scored = rule.getRuleType() == PointRewardRuleType.HOMEWORK_SCORE
+                || rule.getRuleType() == PointRewardRuleType.REPORT_SCORE;
+        rule.setMinScorePercent(scored
                 ? (req.minScorePercent() != null ? req.minScorePercent() : DEFAULT_MIN_SCORE_PERCENT) : null);
         rule.setUpdatedByUserId(actorUserId);
         ruleRepository.save(rule);
@@ -325,6 +327,9 @@ public class PointRewardService {
         public static Notice score(String grade) {
             return new Notice(ParentNotificationI18n.Key.POINTS_REWARD_SCORE_BODY, grade, null);
         }
+        public static Notice report(int percent) {
+            return new Notice(ParentNotificationI18n.Key.POINTS_REWARD_REPORT_BODY, percent + "%", null);
+        }
         public static Notice teacher(String teacherName, String reason) {
             return new Notice(ParentNotificationI18n.Key.POINTS_REWARD_TEACHER_BODY, teacherName, reason);
         }
@@ -436,7 +441,8 @@ public class PointRewardService {
             String title = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_REWARD_TITLE);
             String body = switch (notice.body()) {
                 case POINTS_REWARD_ATTENDANCE_BODY -> ParentNotificationI18n.t(lang, notice.body(), child, notice.arg(), points, unit);
-                case POINTS_REWARD_SCORE_BODY -> ParentNotificationI18n.t(lang, notice.body(), child, notice.arg(), points, unit);
+                case POINTS_REWARD_SCORE_BODY, POINTS_REWARD_REPORT_BODY ->
+                        ParentNotificationI18n.t(lang, notice.body(), child, notice.arg(), points, unit);
                 case POINTS_REWARD_TEACHER_BODY ->
                         ParentNotificationI18n.t(lang, notice.body(), child, notice.arg(), points, unit, notice.arg2());
                 default -> ParentNotificationI18n.t(lang, notice.body(), child, points, unit);

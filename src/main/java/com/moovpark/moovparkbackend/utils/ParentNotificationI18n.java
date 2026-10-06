@@ -57,7 +57,9 @@ public final class ParentNotificationI18n {
         /** Ví điểm W6: thưởng học tập. ATTENDANCE: {0}=tên bé, {1}=tháng, {2}=điểm, {3}=đơn vị. HOMEWORK: {0}=tên bé, {1}=điểm, {2}=đơn vị. */
         POINTS_REWARD_TITLE, POINTS_REWARD_ATTENDANCE_BODY, POINTS_REWARD_HOMEWORK_BODY,
         /** W6: SCORE {0}=tên bé, {1}=điểm chấm, {2}=điểm thưởng, {3}=đơn vị. TEACHER {0}=bé, {1}=giáo viên, {2}=điểm, {3}=đơn vị, {4}=lý do. */
-        POINTS_REWARD_SCORE_BODY, POINTS_REWARD_TEACHER_BODY
+        POINTS_REWARD_SCORE_BODY, POINTS_REWARD_TEACHER_BODY,
+        /** REPORT {0}=tên bé, {1}=% báo cáo, {2}=điểm thưởng, {3}=đơn vị. */
+        POINTS_REWARD_REPORT_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -293,6 +295,15 @@ public final class ParentNotificationI18n {
                 "%s mendapat %3$d %4$s daripada guru %2$s: %5$s",
                 "%s a reçu %3$d %4$s de l'enseignant %2$s : %5$s",
                 "%s recibió %3$d %4$s del profesor %2$s: %5$s");
+        reg(Key.POINTS_REWARD_REPORT_BODY,
+                "Báo cáo học tập của %s đạt %s — được thưởng %d %s.",
+                "%s's learning report reached %s and earned %d %s.",
+                "%s 的学习报告达到 %s，奖励 %d %s。",
+                "รายงานการเรียนของ %s ได้ %s ได้รับ %d %s",
+                "Laporan belajar %s mencapai %s dan mendapat %d %s.",
+                "Laporan pembelajaran %s mencapai %s dan mendapat %d %s.",
+                "Le bilan de %s atteint %s et gagne %d %s.",
+                "El informe de aprendizaje de %s alcanzó %s y ganó %d %s.");
     }
 
     /** Chuỗi thuần, không tham số. */
