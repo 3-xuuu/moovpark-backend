@@ -26,7 +26,7 @@
 | W5+ | Chuỗi trung tâm Hyper License (Q1 mở rộng) | ✅ Lên prod 2026-10-05 (BE `f8d149f`, web `92b488c2`) · nhượng quyền chưa tham gia (Q1b) · chi tiết §7.10 |
 | W5b | Huỷ lần nạp chờ, báo huỷ đơn, đối soát số dư, công tắc kênh nạp + hoàn tiền | ✅ Code xong 2026-10-05 (BE `05325d3` migration **V28**, family-web `1e7dbaf`, teacher-web `c11e31b`, mobile-rn `05ef766`, admin web `03ebe9cf`) · đã lên prod · chi tiết §7.11 |
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | ✅ Lên prod 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13); giáo viên thưởng tay + chiến dịch nạp + thưởng theo điểm bài (**V33**, §7.14) · ❌ **Bỏ phần còn lại (user chốt 2026-10-06):** đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên, bán gói nạp trên website, ngân sách theo chi nhánh |
-| W6+ | Dọn ví cũ ở FE, nhãn trung tính, thưởng theo báo cáo học tập, đóng ví + hoàn hàng loạt | ✅ Code xong 2026-10-06, chưa commit · không migration · chi tiết §7.15 |
+| W6+ | Dọn ví cũ ở FE, nhãn trung tính, thưởng theo báo cáo học tập, đóng ví + hoàn hàng loạt | ✅ Code xong 2026-10-06, commit trên máy, chưa push (BE `f1f09cc`, admin web `5543d69c`, family-web `d0379a9`, mobile-rn `9bdd06b`) · không migration · chi tiết §7.15 |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -45,7 +45,7 @@
    khách vãng lai, điểm phúc lợi giáo viên, bán gói nạp trên website, ngân sách theo chi nhánh. W7 (HĐĐT) cũng đã bỏ —
    kế toán xuất thủ công. Việc còn lại chỉ là mục 1, 2, 4, sửa lỗi và các việc nhỏ dưới đây.
 
-**Việc nhỏ (2026-10-06, §7.15 — chưa commit lúc viết)**
+**Việc nhỏ (2026-10-06, §7.15 — commit trên máy, chưa push)**
 - ✅ Dọn ví cũ ở FE: gỡ `walletRepo` + type `Wallet` / `WalletTransaction` khỏi core RN (family + teacher) và family-web.
   **Còn lại:** BE `WalletController` (`/api/partners/{id}/wallet`), `WalletServiceImpl`, bảng `wallets` — giữ tới khi
   app RN bản cũ trên store không còn gọi (sau khi bản build `versionCode` ≥ 4 phổ biến), rồi xoá ở một đợt dọn.
@@ -882,7 +882,7 @@ chuỗi tự do nên quy về %: điểm chữ lấy cận dưới (A+ 97, A 93,
 
 ### 7.15 Việc nhỏ cuối: dọn ví cũ, nhãn, thưởng theo báo cáo, đóng ví (2026-10-06)
 
-Không migration. Chưa commit lúc viết.
+Không migration. BE `f1f09cc`, admin web `5543d69c`, family-web `d0379a9`, mobile-rn `9bdd06b` — commit trên máy, chưa push.
 
 **1. Dọn ví cũ (FE).** Gỡ `walletRepo` và type `Wallet` / `WalletTransaction` (`WalletDto`, `WalletTransactionDto`) khỏi
 core RN (family + teacher; xoá `teacher/repos/wallet.ts`) và family-web — không màn nào còn gọi. Teacher-web, admin web
