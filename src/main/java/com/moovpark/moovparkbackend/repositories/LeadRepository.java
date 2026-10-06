@@ -12,6 +12,16 @@ import java.util.List;
 
 public interface LeadRepository extends JpaRepository<Lead, Integer> {
 
+    @Query("""
+            SELECT COUNT(l) FROM Lead l
+            WHERE (l.assignedPartnerId = :rootId OR l.assignedPartnerId IN
+                  (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+              AND l.createdAt >= :from AND l.createdAt < :to
+            """)
+    long countCreatedInRoot(@Param("rootId") Integer rootId,
+                            @Param("from") LocalDateTime from,
+                            @Param("to") LocalDateTime to);
+
     /**
      * Toàn bộ lead của tenant (root + zone con) — chủ trường xem cả phòng.
      * Gom zone con giống {@code FranchiseInquiryRepository}.

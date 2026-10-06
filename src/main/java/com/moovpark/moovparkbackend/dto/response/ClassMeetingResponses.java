@@ -34,4 +34,9 @@ public class ClassMeetingResponses {
             long goingCount,
             List<MeetingAttendee> attendees
     ) {}
+
+    public record MeetingBrief(Integer meetingId, Integer classId, List<StudentBrief> students) {}
+
+    public record StudentBrief(Integer studentId, String studentName, boolean ready,
+                               List<String> highlights, String discussionPoint) {}
 }

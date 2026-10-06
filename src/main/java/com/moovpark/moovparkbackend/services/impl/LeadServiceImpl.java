@@ -95,8 +95,39 @@ public class LeadServiceImpl implements LeadService {
     private final UserRepository userRepository;
     private final com.moovpark.moovparkbackend.services.ParentProvisioningService parentProvisioningService;
     private final com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
+    private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
 
     // ─────────────────────────── Queries ───────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public com.fasterxml.jackson.databind.JsonNode draftSalesMessage(User user, Integer id, String rawChannel) {
+        CallerContext ctx = callerContextService.resolve(user);
+        Lead lead = loadWritable(ctx, id);
+        if (lead.getSource() != LeadSource.AI_CHAT) throw new BusinessException("AI drafts are available only for AI chat leads.");
+        if (lead.getStage() == LeadStage.WON || lead.getStage() == LeadStage.LOST) throw new BusinessException("Closed leads cannot generate outreach drafts.");
+        String note = lead.getNote() == null ? "" : lead.getNote();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\[AI\\s*·\\s*(HOT|WARM)]", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(note);
+        if (!matcher.find()) throw new BusinessException("This lead is not scored HOT or WARM.");
+        String intent = matcher.group(1).toUpperCase();
+        String channel = rawChannel == null ? "ZALO" : rawChannel.trim().toUpperCase();
+        if (!java.util.Set.of("ZALO", "SMS", "EMAIL").contains(channel)) throw new BusinessException("Unsupported outreach channel.");
+        List<Map<String, String>> evidence = new ArrayList<>();
+        evidence.add(Map.of("code", "SOURCE", "text", "Lead came from an AI consultation."));
+        if (lead.getInterests() != null && !lead.getInterests().isBlank()) evidence.add(Map.of("code", "INTEREST", "text", lead.getInterests()));
+        if (lead.getPreferredVisitDate() != null && !lead.getPreferredVisitDate().isBlank()) evidence.add(Map.of("code", "VISIT_DATE", "text", lead.getPreferredVisitDate()));
+        Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
+        String lang = root == null || root.getSourceLang() == null ? "en" : root.getSourceLang();
+        if (!java.util.Set.of("vi", "en", "th", "id", "ms", "zh", "fr", "es").contains(lang)) lang = "en";
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("root_id", ctx.rootId()); request.put("partner_id", lead.getAssignedPartnerId()); request.put("lead_id", lead.getId());
+        request.put("output_lang", lang); request.put("intent", intent); request.put("channel", channel); request.put("evidence", evidence);
+        var result = aiServiceClient.salesMessageDraft(request);
+        if (result instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
+            object.put("message", result.path("message").asText().replace("{{parent}}", lead.getParentName()));
+        }
+        return result;
+    }
 
     /**
      * Chủ sở hữu (trung tâm hoặc chi nhánh) thấy mọi lead trong phạm vi node mình.

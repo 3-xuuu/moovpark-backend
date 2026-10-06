@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentPr
 import com.moovpark.moovparkbackend.models.User;
 
 import java.util.List;
+import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Phễu tư vấn tuyển sinh.
@@ -41,6 +42,9 @@ public interface LeadService {
     List<LeadResponse> listLeadsOfStaff(User user, Integer staffId);
 
     LeadDetailResponse getLead(User user, Integer id);
+
+    /** Draft only. Caller must review/edit before sending through an external channel. */
+    JsonNode draftSalesMessage(User user, Integer id, String channel);
 
     LeadResponse create(User user, CreateLeadRequest request);
 

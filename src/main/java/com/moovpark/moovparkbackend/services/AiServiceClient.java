@@ -159,6 +159,16 @@ public class AiServiceClient {
                 .contentType(MediaType.APPLICATION_JSON).body(body), "voice notes");
     }
 
+    public JsonNode executiveWeeklySummary(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/executive-weekly-summary")
+                .contentType(MediaType.APPLICATION_JSON).body(body), "executive weekly summary");
+    }
+
+    public JsonNode salesMessageDraft(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/sales-message-draft")
+                .contentType(MediaType.APPLICATION_JSON).body(body), "sales message draft");
+    }
+
     /** Tenant-scoped chat thumbs/comments stored by ai-service. */
     public JsonNode satisfactionFeedback(Integer rootId, java.util.List<Integer> partnerIds,
                                          java.time.LocalDateTime from, int limit, Long afterId) {

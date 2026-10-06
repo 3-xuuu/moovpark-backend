@@ -37,7 +37,10 @@ public enum StaffNotice {
     CHURN_RISK_READY,
 
     /** Low-rating or sensitive negative feedback needs same-day attention. */
-    SATISFACTION_ALERT;
+    SATISFACTION_ALERT,
+
+    /** Five-bullet Monday summary from deterministic executive metrics. */
+    EXECUTIVE_WEEKLY_SUMMARY;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -115,6 +118,16 @@ public enum StaffNotice {
                 case "fr" -> "Un avis doit être traité aujourd'hui";
                 case "es" -> "Un comentario requiere atención hoy";
                 default -> "Feedback needs attention today";
+            };
+            case EXECUTIVE_WEEKLY_SUMMARY -> switch (safe(lang)) {
+                case "vi" -> "Tóm tắt tuần của trung tâm";
+                case "th" -> "สรุปรายสัปดาห์ของศูนย์";
+                case "id" -> "Ringkasan mingguan pusat";
+                case "ms" -> "Ringkasan mingguan pusat";
+                case "zh" -> "中心每周摘要";
+                case "fr" -> "Résumé hebdomadaire du centre";
+                case "es" -> "Resumen semanal del centro";
+                default -> "Center weekly summary";
             };
         };
     }

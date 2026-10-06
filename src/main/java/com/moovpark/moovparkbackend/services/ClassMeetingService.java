@@ -27,6 +27,8 @@ public class ClassMeetingService {
     private final ClassMeetingRsvpRepository rsvpRepository;
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.repositories.StudentClassRepository studentClassRepository;
+    private final com.moovpark.moovparkbackend.repositories.StudentGrowthProfileRepository growthProfileRepository;
 
     /**
      * Tạo lịch. {@code teacherUserId} = User.id của GV (từ JWT/param); lưu
@@ -90,6 +92,32 @@ public class ClassMeetingService {
                 .map(r -> new MeetingAttendee(r.getUserId(), userName(r.getUserId()), r.getCreatedAt()))
                 .toList();
         return new MeetingAttendees(meetingId, people.size(), people);
+    }
+
+    @Transactional(readOnly = true)
+    public MeetingBrief brief(Integer meetingId) {
+        ClassMeeting meeting = meetingRepository.findById(meetingId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Meeting not found."));
+        List<StudentBrief> students = studentClassRepository.findByClassIdWithStudent(meeting.getClassId()).stream()
+                .filter(sc -> !sc.isWithdrawn())
+                .map(sc -> {
+                    var student = sc.getStudent();
+                    var profile = growthProfileRepository.findByStudentIdAndStatusOrderByApprovedAtDesc(student.getId(), "APPROVED")
+                            .stream().findFirst().orElse(null);
+                    if (profile == null) return new StudentBrief(student.getId(), student.getFullName(), false, List.of(), null);
+                    List<String> highlights = profile.getSkillInsights().stream()
+                            .filter(item -> "UP".equalsIgnoreCase(item.getDirection()) || "GOOD".equalsIgnoreCase(item.getDirection()))
+                            .map(com.moovpark.moovparkbackend.models.StudentGrowthProfile.SkillInsight::getNarrative)
+                            .filter(text -> text != null && !text.isBlank()).limit(2).toList();
+                    if (highlights.isEmpty()) highlights = List.of(profile.getOverview());
+                    String discussion = profile.getSkillInsights().stream()
+                            .filter(item -> "DOWN".equalsIgnoreCase(item.getDirection()) || "WATCH".equalsIgnoreCase(item.getDirection()))
+                            .map(com.moovpark.moovparkbackend.models.StudentGrowthProfile.SkillInsight::getNarrative)
+                            .filter(text -> text != null && !text.isBlank()).findFirst()
+                            .orElseGet(() -> profile.getParentTips().stream().findFirst().orElse(profile.getOverview()));
+                    return new StudentBrief(student.getId(), student.getFullName(), true, highlights, discussion);
+                }).toList();
+        return new MeetingBrief(meetingId, meeting.getClassId(), students);
     }
 
     /** Tên GV theo Teacher.id. */

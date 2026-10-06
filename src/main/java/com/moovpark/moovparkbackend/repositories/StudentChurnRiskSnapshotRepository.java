@@ -16,6 +16,8 @@ import java.util.Optional;
 
 public interface StudentChurnRiskSnapshotRepository extends JpaRepository<StudentChurnRiskSnapshot, Integer> {
 
+    long countByRootTenantIdAndAssessmentWeek(Integer rootTenantId, LocalDate assessmentWeek);
+
     boolean existsByRootTenantIdAndStudentIdAndAssessmentWeek(
             Integer rootTenantId, Integer studentId, LocalDate assessmentWeek);
 

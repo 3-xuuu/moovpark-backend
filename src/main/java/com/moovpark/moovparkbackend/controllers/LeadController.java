@@ -25,6 +25,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Lead pipeline (school-web). Staff-gated: SALES sees own leads, the school
@@ -115,6 +117,15 @@ public class LeadController {
             @AuthenticationPrincipal User user,
             @PathVariable Integer id) {
         return ResponseEntity.ok(service.getLead(user, id));
+    }
+
+    @Operation(summary = "[STAFF] Draft an editable outreach message for an AI HOT/WARM lead")
+    @PostMapping("/{id}/ai-message-draft")
+    public ResponseEntity<JsonNode> draftMessage(@AuthenticationPrincipal User user,
+                                                  @PathVariable Integer id,
+                                                  @RequestBody(required = false) Map<String, String> body) {
+        return ResponseEntity.ok(service.draftSalesMessage(user, id,
+                body == null ? null : body.get("channel")));
     }
 
     @Operation(summary = "[STAFF] Tạo lead nhập tay")

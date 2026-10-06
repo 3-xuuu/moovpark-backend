@@ -813,6 +813,20 @@ public class ChatController {
         return ResponseEntity.ok(meetingService.attendees(meetingId));
     }
 
+    @Operation(summary = "[APP] Build a private parent-meeting brief from approved growth profiles")
+    @GetMapping("/api/app/chat/meetings/{meetingId}/brief")
+    public ResponseEntity<?> meetingBrief(@AuthenticationPrincipal User principal,
+                                          @PathVariable Integer meetingId,
+                                          @RequestParam Integer userId) {
+        assertSelf(principal, userId);
+        var meeting = meetingService.find(meetingId);
+        if (meeting == null) return ResponseEntity.notFound().build();
+        if (!membership.isClassTeacher(userId, meeting.getClassId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Only the class teacher can view meeting briefs."));
+        }
+        return ResponseEntity.ok(meetingService.brief(meetingId));
+    }
+
     // ──────────────────────── Group helpers ────────────────────────
 
     /** Lớp mà user được tham gia group chat: GV dạy lớp + lớp con đang theo (phụ huynh). */
