@@ -51,6 +51,17 @@ public class ExecutiveWeeklySummaryJob {
                 .forEach(root -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> generateOne(root, weekStart)));
     }
 
+    /**
+     * Thử lại hằng ngày cho tuần vừa qua. Không có job này thì 1 lần lỗi (AI timeout, hết credit
+     * rồi nạp thêm…) làm chủ trung tâm mất bản tóm tắt của cả tuần, vì job chính chỉ chạy thứ Hai.
+     * An toàn khi chạy lại: claim trong {@link #generateOne} chỉ nhận root chưa có dòng hoặc đang
+     * FAILED — root đã READY dừng ngay ở câu INSERT, không gọi AI, không trừ credit.
+     */
+    @Scheduled(cron = "${app.executive.weekly-summary-retry-cron:0 0 9 * * TUE-SUN}", zone = "${app.executive.weekly-summary-zone:Asia/Ho_Chi_Minh}")
+    public void retryFailedWeekly() {
+        generateWeekly();
+    }
+
     void generateOne(Partner root, LocalDate weekStart) {
         try {
             int claimed = entityManager.createNativeQuery("""
@@ -93,7 +104,7 @@ public class ExecutiveWeeklySummaryJob {
                     """).setParameter("bullets", bullets).setParameter("model", result.path("model").asText(""))
                     .setParameter("rootId", root.getId()).setParameter("weekStart", weekStart).executeUpdate();
             String message = result.path("bullets").findValuesAsText("text").stream().map(text -> "• " + text).reduce((a, b) -> a + "\n" + b).orElse("");
-            notificationService.notifyStaffUser(root.getId(), root.getUserId(), StaffNotice.EXECUTIVE_WEEKLY_SUMMARY, message, "/overview");
+            notificationService.notifyStaffUser(root.getId(), root.getUserId(), StaffNotice.EXECUTIVE_WEEKLY_SUMMARY, message, "/weekly-summary");
         } catch (Exception error) {
             log.error("Executive weekly summary failed (rootId={}): {}", root.getId(), error.getMessage());
             entityManager.createNativeQuery("UPDATE executive_weekly_summaries SET status='FAILED', updated_at=CURRENT_TIMESTAMP WHERE root_tenant_id=:rootId AND week_start=:weekStart")

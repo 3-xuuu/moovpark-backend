@@ -73,6 +73,7 @@ public class AiContextServiceImpl implements AiContextService {
     private final KeyConfigService keyConfigService;
     private final ReviewService reviewService;
     private final LessonRepository lessonRepository;
+    private final com.moovpark.moovparkbackend.repositories.CourseRepository courseRepository;
     private final EventService eventService;
     private final ClassService classService;
     private final ScheduleService scheduleService;
@@ -405,15 +406,30 @@ public class AiContextServiceImpl implements AiContextService {
             List<PublicProgramResponse> programs,
             Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse) {
         if (programs == null) return List.of();
+        // Metadata tuổi/cấp độ/khóa tiếp theo (AI_INSIGHTS_PROPOSAL §3) không có trong DTO landing công khai
+        // → 1 query batch theo id, để consultant lọc khóa theo tuổi bằng dữ liệu thật thay vì đoán từ tên khóa.
+        List<Integer> courseIds = programs.stream()
+                .flatMap(p -> p.courses() == null ? java.util.stream.Stream.empty() : p.courses().stream())
+                .map(c -> c.id()).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Integer, com.moovpark.moovparkbackend.models.Course> metaById = courseIds.isEmpty() ? Map.of()
+                : courseRepository.findAllById(courseIds).stream()
+                .collect(java.util.stream.Collectors.toMap(com.moovpark.moovparkbackend.models.Course::getId, c -> c));
         return programs.stream()
                 .map(p -> new AiContextResponse.Program(
                         p.id(),
                         p.name(),
                         p.description(),
                         p.courses() == null ? List.of() : p.courses().stream()
-                                .map(c -> new AiContextResponse.Course(
-                                        c.id(), c.title(), c.level(), c.totalLessons(), c.introduction(),
-                                        lessonsByCourse.getOrDefault(c.id(), List.of())))
+                                .map(c -> {
+                                    var meta = metaById.get(c.id());
+                                    return new AiContextResponse.Course(
+                                            c.id(), c.title(), c.level(), c.totalLessons(), c.introduction(),
+                                            lessonsByCourse.getOrDefault(c.id(), List.of()),
+                                            meta == null ? null : meta.getMinAge(),
+                                            meta == null ? null : meta.getMaxAge(),
+                                            meta == null ? null : meta.getLevelOrder(),
+                                            meta == null || meta.getNextCourseIds() == null ? List.of() : List.copyOf(meta.getNextCourseIds()));
+                                })
                                 .toList()
                 ))
                 .toList();

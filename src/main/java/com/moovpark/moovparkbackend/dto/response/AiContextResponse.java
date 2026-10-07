@@ -83,7 +83,9 @@ public record AiContextResponse(
 
     public record Course(Integer courseId, String title, String level, Integer totalLessons, String introduction,
                          /** Các buổi học (lesson) trong course, kèm nội dung/hoạt động. */
-                         List<Lesson> lessons) {}
+                         List<Lesson> lessons,
+                         /** AI Insights metadata (A1) — null khi trung tâm chưa nhập; AI không được tự đoán. */
+                         Integer minAge, Integer maxAge, Integer levelOrder, List<Integer> nextCourseIds) {}
 
     /** 1 buổi học. `activities` = nội dung/hoạt động (content, fallback description). */
     public record Lesson(Integer lessonId, String title, String activities) {}

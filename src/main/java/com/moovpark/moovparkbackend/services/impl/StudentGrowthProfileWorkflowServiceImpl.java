@@ -73,6 +73,9 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
     private final ClassRepository classRepository;
     private final CourseRepository courseRepository;
     private final StudentClassRepository studentClassRepository;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final GrowthProfileService growthProfileService;
     private final AiServiceClient aiServiceClient;
     private final ObjectMapper objectMapper;
@@ -152,6 +155,10 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
         body.put("session_notes_sample", notes);
         body.put("past_report_guidance", recentGuidance(approvedReports, nameMasker));
         body.put("candidate_courses", candidates.stream().map(Candidate::toInput).toList());
+        LearningSignals signals = learningSignals(studentId, rootTenantId, branchId);
+        body.put("attendance_by_term", signals.attendance());
+        body.put("homework_by_term", signals.homework());
+        body.put("moovpass", signals.moovpass());
 
         JsonNode json = aiServiceClient.growthProfile(body);
         ParsedContent content = parseAiContent(json, skillTrends,
@@ -551,4 +558,76 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
 
     private record ParsedContent(String overview, List<SkillInsight> skillInsights, List<String> learningStyle,
                                  List<RoadmapStep> roadmap, List<String> parentTips) {}
+
+    /** 12 tháng gần nhất, gom theo quý — đủ để thấy xu hướng mà không gửi từng buổi lên AI. */
+    private static final int SIGNAL_MONTHS = 12;
+    private static final int MOOVPASS_DAYS = 90;
+
+    private record LearningSignals(List<Map<String, Object>> attendance, List<Map<String, Object>> homework,
+                                   Map<String, Object> moovpass) {}
+
+    /**
+     * AI_INSIGHTS_PROPOSAL §2.4: chuyên cần, bài tập và MoovPass — BE đếm tất định, AI chỉ diễn đạt.
+     * Nghỉ có phép (LEAVE_*) tách riêng khỏi vắng không phép như input v3 của nháp báo cáo.
+     * MoovPass chỉ là tín hiệu đều đặn (số lượt quét), prompt cấm nêu con số.
+     * Phạm vi giống phần còn lại của hồ sơ: chi nhánh nếu có, không thì cả cây root.
+     */
+    private LearningSignals learningSignals(Integer studentId, Integer rootTenantId, Integer branchId) {
+        LocalDate since = LocalDate.now().minusMonths(SIGNAL_MONTHS).withDayOfMonth(1);
+        @SuppressWarnings("unchecked")
+        List<Object[]> attendanceRows = entityManager.createNativeQuery("""
+                SELECT to_char(COALESCE(a.session_date, cs.date), 'YYYY-"Q"Q') AS term,
+                       COUNT(*) FILTER (WHERE a.status = 'PRESENT'),
+                       COUNT(*) FILTER (WHERE a.status = 'ABSENT'),
+                       COUNT(*) FILTER (WHERE a.status = 'LATE'),
+                       COUNT(*) FILTER (WHERE a.status IN ('LEAVE_REQUESTED', 'LEAVE_APPROVED'))
+                FROM attendances a
+                JOIN class_schedules cs ON cs.id = a.class_schedule_id
+                JOIN partners p ON p.id = a.partner_id
+                WHERE a.student_id = :studentId
+                  AND COALESCE(a.session_date, cs.date) >= :since
+                  AND (CAST(:branchId AS integer) IS NULL OR a.partner_id = :branchId)
+                  AND (p.id = :rootId OR p.parent_id = :rootId)
+                GROUP BY 1 ORDER BY 1
+                """).setParameter("studentId", studentId).setParameter("since", since)
+                .setParameter("branchId", branchId).setParameter("rootId", rootTenantId).getResultList();
+        List<Map<String, Object>> attendance = attendanceRows.stream().map(row -> Map.<String, Object>of(
+                "term", row[0], "present", ((Number) row[1]).intValue(), "absent", ((Number) row[2]).intValue(),
+                "late", ((Number) row[3]).intValue(), "excused", ((Number) row[4]).intValue())).toList();
+
+        @SuppressWarnings("unchecked")
+        List<Object[]> homeworkRows = entityManager.createNativeQuery("""
+                SELECT to_char(COALESCE(asg.due_at, cs.date::timestamp), 'YYYY-"Q"Q') AS term,
+                       COUNT(DISTINCT asg.id),
+                       COUNT(DISTINCT sub.assignment_id) FILTER (WHERE sub.submitted_at IS NOT NULL),
+                       COUNT(DISTINCT sub.assignment_id) FILTER (WHERE sub.submitted_at IS NOT NULL AND sub.is_late)
+                FROM assignments asg
+                JOIN class_schedules cs ON cs.id = asg.class_schedule_id
+                JOIN student_classes sc ON sc.class_id = cs.class_id AND sc.student_id = :studentId
+                JOIN partners p ON p.id = cs.partner_id
+                LEFT JOIN assignment_submissions sub ON sub.assignment_id = asg.id AND sub.student_id = :studentId
+                WHERE cs.date >= :since
+                  AND (CAST(:branchId AS integer) IS NULL OR cs.partner_id = :branchId)
+                  AND (p.id = :rootId OR p.parent_id = :rootId)
+                GROUP BY 1 ORDER BY 1
+                """).setParameter("studentId", studentId).setParameter("since", since)
+                .setParameter("branchId", branchId).setParameter("rootId", rootTenantId).getResultList();
+        List<Map<String, Object>> homework = homeworkRows.stream().map(row -> Map.<String, Object>of(
+                "term", row[0], "assigned", ((Number) row[1]).intValue(), "submitted", ((Number) row[2]).intValue(),
+                "late", ((Number) row[3]).intValue())).toList();
+
+        Number scans = (Number) entityManager.createNativeQuery("""
+                SELECT COUNT(*) FROM moov_pass_scan_logs l
+                JOIN moov_pass_keys k ON k.id = l.moov_pass_key_id
+                JOIN partners p ON p.id = l.partner_id
+                WHERE k.student_id = :studentId AND l.scanned_date >= :since
+                  AND (CAST(:branchId AS integer) IS NULL OR l.partner_id = :branchId)
+                  AND (p.id = :rootId OR p.parent_id = :rootId)
+                """).setParameter("studentId", studentId).setParameter("since", LocalDate.now().minusDays(MOOVPASS_DAYS))
+                .setParameter("branchId", branchId).setParameter("rootId", rootTenantId).getSingleResult();
+        // Không có lượt quét nào = trung tâm không dùng MoovPass cho bé → không gửi, tránh AI hiểu thành "không đi học".
+        Map<String, Object> moovpass = scans.longValue() == 0 ? null
+                : Map.of("scans", scans.intValue(), "period_days", MOOVPASS_DAYS);
+        return new LearningSignals(attendance, homework, moovpass);
+    }
 }

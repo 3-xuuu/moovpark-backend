@@ -141,8 +141,10 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
         Integer branchId = effectiveBranch(rootTenantId, callerBranchId, requestedBranchId);
         if (month == null) throw new BusinessException("Summary month is required.");
         LocalDate first = month.withDayOfMonth(1);
-        if (first.isAfter(LocalDate.now().withDayOfMonth(1))) {
-            throw new BusinessException("Satisfaction summary cannot be generated for a future month.");
+        // Bản tóm tắt tháng bất biến (unique + 4 credit) → chỉ tạo khi tháng đã khép, nếu không phản hồi
+        // của phần còn lại trong tháng sẽ không bao giờ vào bản tóm tắt (AI_INSIGHTS_PROPOSAL §0, việc mở Phase E).
+        if (!first.isBefore(LocalDate.now().withDayOfMonth(1))) {
+            throw new BusinessException("AI_MONTH_NOT_CLOSED", "Satisfaction summary can only be generated for a completed month.");
         }
         long lockKey = (((long) rootTenantId) << 32) ^ ((branchId == null ? 0 : branchId) * 10_000L) ^ first.toEpochDay();
         monthlySummaryRepository.lock(lockKey);
@@ -161,6 +163,8 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
                 "topic", metric.topic(), "count", metric.count(), "positive", metric.positive(),
                 "neutral", metric.neutral(), "negative", metric.negative())).toList());
         List<Map<String, Object>> examples = rows.stream()
+                // Summary NULL = đã xoá theo yêu cầu xoá dữ liệu → không đưa làm phản hồi tiêu biểu.
+                .filter(row -> row.getSummary() != null && !row.getSummary().isBlank())
                 .sorted(Comparator.comparing(SatisfactionFeedbackClassification::getFeedbackAt).reversed())
                 .limit(30).map(row -> Map.<String, Object>of(
                 "id", sourceId(row), "topics", row.getTopics(), "sentiment", row.getSentiment().name(), "summary", row.getSummary())).toList();

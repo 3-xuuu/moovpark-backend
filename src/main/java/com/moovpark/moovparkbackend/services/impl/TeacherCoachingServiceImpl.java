@@ -89,7 +89,8 @@ public class TeacherCoachingServiceImpl implements TeacherCoachingService {
         if (reviews.count() < MINIMUM_REVIEWS) gaps.add("INSUFFICIENT_REVIEWS");
         if (completedClasses < MINIMUM_COMPLETED_CLASSES) gaps.add("NO_COMPLETED_CLASS");
 
-        List<Evidence> evidence = evidence(metrics);
+        List<Evidence> evidence = new ArrayList<>(evidence(metrics));
+        evidence.addAll(reviewTopicEvidence(rootTenantId, teacherId, fromAt, toAt));
         return new Readiness(teacherId, effectiveMonth, from, toExclusive.minusDays(1),
                 MINIMUM_REVIEWS, MINIMUM_COMPLETED_CLASSES, gaps.isEmpty(), List.copyOf(gaps),
                 metrics, evidence);
@@ -99,6 +100,11 @@ public class TeacherCoachingServiceImpl implements TeacherCoachingService {
     @Transactional
     public Snapshot generate(Integer rootTenantId, Integer teacherId, LocalDate month) {
         Readiness readiness = readiness(rootTenantId, teacherId, month);
+        // Snapshot tháng là bất biến (unique theo GV/tháng) → tạo giữa tháng thì nửa tháng sau
+        // không bao giờ vào coaching. Chỉ cho tạo khi tháng đã khép; readiness vẫn xem được tháng đang chạy.
+        if (!readiness.month().isBefore(LocalDate.now().withDayOfMonth(1))) {
+            throw new BusinessException("AI_MONTH_NOT_CLOSED", "Coaching can only be generated for a completed month.");
+        }
         if (!readiness.ready()) {
             throw new BusinessException("Teacher coaching is not ready: " + String.join(",", readiness.gaps()));
         }
@@ -190,6 +196,56 @@ public class TeacherCoachingServiceImpl implements TeacherCoachingService {
                 ((Number) row[0]).intValue(), String.valueOf(row[1]), longValue(row[2]), longValue(row[3]))).toList();
         int total = classes.stream().mapToInt(item -> Math.toIntExact(item.missingNoteCount())).sum();
         return new MissingDataSummary(teacherId, effectiveMonth, total, classes);
+    }
+
+    private static final String TOPIC_PREFIX = "topic:";
+    /** Chủ đề GV tác động được; học phí/cơ sở vật chất/khác không đưa vào coaching GV. */
+    private static final List<String> COACHING_TOPICS = List.of("TEACHER", "CURRICULUM", "COMMUNICATION", "SCHEDULE", "SAFETY");
+    private static final Map<String, String> TOPIC_LABELS = Map.of(
+            "TEACHER", "Family feedback: teaching", "CURRICULUM", "Family feedback: lesson content",
+            "COMMUNICATION", "Family feedback: communication", "SCHEDULE", "Family feedback: schedule",
+            "SAFETY", "Family feedback: safety");
+
+    /**
+     * AI_INSIGHTS_PROPOSAL §4.4: chủ đề review đã phân loại ở E2/E3 cho lớp/buổi/GV này trong tháng.
+     * BE đếm tích cực/tiêu cực theo chủ đề — AI chỉ được cite id {@code topic:*}, không thấy nội dung review.
+     */
+    private List<Evidence> reviewTopicEvidence(Integer rootTenantId, Integer teacherId, LocalDateTime from, LocalDateTime toExclusive) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                SELECT t.topic,
+                       COUNT(*) FILTER (WHERE c.sentiment = 'POSITIVE'),
+                       COUNT(*) FILTER (WHERE c.sentiment = 'NEGATIVE')
+                FROM satisfaction_feedback_classifications c
+                JOIN reviews r ON c.source_type = 'REVIEW' AND c.source_id = CAST(r.id AS varchar)
+                CROSS JOIN LATERAL jsonb_array_elements_text(c.topics) AS t(topic)
+                WHERE c.status = 'CLASSIFIED'
+                  AND r.partner_id = :rootId
+                  AND r.created_at >= :from
+                  AND r.created_at < :toExclusive
+                  AND (
+                    (r.target_type = 'TEACHER' AND r.target_id = :teacherId)
+                    OR (r.target_type = 'CLASS' AND r.target_id IN (SELECT cl.id FROM classes cl WHERE cl.teacher_id = :teacherId))
+                    OR (r.target_type = 'SESSION' AND r.target_id IN (SELECT s.id FROM class_schedules s WHERE s.teacher_id = :teacherId))
+                  )
+                GROUP BY t.topic
+                """)
+                .setParameter("rootId", rootTenantId).setParameter("teacherId", teacherId)
+                .setParameter("from", from).setParameter("toExclusive", toExclusive)
+                .getResultList();
+        List<Evidence> items = new ArrayList<>();
+        for (Object[] row : rows) {
+            String topic = String.valueOf(row[0]);
+            if (!COACHING_TOPICS.contains(topic)) continue;
+            long positive = longValue(row[1]);
+            long negative = longValue(row[2]);
+            if (positive + negative == 0) continue;
+            String direction = negative > positive ? "negative" : positive > negative ? "positive" : "neutral";
+            items.add(new Evidence(TOPIC_PREFIX + topic, "review_topic", TOPIC_LABELS.get(topic), direction,
+                    positive + " positive · " + negative + " negative"));
+        }
+        items.sort(java.util.Comparator.comparing(Evidence::id));
+        return items;
     }
 
     private ReviewStats reviewStats(Integer rootTenantId, Integer teacherId, LocalDateTime from, LocalDateTime toExclusive) {
@@ -316,7 +372,8 @@ public class TeacherCoachingServiceImpl implements TeacherCoachingService {
         body.put("output_lang", lang);
         body.put("month", readiness.month().toString().substring(0, 7));
         body.put("metrics", aiMetrics(readiness.metrics()));
-        body.put("metric_signals", readiness.evidence().stream().map(item -> Map.<String, Object>of(
+        body.put("metric_signals", readiness.evidence().stream()
+                .filter(item -> item.id().startsWith("metric:")).map(item -> Map.<String, Object>of(
                 "code", item.metric(),
                 "direction", aiDirection(item.direction()),
                 "label", item.label(),
@@ -324,7 +381,7 @@ public class TeacherCoachingServiceImpl implements TeacherCoachingService {
         )).toList());
         body.put("evidence", readiness.evidence().stream().map(item -> Map.<String, Object>of(
                 "id", item.id(),
-                "kind", "METRIC",
+                "kind", item.id().startsWith(TOPIC_PREFIX) ? "REVIEW_TOPIC" : "METRIC",
                 "sentiment", aiSentiment(item.direction()),
                 "summary", item.label() + ": " + item.value()
         )).toList());

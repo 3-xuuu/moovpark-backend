@@ -650,6 +650,16 @@ public class Endpoints {
             "/api/churn-risks", "/api/churn-risks/**",
     };
 
+    /** Monday executive summaries (F4.2) — root owner only, read-only history. */
+    public static final String[] EXECUTIVE_SUMMARY_ROUTES = {
+            "/api/executive-summaries", "/api/executive-summaries/**",
+    };
+
+    /** End-of-course renewal suggestions (AI Insights §3). Deterministic, internal staff only. */
+    public static final String[] COURSE_RENEWAL_ROUTES = {
+            "/api/course-renewals", "/api/course-renewals/**",
+    };
+
     /** Internal satisfaction evidence and aggregates. Parent and teacher access stays forbidden. */
     public static final String[] SATISFACTION_INSIGHT_ROUTES = {
             "/api/satisfaction-insights", "/api/satisfaction-insights/**",

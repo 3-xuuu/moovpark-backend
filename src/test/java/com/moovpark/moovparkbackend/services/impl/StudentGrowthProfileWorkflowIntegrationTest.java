@@ -115,6 +115,13 @@ class StudentGrowthProfileWorkflowIntegrationTest {
                 .containsExactly(fixture.candidateCourse().getId());
         assertThat(String.valueOf(body.getValue().get("session_notes_sample")))
                 .doesNotContain("Lan").contains("[classmate]");
+        // §2.4: chuyên cần theo quý do BE đếm; fixture có 8 buổi PRESENT, không MoovPass.
+        List<Map<String, Object>> attendance = (List<Map<String, Object>>) body.getValue().get("attendance_by_term");
+        assertThat(attendance).isNotEmpty();
+        assertThat(attendance.stream().mapToInt(term -> (Integer) term.get("present")).sum()).isEqualTo(8);
+        assertThat(attendance).allSatisfy(term -> assertThat((Integer) term.get("absent")).isZero());
+        assertThat(body.getValue()).containsKey("homework_by_term");
+        assertThat(body.getValue().get("moovpass")).isNull();
 
         var invalidRoadmap = new ArrayList<>(created.roadmap());
         invalidRoadmap.set(0, new RoadmapStep("1-3m", "Củng cố.", List.of(""), List.of("Ôn tập."), null));

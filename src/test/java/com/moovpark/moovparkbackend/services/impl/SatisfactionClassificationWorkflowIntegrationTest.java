@@ -129,11 +129,11 @@ class SatisfactionClassificationWorkflowIntegrationTest {
                 """));
 
         var dashboard = satisfactionInsightService.dashboard(fixture.root().getId(), null,
-                fixture.branch().getId(), java.time.LocalDate.of(2026, 10, 1), java.time.LocalDate.of(2026, 10, 31));
+                fixture.branch().getId(), java.time.LocalDate.of(2026, 9, 1), java.time.LocalDate.of(2026, 9, 30));
         var first = satisfactionInsightService.generateMonthlySummary(fixture.root().getId(), null,
-                fixture.branch().getId(), java.time.LocalDate.of(2026, 10, 1));
+                fixture.branch().getId(), java.time.LocalDate.of(2026, 9, 1));
         var second = satisfactionInsightService.generateMonthlySummary(fixture.root().getId(), null,
-                fixture.branch().getId(), java.time.LocalDate.of(2026, 10, 20));
+                fixture.branch().getId(), java.time.LocalDate.of(2026, 9, 20));
 
         assertThat(dashboard.total()).isEqualTo(10);
         assertThat(dashboard.averageRating()).isEqualTo(3.0);
@@ -142,6 +142,17 @@ class SatisfactionClassificationWorkflowIntegrationTest {
         assertThat(first.id()).isEqualTo(second.id());
         assertThat(monthlySummaryRepository.findAll()).hasSize(1);
         verify(aiServiceClient, times(1)).satisfactionSummary(any());
+    }
+
+    @Test
+    void monthlySummaryRejectsTheMonthStillInProgress() {
+        Fixture fixture = fixture();
+        java.time.LocalDate currentMonth = java.time.LocalDate.now().withDayOfMonth(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> satisfactionInsightService.generateMonthlySummary(
+                        fixture.root().getId(), null, fixture.branch().getId(), currentMonth))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class)
+                .hasMessageContaining("completed month");
+        verify(aiServiceClient, times(0)).satisfactionSummary(any());
     }
 
     @Test
@@ -210,7 +221,7 @@ class SatisfactionClassificationWorkflowIntegrationTest {
                                                             SatisfactionSentiment sentiment, String summary) {
         return SatisfactionFeedbackClassification.builder().rootTenantId(fixture.root().getId())
                 .branchId(fixture.branch().getId()).sourceType(SatisfactionSourceType.REVIEW).sourceId(id)
-                .rating(rating).feedbackAt(LocalDateTime.of(2026, 10, Integer.parseInt(id), 8, 0))
+                .rating(rating).feedbackAt(LocalDateTime.of(2026, 9, Integer.parseInt(id), 8, 0))
                 .topics(List.of(sentiment == SatisfactionSentiment.POSITIVE ? "TEACHER" : "COMMUNICATION"))
                 .sentiment(sentiment).summary(summary).status("CLASSIFIED").build();
     }

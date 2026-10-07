@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.repositories.DataDeletionRequestRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.DataDeletionRequestService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -31,6 +33,9 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
     private final StudentRepository studentRepository;
     /** B7 (plan AI_SERVICE): xoá luôn lịch sử chat Moov AI của phụ huynh (customer_id = parent.id). */
     private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Override
     @Transactional
@@ -105,6 +110,7 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         student.setCccd(null);
         student.setDescriptionJson(null);
         studentRepository.save(student);
+        purgeAiDerivedData(student.getId());
 
         request.setStatus(DataDeletionRequestStatus.COMPLETED);
         request.setResolvedAt(LocalDateTime.now());
@@ -143,5 +149,46 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
             throw new BusinessException("The request has already been processed (status: " + request.getStatus() + ").");
         }
         return request;
+    }
+
+    /**
+     * AI_INSIGHTS_PROPOSAL §5.5: văn bản AI viết về trẻ là dữ liệu cá nhân, phải xoá cùng tên.
+     *
+     * WHY xoá hồ sơ phát triển nhưng chỉ XOÁ CHỮ ở churn/satisfaction?
+     * -> Hồ sơ phát triển là mô tả cá nhân thuần (tổng quan, phong cách học, lộ trình) —
+     *    không có số liệu nào khác cần giữ; consultation con bị xoá theo ON DELETE CASCADE,
+     *    lead CRM đã tạo vẫn giữ như mọi lead khác.
+     * -> Snapshot churn còn điểm/tín hiệu/outcome 60 ngày dùng cho thống kê giữ chân; chỉ
+     *    lý do, cách tiếp cận, nháp tin và ghi chú xử lý là văn bản về trẻ.
+     * -> Phân loại hài lòng giữ topic/sentiment cho thống kê tháng; chỉ bỏ câu tóm tắt AI.
+     * Nháp ghi chú giọng nói chứa tên + nhận xét của cả buổi → xoá cả bản nháp; ghi chú thật
+     * đã nằm ở attendance (ngoài phạm vi AI, giống report/hoá đơn ở trên).
+     */
+    private void purgeAiDerivedData(Integer studentId) {
+        int profiles = entityManager.createNativeQuery(
+                        "DELETE FROM student_growth_profiles WHERE student_id = :studentId")
+                .setParameter("studentId", studentId).executeUpdate();
+        int churn = entityManager.createNativeQuery("""
+                        UPDATE student_churn_risk_snapshots
+                        SET reason = NULL, approach = '[]', message_draft = NULL, handling_note = NULL,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE student_id = :studentId
+                        """)
+                .setParameter("studentId", studentId).executeUpdate();
+        int satisfaction = entityManager.createNativeQuery("""
+                        UPDATE satisfaction_feedback_classifications c
+                        SET summary = NULL, updated_at = CURRENT_TIMESTAMP
+                        FROM reviews r
+                        WHERE c.source_type = 'REVIEW' AND c.source_id = CAST(r.id AS varchar)
+                          AND r.student_id = :studentId
+                        """)
+                .setParameter("studentId", studentId).executeUpdate();
+        int voice = entityManager.createNativeQuery("""
+                        DELETE FROM voice_note_drafts
+                        WHERE notes_json @> CAST(:match AS jsonb)
+                        """)
+                .setParameter("match", "[{\"studentId\":" + studentId + "}]").executeUpdate();
+        log.info("Purged AI data for student {}: growthProfiles={}, churnSnapshots={}, satisfaction={}, voiceDrafts={}",
+                studentId, profiles, churn, satisfaction, voice);
     }
 }
