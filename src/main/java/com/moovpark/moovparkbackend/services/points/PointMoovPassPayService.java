@@ -99,7 +99,7 @@ public class PointMoovPassPayService {
         int points = pointsFor(request.getTotalAmount(), program);
         PointWallet wallet = walletService.getOrCreate(owner.rootId(), PointWalletOwnerType.PARENT, owner.id());
         String label = "Nạp %d buổi MoovPass%s".formatted(sessions,
-                key.getChildName() != null ? " — " + key.getChildName() : "");
+                key.displayChildName() != null ? " — " + key.displayChildName() : "");
 
         PointOrder order = orderRepository.save(PointOrder.builder()
                 .rootPartnerId(root.getId())

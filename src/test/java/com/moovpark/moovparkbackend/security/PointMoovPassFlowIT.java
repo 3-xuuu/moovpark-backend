@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.MoovPassSource;
@@ -55,6 +56,26 @@ class PointMoovPassFlowIT extends RoleAuditTestSupport {
     @BeforeEach
     void planAllowsPoints() {
         when(planQuotaValidator.isFeatureAllowed(any(), any())).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("Thẻ của học viên đã đăng ký (child_name trống): app phụ huynh và quầy thấy tên học viên")
+    void cardOfEnrolledStudentShowsStudentName() throws Exception {
+        Shop s = shop("PtCardStu");
+        User parent = parentOf(s.complex());
+        Integer parentId = parentRepository.findByUserId(parent.getId()).orElseThrow().getId();
+        Student student = studentOf(s.complex(), parentId);
+        MoovPassKey card = card(s.complex(), parentId, null);
+        card.setStudentId(student.getId());
+        keyRepository.save(card);
+
+        JsonNode cards = json(call(get("/api/app/points/cards"), parent, 200));
+        assertEquals(student.getFullName(), cards.get(0).get("childName").asText());
+
+        call(put("/api/app/points/cards/" + card.getId()).content("{\"enabled\":true,\"dailyLimitPoints\":50}"), parent, 200);
+        JsonNode preview = json(call(post("/api/partner/points/pos/resolve")
+                .content(resolveBody(card.getKeyCode(), s)), staffOf(s.complex(), StaffRole.RECEPTION), 200));
+        assertEquals(student.getFullName(), preview.get("childName").asText());
     }
 
     @Test

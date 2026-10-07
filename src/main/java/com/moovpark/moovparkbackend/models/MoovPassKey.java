@@ -297,6 +297,18 @@ public class MoovPassKey extends BaseEntity {
         return "unused";
     }
 
+    /**
+     * Tên bé để hiển thị. WHY: {@code childName} chỉ có ở pass bán lẻ tại quầy; thẻ của học viên đã đăng ký
+     * gắn {@code student_id} và để trống {@code childName} — đọc mỗi cột đó thì app phụ huynh hiện "—".
+     */
+    @Transient
+    public String displayChildName() {
+        if (student != null && student.getFullName() != null && !student.getFullName().isBlank()) {
+            return student.getFullName();
+        }
+        return childName;
+    }
+
     /** WHY: Tên staff quét cuối cùng — dùng cho dashboard hiển thị. */
     @Transient
     public String getLastScannedStaffName() {

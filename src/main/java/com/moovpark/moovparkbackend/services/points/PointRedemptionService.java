@@ -248,7 +248,7 @@ public class PointRedemptionService {
             PointWallet wallet = card.wallet();
             return new PayTokenPreview(ownerResolver.nameOf(wallet.getOwnerType(), wallet.getOwnerId()),
                     wallet.getOwnerType(), wallet.getPaidBalance(), isLeased(seller) ? 0 : wallet.getBonusBalance(),
-                    card.remainingToday(), null, program.getUnitName(), card.key().getChildName());
+                    card.remainingToday(), null, program.getUnitName(), card.key().displayChildName());
         }
         PointWallet wallet = usableTokenWallet(token, root);
         // Không trừ lô hết hạn ở đây (GET không ghi) — lõi ví trừ lúc charge; số này có thể cao hơn vài điểm

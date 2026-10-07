@@ -74,7 +74,7 @@ public class PointCardService {
         return keys.stream().map(k -> {
             PointCardSetting s = settings.get(k.getId());
             int limit = s != null ? s.getDailyLimitPoints() : defaultLimit(cap);
-            return new CardView(k.getId(), tail(k.getKeyCode()), k.getChildName(), s != null && s.isEnabled(),
+            return new CardView(k.getId(), tail(k.getKeyCode()), k.displayChildName(), s != null && s.isEnabled(),
                     limit, usedToday(k.getId()), cap);
         }).toList();
     }
@@ -101,7 +101,7 @@ public class PointCardService {
         settingRepository.save(setting);
         log.info("Points card setting saved: key={}, wallet={}, enabled={}, dailyLimit={}",
                 keyId, wallet.getId(), enabled, dailyLimitPoints);
-        return new CardView(key.getId(), tail(key.getKeyCode()), key.getChildName(), enabled, dailyLimitPoints,
+        return new CardView(key.getId(), tail(key.getKeyCode()), key.displayChildName(), enabled, dailyLimitPoints,
                 usedToday(keyId), cap);
     }
 
