@@ -399,7 +399,10 @@ public class SecurityConfig {
                 "Content-Type",
                 "Accept",
                 "X-Requested-With",
-                "Origin"));
+                "Origin",
+                // Quầy thu điểm gửi kèm khoá chống trừ 2 lần (PointCounterController#charge).
+                // Thiếu ở đây thì preflight từ admin / staff web bị từ chối → không trừ được điểm.
+                "Idempotency-Key"));
         config.setExposedHeaders(List.of("Authorization", "X-Total-Count"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L); // pre-flight cache 1h

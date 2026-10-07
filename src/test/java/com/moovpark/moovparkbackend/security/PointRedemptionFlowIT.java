@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -61,6 +62,18 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     @BeforeEach
     void planAllowsPoints() {
         when(planQuotaValidator.isFeatureAllowed(any(), any())).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("CORS: preflight từ admin web cho phép header Idempotency-Key của quầy trừ điểm")
+    void preflightAllowsIdempotencyKey() throws Exception {
+        MvcResult r = mockMvc.perform(options("/api/partner/points/pos/orders")
+                        .header("Origin", "https://admin.moovpark.com")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key"))
+                .andReturn();
+        assertEquals(200, r.getResponse().getStatus());
+        assertThat(r.getResponse().getHeader("Access-Control-Allow-Headers")).containsIgnoringCase("idempotency-key");
     }
 
     @Test
