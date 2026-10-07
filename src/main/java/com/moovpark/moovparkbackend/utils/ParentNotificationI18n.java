@@ -59,7 +59,9 @@ public final class ParentNotificationI18n {
         /** W6: SCORE {0}=tên bé, {1}=điểm chấm, {2}=điểm thưởng, {3}=đơn vị. TEACHER {0}=bé, {1}=giáo viên, {2}=điểm, {3}=đơn vị, {4}=lý do. */
         POINTS_REWARD_SCORE_BODY, POINTS_REWARD_TEACHER_BODY,
         /** REPORT {0}=tên bé, {1}=% báo cáo, {2}=điểm thưởng, {3}=đơn vị. */
-        POINTS_REWARD_REPORT_BODY
+        POINTS_REWARD_REPORT_BODY,
+        /** Khảo sát cuối khóa (AI Insights §6.2 mục 6). {0}=tên lớp. */
+        COURSE_SURVEY_TITLE, COURSE_SURVEY_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -82,6 +84,24 @@ public final class ParentNotificationI18n {
     }
 
     static {
+        reg(Key.COURSE_SURVEY_TITLE,
+                "Chia sẻ cảm nhận về khóa học",
+                "Tell us about the course",
+                "分享您对课程的感受",
+                "บอกเราเกี่ยวกับคอร์สเรียน",
+                "Ceritakan pendapat Anda tentang kursus",
+                "Kongsi pendapat anda tentang kursus",
+                "Donnez votre avis sur le cours",
+                "Cuéntanos tu opinión del curso");
+        reg(Key.COURSE_SURVEY_BODY,
+                "Lớp %s vừa kết thúc. 3 câu hỏi ngắn, chưa tới 1 phút.",
+                "Class %s has just finished. Three quick questions, under a minute.",
+                "%s 班已结课。3 个简短问题，不到 1 分钟。",
+                "คลาส %s เพิ่งจบลง ตอบ 3 คำถามสั้น ๆ ไม่ถึง 1 นาที",
+                "Kelas %s baru saja selesai. Tiga pertanyaan singkat, kurang dari 1 menit.",
+                "Kelas %s baru sahaja tamat. Tiga soalan ringkas, kurang daripada 1 minit.",
+                "La classe %s vient de se terminer. Trois questions rapides, moins d'une minute.",
+                "La clase %s acaba de terminar. Tres preguntas rápidas, menos de un minuto.");
         reg(Key.REG_APPROVED_TITLE,
                 "Đơn đăng ký đã được duyệt",
                 "Registration approved",

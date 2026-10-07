@@ -188,7 +188,22 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
                         WHERE notes_json @> CAST(:match AS jsonb)
                         """)
                 .setParameter("match", "[{\"studentId\":" + studentId + "}]").executeUpdate();
-        log.info("Purged AI data for student {}: growthProfiles={}, churnSnapshots={}, satisfaction={}, voiceDrafts={}",
-                studentId, profiles, churn, satisfaction, voice);
+        // Khảo sát cuối khóa: giữ điểm cho thống kê, bỏ góp ý tự do; khảo sát chưa trả lời thì huỷ luôn.
+        int surveys = entityManager.createNativeQuery("""
+                        UPDATE course_end_surveys
+                        SET comment = NULL, status = CASE WHEN status = 'PENDING' THEN 'EXPIRED' ELSE status END
+                        WHERE student_id = :studentId
+                        """)
+                .setParameter("studentId", studentId).executeUpdate();
+        int surveySummaries = entityManager.createNativeQuery("""
+                        UPDATE satisfaction_feedback_classifications c
+                        SET summary = NULL, updated_at = CURRENT_TIMESTAMP
+                        FROM course_end_surveys s
+                        WHERE c.source_type = 'COURSE_SURVEY' AND c.source_id = CAST(s.id AS varchar)
+                          AND s.student_id = :studentId
+                        """)
+                .setParameter("studentId", studentId).executeUpdate();
+        log.info("Purged AI data for student {}: growthProfiles={}, churnSnapshots={}, satisfaction={}, voiceDrafts={}, surveys={}",
+                studentId, profiles, churn, satisfaction + surveySummaries, voice, surveys);
     }
 }

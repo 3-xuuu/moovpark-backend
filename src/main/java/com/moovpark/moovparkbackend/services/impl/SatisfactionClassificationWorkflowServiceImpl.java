@@ -56,6 +56,9 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
     private final AiServiceClient aiServiceClient;
     private final NotificationService notificationService;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     @Override
     public BatchResult runAll(LocalDateTime from) {
         BatchResult total = new BatchResult(0, 0, 0, 0, 0);
@@ -138,7 +141,36 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
                     item.getPartnerId(), item.getRating(), item.getContent(), item.getCreatedAt(), null, null));
         }
         collectChatCandidates(rootId, partnerIds, from, result);
+        collectSurveyCandidates(rootId, from, result);
         return result;
+    }
+
+    /**
+     * Khảo sát cuối khóa đã trả lời (§6.2 mục 6). Không có góp ý thì dựng câu tóm tắt từ 3 câu trả lời
+     * để classifier vẫn gán được sentiment; rating = mức hài lòng chung. Gắn về CLASS như review lớp.
+     */
+    private void collectSurveyCandidates(Integer rootId, LocalDateTime from, List<Candidate> result) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                SELECT s.id, COALESCE(s.branch_id, s.root_tenant_id), s.overall_rating, s.teacher_rating,
+                       s.continue_intent, s.comment, s.answered_at, s.class_id
+                FROM course_end_surveys s
+                WHERE s.root_tenant_id = :rootId AND s.status = 'ANSWERED' AND s.answered_at >= :from
+                  AND NOT EXISTS (SELECT 1 FROM satisfaction_feedback_classifications c
+                                  WHERE c.source_type = 'COURSE_SURVEY' AND c.source_id = CAST(s.id AS varchar))
+                ORDER BY s.answered_at, s.id
+                LIMIT :limit
+                """).setParameter("rootId", rootId).setParameter("from", from)
+                .setParameter("limit", REVIEW_CANDIDATE_LIMIT).getResultList();
+        for (Object[] row : rows) {
+            int overall = ((Number) row[2]).intValue();
+            String comment = textOrNull(row[5] == null ? null : com.fasterxml.jackson.databind.node.TextNode.valueOf((String) row[5]));
+            String text = "Course-end survey: overall " + overall + "/5, teacher " + ((Number) row[3]).intValue()
+                    + "/5, plans to continue: " + row[4] + (comment == null ? "." : ". Comment: " + comment);
+            LocalDateTime answeredAt = row[6] instanceof java.sql.Timestamp ts ? ts.toLocalDateTime() : (LocalDateTime) row[6];
+            result.add(new Candidate(SatisfactionSourceType.COURSE_SURVEY, String.valueOf(((Number) row[0]).intValue()),
+                    ((Number) row[1]).intValue(), overall, text, answeredAt, "CLASS", ((Number) row[7]).intValue()));
+        }
     }
 
     private void collectChatCandidates(Integer rootId, List<Integer> partnerIds, LocalDateTime from,
