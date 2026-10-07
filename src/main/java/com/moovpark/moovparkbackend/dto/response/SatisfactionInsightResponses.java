@@ -42,4 +42,12 @@ public final class SatisfactionInsightResponses {
                                   String sentiment, String summary, LocalDate date) {}
     public record MonthlySummary(Integer id, LocalDate month, List<String> topPraises, List<String> recurringIssues,
                                  List<String> representativeSourceIds, String model) {}
+
+    /**
+     * Khảo sát cuối khóa trong kỳ (theo ngày gửi). responseRate = answered / sent, null khi chưa gửi.
+     * Điểm trung bình chỉ tính trên khảo sát đã trả lời.
+     */
+    public record CourseSurveyStats(LocalDate from, LocalDate to, long sent, long answered, long pending, long expired,
+                                    Double responseRate, Double averageOverall, Double averageTeacher,
+                                    long continueYes, long continueMaybe, long continueNo) {}
 }

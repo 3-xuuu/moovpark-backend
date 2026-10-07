@@ -11,5 +11,8 @@ public interface SatisfactionInsightService {
     Readiness readiness(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId,
                         LocalDate from, LocalDate to);
     Dashboard dashboard(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId, LocalDate from, LocalDate to);
+
+    com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.CourseSurveyStats courseSurveyStats(
+            Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId, LocalDate from, LocalDate to);
     MonthlySummary generateMonthlySummary(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId, LocalDate month);
 }

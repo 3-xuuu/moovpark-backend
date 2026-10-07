@@ -26,6 +26,7 @@ class CourseRenewalIT extends RoleAuditTestSupport {
     @Autowired CourseRenewalService courseRenewalService;
     @Autowired CourseRepository courseRepository;
     @Autowired AcademicProgramRepository programRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Test
     void suggestsAgeMatchedNextCourseOnlyForClassesAboutToEnd() {
@@ -77,6 +78,46 @@ class CourseRenewalIT extends RoleAuditTestSupport {
         var missing = endingClass.students().stream().filter(s -> s.studentId().equals(noBirthDate.getId())).findFirst().orElseThrow();
         assertThat(missing.missingBirthDate()).isTrue();
         assertThat(missing.suggestions()).isEmpty();
+    }
+
+    @Test
+    void recentlyClosedClassShowsParentSurveyIntent() {
+        LocalDate today = LocalDate.now();
+        Partner root = rootCenter("renewal-survey");
+        AcademicProgram program = programRepository.save(AcademicProgram.builder()
+                .partnerId(root.getId()).name("Art").build());
+        Course current = courseRepository.save(Course.builder().partnerId(root.getId()).programId(program.getId())
+                .title("Art 1").minAge(6).maxAge(10).build());
+        Integer teacherId = teacherIdOf(teacherOf(root));
+        ClassEntity closed = classOf(root);
+        session(closed, current, teacherId, root, today.minusDays(10));
+        closed.setClosedAt(today.minusDays(3).atStartOfDay());
+        classRepository.save(closed);
+        ClassEntity closedLongAgo = classOf(root);
+        session(closedLongAgo, current, teacherId, root, today.minusDays(60));
+        closedLongAgo.setClosedAt(today.minusDays(40).atStartOfDay());
+        classRepository.save(closedLongAgo);
+        User parentUser = parentOf(root);
+        Integer parentId = parentRepository.findByUserId(parentUser.getId()).orElseThrow().getId();
+        Student child = studentOf(root, parentId);
+        enrollStudent(child, closed);
+        enrollStudent(child, closedLongAgo);
+        jdbcTemplate.update("""
+                INSERT INTO course_end_surveys(root_tenant_id, class_id, student_id, parent_id, status, overall_rating,
+                    teacher_rating, continue_intent, answered_at, expires_at)
+                VALUES (?, ?, ?, ?, 'ANSWERED', 5, 5, 'YES', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '10 days')
+                """, root.getId(), closed.getId(), child.getId(), parentId);
+
+        var classes = courseRenewalService.endingClasses(root.getId(), null, today);
+
+        assertThat(classes).extracting(CourseRenewalService.EndingClass::classId)
+                .contains(closed.getId()).doesNotContain(closedLongAgo.getId());
+        var endingClass = classes.stream().filter(c -> c.classId().equals(closed.getId())).findFirst().orElseThrow();
+        assertThat(endingClass.closed()).isTrue();
+        assertThat(endingClass.students()).singleElement().satisfies(student -> {
+            assertThat(student.continueIntent()).isEqualTo("YES");
+            assertThat(student.surveyStatus()).isEqualTo("ANSWERED");
+        });
     }
 
     @Test

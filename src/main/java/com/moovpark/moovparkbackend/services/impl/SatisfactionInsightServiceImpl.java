@@ -55,6 +55,9 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
     private final SatisfactionMonthlySummaryRepository monthlySummaryRepository;
     private final AiServiceClient aiServiceClient;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     @Override
     @Transactional(readOnly = true)
     public Readiness readiness(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId,
@@ -239,6 +242,42 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
         if (from.plusDays(MAX_PERIOD_DAYS - 1L).isBefore(to)) {
             throw new BusinessException("Satisfaction period cannot exceed 366 days.");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.CourseSurveyStats courseSurveyStats(
+            Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId, LocalDate from, LocalDate to) {
+        LocalDate effectiveTo = to == null ? LocalDate.now() : to;
+        LocalDate effectiveFrom = from == null ? effectiveTo.withDayOfMonth(1) : from;
+        validatePeriod(effectiveFrom, effectiveTo);
+        Integer branchId = effectiveBranch(rootTenantId, callerBranchId, requestedBranchId);
+        // Tỉ lệ phản hồi tính theo ngày GỬI: khảo sát gửi cuối tháng mà trả lời đầu tháng sau vẫn thuộc tháng gửi.
+        Object[] row = (Object[]) entityManager.createNativeQuery("""
+                SELECT COUNT(*),
+                       COUNT(*) FILTER (WHERE status = 'ANSWERED'),
+                       COUNT(*) FILTER (WHERE status = 'PENDING'),
+                       COUNT(*) FILTER (WHERE status = 'EXPIRED'),
+                       AVG(overall_rating) FILTER (WHERE status = 'ANSWERED'),
+                       AVG(teacher_rating) FILTER (WHERE status = 'ANSWERED'),
+                       COUNT(*) FILTER (WHERE continue_intent = 'YES'),
+                       COUNT(*) FILTER (WHERE continue_intent = 'MAYBE'),
+                       COUNT(*) FILTER (WHERE continue_intent = 'NO')
+                FROM course_end_surveys
+                WHERE root_tenant_id = :rootId
+                  AND (CAST(:branchId AS integer) IS NULL OR branch_id = :branchId)
+                  AND sent_at >= :from AND sent_at < :toExclusive
+                """).setParameter("rootId", rootTenantId).setParameter("branchId", branchId)
+                .setParameter("from", effectiveFrom.atStartOfDay()).setParameter("toExclusive", effectiveTo.plusDays(1).atStartOfDay())
+                .getSingleResult();
+        long sent = value((Number) row[0]);
+        long answered = value((Number) row[1]);
+        return new com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.CourseSurveyStats(
+                effectiveFrom, effectiveTo, sent, answered, value((Number) row[2]), value((Number) row[3]),
+                sent == 0 ? null : round(answered * 100.0 / sent),
+                row[4] == null ? null : round(((Number) row[4]).doubleValue()),
+                row[5] == null ? null : round(((Number) row[5]).doubleValue()),
+                value((Number) row[6]), value((Number) row[7]), value((Number) row[8]));
     }
 
     private Integer effectiveBranch(Integer rootTenantId, Integer callerBranchId, Integer requestedBranchId) {

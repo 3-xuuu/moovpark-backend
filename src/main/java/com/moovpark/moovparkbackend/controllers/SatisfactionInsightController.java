@@ -54,6 +54,18 @@ public class SatisfactionInsightController {
         return ResponseEntity.ok(satisfactionInsightService.dashboard(caller.rootId(), caller.branchId(), branchId, from, to));
     }
 
+    @GetMapping("/course-surveys")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Course-end survey response rate, ratings and continue intent")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.CourseSurveyStats> courseSurveys(
+            @RequestParam(required = false) Integer branchId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @AuthenticationPrincipal User user) {
+        CallerContext caller = callerContextService.resolve(user);
+        return ResponseEntity.ok(satisfactionInsightService.courseSurveyStats(caller.rootId(), caller.branchId(), branchId, from, to));
+    }
+
     @PostMapping("/monthly-summary")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     public ResponseEntity<MonthlySummary> monthlySummary(@RequestParam LocalDate month,

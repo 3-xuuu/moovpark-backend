@@ -60,21 +60,22 @@ public class CourseRenewalServiceImpl implements CourseRenewalService {
         @SuppressWarnings("unchecked")
         List<Object[]> classRows = entityManager.createNativeQuery("""
                 SELECT c.id, c.class_name, MAX(cs.partner_id), MAX(cs.course_id),
-                       COUNT(*) FILTER (WHERE cs.date >= :today), MAX(cs.date)
+                       COUNT(*) FILTER (WHERE cs.date >= :today), MAX(cs.date), c.closed_at IS NOT NULL
                 FROM classes c
                 JOIN class_schedules cs ON cs.class_id = c.id
                 JOIN partners p ON p.id = cs.partner_id
-                WHERE c.closed_at IS NULL
+                WHERE (c.closed_at IS NULL OR c.closed_at >= :closedSince)
                   AND (cs.status IS NULL OR cs.status <> 'CANCELLED')
                   AND (CAST(:branchId AS integer) IS NULL OR cs.partner_id = :branchId)
                   AND (p.id = :rootId OR p.parent_id = :rootId)
-                GROUP BY c.id, c.class_name
+                GROUP BY c.id, c.class_name, c.closed_at
                 HAVING COUNT(*) FILTER (WHERE cs.date >= :today) <= :maxRemaining
                    AND COUNT(*) FILTER (WHERE cs.date < :today) > 0
                 ORDER BY COUNT(*) FILTER (WHERE cs.date >= :today), MAX(cs.date), c.id
                 """)
                 .setParameter("today", today).setParameter("branchId", branchId)
                 .setParameter("rootId", rootTenantId).setParameter("maxRemaining", MAX_REMAINING_SESSIONS)
+                .setParameter("closedSince", today.minusDays(CLOSED_LOOKBACK_DAYS).atStartOfDay())
                 .getResultList();
         if (classRows.isEmpty()) return List.of();
         List<Integer> classIds = classRows.stream().map(row -> ((Number) row[0]).intValue()).toList();
@@ -119,6 +120,17 @@ public class CourseRenewalServiceImpl implements CourseRenewalService {
         Map<Integer, Course> coursesById = courseRepository.findAllById(courseIds).stream()
                 .collect(Collectors.toMap(Course::getId, Function.identity()));
 
+        // Câu trả lời "có học tiếp không" của khảo sát cuối khóa, theo (lớp, bé) — 1 câu cho mọi lớp.
+        Map<String, String[]> surveyByClassStudent = new HashMap<>();
+        @SuppressWarnings("unchecked")
+        List<Object[]> surveyRows = entityManager.createNativeQuery("""
+                SELECT class_id, student_id, continue_intent, status FROM course_end_surveys WHERE class_id IN (:classIds)
+                """).setParameter("classIds", classIds).getResultList();
+        for (Object[] survey : surveyRows) {
+            surveyByClassStudent.put(((Number) survey[0]).intValue() + ":" + ((Number) survey[1]).intValue(),
+                    new String[] {(String) survey[2], (String) survey[3]});
+        }
+
         Map<Integer, List<Object[]>> studentsByClass = studentRows.stream()
                 .collect(Collectors.groupingBy(row -> ((Number) row[0]).intValue(), LinkedHashMap::new, Collectors.toList()));
         List<EndingClass> result = new ArrayList<>();
@@ -127,13 +139,18 @@ public class CourseRenewalServiceImpl implements CourseRenewalService {
             Integer courseId = row[3] == null ? null : ((Number) row[3]).intValue();
             Course current = courseId == null ? null : coursesById.get(courseId);
             List<StudentRenewal> students = studentsByClass.getOrDefault(classId, List.of()).stream()
-                    .map(student -> renewal(student, today, offerings, coursesById,
-                            takenByStudent.getOrDefault(((Number) student[1]).intValue(), Set.of()),
-                            completedByStudent.getOrDefault(((Number) student[1]).intValue(), Set.of())))
+                    .map(student -> {
+                        StudentRenewal base = renewal(student, today, offerings, coursesById,
+                                takenByStudent.getOrDefault(((Number) student[1]).intValue(), Set.of()),
+                                completedByStudent.getOrDefault(((Number) student[1]).intValue(), Set.of()));
+                        String[] survey = surveyByClassStudent.get(classId + ":" + base.studentId());
+                        return survey == null ? base : new StudentRenewal(base.studentId(), base.studentName(), base.age(),
+                                base.missingBirthDate(), base.suggestions(), survey[0], survey[1]);
+                    })
                     .toList();
             result.add(new EndingClass(classId, (String) row[1], row[2] == null ? null : ((Number) row[2]).intValue(),
                     courseId, current == null ? null : current.getTitle(), ((Number) row[4]).intValue(),
-                    toLocalDate(row[5]), students));
+                    toLocalDate(row[5]), Boolean.TRUE.equals(row[6]), students));
         }
         return result;
     }
@@ -144,7 +161,7 @@ public class CourseRenewalServiceImpl implements CourseRenewalService {
         LocalDate birthDate = toLocalDate(row[3]);
         if (birthDate == null) {
             // Thiếu ngày sinh thì không lọc tuổi được → không gợi ý thay vì gợi ý sai độ tuổi.
-            return new StudentRenewal(studentId, (String) row[2], null, true, List.of());
+            return new StudentRenewal(studentId, (String) row[2], null, true, List.of(), null, null);
         }
         int age = Period.between(birthDate, today).getYears();
         Set<Integer> nextIds = new HashSet<>();
@@ -176,7 +193,7 @@ public class CourseRenewalServiceImpl implements CourseRenewalService {
                     return new CourseSuggestion(course.getId(), course.getTitle(), course.getLevel(), next, List.copyOf(reasons));
                 })
                 .toList();
-        return new StudentRenewal(studentId, (String) row[2], age, false, suggestions);
+        return new StudentRenewal(studentId, (String) row[2], age, false, suggestions, null, null);
     }
 
     /** Lớp đang mở còn chỗ trong phạm vi, mỗi khóa giữ một offering. Sĩ số tính bằng 1 câu GROUP BY. */

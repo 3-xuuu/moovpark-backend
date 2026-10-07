@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -78,6 +79,35 @@ class AiInsightsFollowUpIT extends RoleAuditTestSupport {
                 .singleElement().satisfies(item -> assertThat(item.direction()).isEqualTo("negative"));
         assertThat(readiness.evidence()).filteredOn(item -> item.id().equals("topic:TEACHER"))
                 .singleElement().satisfies(item -> assertThat(item.direction()).isEqualTo("positive"));
+    }
+
+    @Test
+    void courseSurveyStatsCountResponseRateAndIntent() throws Exception {
+        Partner root = rootCenter("survey-stats");
+        User parentUser = parentOf(root);
+        Integer parentId = parentRepository.findByUserId(parentUser.getId()).orElseThrow().getId();
+        ClassEntity clazz = classOf(root);
+        for (String status : List.of("ANSWERED", "ANSWERED", "PENDING", "EXPIRED")) {
+            Student child = studentOf(root, parentId);
+            boolean answered = status.equals("ANSWERED");
+            jdbc.update("""
+                    INSERT INTO course_end_surveys(root_tenant_id, class_id, student_id, parent_id, status, overall_rating,
+                        teacher_rating, continue_intent, answered_at, sent_at, expires_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '14 days')
+                    """, root.getId(), clazz.getId(), child.getId(), parentId, status,
+                    answered ? 4 : null, answered ? 5 : null, answered ? "YES" : null,
+                    answered ? java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()) : null);
+        }
+
+        mockMvc.perform(get("/api/satisfaction-insights/course-surveys").header("Authorization", bearer(ownerUserOf(root))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sent").value(4))
+                .andExpect(jsonPath("$.answered").value(2))
+                .andExpect(jsonPath("$.responseRate").value(50.0))
+                .andExpect(jsonPath("$.averageOverall").value(4.0))
+                .andExpect(jsonPath("$.continueYes").value(2));
+        mockMvc.perform(get("/api/satisfaction-insights/course-surveys").header("Authorization", bearer(parentUser)))
+                .andExpect(status().isForbidden());
     }
 
     private void classify(Partner root, Integer reviewId, String topics, String sentiment) {
