@@ -519,17 +519,44 @@ public class PayrollServiceImpl implements PayrollService {
         // Buổi dạy / khoản thu mà kỳ này trả: root → root + chi nhánh chưa tự chạy lương.
         List<Integer> coveredNodeIds = unit.coveredNodeIds();
         List<PayrollDeductionRule> activeRules = ruleRepository.findByPartnerIdAndIsActiveTrueOrderByIdAsc(unit.nodeId());
-        for (Subject subject : activeSubjects(unit)) {
-            Optional<PayrollItem> existingBase = itemRepository
-                    .findByPeriodIdAndSubjectTypeAndStaffIdAndItemType(
-                            payrollPeriod.getId(), subject.type(), subject.id(), PayrollItemType.BASE);
-            Optional<StaffCompensation> effective = compensationRepository.findEffectiveAt(
-                    subject.type(), subject.id(), unit.contractUnitsFor(subject.type()), asOf);
+        List<Subject> subjects = activeSubjects(unit);
+        // Nạp trước theo lô cho cả kỳ (trước: 4–6 câu cho MỖI người): dòng BASE đã có, hợp đồng hiệu lực,
+        // phụ cấp của hợp đồng, số buổi dạy. Vòng lặp chỉ ghi dòng của chính người đó nên dữ liệu nạp trước
+        // không bị vòng sau làm cũ; dòng BASE vừa tạo/xoá được cập nhật lại vào map.
+        Map<SubjectKey, List<PayrollItem>> basesBySubject = new HashMap<>();
+        for (PayrollItem i : itemRepository.findByPeriodIdAndItemType(payrollPeriod.getId(), PayrollItemType.BASE)) {
+            basesBySubject.computeIfAbsent(new SubjectKey(i.getSubjectType(), i.getStaffId()), k -> new ArrayList<>()).add(i);
+        }
+        Map<SubjectKey, List<StaffCompensation>> compsBySubject = new HashMap<>();
+        for (PayrollSubjectType type : PayrollSubjectType.values()) {
+            List<Integer> ids = subjects.stream().filter(sub -> sub.type() == type).map(Subject::id).distinct().toList();
+            if (ids.isEmpty()) continue;
+            for (StaffCompensation c : compensationRepository.findEffectiveAtForStaffIn(
+                    type, ids, unit.contractUnitsFor(type), asOf)) {
+                compsBySubject.computeIfAbsent(new SubjectKey(type, c.getStaffId()), k -> new ArrayList<>()).add(c);
+            }
+        }
+        List<Integer> compIds = compsBySubject.values().stream().flatMap(List::stream).map(StaffCompensation::getId).toList();
+        Map<Integer, List<CompensationAllowance>> allowancesByComp = compIds.isEmpty() ? Map.of()
+                : allowanceRepository.findByCompensationIdInOrderByIdAsc(compIds).stream()
+                        .collect(Collectors.groupingBy(CompensationAllowance::getCompensationId));
+        List<Integer> teacherIds = subjects.stream().filter(sub -> sub.type() == PayrollSubjectType.TEACHER)
+                .map(Subject::id).distinct().toList();
+        Map<Integer, Long> taughtByTeacher = new HashMap<>();
+        if (!teacherIds.isEmpty() && !coveredNodeIds.isEmpty()) {
+            for (Object[] row : classScheduleRepository.countTaughtSessionsGroupedByTeacher(teacherIds, coveredNodeIds, period, asOf)) {
+                taughtByTeacher.put((Integer) row[0], ((Number) row[1]).longValue());
+            }
+        }
+        for (Subject subject : subjects) {
+            SubjectKey subjectKey = new SubjectKey(subject.type(), subject.id());
+            Optional<PayrollItem> existingBase = single(basesBySubject.get(subjectKey));
+            Optional<StaffCompensation> effective = single(compsBySubject.get(subjectKey));
 
             // Giáo viên có buổi dạy ở đơn vị này mà chưa ký với đơn vị → không có dòng BASE.
             // Báo ra, vì sau P4.10 hợp đồng trụ sở không trả buổi dạy ở chi nhánh tự chạy lương.
             if (effective.isEmpty() && subject.type() == PayrollSubjectType.TEACHER) {
-                long taught = classScheduleRepository.countTaughtSessions(subject.id(), coveredNodeIds, period, asOf);
+                long taught = taughtByTeacher.getOrDefault(subject.id(), 0L);
                 if (taught > 0) {
                     warnings.add(subject.name() + ": taught " + taught
                             + " session(s) here but has no salary contract with this unit — not paid.");
@@ -547,7 +574,7 @@ public class PayrollServiceImpl implements PayrollService {
             // Phụ cấp/khấu trừ cố định của hợp đồng hiệu lực → 1 dòng/kỳ, bám hợp đồng khi DRAFT.
             Set<Integer> wantedAllowanceIds = new java.util.HashSet<>();
             if (effective.isPresent()) {
-                for (CompensationAllowance a : allowanceRepository.findByCompensationIdOrderByIdAsc(effective.get().getId())) {
+                for (CompensationAllowance a : allowancesByComp.getOrDefault(effective.get().getId(), List.of())) {
                     wantedAllowanceIds.add(a.getId());
                     PayrollItem existing = recurringByAllowance.remove(a.getId());
                     if (existing == null) {
@@ -585,7 +612,7 @@ public class PayrollServiceImpl implements PayrollService {
                 StaffCompensation comp = effective.get();
                 basePayType = comp.getPayType() == null ? PayrollPayType.MONTHLY : comp.getPayType();
                 if (comp.getPayType() == PayrollPayType.PER_SESSION) {
-                    long sessions = classScheduleRepository.countTaughtSessions(subject.id(), coveredNodeIds, period, asOf);
+                    long sessions = taughtByTeacher.getOrDefault(subject.id(), 0L);
                     workUnits = BigDecimal.valueOf(sessions);
                     baseAmount = comp.getBaseAmount().multiply(BigDecimal.valueOf(sessions));
                     baseNote = sessions + " x " + MONEY.format(comp.getBaseAmount());
@@ -602,6 +629,7 @@ public class PayrollServiceImpl implements PayrollService {
                 PayrollItem base = existingBase.get();
                 if (baseAmount == null) {
                     itemRepository.delete(base);
+                    basesBySubject.remove(subjectKey);
                 } else if (base.getAmount().compareTo(baseAmount) != 0
                         || !base.getCurrency().equals(effective.get().getCurrency())
                         || !Objects.equals(base.getNote(), baseNote)
@@ -616,7 +644,7 @@ public class PayrollServiceImpl implements PayrollService {
                     itemRepository.save(base);
                 }
             } else if (baseAmount != null) {
-                itemRepository.save(PayrollItem.builder()
+                PayrollItem created = itemRepository.save(PayrollItem.builder()
                         .periodId(payrollPeriod.getId())
                         .partnerId(itemNode(unit, subject))
                         .staffId(subject.id())
@@ -632,6 +660,7 @@ public class PayrollServiceImpl implements PayrollService {
                         .note(baseNote)
                         .createdBy(caller.getId())
                         .build());
+                basesBySubject.put(subjectKey, new ArrayList<>(List.of(created)));
             }
 
             // Khấu trừ theo quy tắc % lương cứng của ĐƠN VỊ (P4.10: mỗi chi nhánh tự đặt) — 1 dòng/quy tắc/người/kỳ.
@@ -689,6 +718,13 @@ public class PayrollServiceImpl implements PayrollService {
     }
 
     private record RuleKey(Integer ruleId, PayrollSubjectType type, Integer staffId) {}
+
+    /** Như Optional của query đơn: 0 dòng → empty, 1 dòng → giá trị, nhiều dòng → lỗi như Spring Data. */
+    private static <T> Optional<T> single(List<T> rows) {
+        if (rows == null || rows.isEmpty()) return Optional.empty();
+        if (rows.size() > 1) throw new org.springframework.dao.IncorrectResultSizeDataAccessException(1, rows.size());
+        return Optional.of(rows.get(0));
+    }
 
     private static boolean ruleApplies(PayrollDeductionRule rule, PayrollSubjectType type) {
         String scope = rule.getAppliesTo() == null ? "ALL" : rule.getAppliesTo();
@@ -1319,11 +1355,16 @@ public class PayrollServiceImpl implements PayrollService {
         Set<SubjectKey> alreadyPaid = new java.util.HashSet<>();
         payoutRepository.findByPeriodId(period.getId()).forEach(p -> alreadyPaid.add(new SubjectKey(p.getSubjectType(), p.getStaffId())));
         String lang = resolveLang(period.getPartnerId());
-        Set<SubjectKey> seen = new java.util.HashSet<>();
+        // Dòng lương cả kỳ đã nạp sẵn → thực nhận tính từ đó (trước: 1 câu lại cho MỖI người).
+        Map<SubjectKey, List<PayrollItem>> itemsBySubject = new java.util.LinkedHashMap<>();
         for (PayrollItem item : itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId())) {
-            SubjectKey key = new SubjectKey(item.getSubjectType(), item.getStaffId());
-            if (!seen.add(key) || alreadyPaid.contains(key)) continue;
-            BigDecimal net = netOf(period, key);
+            itemsBySubject.computeIfAbsent(new SubjectKey(item.getSubjectType(), item.getStaffId()),
+                    k -> new ArrayList<>()).add(item);
+        }
+        for (var entry : itemsBySubject.entrySet()) {
+            SubjectKey key = entry.getKey();
+            if (alreadyPaid.contains(key)) continue;
+            BigDecimal net = netOf(entry.getValue());
             payoutRepository.save(PayrollPayout.builder()
                     .periodId(period.getId()).partnerId(period.getPartnerId())
                     .subjectType(key.type()).staffId(key.id())
@@ -1336,8 +1377,13 @@ public class PayrollServiceImpl implements PayrollService {
     }
 
     private BigDecimal netOf(PayrollPeriod period, SubjectKey key) {
+        return netOf(itemRepository.findByPeriodIdAndSubjectTypeAndStaffIdOrderByItemTypeAsc(period.getId(), key.type(), key.id()));
+    }
+
+    /** Thực nhận = khoản cộng − |khấu trừ| (BigDecimal cộng chính xác nên thứ tự dòng không ảnh hưởng). */
+    private static BigDecimal netOf(List<PayrollItem> items) {
         BigDecimal net = BigDecimal.ZERO;
-        for (PayrollItem i : itemRepository.findByPeriodIdAndSubjectTypeAndStaffIdOrderByItemTypeAsc(period.getId(), key.type(), key.id())) {
+        for (PayrollItem i : items) {
             net = i.getItemType() == PayrollItemType.DEDUCTION ? net.subtract(i.getAmount().abs()) : net.add(i.getAmount());
         }
         return net;
@@ -1380,12 +1426,23 @@ public class PayrollServiceImpl implements PayrollService {
         Optional<Subject> maybeSelf = findSelf(caller);
         if (maybeSelf.isEmpty()) return List.of();
         Subject self = maybeSelf.get();
-        return itemRepository.findVisiblePeriodsForSubject(self.type(), self.id(), SELF_VISIBLE_STATUSES).stream()
-                // Người từng làm ở trung tâm khác vẫn còn dòng lương cũ mang id đó; chỉ trả
-                // về kỳ của cây tenant mà họ đang thuộc.
-                .filter(period -> belongsToTree(self, period.getPartnerId()))
+        // Người từng làm ở trung tâm khác vẫn còn dòng lương cũ mang id đó; chỉ trả
+        // về kỳ của cây tenant mà họ đang thuộc. Kiểm 1 lần cho mỗi đơn vị (trước: mỗi kỳ 1 lần).
+        Map<Integer, Boolean> inTree = new HashMap<>();
+        List<PayrollPeriod> periods = itemRepository.findVisiblePeriodsForSubject(self.type(), self.id(), SELF_VISIBLE_STATUSES)
+                .stream()
+                .filter(period -> inTree.computeIfAbsent(period.getPartnerId(), pid -> belongsToTree(self, pid)))
+                .toList();
+        if (periods.isEmpty()) return List.of();
+        // Dòng lương của mọi kỳ: 1 câu (trước: dựng cả phiếu lương — 1 câu dòng lương + partner — cho MỖI kỳ
+        // chỉ để lấy số thực nhận). Cùng công thức với buildPayslip: tổng khoản cộng − |khấu trừ|.
+        Map<Integer, List<PayrollItem>> itemsByPeriod = itemRepository
+                .findByPeriodIdInAndSubjectTypeAndStaffIdOrderByPeriodIdAscItemTypeAsc(
+                        periods.stream().map(PayrollPeriod::getId).toList(), self.type(), self.id())
+                .stream().collect(Collectors.groupingBy(PayrollItem::getPeriodId));
+        return periods.stream()
                 .map(period -> new MyPeriod(period.getId(), period.getPeriod(), period.getStatus(),
-                        period.getCurrency(), buildPayslip(period, self).net()))
+                        period.getCurrency(), netOf(itemsByPeriod.getOrDefault(period.getId(), List.of()))))
                 .toList();
     }
 

@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicProgramRe
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicTeacherResponse;
 import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses.PublicScheduleDto;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.Faq;
 import com.moovpark.moovparkbackend.models.Lesson;
@@ -272,15 +273,21 @@ public class AiContextServiceImpl implements AiContextService {
         boolean centerTree = isCenterTree(partner);
         // Chỉ lớp đang mở (closedAt == null) — lớp đóng không nhận HS mới nên AI
         // không nên mời đăng ký.
-        List<AiContextResponse.ClassInfo> classes = classService
+        var openClasses = classService
                 .pageClasses(partnerId, null, PageRequest.of(0, MAX_CLASSES))
                 .getContent().stream()
                 .filter(c -> c.closedAt() == null)
+                .toList();
+        // Gói học phí của mọi lớp: 1 câu (trước: 1 câu mỗi lớp — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.9).
+        java.util.Map<Integer, List<ClassTuitionPlan>> plansByClass = openClasses.isEmpty() ? java.util.Map.of()
+                : classTuitionPlanRepository.findActiveByClassIdIn(openClasses.stream().map(c -> c.id()).toList())
+                        .stream().collect(java.util.stream.Collectors.groupingBy(ClassTuitionPlan::getClassId));
+        List<AiContextResponse.ClassInfo> classes = openClasses.stream()
                 .map(c -> new AiContextResponse.ClassInfo(
                         c.className(), c.teacherName(), c.capacity(), c.numberOfSessions(),
                         c.capacity() == null || c.capacity() <= 0 || c.studentCount() < c.capacity(),
                         c.studentCount(),
-                        classTuition(c.id(), c.numberOfSessions(), centerTree)))
+                        classTuition(plansByClass.getOrDefault(c.id(), List.of()), c.numberOfSessions(), centerTree)))
                 .toList();
         return new AiContextSlice<>(partnerId, resolvedLang, classes);
     }
@@ -472,8 +479,9 @@ public class AiContextServiceImpl implements AiContextService {
     }
 
     /** Gói học phí gắn vào lớp, giá đã resolve (override thắng, PER_SESSION ăn theo số buổi lớp). */
-    private List<AiContextResponse.ClassTuition> classTuition(Integer classId, Integer classSessions, boolean centerTree) {
-        return classTuitionPlanRepository.findActiveByClassId(classId).stream()
+    private List<AiContextResponse.ClassTuition> classTuition(List<ClassTuitionPlan> links, Integer classSessions,
+                                                              boolean centerTree) {
+        return links.stream()
                 .map(link -> {
                     TuitionPlan p = link.getTuitionPlan();
                     java.math.BigDecimal amount = link.getPriceOverride() != null

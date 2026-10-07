@@ -72,11 +72,18 @@ public interface PayrollItemRepository extends JpaRepository<PayrollItem, Intege
 
     List<PayrollItem> findByPeriodIdOrderByStaffIdAscItemTypeAsc(Integer periodId);
 
+    /** Dòng lương của một người ở nhiều kỳ — bản batch cho "Phiếu lương của tôi". */
+    List<PayrollItem> findByPeriodIdInAndSubjectTypeAndStaffIdOrderByPeriodIdAscItemTypeAsc(
+            java.util.Collection<Integer> periodIds,
+            com.moovpark.moovparkbackend.models.enums.PayrollSubjectType subjectType, Integer staffId);
+
     List<PayrollItem> findByPeriodIdAndSubjectTypeAndStaffIdOrderByItemTypeAsc(
             Integer periodId, PayrollSubjectType subjectType, Integer staffId);
 
     Optional<PayrollItem> findByPeriodIdAndSubjectTypeAndStaffIdAndItemType(
             Integer periodId, PayrollSubjectType subjectType, Integer staffId, PayrollItemType itemType);
+
+    List<PayrollItem> findByPeriodIdAndItemType(Integer periodId, PayrollItemType itemType);
 
     /**
      * Các kỳ mà chính chủ thể này có dòng lương, lọc theo trạng thái kỳ.

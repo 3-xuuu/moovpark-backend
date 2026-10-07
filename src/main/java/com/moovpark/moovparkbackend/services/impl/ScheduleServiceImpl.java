@@ -88,6 +88,20 @@ public class ScheduleServiceImpl implements ScheduleService {
         return teacherId;
     }
 
+    /**
+     * Cùng điều kiện so giờ với {@code existsConflictCount}: {@code start < end_time AND end > start_time}
+     * (so chặt — chạm mép không tính trùng); giờ NULL ở DB không bao giờ trùng (so sánh với NULL là false).
+     */
+    static boolean overlapsExisting(List<ClassSchedule> existing, LocalDate date,
+                                    LocalTime startTime, LocalTime endTime) {
+        if (startTime == null || endTime == null) return false;
+        for (ClassSchedule s : existing) {
+            if (!date.equals(s.getDate()) || s.getStartTime() == null || s.getEndTime() == null) continue;
+            if (startTime.isBefore(s.getEndTime()) && endTime.isAfter(s.getStartTime())) return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
                                 LocalDate date, LocalTime startTime, LocalTime endTime) {
@@ -259,14 +273,16 @@ public class ScheduleServiceImpl implements ScheduleService {
             // riêng cho slot (1 lớp nhiều GV dạy); null → fallback chủ nhiệm của lớp.
             // Resolve 1 lần / item (không trong vòng lặp ngày) để tránh N query thừa.
             final Integer itemTeacherId = resolveTeacherForClass(item.classId(), item.teacherId());
+            // Buổi đã có của GV/lớp trong cả khoảng: 1 câu cho khung này (trước: 1 câu mỗi buổi sinh ra).
+            List<ClassSchedule> existing = scheduleRepository.findConflictCandidates(
+                    itemTeacherId, item.classId(), from, to, ScheduleStatus.SCHEDULED);
 
             for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
                 if (date.getDayOfWeek() != itemDay) continue;
 
                 LocalDate currentDate = date;
 
-                if (hasConflict(itemTeacherId, item.classId(),
-                        currentDate, item.startTime(), item.endTime())) {
+                if (overlapsExisting(existing, currentDate, item.startTime(), item.endTime())) {
                     throw new IllegalStateException("Schedule conflict detected on %s at %s - %s. It seems the teacher or class is already busy at this time."
                             .formatted(currentDate, item.startTime(), item.endTime()));
                 }

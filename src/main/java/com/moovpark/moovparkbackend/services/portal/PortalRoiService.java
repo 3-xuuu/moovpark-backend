@@ -48,9 +48,16 @@ public class PortalRoiService {
 
     public List<AssumptionResponse> assumptions(Investment investment) {
         SortedSet<String> models = new TreeSet<>();
-        assumptionRepository.findByProductLineAndActiveTrueOrderByModelKeyAscVersionDesc(investment.getProductLine())
-                .forEach(a -> models.add(a.getModelKey()));
-        return models.stream().map(model -> resolve(investment, model)).map(this::toAssumptionResponse).toList();
+        List<PortalRoiAssumptionSet> active = assumptionRepository
+                .findByProductLineAndActiveTrueOrderByModelKeyAscVersionDesc(investment.getProductLine());
+        active.forEach(a -> models.add(a.getModelKey()));
+        // Chọn bộ giả định từ danh sách đã nạp, cùng luật với resolve() (trước: 1–2 câu mỗi model).
+        String country = investment.getCountry() == null ? "*" : investment.getCountry().toUpperCase(Locale.ROOT);
+        return models.stream()
+                .map(model -> latestFor(active, model, country)
+                        .or(() -> latestFor(active, model, "*"))
+                        .orElseThrow(() -> new NoSuchElementException("No active ROI assumptions for " + model)))
+                .map(this::toAssumptionResponse).toList();
     }
 
     public CalculationResponse calculate(Investment investment, CalculateRequest request) {
@@ -187,6 +194,14 @@ public class PortalRoiService {
         List<BigDecimal> result = new ArrayList<>(); BigDecimal cumulative = capex.negate(); result.add(cumulative);
         for (int i = 1; i <= 60; i++) { cumulative = cumulative.add(monthly, MC); result.add(cumulative); }
         return result;
+    }
+
+    /** Version cao nhất của (model, country) trong danh sách đã sắp version giảm dần theo từng model. */
+    private static Optional<PortalRoiAssumptionSet> latestFor(List<PortalRoiAssumptionSet> active,
+                                                                          String model, String country) {
+        return active.stream()
+                .filter(a -> model.equals(a.getModelKey()) && country.equals(a.getCountry()))
+                .findFirst();
     }
 
     private PortalRoiAssumptionSet resolve(Investment i, String model) {

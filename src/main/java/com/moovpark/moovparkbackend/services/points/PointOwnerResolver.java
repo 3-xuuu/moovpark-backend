@@ -51,6 +51,20 @@ public class PointOwnerResolver {
         throw new ForbiddenException("The points wallet is for parents and teachers.");
     }
 
+    /**
+     * Nạp trước hồ sơ chủ của nhiều ví trong 2 câu, để {@link #nameOf} gọi sau đó cho từng dòng trúng cache
+     * cấp 1 thay vì 1 câu mỗi dòng (danh sách đơn tiêu điểm / lệnh nạp — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.12).
+     */
+    @Transactional(readOnly = true)
+    public void prefetchOwners(java.util.Collection<com.moovpark.moovparkbackend.models.PointWallet> wallets) {
+        var parentIds = wallets.stream().filter(w -> w != null && w.getOwnerType() == PointWalletOwnerType.PARENT)
+                .map(com.moovpark.moovparkbackend.models.PointWallet::getOwnerId).distinct().toList();
+        var teacherIds = wallets.stream().filter(w -> w != null && w.getOwnerType() == PointWalletOwnerType.TEACHER)
+                .map(com.moovpark.moovparkbackend.models.PointWallet::getOwnerId).distinct().toList();
+        parentRepository.findAllById(parentIds);
+        teacherRepository.findAllById(teacherIds);
+    }
+
     /** Tên chủ ví để hiện ở quầy / hoá đơn / Collection Hub. */
     @Transactional(readOnly = true)
     public String nameOf(PointWalletOwnerType type, Integer ownerId) {

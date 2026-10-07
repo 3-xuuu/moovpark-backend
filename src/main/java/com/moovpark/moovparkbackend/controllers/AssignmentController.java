@@ -260,6 +260,12 @@ public class AssignmentController {
             @RequestBody SubmissionsByIdsRequest request,
             @AuthenticationPrincipal User user) {
         Integer teacherId = requireTeacher(user, null);
+        // Nạp trước cả lô (2 câu) — findById trong vòng kiểm dưới đây trúng cache cấp 1 của request
+        // thay vì 2 câu mỗi id. Luật kiểm quyền giữ nguyên.
+        if (request.submissionIds() != null && !request.submissionIds().isEmpty()) {
+            var subs = submissionRepository.findAllById(request.submissionIds());
+            assignmentRepository.findAllById(subs.stream().map(s -> s.getAssignmentId()).distinct().toList());
+        }
         boolean ownsAll = request.submissionIds() != null && request.submissionIds().stream().allMatch(id ->
                 submissionRepository.findById(id)
                         .flatMap(submission -> assignmentRepository.findById(submission.getAssignmentId()))

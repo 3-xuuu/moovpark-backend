@@ -38,8 +38,12 @@ public class AdminStaffTerritoryController {
     @GetMapping
     public ResponseEntity<List<TerritoryItem>> list() {
         List<StaffTerritory> all = territoryRepository.findAll();
+        // Nhân sự của mọi dòng: 1 câu (trước: 1 câu mỗi dòng).
+        Map<Integer, User> staffById = new java.util.HashMap<>();
+        userRepository.findAllById(all.stream().map(t -> Math.toIntExact(t.getUserId())).distinct().toList())
+                .forEach(u -> staffById.put(u.getId(), u));
         List<TerritoryItem> items = all.stream().map(t -> {
-            User staff = userRepository.findById(Math.toIntExact(t.getUserId())).orElse(null);
+            User staff = staffById.get(Math.toIntExact(t.getUserId()));
             return new TerritoryItem(
                     t.getUserId(),
                     staff != null ? staff.getFullName() : null,

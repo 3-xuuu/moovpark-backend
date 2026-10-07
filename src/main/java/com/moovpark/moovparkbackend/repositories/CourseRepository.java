@@ -27,6 +27,12 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     List<Course> findByProgramId(Integer programId);
 
+    /** Số khoá theo chương trình — thay {@code findByProgramId(id).size()} trong vòng lặp: [programId, count]. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT c.programId, COUNT(c) FROM Course c WHERE c.programId IN :ids GROUP BY c.programId")
+    List<Object[]> countGroupedByProgramIdIn(
+            @org.springframework.data.repository.query.Param("ids") java.util.Collection<Integer> ids);
+
     @Query("SELECT c FROM Course c WHERE c.programId = :programId AND (c.partnerId = :partnerId OR c.partner.parentId = :partnerId)")
     List<Course> findByPartnerIdAndProgramId(@Param("partnerId") Integer partnerId, @Param("programId") Integer programId);
 

@@ -156,9 +156,10 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         if (program == null) return List.of();
         Integer walletId = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
                 .map(PointWallet::getId).orElse(null);
+        PointCampaignService.Picker campaigns = campaignService.picker(owner.rootId(), walletId);
         return packageRepository.findByRootPartnerIdAndActiveTrueOrderBySortOrderAscIdAsc(owner.rootId()).stream()
                 .map(p -> {
-                    var campaign = campaignService.best(owner.rootId(), walletId, p.getPaidPoints());
+                    var campaign = campaigns.best(p.getPaidPoints());
                     return new PackageView(p.getId(), PointNameTranslations.pick(p.getNameI18n(), p.getName(), lang),
                             priceOf(p, program), program.getCurrencyCode(),
                             p.getPaidPoints(), p.getBonusPoints(), true, p.getSortOrder(),
@@ -643,6 +644,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         Map<Integer, PointWallet> wallets = walletRepository.findAllById(
                         topups.stream().map(PointTopup::getWalletId).distinct().toList()).stream()
                 .collect(Collectors.toMap(PointWallet::getId, Function.identity()));
+        ownerResolver.prefetchOwners(wallets.values());
         return topups.stream().map(t -> {
             PointWallet w = wallets.get(t.getWalletId());
             return new TopupView(t.getId(), t.getWalletId(),

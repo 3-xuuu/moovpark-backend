@@ -151,6 +151,9 @@ public class TenantServiceImpl implements TenantService {
         // Resolve target lang ngay tu dau de toan bo translatable field cung dung 1 ref.
         String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
         String sourceLang = partner.getSourceLang();
+        // Nap 1 lan cho ca theme + landing copy + template (truoc day qua Partner.tenantSetting —
+        // OneToOne phia inverse, khong lazy duoc, ton them 1 query moi lan nap Partner).
+        TenantSetting setting = tenantSettingOf(partner);
         // CENTER → sub-partners = chi nhánh nhượng quyền
         // COMPLEX → sub-partners = zones (Partner type=PARTNER, parent=COMPLEX)
         // Dùng chung query findByParentId → unified directory schema.
@@ -166,7 +169,7 @@ public class TenantServiceImpl implements TenantService {
 
         List<SubPartnerBrief> subPartners = buildSubPartnerBriefs(activeChildren, targetLang);
 
-        String complexModel = resolveTemplateModel(partner, preview);
+        String complexModel = resolveTemplateModel(partner, setting, preview);
 
         // Aggregate events: root + cac sub-partners (zones cho COMPLEX, branch cho CENTER).
         // WHY gom?
@@ -209,7 +212,7 @@ public class TenantServiceImpl implements TenantService {
 
         List<PublicTeacherResponse> teachers = buildPublicTeachers(partner, targetLang);
 
-        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang, preview);
+        BrandingTheme theme = toBrandingTheme(setting, targetLang, sourceLang, preview);
 
         // Map config — chi populate cho COMPLEX. Null khi:
         //   - Partner khong phai COMPLEX (CENTER khong co section map trong template).
@@ -228,7 +231,7 @@ public class TenantServiceImpl implements TenantService {
 
         // Landing copy override — localize tung key theo target lang.
         Map<String, String> landingCopy = buildLandingCopy(
-                partner.getTenantSetting(), targetLang, sourceLang, preview);
+                setting, targetLang, sourceLang, preview);
 
         return new PublicTenantResponse(
                 partner.getId(),
@@ -565,7 +568,8 @@ public class TenantServiceImpl implements TenantService {
                 ? partnerRepository.findIdsByParentId(partner.getId()).size()
                 : 0;
 
-        String complexModel = resolveTemplateModel(partner);
+        TenantSetting ts = tenantSettingOf(partner);
+        String complexModel = resolveTemplateModel(partner, ts);
 
         // WHY chỉ build subdomainUrl cho tenant root + không trial?
         // -> Partner/MoovPass không có subdomain riêng; Trial chưa trả tiền.
@@ -575,7 +579,6 @@ public class TenantServiceImpl implements TenantService {
 
         // Admin xem source nguyen ban (khong dich) — sourceLang == targetLang ⇒ pick tra source.
         String adminLang = partner.getSourceLang() != null ? partner.getSourceLang() : LocalizationHelper.DEFAULT_LANG;
-        TenantSetting ts = partner.getTenantSetting();
         BrandingTheme theme = toBrandingTheme(ts, adminLang, adminLang);
 
         return new TenantAdminInfo(
@@ -1443,8 +1446,7 @@ public class TenantServiceImpl implements TenantService {
      *        nếu null nên BẮT BUỘC trả "CENTER" cho type CENTER.
      *      - COMPLEX → STANDARD/FLAGSHIP/RESORT theo complexModel; null nếu chưa set.
      */
-    private String resolveTemplateModel(Partner partner) {
-        TenantSetting setting = partner.getTenantSetting();
+    private String resolveTemplateModel(Partner partner, TenantSetting setting) {
         String chosen = setting != null ? setting.getTemplateKey() : null;
         if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(chosen)) {
             return chosen.toUpperCase();
@@ -1459,15 +1461,19 @@ public class TenantServiceImpl implements TenantService {
     }
 
     /** Preview uses the staged template while every public/live response stays unchanged. */
-    private String resolveTemplateModel(Partner partner, boolean preview) {
-        TenantSetting setting = partner.getTenantSetting();
+    private String resolveTemplateModel(Partner partner, TenantSetting setting, boolean preview) {
         String staged = preview && setting != null && setting.getTemplateDraft() != null
                 ? setting.getTemplateDraft().templateKey()
                 : null;
         if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(staged)) {
             return staged.toUpperCase();
         }
-        return resolveTemplateModel(partner);
+        return resolveTemplateModel(partner, setting);
+    }
+
+    /** Branding của partner; null nếu partner chưa từng lưu cài đặt (chưa có dòng tenant_settings). */
+    private TenantSetting tenantSettingOf(Partner partner) {
+        return tenantSettingRepository.findByPartnerId(partner.getId()).orElse(null);
     }
 
     private Partner findPartner(Integer partnerId) {

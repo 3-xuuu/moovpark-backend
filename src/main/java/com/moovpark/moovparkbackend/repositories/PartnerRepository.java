@@ -56,6 +56,9 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
 
     Optional<Partner> findByUserId(Integer userId);
 
+    /** Bản batch của {@link #findByUserId}. */
+    List<Partner> findByUserIdIn(java.util.Collection<Integer> userIds);
+
     /** Siblings = cùng parent, loại trừ chính mình. */
     List<Partner> findByParentIdAndIdNot(Integer parentId, Integer excludeId);
 
@@ -90,6 +93,10 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     /** Children kèm user info cho danh sách sub-partners. */
     @EntityGraph(attributePaths = { "user" })
     List<Partner> findByParentId(Integer parentId);
+
+    /** Số node con theo cha — thay cho {@code findByParentId(id).size()} trong vòng lặp: [parentId, count]. */
+    @Query("SELECT p.parentId, COUNT(p) FROM Partner p WHERE p.parentId IN :ids GROUP BY p.parentId")
+    List<Object[]> countChildrenGroupedByParentIdIn(@Param("ids") java.util.Collection<Integer> ids);
 
     /**
      * Đếm Partner con — dùng enforce partnerQuota khi tạo sub-partner mới.

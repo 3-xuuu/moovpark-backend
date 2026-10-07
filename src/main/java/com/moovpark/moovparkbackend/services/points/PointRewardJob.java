@@ -23,6 +23,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Job thưởng học tập (W6, docs/WALLET_POINTS_PLAN.md §7.13). Chạy 02:00 hằng ngày.
@@ -47,6 +48,7 @@ public class PointRewardJob {
 
     private final PointRewardRuleRepository ruleRepository;
     private final PointRewardService rewardService;
+    private final com.moovpark.moovparkbackend.repositories.PointRewardGrantRepository grantRepository;
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
 
@@ -122,10 +124,12 @@ public class PointRewardJob {
                 .setParameter("scope", rule.getScopePartnerId() != null ? rule.getScopePartnerId() : 0)
                 .setParameter("since", since)
                 .getResultList();
+        Set<String> granted = grantedKeys(rule, rows.stream().map(r -> "sub-" + ((Number) r[0]).intValue()).toList());
         for (Object[] row : rows) {
             int submissionId = ((Number) row[0]).intValue();
             int studentId = ((Number) row[1]).intValue();
             String title = row[2] != null ? row[2].toString() : "";
+            if (alreadyGranted(granted, studentId, "sub-" + submissionId, outcomes)) continue;
             record(outcomes, rewardService.grant(rule, studentId, "sub-" + submissionId,
                     "nộp bài \"%s\" đúng hạn".formatted(title), PointRewardService.Notice.homework()));
         }
@@ -156,10 +160,12 @@ public class PointRewardJob {
                 .setParameter("scope", rule.getScopePartnerId() != null ? rule.getScopePartnerId() : 0)
                 .setParameter("since", since)
                 .getResultList();
+        Set<String> granted = grantedKeys(rule, rows.stream().map(r -> "score-" + ((Number) r[0]).intValue()).toList());
         for (Object[] row : rows) {
             String grade = row[2] != null ? row[2].toString().trim() : null;
             Integer percent = com.moovpark.moovparkbackend.utils.GradePercent.of(grade);
             if (percent == null || percent < threshold) continue;
+            if (alreadyGranted(granted, ((Number) row[1]).intValue(), "score-" + ((Number) row[0]).intValue(), outcomes)) continue;
             record(outcomes, rewardService.grant(rule, ((Number) row[1]).intValue(),
                     "score-" + ((Number) row[0]).intValue(), "được điểm %s".formatted(grade),
                     PointRewardService.Notice.score(grade)));
@@ -191,11 +197,13 @@ public class PointRewardJob {
                 .setParameter("since", since)
                 .getResultList();
         Map<Integer, Map<Integer, String>> criteriaByTemplate = new HashMap<>();
+        Set<String> granted = grantedKeys(rule, rows.stream().map(r -> "report-" + ((Number) r[0]).intValue()).toList());
         for (Object[] row : rows) {
             int templateId = ((Number) row[2]).intValue();
             Integer percent = ReportScore.percent(
                     criteriaByTemplate.computeIfAbsent(templateId, this::criteriaOf), parseResults(row[3]));
             if (percent == null || percent < threshold) continue;
+            if (alreadyGranted(granted, ((Number) row[1]).intValue(), "report-" + ((Number) row[0]).intValue(), outcomes)) continue;
             record(outcomes, rewardService.grant(rule, ((Number) row[1]).intValue(),
                     "report-" + ((Number) row[0]).intValue(), "báo cáo học tập đạt %d%%".formatted(percent),
                     PointRewardService.Notice.report(percent)));
@@ -252,10 +260,38 @@ public class PointRewardJob {
                 .getResultList();
         String period = month.toString();
         String label = PointRewardService.monthLabel(period);
+        Set<String> granted = grantedKeys(rule, List.of(period));
         for (Object id : students) {
+            if (alreadyGranted(granted, ((Number) id).intValue(), period, outcomes)) continue;
             record(outcomes, rewardService.grant(rule, ((Number) id).intValue(), period, "đi học đủ tháng " + label,
                     PointRewardService.Notice.attendance(label)));
         }
+    }
+
+    /**
+     * Các cặp "studentId|periodKey" đã thưởng của luật, nạp theo lô 1.000 kỳ/câu.
+     *
+     * <p>WHY: job chạy lại cửa sổ 7/31 ngày mỗi lần, nên phần lớn dòng đã thưởng từ trước — trước đây
+     * mỗi dòng 1 câu {@code exists} (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.10). Kết quả đếm
+     * {@code ALREADY_GRANTED} giữ nguyên; dòng chưa có trong tập vẫn đi qua {@code grant()}, nơi
+     * câu {@code exists} cũ vẫn chặn trùng khi hai lượt chạy chồng nhau.</p>
+     */
+    private Set<String> grantedKeys(PointRewardRule rule, List<String> periodKeys) {
+        Set<String> out = new java.util.HashSet<>();
+        List<String> distinct = periodKeys.stream().distinct().toList();
+        for (int i = 0; i < distinct.size(); i += 1000) {
+            for (Object[] r : grantRepository.findGrantedKeys(rule.getId(), distinct.subList(i, Math.min(i + 1000, distinct.size())))) {
+                out.add(r[0] + "|" + r[1]);
+            }
+        }
+        return out;
+    }
+
+    private static boolean alreadyGranted(Set<String> granted, int studentId, String periodKey,
+                                          Map<GrantOutcome, Integer> outcomes) {
+        if (!granted.contains(studentId + "|" + periodKey)) return false;
+        record(outcomes, GrantOutcome.ALREADY_GRANTED);
+        return true;
     }
 
     private static void record(Map<GrantOutcome, Integer> outcomes, GrantOutcome outcome) {

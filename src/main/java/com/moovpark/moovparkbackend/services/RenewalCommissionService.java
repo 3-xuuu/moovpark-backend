@@ -27,7 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * Hoa hồng tư vấn tái tục cho giáo viên — sinh dòng {@code COMMISSION} trong kỳ lương.
@@ -106,9 +109,12 @@ public class RenewalCommissionService {
         // JPA Between là inclusive hai đầu, trừ 1 nano để không nuốt sang tháng sau.
         LocalDateTime to = period.getPeriod().withDayOfMonth(1).plusMonths(1).atStartOfDay().minusNanos(1);
 
+        // Lớp → giáo viên và "giáo viên thuộc cây" tra 1 lần cho mỗi id trong lượt này
+        // (trước: lặp lại cho mọi khoản thu của cùng lớp / cùng giáo viên).
+        Lookups lookups = new Lookups(new HashMap<>(), new HashMap<>());
         int created = 0;
-        created += accrueTuition(period, root, partnerIds, percent, from, to);
-        created += accrueTopUps(period, root, partnerIds, percent, from, to);
+        created += accrueTuition(period, root, partnerIds, percent, from, to, lookups);
+        created += accrueTopUps(period, root, partnerIds, percent, from, to, lookups);
         if (created > 0) {
             log.info("Renewal commission: ghi {} dòng cho kỳ {} của tenant {}",
                     created, period.getPeriod(), root.getId());
@@ -116,8 +122,11 @@ public class RenewalCommissionService {
         return created;
     }
 
+    /** Bộ nhớ tạm trong 1 lượt accrueFor: classId → teacherId (null = không có), teacherId → thuộc cây root. */
+    private record Lookups(Map<Integer, Optional<Integer>> teacherByClass, Map<Integer, Boolean> teacherInTree) {}
+
     private int accrueTuition(PayrollPeriod period, Partner root, List<Integer> partnerIds,
-                              BigDecimal percent, LocalDateTime from, LocalDateTime to) {
+                              BigDecimal percent, LocalDateTime from, LocalDateTime to, Lookups lookups) {
         int created = 0;
         for (TuitionCharge charge : tuitionChargeRepository
                 .findByPartnerIdInAndStatusAndPaidAtBetween(partnerIds, TuitionChargeStatus.PAID, from, to)) {
@@ -129,12 +138,12 @@ public class RenewalCommissionService {
                     .orElse(null);
             if (previous == null) continue; // lần đầu đóng tiền = tuyển sinh mới
 
-            Integer teacherId = teacherOfClass(previous.getClassId());
+            Integer teacherId = teacherOfClass(previous.getClassId(), lookups);
             if (teacherId == null) continue;
 
             if (writeCommission(period, root, teacherId, percent,
                     charge.getTotalAmount(), charge.getCurrencyCode(),
-                    SOURCE_TUITION, charge.getId())) {
+                    SOURCE_TUITION, charge.getId(), lookups)) {
                 created++;
             }
         }
@@ -142,20 +151,25 @@ public class RenewalCommissionService {
     }
 
     private int accrueTopUps(PayrollPeriod period, Partner root, List<Integer> partnerIds,
-                             BigDecimal percent, LocalDateTime from, LocalDateTime to) {
+                             BigDecimal percent, LocalDateTime from, LocalDateTime to, Lookups lookups) {
         int created = 0;
-        for (MoovPassTopUpRequest topUp : topUpRequestRepository
-                .findByPartnerIdInAndStatusAndPaidAtBetween(partnerIds, MoovPassTopUpRequestStatus.PAID, from, to)) {
+        List<MoovPassTopUpRequest> topUps = topUpRequestRepository
+                .findByPartnerIdInAndStatusAndPaidAtBetween(partnerIds, MoovPassTopUpRequestStatus.PAID, from, to);
+        // Vé của mọi lượt nạp: 1 câu → findById trong vòng lặp trúng cache cấp 1.
+        List<Integer> keyIds = topUps.stream().map(MoovPassTopUpRequest::getMoovPassKeyId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (!keyIds.isEmpty()) moovPassKeyRepository.findAllById(keyIds);
+        for (MoovPassTopUpRequest topUp : topUps) {
 
             MoovPassKey key = moovPassKeyRepository.findById(topUp.getMoovPassKeyId()).orElse(null);
             if (key == null) continue;
 
-            Integer teacherId = teacherOfClass(key.getClassId());
+            Integer teacherId = teacherOfClass(key.getClassId(), lookups);
             if (teacherId == null) continue;
 
             if (writeCommission(period, root, teacherId, percent,
                     topUp.getTotalAmount(), topUp.getCurrencyCode(),
-                    SOURCE_MOOVPASS_TOPUP, topUp.getId())) {
+                    SOURCE_MOOVPASS_TOPUP, topUp.getId(), lookups)) {
                 created++;
             }
         }
@@ -168,12 +182,14 @@ public class RenewalCommissionService {
      */
     private boolean writeCommission(PayrollPeriod period, Partner root, Integer teacherId,
                                     BigDecimal percent, BigDecimal base, String currencyCode,
-                                    String sourceType, Integer sourceRefId) {
+                                    String sourceType, Integer sourceRefId, Lookups lookups) {
         if (base == null || base.signum() <= 0) return false;
 
         // Giáo viên phải thuộc đúng cây tenant đang trả lương — chặn dữ liệu bẩn (lớp
         // trỏ tới giáo viên đã chuyển trung tâm) biến thành tiền của tenant khác.
-        if (teacherRepository.findByIdAndRootTenantId(teacherId, root.getId()).isEmpty()) return false;
+        boolean inTree = lookups.teacherInTree().computeIfAbsent(teacherId,
+                id -> teacherRepository.findByIdAndRootTenantId(id, root.getId()).isPresent());
+        if (!inTree) return false;
 
         // Lệch đồng tiền thì BỎ QUA, không quy đổi: payroll đang có sẵn lỗ hổng cộng lẫn
         // hai loại tiền khi partner đổi country (xem PayrollServiceImpl.recomputeTotals).
@@ -212,9 +228,10 @@ public class RenewalCommissionService {
     }
 
     /** Giáo viên đứng lớp; null khi lớp không còn hoặc chưa phân công. */
-    private Integer teacherOfClass(Integer classId) {
+    private Integer teacherOfClass(Integer classId, Lookups lookups) {
         if (classId == null) return null;
-        return classRepository.findById(classId).map(c -> c.getTeacherId()).orElse(null);
+        return lookups.teacherByClass().computeIfAbsent(classId,
+                id -> classRepository.findById(id).map(c -> c.getTeacherId())).orElse(null);
     }
 
     /** VND không có phần lẻ; đồng tiền 2 chữ số thập phân giữ nguyên phần lẻ. */

@@ -23,7 +23,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -41,8 +44,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     @Override
     @Transactional(readOnly = true)
     public List<AssignmentSummary> getAssignments(Integer partnerId) {
-        return assignmentRepository.findWithDetailsByPartnerId(partnerId).stream()
-                .map(this::toAssignmentSummary).toList();
+        return toAssignmentSummaries(assignmentRepository.findWithDetailsByPartnerId(partnerId));
     }
 
     @Override
@@ -58,9 +60,8 @@ public class AssignmentServiceImpl implements AssignmentService {
                 .toList();
 
         // Submissions with their attachments
-        List<SubmissionSummary> submissions = submissionRepository
-                .findWithDetailsByAssignmentId(id).stream()
-                .map(this::toSubmissionSummary).toList();
+        List<SubmissionSummary> submissions = toSubmissionSummaries(
+                submissionRepository.findWithDetailsByAssignmentId(id));
 
         ClassSchedule cs = assignment.getClassSchedule();
         String className = cs != null && cs.getClassEntity() != null
@@ -142,31 +143,57 @@ public class AssignmentServiceImpl implements AssignmentService {
         return new SubmissionAttachmentInfo(a.getId(), a.getAttachableId(), a.getFileUrl(), a.getFileType(), a.getDescription());
     }
 
-    private AssignmentSummary toAssignmentSummary(Assignment a) {
-        // WHY load list rồi count(filter) thay vì 2 query riêng:
-        // findByAssignmentId đã trả về toàn bộ submissions cho assignment này;
-        // tính cả subCount và lateCount trên cùng collection => 0 query thêm
-        // so với version cũ chỉ count tổng. Nếu chuyển sang COUNT() native thì
-        // cần 2 query (tổng + late) — đắt hơn cho assignment có 0–30 submissions.
-        var submissions = submissionRepository.findByAssignmentId(a.getId());
-        int subCount = submissions.size();
-        int lateCount = (int) submissions.stream().filter(AssignmentSubmission::isLate).count();
-        ClassSchedule cs = a.getClassSchedule();
-        String className = cs != null && cs.getClassEntity() != null
-                ? cs.getClassEntity().getClassName() : null;
+    /**
+     * Map danh sách bài tập, giữ thứ tự. Số bài nộp / nộp trễ, sĩ số lớp và đính kèm tra theo lô:
+     * 3 câu cho cả danh sách thay vì 3 câu MỖI bài tập (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.2).
+     */
+    private List<AssignmentSummary> toAssignmentSummaries(List<Assignment> assignments) {
+        if (assignments.isEmpty()) return List.of();
+        List<Integer> ids = assignments.stream().map(Assignment::getId).distinct().toList();
+
+        Map<Integer, int[]> submissionCounts = new HashMap<>(); // id → {tổng, trễ}
+        for (Object[] row : submissionRepository.countGroupedByAssignmentIdIn(ids)) {
+            submissionCounts.put((Integer) row[0],
+                    new int[]{((Number) row[1]).intValue(), row[2] == null ? 0 : ((Number) row[2]).intValue()});
+        }
 
         // WHY count theo classId của ClassSchedule (KHÔNG theo classScheduleId):
         // students enroll vào CLASS (1 cấp trên schedule). 1 class có nhiều
         // schedule sessions, tất cả schedule đó đều chia sẻ cùng roster.
-        int totalStudents = 0;
-        if (cs != null && cs.getClassEntity() != null) {
-            totalStudents = studentClassRepository.countActiveByClassId(cs.getClassEntity().getId());
+        List<Integer> classIds = assignments.stream()
+                .map(Assignment::getClassSchedule)
+                .filter(cs -> cs != null && cs.getClassEntity() != null)
+                .map(cs -> cs.getClassEntity().getId())
+                .distinct().toList();
+        Map<Integer, Integer> activeByClass = new HashMap<>();
+        if (!classIds.isEmpty()) {
+            for (Object[] row : studentClassRepository.countActiveGroupedByClassIdIn(classIds)) {
+                activeByClass.put((Integer) row[0], ((Number) row[1]).intValue());
+            }
         }
 
-        List<AssignmentAttachmentInfo> attachments = attachmentRepository
-                .findByAttachableTypeAndAttachableId(AttachableType.ASSIGNMENT, a.getId()).stream()
-                .map(this::toAssignmentAttachmentInfo)
-                .toList();
+        Map<Integer, List<Attachment>> attachmentsById = attachmentRepository
+                .findByAttachableTypeAndAttachableIdIn(AttachableType.ASSIGNMENT, ids).stream()
+                .sorted(Comparator.comparing(Attachment::getId))
+                .collect(Collectors.groupingBy(Attachment::getAttachableId));
+
+        return assignments.stream().map(a -> {
+            int[] counts = submissionCounts.getOrDefault(a.getId(), new int[]{0, 0});
+            ClassSchedule cs = a.getClassSchedule();
+            int totalStudents = cs != null && cs.getClassEntity() != null
+                    ? activeByClass.getOrDefault(cs.getClassEntity().getId(), 0) : 0;
+            List<AssignmentAttachmentInfo> attachments = attachmentsById.getOrDefault(a.getId(), List.of()).stream()
+                    .map(this::toAssignmentAttachmentInfo)
+                    .toList();
+            return toAssignmentSummary(a, counts[0], counts[1], totalStudents, attachments);
+        }).toList();
+    }
+
+    private AssignmentSummary toAssignmentSummary(Assignment a, int subCount, int lateCount, int totalStudents,
+                                                  List<AssignmentAttachmentInfo> attachments) {
+        ClassSchedule cs = a.getClassSchedule();
+        String className = cs != null && cs.getClassEntity() != null
+                ? cs.getClassEntity().getClassName() : null;
 
         return new AssignmentSummary(
                 a.getId(), a.getTitle(), a.getDescription(),
@@ -199,9 +226,25 @@ public class AssignmentServiceImpl implements AssignmentService {
         return "active";
     }
 
+    /** Map danh sách bài nộp, giữ thứ tự; đính kèm 1 câu cho cả danh sách thay vì 1 câu mỗi bài nộp. */
+    private List<SubmissionSummary> toSubmissionSummaries(List<AssignmentSubmission> submissions) {
+        if (submissions.isEmpty()) return List.of();
+        Map<Integer, List<Attachment>> attachmentsById = attachmentRepository
+                .findByAttachableTypeAndAttachableIdIn(AttachableType.SUBMISSION,
+                        submissions.stream().map(AssignmentSubmission::getId).distinct().toList()).stream()
+                .sorted(Comparator.comparing(Attachment::getId))
+                .collect(Collectors.groupingBy(Attachment::getAttachableId));
+        return submissions.stream()
+                .map(s -> toSubmissionSummary(s, attachmentsById.getOrDefault(s.getId(), List.of())))
+                .toList();
+    }
+
     private SubmissionSummary toSubmissionSummary(AssignmentSubmission s) {
-        List<SubmissionAttachmentInfo> subAttachments = attachmentRepository
-                .findByAttachableTypeAndAttachableId(AttachableType.SUBMISSION, s.getId()).stream()
+        return toSubmissionSummaries(List.of(s)).get(0);
+    }
+
+    private SubmissionSummary toSubmissionSummary(AssignmentSubmission s, List<Attachment> attachments) {
+        List<SubmissionAttachmentInfo> subAttachments = attachments.stream()
                 .map(this::toSubmissionAttachmentInfo)
                 .toList();
 
@@ -238,8 +281,7 @@ public class AssignmentServiceImpl implements AssignmentService {
             return Collections.emptyList();
         }
 
-        return assignmentRepository.findWithDetailsByClassScheduleIdIn(classScheduleIds).stream()
-                .map(this::toAssignmentSummary).toList();
+        return toAssignmentSummaries(assignmentRepository.findWithDetailsByClassScheduleIdIn(classScheduleIds));
     }
 
     @Override
@@ -311,15 +353,13 @@ public class AssignmentServiceImpl implements AssignmentService {
             return Collections.emptyList();
         }
 
-        return submissionRepository.findWithDetailsByAssignmentIdIn(assignmentIds).stream()
-                .map(this::toSubmissionSummary).toList();
+        return toSubmissionSummaries(submissionRepository.findWithDetailsByAssignmentIdIn(assignmentIds));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<AssignmentSummary> getAssignmentsByTeacher(Integer teacherId) {
-        return assignmentRepository.findWithDetailsByTeacherId(teacherId).stream()
-                .map(this::toAssignmentSummary).toList();
+        return toAssignmentSummaries(assignmentRepository.findWithDetailsByTeacherId(teacherId));
     }
 
     @Override
@@ -360,8 +400,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         if (submissionIds == null || submissionIds.isEmpty()) {
             return Collections.emptyList();
         }
-        return submissionRepository.findWithDetailsByIdIn(submissionIds).stream()
-                .map(this::toSubmissionSummary).toList();
+        return toSubmissionSummaries(submissionRepository.findWithDetailsByIdIn(submissionIds));
     }
 
     @Override

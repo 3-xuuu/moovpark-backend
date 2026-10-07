@@ -81,6 +81,10 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
     @Query("SELECT s FROM Staff s WHERE s.userId = :userId AND s.isActive = true")
     Optional<Staff> findByUserId(@Param("userId") Integer userId);
 
+    /** Bản batch của {@link #findByUserId} — cùng điều kiện {@code isActive = true}. */
+    @Query("SELECT s FROM Staff s WHERE s.userId IN :userIds AND s.isActive = true ORDER BY s.id")
+    List<Staff> findActiveByUserIdIn(@Param("userIds") java.util.Collection<Integer> userIds);
+
     /** WHY: Staff không còn field email → tìm qua User.email (SSoT). */
     @Query("SELECT s FROM Staff s JOIN s.user u WHERE (u.emailHash = :hash OR u.email = :plain) AND s.isActive = true")
     Optional<Staff> findByEmailHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);

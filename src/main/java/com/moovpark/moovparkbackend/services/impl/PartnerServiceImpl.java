@@ -38,6 +38,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -289,7 +290,8 @@ public class PartnerServiceImpl implements PartnerService {
     @Transactional(readOnly = true)
     public List<ChildPartnerSummary> getChildPartnersWithStats(Integer parentId) {
         List<Partner> children = partnerRepository.findByParentId(parentId);
-        
+        PartnerCounts counts = partnerCounts(children);
+
         return children.stream().map(p -> new ChildPartnerSummary(
                 p.getId(),
                 orEmpty(p.getName()),
@@ -299,9 +301,9 @@ public class PartnerServiceImpl implements PartnerService {
                 p.getStatus() != null ? p.getStatus().name() : "",
                 orEmpty(p.getAvatarUrl()),
                 orEmpty(p.getPlanName()),
-                studentRepository.countByRootTenantId(p.getId()),
-                teacherRepository.countByRootTenantId(p.getId()),
-                keyRepository.countByPartnerId(p.getId()),
+                counts.students(p.getId()),
+                counts.teachers(p.getId()),
+                counts.keys(p.getId()),
                 p.getDelegatedCapabilities() == null
                         ? java.util.List.of()
                         : p.getDelegatedCapabilities().stream().map(Enum::name).toList(),
@@ -828,15 +830,51 @@ public class PartnerServiceImpl implements PartnerService {
                 .toList();
     }
 
+    /**
+     * Số học viên / giáo viên / vé của nhiều partner — 3 câu GROUP BY cho cả danh sách thay vì
+     * 3 câu COUNT cho MỖI partner (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.3). Cùng điều kiện
+     * với countByRootTenantId / countByPartnerId cũ.
+     */
+    private PartnerCounts partnerCounts(List<Partner> partners) {
+        List<Integer> ids = partners.stream().map(Partner::getId).distinct().toList();
+        if (ids.isEmpty()) return new PartnerCounts(Map.of(), Map.of(), Map.of());
+        return new PartnerCounts(
+                toCountMap(studentRepository.countGroupedByRootTenantIdIn(ids)),
+                toCountMap(teacherRepository.countGroupedByRootTenantIdIn(ids)),
+                toCountMap(keyRepository.countGroupedByPartnerIdIn(ids)));
+    }
+
+    private record PartnerCounts(Map<Integer, Long> studentsById, Map<Integer, Long> teachersById,
+                                 Map<Integer, Long> keysById) {
+        long students(Integer id) { return studentsById.getOrDefault(id, 0L); }
+        long teachers(Integer id) { return teachersById.getOrDefault(id, 0L); }
+        long keys(Integer id) { return keysById.getOrDefault(id, 0L); }
+    }
+
+    /** Số node con của mỗi partner — thay {@code findByParentId(id).size()} trong vòng lặp. */
+    private Map<Integer, Long> childCounts(List<Partner> parents) {
+        List<Integer> ids = parents.stream().map(Partner::getId).distinct().toList();
+        return ids.isEmpty() ? Map.of() : toCountMap(partnerRepository.countChildrenGroupedByParentIdIn(ids));
+    }
+
+    private static Map<Integer, Long> toCountMap(List<Object[]> rows) {
+        Map<Integer, Long> out = new java.util.HashMap<>();
+        for (Object[] row : rows) out.put((Integer) row[0], ((Number) row[1]).longValue());
+        return out;
+    }
+
     // ──────────────────── System Admin ────────────────────
 
     @Override
     @Transactional(readOnly = true)
     public List<CenterSystemSummary> getSystemCenters() {
-        return partnerRepository.findAll().stream()
+        List<Partner> centers = partnerRepository.findAll().stream()
                 .filter(p -> p.getType() == PartnerType.CENTER)
+                .toList();
+        Map<Integer, Long> childCounts = childCounts(centers);
+        return centers.stream()
                 .map(c -> {
-                    long subPartnerCount = partnerRepository.findByParentId(c.getId()).size();
+                    long subPartnerCount = childCounts.getOrDefault(c.getId(), 0L);
                     return new CenterSystemSummary(
                             c.getId(),
                             c.getName() != null ? c.getName() : "",
@@ -918,6 +956,7 @@ public class PartnerServiceImpl implements PartnerService {
                         Partner::getId,
                         p -> p.getName() != null ? p.getName() : "Unknown"));
 
+        PartnerCounts counts = partnerCounts(partners);
         return partners.stream().map(p -> new PartnerSystemSummary(
                 p.getId(),
                 orEmpty(p.getName()),
@@ -928,9 +967,9 @@ public class PartnerServiceImpl implements PartnerService {
                 orEmpty(p.getAvatarUrl()),
                 orEmpty(p.getPlanName()),
                 p.getParentId() != null ? centerNameMap.getOrDefault(p.getParentId(), "—") : "Independent",
-                studentRepository.countByRootTenantId(p.getId()),
-                teacherRepository.countByRootTenantId(p.getId()),
-                keyRepository.countByPartnerId(p.getId()),
+                counts.students(p.getId()),
+                counts.teachers(p.getId()),
+                counts.keys(p.getId()),
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         )).toList();
     }
@@ -999,10 +1038,13 @@ public class PartnerServiceImpl implements PartnerService {
     @Override
     @Transactional(readOnly = true)
     public List<ComplexSystemSummary> getSystemComplexes() {
-        return partnerRepository.findAll().stream()
+        List<Partner> complexes = partnerRepository.findAll().stream()
                 .filter(p -> p.getType() == PartnerType.COMPLEX)
+                .toList();
+        Map<Integer, Long> childCounts = childCounts(complexes);
+        return complexes.stream()
                 .map(c -> {
-                    long subPartnerCount = partnerRepository.findByParentId(c.getId()).size();
+                    long subPartnerCount = childCounts.getOrDefault(c.getId(), 0L);
                     return new ComplexSystemSummary(
                             c.getId(),
                             orEmpty(c.getName()),

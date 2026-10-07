@@ -42,9 +42,16 @@ public class SalesAssignmentService {
         // hoang hay REJECTED: đếm cả 2 loại đó khiến sales từng ăn nhiều lead rác bị
         // coi là "đang bận" vĩnh viễn, lead mới dồn hết sang người kia — lệch dần
         // không ai nhận ra. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P6.
+        // Đếm trước mỗi sales 1 lần: đếm ngay trong Comparator thì mỗi lần so sánh lại chạy
+        // 2 câu COUNT, và số đếm có thể đổi giữa các lần so sánh của cùng một lượt chọn.
+        java.util.Map<Long, Long> openDeals = new java.util.HashMap<>();
+        for (Long userId : candidates) {
+            openDeals.computeIfAbsent(userId,
+                    id -> investmentRepository.countByAssignedSalesIdAndStatusIn(id, OPEN_STATUSES));
+        }
         return candidates.stream()
                 .min(Comparator
-                        .comparingLong((Long userId) -> investmentRepository.countByAssignedSalesIdAndStatusIn(userId, OPEN_STATUSES))
+                        .comparingLong((Long userId) -> openDeals.get(userId))
                         .thenComparing(Comparator.naturalOrder()))
                 .orElse(null);
     }

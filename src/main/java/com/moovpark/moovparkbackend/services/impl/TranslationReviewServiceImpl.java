@@ -78,6 +78,22 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<Integer> partnerIdsOf(List<Integer> reviewIds) {
+        Map<Integer, Integer> partnerById = new java.util.HashMap<>();
+        reviewRepository.findAllById(reviewIds.stream().filter(java.util.Objects::nonNull).distinct().toList())
+                .forEach(row -> partnerById.put(row.getId(), row.getPartnerId()));
+        List<Integer> result = new java.util.ArrayList<>(reviewIds.size());
+        for (Integer id : reviewIds) {
+            if (!partnerById.containsKey(id)) {
+                throw new RuntimeException("TranslationReview not found: " + id);
+            }
+            result.add(partnerById.get(id));
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public TranslationReviewResponse getDetail(Integer reviewId) {
         TranslationReview row = reviewRepository.findById(reviewId)
                 .orElseThrow(() -> new RuntimeException("TranslationReview not found: " + reviewId));
@@ -137,6 +153,8 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     public int approveAll(List<Integer> reviewIds, Integer reviewerUserId) {
         if (reviewIds == null || reviewIds.isEmpty()) return 0;
 
+        // Nạp trước cả lô 1 câu → findById trong vòng lặp trúng cache cấp 1.
+        reviewRepository.findAllById(reviewIds.stream().filter(java.util.Objects::nonNull).distinct().toList());
         int approved = 0;
         for (Integer id : reviewIds) {
             TranslationReview row = reviewRepository.findById(id).orElse(null);

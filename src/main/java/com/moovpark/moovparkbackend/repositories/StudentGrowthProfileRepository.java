@@ -21,6 +21,10 @@ public interface StudentGrowthProfileRepository extends JpaRepository<StudentGro
     List<StudentGrowthProfile> findByStudentIdAndStatusOrderByApprovedAtDesc(
             Integer studentId, String status);
 
+    /** Bản batch của {@link #findByStudentIdAndStatusOrderByApprovedAtDesc} cho cả lớp. */
+    List<StudentGrowthProfile> findByStudentIdInAndStatusOrderByApprovedAtDesc(
+            java.util.Collection<Integer> studentIds, String status);
+
     Optional<StudentGrowthProfile> findByIdAndStudentIdAndStatus(
             Integer id, Integer studentId, String status);
 

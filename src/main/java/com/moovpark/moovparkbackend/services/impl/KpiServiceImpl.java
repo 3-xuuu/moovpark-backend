@@ -276,9 +276,12 @@ public class KpiServiceImpl implements KpiService {
      */
     private List<KpiPoint> trendEndingAt(CallerContext ctx, YearMonth last, int months, int sla) {
         List<KpiPoint> points = new ArrayList<>(months);
+        // Cùng phạm vi cho mọi tháng → nạp lead 1 lần (trước: nạp lại toàn bộ lead cho từng tháng,
+        // 12 lần cho báo cáo — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.4).
+        List<Lead> scopeLeads = loadLeads(ctx.partnerId(), ctx.staffId());
         for (int i = months - 1; i >= 0; i--) {
             YearMonth ym = last.minusMonths(i);
-            LeadStats s = computeLeadStats(ctx.partnerId(), ctx.staffId(), ym, sla);
+            LeadStats s = computeLeadStats(scopeLeads, ctx.staffId(), ym, sla);
             points.add(KpiPoint.builder()
                     .period(ym.toString())
                     .revenue(s.revenue())
@@ -504,9 +507,17 @@ public class KpiServiceImpl implements KpiService {
     }
 
     private LeadStats computeLeadStats(Integer rootPartnerId, Integer staffId, YearMonth ym, int slaMinutes) {
-        List<Lead> all = staffId != null
+        return computeLeadStats(loadLeads(rootPartnerId, staffId), staffId, ym, slaMinutes);
+    }
+
+    private List<Lead> loadLeads(Integer rootPartnerId, Integer staffId) {
+        return staffId != null
                 ? leadRepository.findAllByRootScopeAndStaff(rootPartnerId, staffId)
                 : leadRepository.findAllByRootScope(rootPartnerId);
+    }
+
+    /** @param all toàn bộ lead của phạm vi (đã nạp sẵn) — hàm chỉ lọc cohort của tháng {@code ym}. */
+    private LeadStats computeLeadStats(List<Lead> all, Integer staffId, YearMonth ym, int slaMinutes) {
 
         // Cohort = lead tạo trong tháng đang xét.
         List<Lead> cohort = all.stream()

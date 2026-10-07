@@ -260,10 +260,10 @@ public class Partner extends BaseEntity {
     private Boolean trialLocked = false;
 
     // --- Branding ---
-
-    @JsonIgnore
-    @OneToOne(mappedBy = "partner", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private TenantSetting tenantSetting;
+    // KHÔNG map ngược TenantSetting ở đây. @OneToOne(mappedBy) phía inverse không lazy được
+    // (không bytecode enhancement) → mỗi lần nạp Partner tốn thêm 1 query tenant_settings,
+    // partner chưa có dòng thì lặp theo từng dòng join. Đọc qua
+    // TenantSettingRepository.findByPartnerId. Xem docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §2.1.
 
 
     // --- Subscription ---

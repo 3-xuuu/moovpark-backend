@@ -14,7 +14,17 @@ public interface AssignmentSubmissionRepository extends JpaRepository<Assignment
 
     List<AssignmentSubmission> findByAssignmentId(Integer assignmentId);
 
+    /**
+     * Tổng bài nộp + số nộp trễ theo bài tập — 1 câu cho cả danh sách
+     * (trước: nạp hết bài nộp của TỪNG bài tập chỉ để đếm).
+     */
+    @Query("SELECT s.assignmentId, COUNT(s), SUM(CASE WHEN s.isLate = true THEN 1 ELSE 0 END) "
+            + "FROM AssignmentSubmission s WHERE s.assignmentId IN :ids GROUP BY s.assignmentId")
+    List<Object[]> countGroupedByAssignmentIdIn(@Param("ids") java.util.Collection<Integer> ids);
+
     Optional<AssignmentSubmission> findByAssignmentIdAndStudentId(Integer assignmentId, Integer studentId);
+
+    List<AssignmentSubmission> findByAssignmentIdInAndStudentId(java.util.Collection<Integer> assignmentIds, Integer studentId);
 
     @Query("""
             SELECT s FROM AssignmentSubmission s

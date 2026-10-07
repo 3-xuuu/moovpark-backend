@@ -380,6 +380,11 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
                 .stream()
                 .collect(Collectors.groupingBy(AcademyLesson::getModuleId));
 
+        // Nạp trước attachment của cả cây trong 1 câu: findById từng bài ở toLessonResponse sau đó
+        // trúng cache cấp 1 của transaction thay vì 1 câu mỗi bài (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.7).
+        attachmentRepository.findAllById(byModule.values().stream().flatMap(List::stream)
+                .map(AcademyLesson::getAttachmentId).filter(java.util.Objects::nonNull).distinct().toList());
+
         return modules.stream()
                 .map(m -> toModuleResponse(m, byModule.getOrDefault(m.getId(), List.of())))
                 .toList();

@@ -79,6 +79,104 @@ public interface MessageRepository extends JpaRepository<Message, Integer> {
     /** Group unread sau mốc đã đọc: tin của người khác gửi sau {@code after}. */
     long countByRoomNameAndSenderIdNotAndSentAtAfter(String roomName, Integer senderId, java.time.LocalDateTime after);
 
+    // ── Bản batch cho danh sách room / hội thoại (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.1) ──
+    // Trước đây mỗi room gọi findFirstByRoomNameOrderBySentAtDesc + count… riêng → N+1 trên mọi
+    // màn danh sách chat và badge. Các câu dưới trả kết quả cho cả danh sách trong 1 lần.
+
+    /**
+     * Id tin mới nhất của mỗi room. {@code id DESC} phá hoà khi 2 tin trùng {@code sent_at}
+     * (bản cũ không định nghĩa thứ tự lúc hoà).
+     */
+    @Query(value = """
+            SELECT DISTINCT ON (m.room_name) m.id
+            FROM messages m
+            WHERE m.room_name IN (:rooms)
+            ORDER BY m.room_name, m.sent_at DESC NULLS LAST, m.id DESC
+            """, nativeQuery = true)
+    List<Integer> findLatestIdPerRoom(@Param("rooms") java.util.Collection<String> rooms);
+
+    /**
+     * Số tin chưa đọc của {@code userId} theo room — cùng luật với
+     * countByRoomNameAndSenderIdNot / …AndSentAtAfter: tin người khác gửi, sau mốc đã đọc;
+     * chưa có mốc thì đếm tất cả. {@code sender_id <> :userId} loại cả sender NULL, như derived query.
+     */
+    @Query(value = """
+            SELECT m.room_name, COUNT(*)
+            FROM messages m
+            LEFT JOIN chat_room_reads r ON r.room_name = m.room_name AND r.user_id = :userId
+            WHERE m.room_name IN (:rooms)
+              AND m.sender_id <> :userId
+              AND (r.last_read_at IS NULL OR m.sent_at > r.last_read_at)
+            GROUP BY m.room_name
+            """, nativeQuery = true)
+    List<Object[]> countUnreadPerRoom(@Param("userId") Integer userId,
+                                      @Param("rooms") java.util.Collection<String> rooms);
+
+    /** 1-1 chưa đọc gửi cho {@code receiverId}, gộp theo người gửi — bản batch của countByReceiverIdAndSenderIdAndIsReadFalse. */
+    @Query("""
+            SELECT m.senderId, COUNT(m) FROM Message m
+            WHERE m.receiverId = :receiverId AND m.isRead = false
+            GROUP BY m.senderId
+            """)
+    List<Object[]> countUnreadDirectBySender(@Param("receiverId") Integer receiverId);
+
+    /**
+     * Id tin mới nhất của mỗi hội thoại 1-1 (theo đối phương) của {@code userId}.
+     * Thay cho việc nạp MỌI tin của user rồi gom bằng Java.
+     */
+    // WHY subquery: mỗi :userId là một tham số bind riêng → Postgres coi biểu thức CASE ở
+    //   DISTINCT ON và ORDER BY là khác nhau ("DISTINCT ON expressions must match initial ORDER BY").
+    @Query(value = """
+            SELECT DISTINCT ON (x.other) x.id
+            FROM (
+                SELECT m.id, m.sent_at,
+                       CASE WHEN m.sender_id = :userId THEN m.receiver_id ELSE m.sender_id END AS other
+                FROM messages m
+                WHERE (m.sender_id = :userId OR m.receiver_id = :userId)
+                  AND m.sender_id IS NOT NULL AND m.receiver_id IS NOT NULL
+            ) x
+            ORDER BY x.other, x.sent_at DESC NULLS LAST, x.id DESC
+            """, nativeQuery = true)
+    List<Integer> findLatestDirectIdPerCounterpart(@Param("userId") Integer userId);
+
+    // ── Phân trang lịch sử (tuỳ chọn, client mới gửi limit/before) — mới → cũ, cursor (sentAt, id) ──
+
+    List<Message> findByRoomNameOrderBySentAtDescIdDesc(String roomName, org.springframework.data.domain.Pageable pageable);
+
+    @Query("""
+            SELECT m FROM Message m
+            WHERE m.roomName = :room
+              AND (m.sentAt < :beforeAt OR (m.sentAt = :beforeAt AND m.id < :beforeId))
+            ORDER BY m.sentAt DESC, m.id DESC
+            """)
+    List<Message> pageRoomHistory(@Param("room") String room,
+                                  @Param("beforeAt") java.time.LocalDateTime beforeAt,
+                                  @Param("beforeId") Integer beforeId,
+                                  org.springframework.data.domain.Pageable pageable);
+
+    @Query("""
+            SELECT m FROM Message m
+            WHERE (m.senderId = :userId1 AND m.receiverId = :userId2)
+               OR (m.senderId = :userId2 AND m.receiverId = :userId1)
+            ORDER BY m.sentAt DESC, m.id DESC
+            """)
+    List<Message> pageThreadLatest(@Param("userId1") Integer userId1,
+                                   @Param("userId2") Integer userId2,
+                                   org.springframework.data.domain.Pageable pageable);
+
+    @Query("""
+            SELECT m FROM Message m
+            WHERE ((m.senderId = :userId1 AND m.receiverId = :userId2)
+                OR (m.senderId = :userId2 AND m.receiverId = :userId1))
+              AND (m.sentAt < :beforeAt OR (m.sentAt = :beforeAt AND m.id < :beforeId))
+            ORDER BY m.sentAt DESC, m.id DESC
+            """)
+    List<Message> pageThreadBetween(@Param("userId1") Integer userId1,
+                                    @Param("userId2") Integer userId2,
+                                    @Param("beforeAt") java.time.LocalDateTime beforeAt,
+                                    @Param("beforeId") Integer beforeId,
+                                    org.springframework.data.domain.Pageable pageable);
+
     /** 1-1 mark read: đánh dấu mọi tin từ {@code other} gửi cho {@code me} là đã đọc. */
     @org.springframework.data.jpa.repository.Modifying
     @Query("UPDATE Message m SET m.isRead = true WHERE m.receiverId = :me AND m.senderId = :other AND m.isRead = false")

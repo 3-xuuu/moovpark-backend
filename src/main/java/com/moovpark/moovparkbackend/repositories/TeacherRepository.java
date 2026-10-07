@@ -39,6 +39,9 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
 
     Optional<Teacher> findByUserId(Integer userId);
 
+    /** Bản batch của {@link #findByUserId} — tra tên nhiều người gửi chat trong 1 câu. */
+    List<Teacher> findByUserIdInOrderByIdAsc(java.util.Collection<Integer> userIds);
+
     @EntityGraph(attributePaths = {"certificates"})
     Optional<Teacher> findWithCertificatesByUserId(Integer userId);
 
@@ -98,6 +101,10 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     List<Teacher> findAssignedToZone(@Param("zoneId") Integer zoneId);
 
     long countByRootTenantId(Integer rootTenantId);
+
+    /** Bản batch của {@link #countByRootTenantId}: [rootTenantId, count]. */
+    @Query("SELECT t.rootTenantId, COUNT(t) FROM Teacher t WHERE t.rootTenantId IN :ids GROUP BY t.rootTenantId")
+    List<Object[]> countGroupedByRootTenantIdIn(@Param("ids") java.util.Collection<Integer> ids);
 
     /**
      * Pool teacher cua nhieu root tenant — dung cho System Admin tong hop.

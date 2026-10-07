@@ -103,6 +103,16 @@ public class KidsmoovRequests {
             String note
     ) {}
 
+    /**
+     * Điểm danh cả buổi trong 1 request. Thứ tự giữ nguyên: BE lưu tuần tự từng bản ghi,
+     * dừng ở bản ghi lỗi đầu tiên — như app gửi từng request trước đây.
+     */
+    public record AttendanceBulkRequest(
+            @jakarta.validation.constraints.NotEmpty
+            @jakarta.validation.constraints.Size(max = 500)
+            java.util.List<@jakarta.validation.Valid @NotNull AttendanceRequest> records
+    ) {}
+
     // ── Đơn nghỉ phép ──
     public record LeaveRequestSubmit(
             @NotNull Integer scheduleId,

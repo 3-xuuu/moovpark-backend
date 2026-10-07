@@ -69,6 +69,31 @@ public class AttendanceController {
     }
 
     /**
+     * [APP - Teacher] Điểm danh nhiều học sinh trong 1 request.
+     *
+     * <p>WHY: app trước đây gửi {@code POST /api/app/attendance} lần lượt cho TỪNG học sinh — lớp 25
+     * em là 25 vòng mạng tuần tự, mỗi vòng lại qua JWT filter (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.5).</p>
+     *
+     * <p>Ngữ nghĩa giữ y như vòng lặp cũ của app: mỗi bản ghi là một transaction riêng
+     * ({@code recordAttendance} tự {@code @Transactional}, controller thì không), lưu theo đúng thứ tự,
+     * gặp bản ghi lỗi đầu tiên thì ném đúng lỗi đó ra — các bản ghi trước nó đã được lưu.
+     * Endpoint đơn lẻ giữ nguyên cho app bản cũ.</p>
+     */
+    @Operation(summary = "[APP] Teacher submits attendance for many students in one request")
+    @PostMapping("/bulk")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> submitAttendanceBulk(@Valid @RequestBody com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceBulkRequest request,
+                                                  @AuthenticationPrincipal User user) {
+        Integer teacherId = requireTeacher(user, null);
+        int saved = 0;
+        for (var r : request.records()) {
+            attendanceService.recordAttendance(r.scheduleId(), r.studentId(), teacherId, r.status(), r.note());
+            saved++;
+        }
+        return ResponseEntity.ok(Map.of("success", true, "saved", saved));
+    }
+
+    /**
      * [APP - Teacher] Danh sách điểm danh của 1 buổi học.
      */
     @Operation(summary = "[APP] Get attendance list for a schedule")

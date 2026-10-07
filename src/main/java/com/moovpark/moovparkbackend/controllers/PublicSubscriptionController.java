@@ -64,14 +64,18 @@ public class PublicSubscriptionController {
     @Transactional(readOnly = true)
     public ResponseEntity<List<PublicPlanInfo>> getPublicPricing() {
         LocalDateTime now = LocalDateTime.now();
-        List<PublicPlanInfo> result = planRepository.findAllActiveOrdered().stream()
+        List<SubscriptionPlan> plans = planRepository.findAllActiveOrdered().stream()
                 // TRIAL + HYPER_LICENSING không purchasable nhưng vẫn show (so sánh / liên hệ).
                 .filter(plan -> plan.getIsPurchasable()
                         || "TRIAL".equals(plan.getCode())
                         || "HYPER_LICENSING".equals(plan.getCode()))
+                .toList();
+        // Giá active của mọi gói: 1 câu (trước: 1 câu mỗi gói).
+        Map<Integer, PlanPricing> pricingByPlan = pricingRepository.findActiveByPlanIds(
+                plans.stream().map(SubscriptionPlan::getId).toList(), now);
+        List<PublicPlanInfo> result = plans.stream()
                 .map(plan -> {
-                    PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId(), now)
-                            .orElse(null);
+                    PlanPricing pricing = pricingByPlan.get(plan.getId());
                     // Gói BÁN (isPurchasable) BẮT BUỘC có pricing active — thiếu giá = không
                     // bán được → ẩn. TRIAL (miễn phí) + HYPER_LICENSING (liên hệ) hiển thị
                     // KHÔNG cần pricing row: FE chỉ đọc features/displayName, không show giá.

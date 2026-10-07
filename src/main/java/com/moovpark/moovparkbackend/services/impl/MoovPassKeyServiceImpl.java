@@ -228,9 +228,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 ? Math.max(1, request.numberOfKeys())
                 : 1;
 
+        // Cấu hình giá giống hệt nhau cho mọi thẻ trong lô → tra 1 lần, không tra lại từng thẻ.
+        var configOpt = keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(
+                partner.resolveCenterId(), request.passCategory());
         var createdKeys = new ArrayList<CreatedKey>();
         for (int i = 0; i < count; i++) {
-            var key = buildAndSaveKey(request, partner, parsed);
+            var key = buildAndSaveKey(request, partner, parsed, configOpt);
             createdKeys.add(new CreatedKey(key.getId(), key.getKeyCode()));
         }
 
@@ -769,15 +772,13 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         return available;
     }
 
-    private MoovPassKey buildAndSaveKey(GenerateMoovPassRequest request, Partner partner, ParsedUserId parsed) {
+    private MoovPassKey buildAndSaveKey(GenerateMoovPassRequest request, Partner partner, ParsedUserId parsed,
+                                        java.util.Optional<com.moovpark.moovparkbackend.models.CenterKeyConfig> configOpt) {
         String keyCode = generateUniqueKeyCode();
         String qrData = qrCodeService.generateQrCode(keyCode);
 
         int technicalPassType = request.passCategory();
         int dbPassCategory = (technicalPassType == 1) ? 1 : 2;
-
-        Integer centerId = partner.resolveCenterId();
-        var configOpt = keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, technicalPassType);
 
         // WHY: Business rule:
         //  • Entry (1)   → 1 lượt quét duy nhất, shelf-life 30 ngày (handle ở MoovPassKey.isTimeExpired).

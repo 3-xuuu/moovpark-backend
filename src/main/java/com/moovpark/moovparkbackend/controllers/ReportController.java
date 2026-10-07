@@ -262,8 +262,8 @@ public class ReportController {
         }
         // Mỗi học viên phải là con mình (qua Student.parentId). Root lấy từ CON, không từ
         // phụ huynh (PARENT không có tenant) và không từ partnerId client.
-        List<Integer> childRoots = request.studentIds().stream()
-                .map(studentId -> callerContextService.requireStudent(ctx, studentId).getRootTenantId())
+        List<Integer> childRoots = callerContextService.requireStudents(ctx, request.studentIds()).stream()
+                .map(com.moovpark.moovparkbackend.models.Student::getRootTenantId)
                 .filter(java.util.Objects::nonNull)
                 .distinct()
                 .toList();

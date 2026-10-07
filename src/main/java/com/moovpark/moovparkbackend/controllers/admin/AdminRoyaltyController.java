@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -164,8 +165,13 @@ public class AdminRoyaltyController {
             rows = rows.stream().filter(r -> r.getStatus() == status).toList();
         }
 
+        // Tên partner: 1 câu cho mọi partner trong danh sách (trước: 1 câu mỗi partner khác nhau).
+        Map<Integer, String> partnerNames = new java.util.HashMap<>();
+        partnerRepository.findAllById(rows.stream().map(RoyaltyPeriod::getPartnerId)
+                        .filter(java.util.Objects::nonNull).distinct().toList())
+                .forEach(p -> partnerNames.put(p.getId(), p.getName()));
         List<PeriodView> result = rows.stream()
-                .map(p -> PeriodView.of(p, resolvePartnerName(p.getPartnerId())))
+                .map(p -> PeriodView.of(p, partnerNames.get(p.getPartnerId())))
                 .toList();
         return ResponseEntity.ok(result);
     }

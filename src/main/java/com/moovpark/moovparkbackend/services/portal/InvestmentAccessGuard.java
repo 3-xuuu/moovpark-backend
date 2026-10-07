@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.portal;
 
 import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.models.StaffTerritory;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.StaffTerritoryRepository;
@@ -8,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Chốt chặn thật cho quyền xem/thao tác 1 investment — dùng chung bởi
@@ -61,6 +64,26 @@ public class InvestmentAccessGuard {
     public List<Investment> filterForUser(List<Investment> all, User user) {
         if (user == null) return List.of();
         if (user.getRoles().contains(UserRole.SYSTEM_ADMIN)) return all;
-        return all.stream().filter(inv -> !forbidden(inv, user)).toList();
+        boolean isSales = user.getRoles().contains(UserRole.SYSTEM_SALES);
+        boolean isAccountant = user.getRoles().contains(UserRole.SYSTEM_ACCOUNTANT);
+        if (!isSales && !isAccountant) return List.of();
+
+        // Cùng luật với forbidden(), nhưng nạp lãnh thổ của user 1 lần
+        // (trước: 1–2 câu exists cho MỖI investment).
+        Long myId = Long.valueOf(user.getId());
+        Set<String> salesCountries = isSales ? countriesOf(myId, UserRole.SYSTEM_SALES) : Set.of();
+        Set<String> accountantCountries = isAccountant ? countriesOf(myId, UserRole.SYSTEM_ACCOUNTANT) : Set.of();
+        return all.stream().filter(inv -> {
+            if (isSales && myId.equals(inv.getAssignedSalesId())) return true;
+            String country = inv.getCountry();
+            if (country == null) return false;
+            String upper = country.toUpperCase();
+            return salesCountries.contains(upper) || accountantCountries.contains(upper);
+        }).toList();
+    }
+
+    private Set<String> countriesOf(Long userId, UserRole role) {
+        return territoryRepository.findByUserIdAndRole(userId, role.name()).stream()
+                .map(StaffTerritory::getCountry).collect(Collectors.toSet());
     }
 }

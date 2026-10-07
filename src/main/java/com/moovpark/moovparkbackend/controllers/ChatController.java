@@ -77,6 +77,7 @@ public class ChatController {
     private final com.moovpark.moovparkbackend.services.ChatMembershipService membership;
     private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
     private final com.moovpark.moovparkbackend.services.ClassMeetingService meetingService;
+    private final com.moovpark.moovparkbackend.services.ChatRoomStatsService roomStats;
     private final SimpMessagingTemplate messagingTemplate;
     private final CallerContextService callerContextService;
 
@@ -209,12 +210,19 @@ public class ChatController {
     /**
      * [APP] Lấy lịch sử message trong 1 chat room.
      * <p>Thay thế {@code /api/chat/rooms/{r}/history} .NET cũ.</p>
+     *
+     * <p>Phân trang TUỲ CHỌN (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.1): gửi {@code limit} (1–200) để chỉ
+     * lấy {@code limit} tin mới nhất, kèm {@code before=<messageId>} để lấy trang cũ hơn tin đó. Kết quả
+     * vẫn sắp cũ → mới như trước. Không gửi {@code limit} = trả TOÀN BỘ như cũ — app bản cũ trên máy
+     * người dùng không đổi hành vi.</p>
      */
     @Operation(summary = "[APP] Get message history in a chat room (1-1 or class group)")
     @GetMapping("/api/app/chat/rooms/{roomName}/history")
     public ResponseEntity<?> getHistory(@AuthenticationPrincipal User principal,
                                         @PathVariable String roomName,
-                                        @RequestParam(required = false) Integer userId) {
+                                        @RequestParam(required = false) Integer userId,
+                                        @RequestParam(required = false) Integer limit,
+                                        @RequestParam(required = false) Integer before) {
         if (principal == null) {
             throw new ForbiddenException("Authentication required.");
         }
@@ -231,12 +239,24 @@ public class ChatController {
             if (!membership.isRoomMember(viewerId, roomName)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this room."));
             }
-            var groupMsgs = messageRepository.findByRoomNameOrderBySentAtAsc(roomName).stream()
+            List<Message> roomMsgs = limit == null
+                    ? messageRepository.findByRoomNameOrderBySentAtAsc(roomName)
+                    : oldestFirst(withCursor(before, roomName, null, (at, id, page) ->
+                            at == null ? messageRepository.findByRoomNameOrderBySentAtDescIdDesc(roomName, page)
+                                    : messageRepository.pageRoomHistory(roomName, at, id, page), limit));
+            // Tên người gửi + thẻ lịch họp tra theo lô cho cả room — trước đây 1–3 câu tên và
+            // 2–3 câu lịch họp cho MỖI tin (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.1).
+            java.util.Map<Integer, String> senderNames = userNameResolver.resolveAll(
+                    roomMsgs.stream().map(Message::getSenderId).toList());
+            java.util.Map<Integer, com.moovpark.moovparkbackend.dto.response.ClassMeetingResponses.MeetingSummary> meetings =
+                    meetingService.summariesByIds(roomMsgs.stream().map(Message::getMeetingId).toList(), viewerId);
+            var groupMsgs = roomMsgs.stream()
                     .map(m -> {
                         java.util.Map<String, Object> row = new java.util.HashMap<>();
                         row.put("id", m.getId());
                         row.put("senderId", m.getSenderId());
-                        row.put("senderName", resolveUserName(m.getSenderId()));
+                        row.put("senderName", m.getSenderId() == null
+                                ? resolveUserName(null) : senderNames.get(m.getSenderId()));
                         row.put("messageText", m.getMessageText() != null ? m.getMessageText() : "");
                         row.put("sentAt", m.getSentAt());
                         row.put("isRead", m.getIsRead() != null ? m.getIsRead() : false);
@@ -245,9 +265,9 @@ public class ChatController {
                         // FE render card RSVP thay bubble text.
                         if (m.getMeetingId() != null) {
                             row.put("meetingId", m.getMeetingId());
-                            var meeting = meetingService.find(m.getMeetingId());
+                            var meeting = meetings.get(m.getMeetingId());
                             if (meeting != null) {
-                                row.put("meeting", meetingService.toSummary(meeting, viewerId));
+                                row.put("meeting", meeting);
                             }
                         }
                         return row;
@@ -270,7 +290,11 @@ public class ChatController {
                 throw new ForbiddenException("You are not part of this conversation.");
             }
 
-            List<Message> messages = messageRepository.findThreadBetween(userId1, userId2);
+            List<Message> messages = limit == null
+                    ? messageRepository.findThreadBetween(userId1, userId2)
+                    : oldestFirst(withCursor(before, null, List.of(userId1, userId2), (at, id, page) ->
+                            at == null ? messageRepository.pageThreadLatest(userId1, userId2, page)
+                                    : messageRepository.pageThreadBetween(userId1, userId2, at, id, page), limit));
 
             // HashMap (không Map.of): attachment* có thể null → Map.of ném NPE.
             var result = messages.stream().map(m -> {
@@ -300,20 +324,21 @@ public class ChatController {
     public ResponseEntity<?> getConversations(@AuthenticationPrincipal User principal,
                                              @PathVariable Integer userId) {
         assertSelf(principal, userId);
-        List<Message> allMsgs = messageRepository.findConversationByUserId(userId);
-
         // WHY group by "đối phương" rồi lấy message mới nhất: mobile UI hiển thị
         //      1 row / conversation với nội dung + thời gian của tin mới nhất.
-        var latestByOther = allMsgs.stream()
-                .filter(m -> m.getSenderId() != null && m.getReceiverId() != null)
-                .collect(Collectors.toMap(
-                        m -> m.getSenderId().equals(userId) ? m.getReceiverId() : m.getSenderId(),
-                        m -> m,
-                        (existing, replacement) -> replacement.getSentAt().isAfter(existing.getSentAt()) ? replacement : existing
-                ));
+        // Lấy thẳng tin mới nhất mỗi đối phương bằng SQL (trước: nạp MỌI tin của user rồi gom
+        // bằng Java), và tra hồ sơ/unread theo lô (trước: findAll() toàn bộ parents + teachers
+        // của mọi tenant, cộng 1–5 câu cho mỗi hội thoại) — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.1.
+        var latestByOther = new java.util.HashMap<Integer, Message>();
+        for (Message m : messageRepository.findAllById(messageRepository.findLatestDirectIdPerCounterpart(userId))) {
+            latestByOther.put(m.getSenderId().equals(userId) ? m.getReceiverId() : m.getSenderId(), m);
+        }
 
-        var parents = parentRepository.findAll();
-        var teachers = teacherRepository.findAll();
+        var peers = userNameResolver.peers(latestByOther.keySet());
+        java.util.Map<Integer, Long> unreadBySender = roomStats.unreadDirectBySender(userId);
+        java.util.Map<Integer, String> staffSideNames = userNameResolver.resolveAll(latestByOther.keySet().stream()
+                .filter(id -> !peers.parents().containsKey(id) && !peers.teachers().containsKey(id))
+                .toList());
 
         var convos = latestByOther.entrySet().stream()
                 .map(entry -> {
@@ -321,9 +346,9 @@ public class ChatController {
                     Message msg = entry.getValue();
 
                     // Unread 1-1: tin từ otherId gửi cho userId chưa đọc.
-                    long unread = messageRepository.countByReceiverIdAndSenderIdAndIsReadFalse(userId, otherId);
+                    long unread = unreadBySender.getOrDefault(otherId, 0L);
 
-                    var parentOpt = parents.stream().filter(p -> otherId.equals(p.getUserId())).findFirst();
+                    var parentOpt = java.util.Optional.ofNullable(peers.parents().get(otherId));
                     if (parentOpt.isPresent()) {
                         return Map.<String, Object>of(
                                 "partnerType", "Parent",
@@ -335,7 +360,7 @@ public class ChatController {
                                 "unread", unread
                         );
                     }
-                    var teacherOpt = teachers.stream().filter(t -> otherId.equals(t.getUserId())).findFirst();
+                    var teacherOpt = java.util.Optional.ofNullable(peers.teachers().get(otherId));
                     if (teacherOpt.isPresent()) {
                         return Map.<String, Object>of(
                                 "partnerType", "Teacher",
@@ -353,13 +378,13 @@ public class ChatController {
                     // nhánh "Teacher" như trước là phụ huynh thấy một "Giáo viên" tên "Unknown".
                     // ROLE-AUDIT P1-3: tra định danh người KHÁC (không phải scope của
                     // caller) qua ChatUserNameResolver thay vì gọi thẳng repository ở đây.
-                    var staffIdOpt = userNameResolver.staffIdIfStaff(otherId);
-                    boolean schoolSide = userNameResolver.isSchoolSide(otherId, staffIdOpt);
+                    var staffIdOpt = java.util.Optional.ofNullable(peers.staffIds().get(otherId));
+                    boolean schoolSide = peers.isSchoolSide(otherId);
                     return Map.<String, Object>of(
                             "partnerType", schoolSide ? "Staff" : "Teacher",
                             "partnerId", staffIdOpt.map(id -> (Object) id).orElse(0),
                             "partnerUserId", otherId,
-                            "partnerName", resolveUserName(otherId),
+                            "partnerName", staffSideNames.get(otherId),
                             "lastMessage", previewFor(msg.getMessageText(), msg),
                             "lastAt", msg.getSentAt(),
                             "unread", unread
@@ -465,20 +490,23 @@ public class ChatController {
     public ResponseEntity<?> getGroups(@AuthenticationPrincipal User principal,
                                       @PathVariable Integer userId) {
         assertSelf(principal, userId);
-        List<ClassEntity> classes = resolveClassesForUser(userId);
+        List<ClassEntity> classes = resolveClassesForUser(userId).stream().distinct().toList();
+        // Tin cuối + chưa đọc của mọi lớp: 2 câu cho cả danh sách (trước: 3 câu mỗi lớp).
+        List<String> rooms = classes.stream().map(c -> CLASS_ROOM_PREFIX + c.getId()).toList();
+        Map<String, Message> lastByRoom = roomStats.lastMessages(rooms);
+        Map<String, Long> unreadByRoom = roomStats.unreadByRoom(userId, rooms);
 
         var groups = classes.stream()
-                .distinct()
                 .map(c -> {
                     String room = CLASS_ROOM_PREFIX + c.getId();
-                    var last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
+                    var last = lastByRoom.get(room);
                     java.util.Map<String, Object> row = new java.util.HashMap<>();
                     row.put("classId", c.getId());
                     row.put("className", c.getClassName() != null ? c.getClassName() : ("Class #" + c.getId()));
                     row.put("room", room);
                     row.put("lastMessage", last != null ? previewFor(last.getMessageText(), last) : "");
                     row.put("lastAt", last != null ? last.getSentAt() : null);
-                    row.put("unread", computeGroupUnread(userId, room));
+                    row.put("unread", unreadByRoom.getOrDefault(room, 0L));
                     return row;
                 })
                 .sorted((a, b) -> {
@@ -682,9 +710,10 @@ public class ChatController {
         long oneToOne = messageRepository.countByReceiverIdAndIsReadFalse(userId);
         // groupRoomsOf() gom cả nhóm lớp, kênh phòng ban và hàng đợi lễ tân — badge phải
         // đếm hết, nếu không staff sẽ thấy chấm đỏ biến mất mà tin vẫn nằm đó.
-        long group = membership.groupRoomsOf(userId).stream()
-                .distinct()
-                .mapToLong(room -> computeGroupUnread(userId, room))
+        // 1 câu đếm cho mọi room (trước: 2 câu mỗi room — mà endpoint này bị gọi lại mỗi khi
+        // có tin nhóm mới, từ app của MỌI thành viên).
+        long group = roomStats.unreadByRoom(userId, membership.groupRoomsOf(userId)).values().stream()
+                .mapToLong(Long::longValue)
                 .sum();
         return ResponseEntity.ok(Map.of("count", oneToOne + group));
     }
@@ -934,6 +963,38 @@ public class ChatController {
     }
 
     /** Tên hiển thị của 1 userId (teacher hoặc parent). "Unknown" nếu không tìm thấy. */
+    @FunctionalInterface
+    private interface HistoryPage {
+        List<Message> load(LocalDateTime beforeAt, Integer beforeId, org.springframework.data.domain.Pageable page);
+    }
+
+    /**
+     * Trang lịch sử mới → cũ. Cursor {@code before} chỉ được dùng khi tin đó thuộc ĐÚNG room/luồng đang
+     * xem — không thì coi như không có cursor (không để lộ mốc thời gian của tin ở room khác).
+     */
+    private List<Message> withCursor(Integer before, String room, List<Integer> pair, HistoryPage loader, int limit) {
+        int size = Math.max(1, Math.min(limit, 200));
+        LocalDateTime beforeAt = null;
+        Integer beforeId = null;
+        if (before != null) {
+            Message cursor = messageRepository.findById(before).orElse(null);
+            boolean sameThread = cursor != null && (room != null
+                    ? room.equals(cursor.getRoomName())
+                    : cursor.getRoomName() == null && pair.contains(cursor.getSenderId()) && pair.contains(cursor.getReceiverId()));
+            if (sameThread && cursor.getSentAt() != null) {
+                beforeAt = cursor.getSentAt();
+                beforeId = cursor.getId();
+            }
+        }
+        return loader.load(beforeAt, beforeId, org.springframework.data.domain.PageRequest.of(0, size));
+    }
+
+    private static List<Message> oldestFirst(List<Message> newestFirst) {
+        List<Message> out = new java.util.ArrayList<>(newestFirst);
+        java.util.Collections.reverse(out);
+        return out;
+    }
+
     private String resolveUserName(Integer userId) {
         return userNameResolver.resolve(userId);
     }

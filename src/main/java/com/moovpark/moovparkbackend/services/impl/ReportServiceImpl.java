@@ -345,12 +345,18 @@ public class ReportServiceImpl implements ReportService {
                         keyIds, scanFrom, scanTo);
 
         // Bài tập về nhà ĐÚNG LỚP + ĐÚNG KỲ — dấu hiệu thái độ học tập thật, không suy diễn.
-        // 1 query/assignment (N nhỏ trong phạm vi 1 kỳ) thay vì query lại 2 lần cho cùng 1 bài.
+        // Bài nộp của học viên cho mọi bài trong kỳ: 1 câu (trước: 1 câu mỗi bài).
         var assignments = assignmentRepository.findByClassIdAndDateRange(request.classId(), periodFrom, periodTo);
+        var submissionByAssignment = new java.util.HashMap<Integer, com.moovpark.moovparkbackend.models.AssignmentSubmission>();
+        if (!assignments.isEmpty()) {
+            assignmentSubmissionRepository.findByAssignmentIdInAndStudentId(
+                            assignments.stream().map(a -> a.getId()).toList(), request.studentId())
+                    .forEach(s -> submissionByAssignment.putIfAbsent(s.getAssignmentId(), s));
+        }
         long hwSubmitted = 0, hwLate = 0;
         var homeworkItems = new java.util.ArrayList<java.util.Map<String, Object>>();
         for (var a : assignments) {
-            var sub = assignmentSubmissionRepository.findByAssignmentIdAndStudentId(a.getId(), request.studentId());
+            var sub = java.util.Optional.ofNullable(submissionByAssignment.get(a.getId()));
             boolean submitted = sub.isPresent();
             boolean isLateSubmission = sub.map(com.moovpark.moovparkbackend.models.AssignmentSubmission::isLate).orElse(false);
             if (submitted) hwSubmitted++;

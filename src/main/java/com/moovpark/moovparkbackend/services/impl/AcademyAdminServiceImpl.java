@@ -167,6 +167,9 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public void reorderCourses(AcademyReorderRequest request) {
         if (request == null || request.items() == null) return;
+        // Nạp trước cả lô 1 câu → findById trong vòng lặp trúng cache cấp 1.
+        courseRepository.findAllById(request.items().stream().map(AcademyReorderRequest.Item::id)
+                .filter(java.util.Objects::nonNull).distinct().toList());
         for (AcademyReorderRequest.Item item : request.items()) {
             courseRepository.findById(item.id()).ifPresent(c -> {
                 c.setSortOrder(item.sortOrder());
@@ -228,6 +231,9 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public void reorderModules(AcademyReorderRequest request) {
         if (request == null || request.items() == null) return;
+        // Nạp trước cả lô 1 câu → findById trong vòng lặp trúng cache cấp 1.
+        moduleRepository.findAllById(request.items().stream().map(AcademyReorderRequest.Item::id)
+                .filter(java.util.Objects::nonNull).distinct().toList());
         for (AcademyReorderRequest.Item item : request.items()) {
             moduleRepository.findById(item.id()).ifPresent(m -> {
                 m.setSortOrder(item.sortOrder());
@@ -377,6 +383,9 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public void reorderLessons(AcademyReorderRequest request) {
         if (request == null || request.items() == null) return;
+        // Nạp trước cả lô 1 câu → findById trong vòng lặp trúng cache cấp 1.
+        lessonRepository.findAllById(request.items().stream().map(AcademyReorderRequest.Item::id)
+                .filter(java.util.Objects::nonNull).distinct().toList());
         for (AcademyReorderRequest.Item item : request.items()) {
             lessonRepository.findById(item.id()).ifPresent(l -> {
                 l.setSortOrder(item.sortOrder());
@@ -412,6 +421,11 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
                 .findByModuleIdInOrderBySortOrderAscIdAsc(moduleIds)
                 .stream()
                 .collect(Collectors.groupingBy(AcademyLesson::getModuleId));
+
+        // Nạp trước attachment của cả cây trong 1 câu: findById từng bài ở toLessonResponse sau đó
+        // trúng cache cấp 1 của transaction thay vì 1 câu mỗi bài (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.7).
+        attachmentRepository.findAllById(byModule.values().stream().flatMap(List::stream)
+                .map(AcademyLesson::getAttachmentId).filter(java.util.Objects::nonNull).distinct().toList());
 
         return modules.stream()
                 .map(m -> toModuleResponse(m, byModule.getOrDefault(m.getId(), List.of())))

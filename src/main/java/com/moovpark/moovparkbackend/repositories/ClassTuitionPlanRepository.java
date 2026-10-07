@@ -21,6 +21,15 @@ public interface ClassTuitionPlanRepository
             """)
     List<ClassTuitionPlan> findActiveByClassId(@Param("classId") Integer classId);
 
+    /** Bản batch của {@link #findActiveByClassId} cho nhiều lớp — gom theo classId ở service. */
+    @Query("""
+            SELECT c FROM ClassTuitionPlan c
+            JOIN FETCH c.tuitionPlan p
+            WHERE c.classId IN :classIds AND p.effectiveTo IS NULL
+            ORDER BY c.classId, c.id
+            """)
+    List<ClassTuitionPlan> findActiveByClassIdIn(@Param("classIds") java.util.Collection<Integer> classIds);
+
     Optional<ClassTuitionPlan> findByClassIdAndTuitionPlanId(Integer classId, Integer tuitionPlanId);
 
     void deleteByClassIdAndTuitionPlanId(Integer classId, Integer tuitionPlanId);

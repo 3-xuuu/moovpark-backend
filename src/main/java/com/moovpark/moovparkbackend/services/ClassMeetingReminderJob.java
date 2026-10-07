@@ -12,7 +12,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ClassMeetingReminderJob — nhắc "sắp tới giờ họp" 30 phút trước {@code meeting_at}.
@@ -48,9 +50,13 @@ public class ClassMeetingReminderJob {
                 .findByReminderSentAtIsNullAndMeetingAtBetween(nowUtc.minusHours(3), nowUtc.plusDays(2));
         if (candidates.isEmpty()) return;
 
+        // Job chạy mỗi phút, không có transaction (không có cache cấp 1): nhớ zone theo partner
+        // trong lượt quét (trước: 1–2 câu partner cho MỖI buổi họp trong cửa sổ 2 ngày).
+        Map<Integer, ZoneId> zoneByPartner = new HashMap<>();
         for (ClassMeeting m : candidates) {
             try {
-                ZoneId zone = resolveZone(m.getPartnerId());
+                ZoneId zone = m.getPartnerId() == null ? resolveZone(null)
+                        : zoneByPartner.computeIfAbsent(m.getPartnerId(), this::resolveZone);
                 LocalDateTime nowLocal = LocalDateTime.now(zone);
 
                 // Còn > 30' → chưa tới lúc nhắc, để candidate lại vòng sau.

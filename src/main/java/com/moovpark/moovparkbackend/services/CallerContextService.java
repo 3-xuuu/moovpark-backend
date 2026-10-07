@@ -223,6 +223,18 @@ public class CallerContextService {
      * </ul>
      */
     @Transactional(readOnly = true)
+    /**
+     * {@link #requireStudent} cho từng id theo đúng thứ tự (lỗi ở id đầu tiên không hợp lệ).
+     * Phụ huynh / giáo viên: nạp trước cả lô học viên 1 câu, findById trong vòng kiểm trúng
+     * cache cấp 1 thay vì 1 câu mỗi id.
+     */
+    public List<Student> requireStudents(CallerContext ctx, List<Integer> studentIds) {
+        if (ctx.persona() == Persona.PARENT || ctx.persona() == Persona.TEACHER) {
+            studentRepository.findAllById(studentIds.stream().filter(java.util.Objects::nonNull).distinct().toList());
+        }
+        return studentIds.stream().map(studentId -> requireStudent(ctx, studentId)).toList();
+    }
+
     public Student requireStudent(CallerContext ctx, Integer studentId) {
         if (studentId == null) {
             throw new ForbiddenException("Student is missing.");

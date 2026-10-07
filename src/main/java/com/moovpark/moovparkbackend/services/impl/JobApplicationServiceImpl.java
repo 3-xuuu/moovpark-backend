@@ -45,7 +45,9 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 
@@ -172,9 +174,17 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         findOwnedJobPost(jobPostId, partnerId);
         int moved = 0;
         int skipped = 0;
+        // Hồ sơ của cả lô: 1 câu (trước: 1 câu mỗi id). Cùng điều kiện với findApplication:
+        // đúng id VÀ thuộc đúng tin tuyển dụng, không thì bỏ qua dòng đó.
+        Map<Integer, JobApplication> byId = new HashMap<>();
+        jobApplicationRepository.findAllById(applicationIds.stream().filter(Objects::nonNull).distinct().toList())
+                .forEach(a -> byId.put(a.getId(), a));
         for (Integer applicationId : applicationIds) {
             try {
-                var application = findApplication(jobPostId, applicationId);
+                var application = byId.get(applicationId);
+                if (application == null || !Objects.equals(application.getJobPostId(), jobPostId)) {
+                    throw new ResourceNotFoundException("Application not found.");
+                }
                 application.moveTo(stage);
                 jobApplicationRepository.save(application);
                 // Mirror moveStage() — mỗi hồ sơ chuyển thật sự phải kích cùng

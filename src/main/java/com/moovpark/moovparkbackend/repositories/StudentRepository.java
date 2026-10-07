@@ -25,6 +25,9 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     List<Student> findByParentId(Integer parentId);
 
+    /** Bản batch của {@link #findByParentId}. */
+    List<Student> findByParentIdIn(java.util.Collection<Integer> parentIds);
+
     boolean existsByParentIdAndStatus(Integer parentId, String status);
 
     List<Student> findByParentIdAndStatus(Integer parentId, String status);
@@ -60,6 +63,10 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     Optional<Student> findByIdAndRootTenantId(Integer id, Integer rootTenantId);
 
     long countByRootTenantId(Integer rootTenantId);
+
+    /** Bản batch của {@link #countByRootTenantId}: [rootTenantId, count]. */
+    @Query("SELECT s.rootTenantId, COUNT(s) FROM Student s WHERE s.rootTenantId IN :ids GROUP BY s.rootTenantId")
+    List<Object[]> countGroupedByRootTenantIdIn(@Param("ids") java.util.Collection<Integer> ids);
 
     /** Đếm HS theo status — quota HS chỉ tính 'Currently studying'. */
     long countByRootTenantIdAndStatus(Integer rootTenantId, String status);

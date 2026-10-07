@@ -111,14 +111,31 @@ public class PointCampaignService {
      */
     @Transactional(readOnly = true)
     public Optional<Applied> best(Integer rootId, Integer walletId, int paidPoints) {
+        return picker(rootId, walletId).best(paidPoints);
+    }
+
+    /**
+     * Cùng luật với {@link #best}, nhưng chỉ tra DB một lần cho cả danh sách gói nạp.
+     *
+     * <p>WHY: màn chọn gói gọi {@code best} cho từng gói — mỗi lần lại {@code findActive} +
+     * {@code existsByWalletIdAndStatus} với tham số y hệt (N+1, docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.12).</p>
+     */
+    @Transactional(readOnly = true)
+    public Picker picker(Integer rootId, Integer walletId) {
         List<PointTopupCampaign> active = campaignRepository.findActive(rootId, LocalDateTime.now());
-        if (active.isEmpty()) return Optional.empty();
+        if (active.isEmpty()) return new Picker(List.of());
         boolean firstTopup = walletId == null || !topupRepository.existsByWalletIdAndStatus(walletId, PointTopupStatus.PAID);
-        return active.stream()
-                .filter(c -> !c.isFirstTopupOnly() || firstTopup)
-                .map(c -> new Applied(c, c.extraFor(paidPoints)))
-                .filter(a -> a.extraPoints() > 0)
-                .max(Comparator.comparingInt(Applied::extraPoints));
+        return new Picker(active.stream().filter(c -> !c.isFirstTopupOnly() || firstTopup).toList());
+    }
+
+    /** Chiến dịch đang chạy mà ví này hưởng được — đã lọc sẵn, chỉ còn chọn theo số điểm nạp. */
+    public record Picker(List<PointTopupCampaign> eligible) {
+        public Optional<Applied> best(int paidPoints) {
+            return eligible.stream()
+                    .map(c -> new Applied(c, c.extraFor(paidPoints)))
+                    .filter(a -> a.extraPoints() > 0)
+                    .max(Comparator.comparingInt(Applied::extraPoints));
+        }
     }
 
     private CampaignView toView(PointTopupCampaign c, LocalDateTime now) {

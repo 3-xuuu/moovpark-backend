@@ -666,6 +666,7 @@ public class PointRedemptionService {
         Map<Integer, PointWallet> wallets = walletRepository.findAllById(
                         orders.stream().map(PointOrder::getWalletId).distinct().toList()).stream()
                 .collect(Collectors.toMap(PointWallet::getId, Function.identity()));
+        ownerResolver.prefetchOwners(wallets.values());
         return orders.stream().map(o -> {
             PointWallet w = wallets.get(o.getWalletId());
             return new OrderView(o.getId(), o.getSellerNodeId(), sellers.get(o.getSellerNodeId()), o.getStatus(),

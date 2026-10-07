@@ -469,6 +469,12 @@ public class LeadServiceImpl implements LeadService {
 
         // Bỏ trùng nhưng giữ thứ tự client gửi — id lặp không được ghi hai lần.
         List<Integer> ids = request.leadIds().stream().filter(Objects::nonNull).distinct().toList();
+        // Nạp trước cả lô lead + partner liên quan → findById trong loadWritable/toResponse trúng
+        // cache cấp 1 (trước: vài câu mỗi lead). Luật kiểm quyền từng lead giữ nguyên.
+        List<Lead> prefetched = leadRepository.findAllById(ids);
+        partnerRepository.findAllById(prefetched.stream()
+                .flatMap(l -> java.util.stream.Stream.of(l.getAssignedPartnerId(), l.getSourcePartnerId()))
+                .filter(Objects::nonNull).distinct().toList());
 
         List<LeadResponse> changed = new ArrayList<>(ids.size());
         Lead sample = null;

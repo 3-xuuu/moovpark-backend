@@ -46,6 +46,20 @@ public interface StaffCompensationRepository extends JpaRepository<StaffCompensa
                                                 @Param("partnerIds") Collection<Integer> partnerIds,
                                                 @Param("asOf") LocalDate asOf);
 
+    /** {@link #findEffectiveAt} cho nhiều người cùng loại trong 1 câu (tạo kỳ lương). */
+    @Query("""
+            SELECT c FROM StaffCompensation c
+            WHERE c.subjectType = :subjectType
+              AND c.staffId IN :staffIds
+              AND c.partnerId IN :partnerIds
+              AND c.effectiveFrom <= :asOf
+              AND (c.effectiveTo IS NULL OR c.effectiveTo > :asOf)
+            """)
+    List<StaffCompensation> findEffectiveAtForStaffIn(@Param("subjectType") PayrollSubjectType subjectType,
+                                                      @Param("staffIds") Collection<Integer> staffIds,
+                                                      @Param("partnerIds") Collection<Integer> partnerIds,
+                                                      @Param("asOf") LocalDate asOf);
+
     List<StaffCompensation> findBySubjectTypeAndStaffIdAndPartnerIdInOrderByEffectiveFromDesc(
             PayrollSubjectType subjectType, Integer staffId, Collection<Integer> partnerIds);
 

@@ -46,6 +46,7 @@ public class SupportChatController {
     private final ChatRoomReadRepository chatRoomReadRepository;
     private final PartnerRepository partnerRepository;
     private final ChatUserNameResolver nameResolver;
+    private final com.moovpark.moovparkbackend.services.ChatRoomStatsService roomStats;
 
     /**
      * [WEB] Room hỗ trợ của người đang đăng nhập + số tin chưa đọc.
@@ -96,23 +97,40 @@ public class SupportChatController {
             throw new ForbiddenException("Only MoovPark administrators can view the support inbox.");
         }
 
+        // Tin cuối, chưa đọc, tên đơn vị, tên người hỏi: mỗi loại 1 câu cho cả hộp thư
+        // (trước: 5–7 câu mỗi room — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.1).
+        List<String> openRooms = membership.openHqRooms();
+        List<ChatMembershipService.HqRoom> parsed = new ArrayList<>();
+        for (String room : openRooms) {
+            ChatMembershipService.HqRoom hq = membership.parseHqRoom(room);
+            if (hq != null) parsed.add(hq);
+        }
+        Map<String, Message> lastByRoom = roomStats.lastMessages(openRooms);
+        Map<String, Long> unreadByRoom = roomStats.unreadByRoom(principal.getId(), openRooms);
+        Map<Integer, String> tenantNames = new HashMap<>();
+        for (Partner p : partnerRepository.findAllById(parsed.stream().map(ChatMembershipService.HqRoom::nodeId).distinct().toList())) {
+            if (p.getName() != null) tenantNames.put(p.getId(), p.getName());
+        }
+        Map<Integer, String> askerNames = nameResolver.resolveAll(
+                parsed.stream().map(ChatMembershipService.HqRoom::askerUserId).toList());
+
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (String room : membership.openHqRooms()) {
+        for (String room : openRooms) {
             ChatMembershipService.HqRoom hq = membership.parseHqRoom(room);
             if (hq == null) continue;
-            Message last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
+            Message last = lastByRoom.get(room);
 
             Map<String, Object> row = new HashMap<>();
             row.put("room", room);
             row.put("nodeId", hq.nodeId());
             // Tên ĐƠN VỊ là nhãn chính, tên NGƯỜI HỎI là nhãn phụ: hai luồng của
             // hai người cùng một chi nhánh chỉ phân biệt được bằng tên người.
-            row.put("tenantName", partnerRepository.findById(hq.nodeId())
-                    .map(Partner::getName).orElse("#" + hq.nodeId()));
-            row.put("askerName", nameResolver.resolve(hq.askerUserId()));
+            row.put("tenantName", tenantNames.getOrDefault(hq.nodeId(), "#" + hq.nodeId()));
+            row.put("askerName", hq.askerUserId() == null
+                    ? nameResolver.resolve(null) : askerNames.get(hq.askerUserId()));
             row.put("lastMessage", last == null ? "" : last.getMessageText());
             row.put("lastSentAt", last == null ? null : last.getSentAt());
-            row.put("unread", unreadOf(principal.getId(), room));
+            row.put("unread", unreadByRoom.getOrDefault(room, 0L));
             rows.add(row);
         }
 

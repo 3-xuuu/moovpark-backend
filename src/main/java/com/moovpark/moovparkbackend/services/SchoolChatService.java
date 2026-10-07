@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Mặt tiền chat của school-web: kênh phòng ban, hàng đợi "Nhà trường", danh bạ phụ huynh.
@@ -34,6 +35,7 @@ public class SchoolChatService {
 
     private final ChatMembershipService membership;
     private final ChatUserNameResolver userNameResolver;
+    private final ChatRoomStatsService roomStats;
     private final CallerContextService callerContextService;
     private final MessageRepository messageRepository;
     private final ChatRoomReadRepository chatRoomReadRepository;
@@ -61,10 +63,15 @@ public class SchoolChatService {
 
         String partnerName = partnerRepository.findById(ctx.partnerId()).map(Partner::getName).orElse(null);
 
+        // Tin cuối + chưa đọc của mọi kênh: 2 câu (trước: 3 câu mỗi kênh).
+        List<String> rooms = roles.stream().map(role -> ChatMembershipService.deptRoom(ctx.partnerId(), role)).toList();
+        Map<String, Message> lastByRoom = roomStats.lastMessages(rooms);
+        Map<String, Long> unreadByRoom = roomStats.unreadByRoom(userId, rooms);
+
         List<DeptChannel> out = new ArrayList<>(roles.size());
         for (StaffRole role : roles) {
             String room = ChatMembershipService.deptRoom(ctx.partnerId(), role);
-            Message last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
+            Message last = lastByRoom.get(room);
             out.add(DeptChannel.builder()
                     .room(room)
                     .role(role.name())
@@ -72,7 +79,7 @@ public class SchoolChatService {
                     .partnerName(partnerName)
                     .lastMessage(last != null && last.getMessageText() != null ? last.getMessageText() : "")
                     .lastAt(fmt(last != null ? last.getSentAt() : null))
-                    .unread(unreadFor(userId, room))
+                    .unread(unreadByRoom.getOrDefault(room, 0L))
                     .build());
         }
         return out;
@@ -93,20 +100,31 @@ public class SchoolChatService {
         Integer userId = user.getId();
         List<DeskThread> out = new ArrayList<>();
 
-        for (String room : membership.visibleDeskRooms(userId, ctx.rootId())) {
+        // Tin cuối, chưa đọc, tên người hỏi: mỗi loại 1 câu cho cả hàng đợi (trước: 3–5 câu mỗi luồng).
+        List<String> rooms = membership.visibleDeskRooms(userId, ctx.rootId());
+        Map<String, Message> lastByRoom = roomStats.lastMessages(rooms);
+        Map<String, Long> unreadByRoom = roomStats.unreadByRoom(userId, rooms);
+        Map<Integer, String> askerNames = userNameResolver.resolveAll(rooms.stream()
+                .map(membership::parseDeskRoom)
+                .filter(java.util.Objects::nonNull)
+                .map(ChatMembershipService.DeskRoom::askerUserId)
+                .toList());
+
+        for (String room : rooms) {
             var parsed = membership.parseDeskRoom(room);
             if (parsed == null) continue;
 
-            Message last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
+            Message last = lastByRoom.get(room);
             boolean awaiting = last != null && parsed.askerUserId().equals(last.getSenderId());
 
             out.add(DeskThread.builder()
                     .room(room)
                     .askerUserId(parsed.askerUserId())
-                    .askerName(userNameResolver.resolve(parsed.askerUserId()))
+                    .askerName(parsed.askerUserId() == null
+                            ? userNameResolver.resolve(null) : askerNames.get(parsed.askerUserId()))
                     .lastMessage(last != null && last.getMessageText() != null ? last.getMessageText() : "")
                     .lastAt(fmt(last != null ? last.getSentAt() : null))
-                    .unread(unreadFor(userId, room))
+                    .unread(unreadByRoom.getOrDefault(room, 0L))
                     .awaiting(awaiting)
                     .build());
         }
@@ -171,13 +189,6 @@ public class SchoolChatService {
         if (!allowed) {
             throw new ForbiddenException("Only reception staff and the school owner can read the school desk.");
         }
-    }
-
-    /** Chưa đọc của một room nhóm = tin người khác gửi sau mốc đã đọc (chưa đọc → tất cả). */
-    private long unreadFor(Integer userId, String room) {
-        return chatRoomReadRepository.findByUserIdAndRoomName(userId, room)
-                .map(r -> messageRepository.countByRoomNameAndSenderIdNotAndSentAtAfter(room, userId, r.getLastReadAt()))
-                .orElseGet(() -> messageRepository.countByRoomNameAndSenderIdNot(room, userId));
     }
 
     private static String fmt(LocalDateTime t) {

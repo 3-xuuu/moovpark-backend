@@ -51,10 +51,20 @@ spring:
       #   va xanh 585/0 truoc khi doi dong nay — entity hien tai KHONG lech schema that.
       ddl-auto: validate
     show-sql: false
+    # WHY khai bao tuong minh (gia tri = mac dinh): tat OSIV se lam code doc lazy ngoai
+    #   transaction (ChatController, ClassMeetingService...) nem LazyInitializationException.
+    #   Chi tat sau khi luong doc co @Transactional(readOnly = true) + test dem query.
+    #   Xem docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §2.4.
+    open-in-view: true
 
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        # WHY: moi lan khoi tao proxy/collection LAZY (va collection EAGER nap sau query, vd
+        #   User.roles) gom toi da 50 phan tu cung loai vao 1 cau IN (...) thay vi 1 cau/phan tu.
+        #   Do that 2026-10-06: userRepository.findAllById 10 user 11 -> 2 cau SQL.
+        #   Khong doi ket qua, chi doi hinh dang SQL.
+        default_batch_fetch_size: 50
 
   flyway:
     enabled: true
@@ -89,6 +99,13 @@ spring:
     #     de fail vi nguyen nhan cu, va se bat duoc THAT su bat thuong (checksum lech, migration
     #     thieu file) ngay khi app khoi dong thay vi khoi dong lang le nhu run #614.
     validate-on-migrate: true
+    # WHY transactional-lock=false (2026-10-06, V38__perf_lookup_indexes.sql):
+    #   mac dinh Flyway giu advisory lock bang mot TRANSACTION mo suot luc migrate. CREATE INDEX
+    #   CONCURRENTLY phai doi moi transaction dang mo ket thuc → doi chinh lock cua Flyway → treo
+    #   vinh vien (da tai hien tren Postgres nhung trong test). false = Flyway dung advisory lock
+    #   cap session, van chan 2 instance migrate cung luc.
+    postgresql:
+      transactional-lock: false
   # ──────────────────────────────────────────────────────────────────────
   # SMTP gui mail (invoice/notification). Env-driven de doi provider khong sua code.
   #   Resend: host=smtp.resend.com, port=465, username=resend, password=<API key>.

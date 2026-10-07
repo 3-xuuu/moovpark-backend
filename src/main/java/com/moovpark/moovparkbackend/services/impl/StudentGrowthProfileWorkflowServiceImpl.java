@@ -281,6 +281,17 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
             if ("UP".equals(series.trend())) strengths.add(series.skillKey());
         });
 
+        // Sĩ số đang học của mọi lớp đang mở: 1 câu GROUP BY thay vì 1 câu mỗi lớp trong vòng lặp.
+        List<Integer> offeringClassIds = offerings.stream()
+                .map(o -> o.getClassEntity() != null ? o.getClassEntity().getId() : o.getClassId())
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Integer, Integer> activeByClass = new java.util.HashMap<>();
+        if (!offeringClassIds.isEmpty()) {
+            for (Object[] row : studentClassRepository.countActiveGroupedByClassIdIn(offeringClassIds)) {
+                activeByClass.put((Integer) row[0], ((Number) row[1]).intValue());
+            }
+        }
+
         Map<Integer, Candidate> accepted = new LinkedHashMap<>();
         for (ClassSchedule offering : offerings) {
             Course course = offering.getCourse() != null ? offering.getCourse() : coursesById.get(offering.getCourseId());
@@ -291,7 +302,7 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
             var clazz = offering.getClassEntity() != null
                     ? offering.getClassEntity() : classesById.get(offering.getClassId());
             if (clazz == null || clazz.isClosed()
-                    || !clazz.hasCapacity(studentClassRepository.countActiveByClassId(clazz.getId()))) continue;
+                    || !clazz.hasCapacity(activeByClass.getOrDefault(clazz.getId(), 0))) continue;
             int needMatches = overlap(course.getTargetSkills(), needs);
             int strengthMatches = overlap(course.getTargetSkills(), strengths);
             boolean next = nextIds.contains(course.getId());

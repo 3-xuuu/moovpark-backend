@@ -408,6 +408,7 @@ public class ScheduleController {
             var teacher = teacherRepository.findByUserId(user.getId())
                     .orElseThrow(() -> new ForbiddenException("Teacher profile not found."));
             effectivePartnerId = teacher.getRootTenantId();
+            classRepository.findAllById(classIds); // nạp trước cả lô → findById trong vòng lặp trúng cache
             for (Integer classId : classIds) {
                 var clazz = classRepository.findById(classId)
                         .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));

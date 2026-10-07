@@ -88,13 +88,18 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
                 .map(r -> r.getClassId())
                 .collect(Collectors.toSet());
 
+        // Gói học phí của mọi lớp: 1 câu (trước: 1 câu mỗi lớp — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.9).
+        Map<Integer, List<ClassTuitionPlan>> plansByClass = classTuitionPlanRepository.findActiveByClassIdIn(classIds)
+                .stream().collect(Collectors.groupingBy(ClassTuitionPlan::getClassId));
+
         return classes.stream()
-                .map(c -> toOpenClass(c, enrolledByClass.getOrDefault(c.getId(), 0L),
+                .map(c -> toOpenClass(c, plansByClass.getOrDefault(c.getId(), List.of()),
+                        enrolledByClass.getOrDefault(c.getId(), 0L),
                         appliedClassIds.contains(c.getId())))
                 .toList();
     }
 
-    private OpenClass toOpenClass(ClassEntity c, long enrolled, boolean alreadyApplied) {
+    private OpenClass toOpenClass(ClassEntity c, List<ClassTuitionPlan> plans, long enrolled, boolean alreadyApplied) {
         boolean full = c.getCapacity() != null && c.getCapacity() > 0 && enrolled >= c.getCapacity();
         return new OpenClass(
                 c.getId(),
@@ -106,7 +111,7 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
                 enrolled,
                 full,
                 alreadyApplied,
-                resolvePlans(c));
+                resolvePlans(c, plans));
     }
 
     /**
@@ -115,8 +120,8 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
      * thắng, không thì {@code plan.resolveAmount(class.numberOfSessions)}. Lệch công
      * thức giữa hai chỗ là báo giá một đằng thu một nẻo.
      */
-    private List<ClassPlanPrice> resolvePlans(ClassEntity c) {
-        return classTuitionPlanRepository.findActiveByClassId(c.getId()).stream()
+    private List<ClassPlanPrice> resolvePlans(ClassEntity c, List<ClassTuitionPlan> plans) {
+        return plans.stream()
                 .map(ctp -> toPlanPrice(ctp, c))
                 .toList();
     }

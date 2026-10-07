@@ -148,11 +148,13 @@ public class ParentGrowthProfileServiceImpl implements ParentGrowthProfileServic
     private ParentGrowthProfile toParentView(StudentGrowthProfile profile, Student student, Integer parentId) {
         Partner root = partnerRepository.findById(profile.getRootTenantId())
                 .orElseThrow(() -> new ResourceNotFoundException("Center not found."));
+        // Khoá thuộc root hoặc chi nhánh trực tiếp: lấy tập id 1 lần (trước: 1 câu exists mỗi khoá).
+        Set<Integer> treeIds = new java.util.HashSet<>(partnerRepository.findIdsByParentId(root.getId()));
+        treeIds.add(root.getId());
         Map<Integer, Course> courses = courseRepository.findAllById(profile.getRoadmap().stream()
                         .map(StudentGrowthProfile.RoadmapStep::getSuggestedCourseId)
                         .filter(java.util.Objects::nonNull).distinct().toList()).stream()
-                .filter(course -> course.getPartnerId() == root.getId()
-                        || partnerRepository.existsByIdAndParentId(course.getPartnerId(), root.getId()))
+                .filter(course -> treeIds.contains(course.getPartnerId()))
                 .collect(Collectors.toMap(Course::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
         Set<Integer> requested = consultationRepository.findByProfileIdAndParentId(profile.getId(), parentId).stream()
                 .map(GrowthProfileConsultation::getCourseId).collect(Collectors.toSet());

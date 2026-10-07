@@ -197,7 +197,7 @@ public class CertificateController {
         if (studentIds == null || studentIds.isEmpty()) {
             throw new ForbiddenException("Parents may only view certificates for their own children.");
         }
-        studentIds.forEach(studentId -> callerContextService.requireStudent(ctx, studentId)); // con mình, else 403
+        callerContextService.requireStudents(ctx, studentIds); // con mình, else 403
         return ResponseEntity.ok(certificateService.getCertificatesByStudentIds(studentIds));
     }
 

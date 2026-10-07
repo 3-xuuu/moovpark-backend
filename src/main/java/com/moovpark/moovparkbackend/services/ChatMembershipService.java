@@ -1,8 +1,10 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -19,8 +21,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -252,7 +256,11 @@ public class ChatMembershipService {
 
     /** Lễ tân đứng ở {@code nodeId} có phụ trách người hỏi của {@code room} không (P4.5). */
     private boolean deskNodeServes(Integer nodeId, DeskRoom room) {
-        Set<Integer> units = deskUnitsOf(room.askerUserId(), room.rootId());
+        return deskNodeServes(nodeId, room, deskUnitsOf(room.askerUserId(), room.rootId()));
+    }
+
+    /** Như trên, với ĐVVH của người hỏi đã tính sẵn (tránh tính lại cho mỗi node / mỗi room). */
+    private boolean deskNodeServes(Integer nodeId, DeskRoom room, Set<Integer> units) {
         if (!nodeId.equals(room.rootId())) return units.contains(nodeId);
         return units.stream().anyMatch(unit -> unit.equals(room.rootId())
                 || partnerRepository.findById(unit).map(p -> p.getOperatedBy() != OperatedBy.THIRD_PARTY).orElse(true));
@@ -275,6 +283,54 @@ public class ChatMembershipService {
                 }));
         if (units.isEmpty()) units.add(rootId);
         return units;
+    }
+
+    /**
+     * Bản batch của {@link #deskUnitsOf} cho nhiều room lễ tân: cùng luật, nhưng parents / students /
+     * partners tra theo lô thay vì 3+ câu cho MỖI room (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.1).
+     */
+    private Map<DeskRoom, Set<Integer>> deskUnitsOfAll(Collection<DeskRoom> rooms) {
+        Map<DeskRoom, Set<Integer>> out = new java.util.HashMap<>();
+        if (rooms.isEmpty()) return out;
+        List<Integer> askers = rooms.stream().map(DeskRoom::askerUserId).filter(Objects::nonNull).distinct().toList();
+        Map<Integer, Parent> parentByUser = new java.util.HashMap<>();
+        if (!askers.isEmpty()) {
+            for (Parent p : parentRepository.findByUserIdInOrderByIdAsc(askers)) parentByUser.putIfAbsent(p.getUserId(), p);
+        }
+        Map<Integer, List<Student>> studentsByParent = new java.util.HashMap<>();
+        List<Integer> parentIds = parentByUser.values().stream().map(Parent::getId).toList();
+        if (!parentIds.isEmpty()) {
+            for (Student st : studentRepository.findByParentIdIn(parentIds)) {
+                studentsByParent.computeIfAbsent(st.getParentId(), k -> new ArrayList<>()).add(st);
+            }
+        }
+        Set<Integer> partnerIds = new LinkedHashSet<>();
+        rooms.forEach(r -> { if (r.rootId() != null) partnerIds.add(r.rootId()); });
+        studentsByParent.values().forEach(list -> list.forEach(st -> {
+            if (st.getBranchId() != null) partnerIds.add(st.getBranchId());
+        }));
+        Map<Integer, Partner> partners = new java.util.HashMap<>();
+        for (Partner p : partnerRepository.findAllById(partnerIds)) partners.put(p.getId(), p);
+
+        for (DeskRoom room : rooms) {
+            Integer rootId = room.rootId();
+            Partner root = partners.get(rootId);
+            Set<Integer> units = new LinkedHashSet<>();
+            Parent parent = parentByUser.get(room.askerUserId());
+            if (parent != null) {
+                for (Student student : studentsByParent.getOrDefault(parent.getId(), List.of())) {
+                    Integer home = student.getBranchId();
+                    if (home == null || !rootId.equals(student.getRootTenantId())) continue;
+                    Partner node = partners.get(home);
+                    if (node != null) {
+                        units.add(OperatingUnitService.isSelfOperatedZone(node, root) ? rootId : node.getId());
+                    }
+                }
+            }
+            if (units.isEmpty()) units.add(rootId);
+            out.put(room, units);
+        }
+        return out;
     }
 
     /**
@@ -458,8 +514,10 @@ public class ChatMembershipService {
             ids.add(d.askerUserId());
             // Lễ tân của đúng các node phụ trách người hỏi (P4.5, isDeskMember) — đánh thức
             // ai đọc được, không hơn.
+            // ĐVVH của người hỏi không đổi theo node → tính 1 lần cho cả vòng lặp.
+            Set<Integer> askerUnits = deskUnitsOf(d.askerUserId(), d.rootId());
             for (Integer nodeId : rootScopeNodeIds(d.rootId())) {
-                if (!deskNodeServes(nodeId, d)) continue;
+                if (!deskNodeServes(nodeId, d, askerUnits)) continue;
                 staffRepository.findWithUserByPartnerIdAndRole(nodeId, FRONT_DESK_ROLE).stream()
                         .map(Staff::getUserId)
                         .filter(Objects::nonNull)
@@ -590,11 +648,54 @@ public class ChatMembershipService {
 
     /** {@link #openDeskRooms} lọc theo người xem — P4.5: chỉ hàng đợi của đơn vị mình. */
     public List<String> visibleDeskRooms(Integer userId, Integer rootId) {
-        return openDeskRooms(rootId).stream()
-                .filter(room -> {
-                    DeskRoom d = parseDeskRoom(room);
-                    return d != null && isDeskMember(userId, d);
+        // Cùng luật với isDeskMember cho từng room, nhưng người xem chỉ tra 1 lần và ĐVVH của mọi
+        // người hỏi tính theo lô. Trước đây mỗi room tốn 4–6 câu, mà hàm này chạy trong badge chưa
+        // đọc của lễ tân/chủ trường (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.1).
+        List<String> open = openDeskRooms(rootId);
+        Map<String, DeskRoom> parsed = new java.util.LinkedHashMap<>();
+        for (String room : open) {
+            DeskRoom d = parseDeskRoom(room);
+            if (d != null) parsed.put(room, d);
+        }
+        List<DeskRoom> others = parsed.values().stream().filter(d -> !userId.equals(d.askerUserId())).toList();
+        if (others.isEmpty()) return List.copyOf(parsed.keySet());
+
+        Optional<Staff> staff = staffRepository.findByUserId(userId);
+        Integer viewerNode;
+        boolean staffCanServe;
+        if (staff.isPresent()) {
+            viewerNode = staff.get().getPartnerId();
+            staffCanServe = staff.get().getRole() == FRONT_DESK_ROLE;
+        } else {
+            viewerNode = partnerRepository.findByUserId(userId).map(Partner::getId).orElse(null);
+            staffCanServe = false;
+        }
+        Map<Integer, Boolean> inScope = new java.util.HashMap<>();
+        java.util.function.Function<Integer, Boolean> nodeInScope =
+                root -> inScope.computeIfAbsent(root, r -> nodeInRootScope(viewerNode, r));
+
+        // Chỉ room còn phải xét "đơn vị có phục vụ người hỏi không" mới cần ĐVVH.
+        List<DeskRoom> needUnits = viewerNode == null ? List.of() : others.stream()
+                .filter(d -> staff.isPresent()
+                        ? staffCanServe && nodeInScope.apply(d.rootId())
+                        : !viewerNode.equals(d.rootId()) && nodeInScope.apply(d.rootId()))
+                .distinct()
+                .toList();
+        Map<DeskRoom, Set<Integer>> units = deskUnitsOfAll(needUnits);
+
+        return parsed.entrySet().stream()
+                .filter(e -> {
+                    DeskRoom d = e.getValue();
+                    if (userId.equals(d.askerUserId())) return true;
+                    if (staff.isPresent()) {
+                        return staffCanServe && nodeInScope.apply(d.rootId())
+                                && deskNodeServes(viewerNode, d, units.get(d));
+                    }
+                    if (viewerNode == null) return false;
+                    if (viewerNode.equals(d.rootId())) return true;
+                    return nodeInScope.apply(d.rootId()) && deskNodeServes(viewerNode, d, units.get(d));
                 })
+                .map(Map.Entry::getKey)
                 .toList();
     }
 

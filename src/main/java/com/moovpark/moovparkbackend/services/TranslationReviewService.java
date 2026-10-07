@@ -31,6 +31,12 @@ public interface TranslationReviewService {
     TranslationReviewResponse getDetail(Integer reviewId);
 
     /**
+     * Partner của từng review row, theo đúng thứ tự id gửi vào (1 câu cho cả lô).
+     * Id không tồn tại → lỗi "not found" như {@link #getDetail}.
+     */
+    List<Integer> partnerIdsOf(List<Integer> reviewIds);
+
+    /**
      * Admin sua i18n + duyet → status=APPROVED, reviewed_at=now, reviewed_by=current user.
      *
      * <p>Body rong duoc phep khi tenant bat cong duyet: khi do lay thang ban nhap

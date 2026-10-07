@@ -65,11 +65,12 @@ public class AdminPricingController {
                 .sorted((a, b) -> Integer.compare(a.getSortOrder(), b.getSortOrder()))
                 .toList();
         LocalDateTime now = LocalDateTime.now();
+        Map<Integer, PlanPricing> activeByPlan = pricingRepository.findActiveByPlanIds(
+                plans.stream().map(SubscriptionPlan::getId).toList(), now);
 
         List<PlanWithPricing> result = plans.stream()
                 .map(plan -> {
-                    PlanPricing active = pricingRepository.findActiveByPlanId(plan.getId(), now)
-                            .orElse(null);
+                    PlanPricing active = activeByPlan.get(plan.getId());
                     return new PlanWithPricing(
                             plan.getId(),
                             plan.getCode(),

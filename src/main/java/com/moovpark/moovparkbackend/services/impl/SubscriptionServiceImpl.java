@@ -185,7 +185,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      *    upgrade-path logic.
      */
     private List<PlanInfo> buildPlanInfoList(PlanType currentType, boolean canPurchase) {
-        return planRepository.findAllActiveOrdered().stream()
+        List<SubscriptionPlan> activePlans = planRepository.findAllActiveOrdered();
+        // Giá active của mọi gói: 1 câu (trước: 1 câu mỗi gói).
+        Map<Integer, PlanPricing> pricingByPlan = pricingRepository.findActiveByPlanIds(
+                activePlans.stream().map(SubscriptionPlan::getId).toList(), LocalDateTime.now());
+        return activePlans.stream()
                 // WHY filter ENTERPRISE + PROFESSIONAL_PLUS (KHÔNG còn ẩn HYPER_LICENSING)?
                 // -> Trial: isPurchasable=false nhưng vẫn show (user thấy "current"/so sánh).
                 //    ENTERPRISE (deprecated) + PROFESSIONAL_PLUS (merged vào Pro): ẩn.
@@ -195,8 +199,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                           && !"PROFESSIONAL_PLUS".equals(p.getCode()))
                 .map(plan -> {
                     PlanType type = safeResolveType(plan.getCode());
-                    PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId())
-                            .orElse(null);
+                    PlanPricing pricing = pricingByPlan.get(plan.getId());
                     if (pricing == null) {
                         // Pricing thiếu → skip plan này (sẽ bị filter bằng null check sau)
                         log.warn("No active pricing for plan {} — hiding from list", plan.getCode());

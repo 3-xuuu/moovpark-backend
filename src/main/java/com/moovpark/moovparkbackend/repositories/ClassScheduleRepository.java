@@ -47,6 +47,24 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
             @Param("status") String status
     );
 
+    /**
+     * Mọi buổi có thể đụng một khung lặp lại trong [from, to] — cùng điều kiện lọc với
+     * {@link #existsConflictCount} trừ phần so giờ (làm ở Java). Cho tạo lịch theo tuần: 1 câu mỗi
+     * khung thay vì 1 câu mỗi buổi sinh ra (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.11).
+     * {@code teacherId}/{@code classId} null không khớp gì (như {@code = NULL} trong SQL cũ).
+     */
+    @Query("""
+            SELECT s FROM ClassSchedule s
+            WHERE s.date BETWEEN :from AND :to
+              AND s.status = :status
+              AND (s.teacherId = :teacherId OR s.classId = :classId)
+            """)
+    List<ClassSchedule> findConflictCandidates(@Param("teacherId") Integer teacherId,
+                                               @Param("classId") Integer classId,
+                                               @Param("from") LocalDate from,
+                                               @Param("to") LocalDate to,
+                                               @Param("status") ScheduleStatus status);
+
     default boolean existsConflict(Integer teacherId, Integer classId, LocalDate date, 
                                   LocalTime startTime, LocalTime endTime, ScheduleStatus status) {
         return existsConflictCount(teacherId, classId, date, startTime, endTime, status.name()) > 0;
@@ -121,6 +139,19 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
     long countTaughtSessions(@Param("teacherId") Integer teacherId,
                              @Param("partnerIds") java.util.Collection<Integer> partnerIds,
                              @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** {@link #countTaughtSessions} gộp theo giáo viên: [teacherId, count]; GV không có buổi thì không có dòng. */
+    @Query("""
+            SELECT s.teacherId, COUNT(s) FROM ClassSchedule s
+            WHERE s.teacherId IN :teacherIds
+              AND s.date >= :from AND s.date <= :to
+              AND s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED
+              AND s.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId IN :partnerIds)
+            GROUP BY s.teacherId
+            """)
+    List<Object[]> countTaughtSessionsGroupedByTeacher(@Param("teacherIds") java.util.Collection<Integer> teacherIds,
+                                                       @Param("partnerIds") java.util.Collection<Integer> partnerIds,
+                                                       @Param("from") LocalDate from, @Param("to") LocalDate to);
 
     interface TeacherScheduleCount {
         Integer getTeacherId();

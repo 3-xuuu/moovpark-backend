@@ -98,8 +98,15 @@ public class TranslationReviewController {
             @RequestBody List<Integer> reviewIds) {
         // WHY check tung row thay vi tin danh sach client gui?
         //   → Client co the doan id cua tenant khac. Moi id deu phai qua ensureSameTenant.
-        for (Integer id : reviewIds) {
-            ensureSameTenant(user, reviewService.getDetail(id).partnerId());
+        // Partner của cả lô: 1 câu; resolve caller 1 lần (trước: getDetail + resolve cho MỖI id).
+        List<Integer> partnerIds = reviewService.partnerIdsOf(reviewIds);
+        Integer mine = scopePartnerId(user);
+        if (mine != null) {
+            for (Integer rowPartnerId : partnerIds) {
+                if (!mine.equals(rowPartnerId)) {
+                    throw new ForbiddenException("This translation belongs to another center.");
+                }
+            }
         }
         int approved = reviewService.approveAll(reviewIds, user.getId());
         return ResponseEntity.ok(Map.of("approved", approved));

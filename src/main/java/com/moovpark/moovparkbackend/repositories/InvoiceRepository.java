@@ -11,7 +11,19 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
+public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<Invoice> {
+
+    /**
+     * Trang hoá đơn theo điều kiện động (PartnerInvoiceController.list) — lọc, sắp xếp, phân trang
+     * trong SQL thay vì nạp mọi hoá đơn của tenant rồi làm bằng Java.
+     */
+    @Override
+    @EntityGraph(attributePaths = {"registrationRequest"})
+    org.springframework.data.domain.Page<Invoice> findAll(
+            org.springframework.data.jpa.domain.Specification<Invoice> spec,
+            org.springframework.data.domain.Pageable pageable);
+
 
     List<Invoice> findByPartnerId(Integer partnerId);
 

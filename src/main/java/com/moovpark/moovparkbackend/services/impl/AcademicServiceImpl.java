@@ -57,9 +57,7 @@ public class AcademicServiceImpl implements AcademicService {
     @Override
     @Transactional(readOnly = true)
     public List<ProgramSummary> getPrograms(Integer partnerId) {
-        return programRepository.findByPartnerId(partnerId).stream()
-                .map(this::toProgramSummary)
-                .toList();
+        return toProgramSummaries(programRepository.findByPartnerId(partnerId));
     }
 
     @Override
@@ -81,9 +79,7 @@ public class AcademicServiceImpl implements AcademicService {
     @Transactional(readOnly = true)
     public List<ProgramSummary> getProgramsInScope(List<Integer> partnerIds) {
         if (partnerIds == null || partnerIds.isEmpty()) return List.of();
-        return programRepository.findByPartnerIdIn(partnerIds).stream()
-                .map(this::toProgramSummary)
-                .toList();
+        return toProgramSummaries(programRepository.findByPartnerIdIn(partnerIds));
     }
 
     @Override
@@ -614,8 +610,27 @@ public class AcademicServiceImpl implements AcademicService {
 
     // ==================== MAPPERS ====================
 
+    /**
+     * Map danh sách chương trình, giữ thứ tự; số khoá đếm 1 câu GROUP BY cho cả danh sách
+     * (trước: nạp hết khoá của TỪNG chương trình chỉ để đếm — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.6).
+     */
+    private List<ProgramSummary> toProgramSummaries(List<AcademicProgram> programs) {
+        if (programs.isEmpty()) return List.of();
+        java.util.Map<Integer, Integer> courseCounts = new java.util.HashMap<>();
+        for (Object[] row : courseRepository.countGroupedByProgramIdIn(
+                programs.stream().map(AcademicProgram::getId).distinct().toList())) {
+            courseCounts.put((Integer) row[0], ((Number) row[1]).intValue());
+        }
+        return programs.stream()
+                .map(p -> toProgramSummary(p, courseCounts.getOrDefault(p.getId(), 0)))
+                .toList();
+    }
+
     private ProgramSummary toProgramSummary(AcademicProgram p) {
-        int courseCount = courseRepository.findByProgramId(p.getId()).size();
+        return toProgramSummary(p, courseRepository.findByProgramId(p.getId()).size());
+    }
+
+    private ProgramSummary toProgramSummary(AcademicProgram p, int courseCount) {
         return new ProgramSummary(p.getId(), p.getPartnerId(), p.getName(), p.getDescription(), p.getImageUrl(), courseCount, p.isVisible(), p.getCreatedAt());
     }
 

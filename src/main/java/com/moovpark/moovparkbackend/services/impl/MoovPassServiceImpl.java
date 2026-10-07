@@ -311,12 +311,13 @@ public class MoovPassServiceImpl implements MoovPassService {
         if (fromDate == null) fromDate = toDate.minusDays(30);
 
         // ─── 1. Scanned tickets list (limit 50 mới nhất) ───
+        // LIMIT 50 ngay trong SQL (trước: nạp mọi lượt quét của khoảng rồi limit bằng Java).
+        var latest50 = org.springframework.data.domain.PageRequest.of(0, 50);
         List<MoovPassScanLog> rawLogs = (staffId != null)
-                ? scanLogRepository.findByPartnerAndStaffAndDateRange(partnerId, staffId, fromDate, toDate)
-                : scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDate, toDate);
+                ? scanLogRepository.findLatestByPartnerAndStaffAndDateRange(partnerId, staffId, fromDate, toDate, latest50)
+                : scanLogRepository.findLatestByPartnerIdAndDateRange(partnerId, fromDate, toDate, latest50);
 
         List<MoovPassResponses.ScannedTicketDto> ticketDtos = rawLogs.stream()
-                .limit(50)
                 .map(log -> new MoovPassResponses.ScannedTicketDto(
                         log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : "",
                         log.getMoovPassKey() != null && log.getMoovPassKey().getStudent() != null

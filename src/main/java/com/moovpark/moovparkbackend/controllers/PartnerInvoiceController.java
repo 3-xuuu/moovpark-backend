@@ -90,50 +90,25 @@ public class PartnerInvoiceController {
 
         // Null selection = caller scope (root sees cross-branch); selected branch = exact
         // branch scope. Repository also supports root owner accounts with no staff row.
-        List<Invoice> all = invoiceRepository.findWithDetailsByPartnerId(scopePartnerId);
+        // Lọc + sắp xếp + phân trang trong SQL (trước: nạp MỌI hoá đơn của tenant rồi làm bằng Java —
+        // docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.12). Luật lọc giữ y như bản cũ, xem invoiceFilter().
+        // Thứ tự (createdAt giảm dần, NULL cuối) đặt trong invoiceFilter — Criteria của Spring Data chưa có nullsLast.
+        var pageable = org.springframework.data.domain.PageRequest.of(safePage, safeSize);
+        var result = invoiceRepository.findAll(
+                invoiceFilter(scopePartnerId, sourceType, invoiceRequested, fromDate, toDate), pageable);
 
-        // Filter in-memory — sourceType + invoiceRequested toggle.
-        List<Invoice> filtered = all.stream()
-                .filter(inv -> {
-                    if (sourceType != null && !sourceType.isBlank()) {
-                        boolean isRegistration = inv.getRegistrationRequestId() != null;
-                        boolean isTopUp = inv.getMoovPassKeyId() != null;
-                        boolean isGuestOrder = inv.getGuestOrderId() != null;
-                        boolean isEventRegistration = inv.getEventRegistrationId() != null;
-                        boolean isPointTopup = inv.getPointTopupId() != null;
-                        if ("REGISTRATION".equals(sourceType) && !isRegistration) return false;
-                        if ("POINT_TOPUP".equals(sourceType) && !isPointTopup) return false;
-                        if ("MOOVPASS_TOPUP".equals(sourceType) && !isTopUp) return false;
-                        if ("GUEST_ORDER".equals(sourceType) && !isGuestOrder) return false;
-                        if ("EVENT_REGISTRATION".equals(sourceType) && !isEventRegistration) return false;
-                    }
-                    if (invoiceRequested != null && !invoiceRequested.equals(inv.getInvoiceRequested())) {
-                        return false;
-                    }
-                    if ((fromDate != null || toDate != null)) {
-                        if (inv.getCreatedAt() == null) return false;
-                        java.time.LocalDate createdDate = inv.getCreatedAt().toLocalDate();
-                        if (fromDate != null && createdDate.isBefore(fromDate)) return false;
-                        if (toDate != null && createdDate.isAfter(toDate)) return false;
-                    }
-                    return true;
-                })
-                // Sort createdAt DESC
-                .sorted((a, b) -> {
-                    if (a.getCreatedAt() == null) return 1;
-                    if (b.getCreatedAt() == null) return -1;
-                    return b.getCreatedAt().compareTo(a.getCreatedAt());
-                })
-                .toList();
-
-        long total = filtered.size();
+        long total = result.getTotalElements();
         int totalPages = (int) Math.ceil((double) total / safeSize);
 
         String currency = resolveCurrencyCode(scopePartnerId);
-        List<Invoice> pageSlice = filtered.stream()
-                .skip((long) safePage * safeSize)
-                .limit(safeSize)
-                .toList();
+        List<Invoice> pageSlice = result.getContent();
+        // Nguồn của từng dòng trên trang: nạp theo lô, toItem() tra findById sau đó trúng cache cấp 1.
+        guestOrderRepository.findAllById(pageSlice.stream().map(Invoice::getGuestOrderId)
+                .filter(java.util.Objects::nonNull).distinct().toList());
+        var eventRegs = eventRegistrationRepository.findAllById(pageSlice.stream().map(Invoice::getEventRegistrationId)
+                .filter(java.util.Objects::nonNull).distinct().toList());
+        eventRepository.findAllById(eventRegs.stream().map(r -> r.getEventId())
+                .filter(java.util.Objects::nonNull).distinct().toList());
         Map<Integer, String> confirmerNames = resolveConfirmerNames(pageSlice);
         List<PartnerInvoiceItem> items = pageSlice.stream()
                 .map(inv -> toItem(inv, currency, confirmerNames))
@@ -168,6 +143,57 @@ public class PartnerInvoiceController {
         Invoice saved = invoiceRepository.save(invoice);
         return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
                 resolveConfirmerNames(List.of(saved))));
+    }
+
+    /**
+     * Điều kiện lọc danh sách hoá đơn — tương đương bộ lọc in-memory cũ:
+     * <ul>
+     *   <li>phạm vi: hoá đơn của node hoặc của chi nhánh con trực tiếp;</li>
+     *   <li>{@code sourceType}: REGISTRATION / POINT_TOPUP / MOOVPASS_TOPUP / GUEST_ORDER / EVENT_REGISTRATION
+     *       = cột id nguồn tương ứng khác null; giá trị khác hoặc rỗng = không lọc;</li>
+     *   <li>{@code invoiceRequested}: bằng đúng giá trị (NULL không khớp);</li>
+     *   <li>khoảng ngày theo ngày của {@code createdAt}, hai đầu tính cả; có lọc ngày thì {@code createdAt} NULL bị loại.</li>
+     * </ul>
+     * Kèm thứ tự như comparator cũ: {@code createdAt} giảm dần, NULL xuống cuối ({@code id} giảm dần phá hoà).
+     * Câu đếm của Spring Data tự bỏ ORDER BY.
+     */
+    static org.springframework.data.jpa.domain.Specification<Invoice> invoiceFilter(
+            Integer scopePartnerId, String sourceType, Boolean invoiceRequested,
+            java.time.LocalDate fromDate, java.time.LocalDate toDate) {
+        return (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> where = new java.util.ArrayList<>();
+            var children = query.subquery(Integer.class);
+            var partner = children.from(com.moovpark.moovparkbackend.models.Partner.class);
+            children.select(partner.get("id")).where(cb.equal(partner.get("parentId"), scopePartnerId));
+            where.add(cb.or(cb.equal(root.get("partnerId"), scopePartnerId), root.get("partnerId").in(children)));
+
+            String sourceColumn = sourceType == null || sourceType.isBlank() ? null : switch (sourceType) {
+                case "REGISTRATION" -> "registrationRequestId";
+                case "POINT_TOPUP" -> "pointTopupId";
+                case "MOOVPASS_TOPUP" -> "moovPassKeyId";
+                case "GUEST_ORDER" -> "guestOrderId";
+                case "EVENT_REGISTRATION" -> "eventRegistrationId";
+                default -> null;
+            };
+            if (sourceColumn != null) where.add(cb.isNotNull(root.get(sourceColumn)));
+            if (invoiceRequested != null) where.add(cb.equal(root.get("invoiceRequested"), invoiceRequested));
+            if (fromDate != null || toDate != null) {
+                where.add(cb.isNotNull(root.get("createdAt")));
+                if (fromDate != null) {
+                    where.add(cb.greaterThanOrEqualTo(root.get("createdAt"), fromDate.atStartOfDay()));
+                }
+                if (toDate != null) {
+                    where.add(cb.lessThan(root.get("createdAt"), toDate.plusDays(1).atStartOfDay()));
+                }
+            }
+            if (!Long.class.equals(query.getResultType()) && !long.class.equals(query.getResultType())) {
+                query.orderBy(
+                        cb.asc(cb.selectCase().when(cb.isNull(root.get("createdAt")), 1).otherwise(0)),
+                        cb.desc(root.get("createdAt")),
+                        cb.desc(root.get("id")));
+            }
+            return cb.and(where.toArray(jakarta.persistence.criteria.Predicate[]::new));
+        };
     }
 
     /** users.id → tên hiển thị (fullName, fallback username) cho cột "người xác nhận". */

@@ -196,6 +196,39 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
     // ──────────────── [APP] Scan dashboard aggregates ────────────────
 
     /**
+     * Trang lượt quét mới nhất cho dashboard (thường 50 dòng). WHY: trước đây nạp MỌI lượt quét
+     * trong khoảng (30 ngày) rồi {@code .limit(50)} bằng Java, và {@code moovPassKey.student} lazy
+     * từng dòng (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.12). {@code id DESC} phá hoà createdAt.
+     */
+    @EntityGraph(attributePaths = {"moovPassKey", "moovPassKey.student", "staff", "staff.user"})
+    @Query("""
+            SELECT s FROM MoovPassScanLog s
+            WHERE (s.partnerId = :partnerId OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
+            ORDER BY s.createdAt DESC, s.id DESC
+            """)
+    List<MoovPassScanLog> findLatestByPartnerIdAndDateRange(@Param("partnerId") Integer partnerId,
+                                                            @Param("fromDate") LocalDate fromDate,
+                                                            @Param("toDate") LocalDate toDate,
+                                                            org.springframework.data.domain.Pageable pageable);
+
+    /** Như {@link #findLatestByPartnerIdAndDateRange}, lọc thêm theo nhân viên quét. */
+    @EntityGraph(attributePaths = {"moovPassKey", "moovPassKey.student", "staff", "staff.user"})
+    @Query("""
+            SELECT s FROM MoovPassScanLog s
+            WHERE (s.partnerId = :partnerId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.staffId = :staffId
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
+            ORDER BY s.createdAt DESC, s.id DESC
+            """)
+    List<MoovPassScanLog> findLatestByPartnerAndStaffAndDateRange(@Param("partnerId") Integer partnerId,
+                                                                  @Param("staffId") Integer staffId,
+                                                                  @Param("fromDate") LocalDate fromDate,
+                                                                  @Param("toDate") LocalDate toDate,
+                                                                  org.springframework.data.domain.Pageable pageable);
+
+    /**
      * WHY: Filter scan-list theo partner + (optional) staff. Dùng cho mobile dashboard
      * khi staff chọn "View my scans" — bộ dữ liệu nhỏ (limit ở service layer).
      */

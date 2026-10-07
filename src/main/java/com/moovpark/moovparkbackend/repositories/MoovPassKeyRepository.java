@@ -150,6 +150,10 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
     // WHY: Quy về PartnerId duy nhất cho tất cả các loại trung tâm/đối tác.
     long countByPartnerId(Integer partnerId);
 
+    /** Bản batch của {@link #countByPartnerId}: [partnerId, count]. */
+    @Query("SELECT k.partnerId, COUNT(k) FROM MoovPassKey k WHERE k.partnerId IN :ids GROUP BY k.partnerId")
+    List<Object[]> countGroupedByPartnerIdIn(@Param("ids") java.util.Collection<Integer> ids);
+
     @EntityGraph(attributePaths = {"scanLogs", "scanLogs.staff"})
     List<MoovPassKey> findWithScanLogsByPartnerId(Integer partnerId);
 
