@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.payment.impl;
 import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -27,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.math.BigDecimal;
 import java.util.List;
@@ -76,12 +78,10 @@ public class PaymentServiceImpl implements PaymentService {
                 partner, planName, billingPeriod, centerCount, invoiceInfo, promoCode, aiAddonTier,
                 flexibleAddonCodes, talentRenewalTermsAccepted, talentTermsVersion, orderId);
 
-        // Step 1b: quy đổi giá NIÊM YẾT (USD) sang tiền THỰC THU của cổng (VND).
-        // No-op với đơn VN. Phải chạy TRƯỚC khi save vì nó ghi đè total_amount/currency
-        // trên chính invoice sắp được persist — xem SettlementConverter javadoc.
-        // quotedFxRate = tỷ giá khách đã thấy; thiếu nó thì số tiền trừ có thể khác số
-        // đã hiện khi cache tỷ giá hết hạn giữa lúc xem và lúc bấm trả.
-        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        // Step 1b: chỉ quy đổi khi cổng KHÔNG thu được currency niêm yết (đơn USD mà
+        // PayPal chưa cấu hình nên rơi về VNPAY). Phải chạy TRƯỚC khi save vì nó ghi đè
+        // total_amount/currency trên chính invoice sắp được persist — xem prepareForGateway.
+        prep = prepareForGateway(gateway, prep, quotedFxRate);
 
         // Step 2: persist invoice TRƯỚC khi gọi gateway
         // WHY save trước gateway call?
@@ -116,7 +116,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         CheckoutPreparation prep = subscriptionService.prepareTopUpCheckout(
                 partner, additionalPartners, promoCode, orderId);
-        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        prep = prepareForGateway(gateway, prep, quotedFxRate);
 
         invoiceRepository.save(prep.invoice());
 
@@ -142,7 +142,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         CheckoutPreparation prep = subscriptionService.prepareStudentTopUpCheckout(
                 partner, additionalBlocks, promoCode, orderId);
-        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        prep = prepareForGateway(gateway, prep, quotedFxRate);
 
         invoiceRepository.save(prep.invoice());
 
@@ -165,7 +165,7 @@ public class PaymentServiceImpl implements PaymentService {
         String orderId = generateOrderId("AIA", partnerId);
 
         CheckoutPreparation prep = subscriptionService.prepareAiAddonCheckout(partner, tier, orderId);
-        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        prep = prepareForGateway(gateway, prep, quotedFxRate);
         invoiceRepository.save(prep.invoice());
 
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
@@ -187,7 +187,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         CheckoutPreparation prep = subscriptionService.prepareFlexibleAddonCheckout(
                 partner, addonCode, orderId);
-        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        prep = prepareForGateway(gateway, prep, quotedFxRate);
         invoiceRepository.save(prep.invoice());
 
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
@@ -206,7 +206,7 @@ public class PaymentServiceImpl implements PaymentService {
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
         String orderId = generateOrderId("AIP", partnerId);
         CheckoutPreparation prep = subscriptionService.prepareAiCreditCheckout(partner, credits, orderId);
-        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        prep = prepareForGateway(gateway, prep, quotedFxRate);
         invoiceRepository.save(prep.invoice());
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
         persistProviderOrderRef(prep, initResult);
@@ -222,9 +222,139 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public CallbackResult handleCallback(PaymentProvider provider, Map<String, String> rawParams) {
+        if (provider == PaymentProvider.PAYPAL) {
+            CallbackResult early = payPalPrecheck(rawParams == null ? null : rawParams.get(PayPalGateway.KEY_TOKEN));
+            if (early != null) return early;
+        }
         PaymentGateway gateway = gatewayResolver.resolve(provider);
         PaymentVerification v = gateway.verifyCallback(rawParams);
-        return applyVerification(v);
+        return applyVerification(v, provider);
+    }
+
+    /**
+     * Đọc invoice theo PayPal order id TRƯỚC khi gọi PayPal.
+     *
+     * <ul>
+     *   <li>Token không có trong DB → NOT_FOUND, không tốn request PayPal nào (chặn spam
+     *       token rác đốt quota API của ta).</li>
+     *   <li>Đã PAID → ALREADY_PROCESSED, không gọi PayPal (F5 trang, webhook lặp).</li>
+     *   <li>Đã đóng (EXPIRED/FAILED/CANCELLED/REFUNDED) → KHÔNG capture. Quan trọng nhất
+     *       với EXPIRED: khách approve link cũ sau khi job đã đóng đơn thì tiền không bị
+     *       trừ, thay vì trừ tiền rồi không giao gói.</li>
+     * </ul>
+     *
+     * @return null = đơn còn PENDING, đi tiếp vào gateway
+     */
+    private CallbackResult payPalPrecheck(String token) {
+        if (token == null || token.isBlank()) return null; // gateway tự trả INVALID
+        InvoiceSubscription invoice = invoiceRepository.findFirstByStripeSessionId(token).orElse(null);
+        if (invoice == null) {
+            log.warn("PayPal callback for unknown order token={}", token);
+            return CallbackResult.notFound(token);
+        }
+        if (providerOf(invoice) != PaymentProvider.PAYPAL) {
+            return CallbackResult.invalid("Payment provider mismatch for order " + invoice.getOrderId());
+        }
+        String status = invoice.getPaymentStatus();
+        if ("PAID".equalsIgnoreCase(status)) {
+            return CallbackResult.alreadyProcessed(invoice.getOrderId(), invoice.getPlanName());
+        }
+        if (!"PENDING".equalsIgnoreCase(status)) {
+            return CallbackResult.failed(invoice.getOrderId(), "Order is closed: " + status);
+        }
+        return null;
+    }
+
+    @Override
+    public void ensureProviderUnchanged(Integer partnerId, String expectedProvider) {
+        if (expectedProvider == null || expectedProvider.isBlank()) return;
+        PaymentProvider actual = gatewayResolver.resolveFor(loadPartner(partnerId)).provider();
+        if (!actual.name().equalsIgnoreCase(expectedProvider.trim())) {
+            log.warn("Checkout blocked: provider changed partnerId={} expected={} actual={}",
+                    partnerId, expectedProvider, actual);
+            throw new BusinessException("The payment method has changed to " + displayName(actual)
+                    + ". Please review the new amount and try again.");
+        }
+    }
+
+    private static String displayName(PaymentProvider provider) {
+        return switch (provider) {
+            case VNPAY -> "VNPay";
+            case PAYPAL -> "PayPal";
+            case STRIPE -> "Stripe";
+        };
+    }
+
+    /**
+     * Trạng thái order PayPal nghĩa là khách CHƯA đồng ý trả → đóng được an toàn.
+     *
+     * <p>WHY KHÔNG có APPROVED? Khách đã đồng ý; capture lỗi (vd INSTRUMENT_DECLINED) vẫn
+     * có thể thành công ở lần thử sau. WHY KHÔNG đóng khi capture PENDING? Tiền đã bị giữ,
+     * PayPal sẽ báo COMPLETED sau — đóng lúc này là hiện "Hết hạn" sai.</p>
+     */
+    private static final java.util.Set<String> NEVER_APPROVED_STATES =
+            java.util.Set.of("CREATED", "SAVED", "PAYER_ACTION_REQUIRED");
+
+    @Override
+    @Transactional
+    public boolean expireIfAbandoned(String orderId, String reason) {
+        InvoiceSubscription invoice = invoiceRepository.findByOrderId(orderId).orElse(null);
+        if (invoice == null || !"PENDING".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            return false;
+        }
+        PaymentProvider provider = providerOf(invoice);
+        PaymentGateway gateway = gatewayResolver.resolve(provider);
+        if (!(gateway instanceof TransactionQueryable queryable)) {
+            return false;
+        }
+        String providerState;
+        if (provider == PaymentProvider.PAYPAL && invoice.getStripeSessionId() == null) {
+            // Tạo order PayPal thất bại → khách chưa từng nhận link thanh toán, không có gì
+            // để trả. Đóng luôn, khỏi hỏi PayPal.
+            providerState = "NO_PROVIDER_ORDER";
+        } else {
+            // Network I/O TRƯỚC khi khoá row — cùng nguyên tắc với reconcileOrder.
+            PaymentVerification v = queryable.queryTransaction(
+                    orderId, invoice.getCreatedAt(), null, invoice.getStripeSessionId());
+            if (v.outcome() != PaymentVerification.Outcome.INVALID) {
+                applyVerification(v, provider); // khách đã trả / cổng báo fail → áp kết cục thật
+                return false;
+            }
+            if (v.rawCode() == null || !NEVER_APPROVED_STATES.contains(v.rawCode())) {
+                return false; // lỗi mạng, capture đang chờ, trạng thái lạ → để lần sau
+            }
+            providerState = v.rawCode();
+        }
+        InvoiceSubscription locked = invoiceRepository.findByOrderIdForUpdate(orderId).orElse(null);
+        if (locked == null || !"PENDING".equalsIgnoreCase(locked.getPaymentStatus())) {
+            return false;
+        }
+        subscriptionService.markInvoiceTerminal(orderId, "EXPIRED", null, reason);
+        log.info("Invoice expired: orderId={} providerState={} reason={}", orderId, providerState, reason);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public RefundResult applyRefund(PaymentProvider provider, String orderId, boolean fullyRefunded, String reason) {
+        InvoiceSubscription invoice = invoiceRepository.findByOrderIdForUpdate(orderId).orElse(null);
+        if (invoice == null || providerOf(invoice) != provider) {
+            log.warn("Refund ignored: orderId={} provider={} (invoice missing or other provider)", orderId, provider);
+            return new RefundResult(RefundOutcome.IGNORED, orderId, null, null);
+        }
+        String status = invoice.getPaymentStatus();
+        RefundOutcome outcome;
+        if ("REFUNDED".equalsIgnoreCase(status)) {
+            outcome = RefundOutcome.ALREADY_REFUNDED;
+        } else if (!"PAID".equalsIgnoreCase(status)) {
+            outcome = RefundOutcome.IGNORED;
+        } else if (!fullyRefunded) {
+            outcome = RefundOutcome.PARTIAL;
+        } else {
+            outcome = subscriptionService.applyRefund(orderId, reason)
+                    ? RefundOutcome.REFUNDED : RefundOutcome.IGNORED;
+        }
+        return new RefundResult(outcome, orderId, invoice.getPartnerId(), invoice.getPlanName());
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -241,10 +371,10 @@ public class PaymentServiceImpl implements PaymentService {
             return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
         }
 
-        // Resolve gateway: ưu tiên theo partner; fallback VNPAY (querydr là VNPAY-only).
-        PaymentGateway gateway = (invoice.getPartnerId() != null)
-                ? gatewayResolver.resolveFor(loadPartner(invoice.getPartnerId()))
-                : gatewayResolver.resolve(PaymentProvider.VNPAY);
+        // Đối soát bằng ĐÚNG cổng đã tạo đơn, không chọn lại theo partner: đơn VNPAY của
+        // khách quốc tế tạo trước khi bật PayPal vẫn phải hỏi VNPAY querydr.
+        PaymentProvider provider = providerOf(invoice);
+        PaymentGateway gateway = gatewayResolver.resolve(provider);
 
         if (!(gateway instanceof TransactionQueryable queryable)) {
             return CallbackResult.invalid("Reconcile not supported for provider: " + gateway.provider());
@@ -253,7 +383,7 @@ public class PaymentServiceImpl implements PaymentService {
         PaymentVerification v = queryable.queryTransaction(
                 orderId, invoice.getCreatedAt(), clientIp, invoice.getStripeSessionId());
         log.info("Reconcile orderId={}: outcome={}, msg={}", orderId, v.outcome(), v.message());
-        return applyVerification(v);
+        return applyVerification(v, provider);
     }
 
     /**
@@ -273,12 +403,22 @@ public class PaymentServiceImpl implements PaymentService {
      *    pool nếu gateway chậm/timeout.
      * -> orderId null khi outcome=INVALID (xem PaymentVerification.invalid()) nên
      *    bỏ qua lock cho case này — INVALID vốn không mutate gì.
+     *
+     * WHY so provider của kết quả với provider của invoice?
+     * -> verifyAmount chỉ so CON SỐ, không so tiền tệ: 9.900 ₫ báo về từ VNPAY trùng
+     *    số với $99.00 (9900 cents) của một đơn PayPal. Một kết quả chỉ được áp vào
+     *    invoice do CHÍNH cổng đó tạo ra.
      */
-    private CallbackResult applyVerification(PaymentVerification v) {
+    private CallbackResult applyVerification(PaymentVerification v, PaymentProvider provider) {
         if (v.outcome() != PaymentVerification.Outcome.INVALID) {
             // Lần chạm DB ĐẦU TIÊN tới row này trong transaction — xem javadoc
             // findByOrderIdForUpdate để hiểu vì sao thứ tự này bắt buộc.
-            invoiceRepository.findByOrderIdForUpdate(v.orderId());
+            Optional<InvoiceSubscription> locked = invoiceRepository.findByOrderIdForUpdate(v.orderId());
+            if (locked.isPresent() && providerOf(locked.get()) != provider) {
+                log.warn("Provider mismatch: orderId={}, invoiceProvider={}, callbackProvider={}",
+                        v.orderId(), providerOf(locked.get()), provider);
+                return CallbackResult.invalid("Payment provider mismatch for order " + v.orderId());
+            }
         }
         return switch (v.outcome()) {
             case SUCCESS -> {
@@ -367,6 +507,36 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     /**
+     * Chuẩn bị invoice cho cổng đã chọn: ghi lại provider và chỉ quy đổi sang VND khi
+     * cổng không thu được currency niêm yết.
+     *
+     * <p>Đơn VN (VND → VNPAY) và đơn quốc tế (USD → PayPal) đi thẳng, số tiền thu đúng
+     * bằng giá niêm yết. Chỉ khi PayPal tắt và đơn USD rơi về VNPAY mới cần
+     * {@link SettlementConverter}. {@code quotedFxRate} = tỷ giá khách đã thấy; thiếu nó
+     * thì số tiền trừ có thể khác số đã hiện khi cache tỷ giá hết hạn giữa lúc xem và
+     * lúc bấm trả.</p>
+     */
+    private CheckoutPreparation prepareForGateway(PaymentGateway gateway, CheckoutPreparation prep,
+                                                  BigDecimal quotedFxRate) {
+        prep.invoice().setPaymentProvider(gateway.provider().name());
+        if (gateway.acceptsCurrency(prep.currency())) {
+            return prep;
+        }
+        return settlementConverter.toSettlement(prep, quotedFxRate);
+    }
+
+    /**
+     * Cổng đã tạo invoice. Invoice cũ (trước cột payment_provider, hoặc instance cũ
+     * còn chạy lúc deploy) suy ra theo dấu vết: có Stripe session → STRIPE, còn lại VNPAY.
+     */
+    private PaymentProvider providerOf(InvoiceSubscription invoice) {
+        if (invoice.getPaymentProvider() != null && !invoice.getPaymentProvider().isBlank()) {
+            return PaymentProvider.valueOf(invoice.getPaymentProvider().trim().toUpperCase());
+        }
+        return invoice.getStripeSessionId() != null ? PaymentProvider.STRIPE : PaymentProvider.VNPAY;
+    }
+
+    /**
      * WHY truyền Partner vào chỉ để lấy locale?
      * -> Từ khi mọi đơn (kể cả khách quốc tế) đi qua VNPAY, màn hình cổng thanh toán
      *    mặc định hiện TIẾNG VIỆT (VnPayGateway fallback {@code vnp_Locale = "vn"}).
@@ -387,9 +557,9 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     /**
-     * Snapshot providerOrderRef (Stripe sessionId) vào invoice NGAY sau khi gateway
-     * tạo checkout thành công — cần cho reconcile sau này (StripeGateway không có
-     * API tra cứu session theo orderId, chỉ theo sessionId đã lưu; xem
+     * Snapshot providerOrderRef (Stripe sessionId / PayPal order id) vào invoice NGAY
+     * sau khi gateway tạo checkout thành công — cần cho reconcile sau này (cả Stripe
+     * lẫn PayPal chỉ tra lại được theo ID phía họ, không theo orderId nội bộ; xem
      * TransactionQueryable javadoc). No-op cho VNPAY (providerOrderRef luôn null).
      */
     private void persistProviderOrderRef(CheckoutPreparation prep, PaymentInitResult initResult) {
@@ -398,7 +568,7 @@ public class PaymentServiceImpl implements PaymentService {
         invoiceRepository.save(prep.invoice());
     }
 
-    /** Map enum → string lowercase để giữ tương thích với FE/contract cũ ("vnpay"/"stripe"). */
+    /** Map enum → string lowercase để giữ tương thích với FE/contract cũ ("vnpay"/"stripe"/"paypal"). */
     private String providerTag(PaymentProvider provider) {
         return provider.name().toLowerCase();
     }

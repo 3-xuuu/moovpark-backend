@@ -44,7 +44,8 @@ public class InvoiceSubscription {
     /**
      * Tiền tệ THỰC THU qua cổng thanh toán — luôn khớp với số tiền gateway báo về,
      * vì {@code PaymentServiceImpl.verifyAmount()} so sánh trực tiếp với
-     * {@link #totalAmount}. Từ 2026-09-03 mọi đơn đều settle bằng VND (VNPAY).
+     * {@link #totalAmount}. VND cho đơn VNPAY; USD cho đơn PayPal của khách quốc tế
+     * (từ 2026-10-07, không còn quy đổi).
      */
     @Column(nullable = false, length = 10)
     @Builder.Default
@@ -87,6 +88,19 @@ public class InvoiceSubscription {
      */
     @Column(name = "stripe_session_id", length = 255)
     private String stripeSessionId;
+
+    /**
+     * Cổng đã tạo checkout: VNPAY | STRIPE | PAYPAL (tên enum PaymentProvider).
+     *
+     * <p>WHY phải lưu? Từ 2026-10-07 partner quốc tế đi PayPal, VN đi VNPAY. Đối soát
+     * (reconcile) phải hỏi ĐÚNG cổng đã tạo đơn — suy lại từ country của partner sẽ sai
+     * với đơn VNPAY cũ của khách quốc tế, hoặc khi PayPal tạm tắt rơi về VNPAY.</p>
+     *
+     * <p>Với PAYPAL, {@link #stripeSessionId} giữ PayPal order id (cột cũ dùng chung làm
+     * "mã đơn phía provider" — đổi tên cột sẽ vỡ instance đang chạy lúc deploy).</p>
+     */
+    @Column(name = "payment_provider", length = 20)
+    private String paymentProvider;
 
     @Column(name = "payment_status", nullable = false, length = 20)
     @Builder.Default

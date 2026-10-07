@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.payment.PaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.SettlementConverter;
 import com.moovpark.moovparkbackend.services.promo.PromoService;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,7 @@ class AiAddonCheckoutServiceTest {
     private AiCreditTopUpGrantRepository grants;
     private ApplicationEventPublisher events;
     private SubscriptionServiceImpl service;
+    private AffiliateService affiliate;
 
     @BeforeEach
     void setUp() {
@@ -42,12 +44,13 @@ class AiAddonCheckoutServiceTest {
         addons = mock(AiAddonSubscriptionRepository.class);
         grants = mock(AiCreditTopUpGrantRepository.class);
         events = mock(ApplicationEventPublisher.class);
+        affiliate = mock(AffiliateService.class);
         service = new SubscriptionServiceImpl(
                 partners, invoices,
                 mock(SubscriptionPlanRepository.class), mock(PlanPricingRepository.class),
                 mock(TenantService.class), events, mock(SettlementConverter.class),
-                mock(PromoService.class), mock(AffiliateService.class), addons, grants,
-                mock(FlexibleAddonService.class));
+                mock(PromoService.class), affiliate, addons, grants,
+                mock(FlexibleAddonService.class), mock(PaymentGatewayResolver.class));
     }
 
     @Test
@@ -140,5 +143,60 @@ class AiAddonCheckoutServiceTest {
                 && g.getGrantedCredits().equals(5_000)
                 && g.getRemainingCredits().equals(5_000)
                 && g.getExpiresAt() != null));
+    }
+
+    @Test
+    void expiredInvoiceIsRevivedWhenPaymentArrivesLate() {
+        // PayPalPendingExpiryJob đóng đơn đúng lúc capture đang chạy → tiền vẫn về: phải
+        // giao hàng, không được nuốt tiền khách.
+        Partner partner = Partner.builder().id(41).name("Center").type(PartnerType.CENTER).build();
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .partnerId(41).orderId("AIA-41-EXP").email("owner@example.com")
+                .totalAmount(BigDecimal.valueOf(3_900)).currency("USD")
+                .planName("AI_GROWTH").purchaseType("AI_ADDON").paymentStatus("EXPIRED")
+                .build();
+        when(invoices.findByOrderId("AIA-41-EXP")).thenReturn(Optional.of(invoice));
+        when(partners.findById(41)).thenReturn(Optional.of(partner));
+        when(addons.findByRootPartnerId(41)).thenReturn(Optional.empty());
+
+        CallbackResult result = service.applyPaidInvoice("AIA-41-EXP", "CAP-late");
+
+        assertThat(result.status()).isEqualTo("UPGRADED");
+        assertThat(invoice.getPaymentStatus()).isEqualTo("PAID");
+    }
+
+    @Test
+    void refundedInvoiceCannotBePaidAgain() {
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .partnerId(41).orderId("AIA-41-RF").paymentStatus("REFUNDED").build();
+        when(invoices.findByOrderId("AIA-41-RF")).thenReturn(Optional.of(invoice));
+
+        assertThat(service.applyPaidInvoice("AIA-41-RF", "txn").status()).isEqualTo("FAILED");
+    }
+
+    @Test
+    void fullRefundMarksInvoiceRefundedAndReversesAffiliate() {
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .id(90).partnerId(41).orderId("SUB-41-RF").paymentStatus("PAID").build();
+        when(invoices.findByOrderId("SUB-41-RF")).thenReturn(Optional.of(invoice));
+
+        assertThat(service.applyRefund("SUB-41-RF", "REFUNDED")).isTrue();
+        assertThat(invoice.getPaymentStatus()).isEqualTo("REFUNDED");
+        verify(affiliate).reverseSaas(invoice, "REFUNDED");
+
+        // Event lặp → không làm lại.
+        assertThat(service.applyRefund("SUB-41-RF", "REFUNDED")).isFalse();
+        verify(affiliate, times(1)).reverseSaas(any(), any());
+    }
+
+    @Test
+    void refundOfUnpaidInvoiceIsIgnored() {
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .orderId("SUB-41-P").paymentStatus("PENDING").build();
+        when(invoices.findByOrderId("SUB-41-P")).thenReturn(Optional.of(invoice));
+
+        assertThat(service.applyRefund("SUB-41-P", "x")).isFalse();
+        assertThat(invoice.getPaymentStatus()).isEqualTo("PENDING");
+        verifyNoInteractions(affiliate);
     }
 }

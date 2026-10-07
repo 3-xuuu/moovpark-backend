@@ -98,6 +98,12 @@ public class VnPayGateway implements PaymentGateway, TransactionQueryable {
         return PaymentProvider.VNPAY;
     }
 
+    /** VNPAY chỉ thu VND — đơn ngoại tệ phải qua SettlementConverter trước (xem createCheckout). */
+    @Override
+    public boolean acceptsCurrency(String currency) {
+        return currency == null || "VND".equalsIgnoreCase(currency);
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // CREATE CHECKOUT
     // ──────────────────────────────────────────────────────────────────────────

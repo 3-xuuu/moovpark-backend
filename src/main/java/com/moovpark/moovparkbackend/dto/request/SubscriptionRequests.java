@@ -97,7 +97,13 @@ public class SubscriptionRequests {
              * <p>Null với khách VN (không có quy đổi nào) và với client cũ chưa gửi field
              * này — khi đó server rơi về tỷ giá hiện tại như trước.</p>
              */
-            BigDecimal quotedFxRate
+            BigDecimal quotedFxRate,
+            /**
+             * Cổng FE đã hiện trên màn xác nhận ("vnpay" | "paypal", lấy từ
+             * SubscriptionOverview.paymentProvider). Lệch với cổng thật → BE từ chối, buộc
+             * khách xem lại số tiền. Null = client cũ, bỏ qua kiểm tra.
+             */
+            String expectedProvider
     ) {
         public BillingPeriod effectiveBillingPeriod() {
             return billingPeriod != null ? billingPeriod : BillingPeriod.MONTHLY;

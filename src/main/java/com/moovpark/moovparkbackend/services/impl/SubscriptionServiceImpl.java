@@ -33,6 +33,8 @@ import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
+import com.moovpark.moovparkbackend.services.payment.PaymentGateway;
+import com.moovpark.moovparkbackend.services.payment.PaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.SettlementConverter;
 import com.moovpark.moovparkbackend.services.promo.PromoService;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
@@ -57,7 +59,9 @@ import java.util.Set;
  * WHY KHÔNG có gateway dependency?
  * -> Mọi tương tác với VNPAY/Stripe nằm ở PaymentService + PaymentGateway.
  *    Service này chỉ build "prep" (invoice draft + metadata) cho PaymentService.
- *    Ngoại lệ DUY NHẤT là {@link SettlementConverter}: nó KHÔNG gọi cổng nào cả,
+ *    Ngoại lệ: {@code getOverview} hỏi PaymentGatewayResolver xem partner sẽ trả qua
+ *    cổng nào (VNPAY/PayPal) để FE hiện đúng cổng + tiền tệ — chỉ đọc, không gọi cổng.
+ *    Tương tự {@link SettlementConverter}: nó KHÔNG gọi cổng nào cả,
  *    chỉ giữ tỷ giá quy đổi để {@code getOverview} nói cho FE biết khách quốc tế
  *    sẽ bị trừ bao nhiêu VND. Đọc tỷ giá qua nó thay vì tự khai @Value lần nữa —
  *    hai nơi giữ hai giá trị tỷ giá là kiểu bug im lặng tệ nhất trong thanh toán.
@@ -79,6 +83,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final AiAddonSubscriptionRepository aiAddonSubscriptionRepository;
     private final AiCreditTopUpGrantRepository aiCreditTopUpGrantRepository;
     private final FlexibleAddonService flexibleAddonService;
+    private final PaymentGatewayResolver gatewayResolver;
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
@@ -120,6 +125,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                             "Parent center not found for partner: " + partnerId));
             PlanType inheritedType = PlanType.fromDisplayName(center.getPlanName());
             List<PlanInfo> plans = buildPlanInfoList(inheritedType, false);
+            SettlementQuote quote = settlementQuoteFor(center.getCountry());
 
             return new SubscriptionOverview(
                     inheritedType.getDisplayName(),
@@ -132,8 +138,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     center.getId(),
                     center.getName(),
                     center.getCountry(),
-                    SettlementConverter.SETTLEMENT_CURRENCY,
-                    settlementRateFor(center.getCountry())
+                    quote.currency(),
+                    quote.rate(),
+                    quote.provider()
             );
         }
 
@@ -143,6 +150,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 && currentType.isPurchasable();
 
         List<PlanInfo> plans = buildPlanInfoList(currentType, canPurchase);
+        SettlementQuote quote = settlementQuoteFor(partner.getCountry());
 
         return new SubscriptionOverview(
                 currentType.getDisplayName(),
@@ -155,20 +163,37 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 null,
                 null,
                 partner.getCountry(),
-                SettlementConverter.SETTLEMENT_CURRENCY,
-                settlementRateFor(partner.getCountry())
+                quote.currency(),
+                quote.rate(),
+                quote.provider()
         );
     }
 
+    /** Cổng sẽ thu tiền + tiền tệ thực thu + tỷ giá (null khi không quy đổi). */
+    private record SettlementQuote(String provider, String currency, BigDecimal rate) {}
+
     /**
-     * Tỷ giá FE cần để cảnh báo "giá niêm yết USD nhưng trừ tiền bằng VND".
+     * FE cần biết khách sẽ trả qua cổng nào, bằng tiền gì, để hiện đúng màn xác nhận.
      *
-     * @return NULL cho partner VN — giá vốn đã niêm yết VND, không có quy đổi nào
-     *         xảy ra, trả tỷ giá về sẽ khiến FE hiện một dòng cảnh báo vô nghĩa.
+     * <p>Chọn cổng bằng CHÍNH resolver mà checkout dùng, nên màn xác nhận không thể nói
+     * một đằng còn checkout làm một nẻo:</p>
+     * <ul>
+     *   <li>VN → VNPAY, VND, rate null.</li>
+     *   <li>Quốc tế → PayPal, USD, rate null — trả đúng giá niêm yết, không có dòng
+     *       "≈ ₫X" nào nữa.</li>
+     *   <li>Quốc tế khi PayPal tắt → VNPAY, VND, rate = tỷ giá đang áp dụng; FE hiện
+     *       "Bạn sẽ được tính phí ₫X" và gửi lại rate này làm quotedFxRate.</li>
+     * </ul>
      */
-    private BigDecimal settlementRateFor(String country) {
-        if (CurrencyResolver.isVietnam(country)) return null;
-        return settlementConverter.currentRate(CurrencyResolver.resolveSubscriptionCurrency(country));
+    private SettlementQuote settlementQuoteFor(String country) {
+        PaymentGateway gateway = gatewayResolver.resolveForCountry(country);
+        String provider = gateway.provider().name().toLowerCase();
+        String listed = CurrencyResolver.resolveSubscriptionCurrency(country);
+        if (gateway.acceptsCurrency(listed)) {
+            return new SettlementQuote(provider, listed, null);
+        }
+        return new SettlementQuote(provider, SettlementConverter.SETTLEMENT_CURRENCY,
+                settlementConverter.currentRate(listed));
     }
 
     /**
@@ -927,8 +952,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if ("PAID".equalsIgnoreCase(status)) {
             return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
         }
-        if ("CANCELLED".equalsIgnoreCase(status) || "FAILED".equalsIgnoreCase(status)) {
+        if ("CANCELLED".equalsIgnoreCase(status) || "FAILED".equalsIgnoreCase(status)
+                || "REFUNDED".equalsIgnoreCase(status)) {
             return CallbackResult.failed(orderId, "Invoice already in terminal state: " + status);
+        }
+        // EXPIRED (PayPalPendingExpiryJob) KHÔNG chặn: job chỉ đóng đơn khi cổng chưa thu
+        // tiền, và PaymentServiceImpl không capture đơn EXPIRED nữa. Nếu tiền vẫn về (capture
+        // đã chạy ngay trước lúc job đóng đơn) thì phải giao gói — tiền đã trừ của khách.
+        if ("EXPIRED".equalsIgnoreCase(status)) {
+            log.warn("applyPaidInvoice: payment arrived for EXPIRED invoice orderId={} — reviving", orderId);
         }
 
         invoice.setTransactionId(transactionId);
@@ -989,6 +1021,27 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             return CallbackResult.cancelled(orderId);
         }
         return CallbackResult.failed(orderId, reason != null ? reason : "Payment failed");
+    }
+
+    /**
+     * WHY KHÔNG tự hạ gói / trừ hạn?
+     * -> upgradePartnerPlan đã ghi đè plan, hạn, slot, add-on — không snapshot trạng thái
+     *    trước đó nên không đảo ngược chính xác được (vd khách gia hạn 2 lần, hoàn 1 lần;
+     *    hay top-up slot đã cấp cho chi nhánh đang dùng). Đảo sai = cắt dịch vụ oan. Admin
+     *    nhận mail cảnh báo (PaymentAdminAlertService.notifyRefund) và chỉnh tay.
+     */
+    @Override
+    @Transactional
+    public boolean applyRefund(String orderId, String reason) {
+        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
+        if (invoice == null || !"PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            return false;
+        }
+        invoice.setPaymentStatus("REFUNDED");
+        invoiceSubRepository.save(invoice);
+        affiliateService.reverseSaas(invoice, reason);
+        log.warn("Invoice refunded: orderId={} partnerId={} reason={}", orderId, invoice.getPartnerId(), reason);
+        return true;
     }
 
     // ──────────────────── CENTER tự xem/quản lý hóa đơn subscription ────────────────────

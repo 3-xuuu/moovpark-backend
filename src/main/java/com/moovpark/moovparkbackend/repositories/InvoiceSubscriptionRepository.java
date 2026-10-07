@@ -200,4 +200,22 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
     """)
     List<InvoiceSubscription> findStalePending(@Param("from") LocalDateTime from,
                                                @Param("to") LocalDateTime to);
+
+    /**
+     * Tra invoice theo mã đơn phía provider (Stripe session id / PayPal order id — cột
+     * stripe_session_id dùng chung, xem InvoiceSubscription.paymentProvider). Dùng để
+     * chặn token PayPal rác TRƯỚC khi gọi API PayPal, và để đọc trạng thái đơn trước
+     * khi capture.
+     */
+    Optional<InvoiceSubscription> findFirstByStripeSessionId(String stripeSessionId);
+
+    /** Đơn PENDING của 1 cổng, tạo trước {@code before} — cho job đóng đơn bỏ dở. */
+    @Query("""
+        SELECT i FROM InvoiceSubscription i
+        WHERE i.paymentStatus = 'PENDING'
+          AND i.paymentProvider = :provider
+          AND i.createdAt < :before
+    """)
+    List<InvoiceSubscription> findPendingByProviderCreatedBefore(@Param("provider") String provider,
+                                                                 @Param("before") LocalDateTime before);
 }

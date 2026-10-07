@@ -73,7 +73,9 @@ public class SubscriptionResponses {
             /** ISO 3166-1 alpha-2 code from center's account (e.g. "VN", "SG") */
             String country,
             /**
-             * Tiền tệ THỰC THU qua cổng thanh toán — hiện luôn "VND" (mọi đơn đi VNPAY).
+             * Tiền tệ THỰC THU qua cổng thanh toán — "VND" (VNPAY, khách VN) hoặc "USD"
+             * (PayPal, khách quốc tế, từ 2026-10-07). Chỉ khi PayPal tắt thì khách quốc tế
+             * mới bị thu VND qua VNPAY kèm {@code settlementRate}.
              *
              * <p><b>WHY FE cần biết?</b> Khách quốc tế thấy giá niêm yết $99 nhưng bị trừ
              * tiền bằng VND. Không nói trước là khiếu nại/chargeback. FE dùng cặp
@@ -83,16 +85,18 @@ public class SubscriptionResponses {
             String settlementCurrency,
             /**
              * Tỷ giá 1 đơn vị tiền NIÊM YẾT = ? {@code settlementCurrency}.
-             * NULL khi không cần quy đổi (khách VN vốn đã niêm yết bằng VND).
+             * NULL khi không cần quy đổi (VN trả VND qua VNPAY, quốc tế trả USD qua PayPal).
              */
-            BigDecimal settlementRate
+            BigDecimal settlementRate,
+            /** Cổng sẽ thu tiền: "vnpay" | "paypal" — FE hiện nhãn/nút đúng cổng. */
+            String paymentProvider
     ) {}
 
     /** URL checkout trả về cho client redirect. */
     public record CheckoutResult(
             String checkoutUrl,
             String orderId,
-            String provider   // "vnpay" | "stripe"
+            String provider   // "vnpay" | "paypal" | "stripe"
     ) {}
 
     /**

@@ -9,5 +9,6 @@ package com.moovpark.moovparkbackend.services.payment;
  */
 public enum PaymentProvider {
     VNPAY,
-    STRIPE
+    STRIPE,
+    PAYPAL
 }

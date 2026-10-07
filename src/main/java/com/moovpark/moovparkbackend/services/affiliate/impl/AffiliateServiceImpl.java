@@ -231,6 +231,73 @@ public class AffiliateServiceImpl implements AffiliateService {
 
     @Override
     @Transactional
+    public void reverseSaas(InvoiceSubscription invoice, String reason) {
+        if (invoice == null || invoice.getId() == null) return;
+        Optional<AffiliateCommission> maybe = commissionRepository.findBySourceTypeAndSourceRefIdAndPeriod(
+                AffiliateCommissionSourceType.SAAS_INVOICE, invoice.getId().longValue(), null);
+        if (maybe.isEmpty()) return;
+        AffiliateCommission commission = maybe.get();
+        String note = truncateNote("Refunded invoice " + invoice.getOrderId()
+                + (reason != null ? ": " + reason : ""));
+
+        switch (commission.getStatus()) {
+            case HOLD, APPROVED -> {
+                if (commission.getPayoutId() == null) {
+                    commission.setStatus(AffiliateCommissionStatus.REJECTED);
+                    commission.setNote(note);
+                    commissionRepository.save(commission);
+                    log.info("Affiliate commission rejected after refund: commissionId={} invoice={}",
+                            commission.getId(), invoice.getOrderId());
+                    return;
+                }
+                addClawback(commission, invoice, note);
+            }
+            case PAID -> addClawback(commission, invoice, note);
+            default -> { /* REJECTED/CLAWBACK — không còn gì để thu hồi */ }
+        }
+    }
+
+    /**
+     * Tiền đã chi (hoặc đã chốt vào payout) thì không sửa dòng gốc — ghi dòng ÂM riêng.
+     *
+     * <p>WHY MANUAL_ADJUSTMENT + APPROVED? Unique index ux_affiliate_commissions_source
+     * chặn dòng SAAS_INVOICE thứ hai cho cùng invoice, MANUAL_ADJUSTMENT được loại khỏi
+     * index đó. APPROVED vì payout chỉ gom dòng APPROVED — dòng âm phải nằm trong tập đó
+     * mới trừ được vào lần chi sau (xem AdminAffiliateController, nhánh tổng ≤ 0).</p>
+     */
+    private void addClawback(AffiliateCommission original, InvoiceSubscription invoice, String note) {
+        boolean exists = commissionRepository.findAllByAffiliateIdOrderByCreatedAtDesc(original.getAffiliateId())
+                .stream()
+                .anyMatch(c -> c.getSourceType() == AffiliateCommissionSourceType.MANUAL_ADJUSTMENT
+                        && invoice.getId().longValue() == (c.getSourceRefId() == null ? -1L : c.getSourceRefId())
+                        && c.getCommissionAmount() != null && c.getCommissionAmount() < 0);
+        if (exists) return;
+        LocalDateTime now = LocalDateTime.now();
+        commissionRepository.save(AffiliateCommission.builder()
+                .affiliateId(original.getAffiliateId())
+                .referralId(original.getReferralId())
+                .sourceType(AffiliateCommissionSourceType.MANUAL_ADJUSTMENT)
+                .sourceRefId(invoice.getId().longValue())
+                .baseAmount(-original.getBaseAmount())
+                .commissionPercent(original.getCommissionPercent())
+                .commissionAmount(-original.getCommissionAmount())
+                .currency(original.getCurrency())
+                .status(AffiliateCommissionStatus.APPROVED)
+                .holdUntil(now)
+                .note(note)
+                .createdAt(now)
+                .build());
+        log.warn("Affiliate clawback recorded after refund: affiliateId={} invoice={} amount=-{} {}",
+                original.getAffiliateId(), invoice.getOrderId(), original.getCommissionAmount(),
+                original.getCurrency());
+    }
+
+    private static String truncateNote(String s) {
+        return s.length() > 255 ? s.substring(0, 255) : s;
+    }
+
+    @Override
+    @Transactional
     public void accrueRoyalty(RoyaltyPeriod period) {
         if (period == null || period.getPartnerId() == null) return;
 

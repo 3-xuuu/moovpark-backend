@@ -49,4 +49,12 @@ public record PaymentVerification(
     public static PaymentVerification invalid(String msg) {
         return new PaymentVerification(Outcome.INVALID, null, null, null, null, msg);
     }
+    /**
+     * Cổng trả lời RÕ RÀNG là đơn chưa có kết cục (vd PayPal order CREATED). Vẫn là INVALID
+     * (= giữ nguyên invoice) nhưng mang orderId + trạng thái gốc, để job đóng đơn bỏ dở
+     * phân biệt được "khách chưa từng trả" với "lỗi mạng/không xác định".
+     */
+    public static PaymentVerification unresolved(String orderId, String code, String msg) {
+        return new PaymentVerification(Outcome.INVALID, orderId, null, null, code, msg);
+    }
 }

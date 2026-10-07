@@ -14,6 +14,10 @@ import java.util.List;
 /**
  * VnPayReconciliationJob — đối soát tự động các đơn PENDING quá hạn (bắt IPN miss).
  *
+ * <p>Tên giữ nguyên vì lịch sử, nhưng job quét MỌI invoice subscription PENDING:
+ * reconcileOrder hỏi đúng cổng đã tạo đơn (invoice.paymentProvider) — VNPAY querydr,
+ * PayPal GET order + capture nếu khách đã approve mà callback/webhook đều miss.</p>
+ *
  * WHY cần job này dù đã có IPN?
  * -> IPN không đảm bảo 100% tới (mạng lỗi, server restart đúng lúc callback). Nếu
  *    user đã trả tiền mà IPN miss → invoice treo PENDING vĩnh viễn, plan không nâng

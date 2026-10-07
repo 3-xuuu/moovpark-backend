@@ -16,8 +16,14 @@ import java.math.RoundingMode;
  * bằng VND, vì {@link com.moovpark.moovparkbackend.services.payment.impl.VnPayGateway}
  * chỉ chấp nhận {@code vnp_CurrCode = "VND"}.
  *
+ * <h3>Phạm vi từ 2026-10-07</h3>
+ * Partner quốc tế giờ trả qua PayPal bằng USD — KHÔNG đi qua converter này nữa
+ * ({@code PaymentServiceImpl.prepareForGateway} bỏ qua khi cổng nhận được currency
+ * niêm yết). Converter chỉ còn chạy khi PayPal tắt/thiếu cấu hình và đơn USD rơi về
+ * VNPAY.
+ *
  * <h3>WHY tồn tại component này?</h3>
- * Từ 2026-09-03 mọi checkout subscription đều đi qua VNPAY (xem
+ * Giai đoạn 2026-09-03 → 2026-10-07 mọi checkout subscription đều đi qua VNPAY (xem
  * {@link PaymentGatewayResolver#resolveFor}). Giá quốc tế niêm yết USD hoặc, từ
  * 2026-09-05, EUR cho Eurozone (xem CurrencyResolver.resolveSubscriptionCurrency)
  * nhưng cổng chỉ thu được VND → phải có một điểm quy đổi DUY NHẤT, có kiểm soát,

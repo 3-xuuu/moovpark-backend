@@ -49,6 +49,16 @@ public interface AffiliateService {
     void accrueSaas(InvoiceSubscription invoice);
 
     /**
+     * Hoá đơn SaaS đã được hoàn tiền TOÀN BỘ (refund/chargeback) → hoa hồng của nó không
+     * còn cơ sở. Dòng chưa chi (HOLD/APPROVED, chưa vào payout) → REJECTED. Dòng đã chi
+     * hoặc đã nằm trong payout → ghi 1 dòng điều chỉnh ÂM (APPROVED) để trừ vào lần chi
+     * sau. Idempotent: gọi lại không ghi thêm dòng âm thứ hai.
+     *
+     * PHẢI gọi trong CÙNG transaction với việc đánh dấu invoice REFUNDED.
+     */
+    void reverseSaas(InvoiceSubscription invoice, String reason);
+
+    /**
      * Ghi hoa hồng Luồng 2 (MoovOS Franchise/Scale-up) khi 1 kỳ royalty chuyển
      * sang COLLECTED (đã thu tiền thật). Công thức: commission = period.feeAmount
      * (phần MoovPark ĐÃ THU) × rule.commissionPercent — đúng spec "đối tác nhận

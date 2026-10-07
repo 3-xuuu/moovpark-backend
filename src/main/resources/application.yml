@@ -182,9 +182,9 @@ app:
     # ──────────────────────────────────────────────────────────────────────
     # Ty gia quy doi don QUOC TE (niem yet USD) sang tien THUC THU (VND).
     # WHY can?
-    #   Tu 2026-09-03 moi checkout subscription di qua VNPAY, ma VNPAY chi nhan
-    #   vnp_CurrCode = "VND". Gia quoc te van niem yet USD ($99/thang) nen phai
-    #   quy doi ngay truoc khi goi cong. Xem SettlementConverter.
+    #   Tu 2026-10-07 don quoc te di PayPal, thu thang USD — KHONG quy doi. Ty gia
+    #   chi con dung khi PayPal tat/thieu cau hinh va don USD roi ve VNPAY (VNPAY chi
+    #   nhan vnp_CurrCode = "VND"). Xem SettlementConverter + PaymentGatewayResolver.
     # Fallback khi API thi truong chua cau hinh/bi loi. Don da phat hanh khong bi
     # thay doi vi fx_rate duoc snapshot vao invoice_subscriptions.
     usd-to-vnd-rate: ${APP_PRICING_USD_TO_VND_RATE:26000}
@@ -306,11 +306,40 @@ app:
     success-url: ${APP_STRIPE_SUCCESS_URL}
     cancel-url: ${APP_STRIPE_CANCEL_URL}
 
+  paypal:
+    # ──────────────────────────────────────────────────────────────────────
+    # PayPal — cong subscription cho partner QUOC TE tu 2026-10-07 (thu thang USD,
+    # khong quy doi VND). Partner VN van di VNPAY. Xem PaymentGatewayResolver.
+    # WHY tat ca optional (default rong)?
+    #   → Thieu client-id/secret/return-url/cancel-url = PayPalGateway.isAvailable()
+    #     false → quoc te tu roi ve VNPAY + quy doi VND (hanh vi cu), khong crash.
+    # mode: sandbox | live — quyet dinh base URL (api-m.sandbox.paypal.com / api-m.paypal.com).
+    # webhook-id: ID webhook tao tren developer.paypal.com, dung de verify chu ky.
+    #   Subscribe: CHECKOUT.ORDER.APPROVED, PAYMENT.CAPTURE.COMPLETED,
+    #   PAYMENT.CAPTURE.DENIED, PAYMENT.CAPTURE.REFUNDED, PAYMENT.CAPTURE.REVERSED,
+    #   CUSTOMER.DISPUTE.CREATED
+    #   → URL: https://api.moovpark.com/api/payments/webhook/paypal
+    # enabled=false: kill-switch, tat PayPal ma khong can xoa credential.
+    # ──────────────────────────────────────────────────────────────────────
+    enabled: ${APP_PAYPAL_ENABLED:true}
+    mode: ${APP_PAYPAL_MODE:sandbox}
+    client-id: ${APP_PAYPAL_CLIENT_ID:}
+    client-secret: ${APP_PAYPAL_CLIENT_SECRET:}
+    webhook-id: ${APP_PAYPAL_WEBHOOK_ID:}
+    return-url: ${APP_PAYPAL_RETURN_URL:}
+    cancel-url: ${APP_PAYPAL_CANCEL_URL:}
+    # Dong don PayPal bo do (khach khong approve) thanh EXPIRED sau N gio. Xem PayPalPendingExpiryJob.
+    pending-expiry-enabled: ${APP_PAYPAL_PENDING_EXPIRY_ENABLED:true}
+    pending-expiry-hours: ${APP_PAYPAL_PENDING_EXPIRY_HOURS:24}
+
   payment:
     # Hop thu noi bo nhan canh bao thanh toan (Stripe dispute/chargeback...).
     # Rong -> fallback moi user SYSTEM_ADMIN trong DB (xem PaymentAdminAlertService).
     # Dat = contact@ cho dong nhat voi affiliate/portal: 1 hop thu van hanh duy nhat.
     admin-notification-email: ${APP_PAYMENT_ADMIN_NOTIFICATION_EMAIL:contact@moovpark.com}
+    # So lan goi /api/payments/callback/{paypal,stripe} toi da moi IP / 10 phut — 2 endpoint
+    # nay cong khai va goi ra API cong bang credential cua ta. Xem PaymentCallbackRateLimiter.
+    callback-rate-limit: ${APP_PAYMENT_CALLBACK_RATE_LIMIT:30}
 
   payos-tuition:
     # Redirect sau khi PHU HUYNH tra/huy hoc phi tren PayOS-hosted checkout — xem

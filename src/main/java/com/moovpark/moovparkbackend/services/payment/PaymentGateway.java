@@ -50,4 +50,24 @@ public interface PaymentGateway {
      * @param rawParams Toàn bộ params từ callback (không filter trước)
      */
     PaymentVerification verifyCallback(Map<String, String> rawParams);
+
+    /**
+     * Cổng có thu trực tiếp được currency này không.
+     *
+     * <p>PaymentServiceImpl dựa vào đây để quyết định có phải quy đổi qua
+     * {@link SettlementConverter} hay không: VNPAY chỉ nhận VND nên đơn USD phải đổi
+     * sang VND; PayPal nhận thẳng USD nên khách quốc tế trả đúng số đã niêm yết.</p>
+     */
+    default boolean acceptsCurrency(String currency) {
+        return true;
+    }
+
+    /**
+     * Cổng đã đủ cấu hình để tạo checkout mới chưa. Resolver dùng để KHÔNG chọn một
+     * cổng thiếu credential (vd PayPal chưa set env) — rơi về VNPAY thay vì để khách
+     * bấm thanh toán rồi ăn lỗi.
+     */
+    default boolean isAvailable() {
+        return true;
+    }
 }

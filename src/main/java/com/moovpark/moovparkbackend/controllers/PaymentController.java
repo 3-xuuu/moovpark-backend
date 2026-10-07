@@ -8,10 +8,16 @@ import com.moovpark.moovparkbackend.models.enums.AiCreditPurchase;
 import com.moovpark.moovparkbackend.security.VnPayIpnInterceptor;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAdminAlertService;
+import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
+import com.moovpark.moovparkbackend.services.payment.PaymentCallbackRateLimiter;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
 import com.moovpark.moovparkbackend.services.payment.PaymentService;
+import com.moovpark.moovparkbackend.services.payment.impl.PayPalGateway;
 import com.moovpark.moovparkbackend.services.payment.impl.StripeGateway;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stripe.model.Dispute;
 import com.stripe.model.Event;
 import com.stripe.model.checkout.Session;
@@ -25,6 +31,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -48,18 +55,23 @@ import java.math.BigDecimal;
  *   POST /api/payments/callback/vnpay          — FE gọi sau redirect (fallback)
  *   POST /api/payments/callback/stripe         — FE gọi với sessionId
  *   POST /api/payments/webhook/stripe          — Stripe server-to-server
+ *   POST /api/payments/callback/paypal         — FE gọi với token (PayPal order id)
+ *   POST /api/payments/webhook/paypal          — PayPal server-to-server
  */
 @RestController
 @RequestMapping("/api/payments")
 @RequiredArgsConstructor
 @Slf4j
-@Tag(name = "Payment", description = "Unified payment endpoint (VNPAY + Stripe via Strategy)")
+@Tag(name = "Payment", description = "Unified payment endpoint (VNPAY + PayPal + Stripe via Strategy)")
 public class PaymentController {
 
     private final PaymentService paymentService;
     private final PartnerService partnerService;
     private final PaymentAuditLogger auditLogger;
     private final PaymentAdminAlertService adminAlertService;
+    private final PayPalGateway payPalGateway;
+    private final ObjectMapper objectMapper;
+    private final PaymentCallbackRateLimiter callbackRateLimiter;
 
     @Value("${app.stripe.webhook-secret}")
     private String stripeWebhookSecret;
@@ -74,6 +86,7 @@ public class PaymentController {
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
+        paymentService.ensureProviderUnchanged(partnerId, request.expectedProvider());
         return ResponseEntity.ok(paymentService.initSubscriptionCheckout(
                 partnerId, request.planName(), request.effectiveBillingPeriod(),
                 request.centerCount(), request.invoice(), request.promoCode(),
@@ -88,9 +101,11 @@ public class PaymentController {
             @RequestParam int additionalPartners,
             @RequestParam(required = false) String promoCode,
             @RequestParam(required = false) BigDecimal quotedFxRate,
+            @RequestParam(required = false) String expectedProvider,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
+        paymentService.ensureProviderUnchanged(partnerId, expectedProvider);
         return ResponseEntity.ok(paymentService.initTopUpCheckout(
                 partnerId, additionalPartners, promoCode, quotedFxRate,
                 extractClientIp(httpRequest)));
@@ -102,9 +117,11 @@ public class PaymentController {
             @RequestParam int additionalBlocks,
             @RequestParam(required = false) String promoCode,
             @RequestParam(required = false) BigDecimal quotedFxRate,
+            @RequestParam(required = false) String expectedProvider,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
+        paymentService.ensureProviderUnchanged(partnerId, expectedProvider);
         return ResponseEntity.ok(paymentService.initStudentTopUpCheckout(
                 partnerId, additionalBlocks, promoCode, quotedFxRate,
                 extractClientIp(httpRequest)));
@@ -115,9 +132,11 @@ public class PaymentController {
     public ResponseEntity<CheckoutResult> checkoutAiAddon(
             @RequestParam String tier,
             @RequestParam(required = false) BigDecimal quotedFxRate,
+            @RequestParam(required = false) String expectedProvider,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
+        paymentService.ensureProviderUnchanged(partnerId, expectedProvider);
         return ResponseEntity.ok(paymentService.initAiAddonCheckout(
                 partnerId, tier, quotedFxRate, extractClientIp(httpRequest)));
     }
@@ -127,9 +146,11 @@ public class PaymentController {
     public ResponseEntity<CheckoutResult> checkoutFlexibleAddon(
             @RequestParam String addonCode,
             @RequestParam(required = false) BigDecimal quotedFxRate,
+            @RequestParam(required = false) String expectedProvider,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
+        paymentService.ensureProviderUnchanged(partnerId, expectedProvider);
         return ResponseEntity.ok(paymentService.initFlexibleAddonCheckout(
                 partnerId, addonCode, quotedFxRate, extractClientIp(httpRequest)));
     }
@@ -140,9 +161,11 @@ public class PaymentController {
             @RequestParam(required = false) Integer credits,
             @RequestParam(required = false) String packCode,
             @RequestParam(required = false) BigDecimal quotedFxRate,
+            @RequestParam(required = false) String expectedProvider,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
+        paymentService.ensureProviderUnchanged(partnerId, expectedProvider);
         int requestedCredits = credits != null
                 ? credits
                 : AiCreditPurchase.creditsFromPurchaseCode(packCode);
@@ -228,7 +251,9 @@ public class PaymentController {
 
     @Operation(summary = "Stripe return callback (FE gửi sessionId từ redirect URL) — dev fallback")
     @PostMapping("/callback/stripe")
-    public ResponseEntity<CallbackResult> callbackStripe(@RequestParam String sessionId) {
+    public ResponseEntity<CallbackResult> callbackStripe(@RequestParam String sessionId,
+                                                         HttpServletRequest httpRequest) {
+        requireCallbackQuota(PaymentProvider.STRIPE, httpRequest);
         Map<String, String> params = Map.of(StripeGateway.KEY_SESSION_ID, sessionId);
         return ResponseEntity.ok(paymentService.handleCallback(PaymentProvider.STRIPE, params));
     }
@@ -307,7 +332,7 @@ public class PaymentController {
         log.warn("Stripe dispute created: chargeId={}, paymentIntent={}, orderId={}, reason={}",
                 dispute.getCharge(), dispute.getPaymentIntent(), orderId, dispute.getReason());
         adminAlertService.notifyDisputeCreated(
-                orderId, dispute.getCharge(), dispute.getAmount(), dispute.getCurrency(), dispute.getReason());
+                "Stripe", orderId, dispute.getCharge(), dispute.getAmount(), dispute.getCurrency(), dispute.getReason());
     }
 
     /**
@@ -330,8 +355,162 @@ public class PaymentController {
     }
 
     // ──────────────────────────────────────────────────────────────────────────
+    // PAYPAL callbacks
+    // ──────────────────────────────────────────────────────────────────────────
+
+    /**
+     * FE gọi sau khi PayPal redirect về ({@code ?provider=paypal&token=...&PayerID=...}).
+     *
+     * <p>WHY public no auth? Giống VNPAY/Stripe: session có thể đã hết khi khách quay về.
+     * Không cần tin FE — gateway tự GET order từ PayPal bằng credential của MoovPark,
+     * orderId nội bộ lấy từ custom_id do chính BE đặt lúc tạo order.</p>
+     */
+    @Operation(summary = "PayPal return callback (FE gửi token = PayPal order id) — capture + apply")
+    @PostMapping("/callback/paypal")
+    public ResponseEntity<CallbackResult> callbackPayPal(@RequestParam String token,
+                                                         HttpServletRequest httpRequest) {
+        requireCallbackQuota(PaymentProvider.PAYPAL, httpRequest);
+        Map<String, String> params = Map.of(PayPalGateway.KEY_TOKEN, token);
+        return ResponseEntity.ok(paymentService.handleCallback(PaymentProvider.PAYPAL, params));
+    }
+
+    /**
+     * PayPal webhook — nguồn sự thật khi khách đóng trình duyệt sau khi approve.
+     *
+     * <p>Event xử lý:</p>
+     * <ul>
+     *   <li>CHECKOUT.ORDER.APPROVED / CHECKOUT.ORDER.COMPLETED → resource là order.</li>
+     *   <li>PAYMENT.CAPTURE.* → resource là capture, order id nằm ở
+     *       supplementary_data.related_ids.order_id.</li>
+     *   <li>CUSTOMER.DISPUTE.CREATED → CHỈ cảnh báo admin, giống Stripe dispute.</li>
+     * </ul>
+     * <p>Mọi nhánh order đều đi chung handleCallback → gateway đọc lại order mới nhất và
+     * capture nếu cần, không tin trạng thái trong payload (event có thể tới lệch thứ tự).</p>
+     *
+     * <p>WHY trả 400 khi chữ ký sai? PayPal retry event non-2xx tới 3 ngày — event giả
+     * thì không sao, event thật lỗi verify tạm thời (mạng tới PayPal) sẽ được gửi lại.</p>
+     */
+    @Operation(summary = "PayPal webhook endpoint (PayPal server gọi)")
+    @PostMapping("/webhook/paypal")
+    public ResponseEntity<?> payPalWebhook(@RequestBody String payload,
+                                           @RequestHeader HttpHeaders headers,
+                                           HttpServletRequest httpRequest) {
+        if (!payPalGateway.verifyWebhookSignature(headers, payload)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid PayPal webhook signature"));
+        }
+        try {
+            JsonNode event = objectMapper.readTree(payload);
+            String eventType = event.path("event_type").asText();
+            JsonNode resource = event.path("resource");
+            switch (eventType) {
+                case "CHECKOUT.ORDER.APPROVED", "CHECKOUT.ORDER.COMPLETED" ->
+                        handlePayPalOrderEvent(eventType, resource.path("id").asText(null), httpRequest);
+                case "PAYMENT.CAPTURE.COMPLETED", "PAYMENT.CAPTURE.DENIED",
+                     "PAYMENT.CAPTURE.DECLINED", "PAYMENT.CAPTURE.PENDING" ->
+                        handlePayPalOrderEvent(eventType,
+                                resource.path("supplementary_data").path("related_ids").path("order_id").asText(null),
+                                httpRequest);
+                case "CUSTOMER.DISPUTE.CREATED" -> handlePayPalDispute(resource);
+                // REFUNDED: resource là refund, capture nằm ở link rel="up".
+                // REVERSED: resource chính là capture (chargeback thua / PayPal thu hồi).
+                case "PAYMENT.CAPTURE.REFUNDED" -> handlePayPalRefund(eventType, captureIdFromRefund(resource));
+                case "PAYMENT.CAPTURE.REVERSED" -> handlePayPalRefund(eventType, resource.path("id").asText(null));
+                default -> { /* event khác — không xử lý, vẫn ack 200 */ }
+            }
+            return ResponseEntity.ok(Map.of("received", true));
+        } catch (Exception ex) {
+            // Chữ ký đã đúng → lỗi ở đây là lỗi xử lý phía ta. Trả 500 để PayPal gửi lại.
+            log.error("PayPal webhook processing failed", ex);
+            return ResponseEntity.internalServerError().body(Map.of("error", "processing failed"));
+        }
+    }
+
+    private void handlePayPalOrderEvent(String eventType, String paypalOrderId, HttpServletRequest httpRequest) {
+        if (paypalOrderId == null || paypalOrderId.isBlank()) {
+            log.warn("PayPal webhook {} without order id — ignored", eventType);
+            return;
+        }
+        CallbackResult result = paymentService.handleCallback(
+                PaymentProvider.PAYPAL, Map.of(PayPalGateway.KEY_TOKEN, paypalOrderId));
+        log.info("PayPal webhook processed: eventType={}, paypalOrderId={}, status={}",
+                eventType, paypalOrderId, result.status());
+
+        // ipAllowed=true cố định: PayPal không có whitelist IP như VNPAY, xác thực đã qua
+        // verify-webhook-signature ở trên.
+        auditLogger.logIpnInbound(PaymentProvider.PAYPAL.name(), result.orderId(),
+                extractClientIp(httpRequest), true,
+                Map.of("paypalOrderId", paypalOrderId, "eventType", eventType),
+                result.status(), result.message());
+    }
+
+    /**
+     * Hoàn tiền/thu hồi: trạng thái capture đọc lại từ PayPal (không tin payload) — hoàn
+     * toàn bộ thì invoice → REFUNDED + huỷ hoa hồng; một phần thì chỉ báo admin. Gói của
+     * center KHÔNG tự hạ (xem SubscriptionServiceImpl.applyRefund) — admin nhận mail.
+     */
+    private void handlePayPalRefund(String eventType, String captureId) {
+        var info = payPalGateway.inspectCapture(captureId);
+        if (info.isEmpty()) {
+            // Lỗi tạm thời phía PayPal → ném để trả 500, PayPal gửi lại event.
+            throw new IllegalStateException("Cannot inspect PayPal capture " + captureId + " for " + eventType);
+        }
+        var capture = info.get();
+        PaymentService.RefundResult result = paymentService.applyRefund(PaymentProvider.PAYPAL,
+                capture.orderId(), capture.fullyRefunded(), eventType + " capture=" + captureId);
+        log.warn("PayPal refund processed: eventType={}, captureId={}, orderId={}, captureStatus={}, outcome={}",
+                eventType, captureId, capture.orderId(), capture.captureStatus(), result.outcome());
+        if (result.outcome() == PaymentService.RefundOutcome.REFUNDED
+                || result.outcome() == PaymentService.RefundOutcome.PARTIAL) {
+            adminAlertService.notifyRefund("PayPal", result.orderId(), result.partnerId(), result.planName(),
+                    capture.captureStatus(), result.outcome() == PaymentService.RefundOutcome.REFUNDED);
+        }
+    }
+
+    /** Refund resource trỏ về capture qua link rel="up" (…/v2/payments/captures/{id}). */
+    private static String captureIdFromRefund(JsonNode refund) {
+        for (JsonNode link : refund.path("links")) {
+            if ("up".equals(link.path("rel").asText())) {
+                String href = link.path("href").asText("");
+                int i = href.lastIndexOf("/captures/");
+                if (i >= 0) return href.substring(i + "/captures/".length());
+            }
+        }
+        return null;
+    }
+
+    /** Cùng lý do với {@link #handleDisputeEvent}: chỉ báo admin, không tự hạ gói. */
+    private void handlePayPalDispute(JsonNode dispute) {
+        JsonNode txn = dispute.path("disputed_transactions").path(0);
+        // invoice_number = invoice_id đặt lúc tạo order = orderId nội bộ.
+        String orderId = txn.path("invoice_number").asText(null);
+        String captureId = txn.path("seller_transaction_id").asText(null);
+        JsonNode amount = dispute.path("dispute_amount");
+        String currency = amount.path("currency_code").asText(null);
+        Long amountMinor = null;
+        if (currency != null && amount.hasNonNull("value")) {
+            amountMinor = new BigDecimal(amount.path("value").asText())
+                    .multiply(BigDecimal.valueOf(CurrencyResolver.minorUnitsPerMajor(currency)))
+                    .longValue();
+        }
+        String reason = dispute.path("reason").asText(null);
+        log.warn("PayPal dispute created: disputeId={}, captureId={}, orderId={}, reason={}",
+                dispute.path("dispute_id").asText(), captureId, orderId, reason);
+        adminAlertService.notifyDisputeCreated("PayPal", orderId, captureId, amountMinor, currency, reason);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
     // HELPERS
     // ──────────────────────────────────────────────────────────────────────────
+    /**
+     * Callback công khai gọi ra API cổng bằng credential của ta → giới hạn theo IP.
+     * IP lấy bằng cùng hàm với audit/IPN (VnPayIpnInterceptor.resolveClientIp).
+     */
+    private void requireCallbackQuota(PaymentProvider provider, HttpServletRequest request) {
+        if (!callbackRateLimiter.tryAcquire(provider.name(), VnPayIpnInterceptor.resolveClientIp(request))) {
+            throw new RateLimitedException("Too many payment confirmation requests. Please wait a few minutes.");
+        }
+    }
+
     private Integer getPartnerId(User user) {
         return partnerService.findByUserId(user.getId()).id();
     }

@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.payment;
 
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -40,31 +41,39 @@ public class PaymentGatewayResolver {
     /**
      * Resolve gateway theo Partner — đây là entry point chính cho business code.
      *
-     * <p><b>Quy tắc HIỆN TẠI (từ 2026-09-03): MỌI partner → VNPAY, không phân biệt
-     * country.</b></p>
+     * <p><b>Quy tắc HIỆN TẠI (từ 2026-10-07):</b></p>
+     * <ul>
+     *   <li>Partner VN → VNPAY, thu VND như cũ.</li>
+     *   <li>Partner quốc tế → PAYPAL, thu thẳng USD theo giá niêm yết, KHÔNG quy đổi.</li>
+     *   <li>PayPal chưa cấu hình/bị tắt ({@link PaymentGateway#isAvailable()} false) →
+     *       quốc tế rơi về VNPAY + quy đổi VND qua {@link SettlementConverter} như giai
+     *       đoạn 2026-09-03 → 2026-10-07. Có van xả, không bao giờ chặn khách mua gói.</li>
+     * </ul>
      *
-     * <p><b>WHY dồn hết về VNPAY, không dùng Stripe nữa?</b><br>
-     * Stripe mới chỉ chạy sandbox và chưa thể lên live: Stripe không nhận merchant
-     * là pháp nhân Việt Nam, mà pháp nhân nước ngoài thì chưa có. Để nguyên nhánh
-     * {@code else → STRIPE} nghĩa là mọi partner ngoài VN bấm "Nâng cấp" sẽ đi vào
-     * một cổng không thu được tiền thật.</p>
-     *
-     * <p><b>HỆ QUẢ phải hiểu rõ:</b> VNPAY chỉ nhận VND (xem VnPayGateway). Đơn của
-     * khách quốc tế được niêm yết USD nhưng THU BẰNG VND theo tỷ giá cố định — việc
-     * quy đổi do {@link SettlementConverter} làm, ngay trước khi gọi gateway. Khách
-     * quốc tế trả bằng thẻ Visa/Master nước ngoài vẫn được, ngân hàng của họ tự quy
-     * đổi ngoại tệ.</p>
-     *
-     * <p><b>WHY KHÔNG xoá luôn StripeGateway?</b> Ba lý do:
-     * (1) invoice Stripe cũ trong DB vẫn cần {@code verifyCallback}/{@code queryTransaction}
-     *     để đối soát — xoá bean là {@link #resolve} ném lỗi khi callback đơn cũ về;
-     * (2) tương lai mở lại Stripe chỉ cần sửa đúng method này;
-     * (3) route callback {@code /stripe} vẫn phải sống.
-     * Bean vẫn được Spring đăng ký, chỉ là KHÔNG còn đường nào tạo checkout mới qua nó.</p>
+     * <p><b>WHY vẫn không dùng Stripe?</b> Stripe không nhận merchant pháp nhân Việt Nam,
+     * chỉ chạy được sandbox. Bean StripeGateway vẫn giữ để callback/đối soát đơn Stripe
+     * cũ không vỡ, nhưng không còn đường nào tạo checkout mới qua nó.</p>
      */
     public PaymentGateway resolveFor(Partner partner) {
-        // isVietnam() tạm thời không còn quyết định gateway, nhưng GIỮ LẠI: khi Stripe
-        // lên live thì đây là chỗ duy nhất phải sửa để tách nhánh trở lại.
+        return resolveForCountry(partner == null ? null : partner.getCountry());
+    }
+
+    /**
+     * Cùng quy tắc với {@link #resolveFor(Partner)} nhưng nhận country trực tiếp — dùng
+     * cho màn tổng quan gói (sub-partner hiển thị theo country của Center cha).
+     *
+     * <p>WHY chia theo {@link CurrencyResolver#isVietnam} (giống bảng giá)? Gói niêm
+     * yết VND đúng cho partner VN, USD cho mọi nước khác kể cả country null. Chọn cổng
+     * theo cùng một điều kiện thì cổng luôn nhận được đúng currency niêm yết.</p>
+     */
+    public PaymentGateway resolveForCountry(String country) {
+        if (CurrencyResolver.isVietnam(country)) {
+            return resolve(PaymentProvider.VNPAY);
+        }
+        PaymentGateway paypal = gateways.get(PaymentProvider.PAYPAL);
+        if (paypal != null && paypal.isAvailable()) {
+            return paypal;
+        }
         return resolve(PaymentProvider.VNPAY);
     }
 
@@ -75,9 +84,5 @@ public class PaymentGatewayResolver {
             throw new BusinessException("Payment gateway not implemented: " + provider);
         }
         return gateway;
-    }
-
-    private boolean isVietnam(Partner partner) {
-        return partner != null && "VN".equalsIgnoreCase(partner.getCountry());
     }
 }

@@ -92,4 +92,44 @@ public interface PaymentService {
      * @param clientIp IP server gọi (null cho job nền → gateway fallback loopback)
      */
     CallbackResult reconcileOrder(String orderId, String clientIp);
+
+    /**
+     * Chặn checkout khi cổng thật sự sẽ dùng KHÁC cổng FE đã hiển thị (vd màn xác nhận
+     * nói "PayPal, $99" nhưng PayPal vừa bị tắt → sẽ rơi về VNPAY và trừ VND).
+     *
+     * @param expectedProvider "vnpay" | "paypal" mà FE đã hiện; null = client cũ, bỏ qua
+     * @throws com.moovpark.moovparkbackend.exceptions.BusinessException khi lệch
+     */
+    void ensureProviderUnchanged(Integer partnerId, String expectedProvider);
+
+    /**
+     * Đối soát lần cuối 1 invoice PENDING cũ; nếu cổng xác nhận khách CHƯA TỪNG đồng ý trả
+     * thì đóng EXPIRED. Có kết cục (PAID/FAILED) thì áp kết cục đó. Lỗi mạng / tiền đang
+     * chờ duyệt → giữ nguyên, lần chạy sau thử lại.
+     *
+     * @return true nếu lần gọi này đã chuyển invoice sang EXPIRED
+     */
+    boolean expireIfAbandoned(String orderId, String reason);
+
+    /** Kết quả xử lý 1 sự kiện hoàn tiền từ cổng. */
+    enum RefundOutcome {
+        /** Hoàn toàn bộ, invoice vừa chuyển REFUNDED — cần báo admin. */
+        REFUNDED,
+        /** Hoàn một phần — invoice giữ PAID, chỉ báo admin. */
+        PARTIAL,
+        /** Đã REFUNDED từ trước (event lặp) — không làm gì. */
+        ALREADY_REFUNDED,
+        /** Không phải đơn PAID của cổng này — bỏ qua. */
+        IGNORED
+    }
+
+    record RefundResult(RefundOutcome outcome, String orderId, Integer partnerId, String planName) {}
+
+    /**
+     * Áp 1 sự kiện hoàn tiền đã được XÁC MINH với cổng (trạng thái capture đọc từ API cổng,
+     * không lấy từ payload webhook).
+     *
+     * @param fullyRefunded true khi tiền đã quay về khách toàn bộ (REFUNDED/REVERSED)
+     */
+    RefundResult applyRefund(PaymentProvider provider, String orderId, boolean fullyRefunded, String reason);
 }

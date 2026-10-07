@@ -93,6 +93,15 @@ public interface SubscriptionService {
     CallbackResult markInvoiceTerminal(String orderId, String terminalStatus,
                                         String transactionId, String reason);
 
+    /**
+     * Cổng báo invoice ĐÃ PAID bị hoàn tiền TOÀN BỘ (refund/chargeback): đánh dấu
+     * REFUNDED (doanh thu chỉ đếm PAID nên tự loại ra) + huỷ/thu hồi hoa hồng affiliate.
+     * KHÔNG tự hạ gói — xem javadoc impl. Idempotent.
+     *
+     * @return {@code true} nếu lần gọi này thật sự chuyển invoice sang REFUNDED
+     */
+    boolean applyRefund(String orderId, String reason);
+
     // ──────────────────── CENTER tự xem/quản lý hóa đơn subscription ────────────────────
 
     /** Lịch sử mua gói (subscription invoices) của chính partner/center đang đăng nhập. */

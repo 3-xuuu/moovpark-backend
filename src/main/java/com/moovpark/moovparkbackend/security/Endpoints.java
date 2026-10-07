@@ -116,6 +116,10 @@ public class Endpoints {
             "/api/payments/callback/vnpay",
             "/api/payments/callback/stripe",
             "/api/payments/webhook/stripe",
+            // PayPal (subscription quoc te, tu 2026-10-07): callback verify bang cach BE tu
+            // GET order tu PayPal; webhook verify qua verify-webhook-signature API.
+            "/api/payments/callback/paypal",
+            "/api/payments/webhook/paypal",
             // PayOS webhook thu HOC PHI per-tenant — KHAC HAN 3 dong tren (do la
             // subscription cua MoovPark). PayOS goi server-to-server, khong JWT.
             // Bao mat = chu ky PayOS verify trong PayOsGateway.verifyWebhook (SDK
