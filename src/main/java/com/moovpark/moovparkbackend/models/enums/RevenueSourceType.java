@@ -59,11 +59,14 @@ public enum RevenueSourceType {
     EVENT_TICKET_REVERSAL,
 
     /**
-     * Ví điểm W3: khách trả bằng điểm tại quầy (docs/WALLET_POINTS_PLAN.md §3.3 luật 5, 10). Người bán =
+     * Ví điểm W3: khách trả bằng điểm tại quầy (docs/WALLET_POINTS_PLAN.md §3.3 luật 10). Người bán =
      * {@code point_orders.seller_node_id}: root → {@code complex_net}; khu → chia theo % hoa hồng của
      * khu như mọi nguồn khác. {@code custodian_node_id} luôn = root (tiền nạp nằm ở tổ hợp).
      * {@code gross_amount} = phần điểm NẠP × mệnh giá — phần điểm thưởng là khuyến mại, không phải
      * doanh thu. {@code source_ref_id} = point_orders.id. Số dương.
+     *
+     * <p>Từ §7.17 doanh thu ghi lúc NẠP ({@link #POINT_TOPUP}), nên dòng này luôn đi kèm một dòng
+     * {@link #POINT_SPEND_OFFSET} âm ở root: dòng này còn lại để đối soát với khu và thống kê theo người bán.</p>
      */
     POINT_REDEMPTION,
 
@@ -75,7 +78,37 @@ public enum RevenueSourceType {
      * (và tiền nạp tương ứng) quay về ví khách — tổ hợp không còn nợ khu cho thuê khoản đó. Để dòng đảo
      * cộng vào mọi tổng thì đối soát tự đúng.</p>
      */
-    POINT_REDEMPTION_REVERSAL;
+    POINT_REDEMPTION_REVERSAL,
+
+    /**
+     * §7.17: bán điểm. Root bán ({@code zone_id} NULL, 100% {@code complex_net}), {@code gross_amount} = tiền
+     * của lần nạp. {@code source_ref_id} = point_topups.id. Số dương.
+     */
+    POINT_TOPUP,
+
+    /**
+     * Huỷ lần nạp nhầm (nhân viên nạp sai). Đảo dấu POINT_TOPUP gốc, cùng {@code source_ref_id}. Số ÂM.
+     * Không nằm trong {@link #isReversal()}: tiền trả lại khách, rời két thật.
+     */
+    POINT_TOPUP_VOID,
+
+    /**
+     * Đóng ví điểm: hoàn điểm nạp chưa tiêu cho khách. Root, số ÂM = điểm nạp × mệnh giá.
+     * {@code source_ref_id} = point_ledger.id của dòng REFUND.
+     */
+    POINT_REFUND,
+
+    /**
+     * §7.17: dòng bù ở root cho mỗi khoản bán trả bằng điểm ({@link #POINT_REDEMPTION}, hoặc
+     * {@link #MOOVPASS_TOPUP} trả bằng điểm). Tiền đã ghi doanh thu lúc nạp, nên dòng bán lúc tiêu phải trừ
+     * lại ở root, nếu không tổng doanh thu của cây bị đếm hai lần. Phần của khu vẫn nằm ở dòng bán: tổ hợp
+     * trả khu qua đối soát. {@code zone_id} NULL, số ÂM = gross của dòng bán.
+     * {@code source_ref_id} = revenue_ledger.id của dòng bán.
+     */
+    POINT_SPEND_OFFSET,
+
+    /** Huỷ đơn tiêu điểm: đảo POINT_SPEND_OFFSET gốc, cùng {@code source_ref_id}. Số dương. */
+    POINT_SPEND_OFFSET_REVERSAL;
 
     /**
      * Dòng đảo dấu khi huỷ. Các view "tiền thu vào" (breakdown theo chi nhánh,

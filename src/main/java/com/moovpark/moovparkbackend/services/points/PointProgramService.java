@@ -85,7 +85,9 @@ public class PointProgramService {
         if (req.topupGatewayEnabled() != null) program.setTopupGatewayEnabled(req.topupGatewayEnabled());
         if (req.topupTransferEnabled() != null) program.setTopupTransferEnabled(req.topupTransferEnabled());
         if (req.topupCounterEnabled() != null) program.setTopupCounterEnabled(req.topupCounterEnabled());
-        if (req.refundEnabled() != null) program.setRefundEnabled(req.refundEnabled());
+        if (req.staffAllowancePoints() != null) {
+            program.setStaffAllowancePoints(req.staffAllowancePoints() > 0 ? req.staffAllowancePoints() : null);
+        }
         if (req.noPinLimitPoints() != null) {
             program.setNoPinLimitPoints(req.noPinLimitPoints());
         } else if (program.getId() == null) {
@@ -144,7 +146,7 @@ public class PointProgramService {
         BigDecimal faceValue = vnd ? VND_FACE_VALUE : OTHER_FACE_VALUE;
         Integer maxBalance = vnd ? VND_MAX_BALANCE_MONEY.divide(faceValue, 0, RoundingMode.DOWN).intValueExact() : null;
         return new ProgramView(null, false, false, vnd ? "điểm" : "points", faceValue, currency,
-                DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false, defaultNoPinLimit(currency), true, true, true, true);
+                DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false, defaultNoPinLimit(currency), true, true, true, null);
     }
 
     private static Integer defaultNoPinLimit(String currency) {
@@ -155,6 +157,6 @@ public class PointProgramService {
         return new ProgramView(p.getId(), true, p.isEnabled(), p.getUnitName(), p.getFaceValue(),
                 p.getCurrencyCode(), p.getBonusExpiryDays(), p.getMaxBalancePoints(), p.isFaceValueLocked(),
                 p.getNoPinLimitPoints(), p.isTopupGatewayEnabled(), p.isTopupTransferEnabled(),
-                p.isTopupCounterEnabled(), p.isRefundEnabled());
+                p.isTopupCounterEnabled(), p.getStaffAllowancePoints());
     }
 }

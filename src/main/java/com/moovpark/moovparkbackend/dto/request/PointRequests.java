@@ -41,7 +41,8 @@ public class PointRequests {
             Boolean topupGatewayEnabled,
             Boolean topupTransferEnabled,
             Boolean topupCounterEnabled,
-            Boolean refundEnabled
+            /** §7.17: điểm phúc lợi mỗi giáo viên mỗi tháng. {@code null} = giữ nguyên, 0 = tắt. */
+            @Min(0) Integer staffAllowancePoints
     ) {
         /** Constructor cũ (W1–W2) — chưa gửi {@code noPinLimitPoints}. */
         public SaveProgramRequest(Boolean enabled, String unitName, BigDecimal faceValue, Integer bonusExpiryDays,

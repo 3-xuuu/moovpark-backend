@@ -37,7 +37,8 @@ public class PointResponses {
             boolean topupGatewayEnabled,
             boolean topupTransferEnabled,
             boolean topupCounterEnabled,
-            boolean refundEnabled
+            /** §7.17: điểm phúc lợi mỗi giáo viên mỗi tháng; {@code null} = tắt. */
+            Integer staffAllowancePoints
     ) {}
 
     /** @param price {@code paidPoints × mệnh giá} — tính, không lưu (luật 6) */
@@ -116,7 +117,10 @@ public class PointResponses {
             String referenceCode,
             Integer invoiceId,
             LocalDateTime createdAt,
-            LocalDateTime paidAt
+            LocalDateTime paidAt,
+            /** §7.17: huỷ lần nạp nhầm (status VOIDED). */
+            LocalDateTime voidedAt,
+            String voidReason
     ) {}
 
     /** QR trả điểm: app hiện {@code token} dạng QR tới {@code expiresAt}. Token chỉ trả về MỘT lần. */

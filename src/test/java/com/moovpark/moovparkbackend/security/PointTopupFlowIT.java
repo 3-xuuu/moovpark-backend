@@ -116,13 +116,15 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
 
         Invoice receipt = onlyReceipt(topupId);
         assertThat(receipt.getStatus()).isEqualTo(InvoiceStatus.CONFIRMED);
-        assertThat(receipt.getInvoiceRequested()).as("Q7: chứng từ thu, không xin VAT").isFalse();
+        assertThat(receipt.getInvoiceRequested()).as("§7.17: kế toán xuất VAT theo bảng kê lần nạp").isFalse();
         assertThat(receipt.getPartnerId()).isEqualTo(s.complex().getId());
         assertThat(receipt.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.PAYOS);
         assertThat(invoiceRepository.findConfirmedInRange(List.of(s.complex().getId()), InvoiceStatus.CONFIRMED,
                 LocalDateTime.now().minusHours(1), LocalDateTime.now().plusHours(1)))
-                .as("§3.3 luật 5: tiền nạp không phải doanh thu / không tính royalty")
-                .noneMatch(i -> i.getId().equals(receipt.getId()));
+                .as("§7.17: nạp là bán — hoá đơn nạp tính doanh thu và royalty")
+                .anyMatch(i -> i.getId().equals(receipt.getId()));
+        assertThat(jdbcTemplate.queryForObject("SELECT gross_amount FROM revenue_ledger WHERE source_type = 'POINT_TOPUP' "
+                + "AND source_ref_id = ?", java.math.BigDecimal.class, topupId)).isEqualByComparingTo("500000");
 
         JsonNode history = json(call(get("/api/app/points/topups"), parent, 200));
         assertThat(history.get(0).get("status").asText()).isEqualTo("PAID");
@@ -270,7 +272,7 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Công tắc kênh nạp và hoàn tiền: tắt thì app thấy, cổng / quầy / hoàn trả lỗi rõ ràng")
+    @DisplayName("Công tắc kênh nạp: tắt thì app thấy, cổng / quầy trả lỗi rõ ràng")
     void channelSwitches() throws Exception {
         Setup s = setup("PtSwitch", null);
         User owner = ownerUserOf(s.complex());
@@ -281,9 +283,8 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
 
         JsonNode program = json(call(put("/api/partner/points/program").content("{\"enabled\":true,\"unitName\":\"điểm\","
                 + "\"faceValue\":1000,\"bonusExpiryDays\":90,\"topupGatewayEnabled\":false,\"topupTransferEnabled\":false,"
-                + "\"topupCounterEnabled\":false,\"refundEnabled\":false}"), owner, 200));
+                + "\"topupCounterEnabled\":false}"), owner, 200));
         assertThat(program.get("topupGatewayEnabled").asBoolean()).isFalse();
-        assertThat(program.get("refundEnabled").asBoolean()).isFalse();
 
         JsonNode wallet = json(call(get("/api/app/points/wallet"), parent, 200));
         assertThat(wallet.get("topupGatewayEnabled").asBoolean()).isFalse();
@@ -295,9 +296,6 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
                 .get("errorCode").asText()).isEqualTo("POINT_CHANNEL_DISABLED");
         assertThat(json(call(post("/api/partner/points/pos/topups").content(counterBody(parentId, s, "CASH", "k-" + uid())),
                 owner, 400)).get("errorCode").asText()).isEqualTo("POINT_CHANNEL_DISABLED");
-        assertThat(json(call(post("/api/partner/points/wallets/" + wallet.get("walletId").asInt() + "/refunds")
-                .content("{\"reason\":\"Khách chuyển nhà\"}"), owner, 400))
-                .get("errorCode").asText()).isEqualTo("POINT_REFUND_DISABLED");
 
         // FE cũ không gửi công tắc: giữ nguyên giá trị đã lưu.
         JsonNode kept = json(call(put("/api/partner/points/program").content("{\"enabled\":true,\"unitName\":\"điểm\","

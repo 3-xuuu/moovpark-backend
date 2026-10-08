@@ -62,7 +62,7 @@ public class PointWalletService {
 
     private static final Set<PointLedgerEntryType> CREDIT_TYPES = EnumSet.of(
             PointLedgerEntryType.TOPUP, PointLedgerEntryType.BONUS_GRANT,
-            PointLedgerEntryType.REDEEM_VOID, PointLedgerEntryType.ADJUST);
+            PointLedgerEntryType.REDEEM_VOID, PointLedgerEntryType.ADJUST, PointLedgerEntryType.STAFF_GRANT);
     private static final Set<PointLedgerEntryType> DEBIT_TYPES = EnumSet.of(
             PointLedgerEntryType.REDEEM, PointLedgerEntryType.REFUND, PointLedgerEntryType.ADJUST);
     /**
@@ -70,7 +70,8 @@ public class PointWalletService {
      * huỷ đơn vẫn chạy được khi tổ hợp đã tắt chương trình hoặc ví đang khoá — đó là lúc cần chúng.
      */
     private static final Set<PointLedgerEntryType> CUSTOMER_FLOWS = EnumSet.of(
-            PointLedgerEntryType.TOPUP, PointLedgerEntryType.BONUS_GRANT, PointLedgerEntryType.REDEEM);
+            PointLedgerEntryType.TOPUP, PointLedgerEntryType.BONUS_GRANT, PointLedgerEntryType.REDEEM,
+            PointLedgerEntryType.STAFF_GRANT);
     /** Cột {@code idempotency_key} dài 80; chừa chỗ cho tiền tố ví {@code w<id>:}. */
     static final int MAX_IDEMPOTENCY_KEY_LENGTH = 64;
 
@@ -150,7 +151,8 @@ public class PointWalletService {
         if (c.paidPoints() < 0 || c.bonusPoints() < 0 || c.paidPoints() + c.bonusPoints() == 0) {
             throw new IllegalArgumentException("Credit must add a positive number of points.");
         }
-        if (c.type() == PointLedgerEntryType.BONUS_GRANT && c.paidPoints() != 0) {
+        if ((c.type() == PointLedgerEntryType.BONUS_GRANT || c.type() == PointLedgerEntryType.STAFF_GRANT)
+                && c.paidPoints() != 0) {
             throw new IllegalArgumentException("A bonus grant cannot add paid points.");
         }
 
@@ -311,10 +313,59 @@ public class PointWalletService {
         return entry;
     }
 
-    // ───────────────────────────── hoàn tiền ─────────────────────────────
+    // ───────────────────────────── huỷ lần nạp nhầm ─────────────────────────────
 
     /**
-     * Hoàn tiền (§4.3, Q5): trừ HẾT điểm nạp còn lại và huỷ điểm thưởng, trong một dòng sổ {@code REFUND}.
+     * Huỷ lần nạp nhầm (§7.17): trừ lại điểm nạp của lần nạp và phần còn lại của lô thưởng sinh ra từ lần nạp đó, trong
+     * một dòng {@code TOPUP_VOID}. Khách đã tiêu một phần điểm nạp thì từ chối — số điểm đó đã thành hàng hoá / dịch vụ,
+     * huỷ sẽ làm ví âm.
+     *
+     * <p>Chạy cả khi ví khoá hoặc chương trình tắt: đây là sửa sai của nhân viên.</p>
+     *
+     * @throws BusinessException {@code POINT_TOPUP_SPENT} khi ví không còn đủ điểm nạp của lần nạp
+     */
+    @Transactional
+    public PointLedgerEntry voidTopup(Integer topupLedgerId, Integer actorUserId, String idempotencyKey, String note) {
+        PointLedgerEntry original = ledgerRepository.findById(topupLedgerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Ledger entry not found: #" + topupLedgerId));
+        if (original.getEntryType() != PointLedgerEntryType.TOPUP) {
+            throw new IllegalArgumentException("Only TOPUP entries can be voided: " + original.getEntryType());
+        }
+        PointWallet wallet = lockWallet(original.getWalletId());
+        PointLedgerEntry replay = replayed(idempotencyKey, wallet);
+        if (replay != null) return replay;
+        expireDueLots(wallet, actorUserId);
+
+        int paid = original.getPaidDelta();
+        if (paid > wallet.getPaidBalance()) {
+            throw new BusinessException("POINT_TOPUP_SPENT",
+                    "The customer has already spent points from this top-up, so it cannot be voided.");
+        }
+        Map<Integer, Integer> lotUses = new LinkedHashMap<>();
+        int bonus = 0;
+        PointBonusLot lot = lotRepository.findFirstByLedgerId(original.getId()).orElse(null);
+        if (lot != null && lot.getRemainingPoints() > 0) {
+            bonus = lot.getRemainingPoints();
+            lotUses.put(lot.getId(), bonus);
+            lot.setRemainingPoints(0);
+            lotRepository.save(lot);
+        }
+        wallet.setPaidBalance(wallet.getPaidBalance() - paid);
+        wallet.setBonusBalance(wallet.getBonusBalance() - bonus);
+        walletRepository.save(wallet);
+        PointLedgerEntry entry = record(wallet, PointLedgerEntryType.TOPUP_VOID, -paid, -bonus, original.getRefId(),
+                actorUserId, idempotencyKey, note);
+        lotUses.forEach((lotId, used) -> lotUseRepository.save(PointLedgerLotUse.builder()
+                .ledgerId(entry.getId()).lotId(lotId).points(used).build()));
+        log.info("Points top-up voided: wallet={}, ledger #{} → -{} paid, -{} bonus", wallet.getId(), original.getId(),
+                paid, bonus);
+        return entry;
+    }
+
+    // ───────────────────────────── hoàn tiền (đóng ví) ─────────────────────────────
+
+    /**
+     * Hoàn tiền khi đóng ví (§7.15, §7.17): trừ HẾT điểm nạp còn lại và huỷ điểm thưởng, trong một dòng sổ {@code REFUND}.
      * Số điểm đọc SAU khi khoá ví và trừ lô quá hạn — đọc trước khi khoá thì một đơn trừ chen giữa sẽ làm
      * con số hoàn sai. Tổ hợp chi tiền ngoài hệ thống theo {@code paidDelta} của dòng trả về.
      *

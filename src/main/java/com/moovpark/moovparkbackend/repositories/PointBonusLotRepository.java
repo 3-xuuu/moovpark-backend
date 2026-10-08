@@ -13,6 +13,9 @@ public interface PointBonusLotRepository extends JpaRepository<PointBonusLot, In
     List<PointBonusLot> findByWalletIdAndRemainingPointsGreaterThanOrderByExpiresAtAscIdAsc(
             Integer walletId, int remainingPoints);
 
+    /** Lô thưởng sinh ra từ một dòng sổ (vd lần nạp kèm thưởng) — huỷ lần nạp nhầm thu lại lô này. */
+    java.util.Optional<PointBonusLot> findFirstByLedgerId(Integer ledgerId);
+
     /** Ví còn lô thưởng quá hạn chưa trừ — job hết hạn hằng đêm. */
     @org.springframework.data.jpa.repository.Query("""
             SELECT DISTINCT l.walletId FROM PointBonusLot l

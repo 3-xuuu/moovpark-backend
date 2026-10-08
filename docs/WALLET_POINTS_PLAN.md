@@ -7,6 +7,9 @@
 > ngay dưới bảng TIẾN ĐỘ trước khi code tiếp. §6 đã chốt hết (Q1 mở rộng cho CENTER Hyper, Q1b nhượng quyền: chưa).
 > Việc ngoài code còn lại: kế toán xác nhận Q7, tổ hợp gửi công văn hỏi Cục Thuế, luật sư xem §2.4 — làm trước khi mở
 > cho khách thật.
+> **Đổi mô hình tiền (2026-10-08, §7.17):** nạp điểm là BÁN — doanh thu + hoá đơn VAT lúc NẠP, khách không được hoàn
+> tiền (chỉ còn huỷ lần nạp nhầm và hoàn khi đóng ví), thêm điểm phúc lợi giáo viên hằng tháng. Các chỗ ghi "doanh thu
+> lúc tiêu" / "hoá đơn lúc tiêu" / "hoàn tiền lẻ" bên dưới (§0, §2.6, §3.3, §4.3, Q4–Q7) là thiết kế cũ — §7.17 thắng.
 > File này nằm trong git: `moovpark-backend/docs/WALLET_POINTS_PLAN.md` (từ 2026-10-03; code ví trỏ về đường dẫn
 > này). `ROLE_FUNCTION_MAP.md` vẫn ở `d:\moovpark\docs`.
 > Mermaid: GitHub hiển thị sẵn; VS Code cần extension *Markdown Preview Mermaid Support*.
@@ -28,6 +31,7 @@
 | W6 | Mở rộng: con tiêu bằng thẻ MoovPass, đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên | ✅ Lên prod 2026-10-05: thẻ MoovPass trả điểm + trả buổi MoovPass bằng điểm (**V29**, §7.12); thưởng học tập (**V30**, §7.13); giáo viên thưởng tay + chiến dịch nạp + thưởng theo điểm bài (**V33**, §7.14) · ❌ **Bỏ phần còn lại (user chốt 2026-10-06):** đặt món trong app, thẻ khách vãng lai, điểm phúc lợi giáo viên, bán gói nạp trên website, ngân sách theo chi nhánh |
 | W6+ | Dọn ví cũ ở FE, nhãn trung tính, thưởng theo báo cáo học tập, đóng ví + hoàn hàng loạt | ✅ Code xong 2026-10-06, commit trên máy, chưa push (BE `f1f09cc`, admin web `5543d69c`, family-web `d0379a9`, mobile-rn `9bdd06b`) · không migration · chi tiết §7.15 |
 | W6++ | Xoá ví cũ ở BE + bảng, dịch tự động tên của ví điểm | ✅ Code xong 2026-10-06, full suite 1073 test xanh, push 2026-10-06 (admin web `3f11ae44`, family-web `fc7b2df`, teacher-web `0541ddf`, mobile-rn `81d1078`) · migration **V36** (xoá bảng, KHÔNG hoàn tác) + **V37** · chi tiết §7.16 |
+| W8 | Đổi mô hình tiền: doanh thu + hoá đơn lúc nạp, bỏ hoàn tiền lẻ, huỷ lần nạp nhầm, điểm phúc lợi giáo viên | ✅ Code xong 2026-10-08, commit trên máy, chưa push · migration **V41** · chi tiết §7.17 |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -68,7 +72,8 @@
 - Hiện có trên `main`: V20–V21 (churn risk), **V22–V24 (ví điểm W1–W3)**, V25–V26 (satisfaction), **V27 (báo điểm
   thưởng sắp hết hạn, W5)**, **V28 (công tắc kênh nạp, W5b)**, **V29 (thẻ MoovPass, W6)**, **V30 (thưởng học tập, W6)**, V31–V32 (teacher coaching / nhắc thiếu dữ liệu),
   **V33 (giáo viên thưởng tay + chiến dịch nạp, W6)**, V34 (voice note), V35 (executive weekly summary — phiên khác),
-  **V36 (xoá ví cũ)**, **V37 (tên ví điểm i18n)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
+  **V36 (xoá ví cũ)**, **V37 (tên ví điểm i18n)**, V38–V40 (phiên khác), **V41 (doanh thu lúc nạp + phúc lợi giáo
+  viên, §7.17)**. Kiểm `db/migration` ngay trước khi thêm số mới, vì phiên khác cũng thêm migration. Trùng
   số hoặc số nhỏ hơn số đã chạy trên prod đều làm backend không khởi động (`outOfOrder=false`, `validate-on-migrate=true`).
 - Chạy test trên đúng commit sẽ push. Push `main` của BE là deploy prod (chạy Flyway, cần Approve ở environment
   `production`) — chỉ push khi user bảo.
@@ -223,6 +228,9 @@
   trên. Cách đã chốt ở §2.6.
 
 ### 2.6 Q7 (chốt 2026-10-03): xuất hoá đơn lúc tiêu, tổ hợp là bên xuất
+
+> **Đã đổi 2026-10-08 (§7.17):** user chốt hoá đơn + doanh thu lúc NẠP (đường lùi ở cuối mục này). Phần dưới giữ để
+> biết lý do cũ.
 
 **Cách làm:**
 1. **Lúc nạp:** tổ hợp lập **chứng từ thu** (biên nhận nạp điểm), không lập hoá đơn GTGT.
@@ -945,6 +953,67 @@ cột, tạo hàng ở trang Duyệt bản dịch; "Dịch bổ sung" quét cả
 `i18n.language`); thiếu bản dịch hoặc không gửi `lang` → tên gốc. Admin web, quầy, bảng kê, tên chụp trong đơn giữ tên gốc.
 
 Test: `PointNameI18nFlowIT`; `DatabaseTenantTranslationCatalogTest` thêm mock 4 repository.
+
+### 7.17 Doanh thu và hoá đơn lúc nạp, không hoàn tiền, điểm phúc lợi giáo viên (2026-10-08)
+
+User chốt 2026-10-08: (1) nạp điểm là **bán** — doanh thu và hoá đơn VAT tính lúc nạp, không phải lúc tiêu; (2) khách
+**không được hoàn tiền** nạp; (3) thêm **điểm phúc lợi giáo viên** hằng tháng. Migration **V41**. Thay thế §2.6, §3.3
+luật 3 + 5, §4.3 "Hoàn tiền", Q4–Q7 ở các chỗ mâu thuẫn.
+
+**1. Sổ doanh thu.** 5 loại dòng mới (`RevenueSourceType`):
+- `POINT_TOPUP` — lần nạp PAID: root bán, gross = tiền của lần nạp (`PointTopupService.settle`).
+- `POINT_TOPUP_VOID` — huỷ lần nạp nhầm, đảo dòng trên.
+- `POINT_REFUND` — đóng ví hoàn tiền, dòng âm ở root (điểm nạp × mệnh giá), cùng transaction với dòng sổ `REFUND`.
+- `POINT_SPEND_OFFSET` (+ `_REVERSAL`) — **dòng bù âm ở root** cho mỗi khoản bán trả bằng điểm. Dòng của người bán
+  (`POINT_REDEMPTION`, hoặc `MOOVPASS_TOPUP` trả bằng điểm) vẫn ghi như cũ — để đối soát với khu cho thuê (tổ hợp trả
+  khu gross − hoa hồng) và thống kê theo người bán. Dòng bù trừ đúng gross đó ở root, nên tổng doanh thu của cây = tiền
+  đã thu lúc nạp, không đếm hai lần. `ref` = id dòng bán. Huỷ đơn đảo cả hai dòng.
+- Ví dụ §3.4 theo mô hình mới: nạp 500.000 → +500.000 (`POINT_TOPUP`); RoboKids 100.000 → dòng khu +100.000 (khu 85.000,
+  hoa hồng 15.000) và dòng bù −100.000 ở root; bánh 20.000 → +20.000 / −20.000. Tổng cây 500.000; root giữ
+  500.000 − 85.000 phải trả RoboKids qua đối soát.
+- Không có cột / bộ lọc nào phải sửa: dòng bù `zone_id` NULL nên không vào custody / đối soát khu; các tổng theo
+  `complex_id` tự đúng.
+
+**2. Hoá đơn và phí nền tảng.** Hoá đơn nạp (`invoices.point_topup_id`) giờ tính doanh thu: `InvoiceRepository
+.findConfirmedInRange` bỏ lọc `point_topup_id`, thay bằng lọc `payment_method = POINTS` (chứng từ trả buổi MoovPass
+bằng điểm — tiền đó đã tính ở hoá đơn nạp). `PlatformFeeCalculator`: royalty tính lúc nạp qua nguồn 1 (hoá đơn); nguồn 3
+đổi từ "tiêu điểm" sang trừ dòng `POINT_REFUND`. Hoá đơn VAT: kế toán xuất ngoài hệ thống theo **bảng kê lần nạp**
+(`GET /api/partner/points/topups/export`, admin: Giao dịch → Lần nạp → Xuất bảng kê lần nạp) và **tự chọn thuế suất**
+(user chốt — không cấu hình thuế suất trong hệ thống). Bảng kê đơn tiêu điểm còn lại để đối soát khu.
+
+**3. Không hoàn tiền.** Bỏ `POST /wallets/{id}/refunds`, `PointAdminService.refund`, công tắc `refund_enabled` (V41 DROP
+cột). Còn hai đường:
+- **Huỷ lần nạp nhầm** (`POST /api/partner/points/topups/{id}/void`, chủ / kế toán, bắt buộc lý do — route nằm trong
+  `POINTS_WALLET_ROUTES` để kế toán POST được): trừ lại điểm nạp của lần nạp + phần còn lại của lô thưởng sinh từ lần nạp
+  đó (dòng sổ `TOPUP_VOID`); khách đã tiêu bớt điểm nạp thì từ chối `POINT_TOPUP_SPENT`; hoá đơn → REJECTED; doanh thu
+  `POINT_TOPUP_VOID`; lần nạp → `VOIDED` (`voided_at`, `voided_by_user_id`, `void_reason`). Tổ hợp trả lại tiền thu nhầm
+  ngoài hệ thống. Webhook / duyệt ảnh về muộn cho lần nạp VOIDED thì không cộng lại.
+- **Đóng ví** (§7.15) giữ nguyên, thêm dòng doanh thu `POINT_REFUND` mỗi ví.
+- App phụ huynh / giáo viên (web + RN) hiện câu "Điểm đã nạp không hoàn lại thành tiền và không chuyển cho người khác"
+  ở bước chọn cách thanh toán.
+
+**4. Điểm phúc lợi giáo viên** (`PointStaffAllowanceService`). Chủ đặt `point_programs.staff_allowance_points` (Cài đặt
+→ Điểm phúc lợi giáo viên; gửi 0 = tắt, không gửi = giữ). Job `0 30 2 1 * *` (giờ tổ hợp) cộng cho mọi giáo viên
+`is_active` có tài khoản thuộc root (`teachers.root_tenant_id`) dòng sổ `STAFF_GRANT` — **điểm thưởng**: có hạn
+(`bonus_expiry_days`), không quy ra tiền, khu cho thuê không nhận (luật 8). Khoá chống trùng `staff-<yyyyMM>` theo ví,
+mỗi giáo viên một transaction (ví khoá thì bỏ qua người đó). Chủ bấm "Phát ngay tháng này" (`POST
+/staff-allowance/run`) khi vừa bật hoặc có giáo viên mới. Push "Điểm phúc lợi tháng". **Không** ghi doanh thu (không
+có tiền vào).
+- **Thuế** (cần kế toán xác nhận): phúc lợi bằng hiện vật là thu nhập chịu thuế TNCN của giáo viên; món giáo viên dùng
+  có thể phải tính VAT theo giá tương đương (TT 219 Điều 7 khoản 3), không phải khuyến mại. Bảng kê tháng
+  `GET /staff-allowance/export?month=yyyy-MM` (chủ / kế toán), cột `value` = điểm × mệnh giá.
+- Khác "giáo viên thưởng tay" (§7.14): đó là hạn mức để giáo viên thưởng cho BÉ (điểm vào ví phụ huynh).
+
+**5. Dữ liệu cũ.** Lần nạp trước V41 không có dòng `POINT_TOPUP`, còn đơn tiêu sau V41 vẫn ghi dòng bù → điểm nạp cũ
+tiêu sau ngày đổi sẽ làm doanh thu cây âm một khoản nhỏ. Prod chưa mở cho khách thật (chỉ dữ liệu thử), nên không
+backfill; nếu có dữ liệu thật thì chèn `POINT_TOPUP` cho lần nạp PAID cũ trước khi deploy.
+
+Code: BE `RevenueLedgerServiceImpl`, `PointTopupService` (`settle`, `voidPaid`), `PointWalletService.voidTopup`,
+`PointAdminService` (`voidTopup`, `exportTopupsCsv`), `PointCloseOutService`, `PointMoovPassPayService`,
+`PlatformFeeCalculator`, `InvoiceRepository`, `PointStaffAllowanceService`; admin web (trang Doanh thu gộp dòng điểm
+bằng `foldPointSources`, tab Giao dịch / Ví khách / Cài đặt); family-web, teacher-web, mobile-rn (nhãn sổ `TOPUP_VOID`,
+`STAFF_GRANT`, câu không hoàn tiền). Test: `PointAdminFlowIT` (huỷ nạp, `POINT_TOPUP_SPENT`, phúc lợi),
+`PointTopupFlowIT`, `PointRedemptionFlowIT` (dòng bù, tổng cây = tiền nạp), `PointMoovPassFlowIT`, `PointCloseOutFlowIT`.
 
 ---
 

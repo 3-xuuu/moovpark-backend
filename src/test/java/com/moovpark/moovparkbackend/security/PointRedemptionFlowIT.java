@@ -121,9 +121,17 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         assertThat(revenueRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.POINT_REDEMPTION,
                 drink.get("id").asInt())).as("toàn điểm thưởng: không phải doanh thu").isFalse();
 
-        // Kiểm tra §3.4: 500.000 đã thu = 120.000 doanh thu + 380 điểm × 1.000 đang lưu hành.
-        BigDecimal revenue = robotRow.getGrossAmount().add(cakeRow.getGrossAmount());
-        assertThat(revenue.add(new BigDecimal(380_000))).isEqualByComparingTo("500000");
+        // §7.17: mỗi dòng bán trả bằng điểm có dòng bù âm ở root — doanh thu đã ghi lúc nạp.
+        RevenueLedger robotOffset = revenue(robotRow.getId(), RevenueSourceType.POINT_SPEND_OFFSET);
+        assertThat(robotOffset.getZoneId()).isNull();
+        assertThat(robotOffset.getGrossAmount()).isEqualByComparingTo("-100000");
+        assertThat(revenue(cakeRow.getId(), RevenueSourceType.POINT_SPEND_OFFSET).getGrossAmount())
+                .isEqualByComparingTo("-20000");
+        // Tổng doanh thu của cây = đúng tiền đã thu lúc nạp; phần của khu vẫn ở dòng bán để đối soát.
+        BigDecimal total = revenueRepository.findAll().stream()
+                .filter(r -> s.complex().getId().equals(r.getComplexId()))
+                .map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(total).isEqualByComparingTo("500000");
     }
 
     @Test
@@ -206,6 +214,9 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         assertThat(openLot(walletId).getExpiresAt()).as("không gia hạn điểm thưởng").isEqualTo(lotExpiry);
         RevenueLedger reversal = revenue(cake.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION_REVERSAL);
         assertThat(reversal.getGrossAmount()).isEqualByComparingTo("-30000");
+        RevenueLedger cakeRow = revenue(cake.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION);
+        assertThat(revenue(cakeRow.getId(), RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL).getGrossAmount())
+                .as("đảo cả dòng bù").isEqualByComparingTo("30000");
 
         JsonNode robot = charge(ownerUserOf(s.leased()), s.leased().getId(), token(parent, 200), "v2-" + uid(),
                 s.robot(), 1, 201);

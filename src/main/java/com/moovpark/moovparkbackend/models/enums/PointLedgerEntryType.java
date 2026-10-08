@@ -12,6 +12,8 @@ package com.moovpark.moovparkbackend.models.enums;
  *   <li>{@link #REFUND} — hoàn tiền điểm nạp chưa tiêu (Q5).</li>
  *   <li>{@link #BONUS_EXPIRE} — lô điểm thưởng hết hạn.</li>
  *   <li>{@link #ADJUST} — chủ tổ hợp / kế toán sửa sai, bắt buộc lý do.</li>
+ *   <li>{@link #TOPUP_VOID} — huỷ lần nạp nhầm: trừ lại điểm của lần nạp. ref = lần nạp (§7.17).</li>
+ *   <li>{@link #STAFF_GRANT} — điểm phúc lợi tháng của giáo viên (điểm thưởng, §7.17).</li>
  * </ul>
  */
 public enum PointLedgerEntryType {
@@ -21,5 +23,7 @@ public enum PointLedgerEntryType {
     REDEEM_VOID,
     REFUND,
     BONUS_EXPIRE,
-    ADJUST
+    ADJUST,
+    TOPUP_VOID,
+    STAFF_GRANT
 }

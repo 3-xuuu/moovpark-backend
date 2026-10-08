@@ -80,13 +80,33 @@ public interface RevenueLedgerService {
     void recordEventTicketReversal(Integer eventRegistrationId, String reason);
 
     /**
-     * Ví điểm W3: một đơn tiêu điểm. Không ghi khi {@code moneyValue} = 0 (trả toàn bằng điểm thưởng —
-     * khuyến mại, không phải doanh thu). Idempotent theo order id.
+     * Ví điểm §7.17: bán điểm — doanh thu của root lúc lần nạp PAID. Idempotent theo topup id; bỏ qua số tiền ≤ 0.
+     */
+    void recordPointTopup(com.moovpark.moovparkbackend.models.PointTopup topup);
+
+    /** Huỷ lần nạp nhầm: đảo dòng POINT_TOPUP gốc. Idempotent. */
+    void recordPointTopupVoid(Integer topupId, String reason);
+
+    /**
+     * Đóng ví điểm: hoàn {@code amount} tiền điểm nạp chưa tiêu — dòng âm ở root. Idempotent theo
+     * {@code refundLedgerId} (dòng REFUND của sổ điểm).
+     */
+    void recordPointRefund(Integer rootId, Integer refundLedgerId, java.math.BigDecimal amount, String note);
+
+    /**
+     * Một đơn tiêu điểm: dòng của người bán (để đối soát với khu) + dòng bù âm ở root (doanh thu đã ghi lúc nạp).
+     * Không ghi khi {@code moneyValue} = 0 (trả toàn bằng điểm thưởng). Idempotent theo order id.
      */
     void recordPointRedemption(com.moovpark.moovparkbackend.models.PointOrder order);
 
-    /** Huỷ đơn tiêu điểm: đảo dòng POINT_REDEMPTION gốc (nếu có). Idempotent. */
+    /** Huỷ đơn tiêu điểm: đảo dòng POINT_REDEMPTION gốc và dòng bù của nó (nếu có). Idempotent. */
     void recordPointRedemptionReversal(Integer pointOrderId, String reason);
+
+    /**
+     * Nạp buổi MoovPass trả bằng điểm: dòng {@code MOOVPASS_TOPUP} của người bán + dòng bù âm ở root, giống
+     * {@link #recordPointRedemption}.
+     */
+    void recordMoovPassPaidWithPoints(MoovPassKey pass, BigDecimal amount, String note, Integer rootId);
 
     /**
      * Roll-up doanh thu cho 1 partner trong time range.

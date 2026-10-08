@@ -712,12 +712,13 @@ public class Endpoints {
     };
 
     /**
-     * Ví điểm — thao tác trên ví khách (W4: khoá / mở, điều chỉnh, hoàn). Lễ tân gắn tổ hợp khoá ví được, kế toán
-     * điều chỉnh / hoàn được — nên phải khai TRƯỚC {@link #POINTS_ROUTES} (ghi chỉ tài khoản chủ). Service chặn
-     * tiếp theo vai trò + node.
+     * Ví điểm — thao tác trên ví khách (W4: khoá / mở, điều chỉnh; §7.17: huỷ lần nạp nhầm). Lễ tân gắn tổ hợp khoá
+     * ví được, kế toán điều chỉnh / huỷ lần nạp được — nên phải khai TRƯỚC {@link #POINTS_ROUTES} (ghi chỉ tài khoản
+     * chủ). Service chặn tiếp theo vai trò + node.
      */
     public static final String[] POINTS_WALLET_ROUTES = {
             "/api/partner/points/wallets/**",
+            "/api/partner/points/topups/*/void",
     };
 
     public static final String[] STAFF_ONLY_ROUTES = {

@@ -43,8 +43,10 @@ import java.util.Objects;
  * <ul>
  *   <li><b>Chỉ điểm nạp</b> (thưởng = 0): điểm thưởng không có tiền đứng sau, còn nạp buổi là doanh thu học phí
  *       thật của trung tâm / khu. Số điểm = giá ÷ mệnh giá, làm tròn LÊN (phần lẻ ≤ 1 điểm thuộc về người bán).</li>
- *   <li><b>Doanh thu ghi một lần</b>, đúng như nạp buổi thường: dòng {@code MOOVPASS_TOPUP} + chứng từ (phương thức
- *       {@code POINTS}), người giữ tiền = root (tiền nạp điểm nằm ở root). KHÔNG ghi thêm {@code POINT_REDEMPTION}.</li>
+ *   <li><b>Doanh thu đã ghi lúc nạp điểm</b> (§7.17): dòng {@code MOOVPASS_TOPUP} của người bán vẫn ghi để đối soát với
+ *       khu, kèm dòng bù âm {@code POINT_SPEND_OFFSET} ở root; người giữ tiền = root. Chứng từ phương thức {@code POINTS}
+ *       không tính doanh thu / phí nền tảng lần hai ({@code InvoiceRepository.findConfirmedInRange} loại nó). KHÔNG ghi
+ *       thêm {@code POINT_REDEMPTION}.</li>
  *   <li>Vẫn tạo một đơn điểm (gắn {@code moov_pass_topup_request_id}) để sổ điểm, lịch sử và bảng kê có dòng này;
  *       đơn này không huỷ ở quầy được vì buổi đã cộng vào thẻ.</li>
  * </ul>
@@ -136,7 +138,7 @@ public class PointMoovPassPayService {
         String note = "Phụ huynh trả %d buổi bằng %d điểm (đơn điểm #%d, yêu cầu #%d)"
                 .formatted(sessions, points, order.getId(), request.getId());
         // L5: tiền nạp điểm nằm ở root → người giữ tiền của khoản này là root.
-        revenueLedgerService.recordMoovPassTopUp(key, request.getTotalAmount(), note, root.getId());
+        revenueLedgerService.recordMoovPassPaidWithPoints(key, request.getTotalAmount(), note, root.getId());
         LocalDateTime now = LocalDateTime.now();
         invoiceRepository.save(Invoice.builder()
                 .moovPassKeyId(key.getId())

@@ -223,7 +223,43 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 eventRegistrationId, reason);
     }
 
-    // ──────────────────── POINTS (vi diem W3) ────────────────────
+    // ──────────────────── POINTS (vi diem, §7.17: doanh thu luc NAP) ────────────────────
+
+    @Override
+    @Transactional
+    public void recordPointTopup(com.moovpark.moovparkbackend.models.PointTopup topup) {
+        BigDecimal gross = topup.getAmount();
+        if (gross == null || gross.signum() <= 0
+                || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.POINT_TOPUP, topup.getId())) {
+            return;
+        }
+        var root = partnerRepository.findById(topup.getRootPartnerId())
+                .orElseThrow(() -> new BusinessException("Root not found for point top-up: " + topup.getId()));
+        var entry = buildEntry(topup.getPaidAt() != null ? topup.getPaidAt() : LocalDateTime.now(), root,
+                RevenueSourceType.POINT_TOPUP, topup.getId(), gross, "Point top-up #" + topup.getId(), root.getId());
+        ledgerRepository.save(entry);
+        log.info("Ledger recorded POINT_TOPUP: topup={}, gross={}, complex={}", topup.getId(), gross, entry.getComplexId());
+    }
+
+    @Override
+    @Transactional
+    public void recordPointTopupVoid(Integer topupId, String reason) {
+        reverse(RevenueSourceType.POINT_TOPUP, RevenueSourceType.POINT_TOPUP_VOID, topupId, reason);
+    }
+
+    @Override
+    @Transactional
+    public void recordPointRefund(Integer rootId, Integer refundLedgerId, BigDecimal amount, String note) {
+        if (amount == null || amount.signum() <= 0
+                || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.POINT_REFUND, refundLedgerId)) {
+            return;
+        }
+        var root = partnerRepository.findById(rootId)
+                .orElseThrow(() -> new BusinessException("Root not found: " + rootId));
+        ledgerRepository.save(buildEntry(LocalDateTime.now(), root, RevenueSourceType.POINT_REFUND, refundLedgerId,
+                amount.negate(), note, rootId));
+        log.info("Ledger recorded POINT_REFUND: root={}, point ledger #{}, amount=-{}", rootId, refundLedgerId, amount);
+    }
 
     @Override
     @Transactional
@@ -239,9 +275,9 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         var seller = partnerRepository.findById(order.getSellerNodeId())
                 .orElseThrow(() -> new BusinessException("Seller not found for point order: " + order.getId()));
         // Luat 10: nguoi ban = khu (zone_id) hoac to hop; giu tien = to hop (tien nap nam o root).
-        var entry = buildEntry(LocalDateTime.now(), seller, RevenueSourceType.POINT_REDEMPTION, order.getId(),
-                gross, "Point order #" + order.getId(), order.getRootPartnerId());
-        ledgerRepository.save(entry);
+        var entry = ledgerRepository.save(buildEntry(LocalDateTime.now(), seller, RevenueSourceType.POINT_REDEMPTION,
+                order.getId(), gross, "Point order #" + order.getId(), order.getRootPartnerId()));
+        recordSpendOffset(entry, order.getRootPartnerId());
         log.info("Ledger recorded POINT_REDEMPTION: order={}, gross={}, complex={}, zone={}, commission={}",
                 order.getId(), gross, entry.getComplexId(), entry.getZoneId(), entry.getComplexNet());
     }
@@ -249,7 +285,41 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     @Override
     @Transactional
     public void recordPointRedemptionReversal(Integer pointOrderId, String reason) {
+        var originals = ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(
+                RevenueSourceType.POINT_REDEMPTION, pointOrderId);
         reverse(RevenueSourceType.POINT_REDEMPTION, RevenueSourceType.POINT_REDEMPTION_REVERSAL, pointOrderId, reason);
+        if (!originals.isEmpty()) {
+            reverse(RevenueSourceType.POINT_SPEND_OFFSET, RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL,
+                    originals.get(0).getId(), reason);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void recordMoovPassPaidWithPoints(MoovPassKey pass, BigDecimal amount, String note, Integer rootId) {
+        if (amount == null || amount.signum() <= 0) {
+            return;
+        }
+        var partner = partnerRepository.findById(pass.getPartnerId())
+                .orElseThrow(() -> new BusinessException("Partner not found for pass: " + pass.getId()));
+        var entry = ledgerRepository.save(buildEntry(LocalDateTime.now(), partner, RevenueSourceType.MOOVPASS_TOPUP,
+                pass.getId(), amount, note, rootId));
+        recordSpendOffset(entry, rootId);
+        log.info("Ledger recorded MOOVPASS_TOPUP paid with points: pass={}, amount={}, zone={}, complex={}",
+                pass.getId(), amount, entry.getZoneId(), entry.getComplexId());
+    }
+
+    /**
+     * Dong bu am o root cho mot khoan ban tra bang diem (§7.17): tien da vao doanh thu luc nap ({@code POINT_TOPUP}),
+     * nen dong ban luc tieu phai tru lai, neu khong tong doanh thu cua cay bi dem hai lan. Dong ban van giu nguyen de
+     * doi soat: phan cua khu nam o zone_net, to hop tra khu theo ky doi soat.
+     */
+    private void recordSpendOffset(RevenueLedger spend, Integer rootId) {
+        var root = partnerRepository.findById(rootId)
+                .orElseThrow(() -> new BusinessException("Root not found: " + rootId));
+        ledgerRepository.save(buildEntry(spend.getOccurredAt(), root, RevenueSourceType.POINT_SPEND_OFFSET,
+                spend.getId(), spend.getGrossAmount().negate(), "Paid with points, revenue booked at top-up (ledger #"
+                        + spend.getId() + ")", rootId));
     }
 
     /**

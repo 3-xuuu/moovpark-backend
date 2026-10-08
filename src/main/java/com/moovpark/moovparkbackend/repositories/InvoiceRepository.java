@@ -73,13 +73,14 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
     /**
      * Hoá đơn CONFIRMED tính DOANH THU (thống kê tháng, phí nền tảng {@code PlatformFeeCalculator}).
      *
-     * <p>Loại hoá đơn nạp điểm ({@code pointTopupId} khác null): tiền nạp là tiền khách gửi trước,
-     * doanh thu và royalty ghi lúc khách TIÊU điểm (docs/WALLET_POINTS_PLAN.md §3.3 luật 5, Q6).
-     * Lọc ngay ở query để mọi nơi gọi đều đúng, không phải nhớ lọc lại ở từng service.</p>
+     * <p>Hoá đơn nạp điểm ({@code pointTopupId} khác null) LÀ doanh thu: từ §7.17 doanh thu và royalty ghi lúc
+     * nạp (docs/WALLET_POINTS_PLAN.md). Ngược lại loại chứng từ trả bằng điểm ({@code paymentMethod = POINTS}, vd
+     * nạp buổi MoovPass trả bằng điểm): tiền đó đã tính ở hoá đơn nạp. Lọc ngay ở query để mọi nơi gọi đều đúng,
+     * không phải nhớ lọc lại ở từng service.</p>
      */
     @Query("SELECT i FROM Invoice i WHERE i.partnerId IN :partnerIds AND i.status = :status "
             + "AND i.confirmedAt IS NOT NULL AND i.confirmedAt BETWEEN :from AND :to "
-            + "AND i.pointTopupId IS NULL")
+            + "AND (i.paymentMethod IS NULL OR i.paymentMethod <> com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod.POINTS)")
     List<Invoice> findConfirmedInRange(
             @org.springframework.data.repository.query.Param("partnerIds") List<Integer> partnerIds,
             @org.springframework.data.repository.query.Param("status") InvoiceStatus status,

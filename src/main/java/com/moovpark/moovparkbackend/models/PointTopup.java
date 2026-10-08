@@ -72,4 +72,14 @@ public class PointTopup extends BaseEntity {
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
+
+    /** §7.17: huỷ lần nạp nhầm (VOIDED). */
+    @Column(name = "voided_at")
+    private LocalDateTime voidedAt;
+
+    @Column(name = "voided_by_user_id")
+    private Integer voidedByUserId;
+
+    @Column(name = "void_reason", length = 300)
+    private String voidReason;
 }

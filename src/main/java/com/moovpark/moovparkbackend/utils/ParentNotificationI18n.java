@@ -60,6 +60,8 @@ public final class ParentNotificationI18n {
         POINTS_REWARD_SCORE_BODY, POINTS_REWARD_TEACHER_BODY,
         /** REPORT {0}=tên bé, {1}=% báo cáo, {2}=điểm thưởng, {3}=đơn vị. */
         POINTS_REWARD_REPORT_BODY,
+        /** §7.17: điểm phúc lợi tháng của giáo viên. {0}=số điểm, {1}=đơn vị, {2}=tháng (MM/yyyy). */
+        POINTS_STAFF_ALLOWANCE_TITLE, POINTS_STAFF_ALLOWANCE_BODY,
         /** Khảo sát cuối khóa (AI Insights §6.2 mục 6). {0}=tên lớp. */
         COURSE_SURVEY_TITLE, COURSE_SURVEY_BODY
     }
@@ -324,6 +326,24 @@ public final class ParentNotificationI18n {
                 "Laporan pembelajaran %s mencapai %s dan mendapat %d %s.",
                 "Le bilan de %s atteint %s et gagne %d %s.",
                 "El informe de aprendizaje de %s alcanzó %s y ganó %d %s.");
+        reg(Key.POINTS_STAFF_ALLOWANCE_TITLE,
+                "Điểm phúc lợi tháng",
+                "Monthly staff points",
+                "每月员工积分",
+                "คะแนนสวัสดิการประจำเดือน",
+                "Poin bulanan staf",
+                "Mata bulanan staf",
+                "Points mensuels du personnel",
+                "Puntos mensuales del personal");
+        reg(Key.POINTS_STAFF_ALLOWANCE_BODY,
+                "Bạn nhận %d %s phúc lợi tháng %s.",
+                "You received %d %s of staff points for %s.",
+                "您已收到 %3$s 月的 %1$d %2$s 员工积分。",
+                "คุณได้รับ %d %s สวัสดิการเดือน %s",
+                "Anda menerima %d %s poin staf untuk %s.",
+                "Anda menerima %d %s mata staf untuk %s.",
+                "Vous avez reçu %d %s de points du personnel pour %s.",
+                "Recibiste %d %s de puntos del personal de %s.");
     }
 
     /** Chuỗi thuần, không tham số. */

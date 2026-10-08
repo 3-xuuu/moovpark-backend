@@ -74,8 +74,9 @@ import java.util.stream.Collectors;
  * </ul>
  *
  * <p>Cả ba kết thúc ở {@link #settle}: cộng điểm qua {@link PointWalletService#creditPaidTopUp}, lập
- * hoá đơn CONFIRMED làm <b>chứng từ thu</b>, đánh dấu PAID. <b>Không</b> ghi {@code revenue_ledger}: tiền
- * nạp là tiền khách gửi trước, doanh thu ghi lúc tiêu (§3.3 luật 5); hoá đơn không xin VAT (Q7).</p>
+ * hoá đơn CONFIRMED, đánh dấu PAID và ghi doanh thu {@code POINT_TOPUP} của root. Từ §7.17 nạp điểm là
+ * BÁN: doanh thu và hoá đơn VAT lập lúc nạp (kế toán chọn thuế suất khi xuất, theo bảng kê lần nạp); khách
+ * không được hoàn tiền. Nhân viên nạp nhầm thì chủ / kế toán huỷ bằng {@link #voidPaid}.</p>
  *
  * <p><b>WHY không cần duyệt như nạp buổi MoovPass:</b> giá cố định theo gói, không có gì để tư vấn
  * hay giảm giá — duyệt chỉ làm chậm khách.</p>
@@ -105,6 +106,8 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private final TuitionPaymentGatewayResolver gatewayResolver;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
+    private final com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository ledgerRepository;
+    private final com.moovpark.moovparkbackend.services.RevenueLedgerService revenueLedgerService;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -429,11 +432,11 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
             log.warn("Points applyOnlinePayment: top-up {} not found (intent={})", intent.getSourceRefId(), intentId);
             return false;
         }
-        if (topup.getStatus() == PointTopupStatus.PAID) {
+        if (topup.getStatus() == PointTopupStatus.PAID || topup.getStatus() == PointTopupStatus.VOIDED) {
             // Đã PAID qua đường khác (vd ảnh chuyển khoản được duyệt trước). Không cộng lần hai; tiền
-            // thừa của khách xử lý bằng luồng hoàn (§4.3) — log ERROR để tổ hợp thấy.
-            log.error("Points applyOnlinePayment: top-up {} already PAID — intent {} collected money twice",
-                    topup.getId(), intentId);
+            // thu thừa tổ hợp trả lại khách ngoài hệ thống — log ERROR để tổ hợp thấy.
+            log.error("Points applyOnlinePayment: top-up {} already {} — intent {} collected money twice",
+                    topup.getId(), topup.getStatus(), intentId);
             markIntentPaid(intent, transactionId);
             return true;
         }
@@ -472,8 +475,8 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
             log.warn("Points applyManualPayment: top-up {} not found", topupId);
             return false;
         }
-        if (topup.getStatus() == PointTopupStatus.PAID) {
-            log.info("Points applyManualPayment: top-up {} already PAID — no-op", topupId);
+        if (topup.getStatus() == PointTopupStatus.PAID || topup.getStatus() == PointTopupStatus.VOIDED) {
+            log.info("Points applyManualPayment: top-up {} already {} — no-op", topupId, topup.getStatus());
             return false; // proof service bắt staff từ chối ảnh: tiền này cần hoàn, không được tính là đã nhận
         }
         if (topup.getStatus() == PointTopupStatus.CANCELLED) {
@@ -498,7 +501,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     // ───────────────────────────── helpers ─────────────────────────────
 
     /**
-     * Cộng điểm + lập chứng từ thu + PAID, trong transaction của bên gọi. {@code idempotencyKey}
+     * Cộng điểm + lập hoá đơn + PAID + doanh thu, trong transaction của bên gọi. {@code idempotencyKey}
      * {@code topup-<id>}: dù hai đường áp tiền cùng lọt qua, sổ điểm chỉ có một dòng TOPUP.
      */
     private void settle(PointTopup topup, PointWallet wallet, Invoice.InvoiceBuilder receipt,
@@ -516,13 +519,57 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 .status(InvoiceStatus.CONFIRMED)
                 .confirmedAt(now)
                 .createdAt(now)
-                // Q7 (§2.6): lúc nạp chỉ lập chứng từ thu; hoá đơn VAT lập lúc tiêu theo từng món.
+                // §7.17: hoá đơn VAT của lần nạp do kế toán xuất ngoài hệ thống theo bảng kê lần nạp (tự chọn
+                // thuế suất) — không đi qua hàng chờ "yêu cầu xuất hoá đơn công ty".
                 .invoiceRequested(false)
                 .build());
 
         topup.setStatus(PointTopupStatus.PAID);
         topup.setPaidAt(now);
         topupRepository.save(topup);
+        revenueLedgerService.recordPointTopup(topup);
+    }
+
+    /**
+     * Huỷ lần nạp nhầm (§7.17) — KHÔNG phải hoàn tiền cho khách: nhân viên nạp sai người / sai gói / thu chưa đủ.
+     * Trừ lại điểm của lần nạp (khách đã tiêu thì từ chối), hoá đơn chuyển REJECTED (rơi khỏi doanh thu và phí nền
+     * tảng), sổ doanh thu ghi dòng đảo {@code POINT_TOPUP_VOID}. Tổ hợp trả lại tiền đã thu nhầm ngoài hệ thống.
+     * Bên gọi ({@code PointAdminService}) đã kiểm quyền chủ / kế toán.
+     */
+    @Transactional
+    public TopupView voidPaid(Integer rootId, Integer topupId, Integer actorUserId, String reason) {
+        PointTopup topup = topupRepository.findByIdForUpdate(topupId)
+                .filter(t -> t.getRootPartnerId().equals(rootId))
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up not found: #" + topupId));
+        if (topup.getStatus() == PointTopupStatus.VOIDED) {
+            return toViews(List.of(topup)).get(0);
+        }
+        if (topup.getStatus() != PointTopupStatus.PAID) {
+            throw new BusinessException("POINT_TOPUP_NOT_PAID", "Only a paid top-up can be voided.");
+        }
+        String why = reason.trim();
+        var credit = ledgerRepository.findFirstByWalletIdAndEntryTypeAndRefId(
+                        topup.getWalletId(), PointLedgerEntryType.TOPUP, topup.getId())
+                .orElseThrow(() -> new IllegalStateException("Top-up #" + topupId + " has no TOPUP entry."));
+        walletService.voidTopup(credit.getId(), actorUserId, "void-topup-" + topup.getId(),
+                "Huỷ lần nạp #%d: %s".formatted(topup.getId(), why));
+
+        LocalDateTime now = LocalDateTime.now();
+        invoiceRepository.findByPointTopupIdIn(List.of(topup.getId())).forEach(inv -> {
+            inv.setStatus(InvoiceStatus.REJECTED);
+            inv.setNote((inv.getNote() != null ? inv.getNote() + " — " : "") + "Đã huỷ: " + why);
+            invoiceRepository.save(inv);
+        });
+        revenueLedgerService.recordPointTopupVoid(topup.getId(), why);
+
+        topup.setStatus(PointTopupStatus.VOIDED);
+        topup.setVoidedAt(now);
+        topup.setVoidedByUserId(actorUserId);
+        topup.setVoidReason(why.length() > 300 ? why.substring(0, 300) : why);
+        topupRepository.save(topup);
+        log.info("Points top-up voided: id={}, wallet={}, amount={} {}, by user={}, reason={}", topup.getId(),
+                topup.getWalletId(), topup.getAmount(), topup.getCurrencyCode(), actorUserId, why);
+        return toViews(List.of(topup)).get(0);
     }
 
     /**
@@ -653,7 +700,8 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                     t.getPackageId(), t.getChannel(), t.getStatus(), t.getAmount(), t.getCurrencyCode(),
                     t.getPaidPoints(), t.getBonusPoints(),
                     TuitionReferenceCode.forSource(TuitionPaymentSourceType.POINT_TOPUP, t.getId()),
-                    invoiceByTopup.get(t.getId()), t.getCreatedAt(), t.getPaidAt());
+                    invoiceByTopup.get(t.getId()), t.getCreatedAt(), t.getPaidAt(), t.getVoidedAt(),
+                    t.getVoidReason());
         }).toList();
     }
 }

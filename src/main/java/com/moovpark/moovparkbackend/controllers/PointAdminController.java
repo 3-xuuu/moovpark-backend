@@ -6,15 +6,16 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.CustomerView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderPage;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PointsSummaryView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupPage;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletDetailView;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.points.PointAdminService;
-import com.moovpark.moovparkbackend.services.points.PointAdminService.RefundResult;
 import com.moovpark.moovparkbackend.services.points.PointCloseOutService;
 import com.moovpark.moovparkbackend.services.points.PointCloseOutService.CloseOutPreview;
 import com.moovpark.moovparkbackend.services.points.PointCloseOutService.CloseOutResult;
+import com.moovpark.moovparkbackend.services.points.PointStaffAllowanceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -46,6 +47,7 @@ public class PointAdminController {
     private final CallerContextService callerContextService;
     private final PointAdminService adminService;
     private final PointCloseOutService closeOutService;
+    private final PointStaffAllowanceService staffAllowanceService;
 
     @Operation(summary = "Find parents / teachers of the complex by name, phone or email, with their balance")
     @GetMapping("/customers")
@@ -80,13 +82,6 @@ public class PointAdminController {
         return adminService.adjust(callerContextService.resolve(user), user.getId(), walletId, request);
     }
 
-    @Operation(summary = "Refund all unspent paid points and cancel bonus points; pay the customer outside the system")
-    @PostMapping("/wallets/{walletId}/refunds")
-    public RefundResult refund(@PathVariable Integer walletId, @Valid @RequestBody WalletReasonRequest request,
-                               @AuthenticationPrincipal User user) {
-        return adminService.refund(callerContextService.resolve(user), user.getId(), walletId, request.reason());
-    }
-
     @Operation(summary = "Point orders in a period (zone owners see their own zone only)")
     @GetMapping("/orders")
     public OrderPage orders(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -100,8 +95,8 @@ public class PointAdminController {
                 sellerNodeId, status, page, size);
     }
 
-    /** Bảng kê để lập hoá đơn (Q7) — CSV, mỗi dòng một món. */
-    @Operation(summary = "Order statement as CSV for invoicing (one row per item)")
+    /** Bảng kê đơn tiêu điểm — CSV, mỗi dòng một món (đối soát khu, §7.17). */
+    @Operation(summary = "Order statement as CSV for unit settlement (one row per item)")
     @GetMapping("/orders/export")
     public ResponseEntity<byte[]> exportOrders(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -125,6 +120,30 @@ public class PointAdminController {
                             @RequestParam(defaultValue = "20") int size,
                             @AuthenticationPrincipal User user) {
         return adminService.topups(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to), page, size);
+    }
+
+    /** §7.17: sửa sai của nhân viên, không phải hoàn tiền cho khách. */
+    @Operation(summary = "Void a top-up made by mistake: take its points back and cancel its invoice (owner / accountant)")
+    @PostMapping("/topups/{topupId}/void")
+    public TopupView voidTopup(@PathVariable Integer topupId, @Valid @RequestBody WalletReasonRequest request,
+                               @AuthenticationPrincipal User user) {
+        return adminService.voidTopup(callerContextService.resolve(user), user.getId(), topupId, request.reason());
+    }
+
+    /** §7.17: hoá đơn VAT lập lúc nạp — kế toán xuất theo bảng này. */
+    @Operation(summary = "Top-up statement as CSV for invoicing (owner / accountant)")
+    @GetMapping("/topups/export")
+    public ResponseEntity<byte[]> exportTopups(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @AuthenticationPrincipal User user) {
+        LocalDate f = fromOrMonthStart(from);
+        LocalDate t = toOrToday(to);
+        byte[] csv = adminService.exportTopupsCsv(callerContextService.resolve(user), f, t);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-topups_" + f + "_" + t + ".csv\"")
+                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(csv);
     }
 
     @Operation(summary = "Points overview: outstanding points, top-ups, spending by seller (owner / accountant)")
@@ -159,6 +178,27 @@ public class PointAdminController {
         byte[] csv = closeOutService.refundsCsv(callerContextService.resolve(user), f, t);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-refunds_" + f + "_" + t + ".csv\"")
+                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(csv);
+    }
+
+    /** §7.17: phát ngay điểm phúc lợi tháng này cho giáo viên chưa nhận (chạy lại an toàn). */
+    @Operation(summary = "Grant this month's staff points now to teachers who have not received them (owner)")
+    @PostMapping("/staff-allowance/run")
+    public PointStaffAllowanceService.RunResult runStaffAllowance(@AuthenticationPrincipal User user) {
+        return staffAllowanceService.runNow(callerContextService.resolve(user));
+    }
+
+    /** §7.17: bảng kê điểm phúc lợi một tháng — kế toán kê khai thuế TNCN. */
+    @Operation(summary = "Staff points statement for a month as CSV (owner / accountant)")
+    @GetMapping("/staff-allowance/export")
+    public ResponseEntity<byte[]> exportStaffAllowance(
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM") java.time.YearMonth month,
+            @AuthenticationPrincipal User user) {
+        byte[] csv = staffAllowanceService.exportCsv(callerContextService.resolve(user), month);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"staff-points_"
+                        + (month != null ? month : "current") + ".csv\"")
                 .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
                 .body(csv);
     }

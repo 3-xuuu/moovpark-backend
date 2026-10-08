@@ -30,8 +30,9 @@ import java.util.UUID;
  *
  * <p><b>Thứ tự:</b> chủ tắt chương trình ở Cài đặt trước (không còn nạp / tiêu mới), chờ duyệt hết ảnh chuyển khoản và
  * link cổng hết hạn, rồi bấm "Đóng ví điểm": hệ thống huỷ mọi lần nạp PENDING và hoàn từng ví (trừ hết điểm nạp, huỷ điểm
- * thưởng — cùng lõi {@link PointWalletService#refundAll} với hoàn tiền lẻ). Tổ hợp / trung tâm chi tiền ngoài hệ thống theo
- * bảng kê hoàn tiền (CSV).</p>
+ * thưởng — lõi {@link PointWalletService#refundAll}). Tổ hợp / trung tâm chi tiền ngoài hệ thống theo bảng kê hoàn tiền
+ * (CSV). Đây là đường hoàn tiền DUY NHẤT từ §7.17 (khách không được hoàn lẻ); mỗi ví hoàn ghi một dòng doanh thu âm
+ * {@code POINT_REFUND} vì doanh thu đã ghi lúc nạp.</p>
  *
  * <p>WHY chặn khi còn ảnh chờ duyệt / link cổng còn hạn: khách đã hoặc đang trả tiền. Huỷ lần nạp rồi tiền mới về thì
  * không cộng được vào ví (chương trình đã tắt) và không nằm trong bảng kê — khách mất tiền mà không ai thấy.</p>
@@ -54,6 +55,8 @@ public class PointCloseOutService {
     private final ParentRepository parentRepository;
     private final TeacherRepository teacherRepository;
     private final EntityManager entityManager;
+    private final com.moovpark.moovparkbackend.services.RevenueLedgerService revenueLedgerService;
+    private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     /** Số liệu trước khi đóng: còn bao nhiêu điểm phải hoàn, còn gì đang chặn. */
     public record CloseOutPreview(boolean programEnabled, String unitName, String currencyCode, long walletsWithBalance,
@@ -107,8 +110,18 @@ public class PointCloseOutService {
                 SELECT id FROM point_wallets
                 WHERE root_partner_id = :root AND (paid_balance > 0 OR bonus_balance > 0) ORDER BY id
                 """, rootId)) {
-            PointLedgerEntry entry = walletService.refundAll(walletId, actorUserId, "closeout-" + run,
-                    note.length() > 300 ? note.substring(0, 300) : note);
+            // Hoàn điểm + dòng doanh thu âm trong CÙNG transaction: từ §7.17 doanh thu ghi lúc nạp, hoàn tiền phải đảo
+            // đúng phần đó, không được lệch nếu lỗi giữa chừng.
+            String walletNote = note.length() > 300 ? note.substring(0, 300) : note;
+            PointLedgerEntry entry = new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                    .execute(status -> {
+                        PointLedgerEntry e = walletService.refundAll(walletId, actorUserId, "closeout-" + run, walletNote);
+                        if (e != null && e.getPaidDelta() < 0) {
+                            revenueLedgerService.recordPointRefund(rootId, e.getId(),
+                                    program.getFaceValue().multiply(BigDecimal.valueOf(-e.getPaidDelta())), walletNote);
+                        }
+                        return e;
+                    });
             if (entry == null) continue;
             wallets++;
             paid -= entry.getPaidDelta();
@@ -121,7 +134,7 @@ public class PointCloseOutService {
     }
 
     /**
-     * Bảng kê hoàn tiền (CSV) trong kỳ: mọi dòng sổ {@code REFUND} của cây — cả hoàn lẻ lẫn đóng ví. Kế toán chi tiền cho
+     * Bảng kê hoàn tiền (CSV) trong kỳ: mọi dòng sổ {@code REFUND} của cây (đóng ví; dữ liệu cũ còn cả hoàn lẻ). Kế toán chi tiền cho
      * khách theo cột {@code amount}. Có BOM UTF-8 để Excel mở đúng tiếng Việt.
      */
     @Transactional(readOnly = true)

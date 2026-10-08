@@ -144,12 +144,20 @@ class PointMoovPassFlowIT extends RoleAuditTestSupport {
         assertEquals(14, keyRepository.findById(card.getId()).orElseThrow().getRemainingSessions());
         assertEquals(MoovPassTopUpRequestStatus.PAID, topUpRequestRepository.findById(request.getId()).orElseThrow().getStatus());
 
-        assertThat(revenueRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.MOOVPASS_TOPUP, card.getId()))
-                .hasSize(1);
+        var sale = revenueRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.MOOVPASS_TOPUP, card.getId());
+        assertThat(sale).hasSize(1);
+        // §7.17: tiền đã thành doanh thu lúc nạp điểm — dòng bù âm ở root, chứng từ POINTS không tính lại.
+        assertThat(revenueRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.POINT_SPEND_OFFSET,
+                sale.get(0).getId())).singleElement()
+                .satisfies(r -> assertThat(r.getGrossAmount()).isEqualByComparingTo(sale.get(0).getGrossAmount().negate()));
         List<Invoice> receipts = invoiceRepository.findByPartnerId(s.complex().getId()).stream()
                 .filter(i -> card.getId().equals(i.getMoovPassKeyId())).toList();
         assertThat(receipts).hasSize(1);
         assertEquals(InvoicePaymentMethod.POINTS, receipts.get(0).getPaymentMethod());
+        assertThat(invoiceRepository.findConfirmedInRange(List.of(s.complex().getId(), card.getPartnerId()),
+                com.moovpark.moovparkbackend.models.enums.InvoiceStatus.CONFIRMED,
+                java.time.LocalDateTime.now().minusHours(1), java.time.LocalDateTime.now().plusHours(1)))
+                .noneMatch(i -> i.getId().equals(receipts.get(0).getId()));
 
         assertEquals("POINT_MP_TOPUP_NOT_PAYABLE", json(call(post("/api/app/points/moovpass-topups/" + request.getId() + "/pay"),
                 parent, 400)).get("errorCode").asText());

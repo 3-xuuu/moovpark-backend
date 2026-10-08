@@ -4,11 +4,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,12 +33,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * Ví điểm W4 (docs/WALLET_POINTS_PLAN.md §5.1, §5.2, §4.3): tìm khách, ví khách, khoá, điều chỉnh, hoàn tiền,
- * danh sách đơn, bảng kê CSV, tổng quan — qua HTTP thật, JWT thật.
+ * Ví điểm W4 (docs/WALLET_POINTS_PLAN.md §5.1, §5.2, §4.3): tìm khách, ví khách, khoá, điều chỉnh, huỷ lần nạp nhầm
+ * (§7.17), danh sách đơn, bảng kê CSV, tổng quan, điểm phúc lợi giáo viên — qua HTTP thật, JWT thật.
  */
 class PointAdminFlowIT extends RoleAuditTestSupport {
 
     @Autowired ObjectMapper objectMapper;
+    @Autowired RevenueLedgerRepository revenueRepository;
+    @Autowired InvoiceRepository invoiceRepository;
 
     /** {@code RoleAuditTestSupport} mock {@code PlanQuotaValidator} — xem {@code PointTopupFlowIT}. */
     @BeforeEach
@@ -67,11 +73,11 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Ví khách: kế toán xem lịch sử, điều chỉnh, hoàn tiền; lễ tân chỉ khoá / mở; tặng thưởng riêng chủ tổ hợp")
+    @DisplayName("Ví khách: kế toán xem lịch sử, điều chỉnh, huỷ lần nạp nhầm; lễ tân chỉ khoá / mở; tặng thưởng riêng chủ tổ hợp")
     void walletOperations() throws Exception {
         Shop s = shop("PaWal");
         User parent = parentOf(s.complex());
-        topUp(s, parent);
+        int topupId = topUp(s, parent);
         int walletId = json(call(get("/api/app/points/wallet"), parent, 200)).get("walletId").asInt();
         String w = "/api/partner/points/wallets/" + walletId;
         User reception = staffOf(s.complex(), StaffRole.RECEPTION);
@@ -96,12 +102,78 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
         assertThat(json(call(post(w + "/adjustments").content("{\"points\":-10,\"bonus\":false,\"reason\":\"Sửa lại\"}"),
                 accountant, 200)).get("paidBalance").asInt()).isEqualTo(500);
 
-        JsonNode refund = json(call(post(w + "/refunds").content("{\"reason\":\"Khách chuyển nhà\"}"), accountant, 200));
-        assertThat(refund.get("refundedPaidPoints").asInt()).isEqualTo(500);
-        assertThat(refund.get("cancelledBonusPoints").asInt()).isEqualTo(70);
-        assertThat(refund.get("refundAmount").decimalValue()).isEqualByComparingTo("500000");
-        assertThat(refund.get("customer").get("paidBalance").asInt()).isZero();
-        assertThat(refund.get("customer").get("bonusBalance").asInt()).isZero();
+        // §7.17: nạp là bán — doanh thu ghi ngay lần nạp.
+        assertThat(revenueRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.POINT_TOPUP, topupId))
+                .singleElement().satisfies(r -> assertThat(r.getGrossAmount()).isEqualByComparingTo("500000"));
+
+        // Huỷ lần nạp nhầm: lễ tân không được; kế toán huỷ → trừ 500 điểm nạp + 50 thưởng của gói, còn 20 thưởng tặng riêng.
+        String v = "/api/partner/points/topups/" + topupId + "/void";
+        String reason = "{\"reason\":\"Nạp nhầm người\"}";
+        call(post(v).content(reason), reception, 403);
+        JsonNode voided = json(call(post(v).content(reason), accountant, 200));
+        assertThat(voided.get("status").asText()).isEqualTo("VOIDED");
+        assertThat(voided.get("voidReason").asText()).isEqualTo("Nạp nhầm người");
+        JsonNode after = json(call(get(w), accountant, 200)).get("customer");
+        assertThat(after.get("paidBalance").asInt()).isZero();
+        assertThat(after.get("bonusBalance").asInt()).isEqualTo(20);
+        assertThat(invoiceRepository.findByPointTopupIdIn(java.util.List.of(topupId)))
+                .singleElement().satisfies(i -> assertThat(i.getStatus()).isEqualTo(InvoiceStatus.REJECTED));
+        assertThat(revenueRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.POINT_TOPUP_VOID, topupId))
+                .singleElement().satisfies(r -> assertThat(r.getGrossAmount()).isEqualByComparingTo("-500000"));
+        // Bấm lại: không trừ lần hai.
+        assertThat(json(call(post(v).content(reason), accountant, 200)).get("status").asText()).isEqualTo("VOIDED");
+        assertThat(json(call(get(w), accountant, 200)).get("customer").get("bonusBalance").asInt()).isEqualTo(20);
+
+        String csv = new String(call(get("/api/partner/points/topups/export"), accountant, 200).getResponse()
+                .getContentAsByteArray(), StandardCharsets.UTF_8);
+        assertThat(csv).contains("topup_id,invoice_id,paid_at,payer").contains(",VOIDED,").contains("\"Nạp nhầm người\"");
+    }
+
+    @Test
+    @DisplayName("Huỷ lần nạp: khách đã tiêu điểm nạp của lần nạp thì từ chối")
+    void voidTopupAfterSpendingIsRefused() throws Exception {
+        Shop s = shop("PaVoid");
+        User parent = parentOf(s.complex());
+        int topupId = topUp(s, parent);
+        charge(ownerUserOf(s.leased()), s.leased().getId(), token(parent, 200),
+                "[{\"itemId\":" + s.robot() + ",\"quantity\":1}]");
+        assertThat(error(call(post("/api/partner/points/topups/" + topupId + "/void")
+                .content("{\"reason\":\"Nạp nhầm\"}"), ownerUserOf(s.complex()), 400))).isEqualTo("POINT_TOPUP_SPENT");
+    }
+
+    @Test
+    @DisplayName("Điểm phúc lợi giáo viên: chủ bật, phát một lần mỗi tháng, là điểm thưởng; kế toán tải bảng kê")
+    void staffAllowance() throws Exception {
+        Shop s = shop("PaStaff");
+        User owner = ownerUserOf(s.complex());
+        User teacher = teacherOf(s.complex());
+        User accountant = staffOf(s.complex(), StaffRole.ACCOUNTANT);
+        String settings = "{\"enabled\":true,\"unitName\":\"điểm\",\"faceValue\":1000,\"bonusExpiryDays\":90,"
+                + "\"staffAllowancePoints\":%d}";
+
+        assertThat(error(call(post("/api/partner/points/staff-allowance/run"), owner, 400)))
+                .isEqualTo("POINT_STAFF_ALLOWANCE_OFF");
+        JsonNode program = json(call(put("/api/partner/points/program").content(settings.formatted(200)), owner, 200));
+        assertThat(program.get("staffAllowancePoints").asInt()).isEqualTo(200);
+        call(post("/api/partner/points/staff-allowance/run"), accountant, 403);
+
+        assertThat(json(call(post("/api/partner/points/staff-allowance/run"), owner, 200)).get("granted").asInt())
+                .isEqualTo(1);
+        assertThat(json(call(post("/api/partner/points/staff-allowance/run"), owner, 200)).get("granted").asInt())
+                .as("chạy lại trong tháng: không phát lần hai").isZero();
+
+        JsonNode wallet = json(call(get("/api/app/points/wallet"), teacher, 200));
+        assertThat(wallet.get("paidBalance").asInt()).isZero();
+        assertThat(wallet.get("bonusBalance").asInt()).isEqualTo(200);
+
+        String csv = new String(call(get("/api/partner/points/staff-allowance/export"), accountant, 200).getResponse()
+                .getContentAsByteArray(), StandardCharsets.UTF_8);
+        String teacherName = teacherRepository.findByUserId(teacher.getId()).orElseThrow().getFullName();
+        assertThat(csv).contains("granted_at,teacher_id,teacher,points,value,currency")
+                .contains(teacherName).contains(",200,200000.00,VND");
+
+        assertThat(json(call(put("/api/partner/points/program").content(settings.formatted(0)), owner, 200))
+                .get("staffAllowancePoints").isNull()).as("0 = tắt").isTrue();
     }
 
     @Test
@@ -173,11 +245,11 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
                 + category + "\",\"pricePoints\":" + points + "}"), as, 201)).get("id").asInt();
     }
 
-    private void topUp(Shop s, User parent) throws Exception {
+    private int topUp(Shop s, User parent) throws Exception {
         Integer parentId = parentRepository.findByUserId(parent.getId()).orElseThrow().getId();
-        call(post("/api/partner/points/pos/topups").content("{\"ownerType\":\"PARENT\",\"ownerId\":" + parentId
+        return json(call(post("/api/partner/points/pos/topups").content("{\"ownerType\":\"PARENT\",\"ownerId\":" + parentId
                 + ",\"packageId\":" + s.packageId() + ",\"paymentMethod\":\"CASH\",\"requestKey\":\"t-" + uid() + "\"}"),
-                ownerUserOf(s.complex()), 201);
+                ownerUserOf(s.complex()), 201)).get("id").asInt();
     }
 
     private String token(User customer, int maxPoints) throws Exception {

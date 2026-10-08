@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderPage;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PointsSummaryView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.SellerSummary;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupPage;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletDetailView;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
@@ -45,6 +46,7 @@ import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,13 +66,14 @@ import java.util.stream.Collectors;
 
 /**
  * Quản lý ví điểm của tổ hợp — đợt W4 (docs/WALLET_POINTS_PLAN.md §5.1, §5.2, §4.3): tìm khách, xem / khoá ví,
- * điều chỉnh, hoàn tiền, danh sách đơn và lần nạp, tổng quan, bảng kê đơn tiêu điểm (Q7).
+ * điều chỉnh, huỷ lần nạp nhầm, danh sách đơn và lần nạp, tổng quan, bảng kê lần nạp (xuất hoá đơn, §7.17) và bảng kê
+ * đơn tiêu điểm (đối soát khu).
  *
  * <p><b>Ai làm gì (§5.2):</b></p>
  * <ul>
  *   <li><b>Quầy tổ hợp</b> (chủ tổ hợp, kế toán, lễ tân gắn tổ hợp): tìm khách kèm số dư, khoá / mở ví.</li>
- *   <li><b>Tài chính</b> (chủ tổ hợp, kế toán gắn tổ hợp): lịch sử ví, điều chỉnh, hoàn tiền, tổng quan, mọi
- *       đơn và lần nạp. Tặng điểm thưởng: riêng chủ tổ hợp.</li>
+ *   <li><b>Tài chính</b> (chủ tổ hợp, kế toán gắn tổ hợp): lịch sử ví, điều chỉnh, huỷ lần nạp nhầm, tổng quan,
+ *       mọi đơn và lần nạp. Tặng điểm thưởng: riêng chủ tổ hợp.</li>
  *   <li><b>Chủ khu</b>: đơn và bảng kê của RIÊNG khu mình — để xuất hoá đơn cho tổ hợp (§2.6). Không thấy ví
  *       khách.</li>
  * </ul>
@@ -206,32 +209,14 @@ public class PointAdminService {
     }
 
     /**
-     * Hoàn tiền (Q5): trừ hết điểm nạp, huỷ điểm thưởng; tổ hợp chi tiền ngoài hệ thống theo số trả về. Không
-     * sinh hoá đơn âm — hoá đơn nạp là chứng từ thu, không phải doanh thu, nên không có doanh thu nào để đảo.
-     *
-     * @return khách sau khi hoàn; {@code refundAmount} = điểm nạp đã hoàn × mệnh giá nằm trong log / sổ điểm
+     * Huỷ lần nạp nhầm (§7.17). Khách KHÔNG được hoàn tiền nạp; đây là sửa sai của nhân viên (nạp sai người, sai gói,
+     * thu chưa đủ). Xem {@link PointTopupService#voidPaid}.
      */
     @Transactional
-    public RefundResult refund(CallerContext ctx, Integer actorUserId, Integer walletId, String reason) {
+    public TopupView voidTopup(CallerContext ctx, Integer actorUserId, Integer topupId, String reason) {
         Partner root = requireFinance(ctx);
-        ownedWallet(root, walletId);
-        PointProgram program = programService.requireProgram(root.getId());
-        if (!program.isRefundEnabled()) {
-            throw new BusinessException("POINT_REFUND_DISABLED", "Refunds are turned off in the points settings.");
-        }
-        PointLedgerEntry entry = walletService.refundAll(walletId, actorUserId, "refund-" + UUID.randomUUID(),
-                "Hoàn tiền: " + reason.trim());
-        int paid = entry != null ? -entry.getPaidDelta() : 0;
-        int bonus = entry != null ? -entry.getBonusDelta() : 0;
-        BigDecimal amount = program.getFaceValue().multiply(BigDecimal.valueOf(paid));
-        log.info("Points refund: wallet={}, root={}, {} paid points = {} {}, {} bonus cancelled, by user={}",
-                walletId, root.getId(), paid, amount, program.getCurrencyCode(), bonus, actorUserId);
-        return new RefundResult(customerOf(walletRepository.findById(walletId).orElseThrow()), paid, bonus,
-                amount, program.getCurrencyCode());
+        return topupService.voidPaid(root.getId(), topupId, actorUserId, reason);
     }
-
-    public record RefundResult(CustomerView customer, int refundedPaidPoints, int cancelledBonusPoints,
-                               BigDecimal refundAmount, String currencyCode) {}
 
     // ═════════════════════════════ giao dịch ═════════════════════════════
 
@@ -250,11 +235,14 @@ public class PointAdminService {
     public TopupPage topups(CallerContext ctx, LocalDate from, LocalDate to, int page, int size) {
         Partner root = requireFinance(ctx);
         Page<com.moovpark.moovparkbackend.models.PointTopup> result = topupRepository
-                .findByRootPartnerIdAndStatusAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), PointTopupStatus.PAID,
+                .findByRootPartnerIdAndStatusInAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), SOLD,
                         from.atStartOfDay(), endOf(to), PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
         return new TopupPage(topupService.toViews(result.getContent()), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
     }
+
+    /** Lần nạp đã thu tiền, kể cả lần đã huỷ vì nạp nhầm (hiện để đối chiếu). */
+    private static final List<PointTopupStatus> SOLD = List.of(PointTopupStatus.PAID, PointTopupStatus.VOIDED);
 
     // ═════════════════════════════ báo cáo ═════════════════════════════
 
@@ -299,8 +287,41 @@ public class PointAdminService {
     }
 
     /**
-     * Bảng kê đơn tiêu điểm (Q7, §2.6) dạng CSV: mỗi dòng một món, kèm thuế suất và phần trả bằng điểm nạp /
-     * điểm thưởng. Kế toán tổ hợp lập hoá đơn theo bảng này; chủ khu cho thuê dùng bảng của khu mình để xuất
+     * Bảng kê lần nạp (§7.17) dạng CSV: hoá đơn VAT lập lúc NẠP, kế toán xuất ngoài hệ thống theo bảng này và tự chọn
+     * thuế suất. Lần nạp đã huỷ vì nạp nhầm vẫn có dòng (status VOIDED) để kế toán huỷ / điều chỉnh hoá đơn đã xuất.
+     * Có BOM UTF-8: Excel mở đúng tiếng Việt.
+     */
+    @Transactional(readOnly = true)
+    public byte[] exportTopupsCsv(CallerContext ctx, LocalDate from, LocalDate to) {
+        Partner root = requireFinance(ctx);
+        List<TopupView> rows = topupService.toViews(topupRepository
+                .findByRootPartnerIdAndStatusInAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), SOLD,
+                        from.atStartOfDay(), endOf(to), Pageable.unpaged())
+                .getContent());
+        DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        StringBuilder csv = new StringBuilder("﻿");
+        csv.append("topup_id,invoice_id,paid_at,payer,payer_type,channel,amount,currency,paid_points,bonus_points,status,voided_at,void_reason\n");
+        for (TopupView t : rows) {
+            csv.append(t.id()).append(',')
+                    .append(t.invoiceId() != null ? t.invoiceId() : "").append(',')
+                    .append(t.paidAt() != null ? t.paidAt().format(ts) : "").append(',')
+                    .append(cell(t.payerName())).append(',')
+                    .append(t.ownerType() != null ? t.ownerType().name() : "").append(',')
+                    .append(t.channel().name()).append(',')
+                    .append(t.amount().toPlainString()).append(',')
+                    .append(t.currencyCode()).append(',')
+                    .append(t.paidPoints()).append(',')
+                    .append(t.bonusPoints()).append(',')
+                    .append(t.status().name()).append(',')
+                    .append(t.voidedAt() != null ? t.voidedAt().format(ts) : "").append(',')
+                    .append(cell(t.voidReason())).append('\n');
+        }
+        return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Bảng kê đơn tiêu điểm dạng CSV: mỗi dòng một món, kèm thuế suất và phần trả bằng điểm nạp / điểm thưởng. Từ
+     * §7.17 hoá đơn cho khách lập lúc nạp, nên bảng này để đối soát: chủ khu cho thuê dùng bảng của khu mình để xuất
      * hoá đơn cho tổ hợp theo kỳ đối soát.
      *
      * <p><b>Chia điểm thưởng của đơn về từng món:</b> điểm thưởng chỉ trả cho món nhận thưởng (luật 8), nên

@@ -48,11 +48,10 @@ import java.util.stream.Collectors;
  *       sự kiện, vé website (guest order), nạp buổi MoovPass.</li>
  *   <li><b>MoovPass bán lẻ tại quầy</b> — luồng DUY NHẤT thu tiền mà không sinh
  *       Invoice, nên phải đếm từ bảng key.</li>
- *   <li><b>Tiêu điểm</b> (ví điểm W3, Q6) — royalty tính lúc khách TIÊU, không lúc nạp:
- *       hoá đơn nạp đã bị loại ở {@code InvoiceRepository.findConfirmedInRange}; ở đây
- *       cộng dòng {@code POINT_REDEMPTION} (và trừ dòng đảo) của {@code revenue_ledger}.
- *       Nhờ vậy doanh thu tenant và phí nền tảng dùng chung một nguồn, và huỷ đơn tự
- *       đảo phí.</li>
+ *   <li><b>Hoàn tiền điểm khi đóng ví</b> (ví điểm §7.17) — từ §7.17 royalty tính lúc NẠP: hoá đơn nạp
+ *       điểm nằm ở nguồn 1 như mọi hoá đơn (huỷ lần nạp nhầm → hoá đơn REJECTED, tự rơi khỏi nguồn 1).
+ *       Đóng ví hoàn tiền mà không đụng hoá đơn nạp nào, nên ở đây trừ dòng {@code POINT_REFUND} (số âm)
+ *       của {@code revenue_ledger}. Tiêu điểm không còn tính phí: tiền đó đã tính lúc nạp.</li>
  * </ol>
  *
  * <p><b>Bài học L1 (2026-09-26):</b> trước đây còn SOURCE 3 đếm
@@ -220,7 +219,7 @@ public class PlatformFeeCalculator {
                     base, feeRate, base.multiply(feeRate), true));
         }
 
-        // SOURCE 3: tiêu điểm (Q6). gross = phần điểm nạp × mệnh giá; dòng đảo mang số âm.
+        // SOURCE 3: hoàn tiền điểm khi đóng ví (§7.17) — dòng âm.
         for (RevenueLedger r : ledgerRepository.findByComplexIdAndSourceTypeInAndOccurredAtBetween(
                 rootId, POINT_SOURCES, from, to)) {
             BigDecimal base = r.getGrossAmount();
@@ -232,7 +231,7 @@ public class PlatformFeeCalculator {
     }
 
     private static final List<RevenueSourceType> POINT_SOURCES =
-            List.of(RevenueSourceType.POINT_REDEMPTION, RevenueSourceType.POINT_REDEMPTION_REVERSAL);
+            List.of(RevenueSourceType.POINT_REFUND);
 
     /**
      * Key bán lẻ tại quầy — loại DUY NHẤT thu tiền mà không có Invoice riêng.

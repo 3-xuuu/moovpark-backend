@@ -75,11 +75,6 @@ public class PointProgram extends BaseEntity {
     @Column(name = "topup_counter_enabled", nullable = false)
     private boolean topupCounterEnabled = true;
 
-    /** W5b: cho hoàn tiền điểm nạp (§4.3). Tắt khi tổ hợp có chính sách không hoàn. */
-    @Builder.Default
-    @Column(name = "refund_enabled", nullable = false)
-    private boolean refundEnabled = true;
-
     /** W6 (V30): ngân sách điểm thưởng học tập mỗi tháng của cả cây; {@code null} = không giới hạn. */
     @Column(name = "reward_monthly_budget_points")
     private Integer rewardMonthlyBudgetPoints;
@@ -95,6 +90,10 @@ public class PointProgram extends BaseEntity {
     /** W6 (V33): tối đa điểm mỗi lần giáo viên thưởng; {@code null} = không giới hạn riêng. */
     @Column(name = "teacher_reward_max_points")
     private Integer teacherRewardMaxPoints;
+
+    /** §7.17 (V41): điểm phúc lợi mỗi giáo viên nhận đầu mỗi tháng (điểm thưởng); {@code null} = tắt. */
+    @Column(name = "staff_allowance_points")
+    private Integer staffAllowancePoints;
 
     @Column(name = "face_value_locked_at")
     private LocalDateTime faceValueLockedAt;

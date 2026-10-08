@@ -54,6 +54,7 @@ class PointCloseOutFlowIT extends RoleAuditTestSupport {
 
     @Autowired ObjectMapper objectMapper;
     @Autowired PointWalletRepository walletRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @Autowired PointRewardRuleRepository ruleRepository;
     @Autowired PointRewardJob rewardJob;
     @Autowired ReportRepository reportRepository;
@@ -98,6 +99,11 @@ class PointCloseOutFlowIT extends RoleAuditTestSupport {
         assertEquals(1, result.get("cancelledTopups").asInt());
         assertThat(walletRepository.findAll().stream().filter(w -> w.getRootPartnerId().equals(s.complex().getId())))
                 .allMatch(w -> w.getPaidBalance() == 0 && w.getBonusBalance() == 0);
+
+        // §7.17: doanh thu đã ghi lúc nạp — hoàn tiền ghi dòng âm.
+        assertEquals(0, new java.math.BigDecimal("-500000").compareTo(jdbcTemplate.queryForObject(
+                "SELECT SUM(gross_amount) FROM revenue_ledger WHERE complex_id = ? AND source_type = 'POINT_REFUND'",
+                java.math.BigDecimal.class, s.complex().getId())));
 
         JsonNode again = json(call(post("/api/partner/points/close-out").content(reason), s.owner(), 200));
         assertEquals(0, again.get("refundedWallets").asInt());
