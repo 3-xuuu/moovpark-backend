@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.models.PlanLimit;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.QuotaSnapshot;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.ResolvedQuota;
@@ -24,6 +25,8 @@ public record PlanUsageResponse(
         Quota jobPosts,
         Quota urgentJobPosts,
         Quota attachmentStorageMb,
+        /** Chi nhánh con của root (CENTER mua gói bị giới hạn partnerQuota). */
+        Quota branches,
         boolean allowMoovpass,
         boolean allowEvents,
         boolean allowRecruitment,
@@ -48,6 +51,12 @@ public record PlanUsageResponse(
     public record Quota(int limit, long used, int remaining, boolean unlimited) {
         static Quota from(ResolvedQuota q) {
             return new Quota(q.limit(), q.current(), q.remaining(), q.unlimited());
+        }
+
+        static Quota of(int limit, long used) {
+            boolean unlimited = PlanLimit.isUnlimited(limit);
+            int remaining = unlimited ? Integer.MAX_VALUE : (int) Math.max(0, limit - used);
+            return new Quota(limit, used, remaining, unlimited);
         }
     }
 
@@ -75,6 +84,7 @@ public record PlanUsageResponse(
                 Quota.from(s.quota(QuotaResource.JOB_POST)),
                 Quota.from(s.quota(QuotaResource.JOB_POST_URGENT)),
                 Quota.from(s.quota(QuotaResource.ATTACHMENT_STORAGE_MB)),
+                Quota.of(s.branchLimit(), s.branchCount()),
                 s.feature(PlanFeature.MOOVPASS),
                 s.feature(PlanFeature.EVENTS),
                 allowRecruitment,

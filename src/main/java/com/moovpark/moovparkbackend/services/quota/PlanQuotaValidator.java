@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.PlanLimit;
 import com.moovpark.moovparkbackend.models.PlanPricing;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -215,14 +216,39 @@ public class PlanQuotaValidator {
             features.put(f, ctx.limit() == null || f.allowedIn(ctx.limit()));
         }
 
-        return new QuotaSnapshot(ctx.planDisplayName(), quotas, features);
+        int branchLimit = branchLimit(ctx.root());
+        long branchCount = PlanLimit.isUnlimited(branchLimit) ? 0 : partnerRepository.countByParentId(ctx.rootId());
+
+        return new QuotaSnapshot(ctx.planDisplayName(), quotas, features, branchLimit, branchCount);
+    }
+
+    /**
+     * Số chi nhánh con tối đa của root (-1 = không giới hạn). Mirror check trong
+     * PartnerServiceImpl.addSubPartner: chỉ CENTER mua gói (Trial/Pro/Plus) bị giới hạn bởi
+     * partnerQuota; COMPLEX và CENTER Hyper License không giới hạn. partnerQuota null → 0
+     * (addSubPartner cũng chặn trường hợp này).
+     */
+    private static int branchLimit(Partner root) {
+        boolean limited = root.getType() == PartnerType.CENTER
+                && PlanType.fromDisplayName(root.getPlanName()) != PlanType.HYPER_LICENSE;
+        if (!limited) return -1;
+        return root.getPartnerQuota() == null ? 0 : root.getPartnerQuota();
     }
 
     /** Toan bo trang thai quota + feature cua 1 partner tai 1 thoi diem. */
     public record QuotaSnapshot(
             String planDisplayName,
             java.util.Map<QuotaResource, ResolvedQuota> quotas,
-            java.util.Map<PlanFeature, Boolean> features) {
+            java.util.Map<PlanFeature, Boolean> features,
+            /** Chi nhánh con: tách khỏi QuotaResource vì trần nằm trên Partner, không ở plan_limits. */
+            int branchLimit,
+            long branchCount) {
+
+        public QuotaSnapshot(String planDisplayName,
+                             java.util.Map<QuotaResource, ResolvedQuota> quotas,
+                             java.util.Map<PlanFeature, Boolean> features) {
+            this(planDisplayName, quotas, features, -1, 0);
+        }
 
         public ResolvedQuota quota(QuotaResource resource) {
             return quotas.get(resource);
