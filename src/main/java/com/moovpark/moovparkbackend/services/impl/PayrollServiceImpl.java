@@ -806,7 +806,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public void deleteDeductionRule(User caller, Integer ruleId) {
-        PayrollUnit unit = requireManager(caller).unit();
+        PayrollUnit unit = requireManagerWithPlan(caller).unit();
         PayrollDeductionRule rule = ruleRepository.findByIdAndPartnerId(ruleId, unit.nodeId())
                 .orElseThrow(() -> new ResourceNotFoundException("Deduction rule not found: " + ruleId));
         // Dòng đã sinh ở kỳ DRAFT sẽ bị gỡ ở lần đồng bộ kế; kỳ đã khoá giữ nguyên (sổ cái).
