@@ -22,7 +22,7 @@ services:
     #     bind localhost = an toan, khong ai brute-force tu ngoai).
     #   - Muc dich: SSH tunnel tu may dev vao xem DB bang GUI (HeidiSQL/DBeaver):
     #     gcloud ... -L 5433:localhost:5432 -N  ->  connect 127.0.0.1:5433.
-    #   - TUYET DOI khong doi thanh "5432:5432" (bo 127.0.0.1) -> se lo DB ra internet.
+    #   - TUYET DOI khong doi thanh "5432:5432" (bo 127.0.0.1) -> se lo DB ra internet.zz
     ports:
       - "127.0.0.1:5432:5432"
     # WHY mem_limit / mem_reservation:
