@@ -353,7 +353,7 @@ public class JobPostServiceImpl implements JobPostService {
         String code = country.trim().toUpperCase();
         if (code.length() != 2) {
             throw new BusinessException(
-                    "Country must be a 2-letter code (VN, SG, TH, ID, MY, CN) — received: \"" + country + "\".");
+                    "Country must be a 2-letter ISO 3166-1 code (e.g. VN, US, GB, JP) — received: \"" + country + "\".");
         }
         return code;
     }
