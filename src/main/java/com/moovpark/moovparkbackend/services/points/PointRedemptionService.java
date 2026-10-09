@@ -12,6 +12,8 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PayTokenPreview;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PayTokenView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PinStatusView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.ItemSoldRow;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.ShiftDayRow;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.ShiftSummaryView;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
@@ -407,12 +409,69 @@ public class PointRedemptionService {
 
         String currency = programService.findOpen(root.getId()).map(PointProgram::getCurrencyCode)
                 .orElse(done.isEmpty() ? null : done.get(0).getCurrencyCode());
+        List<PointOrderItem> doneLines = done.isEmpty() ? List.of()
+                : orderItemRepository.findByOrderIdInOrderByIdAsc(done.stream().map(PointOrder::getId).toList());
+        // `orders` đang mới trước: đơn đầu ca là phần tử cuối, đơn gần nhất là phần tử đầu.
         return new ShiftSummaryView(date, done.size(), orders.size() - done.size(),
                 done.stream().mapToInt(PointOrder::getTotalPoints).sum(),
                 done.stream().mapToInt(PointOrder::getPaidPoints).sum(),
                 done.stream().mapToInt(PointOrder::getBonusPoints).sum(),
                 done.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
-                topups.size(), cash, transfer, currency, toViews(orders));
+                topups.size(), cash, transfer, currency, toViews(orders),
+                orders.isEmpty() ? null : orders.get(orders.size() - 1).getCreatedAt(),
+                orders.isEmpty() ? null : orders.get(0).getCreatedAt(),
+                aggregateItems(doneLines));
+    }
+
+    /**
+     * Lịch sử ca của người đang đăng nhập: mỗi ngày có hoạt động một dòng, mới trước. Chỉ đọc đơn và lần nạp của chính
+     * mình ({@code staffUserId} / {@code createdByUserId}), nên thu ngân xem được mà không lộ việc của người khác.
+     */
+    @Transactional(readOnly = true)
+    public List<ShiftDayRow> shiftHistory(CallerContext ctx, Integer actorUserId, int days) {
+        Partner root = accessGuard.requirePointsRoot(ctx);
+        LocalDate today = LocalDate.now();
+        LocalDateTime from = today.minusDays(Math.min(Math.max(days, 1), 90) - 1L).atStartOfDay();
+        LocalDateTime to = today.plusDays(1).atStartOfDay().minusNanos(1);
+        Map<LocalDate, List<PointOrder>> ordersByDay = orderRepository
+                .findByStaffUserIdAndRootPartnerIdAndCreatedAtBetweenOrderByCreatedAtDesc(actorUserId, root.getId(), from, to)
+                .stream().collect(Collectors.groupingBy(o -> o.getCreatedAt().toLocalDate()));
+        Map<LocalDate, List<PointTopup>> topupsByDay = topupRepository
+                .findByCreatedByUserIdAndRootPartnerIdAndChannelAndStatusAndPaidAtBetween(actorUserId, root.getId(),
+                        PointTopupChannel.COUNTER, PointTopupStatus.PAID, from, to)
+                .stream().collect(Collectors.groupingBy(t -> t.getPaidAt().toLocalDate()));
+        java.util.TreeSet<LocalDate> dates = new java.util.TreeSet<>(java.util.Comparator.reverseOrder());
+        dates.addAll(ordersByDay.keySet());
+        dates.addAll(topupsByDay.keySet());
+        return dates.stream().map(d -> {
+            List<PointOrder> all = ordersByDay.getOrDefault(d, List.of());
+            List<PointOrder> done = all.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
+            List<PointTopup> tops = topupsByDay.getOrDefault(d, List.of());
+            return new ShiftDayRow(d, done.size(), all.size() - done.size(),
+                    done.stream().mapToInt(PointOrder::getTotalPoints).sum(),
+                    done.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
+                    tops.size(),
+                    tops.stream().map(PointTopup::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        }).toList();
+    }
+
+    /** Gộp dòng đơn theo món (hoặc theo tên với dòng "nhập số điểm"), bán nhiều điểm nhất trước. */
+    static List<ItemSoldRow> aggregateItems(List<PointOrderItem> lines) {
+        Map<String, int[]> totals = new java.util.LinkedHashMap<>();
+        Map<String, Integer> ids = new java.util.HashMap<>();
+        Map<String, String> names = new java.util.HashMap<>();
+        for (PointOrderItem l : lines) {
+            String key = l.getItemId() != null ? "i" + l.getItemId() : "n" + l.getNameSnapshot();
+            int[] t = totals.computeIfAbsent(key, k -> new int[2]);
+            t[0] += l.getQuantity();
+            t[1] += l.getUnitPoints() * l.getQuantity();
+            ids.put(key, l.getItemId());
+            names.put(key, l.getNameSnapshot());
+        }
+        return totals.entrySet().stream()
+                .map(e -> new ItemSoldRow(ids.get(e.getKey()), names.get(e.getKey()), e.getValue()[0], e.getValue()[1]))
+                .sorted(java.util.Comparator.comparingInt(ItemSoldRow::points).reversed())
+                .toList();
     }
 
     // ═════════════════════════════ helpers ═════════════════════════════

@@ -182,7 +182,47 @@ public class PointResponses {
             BigDecimal cashTopupAmount,
             BigDecimal transferTopupAmount,
             String currencyCode,
-            List<OrderView> orders
+            List<OrderView> orders,
+            LocalDateTime firstOrderAt,
+            LocalDateTime lastOrderAt,
+            List<ItemSoldRow> items
+    ) {}
+
+    /** Một món đã bán trong kỳ / ca (đơn đã huỷ không tính). {@code itemId} null = dòng "nhập số điểm". */
+    public record ItemSoldRow(Integer itemId, String name, int quantity, int points) {}
+
+    /** Một ngày làm việc của nhân viên đang đăng nhập (lịch sử ca). */
+    public record ShiftDayRow(
+            LocalDate date,
+            int orderCount,
+            int voidedCount,
+            int totalPoints,
+            BigDecimal moneyValue,
+            int counterTopupCount,
+            BigDecimal counterTopupAmount
+    ) {}
+
+    public record SalesDayRow(LocalDate date, int orderCount, int totalPoints, BigDecimal moneyValue) {}
+
+    public record SalesStaffRow(
+            Integer userId, String name, int orderCount, int voidedCount, int totalPoints, BigDecimal moneyValue
+    ) {}
+
+    /** Báo cáo bán hàng cho chủ / kế toán / chủ khu: theo ngày, theo món, theo nhân viên. */
+    public record SalesReportView(
+            LocalDate from,
+            LocalDate to,
+            String unitName,
+            String currencyCode,
+            int orderCount,
+            int voidedCount,
+            int totalPoints,
+            int paidPoints,
+            int bonusPoints,
+            BigDecimal moneyValue,
+            List<SalesDayRow> byDay,
+            List<ItemSoldRow> byItem,
+            List<SalesStaffRow> byStaff
     ) {}
 
     /** Một dòng lịch sử ví trên app. */

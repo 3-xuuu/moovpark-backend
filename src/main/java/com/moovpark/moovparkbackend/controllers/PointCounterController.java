@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.request.PointRequests.ResolvePayTokenReq
 import com.moovpark.moovparkbackend.dto.request.PointRequests.VoidOrderRequest;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PayTokenPreview;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.ShiftDayRow;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.ShiftSummaryView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupView;
 import com.moovpark.moovparkbackend.models.User;
@@ -15,6 +16,7 @@ import com.moovpark.moovparkbackend.services.points.PointTopupService;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
+import java.util.List;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -87,5 +89,12 @@ public class PointCounterController {
             @AuthenticationPrincipal User user) {
         return redemptionService.shiftSummary(callerContextService.resolve(user), user.getId(),
                 date != null ? date : LocalDate.now());
+    }
+
+    @Operation(summary = "Daily history of the caller's own shifts (last N days, default 30, max 90)")
+    @GetMapping("/shift-history")
+    public List<ShiftDayRow> shiftHistory(@RequestParam(defaultValue = "30") int days,
+                                          @AuthenticationPrincipal User user) {
+        return redemptionService.shiftHistory(callerContextService.resolve(user), user.getId(), days);
     }
 }

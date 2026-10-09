@@ -112,6 +112,17 @@ public class PointAdminController {
                 .body(csv);
     }
 
+    @Operation(summary = "Sales report: by day, by item, by staff (owner / accountant; zone owners see their zone)")
+    @GetMapping("/reports/sales")
+    public com.moovpark.moovparkbackend.dto.response.PointResponses.SalesReportView salesReport(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer sellerNodeId,
+            @AuthenticationPrincipal User user) {
+        return adminService.salesReport(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to),
+                sellerNodeId);
+    }
+
     @Operation(summary = "Paid top-ups in a period (owner / accountant)")
     @GetMapping("/topups")
     public TopupPage topups(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

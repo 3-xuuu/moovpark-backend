@@ -189,6 +189,57 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Ca + báo cáo bán hàng (§7.18): chốt ca có món đã bán, lịch sử ca theo ngày, admin xem theo ngày / món / nhân viên")
+    void shiftHistoryAndSalesReport() throws Exception {
+        Shop s = shop("PtRep");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        User cashier = staffOf(s.complex(), StaffRole.CASHIER);
+        User reception = staffOf(s.complex(), StaffRole.RECEPTION);
+
+        charge(cashier, s.complex().getId(), token(parent, 200), "r1-" + uid(), s.cake(), 2, 201);
+        JsonNode mistake = charge(cashier, s.complex().getId(), token(parent, 200), "r2-" + uid(), s.drink(), 1, 201);
+        call(post("/api/partner/points/pos/orders/" + mistake.get("id").asInt() + "/void")
+                .content("{\"reason\":\"Nhầm\"}"), cashier, 200);
+        charge(ownerUserOf(s.leased()), s.leased().getId(), token(parent, 200), "r4-" + uid(), s.robot(), 1, 201);
+
+        JsonNode shift = json(call(get("/api/partner/points/pos/shift-summary"), cashier, 200));
+        assertThat(shift.get("orderCount").asInt()).isEqualTo(1);
+        assertThat(shift.get("voidedCount").asInt()).isEqualTo(1);
+        assertThat(shift.get("items")).hasSize(1);
+        assertThat(shift.get("items").get(0).get("quantity").asInt()).isEqualTo(2);
+        assertThat(shift.get("firstOrderAt").isNull()).isFalse();
+        assertThat(shift.get("lastOrderAt").isNull()).isFalse();
+
+        JsonNode history = json(call(get("/api/partner/points/pos/shift-history"), cashier, 200));
+        assertThat(history).hasSize(1);
+        assertThat(history.get(0).get("orderCount").asInt()).isEqualTo(1);
+        assertThat(history.get(0).get("voidedCount").asInt()).isEqualTo(1);
+        assertThat(json(call(get("/api/partner/points/pos/shift-history?days=7"), reception, 200))).isEmpty();
+
+        // Admin: chủ + kế toán thấy cả tổ hợp; chủ khu chỉ khu mình; lễ tân, thu ngân không có quyền.
+        JsonNode all = json(call(get("/api/partner/points/reports/sales"), ownerUserOf(s.complex()), 200));
+        assertThat(all.get("orderCount").asInt()).isEqualTo(2);
+        assertThat(all.get("voidedCount").asInt()).isEqualTo(1);
+        assertThat(all.get("byItem")).hasSize(2);
+        assertThat(all.get("byDay")).hasSize(1);
+        JsonNode cashierRow = null;
+        for (JsonNode row : all.get("byStaff")) {
+            if (row.get("userId").asInt() == cashier.getId()) cashierRow = row;
+        }
+        assertThat(cashierRow).isNotNull();
+        assertThat(cashierRow.get("voidedCount").asInt()).isEqualTo(1);
+        assertThat(cashierRow.get("orderCount").asInt()).isEqualTo(1);
+        assertThat(json(call(get("/api/partner/points/reports/sales?sellerNodeId=" + s.leased().getId()),
+                staffOf(s.complex(), StaffRole.ACCOUNTANT), 200)).get("orderCount").asInt()).isEqualTo(1);
+        JsonNode zone = json(call(get("/api/partner/points/reports/sales"), ownerUserOf(s.leased()), 200));
+        assertThat(zone.get("orderCount").asInt()).isEqualTo(1);
+        assertThat(zone.get("byItem")).hasSize(1);
+        call(get("/api/partner/points/reports/sales"), reception, 403);
+        call(get("/api/partner/points/reports/sales"), cashier, 403);
+    }
+
+    @Test
     @DisplayName("Thu ngân (V42): trừ điểm + huỷ đơn của mình trong quầy được giao; không nạp điểm, không xem ví khách")
     void cashierRules() throws Exception {
         Shop s = shop("PtCash");

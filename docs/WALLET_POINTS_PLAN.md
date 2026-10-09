@@ -1044,7 +1044,15 @@ trò này. Màn quầy: lưới món có ảnh, ô tìm, lọc theo nhóm, giá 
 `staff.roles.CASHIER`, `roles.CASHIER`, `points.pos.searchItems`, `points.pos.allCategories`. Script `verify-role-permissions`
 và `verify-admin-edge-guard` có ca thu ngân.
 
-**Chưa làm / ngoài phạm vi:** thống kê theo từng món cho chủ và kế toán (tab riêng), kho xuất nhập tồn (chờ user xác nhận
+**Ca và báo cáo bán hàng (2026-10-09, cùng §7.18):** chưa có khái niệm "mở / đóng ca" — một ca = một ngày làm việc của một
+nhân viên. BE: `ShiftSummaryView` thêm `firstOrderAt`, `lastOrderAt`, `items` (món đã bán); `GET /pos/shift-history?days=`
+(lịch sử ca của chính mình, tối đa 90 ngày); `GET /reports/sales?from&to&sellerNodeId` (`PointAdminService.salesReport`:
+theo ngày, theo món, theo nhân viên; chủ + kế toán mọi quầy, chủ khu chỉ khu mình, lễ tân + thu ngân 403). Đơn đã huỷ không
+vào doanh số, chỉ đếm ở cột Huỷ của nhân viên tạo đơn. Web: quầy có hai tab Bán hàng / Ca làm việc (`shifts-panel.tsx`: chi
+tiết một ngày + lịch sử 30 ngày); hub Ví điểm có tab Bán hàng (`sales-tab.tsx`) cho chủ, kế toán, chủ khu. Test:
+`PointRedemptionFlowIT.shiftHistoryAndSalesReport`.
+
+**Chưa làm / ngoài phạm vi:** xuất CSV báo cáo bán hàng, giá vốn / lãi gộp, kho xuất nhập tồn (chờ user xác nhận
 nhu cầu, cần plan riêng), thu tiền mặt / thẻ trực tiếp ở quầy không qua ví (user chốt: chỉ trừ điểm từ ví khách).
 
 ---

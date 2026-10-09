@@ -3,7 +3,11 @@ package com.moovpark.moovparkbackend.services.points;
 import com.moovpark.moovparkbackend.dto.request.PointRequests.AdjustWalletRequest;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.CustomerView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.LedgerEntryView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.ItemSoldRow;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderPage;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.SalesDayRow;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.SalesReportView;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.SalesStaffRow;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PointsSummaryView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.SellerSummary;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupPage;
@@ -99,6 +103,7 @@ public class PointAdminService {
     private final ParentRepository parentRepository;
     private final TeacherRepository teacherRepository;
     private final PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.UserRepository userRepository;
     private final PhoneBlindIndex phoneBlindIndex;
     private final EntityManager entityManager;
 
@@ -284,6 +289,50 @@ public class PointAdminService {
                 orders.stream().mapToInt(PointOrder::getBonusPoints).sum(),
                 orders.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
                 bySeller);
+    }
+
+    /**
+     * Báo cáo bán hàng (§7.18): theo ngày, theo món, theo nhân viên. Chủ tổ hợp / kế toán xem mọi quầy (lọc tuỳ chọn),
+     * chủ khu chỉ khu mình — cùng phạm vi với {@link #orders}. Đơn đã huỷ không vào doanh số, chỉ được đếm ở cột "huỷ"
+     * của nhân viên đã tạo đơn.
+     */
+    @Transactional(readOnly = true)
+    public SalesReportView salesReport(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId) {
+        Scope scope = requireOrderScope(ctx, sellerNodeId);
+        Partner root = scope.root();
+        PointProgram program = programService.requireProgram(root.getId());
+        List<PointOrder> all = orderRepository.findAllInRange(root.getId(), from.atStartOfDay(), endOf(to),
+                scope.sellerNodeId());
+        List<PointOrder> done = all.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
+        List<PointOrderItem> lines = done.isEmpty() ? List.of()
+                : orderItemRepository.findByOrderIdInOrderByIdAsc(done.stream().map(PointOrder::getId).toList());
+
+        java.util.TreeMap<LocalDate, List<PointOrder>> doneByDay = done.stream().collect(Collectors.groupingBy(
+                o -> o.getCreatedAt().toLocalDate(), java.util.TreeMap::new, Collectors.toList()));
+        List<SalesDayRow> byDay = doneByDay.entrySet().stream().map(e -> new SalesDayRow(e.getKey(), e.getValue().size(),
+                e.getValue().stream().mapToInt(PointOrder::getTotalPoints).sum(),
+                e.getValue().stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add))).toList();
+
+        Map<Integer, List<PointOrder>> byStaffId = all.stream()
+                .collect(Collectors.groupingBy(PointOrder::getStaffUserId, LinkedHashMap::new, Collectors.toList()));
+        Map<Integer, String> staffNames = userRepository.findAllById(byStaffId.keySet()).stream()
+                .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.User::getId,
+                        u -> u.getFullName() != null ? u.getFullName() : u.getUsername()));
+        List<SalesStaffRow> byStaff = byStaffId.entrySet().stream().map(e -> {
+            List<PointOrder> mine = e.getValue();
+            List<PointOrder> mineDone = mine.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
+            return new SalesStaffRow(e.getKey(), staffNames.get(e.getKey()), mineDone.size(), mine.size() - mineDone.size(),
+                    mineDone.stream().mapToInt(PointOrder::getTotalPoints).sum(),
+                    mineDone.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add));
+        }).sorted(java.util.Comparator.comparingInt(SalesStaffRow::totalPoints).reversed()).toList();
+
+        return new SalesReportView(from, to, program.getUnitName(), program.getCurrencyCode(),
+                done.size(), all.size() - done.size(),
+                done.stream().mapToInt(PointOrder::getTotalPoints).sum(),
+                done.stream().mapToInt(PointOrder::getPaidPoints).sum(),
+                done.stream().mapToInt(PointOrder::getBonusPoints).sum(),
+                done.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
+                byDay, PointRedemptionService.aggregateItems(lines), byStaff);
     }
 
     /**
