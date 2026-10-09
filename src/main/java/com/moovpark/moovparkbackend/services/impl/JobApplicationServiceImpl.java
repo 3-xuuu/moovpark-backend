@@ -620,6 +620,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             case ACCOUNTANT -> UserRole.ACCOUNTANT;
             case HR -> UserRole.HR;
             case GATE_SCANNER -> UserRole.GATE_SCANNER;
+            case CASHIER -> UserRole.CASHIER;
         };
     }
 

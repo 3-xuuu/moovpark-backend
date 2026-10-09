@@ -16,6 +16,7 @@ public enum UserRole {
     ACCOUNTANT,         // Kế toán center/complex — quản lý hóa đơn của tenant
     HR,                 // Nhân sự center/complex — quản lý tin tuyển dụng + ứng viên (KHÁC SALES = phễu tuyển sinh phụ huynh)
     GATE_SCANNER,       // Nhân viên quét cổng MoovPass (App)
+    CASHIER,            // Thu ngân quầy ví điểm — chỉ trừ điểm / huỷ đơn của mình (Web)
     TEACHER,            // Giáo viên (mobile app)
     PARENT              // Phụ huynh (mobile app)
 }

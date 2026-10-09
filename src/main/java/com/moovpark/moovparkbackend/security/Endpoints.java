@@ -712,6 +712,14 @@ public class Endpoints {
     };
 
     /**
+     * Ví điểm — phần thu ngân (CASHIER) được ĐỌC ngoài quầy: tên / mệnh giá điểm và danh mục món để bán.
+     * Phải khai TRƯỚC {@link #POINTS_ROUTES}. Gói nạp, ví khách, đơn, báo cáo: không nằm ở đây.
+     */
+    public static final String[] POINTS_CASHIER_READ_ROUTES = {
+            "/api/partner/points/program", "/api/partner/points/catalog",
+    };
+
+    /**
      * Ví điểm — thao tác trên ví khách (W4: khoá / mở, điều chỉnh; §7.17: huỷ lần nạp nhầm). Lễ tân gắn tổ hợp khoá
      * ví được, kế toán điều chỉnh / huỷ lần nạp được — nên phải khai TRƯỚC {@link #POINTS_ROUTES} (ghi chỉ tài khoản
      * chủ). Service chặn tiếp theo vai trò + node.

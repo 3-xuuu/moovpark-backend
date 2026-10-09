@@ -11,7 +11,8 @@ public enum StaffRole {
     SALES,          // Kinh doanh — quản lý bán hàng, marketplace
     ACCOUNTANT,     // Kế toán — quản lý hóa đơn (học phí/MoovPass + lịch sử mua gói)
     HR,             // Nhân sự — đăng tin tuyển dụng, hồ sơ ứng viên, phỏng vấn, hire
-    GATE_SCANNER;   // Nhân viên quét cổng — scan MoovPass tại điểm vào
+    GATE_SCANNER,   // Nhân viên quét cổng — scan MoovPass tại điểm vào
+    CASHIER;        // Thu ngân — chỉ trừ điểm ví tại quầy (không nạp điểm, không xem ví khách)
 
     /**
      * Vai trò mà HR được phép cấp / sửa / hire (ROLE-AUDIT H5).

@@ -46,6 +46,7 @@ public class PointConfigController {
 
     @Operation(summary = "Points program of the caller's complex (defaults when not set up yet)")
     @GetMapping("/program")
+    @PreAuthorize("hasAnyRole('COMPLEX','CENTER','PARTNER','RECEPTION','ACCOUNTANT','CASHIER')")
     public ProgramView getProgram(@AuthenticationPrincipal User user) {
         return programService.get(callerContextService.resolve(user));
     }
@@ -92,6 +93,7 @@ public class PointConfigController {
 
     @Operation(summary = "Catalog items; zone accounts see only their own zone's items")
     @GetMapping("/catalog")
+    @PreAuthorize("hasAnyRole('COMPLEX','CENTER','PARTNER','RECEPTION','ACCOUNTANT','CASHIER')")
     public List<CatalogItemView> listCatalog(@RequestParam(required = false) Integer zoneId,
                                              @RequestParam(defaultValue = "false") boolean includeInactive,
                                              @AuthenticationPrincipal User user) {

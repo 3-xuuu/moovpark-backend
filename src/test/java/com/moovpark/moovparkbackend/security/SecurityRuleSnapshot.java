@@ -28,10 +28,10 @@ final class SecurityRuleSnapshot {
 
     private SecurityRuleSnapshot() {}
 
-    /** Toàn bộ 14 vai trò hệ thống (UserRole enum) — dùng làm "PUBLIC/AUTHENTICATED = mọi vai trò". */
+    /** Toàn bộ 15 vai trò hệ thống (UserRole enum) — dùng làm "PUBLIC/AUTHENTICATED = mọi vai trò". */
     static final Set<String> ALL_ROLES = Set.of(
             "SYSTEM_ADMIN", "SYSTEM_ACCOUNTANT", "SYSTEM_SALES", "CENTER", "COMPLEX", "PARTNER",
-            "RECEPTION", "ACADEMIC", "SALES", "ACCOUNTANT", "HR", "GATE_SCANNER", "TEACHER", "PARENT");
+            "RECEPTION", "ACADEMIC", "SALES", "ACCOUNTANT", "HR", "GATE_SCANNER", "CASHIER", "TEACHER", "PARENT");
 
     static final String[] STAFF_ROLES =
             {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR"};

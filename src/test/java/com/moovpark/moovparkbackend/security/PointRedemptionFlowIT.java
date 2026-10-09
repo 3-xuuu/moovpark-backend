@@ -189,6 +189,42 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Thu ngân (V42): trừ điểm + huỷ đơn của mình trong quầy được giao; không nạp điểm, không xem ví khách")
+    void cashierRules() throws Exception {
+        Shop s = shop("PtCash");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+
+        User cashier = staffOf(s.complex(), StaffRole.CASHIER);
+        JsonNode order = charge(cashier, s.complex().getId(), token(parent, 200), "c1-" + uid(), s.cake(), 1, 201);
+        String voidUrl = "/api/partner/points/pos/orders/" + order.get("id").asInt() + "/void";
+        call(post(voidUrl).content("{\"reason\":\"Bấm nhầm\"}"), staffOf(s.complex(), StaffRole.CASHIER), 403);
+        assertThat(json(call(post(voidUrl).content("{\"reason\":\"Bấm nhầm\"}"), cashier, 200)).get("status").asText())
+                .isEqualTo("VOIDED");
+        call(get("/api/partner/points/pos/shift-summary"), cashier, 200);
+
+        // Phạm vi quầy: thu ngân gắn khu chỉ trừ ở quầy của khu mình.
+        User zoneCashier = staffOf(s.leased(), StaffRole.CASHIER);
+        charge(zoneCashier, s.complex().getId(), token(parent, 100), "c2-" + uid(), s.drink(), 1, 403);
+        charge(zoneCashier, s.leased().getId(), token(parent, 200), "c3-" + uid(), s.robot(), 1, 201);
+
+        // Đọc đủ để dựng màn quầy: chương trình + danh mục. Gói nạp, ví khách, đơn, báo cáo: không.
+        call(get("/api/partner/points/program"), cashier, 200);
+        call(get("/api/partner/points/catalog"), cashier, 200);
+        // Danh sách khu để chọn quầy (thu ngân gắn tổ hợp thấy mọi khu; gắn khu chỉ thấy khu mình).
+        call(get("/api/partners/zones"), cashier, 200);
+        call(get("/api/partners/zones"), zoneCashier, 200);
+        call(get("/api/partner/points/packages"), cashier, 403);
+        call(get("/api/partner/points/customers?q=abc"), cashier, 403);
+        call(get("/api/partner/points/orders"), cashier, 403);
+        call(get("/api/partner/points/reports/summary"), cashier, 403);
+        call(post("/api/partner/points/pos/topups").content("{\"ownerType\":\"PARENT\",\"ownerId\":1,\"packageId\":1,"
+                + "\"paymentMethod\":\"CASH\",\"requestKey\":\"cashier-" + uid() + "\"}"), cashier, 403);
+        // Ghi cấu hình vẫn chỉ tài khoản chủ.
+        call(put("/api/partner/points/program").content("{}"), cashier, 403);
+    }
+
+    @Test
     @DisplayName("Huỷ đơn: lễ tân huỷ đơn của mình; thưởng về đúng lô cũ, doanh thu đảo; người khác bị chặn, kế toán hoàn được")
     void voidRules() throws Exception {
         Shop s = shop("PtVoid");

@@ -36,7 +36,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/partner/points/pos")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('COMPLEX','CENTER','PARTNER','RECEPTION','ACCOUNTANT')")
+@PreAuthorize("hasAnyRole('COMPLEX','CENTER','PARTNER','RECEPTION','ACCOUNTANT','CASHIER')")
 @Tag(name = "Partner - Points counter", description = "Points counter: top up at the desk")
 public class PointCounterController {
 
@@ -47,6 +47,7 @@ public class PointCounterController {
     @Operation(summary = "Top up a parent / teacher wallet at the counter after collecting cash or a transfer")
     @PostMapping("/topups")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('COMPLEX','CENTER','PARTNER','RECEPTION','ACCOUNTANT')")
     public TopupView counterTopup(@Valid @RequestBody CounterTopupRequest request,
                                   @AuthenticationPrincipal User user) {
         return topupService.counterTopup(callerContextService.resolve(user), user.getId(), request);

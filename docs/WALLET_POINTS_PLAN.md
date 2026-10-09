@@ -32,6 +32,7 @@
 | W6+ | Dọn ví cũ ở FE, nhãn trung tính, thưởng theo báo cáo học tập, đóng ví + hoàn hàng loạt | ✅ Code xong 2026-10-06, commit trên máy, chưa push (BE `f1f09cc`, admin web `5543d69c`, family-web `d0379a9`, mobile-rn `9bdd06b`) · không migration · chi tiết §7.15 |
 | W6++ | Xoá ví cũ ở BE + bảng, dịch tự động tên của ví điểm | ✅ Code xong 2026-10-06, full suite 1073 test xanh, push 2026-10-06 (admin web `3f11ae44`, family-web `fc7b2df`, teacher-web `0541ddf`, mobile-rn `81d1078`) · migration **V36** (xoá bảng, KHÔNG hoàn tác) + **V37** · chi tiết §7.16 |
 | W8 | Đổi mô hình tiền: doanh thu + hoá đơn lúc nạp, bỏ hoàn tiền lẻ, huỷ lần nạp nhầm, điểm phúc lợi giáo viên | ✅ Code xong 2026-10-08, commit trên máy, chưa push · migration **V41** · chi tiết §7.17 |
+| W9 | Vai trò **Thu ngân** (`CASHIER`) + màn quầy kiểu POS siêu thị | ✅ Code xong 2026-10-09, commit trên máy, full suite 1194 test xanh · migration **V42** · chi tiết §7.18 |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
@@ -1014,6 +1015,37 @@ Code: BE `RevenueLedgerServiceImpl`, `PointTopupService` (`settle`, `voidPaid`),
 bằng `foldPointSources`, tab Giao dịch / Ví khách / Cài đặt); family-web, teacher-web, mobile-rn (nhãn sổ `TOPUP_VOID`,
 `STAFF_GRANT`, câu không hoàn tiền). Test: `PointAdminFlowIT` (huỷ nạp, `POINT_TOPUP_SPENT`, phúc lợi),
 `PointTopupFlowIT`, `PointRedemptionFlowIT` (dòng bù, tổng cây = tiền nạp), `PointMoovPassFlowIT`, `PointCloseOutFlowIT`.
+
+### 7.18 Vai trò Thu ngân và màn quầy kiểu POS (2026-10-09)
+
+Chủ tổ hợp muốn một tài khoản chỉ để đứng quầy: đăng nhập vào là thấy ngay các món và trừ điểm của khách, không thấy
+gì khác. Q9 ("lễ tân làm quầy") vẫn đúng cho lễ tân; **thêm** vai trò `CASHIER` cho người chỉ đứng quầy.
+
+**Quyền (user chốt 2026-10-09):**
+- Được: quét QR khách, chọn món, trừ điểm, **huỷ đơn do chính mình tạo trong 15 phút** (cùng luật lễ tân, `SELF_VOID_WINDOW`),
+  xem chốt ca của mình, đọc chương trình điểm + danh mục món.
+- Không: **nạp điểm** (tiền nạp về két quầy tổ hợp, lễ tân / kế toán giữ), tra cứu hay khoá ví khách, xem gói nạp, đơn của
+  người khác, báo cáo, sửa món hay giá.
+- Phạm vi quầy như lễ tân: gắn tổ hợp thì mọi quầy trong tổ hợp, gắn khu thì chỉ quầy của khu. Chỉ chủ tổ hợp tạo được
+  thu ngân (không nằm trong `StaffRole.HR_ASSIGNABLE`).
+
+**BE** (migration **V42** sửa CHECK `ck_user_roles_roles` + `ck_staffs_role`; enum `StaffRole` / `UserRole`; `StaffServiceImpl`
+và `JobApplicationServiceImpl` ánh xạ role): `SecurityConfig` mở `POINTS_POS_ROUTES` cho `CASHIER` và thêm
+`Endpoints.POINTS_CASHIER_READ_ROUTES` (GET `/program`, `/catalog`). `PointCounterController`: cả controller mở cho `CASHIER`,
+riêng `POST /topups` bị `@PreAuthorize` loại thu ngân ra (service cũng chặn qua `COUNTER_ROLES`). `PointConfigController`:
+chỉ `getProgram` và `listCatalog` mở. `PointRedemptionService.requireSeller` / `assertMayVoid` coi `CASHIER` như lễ tân.
+`PartnerController.listZones` mở cho `CASHIER` để chọn quầy. Test: `PointRedemptionFlowIT.cashierRules`.
+
+**Web** (moovpark-web): `UserRole.CASHIER`; `ROLE_DEFAULT_ROUTE` = `/admin/points/pos`; allow-list chỉ `/admin/points/pos` +
+đổi mật khẩu (hub `/admin/points` bị chặn). `(dashboard)/layout.tsx` đọc cookie ở server và dùng `CashierShell` (thanh trên
+gọn + toàn màn hình) cho thu ngân — không sidebar, bộ chọn khu, banner gói, chuông; các thứ đó gọi API mà BE không mở cho vai
+trò này. Màn quầy: lưới món có ảnh, ô tìm, lọc theo nhóm, giá quy ra tiền, thẻ hiện số lượng đã chọn; khách + đơn + chốt ca
+ở cột phải. Thu ngân không thấy panel nạp tại quầy và không thấy dòng tiền nạp trong chốt ca. Từ điển 8 ngôn ngữ:
+`staff.roles.CASHIER`, `roles.CASHIER`, `points.pos.searchItems`, `points.pos.allCategories`. Script `verify-role-permissions`
+và `verify-admin-edge-guard` có ca thu ngân.
+
+**Chưa làm / ngoài phạm vi:** thống kê theo từng món cho chủ và kế toán (tab riêng), kho xuất nhập tồn (chờ user xác nhận
+nhu cầu, cần plan riêng), thu tiền mặt / thẻ trực tiếp ở quầy không qua ví (user chốt: chỉ trừ điểm từ ví khách).
 
 ---
 

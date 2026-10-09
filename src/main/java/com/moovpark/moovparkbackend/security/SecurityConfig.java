@@ -304,8 +304,12 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.TENANT_INFRA_ROUTES).hasAnyRole("CENTER", "COMPLEX")
                         // Ví điểm — quầy (W2): lễ tân / kế toán ghi được; service kiểm node + vai trò.
                         // CENTER: chuỗi trung tâm Hyper (Q1, 2026-10-05) — PointsAccessGuard chặn CENTER gói khác.
+                        // CASHIER (V42): chỉ quầy trừ điểm + đọc chương trình / danh mục (POINTS_CASHIER_READ_ROUTES);
+                        // nạp điểm vẫn chặn ở controller + service.
                         .requestMatchers(Endpoints.POINTS_POS_ROUTES)
-                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT", "CASHIER")
+                        .requestMatchers(HttpMethod.GET, Endpoints.POINTS_CASHIER_READ_ROUTES)
+                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT", "CASHIER")
                         .requestMatchers(Endpoints.POINTS_WALLET_ROUTES)
                         .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         // Ví điểm (W1): đọc cho chủ + lễ tân + kế toán, ghi chỉ tài khoản chủ.

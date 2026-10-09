@@ -175,7 +175,7 @@ public class StaffServiceImpl implements StaffService {
                 Set<UserRole> synchronizedRoles = new java.util.HashSet<>(user.getRoles());
                 synchronizedRoles.removeAll(Set.of(
                         UserRole.RECEPTION, UserRole.ACADEMIC, UserRole.SALES,
-                        UserRole.ACCOUNTANT, UserRole.HR, UserRole.GATE_SCANNER));
+                        UserRole.ACCOUNTANT, UserRole.HR, UserRole.GATE_SCANNER, UserRole.CASHIER));
                 synchronizedRoles.add(mapToUserRole(request.role()));
                 user.setRoles(synchronizedRoles);
                 userRepository.save(user);
@@ -343,6 +343,7 @@ public class StaffServiceImpl implements StaffService {
             case ACCOUNTANT -> UserRole.ACCOUNTANT;
             case HR -> UserRole.HR;
             case GATE_SCANNER -> UserRole.GATE_SCANNER;
+            case CASHIER -> UserRole.CASHIER;
         };
     }
 

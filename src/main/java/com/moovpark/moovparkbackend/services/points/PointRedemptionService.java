@@ -419,7 +419,8 @@ public class PointRedemptionService {
 
     /**
      * Luật 11 (Q9): ai trừ điểm cho người bán nào. Chủ tổ hợp và lễ tân gắn tổ hợp: mọi quầy trong tổ hợp.
-     * Chủ khu và lễ tân gắn khu: chỉ quầy của khu mình — cùng luật phạm vi node với quét thẻ MoovPass. Kế
+     * Chủ khu và lễ tân gắn khu: chỉ quầy của khu mình — cùng luật phạm vi node với quét thẻ MoovPass. Thu ngân
+     * (CASHIER, V42) cùng phạm vi với lễ tân nhưng chỉ có trừ điểm / huỷ đơn của mình. Kế
      * toán, quét cổng, học vụ...: không trừ điểm.
      */
     private Partner requireSeller(CallerContext ctx, Partner root, Integer sellerNodeId) {
@@ -428,12 +429,12 @@ public class PointRedemptionService {
                         .filter(p -> root.getId().equals(p.getParentId()))
                         .orElseThrow(() -> new ResourceNotFoundException("Counter not found: #" + sellerNodeId));
         accessGuard.requireAllowedSeller(root, seller);
-        boolean reception = ctx.role() == StaffRole.RECEPTION;
+        boolean counterStaff = ctx.role() == StaffRole.RECEPTION || ctx.role() == StaffRole.CASHIER;
         boolean allowed = switch (ctx.persona()) {
             case ROOT_OWNER -> true;
-            case ROOT_STAFF -> reception;
+            case ROOT_STAFF -> counterStaff;
             case BRANCH_OWNER -> ctx.partnerId().equals(seller.getId());
-            case BRANCH_STAFF -> reception && ctx.partnerId().equals(seller.getId());
+            case BRANCH_STAFF -> counterStaff && ctx.partnerId().equals(seller.getId());
             default -> false;
         };
         if (!allowed) {
@@ -449,7 +450,8 @@ public class PointRedemptionService {
         boolean fresh = order.getCreatedAt() != null
                 && order.getCreatedAt().isAfter(LocalDateTime.now().minus(SELF_VOID_WINDOW));
         boolean zoneOwner = ctx.isBranchOwner() && ctx.partnerId().equals(order.getSellerNodeId());
-        boolean ownOrder = ctx.role() == StaffRole.RECEPTION && Objects.equals(order.getStaffUserId(), actorUserId);
+        boolean ownOrder = (ctx.role() == StaffRole.RECEPTION || ctx.role() == StaffRole.CASHIER)
+                && Objects.equals(order.getStaffUserId(), actorUserId);
         if ((zoneOwner || ownOrder) && fresh) return;
         throw new ForbiddenException(fresh
                 ? "You can only void your own orders."
