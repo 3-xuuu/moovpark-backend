@@ -52,6 +52,10 @@ public class PartnerInvoiceController {
     private final com.moovpark.moovparkbackend.repositories.EventRepository eventRepository;
     /** Đợt A: tên staff xác nhận — batch theo trang, không tra từng dòng. */
     private final com.moovpark.moovparkbackend.repositories.UserRepository userRepository;
+    /** Hoá đơn nạp điểm: lệnh nạp → ví → chủ ví (phụ huynh / giáo viên) để hiện tên người nạp. */
+    private final com.moovpark.moovparkbackend.repositories.PointTopupRepository pointTopupRepository;
+    private final com.moovpark.moovparkbackend.repositories.PointWalletRepository pointWalletRepository;
+    private final com.moovpark.moovparkbackend.services.points.PointOwnerResolver pointOwnerResolver;
 
     private static final Set<String> ALLOWED_EINVOICE_STATUS =
             Set.of("PENDING", "ISSUED", "FAILED");
@@ -110,8 +114,9 @@ public class PartnerInvoiceController {
         eventRepository.findAllById(eventRegs.stream().map(r -> r.getEventId())
                 .filter(java.util.Objects::nonNull).distinct().toList());
         Map<Integer, String> confirmerNames = resolveConfirmerNames(pageSlice);
+        Map<Integer, String> topupOwnerNames = resolvePointTopupOwnerNames(pageSlice);
         List<PartnerInvoiceItem> items = pageSlice.stream()
-                .map(inv -> toItem(inv, currency, confirmerNames))
+                .map(inv -> toItem(inv, currency, confirmerNames, topupOwnerNames))
                 .toList();
 
         return ResponseEntity.ok(new PartnerInvoicePage(items, safePage, safeSize, total, totalPages));
@@ -142,7 +147,7 @@ public class PartnerInvoiceController {
         invoice.setEinvoiceStatus(normalizedStatus);
         Invoice saved = invoiceRepository.save(invoice);
         return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
-                resolveConfirmerNames(List.of(saved))));
+                resolveConfirmerNames(List.of(saved)), resolvePointTopupOwnerNames(List.of(saved))));
     }
 
     /**
@@ -210,7 +215,36 @@ public class PartnerInvoiceController {
                         (a, b) -> a));
     }
 
-    private PartnerInvoiceItem toItem(Invoice inv, String currency, Map<Integer, String> confirmerNames) {
+    /**
+     * point_topups.id → tên chủ ví (phụ huynh hoặc giáo viên). Ví điểm là ví cả nhà, không gắn học sinh,
+     * nên hoá đơn nạp điểm chỉ có tên người nạp. Nạp theo lô: lệnh nạp, ví, rồi hồ sơ chủ ví
+     * (prefetchOwners) — nameOf() sau đó trúng cache cấp 1, không 1 câu mỗi dòng.
+     */
+    private Map<Integer, String> resolvePointTopupOwnerNames(List<Invoice> invoices) {
+        var topupIds = invoices.stream()
+                .map(Invoice::getPointTopupId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (topupIds.isEmpty()) return Map.of();
+        var topups = pointTopupRepository.findAllById(topupIds);
+        var wallets = pointWalletRepository.findAllById(topups.stream()
+                        .map(com.moovpark.moovparkbackend.models.PointTopup::getWalletId)
+                        .filter(java.util.Objects::nonNull).distinct().toList()).stream()
+                .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.PointWallet::getId, w -> w));
+        pointOwnerResolver.prefetchOwners(wallets.values());
+        Map<Integer, String> names = new java.util.HashMap<>();
+        for (var topup : topups) {
+            var wallet = wallets.get(topup.getWalletId());
+            if (wallet == null || wallet.getOwnerType() == null || wallet.getOwnerId() == null) continue;
+            String name = pointOwnerResolver.nameOf(wallet.getOwnerType(), wallet.getOwnerId());
+            if (name != null && !name.isBlank()) names.put(topup.getId(), name);
+        }
+        return names;
+    }
+
+    private PartnerInvoiceItem toItem(Invoice inv, String currency, Map<Integer, String> confirmerNames,
+                                      Map<Integer, String> topupOwnerNames) {
         boolean isRegistration = inv.getRegistrationRequestId() != null;
         boolean isTopUp = inv.getMoovPassKeyId() != null;
         boolean isGuestOrder = inv.getGuestOrderId() != null;
@@ -255,6 +289,8 @@ public class PartnerInvoiceController {
                 className = eventRepository.findById(registration.getEventId())
                         .map(com.moovpark.moovparkbackend.models.Event::getTitle).orElse(null);
             }
+        } else if (isPointTopup) {
+            parentName = topupOwnerNames.get(inv.getPointTopupId());
         }
 
         var bank = inv.getBankInfoSnapshot();
