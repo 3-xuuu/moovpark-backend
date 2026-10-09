@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 /**
  * Chương trình điểm của tổ hợp (docs/WALLET_POINTS_PLAN.md §3.1, W1): mệnh giá, tên đơn vị, hạn điểm
@@ -37,10 +38,49 @@ public class PointProgramService {
     private static final BigDecimal OTHER_FACE_VALUE = new BigDecimal("1.00");
     /** Q3: điểm thưởng hết hạn sau 90 ngày. */
     private static final int DEFAULT_BONUS_EXPIRY_DAYS = 90;
-    /** §4.2: QR tới 300 điểm (300.000đ) không cần PIN. Nước khác: không gợi ý — tổ hợp tự đặt. */
+    /** §4.2: QR tới 300 điểm (300.000đ) không cần PIN. Nước khác: {@link #FOREIGN_DEFAULTS}. */
     private static final int VND_NO_PIN_LIMIT_POINTS = 300;
-    /** Q13: trần mặc định 50.000.000đ tiền nạp mỗi ví (nâng từ 5 triệu 2026-10-09). Nước khác: không gợi ý trần. */
+    /** Q13: trần mặc định 50.000.000đ tiền nạp mỗi ví (nâng từ 5 triệu 2026-10-09). Nước khác: {@link #FOREIGN_DEFAULTS}. */
     private static final BigDecimal VND_MAX_BALANCE_MONEY = new BigDecimal("50000000");
+
+    /**
+     * Mặc định của nước khác (1 điểm = 1 đơn vị tiền): trần ≈ 2.000 USD, QR không PIN ≈ 10–15 USD, cùng
+     * mức với VN (50 triệu / 300 điểm). Số tròn cố định theo tiền tệ phổ biến — hệ thống chưa có tỷ giá
+     * cho mọi tiền tệ. Tiền tệ không có trong bảng: để trống, tổ hợp tự đặt.
+     */
+    private record ForeignDefaults(int maxBalancePoints, int noPinLimitPoints) {}
+
+    private static final Map<String, ForeignDefaults> FOREIGN_DEFAULTS = Map.ofEntries(
+            Map.entry("USD", new ForeignDefaults(2_000, 10)),
+            Map.entry("EUR", new ForeignDefaults(2_000, 10)),
+            Map.entry("GBP", new ForeignDefaults(1_500, 10)),
+            Map.entry("CHF", new ForeignDefaults(2_000, 10)),
+            Map.entry("SGD", new ForeignDefaults(2_500, 15)),
+            Map.entry("AUD", new ForeignDefaults(3_000, 20)),
+            Map.entry("NZD", new ForeignDefaults(3_000, 20)),
+            Map.entry("CAD", new ForeignDefaults(3_000, 15)),
+            Map.entry("JPY", new ForeignDefaults(300_000, 2_000)),
+            Map.entry("KRW", new ForeignDefaults(3_000_000, 15_000)),
+            Map.entry("CNY", new ForeignDefaults(15_000, 80)),
+            Map.entry("HKD", new ForeignDefaults(15_000, 80)),
+            Map.entry("TWD", new ForeignDefaults(60_000, 300)),
+            Map.entry("THB", new ForeignDefaults(70_000, 400)),
+            Map.entry("MYR", new ForeignDefaults(9_000, 50)),
+            Map.entry("IDR", new ForeignDefaults(30_000_000, 200_000)),
+            Map.entry("PHP", new ForeignDefaults(100_000, 600)),
+            Map.entry("INR", new ForeignDefaults(150_000, 1_000)),
+            Map.entry("AED", new ForeignDefaults(7_000, 40)),
+            Map.entry("SAR", new ForeignDefaults(7_000, 40)),
+            Map.entry("QAR", new ForeignDefaults(7_000, 40)),
+            Map.entry("ILS", new ForeignDefaults(7_000, 40)),
+            Map.entry("SEK", new ForeignDefaults(20_000, 100)),
+            Map.entry("NOK", new ForeignDefaults(20_000, 100)),
+            Map.entry("DKK", new ForeignDefaults(15_000, 80)),
+            Map.entry("PLN", new ForeignDefaults(8_000, 50)),
+            Map.entry("CZK", new ForeignDefaults(45_000, 250)),
+            Map.entry("MXN", new ForeignDefaults(35_000, 200)),
+            Map.entry("BRL", new ForeignDefaults(10_000, 60)),
+            Map.entry("ZAR", new ForeignDefaults(35_000, 200)));
 
     private final PointProgramRepository programRepository;
     private final PointsAccessGuard accessGuard;
@@ -144,13 +184,17 @@ public class PointProgramService {
         String currency = CurrencyResolver.fromCountry(root.getCountry());
         boolean vnd = "VND".equals(currency);
         BigDecimal faceValue = vnd ? VND_FACE_VALUE : OTHER_FACE_VALUE;
-        Integer maxBalance = vnd ? VND_MAX_BALANCE_MONEY.divide(faceValue, 0, RoundingMode.DOWN).intValueExact() : null;
+        ForeignDefaults foreign = FOREIGN_DEFAULTS.get(currency);
+        Integer maxBalance = vnd ? VND_MAX_BALANCE_MONEY.divide(faceValue, 0, RoundingMode.DOWN).intValueExact()
+                : foreign != null ? foreign.maxBalancePoints() : null;
         return new ProgramView(null, false, false, vnd ? "điểm" : "points", faceValue, currency,
                 DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false, defaultNoPinLimit(currency), true, true, true, null);
     }
 
     private static Integer defaultNoPinLimit(String currency) {
-        return "VND".equals(currency) ? VND_NO_PIN_LIMIT_POINTS : null;
+        if ("VND".equals(currency)) return VND_NO_PIN_LIMIT_POINTS;
+        ForeignDefaults foreign = FOREIGN_DEFAULTS.get(currency);
+        return foreign != null ? foreign.noPinLimitPoints() : null;
     }
 
     static ProgramView toView(PointProgram p) {

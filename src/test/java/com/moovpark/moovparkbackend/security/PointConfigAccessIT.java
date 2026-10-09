@@ -140,6 +140,19 @@ class PointConfigAccessIT extends RoleAuditTestSupport {
         call(post("/api/partner/points/catalog").content(item(null, "Kem", "FOOD", 25, null)), reception, 403);
     }
 
+    @Test
+    @DisplayName("Mặc định nước khác: 1 điểm = 1 đơn vị tiền, trần và QR không PIN theo bảng tiền tệ")
+    void foreignDefaultsFollowTheCurrencyTable() throws Exception {
+        Partner sg = complexRoot("PtSg");
+        sg.setCountry("SG");
+        partnerRepository.save(sg);
+        JsonNode defaults = json(call(get("/api/partner/points/program"), ownerUserOf(sg), 200));
+        assertThat(defaults.get("currencyCode").asText()).isEqualTo("SGD");
+        assertThat(defaults.get("faceValue").decimalValue()).isEqualByComparingTo("1");
+        assertThat(defaults.get("maxBalancePoints").asInt()).isEqualTo(2500);
+        assertThat(defaults.get("noPinLimitPoints").asInt()).isEqualTo(15);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
 
     private Partner complexRoot(String name) {
