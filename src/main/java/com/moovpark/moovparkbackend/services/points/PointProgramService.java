@@ -39,8 +39,8 @@ public class PointProgramService {
     private static final int DEFAULT_BONUS_EXPIRY_DAYS = 90;
     /** §4.2: QR tới 300 điểm (300.000đ) không cần PIN. Nước khác: không gợi ý — tổ hợp tự đặt. */
     private static final int VND_NO_PIN_LIMIT_POINTS = 300;
-    /** Q13: trần mặc định 5.000.000đ tiền nạp mỗi ví. Nước khác: không gợi ý trần. */
-    private static final BigDecimal VND_MAX_BALANCE_MONEY = new BigDecimal("5000000");
+    /** Q13: trần mặc định 50.000.000đ tiền nạp mỗi ví (nâng từ 5 triệu 2026-10-09). Nước khác: không gợi ý trần. */
+    private static final BigDecimal VND_MAX_BALANCE_MONEY = new BigDecimal("50000000");
 
     private final PointProgramRepository programRepository;
     private final PointsAccessGuard accessGuard;

@@ -46,7 +46,7 @@ class PointConfigAccessIT extends RoleAuditTestSupport {
         assertThat(defaults.get("configured").asBoolean()).isFalse();
         assertThat(defaults.get("currencyCode").asText()).isEqualTo("VND");
         assertThat(defaults.get("faceValue").decimalValue()).isEqualByComparingTo("1000");
-        assertThat(defaults.get("maxBalancePoints").asInt()).isEqualTo(5000);
+        assertThat(defaults.get("maxBalancePoints").asInt()).isEqualTo(50000);
 
         call(put("/api/partner/points/program").content(programJson("1000")), owner, 200);
 
