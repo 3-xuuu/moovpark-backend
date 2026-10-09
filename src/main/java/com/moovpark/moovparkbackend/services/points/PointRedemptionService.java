@@ -124,6 +124,7 @@ public class PointRedemptionService {
     private final PointTopupRepository topupRepository;
     private final InvoiceRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.UserRepository userRepository;
     private final RevenueLedgerService revenueLedgerService;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
@@ -728,6 +729,10 @@ public class PointRedemptionService {
                         orders.stream().map(PointOrder::getWalletId).distinct().toList()).stream()
                 .collect(Collectors.toMap(PointWallet::getId, Function.identity()));
         ownerResolver.prefetchOwners(wallets.values());
+        Map<Integer, String> staffNames = userRepository.findAllById(
+                        orders.stream().map(PointOrder::getStaffUserId).distinct().toList()).stream()
+                .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.User::getId,
+                        u -> u.getFullName() != null ? u.getFullName() : u.getUsername()));
         return orders.stream().map(o -> {
             PointWallet w = wallets.get(o.getWalletId());
             return new OrderView(o.getId(), o.getSellerNodeId(), sellers.get(o.getSellerNodeId()), o.getStatus(),
@@ -738,7 +743,8 @@ public class PointRedemptionService {
                             .map(l -> new OrderLineView(l.getItemId(), l.getNameSnapshot(), l.getUnitPoints(),
                                     l.getQuantity(), l.isAcceptsBonus()))
                             .toList(),
-                    o.getNote(), o.getCreatedAt(), o.getVoidedAt(), o.getVoidReason());
+                    o.getNote(), o.getCreatedAt(), o.getVoidedAt(), o.getVoidReason(),
+                    staffNames.get(o.getStaffUserId()));
         }).toList();
     }
 }

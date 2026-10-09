@@ -166,7 +166,9 @@ public class PointResponses {
             String note,
             LocalDateTime createdAt,
             LocalDateTime voidedAt,
-            String voidReason
+            String voidReason,
+            /** Nhân viên tạo đơn (§7.18); null khi tài khoản không còn. */
+            String staffName
     ) {}
 
     /** Chốt ca của nhân viên đang đăng nhập: đơn trừ điểm + tiền nạp tại quầy (đối chiếu két). */
@@ -200,6 +202,27 @@ public class PointResponses {
             BigDecimal moneyValue,
             int counterTopupCount,
             BigDecimal counterTopupAmount
+    ) {}
+
+    public record StaffDayRow(LocalDate date, int orderCount, int voidedCount, int totalPoints, BigDecimal moneyValue) {}
+
+    /** Chi tiết bán hàng của MỘT nhân viên trong kỳ (§7.18): theo ngày, theo món, danh sách đơn mới trước. */
+    public record StaffReportView(
+            Integer userId,
+            String name,
+            LocalDate from,
+            LocalDate to,
+            String unitName,
+            String currencyCode,
+            int orderCount,
+            int voidedCount,
+            int totalPoints,
+            int paidPoints,
+            int bonusPoints,
+            BigDecimal moneyValue,
+            List<StaffDayRow> byDay,
+            List<ItemSoldRow> byItem,
+            List<OrderView> orders
     ) {}
 
     public record SalesDayRow(LocalDate date, int orderCount, int totalPoints, BigDecimal moneyValue) {}

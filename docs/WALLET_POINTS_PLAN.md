@@ -1052,6 +1052,11 @@ vào doanh số, chỉ đếm ở cột Huỷ của nhân viên tạo đơn. Web
 tiết một ngày + lịch sử 30 ngày); hub Ví điểm có tab Bán hàng (`sales-tab.tsx`) cho chủ, kế toán, chủ khu. Test:
 `PointRedemptionFlowIT.shiftHistoryAndSalesReport`.
 
+**Chi tiết một nhân viên (cùng ngày):** `GET /reports/staff/{userId}?from&to&sellerNodeId` (`PointAdminService.staffReport`: theo
+ngày, theo món, tối đa 300 đơn mới nhất kể cả đơn huỷ + lý do; cùng phạm vi với báo cáo bán hàng, chủ khu chỉ thấy đơn ở khu
+mình, nhân viên không có đơn trong tổ hợp trả rỗng và không có tên). `OrderView.staffName` + `GET /orders?staffUserId=` để lọc.
+Web: bấm tên nhân viên ở bảng "Theo nhân viên" mở `staff-detail.tsx`; tab Giao dịch có cột Nhân viên và bấm tên để lọc.
+
 **Chưa làm / ngoài phạm vi:** xuất CSV báo cáo bán hàng, giá vốn / lãi gộp, kho xuất nhập tồn (chờ user xác nhận
 nhu cầu, cần plan riêng), thu tiền mặt / thẻ trực tiếp ở quầy không qua ví (user chốt: chỉ trừ điểm từ ví khách).
 

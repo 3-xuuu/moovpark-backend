@@ -32,6 +32,7 @@ public interface PointOrderRepository extends JpaRepository<PointOrder, Integer>
               AND o.createdAt BETWEEN :from AND :to
               AND (:sellerNodeId IS NULL OR o.sellerNodeId = :sellerNodeId)
               AND (:status IS NULL OR o.status = :status)
+              AND (:staffUserId IS NULL OR o.staffUserId = :staffUserId)
             ORDER BY o.createdAt DESC, o.id DESC
             """)
     org.springframework.data.domain.Page<PointOrder> search(
@@ -40,6 +41,7 @@ public interface PointOrderRepository extends JpaRepository<PointOrder, Integer>
             @Param("to") LocalDateTime to,
             @Param("sellerNodeId") Integer sellerNodeId,
             @Param("status") com.moovpark.moovparkbackend.models.enums.PointOrderStatus status,
+            @Param("staffUserId") Integer staffUserId,
             org.springframework.data.domain.Pageable pageable);
 
     /** Bảng kê / báo cáo: mọi đơn ĐÃ HOÀN THÀNH trong kỳ, cũ trước. */

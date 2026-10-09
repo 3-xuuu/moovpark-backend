@@ -8,6 +8,8 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.OrderPage;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.SalesDayRow;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.SalesReportView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.SalesStaffRow;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.StaffDayRow;
+import com.moovpark.moovparkbackend.dto.response.PointResponses.StaffReportView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PointsSummaryView;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.SellerSummary;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupPage;
@@ -228,10 +230,10 @@ public class PointAdminService {
     /** Đơn tiêu điểm trong kỳ. Chủ khu chỉ thấy đơn của khu mình, tham số {@code sellerNodeId} bị bỏ qua. */
     @Transactional(readOnly = true)
     public OrderPage orders(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId,
-                            PointOrderStatus status, int page, int size) {
+                            PointOrderStatus status, Integer staffUserId, int page, int size) {
         Scope scope = requireOrderScope(ctx, sellerNodeId);
         Page<PointOrder> result = orderRepository.search(scope.root().getId(), from.atStartOfDay(), endOf(to),
-                scope.sellerNodeId(), status, PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
+                scope.sellerNodeId(), status, staffUserId, PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
         return new OrderPage(redemptionService.toViews(result.getContent()), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
     }
@@ -333,6 +335,49 @@ public class PointAdminService {
                 done.stream().mapToInt(PointOrder::getBonusPoints).sum(),
                 done.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
                 byDay, PointRedemptionService.aggregateItems(lines), byStaff);
+    }
+
+    /** Số đơn tối đa trả về trong chi tiết một nhân viên — đủ cho một kỳ làm việc; muốn xem hết thì thu hẹp kỳ. */
+    private static final int STAFF_REPORT_MAX_ORDERS = 300;
+
+    /**
+     * Chi tiết bán hàng của một nhân viên (§7.18): theo ngày, theo món, danh sách đơn. Cùng phạm vi với
+     * {@link #salesReport}: chủ / kế toán xem mọi quầy, chủ khu chỉ đơn của nhân viên đó ở khu mình. Nhân viên không có đơn
+     * nào trong tổ hợp trả về rỗng và không có tên — không lộ người của tổ hợp khác.
+     */
+    @Transactional(readOnly = true)
+    public StaffReportView staffReport(CallerContext ctx, Integer staffUserId, LocalDate from, LocalDate to,
+                                       Integer sellerNodeId) {
+        Scope scope = requireOrderScope(ctx, sellerNodeId);
+        Partner root = scope.root();
+        PointProgram program = programService.requireProgram(root.getId());
+        List<PointOrder> mine = orderRepository.findAllInRange(root.getId(), from.atStartOfDay(), endOf(to),
+                scope.sellerNodeId()).stream().filter(o -> o.getStaffUserId().equals(staffUserId)).toList();
+        List<PointOrder> done = mine.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
+        List<PointOrderItem> lines = done.isEmpty() ? List.of()
+                : orderItemRepository.findByOrderIdInOrderByIdAsc(done.stream().map(PointOrder::getId).toList());
+
+        java.util.TreeMap<LocalDate, List<PointOrder>> byDate = new java.util.TreeMap<>(java.util.Comparator.reverseOrder());
+        for (PointOrder o : mine) byDate.computeIfAbsent(o.getCreatedAt().toLocalDate(), k -> new ArrayList<>()).add(o);
+        List<StaffDayRow> byDay = byDate.entrySet().stream().map(e -> {
+            List<PointOrder> d = e.getValue().stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
+            return new StaffDayRow(e.getKey(), d.size(), e.getValue().size() - d.size(),
+                    d.stream().mapToInt(PointOrder::getTotalPoints).sum(),
+                    d.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add));
+        }).toList();
+
+        String name = mine.isEmpty() ? null : userRepository.findById(staffUserId)
+                .map(u -> u.getFullName() != null ? u.getFullName() : u.getUsername()).orElse(null);
+        List<PointOrder> newestFirst = new ArrayList<>(mine);
+        java.util.Collections.reverse(newestFirst);
+        return new StaffReportView(staffUserId, name, from, to, program.getUnitName(), program.getCurrencyCode(),
+                done.size(), mine.size() - done.size(),
+                done.stream().mapToInt(PointOrder::getTotalPoints).sum(),
+                done.stream().mapToInt(PointOrder::getPaidPoints).sum(),
+                done.stream().mapToInt(PointOrder::getBonusPoints).sum(),
+                done.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
+                byDay, PointRedemptionService.aggregateItems(lines),
+                redemptionService.toViews(newestFirst.stream().limit(STAFF_REPORT_MAX_ORDERS).toList()));
     }
 
     /**

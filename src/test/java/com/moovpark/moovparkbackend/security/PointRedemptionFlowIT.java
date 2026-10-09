@@ -237,6 +237,32 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         assertThat(zone.get("byItem")).hasSize(1);
         call(get("/api/partner/points/reports/sales"), reception, 403);
         call(get("/api/partner/points/reports/sales"), cashier, 403);
+
+        // Chi tiết một nhân viên: ngày, món, đơn (kể cả đơn huỷ); chủ khu không thấy đơn của khu khác.
+        String staffUrl = "/api/partner/points/reports/staff/" + cashier.getId();
+        JsonNode one = json(call(get(staffUrl), ownerUserOf(s.complex()), 200));
+        assertThat(one.get("name").asText()).isNotBlank();
+        assertThat(one.get("orderCount").asInt()).isEqualTo(1);
+        assertThat(one.get("voidedCount").asInt()).isEqualTo(1);
+        assertThat(one.get("byDay")).hasSize(1);
+        assertThat(one.get("byItem")).hasSize(1);
+        assertThat(one.get("orders")).hasSize(2);
+        JsonNode otherZone = json(call(get(staffUrl), ownerUserOf(s.leased()), 200));
+        assertThat(otherZone.get("orderCount").asInt()).isZero();
+        assertThat(otherZone.get("name").isNull()).isTrue();
+        assertThat(otherZone.get("orders")).isEmpty();
+        assertThat(json(call(get("/api/partner/points/reports/staff/999999"), ownerUserOf(s.complex()), 200))
+                .get("orders")).isEmpty();
+        call(get(staffUrl), reception, 403);
+        call(get(staffUrl), cashier, 403);
+
+        // Danh sách đơn có tên nhân viên và lọc theo nhân viên.
+        JsonNode byStaff = json(call(get("/api/partner/points/orders?staffUserId=" + cashier.getId()),
+                ownerUserOf(s.complex()), 200));
+        assertThat(byStaff.get("total").asInt()).isEqualTo(2);
+        assertThat(byStaff.get("items").get(0).get("staffName").asText()).isNotBlank();
+        assertThat(json(call(get("/api/partner/points/orders"), ownerUserOf(s.complex()), 200)).get("total").asInt())
+                .isEqualTo(3);
     }
 
     @Test

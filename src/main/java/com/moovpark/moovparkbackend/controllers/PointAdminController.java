@@ -88,11 +88,12 @@ public class PointAdminController {
                             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                             @RequestParam(required = false) Integer sellerNodeId,
                             @RequestParam(required = false) PointOrderStatus status,
+                            @RequestParam(required = false) Integer staffUserId,
                             @RequestParam(defaultValue = "0") int page,
                             @RequestParam(defaultValue = "20") int size,
                             @AuthenticationPrincipal User user) {
         return adminService.orders(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to),
-                sellerNodeId, status, page, size);
+                sellerNodeId, status, staffUserId, page, size);
     }
 
     /** Bảng kê đơn tiêu điểm — CSV, mỗi dòng một món (đối soát khu, §7.17). */
@@ -121,6 +122,18 @@ public class PointAdminController {
             @AuthenticationPrincipal User user) {
         return adminService.salesReport(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to),
                 sellerNodeId);
+    }
+
+    @Operation(summary = "One staff member's sales: by day, by item and orders (owner / accountant; zone owners see their zone)")
+    @GetMapping("/reports/staff/{userId}")
+    public com.moovpark.moovparkbackend.dto.response.PointResponses.StaffReportView staffReport(
+            @PathVariable Integer userId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer sellerNodeId,
+            @AuthenticationPrincipal User user) {
+        return adminService.staffReport(callerContextService.resolve(user), userId, fromOrMonthStart(from),
+                toOrToday(to), sellerNodeId);
     }
 
     @Operation(summary = "Paid top-ups in a period (owner / accountant)")
