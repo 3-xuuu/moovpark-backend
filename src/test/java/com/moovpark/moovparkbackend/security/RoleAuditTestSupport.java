@@ -233,7 +233,7 @@ abstract class RoleAuditTestSupport {
                 .studentId(student.getId())
                 .classId(clazz.getId())
                 .registrationDate(java.time.LocalDateTime.now())
-                .isWithdrawn(false)
+                .status(com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.ACTIVE)
                 .build());
     }
 

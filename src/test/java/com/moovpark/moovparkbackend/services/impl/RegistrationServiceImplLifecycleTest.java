@@ -57,6 +57,7 @@ class RegistrationServiceImplLifecycleTest {
     private TenantLanguageService tenantLanguageService;
     private PlanQuotaValidator quotaValidator;
     private RegistrationPaymentCleanup paymentCleanup;
+    private EnrollmentService enrollmentService;
     private MoovPassKeyService moovPassKeyService;
     private InvoiceRepository invoiceRepository;
 
@@ -76,6 +77,7 @@ class RegistrationServiceImplLifecycleTest {
         tenantLanguageService = mock(TenantLanguageService.class);
         quotaValidator = mock(PlanQuotaValidator.class);
         paymentCleanup = mock(RegistrationPaymentCleanup.class);
+        enrollmentService = mock(EnrollmentService.class);
         moovPassKeyService = mock(MoovPassKeyService.class);
         invoiceRepository = mock(InvoiceRepository.class);
 
@@ -86,7 +88,7 @@ class RegistrationServiceImplLifecycleTest {
                 mock(RevenueLedgerService.class), mock(TuitionPaymentIntentRepository.class),
                 tuitionChargeRepository, mock(TuitionPaymentGatewayResolver.class), notificationService,
                 tenantLanguageService, mock(BankAccountService.class), mock(CallerContextService.class),
-                mock(FinanceSettingsService.class), quotaValidator, paymentCleanup);
+                mock(FinanceSettingsService.class), quotaValidator, paymentCleanup, enrollmentService);
 
         student = new Student();
         student.setId(STUDENT_ID);
@@ -320,42 +322,51 @@ class RegistrationServiceImplLifecycleTest {
     }
 
     @Test
-    void confirmOnline_reopensAWithdrawnClassRow_resetsFinishedStudent_cancelsLinks_andTellsTheParent() {
+    void confirmOnline_enrollsThroughTheEnrollmentService_cancelsLinks_andTellsTheParent() {
         classWithCapacity(10);
-        student.setStatus(StudentStatus.FINISH);
         var reg = registration(1, RegistrationStatus.PAID);
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(reg));
-        StudentClass withdrawn = StudentClass.builder().studentId(STUDENT_ID).classId(CLASS_ID)
-                .isWithdrawn(true).build();
-        when(studentClassRepository.findByStudentIdAndClassId(STUDENT_ID, CLASS_ID)).thenReturn(Optional.of(withdrawn));
+        when(enrollmentService.enroll(STUDENT_ID, CLASS_ID, 1, null)).thenReturn(true);
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
 
         var invoice = service.confirmChargePayment(charge(), "PAYOS", "txn-1", ROOT);
 
         assertThat(invoice).isPresent();
         assertThat(reg.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
-        // Trước đây thấy dòng cũ đã rút là bỏ qua → đã trả tiền mà học viên vẫn ngoài danh sách lớp.
-        assertThat(withdrawn.isWithdrawn()).isFalse();
-        verify(studentClassRepository).save(withdrawn);
-        verify(studentClassRepository, never()).save(argThat(sc -> sc != withdrawn));
-        assertThat(student.getStatus()).isEqualTo(StudentStatus.CURRENTLY_STUDYING);
+        // Tạo dòng ghi danh / mở lại dòng đã rút / đặt học viên về "đang học" nằm ở EnrollmentService (có test riêng).
+        verify(enrollmentService).enroll(STUDENT_ID, CLASS_ID, 1, null);
         verify(paymentCleanup).cancelPendingIntents(1);
         verify(notificationService).notifyParentUser(eq(ROOT), eq(PARENT_USER_ID), anyString(),
                 contains("Little Stars"), isNull());
     }
 
     @Test
-    void confirmOnline_alreadyActiveInTheClass_doesNotTouchTheRowAgain() {
+    void confirmOnline_alreadyEnrolled_stillConfirmsTheOrder() {
         classWithCapacity(10);
         var reg = registration(1, RegistrationStatus.PAID);
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(reg));
-        StudentClass active = StudentClass.builder().studentId(STUDENT_ID).classId(CLASS_ID).isWithdrawn(false).build();
-        when(studentClassRepository.findByStudentIdAndClassId(STUDENT_ID, CLASS_ID)).thenReturn(Optional.of(active));
+        // false = đã đang học lớp này (idempotent): xác nhận thanh toán vẫn phải xong.
+        when(enrollmentService.enroll(STUDENT_ID, CLASS_ID, 1, null)).thenReturn(false);
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
 
-        service.confirmChargePayment(charge(), "PAYOS", "txn-1", ROOT);
+        var invoice = service.confirmChargePayment(charge(), "PAYOS", "txn-1", ROOT);
 
-        verify(studentClassRepository, never()).save(any());
+        assertThat(invoice).isPresent();
+        assertThat(reg.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+    }
+
+    @Test
+    void cancelConfirmed_withdrawsTheEnrollmentWithTheReason_andCancelsLinks() {
+        classWithCapacity(10);
+        var reg = registration(1, RegistrationStatus.CONFIRMED);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(reg));
+
+        service.cancelConfirmed(1, ROOT, "Moved abroad");
+
+        assertThat(reg.getStatus()).isEqualTo(RegistrationStatus.CANCELLED);
+        verify(enrollmentService).withdraw(STUDENT_ID, CLASS_ID, "Moved abroad", null);
+        verify(paymentCleanup).cancelPendingIntents(1);
+        verify(moovPassKeyService).revokeBundledForRegistration(1, "Moved abroad");
     }
 
     @Test

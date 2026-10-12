@@ -68,6 +68,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
     private RegistrationServiceImpl service;
 
     private final BankAccountService bankAccountService = mock(BankAccountService.class);
+    private final com.moovpark.moovparkbackend.services.EnrollmentService enrollmentService =
+            mock(com.moovpark.moovparkbackend.services.EnrollmentService.class);
 
     /** Mặc định caller trong các test không liên quan tới P0-11 (trần giảm giá). */
     private static final User OWNER = User.builder().id(99).build();
@@ -95,6 +97,9 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 new CallerContext(10, 10, true, 55, StaffRole.RECEPTION, false, "Center", "Center"));
         when(financeSettingsService.getForTree(any())).thenReturn(FinanceSettings.defaults());
 
+        // Mặc định: lần vào lớp nào cũng là mới (EnrollmentService trả true) → nhánh gán chi nhánh nhà chạy như thật.
+        when(enrollmentService.enroll(anyInt(), anyInt(), any(), any())).thenReturn(true);
+
         service = new RegistrationServiceImpl(
                 registrationRepository,
                 studentRepository,
@@ -115,7 +120,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 bankAccountService,
                 callerContextService, financeSettingsService,
                 mock(com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.class),
-                mock(com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup.class));
+                mock(com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup.class),
+                enrollmentService);
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));

@@ -1,13 +1,19 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.io.Serializable;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * StudentClass — Bảng trung gian M:N giữa Student và Class.
+ * StudentClass — ghi danh của một học viên trong một lớp (bảng trung gian M:N Student ↔ Class).
+ *
+ * <p>Khoá chính là (student, class): mỗi cặp một dòng. Rút rồi vào lại thì MỞ LẠI dòng đó; lịch sử từng lần nằm ở
+ * {@link EnrollmentEvent}. {@link #status} là nguồn sự thật, ghi qua {@code EnrollmentService}; cột
+ * {@code is_withdrawn} trong DB là cột TÍNH từ status (V45) để hơn 40 truy vấn đọc cũ chạy nguyên.</p>
  */
 @Entity
 @Table(name = "student_classes")
@@ -30,9 +36,34 @@ public class StudentClass {
     @Column(name = "registration_date")
     private LocalDateTime registrationDate;
 
-    @Column(name = "is_withdrawn")
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
     @Builder.Default
-    private boolean isWithdrawn = false;
+    private EnrollmentStatus status = EnrollmentStatus.ACTIVE;
+
+    @Column(name = "start_date")
+    private LocalDate startDate;
+
+    @Column(name = "end_date")
+    private LocalDate endDate;
+
+    @Column(name = "status_changed_at")
+    private LocalDateTime statusChangedAt;
+
+    @Column(name = "status_reason", length = 500)
+    private String statusReason;
+
+    /** Đơn đăng ký đã đưa học viên vào lớp (nullable: nhập Excel, chuyển dữ liệu, dòng cũ). */
+    @Column(name = "registration_request_id")
+    private Integer registrationRequestId;
+
+    /**
+     * Cột tính từ {@link #status} (V45) — CHỈ ĐỌC: JPQL / native SQL cũ vẫn lọc theo {@code isWithdrawn}. Ghi bằng
+     * {@link #withdraw} / {@link #reactivate}, không có setter.
+     */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "is_withdrawn", insertable = false, updatable = false)
+    private boolean isWithdrawn;
 
     // --- Relationships ---
 
@@ -43,6 +74,44 @@ public class StudentClass {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "class_id", insertable = false, updatable = false)
     private ClassEntity classEntity;
+
+    // --- Domain behavior ---
+
+    /**
+     * Tính từ status, không đọc field: field chỉ có giá trị sau khi DB tính lại, còn đối tượng vừa đổi trạng thái
+     * trong cùng transaction phải trả lời đúng ngay.
+     */
+    public boolean isWithdrawn() {
+        return status == EnrollmentStatus.WITHDRAWN;
+    }
+
+    public void withdraw(String reason) {
+        this.status = EnrollmentStatus.WITHDRAWN;
+        this.endDate = LocalDate.now();
+        this.statusChangedAt = LocalDateTime.now();
+        this.statusReason = reason;
+    }
+
+    /** Mở lại dòng đã rút (vào lại lớp, hoặc hoàn tác rút nhầm). */
+    public void reactivate(Integer registrationRequestId) {
+        this.status = EnrollmentStatus.ACTIVE;
+        this.startDate = LocalDate.now();
+        this.endDate = null;
+        this.registrationDate = LocalDateTime.now();
+        this.statusChangedAt = LocalDateTime.now();
+        this.statusReason = null;
+        if (registrationRequestId != null) this.registrationRequestId = registrationRequestId;
+    }
+
+    @PrePersist
+    void onCreate() {
+        if (startDate == null) {
+            startDate = registrationDate != null ? registrationDate.toLocalDate() : LocalDate.now();
+        }
+        if (statusChangedAt == null) {
+            statusChangedAt = registrationDate != null ? registrationDate : LocalDateTime.now();
+        }
+    }
 
     // --- Composite Key class ---
 

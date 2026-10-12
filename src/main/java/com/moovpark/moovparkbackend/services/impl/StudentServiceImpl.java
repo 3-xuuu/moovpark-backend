@@ -48,6 +48,7 @@ public class StudentServiceImpl implements StudentService {
     private final StudentClassRepository studentClassRepository;
     private final RegistrationRequestRepository registrationRepository;
     private final MoovPassKeyRepository moovPassKeyRepository;
+    private final com.moovpark.moovparkbackend.services.EnrollmentService enrollmentService;
     private final UserRepository userRepository;
     private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
@@ -379,6 +380,7 @@ public class StudentServiceImpl implements StudentService {
             if (target) {
                 // WHY khoá thẻ: trước đây chỉ lật cờ → học viên đã rút vẫn quét thẻ vào lớp được.
                 revokePasses(registrations, MoovPassKey.REVOKE_REASON_WITHDRAWN);
+                enrollmentService.withdraw(sc.getStudentId(), sc.getClassId(), "Withdrawn from the student screen", null);
             } else {
                 // Đơn đã huỷ (nghỉ giữa khoá qua luồng huỷ đơn) thì không "bỏ rút" bằng đường này —
                 // lớp đó phải đăng ký lại. Giữ nguyên cờ rút thay vì ném lỗi để không chặn các lớp khác
@@ -386,8 +388,8 @@ public class StudentServiceImpl implements StudentService {
                 boolean hasLiveRegistration = registrations.stream().anyMatch(RegistrationRequest::isConfirmed);
                 if (!registrations.isEmpty() && !hasLiveRegistration) continue;
                 restorePasses(registrations);
+                enrollmentService.restore(sc.getStudentId(), sc.getClassId(), null);
             }
-            sc.setWithdrawn(target);
         }
 
         log.info("Withdrawal updated: student={}, classes={}", request.studentId(), request.classIds());

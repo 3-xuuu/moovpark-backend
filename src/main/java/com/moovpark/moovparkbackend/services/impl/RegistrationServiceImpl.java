@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.EnrollmentService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.OperatingUnitService;
@@ -93,6 +94,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final FinanceSettingsService financeSettingsService;
     private final PlanQuotaValidator quotaValidator;
     private final RegistrationPaymentCleanup paymentCleanup;
+    private final EnrollmentService enrollmentService;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -523,7 +525,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         registrationRepository.save(request);
 
         int revokedCount = moovPassKeyService.revokeBundledForRegistration(requestId, reason);
-        markStudentWithdrawn(request.getStudentId(), request.getClassId());
+        // Rút khỏi lớp qua EnrollmentService: đổi trạng thái ghi danh + ghi nhật ký (lý do huỷ) + giữ trạng thái học viên.
+        enrollmentService.withdraw(request.getStudentId(), request.getClassId(), reason, null);
         // Link thanh toán còn chờ của đơn này (phiếu thu đã PAID nhưng có thể còn link cũ) không được hiện nữa.
         paymentCleanup.cancelPendingIntents(requestId);
         notifyParent(request, ParentNotificationI18n.Key.REG_CANCELLED_TITLE,
@@ -1081,7 +1084,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Link đang được áp (luồng online) cũng bị huỷ ở đây; caller đặt nó sang PAID NGAY SAU.
         paymentCleanup.cancelPendingIntents(registration.getId());
 
-        enrollStudentInClass(registration.getStudentId(), registration.getClassId());
+        enrollStudentInClass(registration);
 
         // Ghi REGISTRATION_FEE vao ledger — cung transaction voi confirm.
         // Neu fail (vd: Partner khong ton tai) -> rollback toan bo, tranh state
@@ -1154,29 +1157,14 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * đã trả tiền vào lớp thì không thể còn là "đã nghỉ". Quota đã kiểm lúc duyệt đơn nên ở đây không ném lỗi —
      * tiền đã nhận, từ chối lúc này chỉ tạo ra khoản tiền mồ côi.</p>
      */
-    private void enrollStudentInClass(Integer studentId, Integer classId) {
-        var existing = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
-        if (existing != null) {
-            if (!existing.isWithdrawn()) return;
-            existing.setWithdrawn(false);
-            existing.setRegistrationDate(LocalDateTime.now());
-            studentClassRepository.save(existing);
-        } else {
-            studentClassRepository.save(StudentClass.builder()
-                    .studentId(studentId)
-                    .classId(classId)
-                    .registrationDate(LocalDateTime.now())
-                    .build());
+    private void enrollStudentInClass(RegistrationRequest registration) {
+        // EnrollmentService tạo dòng mới hoặc mở lại dòng đã rút, ghi nhật ký, và đặt học viên về "đang học".
+        // false = đã đang học lớp này (idempotent) → không đụng thêm gì.
+        if (!enrollmentService.enroll(registration.getStudentId(), registration.getClassId(),
+                registration.getId(), null)) {
+            return;
         }
-        reactivateStudent(studentId);
-        assignHomeUnitIfMissing(studentId, classId);
-    }
-
-    private void reactivateStudent(Integer studentId) {
-        Student student = studentRepository.findById(studentId).orElse(null);
-        if (student == null || StudentStatus.CURRENTLY_STUDYING.equals(student.getStatus())) return;
-        student.setStatus(StudentStatus.CURRENTLY_STUDYING);
-        studentRepository.save(student);
+        assignHomeUnitIfMissing(registration.getStudentId(), registration.getClassId());
     }
 
     /**
@@ -1196,20 +1184,6 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         if (OperatingUnitService.isSelfOperatedZone(node, root)) return;
         student.setBranchId(node.getId());
         studentRepository.save(student);
-    }
-
-    /**
-     * WHY soft-delete (isWithdrawn=true) thay vì delete row:
-     * StudentClass là composite key (studentId, classId) — nếu student
-     * đăng ký lại cùng lớp sau khi nghỉ, hard-delete sẽ làm mất audit
-     * "đã từng học và rút lui". Soft-flag giữ lịch sử + cho phép tái đăng ký
-     * (chỉ cần flip isWithdrawn=false thay vì insert mới).
-     */
-    private void markStudentWithdrawn(Integer studentId, Integer classId) {
-        studentClassRepository.findByStudentIdAndClassId(studentId, classId).ifPresent(sc -> {
-            sc.setWithdrawn(true);
-            studentClassRepository.save(sc);
-        });
     }
 
     /**

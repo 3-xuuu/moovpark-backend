@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.StudentClass;
+import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
@@ -16,6 +17,7 @@ import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.EnrollmentService;
 import com.moovpark.moovparkbackend.services.StudentAccessContext;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import org.junit.jupiter.api.Test;
@@ -30,11 +32,16 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * docs/VONG_DOI_HOC_VIEN_PLAN.md Đợt 0 / B7: rút lớp từ màn học viên phải khoá thẻ như luồng huỷ đơn, và không được
- * "bỏ rút" một lớp mà đơn đã bị huỷ.
+ * "bỏ rút" một lớp mà đơn đã bị huỷ. Việc đổi trạng thái ghi danh nằm ở {@link EnrollmentService} (kiểm riêng).
  */
 @ExtendWith(MockitoExtension.class)
 class StudentServiceImplWithdrawTest {
@@ -45,6 +52,7 @@ class StudentServiceImplWithdrawTest {
     @Mock StudentClassRepository studentClassRepository;
     @Mock RegistrationRequestRepository registrationRepository;
     @Mock MoovPassKeyRepository moovPassKeyRepository;
+    @Mock EnrollmentService enrollmentService;
     @Mock UserRepository userRepository;
     @Mock PartnerRepository partnerRepository;
     @Mock PasswordEncoder passwordEncoder;
@@ -61,7 +69,8 @@ class StudentServiceImplWithdrawTest {
 
     private StudentClass studentClass(int classId, boolean withdrawn) {
         return StudentClass.builder().studentId(5).classId(classId)
-                .registrationDate(LocalDateTime.now()).isWithdrawn(withdrawn).build();
+                .registrationDate(LocalDateTime.now())
+                .status(withdrawn ? EnrollmentStatus.WITHDRAWN : EnrollmentStatus.ACTIVE).build();
     }
 
     private RegistrationRequest registration(int id, int classId, RegistrationStatus status) {
@@ -75,11 +84,15 @@ class StudentServiceImplWithdrawTest {
                 .firstScanAt(LocalDateTime.now().minusDays(1)).build();
     }
 
+    private void givenRootCaller() {
+        when(partnerRepository.findById(10)).thenReturn(Optional.of(Partner.builder().id(10).build()));
+    }
+
     @Test
-    void withdrawing_revokesThePass_evenAfterItWasScanned() {
+    void withdrawing_revokesThePass_evenAfterItWasScanned_andWithdrawsTheEnrollment() {
         StudentClass sc = studentClass(20, false);
         MoovPassKey pass = pass();
-        when(partnerRepository.findById(10)).thenReturn(Optional.of(Partner.builder().id(10).build()));
+        givenRootCaller();
         when(studentClassRepository.findByStudentIdAndPartnerId(5, 10)).thenReturn(List.of(sc));
         when(registrationRepository.findByStudentId(5))
                 .thenReturn(List.of(registration(7, 20, RegistrationStatus.CONFIRMED)));
@@ -87,27 +100,29 @@ class StudentServiceImplWithdrawTest {
 
         studentService.withdrawClasses(new WithdrawRequest(5, List.of(20)), CTX);
 
-        assertThat(sc.isWithdrawn()).isTrue();
         assertThat(pass.isRevoked()).isTrue();
         assertThat(pass.getRevokedReason()).isEqualTo(MoovPassKey.REVOKE_REASON_WITHDRAWN);
+        verify(enrollmentService).withdraw(5, 20, "Withdrawn from the student screen", null);
+        verify(enrollmentService, never()).restore(anyInt(), anyInt(), any());
     }
 
     @Test
-    void undoingAMistakenWithdrawal_restoresThePass() {
+    void undoingAMistakenWithdrawal_restoresThePassAndTheEnrollment() {
         StudentClass sc = studentClass(20, true);
         MoovPassKey pass = pass();
         pass.revoke(MoovPassKey.REVOKE_REASON_WITHDRAWN);
-        when(partnerRepository.findById(10)).thenReturn(Optional.of(Partner.builder().id(10).build()));
+        givenRootCaller();
         when(studentClassRepository.findByStudentIdAndPartnerId(5, 10)).thenReturn(List.of(sc));
         when(registrationRepository.findByStudentId(5))
                 .thenReturn(List.of(registration(7, 20, RegistrationStatus.CONFIRMED)));
         when(moovPassKeyRepository.findByRegistrationRequestId(7)).thenReturn(List.of(pass));
 
-        // Danh sách rỗng ở lớp 20 → "không rút lớp 20 nữa". @NotEmpty nên truyền lớp khác để hợp lệ.
+        // Danh sách không có lớp 20 → "không rút lớp 20 nữa". @NotEmpty nên truyền lớp khác để hợp lệ.
         studentService.withdrawClasses(new WithdrawRequest(5, List.of(99)), CTX);
 
-        assertThat(sc.isWithdrawn()).isFalse();
         assertThat(pass.isRevoked()).isFalse();
+        verify(enrollmentService).restore(5, 20, null);
+        verify(enrollmentService, never()).withdraw(anyInt(), anyInt(), anyString(), any());
     }
 
     @Test
@@ -116,7 +131,7 @@ class StudentServiceImplWithdrawTest {
         StudentClass otherClass = studentClass(21, false);
         MoovPassKey cancelledPass = pass();
         cancelledPass.revoke("Registration cancelled");
-        when(partnerRepository.findById(10)).thenReturn(Optional.of(Partner.builder().id(10).build()));
+        givenRootCaller();
         when(studentClassRepository.findByStudentIdAndPartnerId(5, 10))
                 .thenReturn(List.of(cancelledClass, otherClass));
         when(registrationRepository.findByStudentId(5)).thenReturn(List.of(
@@ -127,8 +142,8 @@ class StudentServiceImplWithdrawTest {
         // Client gửi danh sách "đang rút" chỉ có lớp 21: lớp 20 (đơn đã huỷ) không được tự sống lại.
         studentService.withdrawClasses(new WithdrawRequest(5, List.of(21)), CTX);
 
-        assertThat(cancelledClass.isWithdrawn()).isTrue();
         assertThat(cancelledPass.isRevoked()).isTrue();
-        assertThat(otherClass.isWithdrawn()).isTrue();
+        verify(enrollmentService, never()).restore(anyInt(), anyInt(), any());
+        verify(enrollmentService).withdraw(5, 21, "Withdrawn from the student screen", null);
     }
 }
