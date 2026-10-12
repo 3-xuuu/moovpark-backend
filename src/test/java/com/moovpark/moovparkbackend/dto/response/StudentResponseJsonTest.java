@@ -29,7 +29,7 @@ class StudentResponseJsonTest {
                 "parent@example.com",
                 2,
                 true,
-                List.of(new StudentResponse.ClassInfo(11, "Piano 01", false))
+                List.of(new StudentResponse.ClassInfo(11, "Piano 01", false, "ACTIVE"))
         );
 
         var json = objectMapper.readTree(objectMapper.writeValueAsBytes(summary));

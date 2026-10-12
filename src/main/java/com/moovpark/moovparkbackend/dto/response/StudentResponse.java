@@ -41,7 +41,9 @@ public class StudentResponse {
     public record ClassInfo(
             Integer classId,
             String className,
-            boolean isWithdrawn
+            boolean isWithdrawn,
+            /** ACTIVE / FROZEN / WITHDRAWN. isWithdrawn = true cho cả FROZEN (đã nhả chỗ). */
+            String enrollmentStatus
     ) {}
 
     /** Chi tiết 1 học sinh — dùng cho EditStudent GET. */

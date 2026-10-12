@@ -618,7 +618,8 @@ public class StudentServiceImpl implements StudentService {
                 .map(sc -> new StudentResponse.ClassInfo(
                         sc.getClassId(),
                         sc.getClassEntity() != null ? sc.getClassEntity().getClassName() : null,
-                        sc.isWithdrawn()
+                        sc.isWithdrawn(),
+                        sc.getStatus() != null ? sc.getStatus().name() : null
                 ))
                 .toList();
 
