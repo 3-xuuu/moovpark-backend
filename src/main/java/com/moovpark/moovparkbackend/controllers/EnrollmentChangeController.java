@@ -1,0 +1,75 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.EnrollmentChangeRequests.*;
+import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.*;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.EnrollmentChangeService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Bảo lưu, quay lại, chuyển lớp và xem trước nghỉ học do nhân viên thực hiện (docs/VONG_DOI_HOC_VIEN_PLAN.md L2).
+ * Phạm vi lấy từ token: chi nhánh chỉ đụng được lớp của mình và cần uỷ quyền {@code MANAGE_STUDENTS}.
+ */
+@RestController
+@RequestMapping("/api/partner/enrollments")
+@RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
+@Tag(name = "Enrollment changes", description = "Freeze, resume, transfer and withdraw preview")
+public class EnrollmentChangeController {
+
+    private final EnrollmentChangeService changeService;
+    private final CallerContextService callerContextService;
+    private final DelegationGuard delegationGuard;
+
+    @Operation(summary = "Put a student on hold (freeze): the seat is released, remaining sessions are kept")
+    @PostMapping("/freeze")
+    public EnrollmentChangeResult freeze(@Valid @RequestBody FreezeRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return changeService.freeze(request, ctx.rootId(), branchOf(ctx), user.getId());
+    }
+
+    @Operation(summary = "Bring a frozen student back into the class (needs a free seat)")
+    @PostMapping("/unfreeze")
+    public EnrollmentChangeResult unfreeze(@Valid @RequestBody UnfreezeRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return changeService.unfreeze(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
+    }
+
+    @Operation(summary = "Move a student to another class of the same center; the remaining sessions move with them")
+    @PostMapping("/transfer")
+    public EnrollmentChangeResult transfer(@Valid @RequestBody TransferRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return changeService.transfer(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
+    }
+
+    @Operation(summary = "Preview of withdrawing a student: used / remaining sessions and a suggested value (nothing is saved)")
+    @GetMapping("/withdraw-preview")
+    public WithdrawPreview withdrawPreview(@RequestParam Integer studentId, @RequestParam Integer classId,
+                                           @AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        return changeService.withdrawPreview(studentId, classId, ctx.rootId(), branchOf(ctx));
+    }
+
+    private CallerContext scoped(User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (branchOf(ctx) != null) {
+            delegationGuard.assertDelegated(branchOf(ctx), DelegatedCapability.MANAGE_STUDENTS);
+        }
+        return ctx;
+    }
+
+    /** Chi nhánh của caller; null nếu caller ở trung tâm mẹ. */
+    private Integer branchOf(CallerContext ctx) {
+        return ctx.isRootNode() ? null : ctx.partnerId();
+    }
+}

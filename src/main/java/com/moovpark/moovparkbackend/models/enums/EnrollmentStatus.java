@@ -9,6 +9,8 @@ package com.moovpark.moovparkbackend.models.enums;
 public enum EnrollmentStatus {
     /** Đang học. */
     ACTIVE,
+    /** Bảo lưu: tạm rời lớp, còn quyền quay lại. Nhả chỗ như đã rút nhưng buổi còn lại được giữ (V51). */
+    FROZEN,
     /** Đã rút / bị huỷ đơn. Dòng được giữ làm lịch sử và mở lại khi học viên vào lại lớp. */
     WITHDRAWN
 }

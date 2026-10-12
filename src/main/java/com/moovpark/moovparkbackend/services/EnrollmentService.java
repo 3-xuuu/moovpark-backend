@@ -84,6 +84,53 @@ public class EnrollmentService {
     }
 
     /**
+     * Bảo lưu học viên đang học. Không đổi trạng thái học viên (vẫn còn lớp để quay lại).
+     *
+     * @return true nếu vừa chuyển sang bảo lưu
+     */
+    @Transactional
+    public boolean freeze(int studentId, int classId, java.time.LocalDate until, String reason, Integer actorUserId) {
+        StudentClass sc = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
+        if (sc == null || sc.getStatus() != EnrollmentStatus.ACTIVE) return false;
+        EnrollmentStatus from = sc.getStatus();
+        sc.freeze(until, reason);
+        studentClassRepository.save(sc);
+        record(sc, EnrollmentEvent.FROZEN, from, reason, actorUserId);
+        return true;
+    }
+
+    /**
+     * Quay lại lớp sau bảo lưu. Caller PHẢI kiểm còn chỗ trước (bảo lưu đã nhả chỗ).
+     *
+     * @return true nếu vừa mở lại
+     */
+    @Transactional
+    public boolean unfreeze(int studentId, int classId, Integer actorUserId) {
+        StudentClass sc = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
+        if (sc == null || sc.getStatus() != EnrollmentStatus.FROZEN) return false;
+        EnrollmentStatus from = sc.getStatus();
+        sc.reactivate(null);
+        studentClassRepository.save(sc);
+        record(sc, EnrollmentEvent.UNFROZEN, from, null, actorUserId);
+        return true;
+    }
+
+    /**
+     * Rút khỏi lớp cũ vì chuyển sang lớp khác: cùng việc với {@link #withdraw} nhưng ghi sự kiện TRANSFERRED để lịch sử
+     * phân biệt "nghỉ" với "chuyển".
+     */
+    @Transactional
+    public boolean transferOut(int studentId, int classId, String reason, Integer actorUserId) {
+        StudentClass sc = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
+        if (sc == null || sc.getStatus() == EnrollmentStatus.WITHDRAWN) return false;
+        EnrollmentStatus from = sc.getStatus();
+        sc.withdraw(reason);
+        studentClassRepository.save(sc);
+        record(sc, EnrollmentEvent.TRANSFERRED, from, reason, actorUserId);
+        return true;
+    }
+
+    /**
      * Hoàn tác một lần rút nhầm (màn học viên). Khác {@link #enroll} ở nhật ký: ghi RESTORED để phân biệt với việc
      * đăng ký lại và trả tiền.
      *

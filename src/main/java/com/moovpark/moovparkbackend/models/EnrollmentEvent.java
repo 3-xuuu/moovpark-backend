@@ -27,6 +27,12 @@ public class EnrollmentEvent {
     public static final String RE_ENROLLED = "RE_ENROLLED";
     /** Hoàn tác rút nhầm từ màn học viên. */
     public static final String RESTORED = "RESTORED";
+    /** Bảo lưu (V51). */
+    public static final String FROZEN = "FROZEN";
+    /** Quay lại lớp sau bảo lưu. */
+    public static final String UNFROZEN = "UNFROZEN";
+    /** Chuyển sang lớp khác: dòng của lớp cũ ghi sự kiện này thay cho WITHDRAWN. */
+    public static final String TRANSFERRED = "TRANSFERRED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -1,0 +1,262 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.dto.request.EnrollmentChangeRequests.*;
+import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
+import com.moovpark.moovparkbackend.models.StudentClass;
+import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
+import com.moovpark.moovparkbackend.repositories.SessionLedgerRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+
+/**
+ * Thay đổi ghi danh do nhân viên thực hiện: bảo lưu, quay lại, chuyển lớp và xem trước nghỉ học
+ * (docs/VONG_DOI_HOC_VIEN_PLAN.md L2, §4.3).
+ *
+ * <p>Mọi thay đổi đều là DI CHUYỂN SỐ BUỔI chứ không phải đổi tiền: buổi còn lại nằm ở thẻ (sổ buổi học), thẻ đi theo
+ * học viên. Bảo lưu khoá thẻ; quay lại mở thẻ; chuyển lớp đổi lớp của thẻ và ghi TRANSFER_OUT / TRANSFER_IN triệt tiêu
+ * nhau trên thẻ nên số dư theo thẻ không đổi.</p>
+ *
+ * <p>Nghỉ học CHỈ có phần xem trước ở đây (số buổi đã dùng / còn lại, giá trị tương ứng); việc huỷ + đảo doanh thu vẫn là
+ * {@code RegistrationService.cancelConfirmed}. Đảo doanh thu theo phần đã hoàn / đổi tín dụng cần quyết định kế toán nên
+ * chưa làm ở đây.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class EnrollmentChangeService {
+
+    private final StudentClassRepository studentClassRepository;
+    private final ClassRepository classRepository;
+    private final PartnerRepository partnerRepository;
+    private final MoovPassKeyRepository keyRepository;
+    private final SessionLedgerRepository ledgerRepository;
+    private final RegistrationRequestRepository registrationRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final EnrollmentService enrollmentService;
+    private final SeatWaitlistService seatWaitlistService;
+
+    /** Bảo lưu: nhả chỗ, khoá thẻ (buổi còn lại giữ nguyên), mời người đầu hàng chờ. */
+    @Transactional
+    public EnrollmentChangeResult freeze(FreezeRequest request, Integer rootTenantId, Integer branchId, Integer actorUserId) {
+        ClassEntity clazz = classInScope(request.classId(), rootTenantId, branchId);
+        StudentClass sc = enrollment(request.studentId(), clazz.getId());
+        if (sc.getStatus() != EnrollmentStatus.ACTIVE) {
+            throw new IllegalStateException("Only a student who is currently studying can be put on hold.");
+        }
+        if (request.frozenUntil() != null && !request.frozenUntil().isAfter(java.time.LocalDate.now())) {
+            throw new BusinessException("The hold end date must be in the future.");
+        }
+        enrollmentService.freeze(request.studentId(), clazz.getId(), request.frozenUntil(), request.reason(), actorUserId);
+        int locked = lockKeys(request.studentId(), clazz.getId(), MoovPassKey.REVOKE_REASON_FROZEN);
+        seatWaitlistService.offerFreeSeats(clazz.getId());
+        log.info("Enrollment frozen: student={}, class={}, lockedPasses={}", request.studentId(), clazz.getId(), locked);
+        return result(request.studentId(), clazz.getId(), null);
+    }
+
+    /** Quay lại sau bảo lưu: phải còn chỗ (chủ trung tâm vượt được khi nhập lý do). */
+    @Transactional
+    public EnrollmentChangeResult unfreeze(UnfreezeRequest request, Integer rootTenantId, Integer branchId,
+                                           Integer actorUserId, boolean owner) {
+        ClassEntity clazz = classInScope(request.classId(), rootTenantId, branchId);
+        StudentClass sc = enrollment(request.studentId(), clazz.getId());
+        if (sc.getStatus() != EnrollmentStatus.FROZEN) {
+            throw new IllegalStateException("This student is not on hold in this class.");
+        }
+        assertSeat(clazz, request.capacityOverrideReason(), owner);
+        enrollmentService.unfreeze(request.studentId(), clazz.getId(), actorUserId);
+        restoreKeys(request.studentId(), clazz.getId(), MoovPassKey.REVOKE_REASON_FROZEN);
+        return result(request.studentId(), clazz.getId(), null);
+    }
+
+    /**
+     * Chuyển lớp: thẻ đổi sang lớp mới cùng số buổi còn lại; ghi danh lớp cũ → TRANSFERRED, lớp mới → ACTIVE. Khác
+     * khoá/giá chênh lệch KHÔNG tự tính — nhân viên xử lý riêng (phiếu thu bổ sung) cho tới khi có chính sách học vụ.
+     */
+    @Transactional
+    public EnrollmentChangeResult transfer(TransferRequest request, Integer rootTenantId, Integer branchId,
+                                           Integer actorUserId, boolean owner) {
+        if (request.fromClassId().equals(request.toClassId())) {
+            throw new BusinessException("The new class must be different from the current class.");
+        }
+        ClassEntity from = classInScope(request.fromClassId(), rootTenantId, branchId);
+        // Lớp đích có thể ở chi nhánh khác trong cùng chuỗi → chỉ cần cùng trung tâm mẹ.
+        ClassEntity to = classInScope(request.toClassId(), rootTenantId, null);
+        StudentClass sc = enrollment(request.studentId(), from.getId());
+        if (sc.getStatus() != EnrollmentStatus.ACTIVE) {
+            throw new IllegalStateException("Only a student who is currently studying can be transferred.");
+        }
+        if (to.getClosedAt() != null) {
+            throw new BusinessException("The new class is closed and no longer accepts students.");
+        }
+        if (studentClassRepository.findByStudentIdAndClassId(request.studentId(), to.getId())
+                .map(e -> e.getStatus() == EnrollmentStatus.ACTIVE).orElse(false)) {
+            throw new BusinessException("The student is already studying in the new class.");
+        }
+        assertSeat(to, request.capacityOverrideReason(), owner);
+
+        int moved = moveKeys(request.studentId(), from.getId(), to.getId(), request.reason(), actorUserId);
+        String reason = "Transferred to class " + to.getClassName()
+                + (request.reason() == null || request.reason().isBlank() ? "" : ": " + request.reason().strip());
+        enrollmentService.transferOut(request.studentId(), from.getId(), reason, actorUserId);
+        enrollmentService.enroll(request.studentId(), to.getId(), null, actorUserId);
+        seatWaitlistService.offerFreeSeats(from.getId());
+        log.info("Enrollment transferred: student={}, {} -> {}, movedSessions={}",
+                request.studentId(), from.getId(), to.getId(), moved);
+        return result(request.studentId(), to.getId(), moved);
+    }
+
+    /**
+     * Xem trước nghỉ học: số buổi đã dùng / còn lại và giá trị tương ứng trên số tiền đã thu. Chỉ tính, không ghi gì.
+     * Giá trị chỉ là gợi ý để nhân viên quyết định hoàn / đổi tín dụng — hệ thống KHÔNG tự hoàn tiền qua cổng.
+     */
+    @Transactional(readOnly = true)
+    public WithdrawPreview withdrawPreview(Integer studentId, Integer classId, Integer rootTenantId, Integer branchId) {
+        ClassEntity clazz = classInScope(classId, rootTenantId, branchId);
+        StudentClass sc = enrollment(studentId, clazz.getId());
+        if (sc.getStatus() == EnrollmentStatus.WITHDRAWN) {
+            throw new IllegalStateException("This student has already left the class.");
+        }
+        List<MoovPassKey> keys = keyRepository.findByStudentId(studentId).stream()
+                .filter(k -> k.getPassType() == 3 && clazz.getId().equals(k.getClassId()) && !isCancelledForGood(k))
+                .toList();
+        int total = keys.stream().mapToInt(MoovPassKey::getTotalSessions).sum();
+        int remaining = keys.stream().mapToInt(MoovPassKey::getRemainingSessions).sum();
+        int used = Math.max(0, total - remaining);
+
+        // Số tiền đã thu cho đơn đã vào lớp này (hoá đơn CONFIRMED). Nhiều hoá đơn (nạp thêm) thì cộng lại.
+        BigDecimal paid = BigDecimal.ZERO;
+        String currency = null;
+        var registrationIds = registrationRepository.findByStudentId(studentId).stream()
+                .filter(r -> clazz.getId().equals(r.getClassId()))
+                .map(r -> r.getId()).toList();
+        if (!registrationIds.isEmpty()) {
+            for (Invoice invoice : invoiceRepository.findByRegistrationRequestIdIn(registrationIds)) {
+                if (invoice.getStatus() == InvoiceStatus.CONFIRMED && invoice.getAmount() != null) {
+                    paid = paid.add(invoice.getAmount());
+                }
+            }
+        }
+        BigDecimal perSession = total > 0 && paid.signum() > 0
+                ? paid.divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+        BigDecimal suggested = perSession.multiply(BigDecimal.valueOf(Math.max(0, remaining)))
+                .setScale(0, RoundingMode.DOWN);
+        return new WithdrawPreview(studentId, clazz.getId(), clazz.getClassName(), total, used, remaining,
+                paid, perSession, suggested, sc.getStatus());
+    }
+
+    // ═════════════════════════ helpers ═════════════════════════
+
+    /** Thẻ của (học viên, lớp) còn dùng được: bỏ thẻ đã khoá vì huỷ đơn (terminal). Thẻ khoá vì bảo lưu / rút vẫn tính. */
+    private boolean isCancelledForGood(MoovPassKey key) {
+        return key.isRevoked()
+                && !MoovPassKey.REVOKE_REASON_FROZEN.equals(key.getRevokedReason())
+                && !MoovPassKey.REVOKE_REASON_WITHDRAWN.equals(key.getRevokedReason());
+    }
+
+    private int lockKeys(Integer studentId, Integer classId, String reason) {
+        List<MoovPassKey> keys = keyRepository.findLiveSessionKeysForUpdate(studentId, classId);
+        keys.forEach(k -> k.revoke(reason));
+        keyRepository.saveAll(keys);
+        return keys.size();
+    }
+
+    private void restoreKeys(Integer studentId, Integer classId, String reason) {
+        List<MoovPassKey> keys = keyRepository.findByStudentId(studentId).stream()
+                .filter(k -> classId.equals(k.getClassId()) && k.getPassType() == 3
+                        && k.isRevoked() && reason.equals(k.getRevokedReason()))
+                .toList();
+        keys.forEach(MoovPassKey::restore);
+        keyRepository.saveAll(keys);
+    }
+
+    /**
+     * Đổi lớp của thẻ (cả thẻ còn hiệu lực lẫn thẻ đang khoá vì bảo lưu) và ghi TRANSFER_OUT / TRANSFER_IN triệt tiêu
+     * nhau trên chính thẻ đó → số dư theo thẻ không đổi, số dư theo lớp chuyển từ lớp cũ sang lớp mới.
+     *
+     * @return tổng số buổi còn lại đã chuyển
+     */
+    private int moveKeys(Integer studentId, Integer fromClassId, Integer toClassId, String reason, Integer actorUserId) {
+        List<MoovPassKey> keys = keyRepository.findLiveSessionKeysForUpdate(studentId, fromClassId);
+        int moved = 0;
+        for (MoovPassKey key : keys) {
+            int remaining = key.getRemainingSessions();
+            if (remaining > 0) {
+                ledgerRepository.save(SessionLedgerEntry.builder()
+                        .studentId(studentId).classId(fromClassId).moovPassKeyId(key.getId())
+                        .entryType(LedgerEntryType.TRANSFER_OUT).quantity(-remaining)
+                        .refType("TRANSFER").refId(toClassId).reason(reason).actorUserId(actorUserId).build());
+                ledgerRepository.save(SessionLedgerEntry.builder()
+                        .studentId(studentId).classId(toClassId).moovPassKeyId(key.getId())
+                        .entryType(LedgerEntryType.TRANSFER_IN).quantity(remaining)
+                        .refType("TRANSFER").refId(fromClassId).reason(reason).actorUserId(actorUserId).build());
+                moved += remaining;
+            }
+            key.setClassId(toClassId);
+        }
+        keyRepository.saveAll(keys);
+        return moved;
+    }
+
+    /** Lớp đích phải còn chỗ: khoá lớp rồi đếm (đang học + giữ chỗ chờ tiền + lời mời hàng chờ). */
+    private void assertSeat(ClassEntity clazz, String overrideReason, boolean owner) {
+        ClassEntity locked = classRepository.findByIdForUpdate(clazz.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        Integer capacity = locked.getCapacity();
+        if (capacity == null || capacity <= 0) return;
+        long taken = seatWaitlistService.seatsTaken(locked.getId());
+        if (taken < capacity) return;
+        if (overrideReason != null && !overrideReason.isBlank()) {
+            if (!owner) throw new ForbiddenException("Only the school owner can go over class capacity.");
+            log.warn("Enrollment change over capacity {}/{} in class {} — reason: {}", taken, capacity,
+                    locked.getId(), overrideReason);
+            return;
+        }
+        throw new BusinessException("CLASS_FULL",
+                "This class is full (%d of %d seats taken or reserved).".formatted(taken, capacity));
+    }
+
+    private StudentClass enrollment(Integer studentId, Integer classId) {
+        return studentClassRepository.findByStudentIdAndClassId(studentId, classId)
+                .orElseThrow(() -> new ResourceNotFoundException("This student is not enrolled in the class."));
+    }
+
+    /** Lớp phải thuộc trung tâm của caller (và chi nhánh của caller nếu có). 404 để không lộ lớp tenant khác. */
+    private ClassEntity classInScope(Integer classId, Integer rootTenantId, Integer branchId) {
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
+        Integer root = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+        if (!rootTenantId.equals(root) || (branchId != null && !branchId.equals(clazz.getPartnerId()))) {
+            throw new ResourceNotFoundException("Class not found: " + classId);
+        }
+        return clazz;
+    }
+
+    private EnrollmentChangeResult result(Integer studentId, Integer classId, Integer movedSessions) {
+        long balance = ledgerRepository.balanceOfEnrollment(studentId, classId);
+        EnrollmentStatus status = studentClassRepository.findByStudentIdAndClassId(studentId, classId)
+                .map(StudentClass::getStatus).orElse(null);
+        return new EnrollmentChangeResult(studentId, classId, status, balance, movedSessions);
+    }
+}

@@ -50,6 +50,10 @@ public class StudentClass {
     @Column(name = "status_changed_at")
     private LocalDateTime statusChangedAt;
 
+    /** Hạn bảo lưu; null = không hạn hoặc không đang bảo lưu. */
+    @Column(name = "frozen_until")
+    private LocalDate frozenUntil;
+
     @Column(name = "status_reason", length = 500)
     private String statusReason;
 
@@ -82,7 +86,20 @@ public class StudentClass {
      * trong cùng transaction phải trả lời đúng ngay.
      */
     public boolean isWithdrawn() {
-        return status == EnrollmentStatus.WITHDRAWN;
+        // Khớp cột tính is_withdrawn (V51): mọi trạng thái khác ACTIVE đều không còn ở trong lớp.
+        return status != EnrollmentStatus.ACTIVE;
+    }
+
+    public boolean isFrozen() {
+        return status == EnrollmentStatus.FROZEN;
+    }
+
+    /** Bảo lưu tới {@code until} (null = không hạn). */
+    public void freeze(java.time.LocalDate until, String reason) {
+        this.status = EnrollmentStatus.FROZEN;
+        this.frozenUntil = until;
+        this.statusChangedAt = LocalDateTime.now();
+        this.statusReason = reason;
     }
 
     public void withdraw(String reason) {
@@ -100,6 +117,7 @@ public class StudentClass {
         this.registrationDate = LocalDateTime.now();
         this.statusChangedAt = LocalDateTime.now();
         this.statusReason = null;
+        this.frozenUntil = null;
         if (registrationRequestId != null) this.registrationRequestId = registrationRequestId;
     }
 

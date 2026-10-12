@@ -242,6 +242,9 @@ public class MoovPassKey extends BaseEntity {
     /** Lý do revoke khi học viên bị rút khỏi lớp từ màn học viên — chỉ revoke mang lý do này mới được {@link #restore()}. */
     public static final String REVOKE_REASON_WITHDRAWN = "WITHDRAWN_FROM_CLASS";
 
+    /** Lý do khoá thẻ khi học viên bảo lưu — mở lại được khi học viên quay lại lớp. */
+    public static final String REVOKE_REASON_FROZEN = "ENROLLMENT_FROZEN";
+
     /**
      * Mở lại thẻ bị khoá vì rút lớp nhầm. Chỉ áp cho thẻ revoke với lý do
      * {@link #REVOKE_REASON_WITHDRAWN}: thẻ bị khoá vì huỷ đơn là terminal, không tự sống lại.
@@ -249,7 +252,10 @@ public class MoovPassKey extends BaseEntity {
      * @return true nếu thẻ vừa được mở lại
      */
     public boolean restore() {
-        if (revokedAt == null || !REVOKE_REASON_WITHDRAWN.equals(revokedReason)) return false;
+        if (revokedAt == null
+                || !(REVOKE_REASON_WITHDRAWN.equals(revokedReason) || REVOKE_REASON_FROZEN.equals(revokedReason))) {
+            return false;
+        }
         this.revokedAt = null;
         this.revokedReason = null;
         return true;

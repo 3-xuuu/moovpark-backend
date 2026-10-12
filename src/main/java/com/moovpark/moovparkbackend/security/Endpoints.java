@@ -678,6 +678,11 @@ public class Endpoints {
             "/api/period-reports", "/api/period-reports/**",
     };
 
+    /** Bảo lưu / chuyển lớp / xem trước nghỉ học (L2): chủ, lễ tân, học vụ. */
+    public static final String[] ENROLLMENT_CHANGE_ROUTES = {
+            "/api/partner/enrollments", "/api/partner/enrollments/**",
+    };
+
     /** End-of-course renewal suggestions (AI Insights §3). Deterministic, internal staff only. */
     public static final String[] COURSE_RENEWAL_ROUTES = {
             "/api/course-renewals", "/api/course-renewals/**",
