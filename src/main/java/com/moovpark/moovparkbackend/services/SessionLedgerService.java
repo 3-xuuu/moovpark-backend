@@ -1,0 +1,134 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
+import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
+import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.SessionLedgerRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+/**
+ * Sổ buổi học — nguồn duy nhất của số buổi còn lại (docs/VONG_DOI_HOC_VIEN_PLAN.md L2, §3.5, §3.7 luật 1–2).
+ *
+ * <p>Trước đây số buổi chỉ giảm khi quét cổng ({@code MoovPassServiceImpl}); trung tâm để giáo viên điểm danh thì số
+ * buổi không bao giờ giảm. Giờ MỌI nguồn điểm danh đi qua {@link #applyAttendance}: quét cổng, giáo viên, lễ tân đều
+ * cùng một hàm, và mỗi (học viên, buổi) tiêu tối đa một buổi dù bị gọi bao nhiêu lần.</p>
+ *
+ * <p>{@code moov_pass_keys.remaining_sessions} là BẢN SAO của tổng bút toán theo thẻ, cập nhật cùng transaction — nhờ đó
+ * app và cổng đọc nhanh, còn sổ mới là sự thật. {@link #findKeysOutOfBalance()} đối chiếu hai bên.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class SessionLedgerService {
+
+    private final SessionLedgerRepository ledgerRepository;
+    private final MoovPassKeyRepository keyRepository;
+
+    /**
+     * Vắng không phép có tính một buổi không. Plan Q3 đề xuất mặc định "có tính", nhưng đó là đổi hành vi với phụ huynh
+     * đang quen "vắng thì không mất buổi" — để tắt cho tới khi có chính sách học vụ theo trung tâm (H3).
+     */
+    @Value("${app.attendance.absence-consumes-session:false}")
+    private boolean absenceConsumesSession;
+
+    /**
+     * Ghi bút toán mua / nạp buổi cho một thẻ mà caller đã tự cộng vào {@code remaining_sessions} (thẻ mới phát hành
+     * hoặc {@code MoovPassKey.addSessions}). Chỉ ghi, không đổi thẻ — để bất biến "bản sao = tổng bút toán" giữ nguyên.
+     * Thẻ không theo buổi, hoặc chưa gắn học viên + lớp, không thuộc sổ.
+     */
+    @Transactional
+    public void recordPurchase(MoovPassKey key, int sessions, String refType, Integer refId, Integer actorUserId) {
+        if (key == null || key.getId() == null || sessions <= 0 || key.getPassType() != 3
+                || key.getStudentId() == null || key.getClassId() == null) {
+            return;
+        }
+        ledgerRepository.save(SessionLedgerEntry.builder()
+                .studentId(key.getStudentId())
+                .classId(key.getClassId())
+                .moovPassKeyId(key.getId())
+                .entryType(LedgerEntryType.PURCHASE)
+                .quantity(sessions)
+                .refType(refType)
+                .refId(refId)
+                .actorUserId(actorUserId)
+                .build());
+    }
+
+    /**
+     * Áp một kết quả điểm danh vào sổ — hàm DUY NHẤT trừ / hoàn buổi theo điểm danh. Idempotent theo (học viên, buổi):
+     * có mặt hai lần (giáo viên rồi cổng) chỉ tiêu một buổi; sửa từ có mặt thành vắng thì hoàn lại buổi bằng bút toán đảo.
+     *
+     * @return số buổi thay đổi: −1 (vừa tiêu), +1 (vừa hoàn), 0 (không đổi)
+     */
+    @Transactional
+    public int applyAttendance(Integer studentId, Integer classId, Integer scheduleId, AttendanceStatus status,
+                               Integer attendanceId, Integer actorUserId, String reason) {
+        if (studentId == null || classId == null || scheduleId == null) return 0;
+
+        int desired = consumes(status) ? -1 : 0;
+        long current = ledgerRepository.consumedForSchedule(studentId, scheduleId);
+        int delta = (int) (desired - current);
+        if (delta == 0) return 0;
+
+        // Thẻ theo buổi còn hiệu lực mới nhất của (học viên, lớp). Học viên chỉ có một thẻ sống tại một thời điểm
+        // (đăng ký lại sau khi nghỉ khoá thẻ cũ), nên hoàn buổi cũng rơi đúng thẻ đã bị trừ trong thực tế.
+        List<MoovPassKey> keys = keyRepository.findLiveSessionKeysForUpdate(studentId, classId);
+        MoovPassKey key = keys.isEmpty() ? null : keys.get(0);
+        LedgerEntryType type = delta < 0
+                ? (status == AttendanceStatus.ABSENT ? LedgerEntryType.ABSENCE_CHARGED : LedgerEntryType.CONSUME)
+                : LedgerEntryType.CONSUME_REVERSAL;
+
+        ledgerRepository.save(SessionLedgerEntry.builder()
+                .studentId(studentId)
+                .classId(classId)
+                .moovPassKeyId(key == null ? null : key.getId())
+                .entryType(type)
+                .quantity(delta)
+                .classScheduleId(scheduleId)
+                .attendanceId(attendanceId)
+                .refType("ATTENDANCE")
+                .refId(attendanceId)
+                .reason(reason)
+                .actorUserId(actorUserId)
+                .build());
+
+        if (key != null) {
+            key.setRemainingSessions(key.getRemainingSessions() + delta);
+            keyRepository.save(key);
+        }
+        return delta;
+    }
+
+    /** Điểm danh nào tiêu một buổi. Nghỉ có phép (đã duyệt hoặc đang xin) không tiêu — sinh quyền học bù ở đợt sau. */
+    private boolean consumes(AttendanceStatus status) {
+        if (status == null) return false;
+        return switch (status) {
+            case PRESENT, LATE -> true;
+            case ABSENT -> absenceConsumesSession;
+            case LEAVE_REQUESTED, LEAVE_APPROVED -> false;
+        };
+    }
+
+    /** Số dư của học viên ở một lớp, mọi thẻ cộng lại. */
+    @Transactional(readOnly = true)
+    public long balanceOfEnrollment(Integer studentId, Integer classId) {
+        return ledgerRepository.balanceOfEnrollment(studentId, classId);
+    }
+
+    /**
+     * Thẻ có số buổi ghi trên thẻ lệch tổng bút toán. Rỗng = khớp. Mỗi phần tử: [keyId, remaining_sessions, tổng sổ].
+     * Lệch nghĩa là có chỗ sửa {@code remaining_sessions} mà không qua sổ — phải tìm ra chỗ đó.
+     */
+    @Transactional(readOnly = true)
+    public List<Object[]> findKeysOutOfBalance() {
+        return ledgerRepository.findKeysOutOfBalance();
+    }
+}

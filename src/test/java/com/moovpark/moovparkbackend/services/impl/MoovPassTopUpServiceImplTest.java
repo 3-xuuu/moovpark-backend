@@ -111,7 +111,8 @@ class MoovPassTopUpServiceImplTest {
                 invoiceRepository, notificationRepository, notificationService,
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 callerContextService, financeSettingsService,
-                mock(com.moovpark.moovparkbackend.services.DelegationGuard.class));
+                mock(com.moovpark.moovparkbackend.services.DelegationGuard.class),
+                mock(com.moovpark.moovparkbackend.services.SessionLedgerService.class));
 
         when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(keyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));

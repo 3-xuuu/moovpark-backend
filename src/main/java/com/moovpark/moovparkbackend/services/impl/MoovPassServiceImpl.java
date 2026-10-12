@@ -56,6 +56,7 @@ public class MoovPassServiceImpl implements MoovPassService {
     private final NotificationService notificationService;
     private final DelegationGuard delegationGuard;
     private final CallerContextService callerContextService;
+    private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
 
     private static final int PASS_TYPE_ENTRY = 1;
     private static final int PASS_TYPE_CLASS = 2;
@@ -598,7 +599,14 @@ public class MoovPassServiceImpl implements MoovPassService {
         // WHY chi Session Pass (Type 3) tru lui session:
         //   Day Pass (Type 2) — usage unlimited trong 24h, totalSessions giu lam display.
         //   Session Pass (Type 3) — moi buoi hoc tru 1, vai tro chinh cua remaining.
-        if (key.getPassType() == 3) {
+        //   Số buổi đi qua sổ buổi học (SessionLedgerService) để quét cổng và giáo viên điểm danh không trừ hai lần cho cùng
+        //   một buổi. Thẻ không gắn học viên + lớp (không thuộc sổ) giữ cách trừ trực tiếp như cũ.
+        if (key.getPassType() == 3 && key.getStudentId() != null && targetClassId != null && !schedules.isEmpty()) {
+            for (ClassSchedule schedule : schedules) {
+                sessionLedgerService.applyAttendance(key.getStudentId(), targetClassId, schedule.getId(),
+                        AttendanceStatus.PRESENT, null, staffId, "MoovPass scan");
+            }
+        } else if (key.getPassType() == 3) {
             key.setRemainingSessions(key.getRemainingSessions() - 1);
         }
 

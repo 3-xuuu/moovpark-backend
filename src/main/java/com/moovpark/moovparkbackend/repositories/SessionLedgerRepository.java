@@ -1,0 +1,49 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+@Repository
+public interface SessionLedgerRepository extends JpaRepository<SessionLedgerEntry, Integer> {
+
+    List<SessionLedgerEntry> findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(Integer studentId, Integer classId);
+
+    /** Số dư của một thẻ. */
+    @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e WHERE e.moovPassKeyId = :keyId")
+    long balanceOfKey(@Param("keyId") Integer keyId);
+
+    /** Số dư của học viên ở một lớp, mọi thẻ cộng lại (kể cả bút toán không gắn thẻ). */
+    @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e WHERE e.studentId = :studentId AND e.classId = :classId")
+    long balanceOfEnrollment(@Param("studentId") Integer studentId, @Param("classId") Integer classId);
+
+    /**
+     * Số buổi đang bị tiêu cho một (học viên, buổi): tổng CONSUME + CONSUME_REVERSAL + ABSENCE_CHARGED. Âm hoặc 0;
+     * -1 nghĩa là buổi này đã tiêu một buổi.
+     */
+    @Query("""
+            SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e
+            WHERE e.studentId = :studentId AND e.classScheduleId = :scheduleId
+              AND e.entryType IN (com.moovpark.moovparkbackend.models.enums.LedgerEntryType.CONSUME,
+                                  com.moovpark.moovparkbackend.models.enums.LedgerEntryType.CONSUME_REVERSAL,
+                                  com.moovpark.moovparkbackend.models.enums.LedgerEntryType.ABSENCE_CHARGED)
+            """)
+    long consumedForSchedule(@Param("studentId") Integer studentId, @Param("scheduleId") Integer scheduleId);
+
+    /**
+     * Thẻ mà số dư ghi trên thẻ lệch tổng bút toán — job đối chiếu / test. Mỗi dòng [keyId, remaining_sessions, tổng].
+     * Chỉ xét thẻ theo buổi đã có bút toán; thẻ chưa từng có bút toán không thuộc sổ.
+     */
+    @Query(value = """
+            SELECT k.id, k.remaining_sessions, SUM(e.quantity)
+            FROM moov_pass_keys k JOIN session_ledger e ON e.moov_pass_key_id = k.id
+            WHERE k.pass_type = 3
+            GROUP BY k.id, k.remaining_sessions
+            HAVING k.remaining_sessions <> SUM(e.quantity)
+            """, nativeQuery = true)
+    List<Object[]> findKeysOutOfBalance();
+}

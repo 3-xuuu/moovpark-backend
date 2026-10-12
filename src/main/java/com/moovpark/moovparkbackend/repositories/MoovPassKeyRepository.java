@@ -19,6 +19,19 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
     /** Mọi thẻ của 1 HS (đếm scan cho báo cáo AI — plan AI_SERVICE §7). */
     List<MoovPassKey> findByStudentId(Integer studentId);
 
+    /**
+     * Thẻ theo buổi còn hiệu lực của (học viên, lớp), mới nhất trước, KHOÁ dòng. Sổ buổi học khoá thẻ trước khi ghi bút
+     * toán để hai nguồn điểm danh (cổng + giáo viên) cùng lúc không cùng thấy "chưa tiêu buổi".
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT k FROM MoovPassKey k
+            WHERE k.studentId = :studentId AND k.classId = :classId AND k.passType = 3 AND k.revokedAt IS NULL
+            ORDER BY k.generatedAt DESC, k.id DESC
+            """)
+    List<MoovPassKey> findLiveSessionKeysForUpdate(@Param("studentId") Integer studentId,
+                                                   @Param("classId") Integer classId);
+
     // ════════════════════════ SERVER-SIDE LIST (paginated) ════════════════════════
     //
     // WHY native + repeat "isExpired": status (unused/used/expired/revoked) la GIA TRI

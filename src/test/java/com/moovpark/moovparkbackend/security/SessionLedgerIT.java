@@ -1,0 +1,184 @@
+package com.moovpark.moovparkbackend.security;
+
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.SessionLedgerRepository;
+import com.moovpark.moovparkbackend.services.impl.AttendanceServiceImpl;
+import com.moovpark.moovparkbackend.services.MoovPassService;
+import com.moovpark.moovparkbackend.services.SessionLedgerService;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.time.LocalDateTime;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * docs/VONG_DOI_HOC_VIEN_PLAN.md L2 (migration V50): sổ buổi học. Mọi nguồn điểm danh tiêu buổi qua một hàm; mỗi
+ * (học viên, buổi) tiêu tối đa một buổi; số ghi trên thẻ luôn bằng tổng sổ.
+ */
+class SessionLedgerIT extends RoleAuditTestSupport {
+
+    @Autowired SessionLedgerService ledger;
+    @Autowired SessionLedgerRepository ledgerRepository;
+    @Autowired MoovPassKeyRepository keyRepository;
+    @Autowired AttendanceServiceImpl attendanceService;
+    @Autowired MoovPassService moovPassService;
+
+    private final class Setup {
+        final Partner root = rootCenter("L2" + uid());
+        final User teacherUser = teacherOf(root);
+        final Integer teacherId = teacherIdOf(teacherUser);
+        final ClassEntity clazz;
+        final Student student;
+        final ClassSchedule schedule;
+        final MoovPassKey key;
+
+        Setup(int sessions) {
+            clazz = classOf(root);
+            clazz.setTeacherId(teacherId);
+            classRepository.save(clazz);
+            student = studentOf(root, null);
+            enrollStudent(student, clazz);
+            schedule = scheduleOf(clazz, teacherId, root.getId());
+            key = keyRepository.save(MoovPassKey.builder()
+                    .partnerId(root.getId()).classId(clazz.getId()).studentId(student.getId())
+                    .passCategory(2).passType(3).durationDays(0)
+                    .totalSessions(sessions).remainingSessions(sessions)
+                    .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
+            ledger.recordPurchase(key, sessions, "TEST", null, null);
+        }
+
+        int remaining() {
+            return keyRepository.findById(key.getId()).orElseThrow().getRemainingSessions();
+        }
+
+        void teacherMarks(String status) {
+            attendanceService.recordAttendance(schedule.getId(), student.getId(), teacherId, status, null);
+        }
+    }
+
+    @Test
+    @DisplayName("L2: giáo viên điểm danh có mặt → trừ 1 buổi (trước đây chỉ quét cổng mới trừ); điểm danh lại không trừ lần hai")
+    void teacherAttendanceConsumesASessionOnce() {
+        Setup s = new Setup(10);
+
+        s.teacherMarks("PRESENT");
+        assertThat(s.remaining()).isEqualTo(9);
+        s.teacherMarks("PRESENT");
+        s.teacherMarks("LATE");
+        assertThat(s.remaining()).isEqualTo(9);
+        assertThat(ledger.balanceOfEnrollment(s.student.getId(), s.clazz.getId())).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("L2: sửa có mặt → vắng hoàn lại buổi bằng bút toán đảo; sửa lại có mặt thì tiêu lại")
+    void correctingAnAttendanceRefundsAndReconsumes() {
+        Setup s = new Setup(10);
+
+        s.teacherMarks("PRESENT");
+        s.teacherMarks("ABSENT");
+        assertThat(s.remaining()).isEqualTo(10);
+        s.teacherMarks("PRESENT");
+        assertThat(s.remaining()).isEqualTo(9);
+
+        var types = ledgerRepository.findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(s.student.getId(), s.clazz.getId())
+                .stream().map(e -> e.getEntryType()).toList();
+        assertThat(types).containsExactly(LedgerEntryType.PURCHASE, LedgerEntryType.CONSUME,
+                LedgerEntryType.CONSUME_REVERSAL, LedgerEntryType.CONSUME);
+    }
+
+    @Test
+    @DisplayName("L2: nghỉ có phép không tiêu buổi")
+    void excusedAbsenceDoesNotConsume() {
+        Setup s = new Setup(10);
+
+        s.teacherMarks("LEAVE_APPROVED");
+
+        assertThat(s.remaining()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("L2: quét cổng rồi giáo viên điểm danh cùng buổi → chỉ tiêu 1 buổi")
+    void gateThenTeacherConsumesOnce() {
+        Setup s = new Setup(10);
+        User gateStaff = staffOf(s.root, StaffRole.RECEPTION);
+        Integer staffId = staffRepository.findAll().stream()
+                .filter(st -> gateStaff.getId().equals(st.getUserId())).findFirst().orElseThrow().getId();
+
+        var scan = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
+
+        assertThat(scan.success()).as(scan.message()).isTrue();
+        assertThat(s.remaining()).isEqualTo(9);
+        s.teacherMarks("PRESENT");
+        assertThat(s.remaining()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("L2: giáo viên điểm danh rồi quét cổng cùng buổi → chỉ tiêu 1 buổi")
+    void teacherThenGateConsumesOnce() {
+        Setup s = new Setup(10);
+        User gateStaff = staffOf(s.root, StaffRole.RECEPTION);
+        Integer staffId = staffRepository.findAll().stream()
+                .filter(st -> gateStaff.getId().equals(st.getUserId())).findFirst().orElseThrow().getId();
+
+        s.teacherMarks("PRESENT");
+        var scan = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
+
+        assertThat(scan.success()).as(scan.message()).isTrue();
+        assertThat(s.remaining()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("L2: nạp thêm buổi vào sổ; số ghi trên thẻ luôn bằng tổng sổ (đối chiếu)")
+    void topUpsAndTheKeyCopyStayInBalance() {
+        Setup s = new Setup(2);
+        s.teacherMarks("PRESENT");
+
+        var key = keyRepository.findById(s.key.getId()).orElseThrow();
+        key.addSessions(5);
+        keyRepository.save(key);
+        ledger.recordPurchase(key, 5, "TEST_TOPUP", null, null);
+
+        assertThat(s.remaining()).isEqualTo(6);
+        assertThat(ledger.balanceOfEnrollment(s.student.getId(), s.clazz.getId())).isEqualTo(6);
+        assertThat(ledger.findKeysOutOfBalance()).noneMatch(row -> s.key.getId().equals(row[0]));
+    }
+
+    @Test
+    @DisplayName("L2: học viên chưa có thẻ vẫn được điểm danh; bút toán ghi vào sổ không gắn thẻ (số dư âm = nợ buổi)")
+    void aStudentWithoutAKeyStillGetsALedgerEntry() {
+        Partner root = rootCenter("L2nokey");
+        User teacherUser = teacherOf(root);
+        Integer teacherId = teacherIdOf(teacherUser);
+        ClassEntity clazz = classOf(root);
+        clazz.setTeacherId(teacherId);
+        classRepository.save(clazz);
+        Student student = studentOf(root, null);
+        enrollStudent(student, clazz);
+        ClassSchedule schedule = scheduleOf(clazz, teacherId, root.getId());
+
+        attendanceService.recordAttendance(schedule.getId(), student.getId(), teacherId, "PRESENT", null);
+
+        assertThat(ledger.balanceOfEnrollment(student.getId(), clazz.getId())).isEqualTo(-1);
+    }
+
+    @Test
+    @DisplayName("L2: sổ không tiêu buổi cho trạng thái null hay thiếu buổi/lớp")
+    void ignoresIncompleteInput() {
+        Setup s = new Setup(3);
+
+        assertThat(ledger.applyAttendance(s.student.getId(), s.clazz.getId(), null, AttendanceStatus.PRESENT, null, null, "x")).isZero();
+        assertThat(ledger.applyAttendance(s.student.getId(), s.clazz.getId(), s.schedule.getId(), null, null, null, "x")).isZero();
+        assertThat(s.remaining()).isEqualTo(3);
+    }
+}

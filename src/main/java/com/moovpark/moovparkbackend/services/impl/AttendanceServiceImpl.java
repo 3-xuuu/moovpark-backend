@@ -52,6 +52,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final StudentRepository studentRepository;
     private final StudentClassRepository studentClassRepository;
     private final FileService fileService;
+    private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
 
     /**
      * Teacher điểm danh — KidsmoovController.SubmitAttendance().
@@ -112,7 +113,12 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setRecordedAt(LocalDateTime.now());
         attendance.setRecordedByTeacherId(schedule.getTeacherId());
 
-        return attendanceRepository.save(attendance);
+        Attendance saved = attendanceRepository.save(attendance);
+        // Sổ buổi học: giáo viên điểm danh cũng tiêu buổi (trước đây chỉ quét cổng mới trừ). Idempotent: học viên đã
+        // quét cổng rồi thì không trừ lần hai; sửa có mặt → vắng thì hoàn lại.
+        sessionLedgerService.applyAttendance(studentId, schedule.getClassId(), scheduleId, finalStatus,
+                saved.getId(), null, "Teacher attendance");
+        return saved;
     }
 
     /**

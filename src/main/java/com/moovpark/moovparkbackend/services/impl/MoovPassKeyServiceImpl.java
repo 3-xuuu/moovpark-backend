@@ -71,6 +71,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final FinanceSettingsService financeSettingsService;
     private final MoovPassSessionAdjustmentRepository sessionAdjustmentRepository;
     private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
+    private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -319,7 +320,9 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         String keyCode = generateUniqueKeyCode();
         String qrData = qrCodeService.generateQrCode(keyCode);
         var pass = MoovPassKey.bundledForRegistration(registrationForPass, keyCode, qrData, totalSessions);
-        var savedId = keyRepository.save(pass).getId();
+        var savedPass = keyRepository.save(pass);
+        var savedId = savedPass.getId();
+        sessionLedgerService.recordPurchase(savedPass, totalSessions, "REGISTRATION", registration.getId(), null);
 
         log.info("Issued 1 bundled session pass (totalSessions={}) for registration={}, student={}, class={}",
                 totalSessions, registration.getId(), registration.getStudentId(), registration.getClassId());
@@ -489,6 +492,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
 
         key.addSessions(request.additionalSessions());
         keyRepository.save(key);
+        sessionLedgerService.recordPurchase(key, request.additionalSessions(),
+                paidTopUp ? "TOPUP_STAFF_PAID" : "TOPUP_STAFF_FREE", key.getId(), staffUserId);
 
         // Mỗi top-up có thu tiền luôn sinh cả ledger và invoice giao dịch. Checkbox
         // invoiceRequested chỉ điều khiển quy trình xuất VAT.
@@ -855,6 +860,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .build();
 
         var saved = keyRepository.save(key);
+        sessionLedgerService.recordPurchase(saved, sessions, "STANDALONE", saved.getId(), null);
 
         // Ghi ledger ngay trong cung transaction — atomic voi key creation.
         // Service tu chan recordnay neu pass khong co revenue (issuePrice <= 0).
