@@ -46,6 +46,8 @@ public class StudentServiceImpl implements StudentService {
     private final com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;
+    private final RegistrationRequestRepository registrationRepository;
+    private final MoovPassKeyRepository moovPassKeyRepository;
     private final UserRepository userRepository;
     private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
@@ -363,11 +365,48 @@ public class StudentServiceImpl implements StudentService {
 
         Set<Integer> withdrawClassIds = new HashSet<>(request.classIds());
 
+        // Đơn đăng ký của học viên theo lớp — để rút lớp đi cùng thẻ, và không bỏ rút lớp
+        // mà đơn đã bị huỷ. 1 query cho cả học viên, không query trong vòng lặp lớp.
+        Map<Integer, List<RegistrationRequest>> registrationsByClass = registrationRepository
+                .findByStudentId(request.studentId()).stream()
+                .collect(Collectors.groupingBy(RegistrationRequest::getClassId));
+
         for (var sc : studentClasses) {
-            sc.setWithdrawn(withdrawClassIds.contains(sc.getClassId()));
+            boolean target = withdrawClassIds.contains(sc.getClassId());
+            if (target == sc.isWithdrawn()) continue;
+
+            List<RegistrationRequest> registrations = registrationsByClass.getOrDefault(sc.getClassId(), List.of());
+            if (target) {
+                // WHY khoá thẻ: trước đây chỉ lật cờ → học viên đã rút vẫn quét thẻ vào lớp được.
+                revokePasses(registrations, MoovPassKey.REVOKE_REASON_WITHDRAWN);
+            } else {
+                // Đơn đã huỷ (nghỉ giữa khoá qua luồng huỷ đơn) thì không "bỏ rút" bằng đường này —
+                // lớp đó phải đăng ký lại. Giữ nguyên cờ rút thay vì ném lỗi để không chặn các lớp khác
+                // trong cùng yêu cầu.
+                boolean hasLiveRegistration = registrations.stream().anyMatch(RegistrationRequest::isConfirmed);
+                if (!registrations.isEmpty() && !hasLiveRegistration) continue;
+                restorePasses(registrations);
+            }
+            sc.setWithdrawn(target);
         }
 
         log.info("Withdrawal updated: student={}, classes={}", request.studentId(), request.classIds());
+    }
+
+    private void revokePasses(List<RegistrationRequest> registrations, String reason) {
+        for (RegistrationRequest registration : registrations) {
+            for (MoovPassKey pass : moovPassKeyRepository.findByRegistrationRequestId(registration.getId())) {
+                pass.revoke(reason);
+            }
+        }
+    }
+
+    private void restorePasses(List<RegistrationRequest> registrations) {
+        for (RegistrationRequest registration : registrations) {
+            for (MoovPassKey pass : moovPassKeyRepository.findByRegistrationRequestId(registration.getId())) {
+                pass.restore();
+            }
+        }
     }
 
     // ══════════════════════════════════════════════════════════

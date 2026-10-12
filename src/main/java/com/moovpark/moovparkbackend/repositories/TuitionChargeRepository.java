@@ -59,6 +59,9 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     Optional<TuitionCharge> findByRegistrationRequestIdAndStatus(
             Integer registrationRequestId, TuitionChargeStatus status);
 
+    /** Mọi phiếu thu của 1 đơn (mọi trạng thái) — dọn link/phiếu khi đơn đổi trạng thái. */
+    List<TuitionCharge> findByRegistrationRequestId(Integer registrationRequestId);
+
     /** Đợt C hub Thu tiền: khoản phải thu của 1 scope (partner + zone con hoặc 1 zone). */
     List<TuitionCharge> findByPartnerIdInOrderByCreatedAtDesc(java.util.Collection<Integer> partnerIds);
 

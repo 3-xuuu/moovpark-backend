@@ -388,9 +388,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      * <p>
      * Story:
      *  1. Load all bundled pass theo registrationRequestId.
-     *  2. Filter pass chưa scan ({@code firstScanAt == null}) — pass đã scan
-     *     giữ nguyên vì là check-in thực tế.
-     *  3. Gọi {@code revoke()} trên từng pass (Rich Domain enforce guard).
+     *  2. Bỏ qua pass đã revoke. Pass đã scan VẪN bị khoá (lịch sử quét giữ nguyên).
+     *  3. Gọi {@code revoke()} trên từng pass.
      *  4. Save batch.
      */
     @Override
@@ -402,14 +401,15 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             return 0;
         }
 
-        // WHY filter ở Java thay vì JPQL: list size nhỏ (số buổi 1 lớp,
-        // tối đa vài chục), filter in-memory đơn giản, không đáng tách query.
+        // WHY filter ở Java thay vì JPQL: list size nhỏ, filter in-memory đơn giản.
+        // Thẻ đã quét cũng bị khoá: mỗi đơn chỉ có 1 thẻ nhiều buổi, bỏ qua thẻ đã quét
+        // nghĩa là huỷ đơn không khoá được gì. Lịch sử quét vẫn giữ nguyên.
         var toRevoke = allBundled.stream()
-                .filter(p -> p.getFirstScanAt() == null && !p.isRevoked())
+                .filter(p -> !p.isRevoked())
                 .toList();
 
         for (var pass : toRevoke) {
-            pass.revoke(reason); // Rich Domain: entity guards "chưa scan"
+            pass.revoke(reason);
         }
         keyRepository.saveAll(toRevoke);
 

@@ -103,7 +103,6 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 studentClassRepository,
                 invoiceRepository,
                 partnerRepository,
-                mock(NotificationRepository.class),
                 mock(AttendanceRepository.class),
                 fileService,
                 moovPassKeyService,
@@ -114,7 +113,9 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 mock(NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 bankAccountService,
-                callerContextService, financeSettingsService);
+                callerContextService, financeSettingsService,
+                mock(com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.class),
+                mock(com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup.class));
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));

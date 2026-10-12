@@ -69,7 +69,9 @@ public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPay
             WHERE i.sourceType = com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType.REGISTRATION
               AND i.status = com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus.PENDING
               AND i.sourceRefId IN (
-                  SELECT r.id FROM RegistrationRequest r WHERE r.parentId = :parentId
+                  SELECT r.id FROM RegistrationRequest r
+                  WHERE r.parentId = :parentId
+                    AND r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.PAID
               )
             ORDER BY i.createdAt DESC
             """)

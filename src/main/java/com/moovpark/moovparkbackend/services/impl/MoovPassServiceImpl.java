@@ -80,6 +80,13 @@ public class MoovPassServiceImpl implements MoovPassService {
             return failure("Pass not found.");
         }
 
+        // WHY chặn ở đây (trước switch) mà không ở từng handler: revoke là trạng thái
+        // terminal do trung tâm chủ động (huỷ đơn / học viên nghỉ). Trước đây không handler
+        // nào kiểm revokedAt nên thẻ đã thu hồi vẫn quét vào được và vẫn trừ buổi + điểm danh.
+        if (key.isRevoked()) {
+            return failure("This pass has been cancelled.");
+        }
+
         // WHY resolve zone tu partner cua staff: "ngay quet" (scannedDate) phai
         // theo mui gio noi quet — VN/TH (+7), SG/MY/CN (+8)... Tinh sai zone se
         // ghi scannedDate lech ngay → count check-in khong nhay + unique-constraint

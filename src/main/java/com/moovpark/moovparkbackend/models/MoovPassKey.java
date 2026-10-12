@@ -223,23 +223,36 @@ public class MoovPassKey extends BaseEntity {
     }
 
     /**
-     * Revoke pass — chỉ áp dụng cho pass chưa quét lần nào ({@code firstScanAt == null}).
+     * Revoke pass — áp dụng cho cả pass đã quét.
      * <p>
-     * <b>WHY guard "chưa scan":</b> Pass đã sử dụng tạo ra check-in log thực tế
-     * (student đã vào lớp). Revoke nó = ghi đè lịch sử thực, sai về mặt audit.
-     * Used pass giữ nguyên — chỉ ngăn các pass chưa dùng còn lại.
+     * <b>WHY không còn guard "chưa scan":</b> mỗi đơn chỉ có MỘT thẻ nhiều buổi, và học
+     * viên nghỉ giữa khoá gần như chắc chắn đã quét ít nhất một lần. Guard cũ khiến việc
+     * huỷ đơn không khoá được thẻ nào, học viên đã nghỉ vẫn vào lớp. Lịch sử quét nằm ở
+     * {@code scanLogs} và không bị đụng — revoke chỉ chặn các lần quét SAU.
      * <p>
      * <b>WHY không xoá row?</b> Audit trail bất biến — kế toán/legal cần
      * truy được "pass này đã từng tồn tại, bị revoke vào ngày X bởi lý do Y".
      */
     public void revoke(String reason) {
-        if (firstScanAt != null) {
-            throw new IllegalStateException(
-                    "Cannot revoke a pass that was already scanned (firstScanAt=%s).".formatted(firstScanAt));
-        }
         if (revokedAt != null) return; // idempotent — đã revoke rồi thì thôi
         this.revokedAt = LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7);
         this.revokedReason = reason;
+    }
+
+    /** Lý do revoke khi học viên bị rút khỏi lớp từ màn học viên — chỉ revoke mang lý do này mới được {@link #restore()}. */
+    public static final String REVOKE_REASON_WITHDRAWN = "WITHDRAWN_FROM_CLASS";
+
+    /**
+     * Mở lại thẻ bị khoá vì rút lớp nhầm. Chỉ áp cho thẻ revoke với lý do
+     * {@link #REVOKE_REASON_WITHDRAWN}: thẻ bị khoá vì huỷ đơn là terminal, không tự sống lại.
+     *
+     * @return true nếu thẻ vừa được mở lại
+     */
+    public boolean restore() {
+        if (revokedAt == null || !REVOKE_REASON_WITHDRAWN.equals(revokedReason)) return false;
+        this.revokedAt = null;
+        this.revokedReason = null;
+        return true;
     }
 
     @Transient

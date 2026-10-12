@@ -49,7 +49,20 @@ public interface RegistrationService {
 
     void approve(Integer requestId, Integer partnerId);
 
+    /**
+     * Duyệt đơn. Duyệt = giữ chỗ chờ tiền, nên kiểm sĩ số lớp: lớp đã đủ (học viên đang học + đơn đang giữ chỗ)
+     * thì chặn, trừ khi {@code capacityOverrideReason} có giá trị — caller (controller) chỉ truyền khi người bấm là
+     * chủ trung tâm; lý do được ghi vào ghi chú đơn để dấu vết kiểm toán còn lại.
+     */
+    void approve(Integer requestId, Integer partnerId, String capacityOverrideReason);
+
     void reject(Integer requestId, Integer partnerId, String reason);
+
+    /**
+     * Huỷ đơn đã duyệt mà chưa thu tiền (PAID → CANCELLED): huỷ phiếu thu chưa thu + link thanh toán đang chờ,
+     * báo phụ huynh. Đơn đã thu tiền (CONFIRMED) dùng {@link #cancelConfirmed}.
+     */
+    void cancelAwaitingPayment(Integer requestId, Integer partnerId, String reason);
 
     /**
      * Huỷ registration đã CONFIRMED (student nghỉ học giữa chừng).

@@ -651,7 +651,9 @@ public class LeadServiceImpl implements LeadService {
         if (studentId == null) {
             throw new BusinessException("A student is required to enroll into a class on convert.");
         }
-        if (registrationRequestRepository.existsByStudentIdAndClassId(studentId, classId)) {
+        // Đơn cũ đã từ chối / huỷ không chặn: chốt lead lại cùng lớp phải sinh được đơn mới.
+        if (registrationRequestRepository.existsByStudentIdAndClassIdAndStatusNot(
+                studentId, classId, com.moovpark.moovparkbackend.models.enums.RegistrationStatus.CANCELLED)) {
             return;
         }
         Integer parentId = studentRepository.findById(studentId)

@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.payment;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.services.UnappliedPaymentService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -33,12 +34,15 @@ public class TuitionPaymentApplyDispatcher {
 
     private final Map<TuitionPaymentSourceType, TuitionPaymentApplier> appliers;
     private final TuitionPaymentIntentRepository intentRepository;
+    private final UnappliedPaymentService unappliedPaymentService;
 
     public TuitionPaymentApplyDispatcher(List<TuitionPaymentApplier> implementations,
-                                          TuitionPaymentIntentRepository intentRepository) {
+                                          TuitionPaymentIntentRepository intentRepository,
+                                          UnappliedPaymentService unappliedPaymentService) {
         this.appliers = implementations.stream()
                 .collect(Collectors.toMap(TuitionPaymentApplier::sourceType, Function.identity()));
         this.intentRepository = intentRepository;
+        this.unappliedPaymentService = unappliedPaymentService;
         log.info("Registered tuition payment appliers: {}", appliers.keySet());
     }
 
@@ -55,6 +59,25 @@ public class TuitionPaymentApplyDispatcher {
             log.error("TuitionPaymentApplyDispatcher: no applier registered for sourceType={}", sourceType);
             return false;
         }
-        return applier.applyOnlinePayment(intentId, paidAmount, transactionId, provider);
+        boolean applied = applier.applyOnlinePayment(intentId, paidAmount, transactionId, provider);
+        if (!applied) {
+            recordUnapplied(intentId, paidAmount, transactionId, provider);
+        }
+        return applied;
+    }
+
+    /**
+     * Vendor đã báo "trả thành công" mà applier không áp được (đơn đã xác nhận tay / đã huỷ / sai số tiền) →
+     * tiền đang nằm ở cổng mà không có hoá đơn. Trước đây chỉ có một dòng log; giờ ghi sổ + báo kế toán.
+     *
+     * <p>Nuốt mọi lỗi: webhook phải luôn trả 200 (tránh retry storm) nên ghi sổ hỏng không được làm hỏng đường này.</p>
+     */
+    private void recordUnapplied(Long intentId, long paidAmount, String transactionId, String provider) {
+        try {
+            unappliedPaymentService.record(intentId, paidAmount, transactionId, provider);
+        } catch (Exception ex) {
+            log.error("TuitionPaymentApplyDispatcher: không ghi được khoản tiền chưa áp, intent={}, txn={}: {}",
+                    intentId, transactionId, ex.getMessage(), ex);
+        }
     }
 }

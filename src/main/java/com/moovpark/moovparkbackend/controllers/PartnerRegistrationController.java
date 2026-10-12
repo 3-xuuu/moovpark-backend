@@ -108,13 +108,22 @@ public class PartnerRegistrationController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Approve a pending registration (PENDING at PAID)")
+    @Operation(
+            summary = "Approve a pending registration (PENDING at PAID)",
+            description = "Approving reserves a seat, so it is blocked when the class is full. " +
+                    "Only the school owner may pass capacityOverrideReason to approve over capacity."
+    )
     @PatchMapping("/{id}/approve")
     public ResponseEntity<Void> approve(
             @PathVariable Integer id,
+            @RequestParam(required = false) String capacityOverrideReason,
             @AuthenticationPrincipal User user) {
         assertCanSettlePayments(user);
-        registrationService.approve(id, getPartnerId(user));
+        boolean wantsOverride = capacityOverrideReason != null && !capacityOverrideReason.isBlank();
+        if (wantsOverride && !callerContextService.resolve(user).isOwner()) {
+            throw new ForbiddenException("Only the school owner can approve a registration over class capacity.");
+        }
+        registrationService.approve(id, getPartnerId(user), wantsOverride ? capacityOverrideReason : null);
         return ResponseEntity.ok().build();
     }
 
@@ -130,9 +139,24 @@ public class PartnerRegistrationController {
     }
 
     @Operation(
+            summary = "Cancel an approved order that is still awaiting payment (PAID → CANCELLED)",
+            description = "Cancels the unpaid tuition charge and any payment links, and tells the parent. " +
+                    "A parent who still pays an old link ends up in the unapplied-payments list."
+    )
+    @PatchMapping("/{id}/cancel-awaiting")
+    public ResponseEntity<Void> cancelAwaitingPayment(
+            @PathVariable Integer id,
+            @RequestParam String reason,
+            @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
+        registrationService.cancelAwaitingPayment(id, getPartnerId(user), reason);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(
             summary = "Cancel a CONFIRMED registration (student dropout)",
-            description = "Transitions CONFIRMED → CANCELLED, revokes bundled MoovPass keys " +
-                    "that have not been scanned, and marks the student as withdrawn from the class. " +
+            description = "Transitions CONFIRMED → CANCELLED, revokes the bundled MoovPass keys " +
+                    "(scanned ones too — scan history is kept), and marks the student as withdrawn from the class. " +
                     "Refund is NOT handled here — partner accounting decides separately."
     )
     @PatchMapping("/{id}/cancel")

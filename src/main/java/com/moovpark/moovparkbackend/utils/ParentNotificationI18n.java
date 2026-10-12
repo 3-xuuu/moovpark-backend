@@ -63,7 +63,13 @@ public final class ParentNotificationI18n {
         /** §7.17: điểm phúc lợi tháng của giáo viên. {0}=số điểm, {1}=đơn vị, {2}=tháng (MM/yyyy). */
         POINTS_STAFF_ALLOWANCE_TITLE, POINTS_STAFF_ALLOWANCE_BODY,
         /** Khảo sát cuối khóa (AI Insights §6.2 mục 6). {0}=tên lớp. */
-        COURSE_SURVEY_TITLE, COURSE_SURVEY_BODY
+        COURSE_SURVEY_TITLE, COURSE_SURVEY_BODY,
+        /** Đơn bị từ chối. {0}=lớp, {1}=lý do trung tâm ghi. */
+        REG_REJECTED_TITLE, REG_REJECTED_BODY,
+        /** Đơn bị trung tâm huỷ (chờ tiền hoặc đã vào lớp). {0}=lớp, {1}=lý do. */
+        REG_CANCELLED_TITLE, REG_CANCELLED_BODY,
+        /** Đã thu đủ tiền, học viên vào lớp. {0}=lớp. */
+        REG_ENROLLED_TITLE, REG_ENROLLED_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -122,6 +128,61 @@ public final class ParentNotificationI18n {
                 "Kelas %s telah menerima pendaftaran. Pusat akan menghantar yuran sebentar lagi.",
                 "La classe %s a accepté l'inscription. Le centre enverra les frais sous peu.",
                 "La clase %s ha aceptado la inscripción. El centro enviará la matrícula en breve.");
+
+        reg(Key.REG_REJECTED_TITLE,
+                "Đơn đăng ký chưa được nhận",
+                "Registration not accepted",
+                "报名未被接受",
+                "ใบสมัครไม่ได้รับการอนุมัติ",
+                "Pendaftaran tidak diterima",
+                "Pendaftaran tidak diterima",
+                "Inscription refusée",
+                "Inscripción no aceptada");
+        reg(Key.REG_REJECTED_BODY,
+                "Lớp %s không nhận đơn đăng ký. Lý do: %s",
+                "Class %s could not accept the registration. Reason: %s",
+                "%s 班无法接受报名。原因：%s",
+                "ชั้นเรียน %s ไม่สามารถรับสมัครได้ เหตุผล: %s",
+                "Kelas %s tidak dapat menerima pendaftaran. Alasan: %s",
+                "Kelas %s tidak dapat menerima pendaftaran. Sebab: %s",
+                "La classe %s n'a pas pu accepter l'inscription. Motif : %s",
+                "La clase %s no pudo aceptar la inscripción. Motivo: %s");
+        reg(Key.REG_CANCELLED_TITLE,
+                "Đăng ký đã được huỷ",
+                "Registration cancelled",
+                "报名已取消",
+                "ยกเลิกการลงทะเบียนแล้ว",
+                "Pendaftaran dibatalkan",
+                "Pendaftaran dibatalkan",
+                "Inscription annulée",
+                "Inscripción cancelada");
+        reg(Key.REG_CANCELLED_BODY,
+                "Đăng ký lớp %s đã được trung tâm huỷ. Lý do: %s",
+                "The registration for class %s was cancelled by the centre. Reason: %s",
+                "%s 班的报名已被中心取消。原因：%s",
+                "ศูนย์ยกเลิกการลงทะเบียนชั้นเรียน %s เหตุผล: %s",
+                "Pendaftaran kelas %s dibatalkan oleh pusat. Alasan: %s",
+                "Pendaftaran kelas %s dibatalkan oleh pusat. Sebab: %s",
+                "L'inscription à la classe %s a été annulée par le centre. Motif : %s",
+                "La inscripción a la clase %s fue cancelada por el centro. Motivo: %s");
+        reg(Key.REG_ENROLLED_TITLE,
+                "Đã vào lớp",
+                "Enrolment confirmed",
+                "已成功入班",
+                "เข้าเรียนเรียบร้อยแล้ว",
+                "Pendaftaran terkonfirmasi",
+                "Pendaftaran disahkan",
+                "Inscription confirmée",
+                "Inscripción confirmada");
+        reg(Key.REG_ENROLLED_BODY,
+                "Đã nhận học phí. Bé đã được xếp vào lớp %s.",
+                "Payment received. Your child is now enrolled in class %s.",
+                "已收到学费，孩子已加入 %s 班。",
+                "ได้รับค่าเล่าเรียนแล้ว ลูกของคุณเข้าเรียนในชั้นเรียน %s เรียบร้อย",
+                "Pembayaran diterima. Anak Anda telah terdaftar di kelas %s.",
+                "Bayaran diterima. Anak anda telah didaftarkan dalam kelas %s.",
+                "Paiement reçu. Votre enfant est inscrit dans la classe %s.",
+                "Pago recibido. Su hijo/a ya está inscrito/a en la clase %s.");
 
         reg(Key.TUITION_DUE_TITLE,
                 "Học phí cần thanh toán",

@@ -14,6 +14,14 @@ import java.util.Optional;
 @Repository
 public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
 
+    /**
+     * Khoá dòng lớp khi duyệt đơn để kiểm sĩ số — 2 đơn cùng duyệt vào chỗ cuối không cùng thấy "còn 1 chỗ".
+     * Chỉ dùng ở {@code RegistrationServiceImpl.approve}; không giữ khoá lâu vì transaction duyệt rất ngắn.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM ClassEntity c WHERE c.id = :id")
+    Optional<ClassEntity> findByIdForUpdate(@Param("id") Integer id);
+
     interface BranchCountRow {
         Integer getBranchId();
         Long getCurValue();

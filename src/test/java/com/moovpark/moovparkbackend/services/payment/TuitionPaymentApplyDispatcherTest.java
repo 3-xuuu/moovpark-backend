@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.payment;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.services.UnappliedPaymentService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,18 +23,20 @@ class TuitionPaymentApplyDispatcherTest {
     private TuitionPaymentIntentRepository intentRepository;
     private TuitionPaymentApplier registrationApplier;
     private TuitionPaymentApplier guestOrderApplier;
+    private UnappliedPaymentService unappliedPaymentService;
     private TuitionPaymentApplyDispatcher dispatcher;
 
     @BeforeEach
     void setUp() {
         intentRepository = mock(TuitionPaymentIntentRepository.class);
+        unappliedPaymentService = mock(UnappliedPaymentService.class);
         registrationApplier = mock(TuitionPaymentApplier.class);
         when(registrationApplier.sourceType()).thenReturn(TuitionPaymentSourceType.REGISTRATION);
         guestOrderApplier = mock(TuitionPaymentApplier.class);
         when(guestOrderApplier.sourceType()).thenReturn(TuitionPaymentSourceType.GUEST_ORDER);
 
         dispatcher = new TuitionPaymentApplyDispatcher(
-                List.of(registrationApplier, guestOrderApplier), intentRepository);
+                List.of(registrationApplier, guestOrderApplier), intentRepository, unappliedPaymentService);
     }
 
     @Test
@@ -73,5 +76,45 @@ class TuitionPaymentApplyDispatcherTest {
         assertThat(applied).isFalse();
         verify(registrationApplier, never()).applyOnlinePayment(any(), anyLong(), any(), any());
         verify(guestOrderApplier, never()).applyOnlinePayment(any(), anyLong(), any(), any());
+    }
+
+    @Test
+    void apply_applierReturnsFalse_recordsUnappliedPayment() {
+        var intent = TuitionPaymentIntent.builder()
+                .id(3L).sourceType(TuitionPaymentSourceType.REGISTRATION).build();
+        when(intentRepository.findById(3L)).thenReturn(Optional.of(intent));
+        when(registrationApplier.applyOnlinePayment(3L, 500L, "txn-3", "VNPAY")).thenReturn(false);
+
+        boolean applied = dispatcher.apply(3L, 500L, "txn-3", "VNPAY");
+
+        assertThat(applied).isFalse();
+        verify(unappliedPaymentService).record(3L, 500L, "txn-3", "VNPAY");
+    }
+
+    @Test
+    void apply_applierReturnsTrue_doesNotRecordUnapplied() {
+        var intent = TuitionPaymentIntent.builder()
+                .id(4L).sourceType(TuitionPaymentSourceType.REGISTRATION).build();
+        when(intentRepository.findById(4L)).thenReturn(Optional.of(intent));
+        when(registrationApplier.applyOnlinePayment(4L, 500L, "txn-4", "PAYOS")).thenReturn(true);
+
+        dispatcher.apply(4L, 500L, "txn-4", "PAYOS");
+
+        verifyNoInteractions(unappliedPaymentService);
+    }
+
+    @Test
+    void apply_unappliedRecordingFails_stillReturnsFalseWithoutThrowing() {
+        var intent = TuitionPaymentIntent.builder()
+                .id(5L).sourceType(TuitionPaymentSourceType.REGISTRATION).build();
+        when(intentRepository.findById(5L)).thenReturn(Optional.of(intent));
+        when(registrationApplier.applyOnlinePayment(5L, 500L, "txn-5", "PAYOS")).thenReturn(false);
+        doThrow(new RuntimeException("db down")).when(unappliedPaymentService)
+                .record(5L, 500L, "txn-5", "PAYOS");
+
+        // Webhook luôn phải trả 200 → ghi sổ hỏng không được ném ra ngoài.
+        boolean applied = dispatcher.apply(5L, 500L, "txn-5", "PAYOS");
+
+        assertThat(applied).isFalse();
     }
 }

@@ -119,6 +119,20 @@ public class RegistrationRequest {
         this.processedAt = LocalDateTime.now();
     }
 
+    /**
+     * Huỷ đơn đã duyệt mà chưa thu tiền (PAID = "đã duyệt, chờ tiền") — phụ huynh không trả, hoặc trung tâm đổi ý.
+     * Trước đây trạng thái này là ngõ cụt: không huỷ, không xoá, không hết hạn.
+     * <p>Khác {@link #reject(String)} (PENDING chưa duyệt) và {@link #cancelAfterConfirmed(String)} (đã thu tiền, đã
+     * vào lớp): ở đây CHƯA có hoá đơn, CHƯA vào lớp, CHƯA có thẻ — nhưng có thể đã có phiếu thu và link thanh toán
+     * cần dọn (xem {@code RegistrationPaymentCleanup}).</p>
+     */
+    public void cancelAwaitingPayment(String reason) {
+        guardStatus(RegistrationStatus.PAID, "cancel an unpaid");
+        this.status = RegistrationStatus.CANCELLED;
+        this.rejectedReason = reason;
+        this.processedAt = LocalDateTime.now();
+    }
+
     public boolean isPending() { return this.status == RegistrationStatus.PENDING; }
     public boolean isPaid() { return this.status == RegistrationStatus.PAID; }
     public boolean isConfirmed() { return this.status == RegistrationStatus.CONFIRMED; }

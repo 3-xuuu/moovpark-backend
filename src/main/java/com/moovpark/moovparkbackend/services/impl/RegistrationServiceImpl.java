@@ -13,6 +13,8 @@ import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
@@ -25,7 +27,11 @@ import com.moovpark.moovparkbackend.services.OperatingUnitService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup;
+import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
@@ -73,7 +79,6 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final StudentClassRepository studentClassRepository;
     private final InvoiceRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
-    private final NotificationRepository notificationRepository;
     private final AttendanceRepository attendanceRepository;
     private final FileService fileService;
     private final MoovPassKeyService moovPassKeyService;
@@ -86,6 +91,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final BankAccountService bankAccountService;
     private final CallerContextService callerContextService;
     private final FinanceSettingsService financeSettingsService;
+    private final PlanQuotaValidator quotaValidator;
+    private final RegistrationPaymentCleanup paymentCleanup;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -235,8 +242,9 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
 
-        // Guard: duplicate check
-        if (registrationRepository.existsByStudentIdAndClassId(req.studentId(), req.classId())) {
+        // Guard: duplicate check — đơn đã bị từ chối / huỷ không chặn đăng ký lại cùng lớp.
+        if (registrationRepository.existsByStudentIdAndClassIdAndStatusNot(
+                req.studentId(), req.classId(), RegistrationStatus.CANCELLED)) {
             throw new BusinessException("Student already registered for this class.");
         }
 
@@ -292,9 +300,12 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     /**
      * Parent đăng ký lớp học cho học sinh.
      * Business rules:
-     *  1. Học sinh phải có status "Currently studying"
-     *  2. Chưa đăng ký lớp này trước đó
-     *  3. Lớp phải tồn tại
+     *  1. Chưa có đơn còn hiệu lực cho lớp này (đơn đã từ chối / huỷ không tính)
+     *  2. Lớp phải tồn tại, còn mở, cùng tenant với học viên
+     *
+     * <p>Không còn đòi học viên "Currently studying": học viên đã học xong ("Finish"), đã nghỉ hoặc đang bảo lưu
+     * muốn học tiếp vẫn đăng ký lại được. Trạng thái được đặt lại khi thu đủ tiền (xem
+     * {@code enrollStudentInClass}); quota gói cước kiểm lúc duyệt đơn, trước khi nhận tiền.</p>
      */
     @Override
     @Transactional
@@ -304,10 +315,6 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         if (student.getParentId() == null || !student.getParentId().equals(parentId)) {
             throw new ForbiddenException("Parents may only register their own children.");
-        }
-
-        if (!"Currently studying".equals(student.getStatus())) {
-            throw new BusinessException("Student is not currently studying.");
         }
 
         var classEntity = classRepository.findById(classId)
@@ -323,7 +330,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
 
-        if (registrationRepository.existsByStudentIdAndClassId(studentId, classId)) {
+        if (registrationRepository.existsByStudentIdAndClassIdAndStatusNot(
+                studentId, classId, RegistrationStatus.CANCELLED)) {
             throw new BusinessException("Student has already registered for this class.");
         }
 
@@ -336,7 +344,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .build();
 
         var saved = registrationRepository.save(request);
-        sendNotificationToPartner(classEntity.getPartnerId(), studentId, classId);
+        notifyStaffAboutNewRegistration(classEntity, student);
         log.info("Registration created: student={}, class={}", studentId, classId);
         return saved;
     }
@@ -356,35 +364,100 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional
     public void approve(Integer requestId, Integer partnerId) {
+        approve(requestId, partnerId, null);
+    }
+
+    @Override
+    @Transactional
+    public void approve(Integer requestId, Integer partnerId, String capacityOverrideReason) {
         var request = findOwnedRequest(requestId, partnerId);
+        // Chỉ kiểm sĩ số / quota với đơn đang chờ duyệt; đơn ở trạng thái khác để entity.approve() báo lỗi như cũ.
+        if (request.isPending()) {
+            assertSeatAvailable(request, capacityOverrideReason);
+            assertQuotaForReturningStudent(request, partnerId);
+        }
         request.approve(); // Rich Domain: entity enforces PENDING guard
         registrationRepository.save(request);
-        notifyParentAboutApproval(request);
+        notifyParent(request, ParentNotificationI18n.Key.REG_APPROVED_TITLE,
+                ParentNotificationI18n.Key.REG_APPROVED_BODY);
         log.info("Registration approved: id={}", requestId);
     }
 
     /**
-     * Báo phụ huynh đơn đã được duyệt. Im lặng bỏ qua khi thiếu dữ kiện (đơn do staff
-     * nhập hộ không gắn phụ huynh, phụ huynh chưa có tài khoản app) — không được để
-     * việc gửi thông báo làm hỏng lệnh duyệt đơn.
+     * Duyệt đơn = giữ chỗ chờ tiền, nên sĩ số tính cả học viên đang học lẫn đơn đã duyệt chưa trả tiền (PAID).
+     * Trước đây không chỗ nào chặn: lớp 10 chỗ nhận được 15 đơn, app chỉ hiện nhãn "đầy".
+     *
+     * <p>Khoá dòng lớp trước khi đếm để hai đơn cùng duyệt vào chỗ cuối không cùng thấy "còn 1 chỗ". Chủ trung tâm
+     * vượt được khi nhập lý do — lý do ghi vào ghi chú đơn để còn dấu vết.</p>
      */
-    private void notifyParentAboutApproval(RegistrationRequest registration) {
-        if (registration.getParentId() == null) return;
-        var parent = parentRepository.findById(registration.getParentId()).orElse(null);
-        if (parent == null || parent.getUserId() == null) return;
+    private void assertSeatAvailable(RegistrationRequest request, String capacityOverrideReason) {
+        ClassEntity clazz = classRepository.findByIdForUpdate(request.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        if (clazz.getClosedAt() != null) {
+            throw new BusinessException("This class is closed and no longer accepts new registrations.");
+        }
+        Integer capacity = clazz.getCapacity();
+        if (capacity == null || capacity <= 0) return; // không giới hạn sĩ số
 
-        Integer rootTenantId = partnerRepository.findById(registration.getPartnerId())
-                .map(Partner::resolveTenantRootId)
-                .orElse(null);
-        if (rootTenantId == null) return;
+        long taken = studentClassRepository.countActiveByClassId(clazz.getId())
+                + registrationRepository.countByClassIdAndStatus(clazz.getId(), RegistrationStatus.PAID);
+        if (taken < capacity) return;
 
-        String className = registration.getClassEntity() != null
-                ? registration.getClassEntity().getClassName() : "";
-        String lang = tenantLanguageService.uiLangFor(rootTenantId);
-        notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
-                ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.REG_APPROVED_TITLE),
-                ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.REG_APPROVED_BODY, className),
-                null);
+        if (capacityOverrideReason != null && !capacityOverrideReason.isBlank()) {
+            String line = "Capacity override (" + taken + "/" + capacity + "): " + capacityOverrideReason.strip();
+            request.setNote(request.getNote() == null || request.getNote().isBlank()
+                    ? line : request.getNote() + "\n" + line);
+            log.warn("Registration {} approved over capacity {}/{} — reason: {}",
+                    request.getId(), taken, capacity, capacityOverrideReason);
+            return;
+        }
+        throw new BusinessException("CLASS_FULL",
+                "This class is full (%d of %d seats taken or reserved).".formatted(taken, capacity));
+    }
+
+    /**
+     * Học viên chưa ở trạng thái "đang học" (đã học xong / đã nghỉ / bảo lưu) khi vào lớp mới sẽ được đặt lại thành
+     * "đang học" và ăn quota học viên của gói. Kiểm ở lúc DUYỆT — trước khi nhận tiền: kiểm lúc thu tiền thì phụ huynh
+     * đã trả mà đơn lại không vào lớp được.
+     */
+    private void assertQuotaForReturningStudent(RegistrationRequest request, Integer callerPartnerId) {
+        Student student = studentRepository.findById(request.getStudentId()).orElse(null);
+        if (student == null || StudentStatus.CURRENTLY_STUDYING.equals(student.getStatus())) return;
+        quotaValidator.assertCanAdd(QuotaResource.STUDENT, callerPartnerId);
+    }
+
+    /**
+     * Báo phụ huynh về một bước của đơn. Im lặng bỏ qua khi thiếu dữ kiện (đơn do staff nhập hộ không gắn phụ huynh,
+     * phụ huynh chưa có tài khoản app) — không được để việc gửi thông báo làm hỏng nghiệp vụ.
+     *
+     * @param bodyArgs sau tên lớp (luôn là đối số đầu tiên của nội dung), vd. lý do từ chối
+     */
+    private void notifyParent(RegistrationRequest registration, ParentNotificationI18n.Key titleKey,
+                              ParentNotificationI18n.Key bodyKey, Object... bodyArgs) {
+        try {
+            if (registration.getParentId() == null) return;
+            var parent = parentRepository.findById(registration.getParentId()).orElse(null);
+            if (parent == null || parent.getUserId() == null) return;
+
+            Integer rootTenantId = partnerRepository.findById(registration.getPartnerId())
+                    .map(Partner::resolveTenantRootId)
+                    .orElse(null);
+            if (rootTenantId == null) return;
+
+            String className = classRepository.findById(registration.getClassId())
+                    .map(ClassEntity::getClassName).orElse("");
+            Object[] args = new Object[bodyArgs.length + 1];
+            args[0] = className == null ? "" : className;
+            System.arraycopy(bodyArgs, 0, args, 1, bodyArgs.length);
+
+            String lang = tenantLanguageService.uiLangFor(rootTenantId);
+            notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                    ParentNotificationI18n.t(lang, titleKey),
+                    ParentNotificationI18n.t(lang, bodyKey, args),
+                    null);
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo đơn {} cho phụ huynh: {}", registration.getId(), ex.getMessage());
+        }
     }
 
     /** Partner từ chối — PENDING → CANCELLED. */
@@ -394,7 +467,39 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         var request = findOwnedRequest(requestId, partnerId);
         request.reject(reason); // Rich Domain: entity enforces PENDING guard
         registrationRepository.save(request);
+        notifyParent(request, ParentNotificationI18n.Key.REG_REJECTED_TITLE,
+                ParentNotificationI18n.Key.REG_REJECTED_BODY, reason == null ? "" : reason);
         log.info("Registration rejected: id={}", requestId);
+    }
+
+    /**
+     * Huỷ đơn đã duyệt mà chưa thu tiền. Trước đây đây là ngõ cụt (không huỷ, không xoá, không hết hạn).
+     *
+     * <p>Thứ tự khoá: charge → registration, đúng thứ tự của {@link #confirmInvoice} và luồng cổng
+     * (TuitionChargeServiceImpl.applyOnlinePayment) — đảo thứ tự ở một luồng sẽ deadlock khi phụ huynh vừa trả vừa
+     * staff vừa huỷ cùng một đơn.</p>
+     *
+     * <p>Link thanh toán đã phát cho phụ huynh bị huỷ phía mình; link phía vendor vẫn sống nên nếu phụ huynh vẫn
+     * trả thì khoản đó vào sổ "tiền chưa áp được" (UnappliedPaymentService) để kế toán xử lý, không biến mất.</p>
+     */
+    @Override
+    @Transactional
+    public void cancelAwaitingPayment(Integer requestId, Integer partnerId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("A reason is required to cancel an order.");
+        }
+        tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(requestId, TuitionChargeStatus.DUE);
+        var request = findOwnedRequestForUpdate(requestId, partnerId);
+        if (!request.isPaid()) {
+            throw new BusinessException(
+                    "Only approved orders that are still awaiting payment can be cancelled this way.");
+        }
+        request.cancelAwaitingPayment(reason.strip());
+        registrationRepository.save(request);
+        int charges = paymentCleanup.cancelOpenChargesAndIntents(requestId);
+        notifyParent(request, ParentNotificationI18n.Key.REG_CANCELLED_TITLE,
+                ParentNotificationI18n.Key.REG_CANCELLED_BODY, reason.strip());
+        log.info("Registration cancelled while awaiting payment: id={}, cancelledCharges={}", requestId, charges);
     }
 
     /**
@@ -419,6 +524,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         int revokedCount = moovPassKeyService.revokeBundledForRegistration(requestId, reason);
         markStudentWithdrawn(request.getStudentId(), request.getClassId());
+        // Link thanh toán còn chờ của đơn này (phiếu thu đã PAID nhưng có thể còn link cũ) không được hiện nữa.
+        paymentCleanup.cancelPendingIntents(requestId);
+        notifyParent(request, ParentNotificationI18n.Key.REG_CANCELLED_TITLE,
+                ParentNotificationI18n.Key.REG_CANCELLED_BODY, reason == null ? "" : reason);
 
         // Reversal vao ledger — ghi entry doi dau cua REGISTRATION_FEE goc.
         // Theo quyet dinh nghiep vu: cancel = ghi reversal ngay, khong cho
@@ -493,7 +602,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // quầy của node đang xác nhận nếu là tiền mặt.
         Integer custodianNodeId = bankAccountService.resolveManualCustodianId(partnerId, method);
         Invoice invoice = applyConfirmedPayment(registration, ownerPartnerId, content,
-                PaymentEvidence.manual(method, proofUrl, bankSnapshot, sender, caller.getId(), custodianNodeId));
+                PaymentEvidence.manual(method, proofUrl, bankSnapshot, sender, caller.getId(), custodianNodeId),
+                true);
 
         // PH có thể đã chờ trả online (charge DUE) nhưng staff xác nhận tay
         // trước (chuyển khoản trực tiếp, ngoài luồng cổng) — settle charge
@@ -742,8 +852,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 intent.getInvoiceRequested(), intent.getCompanyName(), intent.getTaxCode(),
                 intent.getInvoiceAddress(), intent.getInvoiceEmail());
         applyConfirmedPayment(registration, intent.getPartnerId(), content,
-                PaymentEvidence.online(provider, transactionId, intent.getGatewayPartnerId()));
+                PaymentEvidence.online(provider, transactionId, intent.getGatewayPartnerId()), true);
 
+        // PHẢI đặt PAID SAU applyConfirmedPayment: nó huỷ mọi link PENDING của đơn, gồm cả link đang được áp này
+        // (cùng một entity trong persistence context) — giá trị cuối cùng phải là PAID.
         intent.setStatus(TuitionPaymentIntentStatus.PAID);
         intent.setPaidAt(LocalDateTime.now());
         intent.setPaidTransactionId(transactionId);
@@ -770,7 +882,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     public Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId,
                                                   Integer custodianNodeId) {
         return confirmChargePaymentWithEvidence(charge,
-                PaymentEvidence.online(provider, transactionId, custodianNodeId));
+                PaymentEvidence.online(provider, transactionId, custodianNodeId), true);
     }
 
     /**
@@ -788,7 +900,9 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // L5: chủ STK đã được chốt lúc PH nộp ảnh (proof.bankOwnerPartnerId).
         return confirmChargePaymentWithEvidence(charge, PaymentEvidence.manual(
                 InvoicePaymentMethod.BANK_TRANSFER, proof.getProofUrl(), proof.getBankAccountSnapshot(),
-                proof.getSender(), proof.getReviewedBy(), proof.getBankOwnerPartnerId()));
+                proof.getSender(), proof.getReviewedBy(), proof.getBankOwnerPartnerId()),
+                // Luồng này đã có thông báo "đã xác nhận chuyển khoản" riêng cho phụ huynh — không báo thêm lần nữa.
+                false);
     }
 
     /**
@@ -797,7 +911,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * đã khoá xong charge TRƯỚC KHI gọi vào đây, đúng thứ tự charge→registration
      * mirror {@code confirmInvoice}).
      */
-    private Optional<Invoice> confirmChargePaymentWithEvidence(TuitionCharge charge, PaymentEvidence evidence) {
+    private Optional<Invoice> confirmChargePaymentWithEvidence(TuitionCharge charge, PaymentEvidence evidence,
+                                                               boolean notifyParent) {
         var registration = registrationRepository.findByIdForUpdate(charge.getRegistrationRequestId()).orElse(null);
         if (registration == null) {
             log.warn("confirmChargePayment: registration {} không tồn tại (charge={})",
@@ -816,7 +931,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // cho luồng tự phục vụ — xem docs/TUITION_PLAN.md schema §4).
         InvoiceContent content = new InvoiceContent(charge.getTotalAmount(), charge.getNote(), charge.getSessions(),
                 false, null, null, null, null);
-        Invoice invoice = applyConfirmedPayment(registration, charge.getPartnerId(), content, evidence);
+        Invoice invoice = applyConfirmedPayment(registration, charge.getPartnerId(), content, evidence, notifyParent);
         return Optional.of(invoice);
     }
 
@@ -952,13 +1067,19 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * thiếu pass/ledger).
      */
     private Invoice applyConfirmedPayment(RegistrationRequest registration, Integer partnerId,
-                                           InvoiceContent content, PaymentEvidence evidence) {
+                                           InvoiceContent content, PaymentEvidence evidence,
+                                           boolean notifyParent) {
         Invoice invoice = buildConfirmedInvoice(registration.getId(), partnerId, content, evidence);
         invoiceRepository.save(invoice);
 
         // Rich Domain: entity enforces PAID → CONFIRMED transition
         registration.confirmPayment();
         registrationRepository.save(registration);
+
+        // Đơn đã thu tiền → mọi link thanh toán còn chờ của đơn (và của phiếu thu) hết nghĩa. Không huỷ thì app
+        // phụ huynh vẫn hiện "khoản cần trả", và trả thêm lần nữa là tiền vào cổng mà không có hoá đơn (B3).
+        // Link đang được áp (luồng online) cũng bị huỷ ở đây; caller đặt nó sang PAID NGAY SAU.
+        paymentCleanup.cancelPendingIntents(registration.getId());
 
         enrollStudentInClass(registration.getStudentId(), registration.getClassId());
 
@@ -982,6 +1103,11 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         log.info("Invoice confirmed: registration={}, invoice={}, bundledPassIssued={}",
                 registration.getId(), invoice.getId(), issuedPassIds.size());
+
+        if (notifyParent) {
+            notifyParent(registration, ParentNotificationI18n.Key.REG_ENROLLED_TITLE,
+                    ParentNotificationI18n.Key.REG_ENROLLED_BODY);
+        }
         return invoice;
     }
 
@@ -1018,18 +1144,39 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     }
 
     /**
-     * WHY: Idempotent — if StudentClass already exists, skip silently.
-     * This matches legacy .NET behavior.
+     * Idempotent — đã đang học lớp này thì bỏ qua (khớp hành vi .NET cũ).
+     *
+     * <p>Đã từng rút khỏi lớp ({@code isWithdrawn}) thì MỞ LẠI dòng cũ. Trước đây thấy dòng cũ là bỏ qua luôn →
+     * phụ huynh đăng ký lại, trả tiền, nhưng học viên vẫn ngoài danh sách lớp (khoá composite (student, class)
+     * nên cũng không thể chèn dòng mới).</p>
+     *
+     * <p>Học viên chưa ở trạng thái "đang học" (đã học xong / đã nghỉ / bảo lưu) được đặt lại thành "đang học":
+     * đã trả tiền vào lớp thì không thể còn là "đã nghỉ". Quota đã kiểm lúc duyệt đơn nên ở đây không ném lỗi —
+     * tiền đã nhận, từ chối lúc này chỉ tạo ra khoản tiền mồ côi.</p>
      */
     private void enrollStudentInClass(Integer studentId, Integer classId) {
-        if (studentClassRepository.existsByStudentIdAndClassId(studentId, classId)) return;
-
-        studentClassRepository.save(StudentClass.builder()
-                .studentId(studentId)
-                .classId(classId)
-                .registrationDate(LocalDateTime.now())
-                .build());
+        var existing = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
+        if (existing != null) {
+            if (!existing.isWithdrawn()) return;
+            existing.setWithdrawn(false);
+            existing.setRegistrationDate(LocalDateTime.now());
+            studentClassRepository.save(existing);
+        } else {
+            studentClassRepository.save(StudentClass.builder()
+                    .studentId(studentId)
+                    .classId(classId)
+                    .registrationDate(LocalDateTime.now())
+                    .build());
+        }
+        reactivateStudent(studentId);
         assignHomeUnitIfMissing(studentId, classId);
+    }
+
+    private void reactivateStudent(Integer studentId) {
+        Student student = studentRepository.findById(studentId).orElse(null);
+        if (student == null || StudentStatus.CURRENTLY_STUDYING.equals(student.getStatus())) return;
+        student.setStatus(StudentStatus.CURRENTLY_STUDYING);
+        studentRepository.save(student);
     }
 
     /**
@@ -1065,15 +1212,23 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         });
     }
 
-    private void sendNotificationToPartner(Integer partnerId, Integer studentId, Integer classId) {
-        var notification = Notification.builder()
-                .partnerId(partnerId)
-                .title("Đơn đăng ký mới")
-                .message("Học sinh #%d yêu cầu vào lớp #%d".formatted(studentId, classId))
-                .type("registration")
-                .createdAt(LocalDateTime.now())
-                .build();
-        notificationRepository.save(notification);
+    /**
+     * Báo lễ tân + chủ trường có đơn đăng ký mới. Trước đây ghi thẳng một dòng {@code notifications} tiếng Việt cứng,
+     * hiện "Học sinh #12 yêu cầu vào lớp #5" (mã số, không có tên) với {@code type="registration"} — không audience
+     * nào của chuông nhân viên đọc type này nên gần như không ai thấy. Đi qua {@code notifyStaffRole} thì thông báo
+     * có ngôn ngữ của trung tâm, có tên thật, và thật sự tới chuông + push của nhân viên.
+     */
+    private void notifyStaffAboutNewRegistration(ClassEntity clazz, Student student) {
+        try {
+            Integer rootTenantId = resolveRootTenantId(clazz.getPartnerId());
+            String subject = (student.getFullName() == null ? "" : student.getFullName())
+                    + " → " + (clazz.getClassName() == null ? "" : clazz.getClassName());
+            notificationService.notifyStaffRole(rootTenantId, StaffRole.RECEPTION,
+                    StaffNotice.REGISTRATION_SUBMITTED, subject, "/admin/registrations");
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo đơn đăng ký mới cho nhân viên (class {}): {}",
+                    clazz.getId(), ex.getMessage());
+        }
     }
 
     private RegistrationResponse.RegistrationSummary toSummary(RegistrationRequest r, boolean hasTuitionCharge) {

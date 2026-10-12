@@ -52,6 +52,16 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
 
     boolean existsByStudentIdAndClassId(Integer studentId, Integer classId);
 
+    /**
+     * Kiểm trùng đăng ký: đơn đã bị từ chối / huỷ KHÔNG chặn đăng ký lại cùng lớp.
+     * Trước đây dùng {@link #existsByStudentIdAndClassId} nên bị từ chối một lần là không đăng ký lại được nữa.
+     */
+    boolean existsByStudentIdAndClassIdAndStatusNot(Integer studentId, Integer classId,
+            com.moovpark.moovparkbackend.models.enums.RegistrationStatus status);
+
+    /** Số đơn của lớp theo trạng thái — PAID = chỗ đang giữ chờ tiền, tính vào sĩ số. */
+    long countByClassIdAndStatus(Integer classId, com.moovpark.moovparkbackend.models.enums.RegistrationStatus status);
+
     @Query("SELECT r FROM RegistrationRequest r " +
            "JOIN FETCH r.student s " +
            "JOIN FETCH r.classEntity c " +

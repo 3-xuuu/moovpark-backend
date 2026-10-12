@@ -40,7 +40,13 @@ public enum StaffNotice {
     SATISFACTION_ALERT,
 
     /** Five-bullet Monday summary from deterministic executive metrics. */
-    EXECUTIVE_WEEKLY_SUMMARY;
+    EXECUTIVE_WEEKLY_SUMMARY,
+
+    /** Phụ huynh / sales gửi đơn đăng ký lớp mới, chờ duyệt. subject = "học viên — lớp". */
+    REGISTRATION_SUBMITTED,
+
+    /** Tiền đã vào cổng nhưng không áp được vào đơn — kế toán cần xử lý. subject = mô tả khoản tiền. */
+    PAYMENT_UNAPPLIED;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -128,6 +134,26 @@ public enum StaffNotice {
                 case "fr" -> "Résumé hebdomadaire du centre";
                 case "es" -> "Resumen semanal del centro";
                 default -> "Center weekly summary";
+            };
+            case REGISTRATION_SUBMITTED -> switch (safe(lang)) {
+                case "vi" -> "Có đơn đăng ký lớp mới";
+                case "th" -> "มีคำขอลงทะเบียนเรียนใหม่";
+                case "id" -> "Ada permintaan pendaftaran kelas baru";
+                case "ms" -> "Ada permohonan pendaftaran kelas baharu";
+                case "zh" -> "有新的报名申请";
+                case "fr" -> "Nouvelle demande d'inscription";
+                case "es" -> "Nueva solicitud de inscripción";
+                default -> "New class registration request";
+            };
+            case PAYMENT_UNAPPLIED -> switch (safe(lang)) {
+                case "vi" -> "Có khoản tiền đã nhận nhưng chưa áp được vào đơn";
+                case "th" -> "มีเงินที่ได้รับแล้วแต่ยังจับคู่กับคำสั่งซื้อไม่ได้";
+                case "id" -> "Ada pembayaran diterima yang belum bisa dicocokkan ke pesanan";
+                case "ms" -> "Ada bayaran diterima yang belum dapat dipadankan dengan pesanan";
+                case "zh" -> "有一笔已收款项无法匹配到订单";
+                case "fr" -> "Un paiement reçu n'a pas pu être rattaché à une commande";
+                case "es" -> "Se recibió un pago que no pudo asociarse a un pedido";
+                default -> "A payment was received but could not be matched to an order";
             };
         };
     }

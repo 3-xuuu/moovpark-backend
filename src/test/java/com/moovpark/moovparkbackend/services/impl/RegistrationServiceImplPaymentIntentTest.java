@@ -102,7 +102,6 @@ class RegistrationServiceImplPaymentIntentTest {
                 studentClassRepository,
                 invoiceRepository,
                 partnerRepository,
-                mock(NotificationRepository.class),
                 mock(AttendanceRepository.class),
                 mock(FileService.class),
                 moovPassKeyService,
@@ -113,7 +112,9 @@ class RegistrationServiceImplPaymentIntentTest {
                 mock(NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 mock(BankAccountService.class),
-                callerContextService, financeSettingsService);
+                callerContextService, financeSettingsService,
+                mock(com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.class),
+                mock(com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup.class));
 
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
     }
