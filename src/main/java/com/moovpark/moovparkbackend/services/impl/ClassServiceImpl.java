@@ -5,7 +5,11 @@ import com.moovpark.moovparkbackend.dto.response.ClassResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Course;
+import com.moovpark.moovparkbackend.models.enums.ClassMode;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.ClassService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
@@ -34,6 +38,8 @@ public class ClassServiceImpl implements ClassService {
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;
     private final PlanQuotaValidator quotaValidator;
+    private final CourseRepository courseRepository;
+    private final PartnerRepository partnerRepository;
 
     /**
      * WHY batch resolve studentCount truoc khi map?
@@ -52,8 +58,9 @@ public class ClassServiceImpl implements ClassService {
                         row -> (Integer) row[0],
                         row -> (Long) row[1]));
 
+        Map<Integer, String> courseTitles = courseTitlesOf(classes);
         return classes.stream()
-                .map(c -> toSummaryWithCount(c, countMap.getOrDefault(c.getId(), 0L).intValue()))
+                .map(c -> toSummaryWithCount(c, countMap.getOrDefault(c.getId(), 0L).intValue(), courseTitles))
                 .toList();
     }
 
@@ -81,10 +88,11 @@ public class ClassServiceImpl implements ClassService {
         Map<Integer, ClassEntity> byId = classes.stream()
                 .collect(Collectors.toMap(ClassEntity::getId, c -> c, (a, b) -> a));
 
+        Map<Integer, String> courseTitles = courseTitlesOf(classes);
         List<ClassResponse.ClassSummary> summaries = orderedIds.stream()
                 .map(byId::get)
                 .filter(Objects::nonNull)
-                .map(c -> toSummaryWithCount(c, countMap.getOrDefault(c.getId(), 0L).intValue()))
+                .map(c -> toSummaryWithCount(c, countMap.getOrDefault(c.getId(), 0L).intValue(), courseTitles))
                 .toList();
 
         return new PageImpl<>(summaries, pageable, idPage.getTotalElements());
@@ -116,7 +124,12 @@ public class ClassServiceImpl implements ClassService {
                 clazz.getPartnerId(),
                 students,
                 clazz.getClosedAt(),
-                clazz.getCreatedAt()
+                clazz.getCreatedAt(),
+                clazz.getCourseId(),
+                clazz.getCourseId() == null ? null : courseTitlesOf(List.of(clazz)).get(clazz.getCourseId()),
+                clazz.getStartDate(),
+                clazz.getEndDate(),
+                clazz.getClassMode()
         );
     }
 
@@ -126,6 +139,7 @@ public class ClassServiceImpl implements ClassService {
         // Quota gate (plan_limits): chan khi cham tran so lop cua goi.
         quotaValidator.assertCanAdd(QuotaResource.CLASS, partnerId);
         guardDuplicateClassName(request.className(), partnerId);
+        assertCourseAndDates(request, partnerId);
 
         var clazz = ClassEntity.builder()
                 .partnerId(partnerId)
@@ -134,6 +148,10 @@ public class ClassServiceImpl implements ClassService {
                 .capacity(request.capacity())
                 .numberOfSessions(request.numberOfSessions())
                 .teacherId(request.teacherId())
+                .courseId(request.courseId())
+                .startDate(request.startDate())
+                .endDate(request.endDate())
+                .classMode(request.classMode() != null ? request.classMode() : ClassMode.COHORT)
                 .build();
 
         return toSummary(classRepository.save(clazz));
@@ -154,6 +172,13 @@ public class ClassServiceImpl implements ClassService {
         clazz.setCapacity(request.capacity());
         clazz.setNumberOfSessions(request.numberOfSessions());
         clazz.setTeacherId(request.teacherId());
+        assertCourseAndDates(request, partnerId);
+        // Khoá / ngày ghi đúng giá trị client gửi (null = bỏ liên kết). classMode null = giữ nguyên: form cũ không
+        // gửi trường này không được âm thầm đổi lớp liên tục về lớp theo khoá.
+        clazz.setCourseId(request.courseId());
+        clazz.setStartDate(request.startDate());
+        clazz.setEndDate(request.endDate());
+        if (request.classMode() != null) clazz.setClassMode(request.classMode());
 
         return toSummary(classRepository.save(clazz));
     }
@@ -200,10 +225,47 @@ public class ClassServiceImpl implements ClassService {
      *   khong nam trong list → batch overhead khong giup gi.
      */
     private ClassResponse.ClassSummary toSummary(ClassEntity c) {
-        return toSummaryWithCount(c, studentClassRepository.countActiveByClassId(c.getId()));
+        return toSummaryWithCount(c, studentClassRepository.countActiveByClassId(c.getId()), courseTitlesOf(List.of(c)));
     }
 
-    private ClassResponse.ClassSummary toSummaryWithCount(ClassEntity c, int studentCount) {
+    /**
+     * Khoá phải tồn tại và CÙNG cây tenant với lớp (lớp của chi nhánh A dạy khoá của chi nhánh B trong cùng chuỗi là
+     * hợp lệ; khoá của trung tâm khác thì không — nếu không, đoán được id khoá là đủ để gắn lớp vào khoá của người
+     * khác). Ngày bế giảng không được trước ngày khai giảng.
+     */
+    private void assertCourseAndDates(ClassCreateRequest request, Integer partnerId) {
+        if (request.startDate() != null && request.endDate() != null
+                && request.endDate().isBefore(request.startDate())) {
+            throw new BusinessException("The end date cannot be before the start date.");
+        }
+        if (request.courseId() == null) return;
+        Course course = courseRepository.findById(request.courseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found."));
+        Integer classRoot = rootOf(partnerId);
+        Integer courseRoot = rootOf(course.getPartnerId());
+        if (classRoot == null || !classRoot.equals(courseRoot)) {
+            // Cùng thông điệp với "không tồn tại": không lộ khoá của tenant khác có thật hay không.
+            throw new ResourceNotFoundException("Course not found.");
+        }
+    }
+
+    private Integer rootOf(Integer nodeId) {
+        return partnerRepository.findById(nodeId)
+                .map(p -> p.resolveTenantRootId() != null ? p.resolveTenantRootId() : p.getId())
+                .orElse(null);
+    }
+
+    /** Tiêu đề khoá cho cả lô lớp bằng 1 query (tránh N+1 ở danh sách). Lớp chưa gắn khoá không có mặt trong map. */
+    private Map<Integer, String> courseTitlesOf(List<ClassEntity> classes) {
+        List<Integer> courseIds = classes.stream().map(ClassEntity::getCourseId)
+                .filter(Objects::nonNull).distinct().toList();
+        if (courseIds.isEmpty()) return Map.of();
+        return courseRepository.findAllById(courseIds).stream()
+                .collect(Collectors.toMap(Course::getId, c -> c.getTitle() == null ? "" : c.getTitle(), (a, b) -> a));
+    }
+
+    private ClassResponse.ClassSummary toSummaryWithCount(ClassEntity c, int studentCount,
+                                                          Map<Integer, String> courseTitles) {
         return new ClassResponse.ClassSummary(
                 c.getId(),
                 c.getClassName(),
@@ -220,7 +282,12 @@ public class ClassServiceImpl implements ClassService {
                 c.getPartnerId(),
                 c.getPartner() != null ? c.getPartner().getName() : null,
                 c.getClosedAt(),
-                c.getCreatedAt()
+                c.getCreatedAt(),
+                c.getCourseId(),
+                c.getCourseId() == null ? null : courseTitles.get(c.getCourseId()),
+                c.getStartDate(),
+                c.getEndDate(),
+                c.getClassMode()
         );
     }
 }

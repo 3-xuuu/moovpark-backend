@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.models.enums.ClassMode;
+
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -25,7 +28,13 @@ public class ClassResponse {
             Integer partnerId,
             String partnerName,
             LocalDateTime closedAt,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            // Khoá + ngày + kiểu lớp (V44). courseTitle null khi lớp chưa gắn khoá.
+            Integer courseId,
+            String courseTitle,
+            LocalDate startDate,
+            LocalDate endDate,
+            ClassMode classMode
     ) {}
 
     /** Chi tiết lớp — kèm danh sách students. */
@@ -40,7 +49,12 @@ public class ClassResponse {
             int partnerId,
             List<StudentInClass> students,
             LocalDateTime closedAt,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            Integer courseId,
+            String courseTitle,
+            LocalDate startDate,
+            LocalDate endDate,
+            ClassMode classMode
     ) {}
 
     public record StudentInClass(

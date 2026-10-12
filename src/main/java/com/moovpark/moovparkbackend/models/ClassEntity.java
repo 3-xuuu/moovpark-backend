@@ -51,6 +51,28 @@ public class ClassEntity extends BaseEntity {
     @Column(name = "closed_at")
     private LocalDateTime closedAt;
 
+    /**
+     * Khoá học mà lớp này dạy. Nullable: lớp cũ / trung tâm chưa khai. Trước đây khoá chỉ gắn theo TỪNG BUỔI
+     * ({@code class_schedules.course_id}) nên "khung đánh giá của khoá", "kỳ trước cùng chương trình" phải đoán từ
+     * lịch. Khoá phải cùng cây tenant với lớp (kiểm ở {@code ClassServiceImpl}).
+     */
+    @Column(name = "course_id")
+    private Integer courseId;
+
+    /** Khai giảng. Nullable: lớp liên tục không có, lớp cũ chưa khai. */
+    @Column(name = "start_date")
+    private java.time.LocalDate startDate;
+
+    /** Bế giảng dự kiến. Nullable. Lớp theo khoá dùng để biết lúc nào "sắp kết thúc". */
+    @Column(name = "end_date")
+    private java.time.LocalDate endDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "class_mode", nullable = false, length = 10)
+    @Builder.Default
+    private com.moovpark.moovparkbackend.models.enums.ClassMode classMode =
+            com.moovpark.moovparkbackend.models.enums.ClassMode.COHORT;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
