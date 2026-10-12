@@ -700,7 +700,8 @@ public class LeadServiceImpl implements LeadService {
                 studentName,
                 request.gender(),
                 request.dateOfBirth(),
-                StudentStatus.CURRENTLY_STUDYING,
+                // Chưa trả tiền vào lớp thì chưa phải "đang học" (không ăn quota); thu đủ tiền mới chuyển (B11).
+                StudentStatus.PENDING_ENROLLMENT,
                 parentId,
                 // New-parent mode chỉ dùng khi parentId null (xem resolveParentForLead).
                 lead.getParentName(),

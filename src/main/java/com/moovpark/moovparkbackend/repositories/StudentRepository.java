@@ -28,7 +28,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     /** Bản batch của {@link #findByParentId}. */
     List<Student> findByParentIdIn(java.util.Collection<Integer> parentIds);
 
-    boolean existsByParentIdAndStatus(Integer parentId, String status);
+    /** Phụ huynh có con ở một trong các trạng thái này không — cổng đăng nhập app. */
+    boolean existsByParentIdAndStatusIn(Integer parentId, java.util.Collection<String> statuses);
 
     List<Student> findByParentIdAndStatus(Integer parentId, String status);
 

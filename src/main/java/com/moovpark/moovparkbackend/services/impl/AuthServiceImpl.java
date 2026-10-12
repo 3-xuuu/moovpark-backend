@@ -38,7 +38,14 @@ public class AuthServiceImpl implements AuthService {
     private final JwtService jwtService;
     private final TokenClaimsBuilder claimsBuilder;
 
-    private static final String STATUS_CURRENTLY_STUDYING = "Currently studying";
+    /**
+     * Trạng thái con cho phép phụ huynh đăng nhập app: đang học, và CHỜ GHI DANH (vừa chốt từ lead, còn phải vào app
+     * để trả học phí — nếu không thì phụ huynh không có đường nào trả tiền). Đã học xong / đã nghỉ / bảo lưu vẫn bị
+     * chặn như cũ; mở cho họ là quyết định riêng của đợt tái tục (L5).
+     */
+    private static final java.util.Set<String> PARENT_LOGIN_STATUSES = java.util.Set.of(
+            com.moovpark.moovparkbackend.models.enums.StudentStatus.CURRENTLY_STUDYING,
+            com.moovpark.moovparkbackend.models.enums.StudentStatus.PENDING_ENROLLMENT);
 
     @Override
     @Transactional(readOnly = true)
@@ -407,7 +414,7 @@ public class AuthServiceImpl implements AuthService {
             return LoginResult.fail("Your organization has been deactivated.", "PARTNER_INACTIVE");
         }
 
-        boolean hasStudying = studentRepository.existsByParentIdAndStatus(parent.getId(), STATUS_CURRENTLY_STUDYING);
+        boolean hasStudying = studentRepository.existsByParentIdAndStatusIn(parent.getId(), PARENT_LOGIN_STATUSES);
         if (!hasStudying) {
             return LoginResult.fail("No students currently studying.", "NO_ACTIVE_STUDENTS");
         }
