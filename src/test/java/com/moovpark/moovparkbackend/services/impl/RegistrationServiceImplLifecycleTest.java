@@ -88,7 +88,8 @@ class RegistrationServiceImplLifecycleTest {
                 mock(RevenueLedgerService.class), mock(TuitionPaymentIntentRepository.class),
                 tuitionChargeRepository, mock(TuitionPaymentGatewayResolver.class), notificationService,
                 tenantLanguageService, mock(BankAccountService.class), mock(CallerContextService.class),
-                mock(FinanceSettingsService.class), quotaValidator, paymentCleanup, enrollmentService);
+                mock(FinanceSettingsService.class), quotaValidator, paymentCleanup, enrollmentService,
+                mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class));
 
         student = new Student();
         student.setId(STUDENT_ID);
@@ -238,9 +239,9 @@ class RegistrationServiceImplLifecycleTest {
     void registerClass_afterAnEarlierRejection_isAllowed_evenForAFinishedStudent() {
         classWithCapacity(10);
         student.setStatus(StudentStatus.FINISH);
-        // Đơn cũ đã CANCELLED không được tính vào kiểm trùng.
-        when(registrationRepository.existsByStudentIdAndClassIdAndStatusNot(
-                STUDENT_ID, CLASS_ID, RegistrationStatus.CANCELLED)).thenReturn(false);
+        // Đơn cũ đã CANCELLED / EXPIRED không được tính vào kiểm trùng.
+        when(registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(
+                STUDENT_ID, CLASS_ID, RegistrationStatus.WITHOUT_SEAT)).thenReturn(false);
 
         var saved = service.registerClass(STUDENT_ID, CLASS_ID, PARENT_ID);
 
@@ -254,8 +255,8 @@ class RegistrationServiceImplLifecycleTest {
     @Test
     void registerClass_whileAnActiveOrderExists_isStillRejected() {
         classWithCapacity(10);
-        when(registrationRepository.existsByStudentIdAndClassIdAndStatusNot(
-                STUDENT_ID, CLASS_ID, RegistrationStatus.CANCELLED)).thenReturn(true);
+        when(registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(
+                STUDENT_ID, CLASS_ID, RegistrationStatus.WITHOUT_SEAT)).thenReturn(true);
 
         assertThatThrownBy(() -> service.registerClass(STUDENT_ID, CLASS_ID, PARENT_ID))
                 .isInstanceOf(BusinessException.class)

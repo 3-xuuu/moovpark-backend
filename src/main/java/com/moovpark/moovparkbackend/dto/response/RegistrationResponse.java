@@ -34,7 +34,9 @@ public class RegistrationResponse {
              * {@code RegistrationServiceImpl.assertAmountAllowedForRegistration}).
              * Chủ trường không bị ẩn nút vì không bị giới hạn.
              */
-            Boolean hasTuitionCharge
+            Boolean hasTuitionCharge,
+            /** Hạn giữ chỗ của đơn đã duyệt chờ tiền; null = không hết hạn hoặc đơn không ở trạng thái chờ tiền. */
+            LocalDateTime holdExpiresAt
     ) {}
 
     /** Trang ListRegisterForm — cần thêm dropdown data. */

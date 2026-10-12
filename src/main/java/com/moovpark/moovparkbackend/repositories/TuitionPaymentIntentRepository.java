@@ -77,6 +77,15 @@ public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPay
             """)
     List<TuitionPaymentIntent> findPendingByParentId(@Param("parentId") Integer parentId);
 
+    /** Có link PENDING nào của nguồn này mới tạo sau {@code since} không — phụ huynh đang trong lúc trả tiền. */
+    boolean existsBySourceTypeAndSourceRefIdAndStatusAndCreatedAtAfter(
+            TuitionPaymentSourceType sourceType, Integer sourceRefId,
+            com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus status, java.time.LocalDateTime since);
+
+    boolean existsBySourceTypeAndSourceRefIdInAndStatusAndCreatedAtAfter(
+            TuitionPaymentSourceType sourceType, java.util.Collection<Integer> sourceRefIds,
+            com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus status, java.time.LocalDateTime since);
+
     /**
      * Dedupe (Pha 2): intent PENDING còn "dùng được" của 1 nguồn cụ thể — PH
      * tự bấm trả nhiều lần không tạo link mới liên tục (mỗi lần tạo link mới

@@ -87,7 +87,7 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
         // Đơn đã bị từ chối / huỷ không phải "đã đăng ký": app phải cho đăng ký lại (khớp luật kiểm trùng ở
         // RegistrationServiceImpl — nếu không, app chặn nút còn backend thì cho).
         Set<Integer> appliedClassIds = registrationRepository.findByStudentId(studentId).stream()
-                .filter(r -> r.getStatus() != com.moovpark.moovparkbackend.models.enums.RegistrationStatus.CANCELLED)
+                .filter(r -> !com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WITHOUT_SEAT.contains(r.getStatus()))
                 .map(r -> r.getClassId())
                 .collect(Collectors.toSet());
 

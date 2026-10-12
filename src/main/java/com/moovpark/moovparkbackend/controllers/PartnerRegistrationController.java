@@ -139,6 +139,20 @@ public class PartnerRegistrationController {
     }
 
     @Operation(
+            summary = "Extend the seat hold of an approved order that is still awaiting payment",
+            description = "Adds hours to the hold (from now if it already ran out but was not yet released)."
+    )
+    @PatchMapping("/{id}/extend-hold")
+    public ResponseEntity<Void> extendSeatHold(
+            @PathVariable Integer id,
+            @RequestParam(defaultValue = "72") int hours,
+            @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
+        registrationService.extendSeatHold(id, getPartnerId(user), hours);
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(
             summary = "Cancel an approved order that is still awaiting payment (PAID → CANCELLED)",
             description = "Cancels the unpaid tuition charge and any payment links, and tells the parent. " +
                     "A parent who still pays an old link ends up in the unapplied-payments list."

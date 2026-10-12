@@ -34,6 +34,21 @@ public class RegistrationPaymentCleanup {
     private final TuitionChargeRepository chargeRepository;
 
     /**
+     * Phụ huynh đang trong lúc trả tiền không (có link PENDING mới tạo sau {@code since})? Job hết hạn giữ chỗ dùng để
+     * không nhả chỗ đúng lúc phụ huynh đang ở cổng thanh toán — nếu nhả thì tiền vào "chưa áp được".
+     */
+    public boolean hasRecentPendingIntent(Integer registrationId, java.time.LocalDateTime since) {
+        if (intentRepository.existsBySourceTypeAndSourceRefIdAndStatusAndCreatedAtAfter(
+                TuitionPaymentSourceType.REGISTRATION, registrationId, TuitionPaymentIntentStatus.PENDING, since)) {
+            return true;
+        }
+        List<Integer> chargeIds = chargeRepository.findByRegistrationRequestId(registrationId).stream()
+                .map(TuitionCharge::getId).toList();
+        return !chargeIds.isEmpty() && intentRepository.existsBySourceTypeAndSourceRefIdInAndStatusAndCreatedAtAfter(
+                TuitionPaymentSourceType.TUITION_CHARGE, chargeIds, TuitionPaymentIntentStatus.PENDING, since);
+    }
+
+    /**
      * Huỷ mọi link PENDING gắn với đơn: link riêng của đơn (REGISTRATION) và link của các phiếu thu của đơn
      * (TUITION_CHARGE). Dùng khi đơn được xác nhận bằng một đường khác.
      *

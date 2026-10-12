@@ -68,6 +68,10 @@ public class RegistrationRequest {
     @Column(name = "rejected_reason")
     private String rejectedReason;
 
+    /** Hạn giữ chỗ của đơn đã duyệt chờ tiền; null = không hết hạn. */
+    @Column(name = "hold_expires_at")
+    private LocalDateTime holdExpiresAt;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
@@ -77,9 +81,31 @@ public class RegistrationRequest {
 
     /** WHY: Chá»‰ PENDING má»›i Ä‘Æ°á»£c duyá»‡t â€” enforce táº¡i entity, khÃ´ng pháº£i service. */
     public void approve() {
+        approve(null);
+    }
+
+    /** @param holdExpiresAt hạn giữ chỗ chờ tiền; null = không hết hạn. */
+    public void approve(LocalDateTime holdExpiresAt) {
         guardStatus(RegistrationStatus.PENDING, "approve");
         this.status = RegistrationStatus.PAID;
         this.processedAt = LocalDateTime.now();
+        this.holdExpiresAt = holdExpiresAt;
+    }
+
+    /**
+     * Quá hạn giữ chỗ mà chưa trả tiền: nhả chỗ. Khác {@link #cancelAwaitingPayment(String)} (người của trung tâm chủ
+     * động huỷ, có lý do) — ở đây là hệ thống tự hết hạn, nên thống kê tách riêng được.
+     */
+    public void expire() {
+        guardStatus(RegistrationStatus.PAID, "expire an unpaid");
+        this.status = RegistrationStatus.EXPIRED;
+        this.processedAt = LocalDateTime.now();
+    }
+
+    /** Gia hạn giữ chỗ cho đơn đang chờ tiền. */
+    public void extendHold(LocalDateTime newExpiry) {
+        guardStatus(RegistrationStatus.PAID, "extend the seat hold of");
+        this.holdExpiresAt = newExpiry;
     }
 
     public void reject(String reason) {
@@ -137,6 +163,7 @@ public class RegistrationRequest {
     public boolean isPaid() { return this.status == RegistrationStatus.PAID; }
     public boolean isConfirmed() { return this.status == RegistrationStatus.CONFIRMED; }
     public boolean isCancelled() { return this.status == RegistrationStatus.CANCELLED; }
+    public boolean isExpired() { return this.status == RegistrationStatus.EXPIRED; }
 
     private void guardStatus(RegistrationStatus expected, String action) {
         if (this.status != expected) {

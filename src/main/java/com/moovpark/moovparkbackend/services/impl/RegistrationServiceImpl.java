@@ -95,6 +95,15 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final PlanQuotaValidator quotaValidator;
     private final RegistrationPaymentCleanup paymentCleanup;
     private final EnrollmentService enrollmentService;
+    private final LeadRepository leadRepository;
+
+    /** Đơn đã duyệt giữ chỗ bao lâu để chờ tiền (giờ). Mặc định 72; chính sách học vụ theo trung tâm thay thế ở H3. */
+    @Value("${app.registration.seat-hold-hours:72}")
+    private int seatHoldHours;
+
+    /** Đã có link thanh toán mới tạo trong khoảng này thì chưa nhả chỗ: phụ huynh có thể đang ở cổng thanh toán. */
+    @Value("${app.registration.seat-hold-payment-grace-minutes:60}")
+    private int seatHoldPaymentGraceMinutes;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -245,8 +254,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         }
 
         // Guard: duplicate check — đơn đã bị từ chối / huỷ không chặn đăng ký lại cùng lớp.
-        if (registrationRepository.existsByStudentIdAndClassIdAndStatusNot(
-                req.studentId(), req.classId(), RegistrationStatus.CANCELLED)) {
+        if (registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(
+                req.studentId(), req.classId(), RegistrationStatus.WITHOUT_SEAT)) {
             throw new BusinessException("Student already registered for this class.");
         }
 
@@ -332,8 +341,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
 
-        if (registrationRepository.existsByStudentIdAndClassIdAndStatusNot(
-                studentId, classId, RegistrationStatus.CANCELLED)) {
+        if (registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(
+                studentId, classId, RegistrationStatus.WITHOUT_SEAT)) {
             throw new BusinessException("Student has already registered for this class.");
         }
 
@@ -378,7 +387,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             assertSeatAvailable(request, capacityOverrideReason);
             assertQuotaForReturningStudent(request, partnerId);
         }
-        request.approve(); // Rich Domain: entity enforces PENDING guard
+        // Duyệt = giữ chỗ có hạn; hết hạn mà chưa trả tiền thì job nhả chỗ (SeatHoldExpiryJob).
+        request.approve(seatHoldHours > 0 ? LocalDateTime.now().plusHours(seatHoldHours) : null);
         registrationRepository.save(request);
         notifyParent(request, ParentNotificationI18n.Key.REG_APPROVED_TITLE,
                 ParentNotificationI18n.Key.REG_APPROVED_BODY);
@@ -502,6 +512,67 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         notifyParent(request, ParentNotificationI18n.Key.REG_CANCELLED_TITLE,
                 ParentNotificationI18n.Key.REG_CANCELLED_BODY, reason.strip());
         log.info("Registration cancelled while awaiting payment: id={}, cancelledCharges={}", requestId, charges);
+    }
+
+    /**
+     * Nhả chỗ của một đơn đã duyệt mà quá hạn giữ chỗ chưa trả tiền (PAID → EXPIRED). Job hằng giờ gọi từng đơn, mỗi đơn
+     * một transaction: một đơn lỗi không làm hỏng cả lô.
+     *
+     * <p>Thứ tự khoá charge → registration như {@link #cancelAwaitingPayment}. Sau khi khoá phải kiểm lại: trong lúc job
+     * chờ khoá, phụ huynh có thể vừa trả xong (đơn CONFIRMED) hoặc staff vừa gia hạn.</p>
+     *
+     * @return true nếu đã nhả chỗ
+     */
+    @Override
+    @Transactional
+    public boolean expireAwaitingPayment(Integer requestId) {
+        LocalDateTime now = LocalDateTime.now();
+        tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(requestId, TuitionChargeStatus.DUE);
+        var request = registrationRepository.findByIdForUpdate(requestId).orElse(null);
+        if (request == null || !request.isPaid()
+                || request.getHoldExpiresAt() == null || !request.getHoldExpiresAt().isBefore(now)) {
+            return false;
+        }
+        if (seatHoldPaymentGraceMinutes > 0
+                && paymentCleanup.hasRecentPendingIntent(requestId, now.minusMinutes(seatHoldPaymentGraceMinutes))) {
+            return false;
+        }
+        request.expire();
+        registrationRepository.save(request);
+        int charges = paymentCleanup.cancelOpenChargesAndIntents(requestId);
+        notifyParent(request, ParentNotificationI18n.Key.REG_EXPIRED_TITLE, ParentNotificationI18n.Key.REG_EXPIRED_BODY);
+        reopenLeadAfterLostSeat(request);
+        log.info("Seat hold expired: registration={}, cancelledCharges={}", requestId, charges);
+        return true;
+    }
+
+    /** Lead đã chốt nhưng đơn hết hạn không trả tiền → quay về "đã tư vấn" để SALES chăm tiếp. */
+    private void reopenLeadAfterLostSeat(RegistrationRequest request) {
+        if (request.getLeadId() == null) return;
+        leadRepository.findById(request.getLeadId()).ifPresent(lead -> {
+            if (lead.getStage() == com.moovpark.moovparkbackend.models.enums.LeadStage.WON) {
+                lead.setStage(com.moovpark.moovparkbackend.models.enums.LeadStage.CONSULTED);
+                leadRepository.save(lead);
+            }
+        });
+    }
+
+    @Override
+    @Transactional
+    public void extendSeatHold(Integer requestId, Integer partnerId, int hours) {
+        if (hours <= 0 || hours > 24 * 30) {
+            throw new BusinessException("The extension must be between 1 hour and 30 days.");
+        }
+        var request = findOwnedRequestForUpdate(requestId, partnerId);
+        if (!request.isPaid()) {
+            throw new BusinessException("Only approved orders that are still awaiting payment can be extended.");
+        }
+        // Từ hạn hiện tại nếu còn hiệu lực, từ bây giờ nếu đã quá hạn nhưng job chưa kịp nhả.
+        LocalDateTime base = request.getHoldExpiresAt() != null && request.getHoldExpiresAt().isAfter(LocalDateTime.now())
+                ? request.getHoldExpiresAt() : LocalDateTime.now();
+        request.extendHold(base.plusHours(hours));
+        registrationRepository.save(request);
+        log.info("Seat hold extended: registration={}, until={}", requestId, request.getHoldExpiresAt());
     }
 
     /**
@@ -1220,7 +1291,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 r.getPaidAt(),
                 r.getConfirmedAt(),
                 r.getNote(),
-                hasTuitionCharge
+                hasTuitionCharge,
+                r.isPaid() ? r.getHoldExpiresAt() : null
         );
     }
 

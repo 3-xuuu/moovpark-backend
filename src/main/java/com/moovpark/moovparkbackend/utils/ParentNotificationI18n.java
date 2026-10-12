@@ -69,7 +69,9 @@ public final class ParentNotificationI18n {
         /** Đơn bị trung tâm huỷ (chờ tiền hoặc đã vào lớp). {0}=lớp, {1}=lý do. */
         REG_CANCELLED_TITLE, REG_CANCELLED_BODY,
         /** Đã thu đủ tiền, học viên vào lớp. {0}=lớp. */
-        REG_ENROLLED_TITLE, REG_ENROLLED_BODY
+        REG_ENROLLED_TITLE, REG_ENROLLED_BODY,
+        /** Quá hạn giữ chỗ chưa trả tiền, chỗ đã nhả. {0}=lớp. */
+        REG_EXPIRED_TITLE, REG_EXPIRED_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -183,6 +185,25 @@ public final class ParentNotificationI18n {
                 "Bayaran diterima. Anak anda telah didaftarkan dalam kelas %s.",
                 "Paiement reçu. Votre enfant est inscrit dans la classe %s.",
                 "Pago recibido. Su hijo/a ya está inscrito/a en la clase %s.");
+
+        reg(Key.REG_EXPIRED_TITLE,
+                "Giữ chỗ đã hết hạn",
+                "Your seat hold has expired",
+                "占位已过期",
+                "หมดเวลาการจองที่นั่งแล้ว",
+                "Penahanan kursi telah berakhir",
+                "Penahanan tempat telah tamat",
+                "Votre réservation de place a expiré",
+                "La reserva de plaza ha caducado");
+        reg(Key.REG_EXPIRED_BODY,
+                "Chỗ ở lớp %s chưa được thanh toán trong thời hạn giữ chỗ nên đã được nhả. Liên hệ trung tâm nếu muốn đăng ký lại.",
+                "The seat in class %s was not paid for within the hold period and has been released. Contact the centre to register again.",
+                "%s 班的名额在保留期内未付款，已被释放。如需重新报名请联系中心。",
+                "ที่นั่งในชั้นเรียน %s ไม่ได้ชำระเงินภายในเวลาที่จอง จึงถูกปล่อยแล้ว ติดต่อศูนย์หากต้องการสมัครใหม่",
+                "Kursi di kelas %s tidak dibayar dalam masa penahanan sehingga dilepas. Hubungi pusat jika ingin mendaftar lagi.",
+                "Tempat di kelas %s tidak dibayar dalam tempoh penahanan dan telah dilepaskan. Hubungi pusat jika mahu mendaftar semula.",
+                "La place dans la classe %s n'a pas été réglée pendant la durée de réservation et a été libérée. Contactez le centre pour vous réinscrire.",
+                "La plaza en la clase %s no se pagó durante el plazo de reserva y se ha liberado. Contacte con el centro para volver a inscribirse.");
 
         reg(Key.TUITION_DUE_TITLE,
                 "Học phí cần thanh toán",

@@ -65,6 +65,17 @@ public interface RegistrationService {
     void cancelAwaitingPayment(Integer requestId, Integer partnerId, String reason);
 
     /**
+     * Nhả chỗ của đơn đã duyệt quá hạn giữ chỗ (PAID → EXPIRED): huỷ phiếu thu + link, báo phụ huynh, lead quay lại
+     * "đã tư vấn". Idempotent và an toàn khi chạy đồng thời với thanh toán.
+     *
+     * @return true nếu đã nhả chỗ
+     */
+    boolean expireAwaitingPayment(Integer requestId);
+
+    /** Gia hạn giữ chỗ thêm {@code hours} giờ cho đơn đang chờ tiền. */
+    void extendSeatHold(Integer requestId, Integer partnerId, int hours);
+
+    /**
      * Huỷ registration đã CONFIRMED (student nghỉ học giữa chừng).
      * <p>
      * Side-effects:

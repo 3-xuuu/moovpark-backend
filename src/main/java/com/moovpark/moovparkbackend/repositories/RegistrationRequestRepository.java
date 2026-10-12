@@ -56,8 +56,17 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
      * Kiểm trùng đăng ký: đơn đã bị từ chối / huỷ KHÔNG chặn đăng ký lại cùng lớp.
      * Trước đây dùng {@link #existsByStudentIdAndClassId} nên bị từ chối một lần là không đăng ký lại được nữa.
      */
-    boolean existsByStudentIdAndClassIdAndStatusNot(Integer studentId, Integer classId,
-            com.moovpark.moovparkbackend.models.enums.RegistrationStatus status);
+    boolean existsByStudentIdAndClassIdAndStatusNotIn(Integer studentId, Integer classId,
+            java.util.Collection<com.moovpark.moovparkbackend.models.enums.RegistrationStatus> statuses);
+
+    /** Đơn đã duyệt chờ tiền mà quá hạn giữ chỗ — job hằng giờ nhả chỗ. */
+    @Query("""
+            SELECT r.id FROM RegistrationRequest r
+            WHERE r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.PAID
+              AND r.holdExpiresAt IS NOT NULL AND r.holdExpiresAt < :now
+            ORDER BY r.holdExpiresAt ASC
+            """)
+    List<Integer> findExpiredHoldIds(@Param("now") java.time.LocalDateTime now);
 
     /** Số đơn của lớp theo trạng thái — PAID = chỗ đang giữ chờ tiền, tính vào sĩ số. */
     long countByClassIdAndStatus(Integer classId, com.moovpark.moovparkbackend.models.enums.RegistrationStatus status);
