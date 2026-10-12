@@ -1,0 +1,78 @@
+package com.moovpark.moovparkbackend.models;
+
+import com.moovpark.moovparkbackend.models.enums.RevisionAction;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Một dòng nhật ký bất biến của {@link PeriodReport} (V47): mỗi lần nộp, duyệt (từng bước), trả lại, đính chính, công bố.
+ * {@link #content} là nội dung ĐẦY ĐỦ tại thời điểm đó; không bao giờ sửa sau khi ghi.
+ */
+@Entity
+@Table(name = "report_revisions")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class ReportRevision {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @Column(name = "report_id", nullable = false)
+    private Integer reportId;
+
+    @Column(name = "revision_no", nullable = false)
+    private Integer revisionNo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private RevisionAction action;
+
+    @Column(name = "approval_step")
+    private Integer approvalStep;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "TEXT")
+    private Content content;
+
+    @Column(length = 500)
+    private String reason;
+
+    @Column(name = "actor_user_id")
+    private Integer actorUserId;
+
+    @Column(name = "created_at", nullable = false)
+    @Builder.Default
+    private LocalDateTime createdAt = LocalDateTime.now();
+
+    /** Nội dung phiếu tại một thời điểm: đủ để dựng lại phiếu, PDF và radar mà không đọc dòng đang sửa. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class Content {
+        private Integer reportTemplateId;
+        private String level;
+        private String comment;
+        @Builder.Default
+        private List<Report.ReportDetailInfo> results = new ArrayList<>();
+        private boolean aiDraftUsed;
+        private BigDecimal aiDraftEditRatio;
+        @Builder.Default
+        private List<String> aiStrengths = new ArrayList<>();
+        @Builder.Default
+        private List<String> aiImprovements = new ArrayList<>();
+        @Builder.Default
+        private List<String> aiNextSteps = new ArrayList<>();
+    }
+}

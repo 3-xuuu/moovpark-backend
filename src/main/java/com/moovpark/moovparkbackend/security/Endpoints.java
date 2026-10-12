@@ -659,6 +659,25 @@ public class Endpoints {
             "/api/executive-summaries", "/api/executive-summaries/**",
     };
 
+    /**
+     * Lịch học vụ cho học bạ (docs/HOC_BA_DIEN_TU_PLAN.md H1): năm học, loại kỳ, kỳ. Đọc: chủ, học vụ, chi nhánh và
+     * giáo viên; ghi chỉ trung tâm mẹ (chủ + học vụ). Vai trò ghi siết thêm bằng {@code @PreAuthorize} và kiểm persona
+     * trong controller — matcher này chỉ chặn PARENT, lễ tân, kinh doanh... khỏi toàn nhóm.
+     */
+    public static final String[] ACADEMIC_CALENDAR_ROUTES = {
+            "/api/academic-years", "/api/academic-years/**",
+            "/api/period-types", "/api/period-types/**",
+            "/api/academic-periods", "/api/academic-periods/**",
+    };
+
+    /**
+     * Phiếu kỳ — học bạ (H1). Nhân sự học vụ, chủ và giáo viên soạn / duyệt; phụ huynh đọc qua {@code /api/app/period-reports}
+     * (đã thuộc MOBILE_APP_ROUTES). Từng thao tác siết thêm bằng {@code @PreAuthorize} và kiểm persona trong service.
+     */
+    public static final String[] PERIOD_REPORT_ROUTES = {
+            "/api/period-reports", "/api/period-reports/**",
+    };
+
     /** End-of-course renewal suggestions (AI Insights §3). Deterministic, internal staff only. */
     public static final String[] COURSE_RENEWAL_ROUTES = {
             "/api/course-renewals", "/api/course-renewals/**",

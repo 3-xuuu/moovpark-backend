@@ -21,6 +21,8 @@ import java.util.Optional;
 @Repository
 public interface ReportRepository extends JpaRepository<Report, Integer> {
 
+    boolean existsByReportTemplateId(Integer reportTemplateId);
+
     List<Report> findByStudentId(Integer studentId);
 
     List<Report> findByTeacherId(Integer teacherId);

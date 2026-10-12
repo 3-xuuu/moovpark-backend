@@ -36,7 +36,8 @@ class ReportTemplateSkillMappingTest {
             return template;
         });
         ReportTemplateServiceImpl service = new ReportTemplateServiceImpl(
-                repository, mock(DelegationGuard.class), mock(PlanQuotaValidator.class), skillDimensionService);
+                repository, mock(DelegationGuard.class), mock(PlanQuotaValidator.class), skillDimensionService,
+                mock(ReportTemplateUsageChecker.class));
 
         var result = service.createStructured(request(), 7, null);
 
@@ -61,7 +62,8 @@ class ReportTemplateSkillMappingTest {
         when(repository.save(template)).thenReturn(template);
         when(skillDimensionService.validateOptionalCanonicalKey("logic")).thenReturn("logic");
         ReportTemplateServiceImpl service = new ReportTemplateServiceImpl(
-                repository, mock(DelegationGuard.class), mock(PlanQuotaValidator.class), skillDimensionService);
+                repository, mock(DelegationGuard.class), mock(PlanQuotaValidator.class), skillDimensionService,
+                mock(ReportTemplateUsageChecker.class));
 
         var result = service.updateSkillMappings(99,
                 new UpdateSectionSkillMappingsRequest(List.of(new SectionSkillMappingInput(100, "logic"))),

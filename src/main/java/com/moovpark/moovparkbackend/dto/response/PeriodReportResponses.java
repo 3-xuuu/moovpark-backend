@@ -1,0 +1,100 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore;
+import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
+import com.moovpark.moovparkbackend.models.enums.ReportStatus;
+import com.moovpark.moovparkbackend.models.enums.RevisionAction;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+public final class PeriodReportResponses {
+
+    private PeriodReportResponses() {}
+
+    /** Một dòng danh sách cho nhân sự / giáo viên: trạng thái vòng đời, chưa kèm nội dung. */
+    public record PeriodReportSummary(
+            Integer id,
+            Integer periodId,
+            Map<String, String> periodName,
+            Integer classId,
+            String className,
+            Integer studentId,
+            String studentName,
+            Integer teacherId,
+            String teacherName,
+            ReportStatus status,
+            int approvalStep,
+            /** Số bước duyệt của kỳ — để FE hiện "đã duyệt bước 1/2". */
+            int approvalSteps,
+            LocalDateTime submittedAt,
+            String returnedReason,
+            /** Đã từng được duyệt: có bản phát hành, phụ huynh có thể đang xem bản cũ khi đang đính chính. */
+            boolean published,
+            LocalDateTime releasedAt,
+            boolean notReleased,
+            LocalDateTime updatedAt
+    ) {}
+
+    /** Phiếu đang sửa (bản nháp mới nhất) kèm nội dung — dành cho người soạn và người duyệt. */
+    public record PeriodReportDetail(
+            PeriodReportSummary summary,
+            Integer reportTemplateId,
+            String level,
+            String comment,
+            List<ReportDetailInfo> results,
+            boolean aiDraftUsed,
+            BigDecimal aiDraftEditRatio,
+            List<String> aiStrengths,
+            List<String> aiImprovements,
+            List<String> aiNextSteps,
+            List<SectionScore> sectionScores,
+            /** Radar của phiếu đã phát hành gần nhất kỳ trước (cùng học viên + chương trình). Rỗng = chưa có. */
+            List<SectionScore> sectionScoresPrevious
+    ) {}
+
+    /**
+     * Phiếu phụ huynh thấy: nội dung là BẢN CHỤP đã phát hành, không phải bản đang sửa — đính chính không làm phụ
+     * huynh mất phiếu đang xem (luật 1). Không có trạng thái vòng đời, lý do trả lại hay thông tin duyệt nội bộ.
+     */
+    public record ReleasedPeriodReport(
+            Integer id,
+            Integer periodId,
+            Map<String, String> periodName,
+            Integer classId,
+            String className,
+            Integer studentId,
+            String studentName,
+            String teacherName,
+            Integer reportTemplateId,
+            String level,
+            String comment,
+            List<ReportDetailInfo> results,
+            List<String> aiStrengths,
+            List<String> aiImprovements,
+            List<String> aiNextSteps,
+            Integer revisionNo,
+            LocalDateTime releasedAt,
+            List<SectionScore> sectionScores,
+            List<SectionScore> sectionScoresPrevious
+    ) {}
+
+    public record RevisionResponse(
+            Integer revisionNo,
+            RevisionAction action,
+            Integer approvalStep,
+            String reason,
+            Integer actorUserId,
+            LocalDateTime createdAt,
+            String comment,
+            List<ReportDetailInfo> results
+    ) {}
+
+    /** Kết quả tạo nháp hàng loạt cho một lớp trong kỳ. */
+    public record DraftsResult(int created, int alreadyExisting) {}
+
+    /** Kết quả công bố hàng loạt (MANUAL_BULK). */
+    public record ReleaseResult(int released) {}
+}

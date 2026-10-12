@@ -133,10 +133,13 @@ public class ReportController {
     @GetMapping("/api/reports/previous-section-scores")
     public ResponseEntity<List<SectionScore>> previousSectionScores(
             @RequestParam Integer studentId,
+            @RequestParam(required = false) Integer classId,
+            @RequestParam(required = false) Integer periodId,
             @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
         TemplateScope scope = scopeOf(callerContextService.resolve(user));
-        return ResponseEntity.ok(reportService.previousSectionScores(studentId, scope.rootTenantId(), scope.branchId()));
+        return ResponseEntity.ok(reportService.previousSectionScores(
+                studentId, classId, periodId, scope.rootTenantId(), scope.branchId()));
     }
 
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")

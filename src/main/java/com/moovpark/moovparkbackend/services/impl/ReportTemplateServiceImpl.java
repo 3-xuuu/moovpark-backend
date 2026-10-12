@@ -44,6 +44,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     private final DelegationGuard delegationGuard;
     private final PlanQuotaValidator quotaValidator;
     private final SkillDimensionService skillDimensionService;
+    private final ReportTemplateUsageChecker usageChecker;
 
     // WHY giu ten `partnerId` trong signature: wire-compat caller controller.
     //   Value = rootTenantId sau V20260516. Doi ten service interface =
@@ -176,6 +177,11 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         // OWN scope: chặn zone sửa mẫu trung tâm (inherited) / mẫu zone anh em.
         ReportTemplate template = templateRepository.findWithSectionsByIdAndOwnScope(id, rootTenantId, branchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Report template not found or not editable: " + id));
+        // L1: mẫu đã có phiếu dùng thì không đổi cấu trúc (id mục sẽ đổi → phiếu cũ mất kết quả).
+        if (usageChecker.isUsed(id)) {
+            throw new IllegalStateException(
+                    "This template is already used by report cards and can no longer be edited. Duplicate it and edit the copy.");
+        }
         // WHY clear() rồi rebuild: builder gửi full snapshot. orphanRemoval=true
         // sẽ DELETE section/criteria cũ không còn trong list mới → tránh rác.
         template.getSections().clear();

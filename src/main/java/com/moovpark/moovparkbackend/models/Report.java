@@ -59,12 +59,12 @@ public class Report extends BaseEntity {
     private String level;
 
     /**
-     * Loại kỳ báo cáo (V20260603_04): TERM (tổng kết kỳ) | SESSION (theo buổi).
-     * TERM → dùng {@link #term}; SESSION → dùng {@link #sessionDate}.
+     * Luôn SESSION từ V47 (CHECK ck_reports_session_only): phiếu tổng kết theo kỳ là {@link PeriodReport}.
+     * Cột giữ lại để không đổi hợp đồng JSON với client.
      */
     @Column(name = "period_type", length = 20, nullable = false)
     @Builder.Default
-    private String periodType = "TERM";
+    private String periodType = "SESSION";
 
     // Kỳ học (vd "TERM 2") khi periodType=TERM. Default lấy từ template lúc tạo.
     @Column(name = "term", length = 50)

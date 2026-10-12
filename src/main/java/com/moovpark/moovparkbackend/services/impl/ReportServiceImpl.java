@@ -54,6 +54,9 @@ public class ReportServiceImpl implements ReportService {
     private final com.moovpark.moovparkbackend.repositories.AssignmentRepository assignmentRepository;
     private final com.moovpark.moovparkbackend.repositories.AssignmentSubmissionRepository assignmentSubmissionRepository;
     private final com.moovpark.moovparkbackend.repositories.ClassScheduleLessonRepository classScheduleLessonRepository;
+    // Phiếu kỳ (V47): "kỳ trước" của nháp AI cho phiếu kỳ đọc bản đã phát hành của kỳ trước, không đọc phiếu theo buổi.
+    private final com.moovpark.moovparkbackend.repositories.AcademicPeriodRepository academicPeriodRepository;
+    private final com.moovpark.moovparkbackend.services.PeriodReportService periodReportService;
 
     // WHY giu ten bien `partnerId` trong signature:
     //   Controller (web + mobile) van gui param "partnerId" — value sau V20260514
@@ -150,9 +153,10 @@ public class ReportServiceImpl implements ReportService {
             throw new ForbiddenException("Report template is outside your tenant scope.");
         }
 
-        // TERM → giữ term, bỏ sessionDate; SESSION → ngược lại. Tránh dữ liệu lẫn lộn.
-        String periodType = normalizePeriod(request.periodType());
-        boolean session = "SESSION".equals(periodType);
+        // Phiếu tổng kết theo kỳ không tạo ở đây nữa (V47): nó cần kỳ, có vòng đời và bị khoá cùng kỳ.
+        assertSessionReport(request.periodType());
+        String periodType = "SESSION";
+        boolean session = true;
         Report report = Report.builder()
                 .rootTenantId(partnerId)
                 .studentId(request.studentId())
@@ -189,10 +193,15 @@ public class ReportServiceImpl implements ReportService {
         Report report = reportRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));
 
-        if (request.reportTemplateId() != null) report.setReportTemplateId(request.reportTemplateId());
+        if (request.reportTemplateId() != null) {
+            // L4: mẫu phải thuộc trung tâm — kiểm cả lúc sửa (trước đây chỉ kiểm lúc tạo).
+            if (reportTemplateRepository.findByIdAndRootTenantId(request.reportTemplateId(), partnerId).isEmpty()) {
+                throw new ForbiddenException("Report template is outside your tenant scope.");
+            }
+            report.setReportTemplateId(request.reportTemplateId());
+        }
         if (request.level() != null) report.setLevel(request.level());
-        if (request.periodType() != null) report.setPeriodType(normalizePeriod(request.periodType()));
-        if (request.term() != null) report.setTerm(request.term());
+        assertSessionReport(request.periodType());
         if (request.comment() != null) report.setComment(request.comment());
         if (request.results() != null) report.setResults(request.results());
         if (request.aiDraftComment() != null) applyAiDraftAudit(report, request.aiDraftComment(), report.getComment());
@@ -285,16 +294,33 @@ public class ReportServiceImpl implements ReportService {
 
         boolean sessionReport = "SESSION".equalsIgnoreCase(request.periodType()) && request.sessionDate() != null;
 
+        // Soạn phiếu kỳ (có periodId): khoảng thời gian là chính kỳ, "kỳ trước" là bản đã phát hành của kỳ trước
+        // cùng chương trình. Không periodId: giữ hành vi cũ (phiếu gần nhất của học viên).
+        var period = !sessionReport && request.periodId() != null
+                ? academicPeriodRepository.findByIdAndRootTenantId(request.periodId(), rootTenantId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Academic period not found: " + request.periodId()))
+                : null;
+        var previousPublished = period == null ? null
+                : periodReportService.previousPublished(request.studentId(), request.classId(), period.getId(),
+                        new com.moovpark.moovparkbackend.services.PeriodReportService.ReportActor(
+                                null, rootTenantId, branchId, null, false, false));
+
         // Với report theo buổi, chỉ so với report có ngày nghiệp vụ TRƯỚC buổi đang chọn — không
         // lấy một report tương lai chỉ vì nó được tạo trước trong DB. Report theo kỳ giữ hành vi cũ.
-        Report previousReport = sessionReport
+        Report previousReport = period != null ? null
+                : sessionReport
                 ? findPreviousReportBeforeDate(request.studentId(), rootTenantId, request.sessionDate())
                 : findPreviousReport(request.studentId(), rootTenantId, null, null);
-        String previous = previousReport == null || previousReport.getComment() == null || previousReport.getComment().isBlank()
+        String previousComment = period != null
+                ? (previousPublished == null ? null : previousPublished.comment())
+                : (previousReport == null ? null : previousReport.getComment());
+        String previous = previousComment == null || previousComment.isBlank()
                 ? null
-                : names.apply(previousReport.getComment().length() > 600
-                        ? previousReport.getComment().substring(0, 600) : previousReport.getComment());
-        var previousScores = sectionScoresOfReport(previousReport);
+                : names.apply(previousComment.length() > 600 ? previousComment.substring(0, 600) : previousComment);
+        var previousScores = period != null
+                ? (previousPublished == null ? List.<com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore>of()
+                        : previousPublished.scores())
+                : sectionScoresOfReport(previousReport);
 
         // Mốc BẮT ĐẦU của "kỳ này": ngày report trước đó → ngày HS ghi danh lớp này → fallback
         // 120 ngày (≈1 kỳ) nếu thiếu cả 2 mốc trên (review 2026-09-17: trước đây lấy CẢ LỊCH SỬ
@@ -304,6 +330,9 @@ public class ReportServiceImpl implements ReportService {
         if (sessionReport) {
             periodFrom = request.sessionDate();
             periodTo = request.sessionDate();
+        } else if (period != null) {
+            periodFrom = period.getStartDate();
+            periodTo = java.time.LocalDate.now().isBefore(period.getEndDate()) ? java.time.LocalDate.now() : period.getEndDate();
         } else {
             periodFrom = previousReport != null
                     ? (previousReport.getSessionDate() != null ? previousReport.getSessionDate()
@@ -465,8 +494,15 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public List<com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore> previousSectionScores(
-            Integer studentId, Integer rootTenantId, Integer branchId) {
+            Integer studentId, Integer classId, Integer periodId, Integer rootTenantId, Integer branchId) {
         studentScopeGuard.assertInScope(studentId, rootTenantId, branchId);
+        // Đang soạn phiếu kỳ: "kỳ trước" là bản đã phát hành của kỳ trước cùng chương trình (luật 7).
+        if (periodId != null && classId != null) {
+            var previous = periodReportService.previousPublished(studentId, classId, periodId,
+                    new com.moovpark.moovparkbackend.services.PeriodReportService.ReportActor(
+                            null, rootTenantId, branchId, null, false, false));
+            return previous == null ? List.of() : previous.scores();
+        }
         // Chưa có report hiện tại (đang chấm report MỚI) → không exclude, không giới hạn
         // thời điểm: lấy report gần nhất bất kể lúc nào.
         return sectionScoresOfReport(findPreviousReport(studentId, rootTenantId, null, null));
@@ -504,10 +540,11 @@ public class ReportServiceImpl implements ReportService {
                 .orElse(null);
     }
 
-    private String normalizePeriod(String v) {
-        if (v == null) return "TERM";
-        String up = v.trim().toUpperCase();
-        return ("SESSION".equals(up) || "TERM".equals(up)) ? up : "TERM";
+    /** Null / SESSION qua; TERM bị từ chối kèm chỉ dẫn sang API phiếu kỳ. */
+    private void assertSessionReport(String periodType) {
+        if (periodType != null && !periodType.isBlank() && !"SESSION".equalsIgnoreCase(periodType.trim())) {
+            throw new BusinessException("Term report cards are created inside an academic period: use /api/period-reports.");
+        }
     }
 
     private ReportSummary toSummary(Report r) {

@@ -62,5 +62,5 @@ public interface ReportService {
      * bấm "AI gợi ý", để radar preview đã có sẵn đường "kỳ trước" ngay khi chọn HS.
      */
     List<com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore> previousSectionScores(
-            Integer studentId, Integer rootTenantId, Integer branchId);
+            Integer studentId, Integer classId, Integer periodId, Integer rootTenantId, Integer branchId);
 }

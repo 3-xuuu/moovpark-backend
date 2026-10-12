@@ -119,7 +119,7 @@ class ReportServiceImplAiDraftDataTest {
 
         CreateReportRequest request = new CreateReportRequest(
                 student.getId(), clazz.getId(), null, teacher.getId(), template.getId(),
-                "K2", "TERM", "2026-T1", "Reviewed teacher comment", List.of(),
+                "K2", "SESSION", null, "Reviewed teacher comment", List.of(),
                 LocalDate.of(2026, 10, 1), "Original AI comment",
                 List.of("Clear speech"), List.of("Listen longer"), List.of("Practise weekly"));
 
@@ -130,9 +130,9 @@ class ReportServiceImplAiDraftDataTest {
         assertThat(created.aiDraftUsed()).isTrue();
         assertThat(created.aiDraftEditRatio()).isNotNull();
         assertThat(stored.getStatus()).isEqualTo("PENDING");
-        assertThat(stored.getPeriodType()).isEqualTo("TERM");
-        assertThat(stored.getTerm()).isEqualTo("2026-T1");
-        assertThat(stored.getSessionDate()).isNull();
+        assertThat(stored.getPeriodType()).isEqualTo("SESSION");
+        assertThat(stored.getTerm()).isNull();
+        assertThat(stored.getSessionDate()).isEqualTo(LocalDate.of(2026, 10, 1));
         assertThat(stored.getComment()).isEqualTo("Reviewed teacher comment");
         assertThat(stored.getAiStrengths()).containsExactly("Clear speech");
         assertThat(stored.getAiImprovements()).containsExactly("Listen longer");
@@ -251,7 +251,7 @@ class ReportServiceImplAiDraftDataTest {
 
         // ── Gọi thẳng generateAiDraft — HS đang chấm điểm 4/5 (0.8) ở đúng section cũ. ──
         AiDraftRequest request = new AiDraftRequest(
-                student.getId(), clazz.getId(), template.getId(), null, "TERM", null, null,
+                student.getId(), clazz.getId(), template.getId(), null, "TERM", null, null, null,
                 List.of(new ReportDetailInfo(null, null, criterionId, sectionId, "Tạo block lệnh", "4")),
                 null, null);
         reportService.generateAiDraft(request, rootId, null);

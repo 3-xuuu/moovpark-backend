@@ -1,0 +1,89 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.*;
+import com.moovpark.moovparkbackend.dto.response.PeriodReportResponses.*;
+
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
+
+import java.util.List;
+
+/**
+ * Vòng đời phiếu kỳ — học bạ (docs/HOC_BA_DIEN_TU_PLAN.md H1, §3.2–3.3).
+ *
+ * <p>Service giữ các luật bất biến (chỉ DRAFT / RETURNED sửa được; kỳ khoá chặn mọi thay đổi; phụ huynh chỉ đọc bản đã
+ * phát hành; mỗi chuyển trạng thái ghi một revision). Controller chỉ chuyển caller thành {@link ReportActor}.</p>
+ */
+public interface PeriodReportService {
+
+    /**
+     * Ai đang thao tác và trong phạm vi nào.
+     *
+     * @param branchId  chi nhánh của caller; null nếu caller ở trung tâm mẹ hoặc là giáo viên.
+     * @param teacherId giáo viên đang đăng nhập; null nếu không phải giáo viên.
+     * @param owner     chủ trung tâm / chủ chi nhánh — duyệt được mọi bước.
+     * @param academic  nhân sự học vụ — duyệt được bước 1.
+     */
+    record ReportActor(Integer userId, Integer rootTenantId, Integer branchId, Integer teacherId,
+                       boolean owner, boolean academic) {
+        public boolean isTeacher() {
+            return teacherId != null;
+        }
+    }
+
+    PeriodReportDetail create(CreatePeriodReportRequest request, ReportActor actor);
+
+    PeriodReportDetail update(Integer id, UpdatePeriodReportRequest request, ReportActor actor);
+
+    PeriodReportDetail submit(Integer id, ReportActor actor);
+
+    PeriodReportDetail approve(Integer id, ReportActor actor);
+
+    PeriodReportDetail returnReport(Integer id, String reason, ReportActor actor);
+
+    /** Mở đính chính phiếu đã duyệt: về RETURNED, bản đã phát hành vẫn hiển thị cho tới khi bản mới được duyệt. */
+    PeriodReportDetail reopen(Integer id, String reason, ReportActor actor);
+
+    /** Xoá mềm; chỉ phiếu chưa từng được duyệt. */
+    void delete(Integer id, ReportActor actor);
+
+    PeriodReportDetail get(Integer id, ReportActor actor);
+
+    List<PeriodReportSummary> listByPeriod(Integer periodId, Integer classId, ReportActor actor);
+
+    /** Phiếu kỳ của giáo viên đang đăng nhập. */
+    List<PeriodReportSummary> listByTeacher(ReportActor actor);
+
+    List<RevisionResponse> revisions(Integer id, ReportActor actor);
+
+    /** Tạo nháp cho mọi học viên của lớp trong kỳ chưa có phiếu. */
+    DraftsResult createDrafts(Integer periodId, Integer classId, ReportActor actor);
+
+    /** Công bố hàng loạt (kỳ MANUAL_BULK): mọi phiếu đã duyệt chưa công bố. */
+    ReleaseResult releasePeriod(Integer periodId, ReportActor actor);
+
+    /**
+     * Phiếu đã phát hành của kỳ trước (luật 7) — nguồn "tiến bộ so với kỳ trước" cho nháp AI và radar khi đang soạn.
+     * Null nếu chưa có. Chỉ đọc bản chụp đã phát hành.
+     */
+    PreviousReport previousPublished(Integer studentId, Integer classId, Integer periodId, ReportActor actor);
+
+    record PreviousReport(String comment, List<com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore> scores) {}
+
+    // ─── Phụ huynh (chỉ bản đã phát hành) ───
+
+    List<ReleasedPeriodReport> releasedForStudents(List<Integer> studentIds, Integer rootTenantId);
+
+    /** Một phiếu đã phát hành; 404 nếu chưa phát hành (không lộ phiếu đang chờ duyệt). */
+    ReleasedPeriodReport releasedById(Integer id);
+
+    // ─── PDF: dùng lại renderer của phiếu cũ nên trả về dạng ReportDetail ───
+
+    /** Nội dung ĐANG SỬA (nhân sự / giáo viên xem trước khi duyệt). */
+    ReportDetail pdfView(Integer id, ReportActor actor, String lang);
+
+    /** Bản đã phát hành (phụ huynh). 404 nếu chưa phát hành. */
+    ReportDetail pdfViewReleased(Integer id, String lang);
+
+    /** Mã học viên của phiếu — controller dùng để kiểm phụ huynh có phải cha mẹ của học viên đó không. */
+    Integer studentIdOf(Integer id);
+}

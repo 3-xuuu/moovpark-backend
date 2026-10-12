@@ -147,10 +147,12 @@ public class ReportRequests {
             @NotNull Integer classId,
             Integer reportTemplateId,
             String level,
-            /** TERM = tổng hợp từ report trước/ghi danh đến nay; SESSION = đúng ngày sessionDate. */
+            /** SESSION = đúng ngày sessionDate. TERM = tổng hợp theo {@code periodId} (nháp cho phiếu kỳ). */
             String periodType,
             String term,
             LocalDate sessionDate,
+            /** Kỳ của phiếu kỳ đang soạn: cho phép lấy khoảng thời gian + "kỳ trước" đúng kỳ, đúng chương trình. */
+            Integer periodId,
             List<ReportDetailInfo> results,
             @jakarta.validation.constraints.Size(max = 2000) String teacherNotes,
             /** vi/en/… — null → sourceLang của tenant. */

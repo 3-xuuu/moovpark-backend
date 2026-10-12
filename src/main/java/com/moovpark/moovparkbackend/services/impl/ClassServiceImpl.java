@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.ClassService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
+import com.moovpark.moovparkbackend.services.AcademicCalendarService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -40,6 +41,7 @@ public class ClassServiceImpl implements ClassService {
     private final PlanQuotaValidator quotaValidator;
     private final CourseRepository courseRepository;
     private final PartnerRepository partnerRepository;
+    private final AcademicCalendarService academicCalendarService;
 
     /**
      * WHY batch resolve studentCount truoc khi map?
@@ -154,7 +156,10 @@ public class ClassServiceImpl implements ClassService {
                 .classMode(request.classMode() != null ? request.classMode() : ClassMode.COHORT)
                 .build();
 
-        return toSummary(classRepository.save(clazz));
+        var saved = classRepository.save(clazz);
+        // Lớp theo khoá có khoá + ngày → tự có kỳ riêng để làm học bạ (HOC_BA plan Q2).
+        academicCalendarService.syncClassPeriod(saved);
+        return toSummary(saved);
     }
 
     @Override
@@ -180,7 +185,9 @@ public class ClassServiceImpl implements ClassService {
         clazz.setEndDate(request.endDate());
         if (request.classMode() != null) clazz.setClassMode(request.classMode());
 
-        return toSummary(classRepository.save(clazz));
+        var saved = classRepository.save(clazz);
+        academicCalendarService.syncClassPeriod(saved);
+        return toSummary(saved);
     }
 
     @Override

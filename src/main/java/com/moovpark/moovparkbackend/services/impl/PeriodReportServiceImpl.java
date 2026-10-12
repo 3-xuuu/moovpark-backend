@@ -1,0 +1,693 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.CreatePeriodReportRequest;
+import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.UpdatePeriodReportRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore;
+import com.moovpark.moovparkbackend.dto.response.PeriodReportResponses.*;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.PeriodStatus;
+import com.moovpark.moovparkbackend.models.enums.ReleaseMode;
+import com.moovpark.moovparkbackend.models.enums.ReportStatus;
+import com.moovpark.moovparkbackend.models.enums.RevisionAction;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.PeriodReportService;
+import com.moovpark.moovparkbackend.services.StudentScopeGuard;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class PeriodReportServiceImpl implements PeriodReportService {
+
+    private final PeriodReportRepository reportRepository;
+    private final ReportRevisionRepository revisionRepository;
+    private final AcademicPeriodRepository periodRepository;
+    private final ClassPeriodRepository classPeriodRepository;
+    private final ClassRepository classRepository;
+    private final CourseRepository courseRepository;
+    private final StudentRepository studentRepository;
+    private final TeacherRepository teacherRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final PartnerRepository partnerRepository;
+    private final ReportTemplateRepository reportTemplateRepository;
+    private final AcademicProgramRepository programRepository;
+    private final StudentScopeGuard studentScopeGuard;
+
+    // ═════════════════════════ Soạn ═════════════════════════
+
+    @Override
+    @Transactional
+    public PeriodReportDetail create(CreatePeriodReportRequest request, ReportActor actor) {
+        AcademicPeriod period = gradingPeriod(request.periodId(), actor);
+        ClassEntity clazz = classInScope(request.classId(), actor);
+        assertClassInPeriod(clazz.getId(), period.getId());
+        studentScopeGuard.assertInScope(request.studentId(), actor.rootTenantId(), actor.branchId());
+        // Q12: học viên đã rút giữa kỳ vẫn có phiếu (ghi "đã nghỉ"), nên chỉ cần từng có ghi danh lớp này.
+        if (studentClassRepository.findByStudentIdAndClassId(request.studentId(), clazz.getId()).isEmpty()) {
+            throw new ForbiddenException("Student is not enrolled in the report class.");
+        }
+        Integer teacherId = resolveTeacher(request.teacherId(), clazz, actor);
+        assertTemplateInTenant(request.reportTemplateId(), actor.rootTenantId());
+        if (reportRepository.findLiveByStudentClassPeriod(request.studentId(), clazz.getId(), period.getId()).isPresent()) {
+            throw new IllegalStateException("This student already has a report card for this class and period.");
+        }
+
+        PeriodReport report = PeriodReport.builder()
+                .rootTenantId(actor.rootTenantId())
+                .periodId(period.getId())
+                .classId(clazz.getId())
+                .studentId(request.studentId())
+                .teacherId(teacherId)
+                .reportTemplateId(request.reportTemplateId())
+                .level(request.level())
+                .comment(request.comment())
+                .results(request.results() != null ? request.results() : new ArrayList<>())
+                .aiStrengths(request.aiStrengths() != null ? request.aiStrengths() : new ArrayList<>())
+                .aiImprovements(request.aiImprovements() != null ? request.aiImprovements() : new ArrayList<>())
+                .aiNextSteps(request.aiNextSteps() != null ? request.aiNextSteps() : new ArrayList<>())
+                .status(ReportStatus.DRAFT)
+                .build();
+        applyAiDraftAudit(report, request.aiDraftComment(), request.comment());
+        return detailOf(reportRepository.save(report));
+    }
+
+    @Override
+    @Transactional
+    public PeriodReportDetail update(Integer id, UpdatePeriodReportRequest request, ReportActor actor) {
+        PeriodReport report = loadForWrite(id, actor);
+        gradingPeriodOf(report);
+        assertEditable(report);
+        if (request.reportTemplateId() != null) {
+            // L4: mẫu phải thuộc trung tâm — kiểm cả lúc sửa, không chỉ lúc tạo.
+            assertTemplateInTenant(request.reportTemplateId(), actor.rootTenantId());
+            report.setReportTemplateId(request.reportTemplateId());
+        }
+        if (request.level() != null) report.setLevel(request.level());
+        if (request.comment() != null) report.setComment(request.comment());
+        if (request.results() != null) report.setResults(request.results());
+        if (request.aiStrengths() != null) report.setAiStrengths(request.aiStrengths());
+        if (request.aiImprovements() != null) report.setAiImprovements(request.aiImprovements());
+        if (request.aiNextSteps() != null) report.setAiNextSteps(request.aiNextSteps());
+        if (request.aiDraftComment() != null) applyAiDraftAudit(report, request.aiDraftComment(), report.getComment());
+        return detailOf(reportRepository.save(report));
+    }
+
+    @Override
+    @Transactional
+    public void delete(Integer id, ReportActor actor) {
+        PeriodReport report = loadForWrite(id, actor);
+        assertNotLocked(periodOf(report));
+        // Luật 2: phiếu đã từng duyệt là một phần học bạ đã phát hành — không xoá, kể cả khi đang đính chính.
+        if (report.hasBeenPublished()) {
+            throw new IllegalStateException("A report card that has been approved cannot be deleted.");
+        }
+        report.setDeletedAt(LocalDateTime.now());
+        reportRepository.save(report);
+    }
+
+    // ═════════════════════════ Vòng đời ═════════════════════════
+
+    @Override
+    @Transactional
+    public PeriodReportDetail submit(Integer id, ReportActor actor) {
+        PeriodReport report = loadForWrite(id, actor);
+        AcademicPeriod period = gradingPeriodOf(report);
+        assertEditable(report);
+        boolean hasContent = (report.getComment() != null && !report.getComment().isBlank())
+                || (report.getResults() != null && !report.getResults().isEmpty());
+        if (!hasContent) {
+            throw new BusinessException("Add a comment or rate at least one criterion before submitting.");
+        }
+        report.setStatus(ReportStatus.SUBMITTED);
+        report.setApprovalStep(0);
+        report.setSubmittedAt(LocalDateTime.now());
+        report.setReturnedReason(null);
+        record(report, RevisionAction.SUBMIT, 0, null, actor);
+        // Kỳ không có bước duyệt: nộp là duyệt luôn.
+        if (period.getApprovalSteps() == 0) {
+            finalizeApproval(report, period, actor);
+        }
+        return detailOf(reportRepository.save(report));
+    }
+
+    @Override
+    @Transactional
+    public PeriodReportDetail approve(Integer id, ReportActor actor) {
+        PeriodReport report = loadForReview(id, actor);
+        AcademicPeriod period = gradingPeriodOf(report);
+        assertSubmitted(report);
+        int step = report.getApprovalStep() + 1;
+        assertCanApproveStep(step, actor);
+
+        report.setApprovalStep(step);
+        if (step < period.getApprovalSteps()) {
+            record(report, RevisionAction.APPROVE_STEP, step, null, actor);
+        } else {
+            finalizeApproval(report, period, actor);
+        }
+        return detailOf(reportRepository.save(report));
+    }
+
+    @Override
+    @Transactional
+    public PeriodReportDetail returnReport(Integer id, String reason, ReportActor actor) {
+        PeriodReport report = loadForReview(id, actor);
+        gradingPeriodOf(report);
+        assertSubmitted(report);
+        // Người trả lại phải có quyền duyệt bước hiện tại — không để bước dưới trả phiếu đang ở bước trên.
+        assertCanApproveStep(report.getApprovalStep() + 1, actor);
+        report.setStatus(ReportStatus.RETURNED);
+        report.setReturnedReason(reason.trim());
+        record(report, RevisionAction.RETURN, report.getApprovalStep(), reason.trim(), actor);
+        report.setApprovalStep(0);
+        return detailOf(reportRepository.save(report));
+    }
+
+    @Override
+    @Transactional
+    public PeriodReportDetail reopen(Integer id, String reason, ReportActor actor) {
+        PeriodReport report = loadForReview(id, actor);
+        gradingPeriodOf(report);
+        if (report.getStatus() != ReportStatus.APPROVED) {
+            throw new IllegalStateException("Only an approved report card can be reopened for correction.");
+        }
+        if (!actor.owner() && !actor.academic()) {
+            throw new ForbiddenException("You cannot reopen report cards.");
+        }
+        // Bản đã phát hành giữ nguyên (published_revision_no không đổi): phụ huynh vẫn thấy bản cũ cho tới khi
+        // phiếu được sửa, nộp và duyệt lại.
+        report.setStatus(ReportStatus.RETURNED);
+        report.setReturnedReason(reason.trim());
+        report.setApprovalStep(0);
+        record(report, RevisionAction.REOPEN, 0, reason.trim(), actor);
+        return detailOf(reportRepository.save(report));
+    }
+
+    // ═════════════════════════ Đọc ═════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public PeriodReportDetail get(Integer id, ReportActor actor) {
+        return detailOf(loadForRead(id, actor));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PeriodReportSummary> listByPeriod(Integer periodId, Integer classId, ReportActor actor) {
+        findPeriod(periodId, actor.rootTenantId());
+        List<PeriodReport> reports = reportRepository.findLiveByPeriod(periodId, classId);
+        return summariesOf(reports.stream().filter(r -> visibleTo(r, actor)).toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PeriodReportSummary> listByTeacher(ReportActor actor) {
+        if (!actor.isTeacher()) throw new ForbiddenException("Only teachers have a personal report list.");
+        return summariesOf(reportRepository.findLiveByTeacher(actor.teacherId(), actor.rootTenantId()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RevisionResponse> revisions(Integer id, ReportActor actor) {
+        PeriodReport report = loadForRead(id, actor);
+        return revisionRepository.findByReportIdOrderByRevisionNoDesc(report.getId()).stream()
+                .map(rev -> new RevisionResponse(rev.getRevisionNo(), rev.getAction(), rev.getApprovalStep(),
+                        rev.getReason(), rev.getActorUserId(), rev.getCreatedAt(),
+                        rev.getContent().getComment(), rev.getContent().getResults()))
+                .toList();
+    }
+
+    // ═════════════════════════ Hàng loạt ═════════════════════════
+
+    @Override
+    @Transactional
+    public DraftsResult createDrafts(Integer periodId, Integer classId, ReportActor actor) {
+        AcademicPeriod period = gradingPeriod(periodId, actor);
+        ClassEntity clazz = classInScope(classId, actor);
+        assertClassInPeriod(classId, periodId);
+        Integer teacherId = resolveTeacher(null, clazz, actor);
+        int created = 0, existing = 0;
+        for (StudentClass enrollment : studentClassRepository.findByClassId(classId)) {
+            if (enrollment.isWithdrawn()) continue;
+            if (reportRepository.findLiveByStudentClassPeriod(enrollment.getStudentId(), classId, periodId).isPresent()) {
+                existing++;
+                continue;
+            }
+            reportRepository.save(PeriodReport.builder()
+                    .rootTenantId(actor.rootTenantId())
+                    .periodId(period.getId())
+                    .classId(classId)
+                    .studentId(enrollment.getStudentId())
+                    .teacherId(teacherId)
+                    .build());
+            created++;
+        }
+        return new DraftsResult(created, existing);
+    }
+
+    @Override
+    @Transactional
+    public ReleaseResult releasePeriod(Integer periodId, ReportActor actor) {
+        AcademicPeriod period = findPeriod(periodId, actor.rootTenantId());
+        if (!actor.owner() && !actor.academic()) {
+            throw new ForbiddenException("You cannot release report cards.");
+        }
+        if (period.getReleaseMode() != ReleaseMode.MANUAL_BULK) {
+            throw new BusinessException("This period releases report cards automatically.");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        int released = 0;
+        for (PeriodReport report : reportRepository.findApprovedUnreleasedByPeriod(periodId)) {
+            if (!visibleTo(report, actor)) continue;
+            report.setReleasedAt(now);
+            record(report, RevisionAction.RELEASE, report.getApprovalStep(), null, actor);
+            reportRepository.save(report);
+            released++;
+        }
+        return new ReleaseResult(released);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PreviousReport previousPublished(Integer studentId, Integer classId, Integer periodId, ReportActor actor) {
+        AcademicPeriod period = findPeriod(periodId, actor.rootTenantId());
+        classInScope(classId, actor);
+        studentScopeGuard.assertInScope(studentId, actor.rootTenantId(), actor.branchId());
+        // Dựng một phiếu tạm chỉ để mang (học viên, lớp, kỳ) vào bộ chọn "kỳ trước"; không lưu.
+        PeriodReport probe = PeriodReport.builder().rootTenantId(actor.rootTenantId()).periodId(periodId)
+                .classId(classId).studentId(studentId).build();
+        return findPrevious(probe, period)
+                .map(prev -> new PreviousReport(prev.content().getComment(),
+                        scoresOf(prev.content().getReportTemplateId(), prev.report().getRootTenantId(),
+                                prev.content().getResults())))
+                .orElse(null);
+    }
+
+    // ═════════════════════════ Phụ huynh ═════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReleasedPeriodReport> releasedForStudents(List<Integer> studentIds, Integer rootTenantId) {
+        if (studentIds == null || studentIds.isEmpty()) return List.of();
+        List<PeriodReport> reports = reportRepository.findReleasedForStudents(studentIds, rootTenantId, LocalDateTime.now());
+        return releasedViews(reports);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReleasedPeriodReport releasedById(Integer id) {
+        PeriodReport report = reportRepository.findLiveById(id)
+                // 404 chứ không 403: phiếu chưa phát hành coi như chưa tồn tại với phụ huynh.
+                .filter(r -> r.isReleasedAt(LocalDateTime.now()))
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+        return releasedViews(List.of(report)).get(0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Integer studentIdOf(Integer id) {
+        return reportRepository.findLiveById(id)
+                .map(PeriodReport::getStudentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+    }
+
+    // ═════════════════════════ PDF ═════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportDetail pdfView(Integer id, ReportActor actor, String lang) {
+        PeriodReport r = loadForRead(id, actor);
+        return legacyDetail(r, liveContent(r), r.getStatus().name(), lang);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportDetail pdfViewReleased(Integer id, String lang) {
+        PeriodReport r = reportRepository.findLiveById(id)
+                .filter(rep -> rep.isReleasedAt(LocalDateTime.now()))
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+        ReportRevision snapshot = revisionRepository.findByReportIdAndRevisionNo(r.getId(), r.getPublishedRevisionNo())
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+        return legacyDetail(r, snapshot.getContent(), ReportStatus.APPROVED.name(), lang);
+    }
+
+    /**
+     * Phiếu kỳ → {@link ReportDetail} của renderer PDF cũ: kỳ đóng vai "term", không có ngày buổi học. Renderer được thay
+     * bằng bộ dựng theo layout ở H3; tới lúc đó dùng lại để học bạ in được ngay.
+     */
+    private ReportDetail legacyDetail(PeriodReport r, ReportRevision.Content c, String status, String lang) {
+        AcademicPeriod period = periodOf(r);
+        ClassEntity clazz = classRepository.findById(r.getClassId()).orElse(null);
+        Student student = studentRepository.findById(r.getStudentId()).orElse(null);
+        Teacher teacher = r.getTeacherId() == null ? null : teacherRepository.findById(r.getTeacherId()).orElse(null);
+        Integer programId = programOfClass(r.getClassId());
+        String programName = programId == null ? null
+                : programRepository.findById(programId).map(AcademicProgram::getName).orElse(null);
+        return new ReportDetail(r.getId(), r.getClassId(), clazz == null ? null : clazz.getClassName(),
+                programId, programName, r.getStudentId(), student == null ? null : student.getFullName(),
+                r.getTeacherId(), teacher == null ? null : teacher.getFullName(),
+                c.getReportTemplateId(), c.getLevel(), "TERM", pick(period.getNameI18n(), lang),
+                c.getComment(), null, c.getResults(), null, r.getCreatedAt(), r.getUpdatedAt(), status,
+                c.isAiDraftUsed(), c.getAiDraftEditRatio(), r.getApprovedAt(), r.getApprovedByUserId(),
+                c.getAiStrengths(), c.getAiImprovements(), c.getAiNextSteps(),
+                scoresOf(c.getReportTemplateId(), r.getRootTenantId(), c.getResults()),
+                previousScores(r, period));
+    }
+
+    /** Nhãn theo ngôn ngữ; thiếu thì lấy nhãn tiếng Anh rồi nhãn đầu tiên. */
+    private static String pick(Map<String, String> labels, String lang) {
+        if (labels == null || labels.isEmpty()) return null;
+        if (lang != null && labels.get(lang) != null) return labels.get(lang);
+        if (labels.get("en") != null) return labels.get("en");
+        return labels.values().iterator().next();
+    }
+
+    // ═════════════════════════ Chuyển trạng thái ═════════════════════════
+
+    /** Duyệt bước cuối: ghi revision APPROVE, đặt nó làm bản đã phát hành, tính ngày công bố. */
+    private void finalizeApproval(PeriodReport report, AcademicPeriod period, ReportActor actor) {
+        LocalDateTime now = LocalDateTime.now();
+        report.setStatus(ReportStatus.APPROVED);
+        report.setApprovalStep(period.getApprovalSteps());
+        report.setApprovedAt(now);
+        report.setApprovedByUserId(actor.userId());
+        report.setReturnedReason(null);
+        ReportRevision revision = record(report, RevisionAction.APPROVE, period.getApprovalSteps(), null, actor);
+        report.setPublishedRevisionNo(revision.getRevisionNo());
+        // Đã từng công bố thì giữ ngày cũ: bản mới thay bản cũ ngay, phụ huynh không bị "mất phiếu" giữa chừng.
+        if (report.getReleasedAt() == null) {
+            report.setReleasedAt(switch (period.getReleaseMode()) {
+                case ON_APPROVE -> now;
+                case SCHEDULED_DATE -> period.getReleaseAt() == null || !period.getReleaseAt().isAfter(now)
+                        ? now : period.getReleaseAt();
+                case MANUAL_BULK -> null;
+            });
+        }
+    }
+
+    /** Ghi một revision với nội dung đầy đủ hiện tại của phiếu và tăng bộ đếm. */
+    private ReportRevision record(PeriodReport report, RevisionAction action, Integer step, String reason,
+                                  ReportActor actor) {
+        int revisionNo = report.getCurrentRevision() + 1;
+        report.setCurrentRevision(revisionNo);
+        // Bảo đảm phiếu đã có id trước khi ghi revision tham chiếu nó.
+        if (report.getId() == null) reportRepository.saveAndFlush(report);
+        return revisionRepository.save(ReportRevision.builder()
+                .reportId(report.getId())
+                .revisionNo(revisionNo)
+                .action(action)
+                .approvalStep(step)
+                .content(liveContent(report))
+                .reason(reason)
+                .actorUserId(actor.userId())
+                .build());
+    }
+
+    // ═════════════════════════ Luật và quyền ═════════════════════════
+
+    /** Duyệt bước 1: chủ hoặc học vụ; bước 2 trở đi: chỉ chủ. */
+    private void assertCanApproveStep(int step, ReportActor actor) {
+        boolean allowed = actor.owner() || (actor.academic() && step == 1);
+        if (!allowed) {
+            throw new ForbiddenException("You cannot approve step %d of this report card.".formatted(step));
+        }
+    }
+
+    private void assertEditable(PeriodReport report) {
+        if (!report.getStatus().isEditable()) {
+            throw new IllegalStateException("A report card that is %s cannot be edited.".formatted(report.getStatus()));
+        }
+    }
+
+    private void assertSubmitted(PeriodReport report) {
+        if (report.getStatus() != ReportStatus.SUBMITTED) {
+            throw new IllegalStateException("The report card is not waiting for review.");
+        }
+    }
+
+    private void assertNotLocked(AcademicPeriod period) {
+        if (period.isLocked()) throw new IllegalStateException("This period is locked.");
+    }
+
+    private void assertPeriodOpenForReports(AcademicPeriod period) {
+        assertNotLocked(period);
+        if (period.getStatus() != PeriodStatus.GRADING) {
+            throw new IllegalStateException("Grading has not started for this period.");
+        }
+    }
+
+    /** Kỳ phải đang GRADING mới tạo / sửa / chuyển trạng thái phiếu (luật 6; chỉ từ lúc này mới tạo phiếu). */
+    private AcademicPeriod gradingPeriod(Integer periodId, ReportActor actor) {
+        AcademicPeriod period = findPeriod(periodId, actor.rootTenantId());
+        assertPeriodOpenForReports(period);
+        return period;
+    }
+
+    private AcademicPeriod gradingPeriodOf(PeriodReport report) {
+        AcademicPeriod period = periodOf(report);
+        assertPeriodOpenForReports(period);
+        return period;
+    }
+
+    private void assertClassInPeriod(Integer classId, Integer periodId) {
+        if (classPeriodRepository.findByClassIdAndPeriodId(classId, periodId).isEmpty()) {
+            throw new BusinessException("This class does not belong to the period.");
+        }
+    }
+
+    private void assertTemplateInTenant(Integer templateId, Integer rootTenantId) {
+        if (templateId != null && reportTemplateRepository.findByIdAndRootTenantId(templateId, rootTenantId).isEmpty()) {
+            throw new ForbiddenException("Report template is outside your tenant scope.");
+        }
+    }
+
+    /**
+     * Giáo viên của phiếu: giáo viên đăng nhập tự là chính mình; nhân sự chọn giáo viên (hoặc lấy giáo viên chủ nhiệm).
+     * Giáo viên chủ nhiệm đã gán thì người khác không soạn thay dưới tên mình.
+     */
+    private Integer resolveTeacher(Integer requested, ClassEntity clazz, ReportActor actor) {
+        Integer teacherId = actor.isTeacher() ? actor.teacherId() : requested;
+        if (teacherId != null && clazz.getTeacherId() != null && !teacherId.equals(clazz.getTeacherId())) {
+            throw new ForbiddenException("Report teacher is not assigned to this class.");
+        }
+        return teacherId != null ? teacherId : clazz.getTeacherId();
+    }
+
+    /** Lớp phải thuộc trung tâm của caller (và chi nhánh của caller nếu có). 404 để không lộ lớp tenant khác. */
+    private ClassEntity classInScope(Integer classId, ReportActor actor) {
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
+        Integer root = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+        if (!actor.rootTenantId().equals(root)
+                || (actor.branchId() != null && !actor.branchId().equals(clazz.getPartnerId()))) {
+            throw new ResourceNotFoundException("Class not found: " + classId);
+        }
+        return clazz;
+    }
+
+    private AcademicPeriod findPeriod(Integer periodId, Integer rootTenantId) {
+        return periodRepository.findByIdAndRootTenantId(periodId, rootTenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Academic period not found: " + periodId));
+    }
+
+    private AcademicPeriod periodOf(PeriodReport report) {
+        return periodRepository.findById(report.getPeriodId())
+                .orElseThrow(() -> new ResourceNotFoundException("Academic period not found: " + report.getPeriodId()));
+    }
+
+    /** Phiếu trong phạm vi caller; teacher chỉ thấy phiếu của mình, chi nhánh chỉ thấy phiếu lớp của mình. */
+    private boolean visibleTo(PeriodReport report, ReportActor actor) {
+        if (!actor.rootTenantId().equals(report.getRootTenantId())) return false;
+        if (actor.isTeacher()) return actor.teacherId().equals(report.getTeacherId());
+        if (actor.branchId() == null) return true;
+        return classRepository.findById(report.getClassId())
+                .map(c -> actor.branchId().equals(c.getPartnerId())).orElse(false);
+    }
+
+    private PeriodReport loadForRead(Integer id, ReportActor actor) {
+        return reportRepository.findLiveById(id)
+                .filter(r -> visibleTo(r, actor))
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+    }
+
+    /** Khoá dòng để hai người cùng duyệt / sửa không đè nhau. */
+    private PeriodReport loadForUpdate(Integer id, ReportActor actor) {
+        return reportRepository.findLiveByIdForUpdate(id)
+                .filter(r -> visibleTo(r, actor))
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+    }
+
+    /** Soạn / nộp / xoá: giáo viên chỉ phiếu của mình (đã gồm trong visibleTo), nhân sự trong phạm vi. */
+    private PeriodReport loadForWrite(Integer id, ReportActor actor) {
+        return loadForUpdate(id, actor);
+    }
+
+    /** Duyệt / trả / đính chính: giáo viên không có quyền này dù là chủ phiếu. */
+    private PeriodReport loadForReview(Integer id, ReportActor actor) {
+        if (actor.isTeacher()) throw new ForbiddenException("Teachers cannot review report cards.");
+        return loadForUpdate(id, actor);
+    }
+
+    private void applyAiDraftAudit(PeriodReport report, String aiDraft, String savedComment) {
+        if (aiDraft == null || aiDraft.isBlank()) return;
+        report.setAiDraftUsed(true);
+        report.setAiDraftEditRatio(ReportAiDraftSupport.editRatio(aiDraft, savedComment));
+    }
+
+    // ═════════════════════════ Dựng response ═════════════════════════
+
+    private ReportRevision.Content liveContent(PeriodReport r) {
+        return ReportRevision.Content.builder()
+                .reportTemplateId(r.getReportTemplateId())
+                .level(r.getLevel())
+                .comment(r.getComment())
+                .results(r.getResults() == null ? new ArrayList<>() : new ArrayList<>(r.getResults()))
+                .aiDraftUsed(r.isAiDraftUsed())
+                .aiDraftEditRatio(r.getAiDraftEditRatio())
+                .aiStrengths(r.getAiStrengths() == null ? new ArrayList<>() : new ArrayList<>(r.getAiStrengths()))
+                .aiImprovements(r.getAiImprovements() == null ? new ArrayList<>() : new ArrayList<>(r.getAiImprovements()))
+                .aiNextSteps(r.getAiNextSteps() == null ? new ArrayList<>() : new ArrayList<>(r.getAiNextSteps()))
+                .build();
+    }
+
+    private PeriodReportDetail detailOf(PeriodReport r) {
+        PeriodReportSummary summary = summariesOf(List.of(r)).get(0);
+        AcademicPeriod period = periodOf(r);
+        return new PeriodReportDetail(summary, r.getReportTemplateId(), r.getLevel(), r.getComment(),
+                r.getResults() == null ? List.of() : r.getResults(),
+                r.isAiDraftUsed(), r.getAiDraftEditRatio(),
+                r.getAiStrengths() == null ? List.of() : r.getAiStrengths(),
+                r.getAiImprovements() == null ? List.of() : r.getAiImprovements(),
+                r.getAiNextSteps() == null ? List.of() : r.getAiNextSteps(),
+                scoresOf(r.getReportTemplateId(), r.getRootTenantId(), r.getResults()),
+                previousScores(r, period));
+    }
+
+    /** Danh sách → summary cho cả lô: học viên, lớp, giáo viên, kỳ mỗi thứ 1 câu truy vấn. */
+    private List<PeriodReportSummary> summariesOf(List<PeriodReport> reports) {
+        if (reports.isEmpty()) return List.of();
+        Map<Integer, Student> students = byId(studentRepository.findAllById(ids(reports, PeriodReport::getStudentId)), Student::getId);
+        Map<Integer, ClassEntity> classes = byId(classRepository.findAllById(ids(reports, PeriodReport::getClassId)), ClassEntity::getId);
+        Map<Integer, Teacher> teachers = byId(teacherRepository.findAllById(
+                ids(reports, PeriodReport::getTeacherId)), Teacher::getId);
+        Map<Integer, AcademicPeriod> periods = byId(periodRepository.findAllById(ids(reports, PeriodReport::getPeriodId)), AcademicPeriod::getId);
+        return reports.stream().map(r -> {
+            AcademicPeriod p = periods.get(r.getPeriodId());
+            Student s = students.get(r.getStudentId());
+            ClassEntity c = classes.get(r.getClassId());
+            Teacher t = r.getTeacherId() == null ? null : teachers.get(r.getTeacherId());
+            return new PeriodReportSummary(r.getId(), r.getPeriodId(), p == null ? null : p.getNameI18n(),
+                    r.getClassId(), c == null ? null : c.getClassName(),
+                    r.getStudentId(), s == null ? null : s.getFullName(),
+                    r.getTeacherId(), t == null ? null : t.getFullName(),
+                    r.getStatus(), r.getApprovalStep(), p == null ? 0 : p.getApprovalSteps(),
+                    r.getSubmittedAt(), r.getReturnedReason(), r.hasBeenPublished(), r.getReleasedAt(),
+                    r.isNotReleased(), r.getUpdatedAt());
+        }).toList();
+    }
+
+    /** Phiếu đã phát hành → view phụ huynh, nội dung lấy từ bản chụp (1 câu cho cả lô). */
+    private List<ReleasedPeriodReport> releasedViews(List<PeriodReport> reports) {
+        if (reports.isEmpty()) return List.of();
+        Map<Integer, ReportRevision> snapshots = revisionRepository
+                .findPublishedSnapshots(reports.stream().map(PeriodReport::getId).toList()).stream()
+                .collect(Collectors.toMap(ReportRevision::getReportId, Function.identity(), (a, b) -> a));
+        Map<Integer, Student> students = byId(studentRepository.findAllById(ids(reports, PeriodReport::getStudentId)), Student::getId);
+        Map<Integer, ClassEntity> classes = byId(classRepository.findAllById(ids(reports, PeriodReport::getClassId)), ClassEntity::getId);
+        Map<Integer, Teacher> teachers = byId(teacherRepository.findAllById(
+                ids(reports, PeriodReport::getTeacherId)), Teacher::getId);
+        Map<Integer, AcademicPeriod> periods = byId(periodRepository.findAllById(ids(reports, PeriodReport::getPeriodId)), AcademicPeriod::getId);
+        List<ReleasedPeriodReport> out = new ArrayList<>();
+        for (PeriodReport r : reports) {
+            ReportRevision snapshot = snapshots.get(r.getId());
+            if (snapshot == null) continue;   // không thể xảy ra khi published_revision_no có giá trị; bỏ qua cho an toàn
+            ReportRevision.Content c = snapshot.getContent();
+            AcademicPeriod p = periods.get(r.getPeriodId());
+            Student s = students.get(r.getStudentId());
+            ClassEntity cl = classes.get(r.getClassId());
+            Teacher t = r.getTeacherId() == null ? null : teachers.get(r.getTeacherId());
+            out.add(new ReleasedPeriodReport(r.getId(), r.getPeriodId(), p == null ? null : p.getNameI18n(),
+                    r.getClassId(), cl == null ? null : cl.getClassName(),
+                    r.getStudentId(), s == null ? null : s.getFullName(), t == null ? null : t.getFullName(),
+                    c.getReportTemplateId(), c.getLevel(), c.getComment(), c.getResults(),
+                    c.getAiStrengths(), c.getAiImprovements(), c.getAiNextSteps(),
+                    snapshot.getRevisionNo(), r.getReleasedAt(),
+                    scoresOf(c.getReportTemplateId(), r.getRootTenantId(), c.getResults()),
+                    p == null ? List.of() : previousScores(r, p)));
+        }
+        return out;
+    }
+
+    /** Radar 0–1 mỗi mục của template — cùng công thức nháp AI để radar lúc xem khớp radar lúc chấm. */
+    private List<SectionScore> scoresOf(Integer templateId, Integer rootTenantId, List<Report.ReportDetailInfo> results) {
+        if (templateId == null || rootTenantId == null) return List.of();
+        ReportTemplate template = reportTemplateRepository
+                .findWithSectionsByIdAndRootTenantId(templateId, rootTenantId).orElse(null);
+        if (template == null) return List.of();
+        return ReportAiDraftSupport.sectionScores(ReportAiDraftSupport.flatten(template, results)).stream()
+                .map(sc -> new SectionScore(sc.section(), sc.score())).toList();
+    }
+
+    /**
+     * "Kỳ trước" (luật 7): bản đã phát hành gần nhất của CÙNG học viên, CÙNG chương trình (lớp → khoá → chương trình),
+     * thuộc kỳ kết thúc trước khi kỳ này bắt đầu. Không lấy phiếu chưa phát hành, phiếu chương trình khác, phiếu kỳ sau.
+     */
+    private List<SectionScore> previousScores(PeriodReport current, AcademicPeriod period) {
+        return findPrevious(current, period)
+                .map(prev -> scoresOf(prev.content().getReportTemplateId(), prev.report().getRootTenantId(),
+                        prev.content().getResults()))
+                .orElse(List.of());
+    }
+
+    private record Previous(PeriodReport report, ReportRevision.Content content) {}
+
+    private Optional<Previous> findPrevious(PeriodReport current, AcademicPeriod period) {
+        Integer programId = programOfClass(current.getClassId());
+        if (programId == null) return Optional.empty();
+
+        List<PeriodReport> candidates = reportRepository
+                .findPublishedForStudent(current.getStudentId(), current.getRootTenantId()).stream()
+                .filter(r -> !r.getId().equals(current.getId()))
+                .toList();
+        if (candidates.isEmpty()) return Optional.empty();
+        Map<Integer, AcademicPeriod> periods = byId(periodRepository.findAllById(ids(candidates, PeriodReport::getPeriodId)), AcademicPeriod::getId);
+
+        PeriodReport best = null;
+        for (PeriodReport c : candidates) {
+            AcademicPeriod cp = periods.get(c.getPeriodId());
+            if (cp == null || !cp.getEndDate().isBefore(period.getStartDate())) continue;
+            if (!programId.equals(programOfClass(c.getClassId()))) continue;
+            if (best == null || cp.getEndDate().isAfter(periods.get(best.getPeriodId()).getEndDate())) best = c;
+        }
+        if (best == null) return Optional.empty();
+        PeriodReport found = best;
+        return revisionRepository.findByReportIdAndRevisionNo(found.getId(), found.getPublishedRevisionNo())
+                .map(rev -> new Previous(found, rev.getContent()));
+    }
+
+    private Integer programOfClass(Integer classId) {
+        return classRepository.findById(classId)
+                .map(ClassEntity::getCourseId)
+                .flatMap(courseId -> courseId == null ? Optional.<Course>empty() : courseRepository.findById(courseId))
+                .map(Course::getProgramId)
+                .orElse(null);
+    }
+
+    private static <T> Set<Integer> ids(Collection<PeriodReport> reports, Function<PeriodReport, Integer> getter) {
+        return reports.stream().map(getter).filter(Objects::nonNull).collect(Collectors.toSet());
+    }
+
+    private static <T> Map<Integer, T> byId(Collection<T> items, Function<T, Integer> idGetter) {
+        return items.stream().collect(Collectors.toMap(idGetter, Function.identity(), (a, b) -> a));
+    }
+}
