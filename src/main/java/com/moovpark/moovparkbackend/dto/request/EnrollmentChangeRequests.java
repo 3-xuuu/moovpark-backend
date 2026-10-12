@@ -1,9 +1,11 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import com.moovpark.moovparkbackend.models.enums.ExitOutcome;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /** Thay đổi ghi danh do nhân viên thực hiện (docs/VONG_DOI_HOC_VIEN_PLAN.md L2). */
@@ -32,5 +34,19 @@ public final class EnrollmentChangeRequests {
             @NotNull Integer toClassId,
             @Size(max = 500) String reason,
             @Size(max = 500) String capacityOverrideReason
+    ) {}
+
+    /**
+     * Rút lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6). {@code amount} bắt buộc và dương với WALLET_CREDIT / REFUNDED_OUTSIDE,
+     * bị bỏ qua với NO_REFUND. Lễ tân / học vụ chỉ được tín dụng không vượt mức gợi ý; vượt mức và hoàn ngoài hệ thống
+     * chỉ chủ trung tâm.
+     */
+    public record ExitRequest(
+            @NotNull Integer studentId,
+            @NotNull Integer classId,
+            @NotNull ExitOutcome outcome,
+            BigDecimal amount,
+            @NotBlank @Size(max = 500) String reason,
+            @Size(max = 200) String externalRef
     ) {}
 }

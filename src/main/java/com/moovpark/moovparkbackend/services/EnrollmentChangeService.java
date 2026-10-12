@@ -9,11 +9,13 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
 import com.moovpark.moovparkbackend.models.StudentClass;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
+import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
@@ -27,7 +29,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 
 /**
@@ -38,9 +39,8 @@ import java.util.List;
  * học viên. Bảo lưu khoá thẻ; quay lại mở thẻ; chuyển lớp đổi lớp của thẻ và ghi TRANSFER_OUT / TRANSFER_IN triệt tiêu
  * nhau trên thẻ nên số dư theo thẻ không đổi.</p>
  *
- * <p>Nghỉ học CHỈ có phần xem trước ở đây (số buổi đã dùng / còn lại, giá trị tương ứng); việc huỷ + đảo doanh thu vẫn là
- * {@code RegistrationService.cancelConfirmed}. Đảo doanh thu theo phần đã hoàn / đổi tín dụng cần quyết định kế toán nên
- * chưa làm ở đây.</p>
+ * <p>Nghỉ học chỉ có phần xem trước ở đây (số buổi đã dùng / còn lại, mức gợi ý theo {@link EnrollmentExitPolicy}); việc rút
+ * lớp thật, phạt buổi còn lại và đảo doanh thu từng phần nằm ở {@link EnrollmentExitService}.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -54,6 +54,7 @@ public class EnrollmentChangeService {
     private final SessionLedgerRepository ledgerRepository;
     private final RegistrationRequestRepository registrationRepository;
     private final InvoiceRepository invoiceRepository;
+    private final EnrollmentExitPolicy exitPolicy;
     private final EnrollmentService enrollmentService;
     private final SeatWaitlistService seatWaitlistService;
 
@@ -127,55 +128,82 @@ public class EnrollmentChangeService {
         return result(request.studentId(), to.getId(), moved);
     }
 
-    /**
-     * Xem trước nghỉ học: số buổi đã dùng / còn lại và giá trị tương ứng trên số tiền đã thu. Chỉ tính, không ghi gì.
-     * Giá trị chỉ là gợi ý để nhân viên quyết định hoàn / đổi tín dụng — hệ thống KHÔNG tự hoàn tiền qua cổng.
-     */
+    /** Thẻ theo buổi còn tính của (học viên, lớp): bỏ thẻ đã khoá hẳn vì huỷ đơn; thẻ khoá vì bảo lưu / rút vẫn tính. */
+    private List<MoovPassKey> enrollmentKeys(Integer studentId, Integer classId) {
+        return keyRepository.findByStudentId(studentId).stream()
+                .filter(k -> k.getPassType() == 3 && classId.equals(k.getClassId()) && !isCancelledForGood(k))
+                .toList();
+    }
+
+    /** Số buổi đã dùng = tổng buổi đã bán − buổi còn lại, trên các thẻ còn tính của (học viên, lớp). */
     @Transactional(readOnly = true)
-    public WithdrawPreview withdrawPreview(Integer studentId, Integer classId, Integer rootTenantId, Integer branchId) {
+    int usedSessions(Integer studentId, Integer classId) {
+        List<MoovPassKey> keys = enrollmentKeys(studentId, classId);
+        return Math.max(0, keys.stream().mapToInt(MoovPassKey::getTotalSessions).sum()
+                - keys.stream().mapToInt(MoovPassKey::getRemainingSessions).sum());
+    }
+
+    /**
+     * Số liệu của một lần rút lớp, tính từ thẻ, đơn đã thu và chính sách. Dùng chung cho xem trước và cho
+     * {@link EnrollmentExitService}.
+     *
+     * @param registration đơn CONFIRMED của lần ghi danh này; null khi học viên được xếp lớp trực tiếp (không có khoản thu)
+     */
+    record ExitFacts(ClassEntity clazz, StudentClass enrollment, RegistrationRequest registration,
+                     int total, int used, int remaining, BigDecimal paid, BigDecimal perSession,
+                     EnrollmentExitPolicy.Suggestion suggestion) {}
+
+    @Transactional(readOnly = true)
+    ExitFacts exitFacts(Integer studentId, Integer classId, Integer rootTenantId, Integer branchId) {
         ClassEntity clazz = classInScope(classId, rootTenantId, branchId);
         StudentClass sc = enrollment(studentId, clazz.getId());
         if (sc.getStatus() == EnrollmentStatus.WITHDRAWN) {
             throw new IllegalStateException("This student has already left the class.");
         }
-        List<MoovPassKey> keys = keyRepository.findByStudentId(studentId).stream()
-                .filter(k -> k.getPassType() == 3 && clazz.getId().equals(k.getClassId()) && !isCancelledForGood(k))
-                .toList();
+        List<MoovPassKey> keys = enrollmentKeys(studentId, clazz.getId());
         int total = keys.stream().mapToInt(MoovPassKey::getTotalSessions).sum();
         int remaining = keys.stream().mapToInt(MoovPassKey::getRemainingSessions).sum();
         int used = Math.max(0, total - remaining);
 
-        // Số tiền đã thu cho đơn đã vào lớp này (hoá đơn CONFIRMED). Nhiều hoá đơn (nạp thêm) thì cộng lại.
+        // Chỉ tính đơn CONFIRMED còn hiệu lực: đơn cũ đã huỷ (và đã đảo doanh thu lúc đó) không được cộng vào số đã thu.
+        RegistrationRequest registration = registrationRepository.findByStudentId(studentId).stream()
+                .filter(r -> clazz.getId().equals(r.getClassId()) && r.getStatus() == RegistrationStatus.CONFIRMED)
+                .max(java.util.Comparator.comparing(RegistrationRequest::getId))
+                .orElse(null);
         BigDecimal paid = BigDecimal.ZERO;
-        String currency = null;
-        var registrationIds = registrationRepository.findByStudentId(studentId).stream()
-                .filter(r -> clazz.getId().equals(r.getClassId()))
-                .map(r -> r.getId()).toList();
-        if (!registrationIds.isEmpty()) {
-            for (Invoice invoice : invoiceRepository.findByRegistrationRequestIdIn(registrationIds)) {
+        if (registration != null) {
+            for (Invoice invoice : invoiceRepository.findByRegistrationRequestIdIn(List.of(registration.getId()))) {
                 if (invoice.getStatus() == InvoiceStatus.CONFIRMED && invoice.getAmount() != null) {
                     paid = paid.add(invoice.getAmount());
                 }
             }
         }
-        BigDecimal perSession = total > 0 && paid.signum() > 0
-                ? paid.divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
-        BigDecimal suggested = perSession.multiply(BigDecimal.valueOf(Math.max(0, remaining)))
-                .setScale(0, RoundingMode.DOWN);
-        return new WithdrawPreview(studentId, clazz.getId(), clazz.getClassName(), total, used, remaining,
-                paid, perSession, suggested, sc.getStatus());
+        return new ExitFacts(clazz, sc, registration, total, used, remaining, paid,
+                exitPolicy.valuePerSession(paid, total), exitPolicy.suggest(paid, total, used, remaining));
+    }
+
+    /**
+     * Xem trước nghỉ học: số buổi đã dùng / còn lại, giá trị mỗi buổi và mức tín dụng hệ thống gợi ý theo chính sách
+     * (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6). Chỉ tính, không ghi gì; hệ thống KHÔNG tự hoàn tiền qua cổng.
+     */
+    @Transactional(readOnly = true)
+    public WithdrawPreview withdrawPreview(Integer studentId, Integer classId, Integer rootTenantId, Integer branchId) {
+        ExitFacts f = exitFacts(studentId, classId, rootTenantId, branchId);
+        return new WithdrawPreview(studentId, f.clazz().getId(), f.clazz().getClassName(), f.total(), f.used(),
+                f.remaining(), f.paid(), f.perSession(), f.suggestion().amount(), f.suggestion().rule().name(),
+                f.enrollment().getStatus());
     }
 
     // ═════════════════════════ helpers ═════════════════════════
 
     /** Thẻ của (học viên, lớp) còn dùng được: bỏ thẻ đã khoá vì huỷ đơn (terminal). Thẻ khoá vì bảo lưu / rút vẫn tính. */
-    private boolean isCancelledForGood(MoovPassKey key) {
+    boolean isCancelledForGood(MoovPassKey key) {
         return key.isRevoked()
                 && !MoovPassKey.REVOKE_REASON_FROZEN.equals(key.getRevokedReason())
                 && !MoovPassKey.REVOKE_REASON_WITHDRAWN.equals(key.getRevokedReason());
     }
 
-    private int lockKeys(Integer studentId, Integer classId, String reason) {
+    int lockKeys(Integer studentId, Integer classId, String reason) {
         List<MoovPassKey> keys = keyRepository.findLiveSessionKeysForUpdate(studentId, classId);
         keys.forEach(k -> k.revoke(reason));
         keyRepository.saveAll(keys);
@@ -237,13 +265,13 @@ public class EnrollmentChangeService {
                 "This class is full (%d of %d seats taken or reserved).".formatted(taken, capacity));
     }
 
-    private StudentClass enrollment(Integer studentId, Integer classId) {
+    StudentClass enrollment(Integer studentId, Integer classId) {
         return studentClassRepository.findByStudentIdAndClassId(studentId, classId)
                 .orElseThrow(() -> new ResourceNotFoundException("This student is not enrolled in the class."));
     }
 
     /** Lớp phải thuộc trung tâm của caller (và chi nhánh của caller nếu có). 404 để không lộ lớp tenant khác. */
-    private ClassEntity classInScope(Integer classId, Integer rootTenantId, Integer branchId) {
+    ClassEntity classInScope(Integer classId, Integer rootTenantId, Integer branchId) {
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
         Integer root = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);

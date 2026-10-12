@@ -61,6 +61,15 @@ public interface RevenueLedgerService {
     void recordRegistrationReversal(RegistrationRequest registration, String reason);
 
     /**
+     * Rút lớp có trả lại tiền (§12.6): ghi dòng ÂM {@code ENROLLMENT_REFUND} đúng {@code amount}, chia zone / complex theo
+     * tỉ lệ của dòng REGISTRATION_FEE gốc. Idempotent theo {@code exitId}. Không có dòng gốc thì bỏ qua (xếp lớp trực tiếp,
+     * không có khoản thu để đảo).
+     *
+     * @param amount số tiền thực trả lại, dương và không vượt quá dòng gốc
+     */
+    void recordEnrollmentRefund(RegistrationRequest registration, BigDecimal amount, Integer exitId, String reason);
+
+    /**
      * Ghi nhan ve ban qua website (L3). Goi ngay sau khi tao invoice CONFIRMED cua
      * guest order, cung transaction. Idempotent theo guest_order_id; bo qua invoice 0d.
      */

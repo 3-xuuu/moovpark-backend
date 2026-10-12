@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.EnrollmentExitService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -37,6 +38,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class PartnerRegistrationController {
 
     private final RegistrationService registrationService;
+    private final EnrollmentExitService enrollmentExitService;
     private final PartnerService partnerService;
     private final CallerContextService callerContextService;
     private final TuitionChargeService tuitionChargeService;
@@ -170,8 +172,9 @@ public class PartnerRegistrationController {
     @Operation(
             summary = "Cancel a CONFIRMED registration (student dropout)",
             description = "Transitions CONFIRMED → CANCELLED, revokes the bundled MoovPass keys " +
-                    "(scanned ones too — scan history is kept), and marks the student as withdrawn from the class. " +
-                    "Refund is NOT handled here — partner accounting decides separately."
+                    "(scanned ones too — scan history is kept), marks the student as withdrawn from the class and reverses " +
+                    "ALL of the revenue, so it is only for a registration entered by mistake before any session was attended. " +
+                    "Once the student has attended, use POST /api/partner/enrollments/exit instead."
     )
     @PatchMapping("/{id}/cancel")
     public ResponseEntity<Void> cancelConfirmed(
@@ -179,6 +182,7 @@ public class PartnerRegistrationController {
             @RequestParam String reason,
             @AuthenticationPrincipal User user) {
         assertCanSettlePayments(user);
+        enrollmentExitService.assertFullReversalAllowed(id);
         registrationService.cancelConfirmed(id, getPartnerId(user), reason);
         return ResponseEntity.ok().build();
     }

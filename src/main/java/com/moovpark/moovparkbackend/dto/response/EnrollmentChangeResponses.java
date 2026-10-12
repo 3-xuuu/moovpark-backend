@@ -17,11 +17,16 @@ public final class EnrollmentChangeResponses {
                                          long sessionBalance, Integer movedSessions) {}
 
     /**
-     * Xem trước nghỉ học. {@code suggestedCredit} chỉ là GỢI Ý = số buổi còn lại × (tiền đã thu ÷ tổng số buổi), làm tròn
-     * xuống; nhân viên quyết định hoàn / đổi tín dụng / không hoàn theo chính sách của trung tâm.
+     * Xem trước nghỉ học. {@code suggestedCredit} chỉ là GỢI Ý theo chính sách (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6):
+     * chưa học buổi nào → toàn bộ số đã thu trừ phí xử lý; còn đủ buổi → phần buổi chưa dùng; còn quá ít → 0.
+     * {@code suggestedRule} cho biết luật nào đang áp (BEFORE_START, UNUSED_SESSIONS, TOO_LATE, NOTHING_PAID).
      */
     public record WithdrawPreview(Integer studentId, Integer classId, String className,
                                   int totalSessions, int usedSessions, int remainingSessions,
                                   BigDecimal paidAmount, BigDecimal valuePerSession, BigDecimal suggestedCredit,
-                                  EnrollmentStatus enrollmentStatus) {}
+                                  String suggestedRule, EnrollmentStatus enrollmentStatus) {}
+
+    /** Kết quả rút lớp. {@code amountReturned} = số tiền thực trả lại (0 với NO_REFUND). */
+    public record ExitResult(Integer exitId, Integer studentId, Integer classId, String outcome,
+                             BigDecimal amountReturned, int forfeitedSessions) {}
 }

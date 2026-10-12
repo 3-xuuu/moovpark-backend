@@ -108,13 +108,20 @@ public enum RevenueSourceType {
     POINT_SPEND_OFFSET,
 
     /** Huỷ đơn tiêu điểm: đảo POINT_SPEND_OFFSET gốc, cùng {@code source_ref_id}. Số dương. */
-    POINT_SPEND_OFFSET_REVERSAL;
+    POINT_SPEND_OFFSET_REVERSAL,
+
+    /**
+     * Rút lớp có trả lại một phần học phí (tín dụng vào ví điểm hoặc hoàn ngoài hệ thống), V52 / §12.6. Đảo TỪNG PHẦN
+     * REGISTRATION_FEE gốc theo đúng số tiền trả lại, chia zone / complex cùng tỉ lệ dòng gốc. {@code source_ref_id} =
+     * {@code enrollment_exits.id}. Số ÂM. Rút lớp không trả lại gì thì không có dòng này — doanh thu giữ nguyên.
+     */
+    ENROLLMENT_REFUND;
 
     /**
      * Dòng đảo dấu khi huỷ. Các view "tiền thu vào" (breakdown theo chi nhánh,
      * dashboard CEO) loại các dòng này ra.
      */
     public boolean isReversal() {
-        return this == REGISTRATION_REVERSAL || this == EVENT_TICKET_REVERSAL;
+        return this == REGISTRATION_REVERSAL || this == EVENT_TICKET_REVERSAL || this == ENROLLMENT_REFUND;
     }
 }

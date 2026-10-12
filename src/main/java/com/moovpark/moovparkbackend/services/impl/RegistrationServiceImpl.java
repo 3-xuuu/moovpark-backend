@@ -646,6 +646,16 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional
     public void cancelConfirmed(Integer requestId, Integer partnerId, String reason) {
+        cancelConfirmedInternal(requestId, partnerId, reason, true);
+    }
+
+    @Override
+    @Transactional
+    public void cancelConfirmedKeepingRevenue(Integer requestId, Integer partnerId, String reason) {
+        cancelConfirmedInternal(requestId, partnerId, reason, false);
+    }
+
+    private void cancelConfirmedInternal(Integer requestId, Integer partnerId, String reason, boolean reverseRevenue) {
         var request = findOwnedRequest(requestId, partnerId);
         request.cancelAfterConfirmed(reason); // Rich Domain: guard CONFIRMED
         registrationRepository.save(request);
@@ -661,7 +671,9 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Reversal vao ledger — ghi entry doi dau cua REGISTRATION_FEE goc.
         // Theo quyet dinh nghiep vu: cancel = ghi reversal ngay, khong cho
         // den khi accounting approve refund (giu doanh thu net = 0 ngay).
-        revenueLedgerService.recordRegistrationReversal(request, reason);
+        if (reverseRevenue) {
+            revenueLedgerService.recordRegistrationReversal(request, reason);
+        }
         // Học viên rút lớp nhả một chỗ → mời người đầu hàng chờ.
         seatWaitlistService.offerFreeSeats(request.getClassId());
 

@@ -10,5 +10,10 @@ package com.moovpark.moovparkbackend.models.enums;
  */
 public enum PointTopupChannel {
     APP,
-    COUNTER
+    COUNTER,
+    /**
+     * Tín dụng từ rút lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6): trung tâm quy đổi phần học phí chưa dùng thành điểm
+     * trong ví phụ huynh. Không có thu tiền mới, không có hoá đơn.
+     */
+    CREDIT
 }

@@ -96,6 +96,12 @@ public interface RegistrationService {
     void cancelConfirmed(Integer requestId, Integer partnerId, String reason);
 
     /**
+     * Như {@link #cancelConfirmed} nhưng KHÔNG đảo doanh thu: dùng khi rút lớp theo luật §12.6, nơi doanh thu chỉ đảo đúng
+     * số tiền thực trả lại và do {@code EnrollmentExitService} ghi.
+     */
+    void cancelConfirmedKeepingRevenue(Integer requestId, Integer partnerId, String reason);
+
+    /**
      * THE critical workflow: upload proof → create invoice → confirm registration → create StudentClass.
      *
      * @param caller người bấm xác nhận — {@code caller.getId()} ghi vào

@@ -21,6 +21,16 @@ public interface SessionLedgerRepository extends JpaRepository<SessionLedgerEntr
     @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e WHERE e.studentId = :studentId AND e.classId = :classId")
     long balanceOfEnrollment(@Param("studentId") Integer studentId, @Param("classId") Integer classId);
 
+    /** Số buổi học viên đã tiêu ở một lớp (dương). Dùng để biết "đã bắt đầu học chưa" khi rút lớp. */
+    @Query("""
+            SELECT COALESCE(-SUM(e.quantity), 0) FROM SessionLedgerEntry e
+            WHERE e.studentId = :studentId AND e.classId = :classId
+              AND e.entryType IN (com.moovpark.moovparkbackend.models.enums.LedgerEntryType.CONSUME,
+                                  com.moovpark.moovparkbackend.models.enums.LedgerEntryType.CONSUME_REVERSAL,
+                                  com.moovpark.moovparkbackend.models.enums.LedgerEntryType.ABSENCE_CHARGED)
+            """)
+    long consumedForEnrollment(@Param("studentId") Integer studentId, @Param("classId") Integer classId);
+
     /**
      * Số buổi đang bị tiêu cho một (học viên, buổi): tổng CONSUME + CONSUME_REVERSAL + ABSENCE_CHARGED. Âm hoặc 0;
      * -1 nghĩa là buổi này đã tiêu một buổi.

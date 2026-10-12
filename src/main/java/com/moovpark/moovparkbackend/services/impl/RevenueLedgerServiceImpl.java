@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -193,6 +194,44 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     public void recordRegistrationReversal(RegistrationRequest registration, String reason) {
         reverse(RevenueSourceType.REGISTRATION_FEE, RevenueSourceType.REGISTRATION_REVERSAL,
                 registration.getId(), reason);
+    }
+
+    @Override
+    @Transactional
+    public void recordEnrollmentRefund(RegistrationRequest registration, BigDecimal amount, Integer exitId, String reason) {
+        if (amount == null || amount.signum() <= 0
+                || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_REFUND, exitId)) {
+            return;
+        }
+        var originals = ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(
+                RevenueSourceType.REGISTRATION_FEE, registration.getId());
+        if (originals.isEmpty()) {
+            log.warn("No REGISTRATION_FEE entry for registration={}, skip enrollment refund {}.", registration.getId(), exitId);
+            return;
+        }
+        var original = originals.get(0);
+        if (amount.compareTo(original.getGrossAmount()) > 0) {
+            throw new BusinessException("The amount returned cannot exceed the tuition recorded as revenue.");
+        }
+        // Chia theo tỉ lệ của dòng gốc: số dư cuối cùng làm tròn về phần zone để tổng khớp đúng amount.
+        BigDecimal ratio = amount.divide(original.getGrossAmount(), 10, RoundingMode.HALF_UP);
+        BigDecimal complexNet = original.getComplexNet().multiply(ratio).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal zoneNet = amount.subtract(complexNet).min(original.getZoneNet()).max(BigDecimal.ZERO);
+        complexNet = amount.subtract(zoneNet);
+        ledgerRepository.save(RevenueLedger.builder()
+                .occurredAt(LocalDateTime.now())
+                .complexId(original.getComplexId())
+                .zoneId(original.getZoneId())
+                .sourceType(RevenueSourceType.ENROLLMENT_REFUND)
+                .sourceRefId(exitId)
+                .custodianNodeId(original.getCustodianNodeId())
+                .grossAmount(amount.negate())
+                .commissionRate(original.getCommissionRate())
+                .zoneNet(zoneNet.negate())
+                .complexNet(complexNet.negate())
+                .note("Enrollment exit #%d returned part of ledger #%d. Reason: %s".formatted(exitId, original.getId(), reason))
+                .build());
+        log.info("Ledger ENROLLMENT_REFUND recorded: exit={}, registration={}, amount=-{}", exitId, registration.getId(), amount);
     }
 
     // ──────────────────── GUEST ORDER + EVENT TICKET (L3) ────────────────────

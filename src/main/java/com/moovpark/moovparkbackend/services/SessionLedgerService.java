@@ -117,6 +117,41 @@ public class SessionLedgerService {
         };
     }
 
+    /** Số buổi học viên đã tiêu ở một lớp (điểm danh có mặt / đi muộn / vắng bị tính, đã trừ phần hoàn). */
+    @Transactional(readOnly = true)
+    public long consumedSessions(Integer studentId, Integer classId) {
+        return ledgerRepository.consumedForEnrollment(studentId, classId);
+    }
+
+    /**
+     * Mất toàn bộ buổi còn lại của (học viên, lớp) khi rút lớp: mỗi thẻ ghi một bút toán FORFEIT và về 0. Gồm cả thẻ đang
+     * bị khoá vì bảo lưu. Buổi quy đổi thành tín dụng cũng đi đường này — tiền đã trả lại thì buổi không còn.
+     *
+     * @return tổng số buổi đã mất
+     */
+    @Transactional
+    public int forfeitRemaining(Integer studentId, Integer classId, String reason, Integer actorUserId, Integer exitId) {
+        java.util.Map<Integer, MoovPassKey> keys = new java.util.LinkedHashMap<>();
+        keyRepository.findLiveSessionKeysForUpdate(studentId, classId).forEach(k -> keys.put(k.getId(), k));
+        keyRepository.findByStudentId(studentId).stream()
+                .filter(k -> k.getPassType() == 3 && classId.equals(k.getClassId()) && k.isRevoked()
+                        && MoovPassKey.REVOKE_REASON_FROZEN.equals(k.getRevokedReason()))
+                .forEach(k -> keys.putIfAbsent(k.getId(), k));
+        int forfeited = 0;
+        for (MoovPassKey key : keys.values()) {
+            int remaining = key.getRemainingSessions();
+            if (remaining <= 0) continue;
+            ledgerRepository.save(SessionLedgerEntry.builder()
+                    .studentId(studentId).classId(classId).moovPassKeyId(key.getId())
+                    .entryType(LedgerEntryType.FORFEIT).quantity(-remaining)
+                    .refType("ENROLLMENT_EXIT").refId(exitId).reason(reason).actorUserId(actorUserId).build());
+            key.setRemainingSessions(0);
+            keyRepository.save(key);
+            forfeited += remaining;
+        }
+        return forfeited;
+    }
+
     /** Số dư của học viên ở một lớp, mọi thẻ cộng lại. */
     @Transactional(readOnly = true)
     public long balanceOfEnrollment(Integer studentId, Integer classId) {

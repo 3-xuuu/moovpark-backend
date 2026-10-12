@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.EnrollmentChangeService;
+import com.moovpark.moovparkbackend.services.EnrollmentExitService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.*;
 public class EnrollmentChangeController {
 
     private final EnrollmentChangeService changeService;
+    private final EnrollmentExitService exitService;
     private final CallerContextService callerContextService;
     private final DelegationGuard delegationGuard;
 
@@ -50,6 +52,14 @@ public class EnrollmentChangeController {
     public EnrollmentChangeResult transfer(@Valid @RequestBody TransferRequest request, @AuthenticationPrincipal User user) {
         CallerContext ctx = scoped(user);
         return changeService.transfer(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
+    }
+
+    @Operation(summary = "Withdraw a student from a class: no refund by default; optionally give part of the tuition back "
+            + "as wallet points or record a refund made outside the system. Unused sessions are forfeited.")
+    @PostMapping("/exit")
+    public ExitResult exit(@Valid @RequestBody ExitRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return exitService.exit(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
     }
 
     @Operation(summary = "Preview of withdrawing a student: used / remaining sessions and a suggested value (nothing is saved)")
