@@ -96,6 +96,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final RegistrationPaymentCleanup paymentCleanup;
     private final EnrollmentService enrollmentService;
     private final LeadRepository leadRepository;
+    private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
 
     /** Đơn đã duyệt giữ chỗ bao lâu để chờ tiền (giờ). Mặc định 72; chính sách học vụ theo trung tâm thay thế ở H3. */
     @Value("${app.registration.seat-hold-hours:72}")
@@ -259,18 +260,20 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("Student already registered for this class.");
         }
 
+        // Lớp đầy → vào hàng chờ; còn chỗ → chờ duyệt. Trạng thái không nhận từ client (ROLE-AUDIT H1a).
+        boolean waitlisted = seatWaitlistService.isFull(clazz);
         var request = RegistrationRequest.builder()
                 .studentId(req.studentId())
                 .classId(req.classId())
                 .parentId(req.parentId())
                 .partnerId(partnerId)
-                // Luôn PENDING — trạng thái không nhận từ client (ROLE-AUDIT H1a).
-                .status(RegistrationStatus.PENDING)
+                .status(waitlisted ? RegistrationStatus.WAITLISTED : RegistrationStatus.PENDING)
                 .note(req.note())
                 .requestedAt(LocalDateTime.now())
                 .build();
 
         registrationRepository.save(request);
+        if (waitlisted) seatWaitlistService.notifyWaitlisted(request, clazz);
         log.info("Registration saved: student={}, class={}", req.studentId(), req.classId());
     }
 
@@ -346,15 +349,18 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("Student has already registered for this class.");
         }
 
+        // Lớp đầy → vào hàng chờ thay vì bị từ chối; có chỗ trống sẽ được mời (SeatWaitlistService).
+        boolean waitlisted = seatWaitlistService.isFull(classEntity);
         var request = RegistrationRequest.builder()
                 .studentId(studentId)
                 .classId(classId)
                 .parentId(parentId)
                 .partnerId(classEntity.getPartnerId())
-                .status(RegistrationStatus.PENDING)
+                .status(waitlisted ? RegistrationStatus.WAITLISTED : RegistrationStatus.PENDING)
                 .build();
 
         var saved = registrationRepository.save(request);
+        if (waitlisted) seatWaitlistService.notifyWaitlisted(saved, classEntity);
         notifyStaffAboutNewRegistration(classEntity, student);
         log.info("Registration created: student={}, class={}", studentId, classId);
         return saved;
@@ -412,7 +418,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         if (capacity == null || capacity <= 0) return; // không giới hạn sĩ số
 
         long taken = studentClassRepository.countActiveByClassId(clazz.getId())
-                + registrationRepository.countByClassIdAndStatus(clazz.getId(), RegistrationStatus.PAID);
+                + registrationRepository.countByClassIdAndStatus(clazz.getId(), RegistrationStatus.PAID)
+                + registrationRepository.countLiveOffersByClassId(clazz.getId(), LocalDateTime.now());
         if (taken < capacity) return;
 
         if (capacityOverrideReason != null && !capacityOverrideReason.isBlank()) {
@@ -481,6 +488,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         registrationRepository.save(request);
         notifyParent(request, ParentNotificationI18n.Key.REG_REJECTED_TITLE,
                 ParentNotificationI18n.Key.REG_REJECTED_BODY, reason == null ? "" : reason);
+        // Từ chối một đơn đang giữ chỗ cho lời mời hàng chờ thì chỗ đó chuyển cho người kế.
+        seatWaitlistService.offerFreeSeats(request.getClassId());
         log.info("Registration rejected: id={}", requestId);
     }
 
@@ -511,6 +520,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         int charges = paymentCleanup.cancelOpenChargesAndIntents(requestId);
         notifyParent(request, ParentNotificationI18n.Key.REG_CANCELLED_TITLE,
                 ParentNotificationI18n.Key.REG_CANCELLED_BODY, reason.strip());
+        seatWaitlistService.offerFreeSeats(request.getClassId());
         log.info("Registration cancelled while awaiting payment: id={}, cancelledCharges={}", requestId, charges);
     }
 
@@ -542,8 +552,53 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         int charges = paymentCleanup.cancelOpenChargesAndIntents(requestId);
         notifyParent(request, ParentNotificationI18n.Key.REG_EXPIRED_TITLE, ParentNotificationI18n.Key.REG_EXPIRED_BODY);
         reopenLeadAfterLostSeat(request);
+        seatWaitlistService.offerFreeSeats(request.getClassId());
         log.info("Seat hold expired: registration={}, cancelledCharges={}", requestId, charges);
         return true;
+    }
+
+    /**
+     * Phụ huynh nhận chỗ được mời từ hàng chờ: đơn thành "đã duyệt, chờ tiền" với hạn giữ chỗ mới — staff chọn gói học
+     * phí tiếp như mọi đơn đã duyệt. Chỗ đã được giữ từ lúc mời nên không kiểm sĩ số lại.
+     */
+    @Override
+    @Transactional
+    public void acceptSeatOffer(Integer requestId, Integer parentId) {
+        var request = findParentRequestForUpdate(requestId, parentId);
+        if (!request.hasLiveOffer(LocalDateTime.now())) {
+            throw new BusinessException("OFFER_EXPIRED", "This seat offer is no longer open.");
+        }
+        assertQuotaForReturningStudent(request, request.getPartnerId());
+        request.acceptOffer(seatHoldHours > 0 ? LocalDateTime.now().plusHours(seatHoldHours) : null);
+        registrationRepository.save(request);
+        notifyParent(request, ParentNotificationI18n.Key.REG_APPROVED_TITLE, ParentNotificationI18n.Key.REG_APPROVED_BODY);
+        classRepository.findById(request.getClassId()).flatMap(c -> studentRepository.findById(request.getStudentId())
+                .map(s -> { notifyStaffAboutNewRegistration(c, s); return c; }));
+        log.info("Waitlist offer accepted: registration={}", requestId);
+    }
+
+    @Override
+    @Transactional
+    public void declineSeatOffer(Integer requestId, Integer parentId) {
+        var request = findParentRequestForUpdate(requestId, parentId);
+        if (!request.isWaitlisted()) {
+            throw new BusinessException("Only a waitlisted registration can be declined this way.");
+        }
+        request.declineOffer("Declined by the parent");
+        registrationRepository.save(request);
+        // Từ chối chỗ được mời nhả chỗ đó cho người kế.
+        seatWaitlistService.offerFreeSeats(request.getClassId());
+        log.info("Waitlist offer declined: registration={}", requestId);
+    }
+
+    private RegistrationRequest findParentRequestForUpdate(Integer requestId, Integer parentId) {
+        var request = registrationRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Registration request not found."));
+        // 404 (không 403) khi đơn của phụ huynh khác: không lộ đơn có tồn tại hay không.
+        if (request.getParentId() == null || !request.getParentId().equals(parentId)) {
+            throw new ResourceNotFoundException("Registration request not found.");
+        }
+        return request;
     }
 
     /** Lead đã chốt nhưng đơn hết hạn không trả tiền → quay về "đã tư vấn" để SALES chăm tiếp. */
@@ -607,6 +662,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Theo quyet dinh nghiep vu: cancel = ghi reversal ngay, khong cho
         // den khi accounting approve refund (giu doanh thu net = 0 ngay).
         revenueLedgerService.recordRegistrationReversal(request, reason);
+        // Học viên rút lớp nhả một chỗ → mời người đầu hàng chờ.
+        seatWaitlistService.offerFreeSeats(request.getClassId());
 
         log.info("Registration cancelled after confirmation: id={}, revokedPasses={}",
                 requestId, revokedCount);
@@ -1292,7 +1349,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 r.getConfirmedAt(),
                 r.getNote(),
                 hasTuitionCharge,
-                r.isPaid() ? r.getHoldExpiresAt() : null
+                r.isPaid() ? r.getHoldExpiresAt() : null,
+                r.isWaitlisted() ? r.getWaitlistOfferExpiresAt() : null
         );
     }
 

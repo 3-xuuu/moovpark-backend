@@ -72,6 +72,12 @@ public interface RegistrationService {
      */
     boolean expireAwaitingPayment(Integer requestId);
 
+    /** Phụ huynh nhận chỗ được mời từ hàng chờ (WAITLISTED → PAID). 404 nếu đơn không phải của phụ huynh này. */
+    void acceptSeatOffer(Integer requestId, Integer parentId);
+
+    /** Phụ huynh từ chối chỗ được mời / rút khỏi hàng chờ; chỗ chuyển cho người kế. */
+    void declineSeatOffer(Integer requestId, Integer parentId);
+
     /** Gia hạn giữ chỗ thêm {@code hours} giờ cho đơn đang chờ tiền. */
     void extendSeatHold(Integer requestId, Integer partnerId, int hours);
 

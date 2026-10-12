@@ -71,7 +71,13 @@ public final class ParentNotificationI18n {
         /** Đã thu đủ tiền, học viên vào lớp. {0}=lớp. */
         REG_ENROLLED_TITLE, REG_ENROLLED_BODY,
         /** Quá hạn giữ chỗ chưa trả tiền, chỗ đã nhả. {0}=lớp. */
-        REG_EXPIRED_TITLE, REG_EXPIRED_BODY
+        REG_EXPIRED_TITLE, REG_EXPIRED_BODY,
+        /** Lớp đầy, đơn vào hàng chờ. {0}=lớp. */
+        REG_WAITLISTED_TITLE, REG_WAITLISTED_BODY,
+        /** Có chỗ trống, mời nhận. {0}=lớp, {1}=số giờ giữ chỗ. */
+        REG_SEAT_OFFERED_TITLE, REG_SEAT_OFFERED_BODY,
+        /** Không nhận chỗ kịp. {0}=lớp. */
+        REG_OFFER_LAPSED_TITLE, REG_OFFER_LAPSED_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -204,6 +210,61 @@ public final class ParentNotificationI18n {
                 "Tempat di kelas %s tidak dibayar dalam tempoh penahanan dan telah dilepaskan. Hubungi pusat jika mahu mendaftar semula.",
                 "La place dans la classe %s n'a pas été réglée pendant la durée de réservation et a été libérée. Contactez le centre pour vous réinscrire.",
                 "La plaza en la clase %s no se pagó durante el plazo de reserva y se ha liberado. Contacte con el centro para volver a inscribirse.");
+
+        reg(Key.REG_WAITLISTED_TITLE,
+                "Đã vào danh sách chờ",
+                "You are on the waitlist",
+                "已加入候补名单",
+                "อยู่ในรายชื่อรอแล้ว",
+                "Anda masuk daftar tunggu",
+                "Anda berada dalam senarai menunggu",
+                "Vous êtes sur la liste d'attente",
+                "Está en la lista de espera");
+        reg(Key.REG_WAITLISTED_BODY,
+                "Lớp %s hiện đã đủ chỗ. Chúng tôi sẽ báo ngay khi có chỗ trống.",
+                "Class %s is currently full. We will tell you as soon as a seat opens up.",
+                "%s 班目前已满员，有空位时我们会立即通知您。",
+                "ชั้นเรียน %s เต็มในขณะนี้ เราจะแจ้งทันทีเมื่อมีที่ว่าง",
+                "Kelas %s saat ini penuh. Kami akan memberi tahu begitu ada kursi kosong.",
+                "Kelas %s kini penuh. Kami akan memaklumkan sebaik sahaja ada tempat kosong.",
+                "La classe %s est complète. Nous vous préviendrons dès qu'une place se libère.",
+                "La clase %s está completa. Le avisaremos en cuanto se libere una plaza.");
+        reg(Key.REG_SEAT_OFFERED_TITLE,
+                "Có chỗ trống cho bé!",
+                "A seat is available!",
+                "有空位了！",
+                "มีที่ว่างแล้ว!",
+                "Kursi tersedia!",
+                "Tempat tersedia!",
+                "Une place est disponible !",
+                "¡Hay una plaza disponible!");
+        reg(Key.REG_SEAT_OFFERED_BODY,
+                "Lớp %s vừa có chỗ trống. Vui lòng nhận chỗ trong %s giờ tới, quá hạn chỗ sẽ chuyển cho người kế tiếp.",
+                "A seat opened up in class %s. Please accept it within %s hours, otherwise it goes to the next family.",
+                "%s 班有空位了。请在 %s 小时内确认，逾期名额将让给下一位。",
+                "ชั้นเรียน %s มีที่ว่างแล้ว กรุณายืนยันภายใน %s ชั่วโมง มิฉะนั้นสิทธิ์จะส่งต่อให้ผู้ถัดไป",
+                "Ada kursi kosong di kelas %s. Mohon terima dalam %s jam, jika tidak akan diberikan ke keluarga berikutnya.",
+                "Ada tempat kosong di kelas %s. Sila terima dalam %s jam, jika tidak ia akan diberikan kepada keluarga seterusnya.",
+                "Une place s'est libérée dans la classe %s. Merci de l'accepter dans les %s heures, sinon elle ira à la famille suivante.",
+                "Se ha liberado una plaza en la clase %s. Acéptela en las próximas %s horas; si no, pasará a la siguiente familia.");
+        reg(Key.REG_OFFER_LAPSED_TITLE,
+                "Lời mời nhận chỗ đã hết hạn",
+                "The seat offer has expired",
+                "名额邀请已过期",
+                "คำเชิญรับที่นั่งหมดอายุแล้ว",
+                "Tawaran kursi telah kedaluwarsa",
+                "Tawaran tempat telah tamat",
+                "L'offre de place a expiré",
+                "La oferta de plaza ha caducado");
+        reg(Key.REG_OFFER_LAPSED_BODY,
+                "Chỗ ở lớp %s chưa được nhận kịp nên đã chuyển cho người kế tiếp. Liên hệ trung tâm nếu muốn đăng ký lại.",
+                "The seat in class %s was not accepted in time and has gone to the next family. Contact the centre to register again.",
+                "%s 班的名额未及时确认，已让给下一位。如需重新报名请联系中心。",
+                "ที่นั่งในชั้นเรียน %s ไม่ได้รับการยืนยันทันเวลา จึงส่งต่อให้ผู้ถัดไป ติดต่อศูนย์หากต้องการสมัครใหม่",
+                "Kursi di kelas %s tidak diterima tepat waktu dan diberikan ke keluarga berikutnya. Hubungi pusat jika ingin mendaftar lagi.",
+                "Tempat di kelas %s tidak diterima tepat pada masanya dan diberikan kepada keluarga seterusnya. Hubungi pusat jika mahu mendaftar semula.",
+                "La place dans la classe %s n'a pas été acceptée à temps et est passée à la famille suivante. Contactez le centre pour vous réinscrire.",
+                "La plaza en la clase %s no se aceptó a tiempo y ha pasado a la siguiente familia. Contacte con el centro para volver a inscribirse.");
 
         reg(Key.TUITION_DUE_TITLE,
                 "Học phí cần thanh toán",

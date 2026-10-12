@@ -122,7 +122,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 mock(com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.class),
                 mock(com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup.class),
                 enrollmentService,
-                mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class));
+                mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class),
+                mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class));
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));

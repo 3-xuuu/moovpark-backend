@@ -42,6 +42,7 @@ public class ClassServiceImpl implements ClassService {
     private final CourseRepository courseRepository;
     private final PartnerRepository partnerRepository;
     private final AcademicCalendarService academicCalendarService;
+    private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
 
     /**
      * WHY batch resolve studentCount truoc khi map?
@@ -187,6 +188,8 @@ public class ClassServiceImpl implements ClassService {
 
         var saved = classRepository.save(clazz);
         academicCalendarService.syncClassPeriod(saved);
+        // Tăng sĩ số nhả thêm chỗ → mời người đầu hàng chờ.
+        seatWaitlistService.offerFreeSeats(saved.getId());
         return toSummary(saved);
     }
 

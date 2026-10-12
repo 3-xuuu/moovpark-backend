@@ -72,6 +72,14 @@ public class RegistrationRequest {
     @Column(name = "hold_expires_at")
     private LocalDateTime holdExpiresAt;
 
+    /** Lúc đơn đang chờ được mời nhận chỗ trống; null = chưa được mời. */
+    @Column(name = "waitlist_offered_at")
+    private LocalDateTime waitlistOfferedAt;
+
+    /** Hạn nhận lời mời; quá hạn mà chưa nhận thì đơn EXPIRED và chỗ chuyển cho người kế. */
+    @Column(name = "waitlist_offer_expires_at")
+    private LocalDateTime waitlistOfferExpiresAt;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
@@ -102,6 +110,51 @@ public class RegistrationRequest {
         this.processedAt = LocalDateTime.now();
     }
 
+    /** Mời nhận chỗ trống: giữ chỗ cho đơn này tới {@code expiresAt}. */
+    public void offerSeat(LocalDateTime expiresAt) {
+        guardStatus(RegistrationStatus.WAITLISTED, "offer a seat to");
+        if (this.waitlistOfferExpiresAt != null) {
+            throw new IllegalStateException("This waitlisted registration already has an open offer.");
+        }
+        this.waitlistOfferedAt = LocalDateTime.now();
+        this.waitlistOfferExpiresAt = expiresAt;
+    }
+
+    /** Lời mời còn hiệu lực (đã mời, chưa quá hạn). */
+    public boolean hasLiveOffer(LocalDateTime now) {
+        return this.status == RegistrationStatus.WAITLISTED
+                && this.waitlistOfferExpiresAt != null && this.waitlistOfferExpiresAt.isAfter(now);
+    }
+
+    /** Phụ huynh nhận chỗ: thành đơn đã duyệt chờ tiền, giữ chỗ tới {@code holdExpiresAt}. */
+    public void acceptOffer(LocalDateTime holdExpiresAt) {
+        guardStatus(RegistrationStatus.WAITLISTED, "accept the offer of");
+        if (!hasLiveOffer(LocalDateTime.now())) {
+            throw new IllegalStateException("There is no open seat offer for this registration.");
+        }
+        this.status = RegistrationStatus.PAID;
+        this.processedAt = LocalDateTime.now();
+        this.holdExpiresAt = holdExpiresAt;
+        this.waitlistOfferExpiresAt = null;
+    }
+
+    /** Phụ huynh từ chối chỗ được mời: rời hàng chờ. */
+    public void declineOffer(String reason) {
+        guardStatus(RegistrationStatus.WAITLISTED, "decline the offer of");
+        this.status = RegistrationStatus.CANCELLED;
+        this.rejectedReason = reason;
+        this.processedAt = LocalDateTime.now();
+        this.waitlistOfferExpiresAt = null;
+    }
+
+    /** Lời mời quá hạn mà không nhận: chỗ chuyển cho người kế. */
+    public void lapseOffer() {
+        guardStatus(RegistrationStatus.WAITLISTED, "lapse the offer of");
+        this.status = RegistrationStatus.EXPIRED;
+        this.processedAt = LocalDateTime.now();
+        this.waitlistOfferExpiresAt = null;
+    }
+
     /** Gia hạn giữ chỗ cho đơn đang chờ tiền. */
     public void extendHold(LocalDateTime newExpiry) {
         guardStatus(RegistrationStatus.PAID, "extend the seat hold of");
@@ -109,7 +162,8 @@ public class RegistrationRequest {
     }
 
     public void reject(String reason) {
-        guardStatus(RegistrationStatus.PENDING, "reject");
+        // Đơn đang chờ chỗ cũng từ chối / rút được (bỏ khỏi hàng chờ).
+        if (this.status != RegistrationStatus.WAITLISTED) guardStatus(RegistrationStatus.PENDING, "reject");
         this.status = RegistrationStatus.CANCELLED;
         this.rejectedReason = reason;
         this.processedAt = LocalDateTime.now();
@@ -164,6 +218,7 @@ public class RegistrationRequest {
     public boolean isConfirmed() { return this.status == RegistrationStatus.CONFIRMED; }
     public boolean isCancelled() { return this.status == RegistrationStatus.CANCELLED; }
     public boolean isExpired() { return this.status == RegistrationStatus.EXPIRED; }
+    public boolean isWaitlisted() { return this.status == RegistrationStatus.WAITLISTED; }
 
     private void guardStatus(RegistrationStatus expected, String action) {
         if (this.status != expected) {

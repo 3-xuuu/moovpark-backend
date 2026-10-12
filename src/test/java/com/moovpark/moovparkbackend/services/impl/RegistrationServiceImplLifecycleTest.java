@@ -89,7 +89,8 @@ class RegistrationServiceImplLifecycleTest {
                 tuitionChargeRepository, mock(TuitionPaymentGatewayResolver.class), notificationService,
                 tenantLanguageService, mock(BankAccountService.class), mock(CallerContextService.class),
                 mock(FinanceSettingsService.class), quotaValidator, paymentCleanup, enrollmentService,
-                mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class));
+                mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class),
+                mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class));
 
         student = new Student();
         student.setId(STUDENT_ID);

@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.AppClassResponses.OpenClass;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.TuitionPlan;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
@@ -18,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,12 +86,22 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
             enrolledByClass.put((Integer) row[0], ((Number) row[1]).longValue());
         }
 
-        // Đơn đã bị từ chối / huỷ không phải "đã đăng ký": app phải cho đăng ký lại (khớp luật kiểm trùng ở
+        // Chỗ đang giữ (đã duyệt chờ tiền + lời mời còn hạn) cũng tính vào "đầy", nếu không app báo còn chỗ trong khi
+        // duyệt đơn sẽ bị chặn.
+        LocalDateTime now = LocalDateTime.now();
+        Map<Integer, Long> heldByClass = new HashMap<>();
+        for (Object[] row : registrationRepository.countHeldGroupedByClassIdIn(classIds, now)) {
+            heldByClass.put((Integer) row[0], ((Number) row[1]).longValue());
+        }
+
+        // Đơn đã bị từ chối / huỷ / hết hạn không phải "đã đăng ký": app phải cho đăng ký lại (khớp luật kiểm trùng ở
         // RegistrationServiceImpl — nếu không, app chặn nút còn backend thì cho).
-        Set<Integer> appliedClassIds = registrationRepository.findByStudentId(studentId).stream()
-                .filter(r -> !com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WITHOUT_SEAT.contains(r.getStatus()))
-                .map(r -> r.getClassId())
-                .collect(Collectors.toSet());
+        Map<Integer, RegistrationRequest> liveByClass = new HashMap<>();
+        for (RegistrationRequest r : registrationRepository.findByStudentId(studentId)) {
+            if (!com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WITHOUT_SEAT.contains(r.getStatus())) {
+                liveByClass.putIfAbsent(r.getClassId(), r);
+            }
+        }
 
         // Gói học phí của mọi lớp: 1 câu (trước: 1 câu mỗi lớp — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.9).
         Map<Integer, List<ClassTuitionPlan>> plansByClass = classTuitionPlanRepository.findActiveByClassIdIn(classIds)
@@ -98,12 +110,14 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
         return classes.stream()
                 .map(c -> toOpenClass(c, plansByClass.getOrDefault(c.getId(), List.of()),
                         enrolledByClass.getOrDefault(c.getId(), 0L),
-                        appliedClassIds.contains(c.getId())))
+                        heldByClass.getOrDefault(c.getId(), 0L),
+                        liveByClass.get(c.getId()), now))
                 .toList();
     }
 
-    private OpenClass toOpenClass(ClassEntity c, List<ClassTuitionPlan> plans, long enrolled, boolean alreadyApplied) {
-        boolean full = c.getCapacity() != null && c.getCapacity() > 0 && enrolled >= c.getCapacity();
+    private OpenClass toOpenClass(ClassEntity c, List<ClassTuitionPlan> plans, long enrolled, long held,
+                                  RegistrationRequest live, LocalDateTime now) {
+        boolean full = c.getCapacity() != null && c.getCapacity() > 0 && enrolled + held >= c.getCapacity();
         return new OpenClass(
                 c.getId(),
                 c.getClassName(),
@@ -113,8 +127,12 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
                 c.getCapacity(),
                 enrolled,
                 full,
-                alreadyApplied,
-                resolvePlans(c, plans));
+                live != null,
+                resolvePlans(c, plans),
+                live == null ? null : live.getId(),
+                live == null ? null : live.getStatus().name(),
+                live != null && live.hasLiveOffer(now) ? live.getWaitlistOfferExpiresAt() : null,
+                live != null && live.isPaid() ? live.getHoldExpiresAt() : null);
     }
 
     /**

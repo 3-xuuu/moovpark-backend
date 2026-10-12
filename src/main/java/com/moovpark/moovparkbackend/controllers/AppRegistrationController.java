@@ -30,6 +30,22 @@ public class AppRegistrationController {
     private final RegistrationService registrationService;
     private final AppIdentityGuard identityGuard;
 
+    @Operation(summary = "Parent accepts a seat offered from the waitlist (WAITLISTED to approved, awaiting payment)")
+    @PostMapping("/{id}/accept-offer")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<Void> acceptOffer(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        registrationService.acceptSeatOffer(id, identityGuard.requireParent(user, null).getId());
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "Parent declines the offered seat or leaves the waitlist")
+    @PostMapping("/{id}/decline-offer")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<Void> declineOffer(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        registrationService.declineSeatOffer(id, identityGuard.requireParent(user, null).getId());
+        return ResponseEntity.ok().build();
+    }
+
     @Operation(summary = "Parent registers student for a class")
     @PostMapping
     @PreAuthorize("hasRole('PARENT')")

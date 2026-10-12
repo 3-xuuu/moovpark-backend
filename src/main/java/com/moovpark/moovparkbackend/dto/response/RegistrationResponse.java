@@ -36,7 +36,9 @@ public class RegistrationResponse {
              */
             Boolean hasTuitionCharge,
             /** Hạn giữ chỗ của đơn đã duyệt chờ tiền; null = không hết hạn hoặc đơn không ở trạng thái chờ tiền. */
-            LocalDateTime holdExpiresAt
+            LocalDateTime holdExpiresAt,
+            /** Hạn nhận chỗ khi đơn ở hàng chờ và đã được mời; null nếu chưa được mời. */
+            LocalDateTime waitlistOfferExpiresAt
     ) {}
 
     /** Trang ListRegisterForm — cần thêm dropdown data. */

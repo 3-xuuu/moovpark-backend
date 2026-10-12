@@ -59,6 +59,53 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
     boolean existsByStudentIdAndClassIdAndStatusNotIn(Integer studentId, Integer classId,
             java.util.Collection<com.moovpark.moovparkbackend.models.enums.RegistrationStatus> statuses);
 
+    /** Số lời mời chỗ trống còn hạn của lớp — chỗ đang giữ cho người trong hàng chờ, tính vào sĩ số. */
+    @Query("""
+            SELECT COUNT(r) FROM RegistrationRequest r
+            WHERE r.classId = :classId
+              AND r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED
+              AND r.waitlistOfferExpiresAt IS NOT NULL AND r.waitlistOfferExpiresAt > :now
+            """)
+    long countLiveOffersByClassId(@Param("classId") Integer classId, @Param("now") java.time.LocalDateTime now);
+
+    /** Hàng chờ của lớp chưa được mời, đến trước ra trước. */
+    @Query("""
+            SELECT r FROM RegistrationRequest r
+            WHERE r.classId = :classId
+              AND r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED
+              AND r.waitlistOfferExpiresAt IS NULL
+            ORDER BY r.createdAt ASC, r.id ASC
+            """)
+    List<RegistrationRequest> findQueuedByClassId(@Param("classId") Integer classId);
+
+    /** Lời mời quá hạn mà chưa nhận. */
+    @Query("""
+            SELECT r.id FROM RegistrationRequest r
+            WHERE r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED
+              AND r.waitlistOfferExpiresAt IS NOT NULL AND r.waitlistOfferExpiresAt < :now
+            """)
+    List<Integer> findLapsedOfferIds(@Param("now") java.time.LocalDateTime now);
+
+    /** Lớp còn người chờ chưa được mời — job quét để mời khi có chỗ. */
+    @Query("""
+            SELECT DISTINCT r.classId FROM RegistrationRequest r
+            WHERE r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED
+              AND r.waitlistOfferExpiresAt IS NULL
+            """)
+    List<Integer> findClassIdsWithQueue();
+
+    /** Số chỗ đang giữ theo lớp cho cả lô: đơn đã duyệt chờ tiền + lời mời còn hạn. Mỗi dòng [classId, count]. */
+    @Query("""
+            SELECT r.classId, COUNT(r) FROM RegistrationRequest r
+            WHERE r.classId IN :classIds
+              AND (r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.PAID
+                   OR (r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED
+                       AND r.waitlistOfferExpiresAt IS NOT NULL AND r.waitlistOfferExpiresAt > :now))
+            GROUP BY r.classId
+            """)
+    List<Object[]> countHeldGroupedByClassIdIn(@Param("classIds") java.util.Collection<Integer> classIds,
+                                               @Param("now") java.time.LocalDateTime now);
+
     /** Đơn đã duyệt chờ tiền mà quá hạn giữ chỗ — job hằng giờ nhả chỗ. */
     @Query("""
             SELECT r.id FROM RegistrationRequest r

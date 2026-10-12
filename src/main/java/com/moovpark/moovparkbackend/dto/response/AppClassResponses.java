@@ -19,8 +19,8 @@ public class AppClassResponses {
      * @param sessions       số buổi của lớp — phụ huynh cần để hiểu giá/buổi thành tiền
      * @param capacity       sĩ số tối đa, null = không giới hạn
      * @param enrolled       số học viên đang học (chưa rút)
-     * @param full           đã kín chỗ chưa. Tính sẵn ở server để app không phải tự so
-     *                       {@code enrolled >= capacity} rồi làm sai khi capacity null
+     * @param full           đã kín chỗ chưa — tính cả chỗ đang giữ chờ tiền và lời mời còn hạn, không chỉ học viên
+     *                       đang học. Tính sẵn ở server để app không phải tự so và làm sai khi capacity null
      * @param alreadyApplied học viên này đã có đơn cho lớp này (bất kể trạng thái) —
      *                       app phải làm mờ nút Đăng ký, vì server sẽ từ chối trùng
      * @param plans          các gói học phí đang gắn vào lớp. RỖNG nghĩa là trung tâm
@@ -37,7 +37,15 @@ public class AppClassResponses {
             long enrolled,
             boolean full,
             boolean alreadyApplied,
-            List<ClassPlanPrice> plans
+            List<ClassPlanPrice> plans,
+            /** Đơn hiện tại của học viên cho lớp này (không tính đơn đã huỷ / hết hạn); null nếu chưa có. */
+            Integer registrationId,
+            /** PENDING / PAID / WAITLISTED / CONFIRMED — app dùng để hiện đúng nút (chờ duyệt, chờ trả tiền, hàng chờ, nhận chỗ…). */
+            String registrationStatus,
+            /** Hạn nhận chỗ khi đơn đang chờ và đã được mời (WAITLISTED có lời mời); null nếu chưa được mời. */
+            java.time.LocalDateTime offerExpiresAt,
+            /** Hạn giữ chỗ chờ tiền khi đơn ở PAID; null nếu không hết hạn. */
+            java.time.LocalDateTime holdExpiresAt
     ) {}
 
     /**
