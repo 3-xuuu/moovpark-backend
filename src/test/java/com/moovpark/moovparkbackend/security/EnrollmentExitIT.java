@@ -243,9 +243,118 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(ledgerSum(fresh.root(), "REGISTRATION_REVERSAL")).isEqualByComparingTo("-1000000");
     }
 
+    private MvcResult cancelClass(ClassEntity clazz, User caller) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.post("/api/partner/enrollments/cancel-class")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"classId\":" + clazz.getId() + ",\"reason\":\"Not enough students\"}")
+                .header("Authorization", bearer(caller))).andReturn();
+    }
+
+    @Test
+    @DisplayName("§12.6: trung tâm huỷ lớp → mỗi học viên tín dụng 100% phần chưa học, đơn mở bị huỷ, buổi sắp tới huỷ, lớp đóng")
+    void centerCancellationCreditsEveryStudentInFull() throws Exception {
+        Partner root = rootCenter("CancelAll");
+        Integer parentId = parentIdOf(root);
+        enableProgram(root);
+        Enrolled partway = enrolledFor(root, 10, 4, "1000000", parentId);
+        ClassEntity clazz = partway.clazz();
+        Enrolled fresh = enrolledIn(root, clazz, 10, 0, "500000", parentId);
+        Student placed = studentOf(root, parentId);
+        enrollStudent(placed, clazz);
+        Student waiting = studentOf(root, parentId);
+        RegistrationRequest openOrder = registrationRequestRepository.save(RegistrationRequest.builder()
+                .studentId(waiting.getId()).classId(clazz.getId()).partnerId(root.getId())
+                .status(RegistrationStatus.PENDING).build());
+        var schedule = scheduleOf(clazz, teacherIdOf(teacherOf(root)), root.getId());
+        schedule.setDate(java.time.LocalDate.now().plusDays(3));
+        classScheduleRepository.save(schedule);
+
+        MvcResult result = cancelClass(clazz, ownerUserOf(root));
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        JsonNode json = JSON.readTree(body(result));
+        assertThat(json.get("studentsExited").asInt()).isEqualTo(3);
+        assertThat(json.get("studentsCredited").asInt()).isEqualTo(2);
+        assertThat(json.get("totalCredited").decimalValue()).as("600.000 + 500.000").isEqualByComparingTo("1100000");
+        assertThat(json.get("openOrdersCancelled").asInt()).isEqualTo(1);
+        assertThat(json.get("sessionsCancelled").asInt()).isEqualTo(1);
+        assertThat(json.get("failures")).isEmpty();
+
+        assertThat(classRepository.findById(clazz.getId()).orElseThrow().getClosedAt()).isNotNull();
+        assertThat(classScheduleRepository.findById(schedule.getId()).orElseThrow().getStatus())
+                .isEqualTo(com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED);
+        assertThat(registrationRequestRepository.findById(openOrder.getId()).orElseThrow().getStatus())
+                .isEqualTo(RegistrationStatus.CANCELLED);
+        assertThat(statusOf(partway)).isEqualTo(EnrollmentStatus.WITHDRAWN);
+        assertThat(statusOf(fresh)).isEqualTo(EnrollmentStatus.WITHDRAWN);
+        assertThat(studentClassRepository.findByStudentIdAndClassId(placed.getId(), clazz.getId()).orElseThrow().getStatus())
+                .isEqualTo(EnrollmentStatus.WITHDRAWN);
+
+        var wallet = walletRepository.findAll().stream()
+                .filter(w -> w.getRootPartnerId().equals(root.getId()) && w.getOwnerId().equals(parentId))
+                .findFirst().orElseThrow();
+        assertThat(wallet.getPaidBalance()).as("1.100.000 ÷ 1.000 mỗi điểm").isEqualTo(1100);
+        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).isEqualByComparingTo("-1100000");
+        assertThat(ledgerRepository.balanceOfKey(partway.key().getId())).as("thẻ ↔ sổ buổi khớp").isZero();
+
+        var exits = exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(partway.student().getId(), clazz.getId());
+        assertThat(exits).hasSize(1);
+        assertThat(exits.get(0).getExitType()).isEqualTo(com.moovpark.moovparkbackend.models.enums.EnrollmentExitType.CENTER_CANCELLED);
+        assertThat(exits.get(0).getAmountReturned()).isEqualByComparingTo("600000");
+        assertThat(exits.get(0).getForfeitedSessions()).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("§12.6: chỉ chủ trung tâm huỷ được lớp; lễ tân / học vụ bị 403 và không đổi gì")
+    void onlyTheOwnerCanCancelAClass() throws Exception {
+        Enrolled e = enrolled("CancelAuthz", 10, 0, "1000000", null);
+
+        assertThat(cancelClass(e.clazz(), staffOf(e.root(), StaffRole.RECEPTION)).getResponse().getStatus()).isEqualTo(403);
+        assertThat(cancelClass(e.clazz(), staffOf(e.root(), StaffRole.ACADEMIC)).getResponse().getStatus()).isEqualTo(403);
+
+        assertThat(classRepository.findById(e.clazz().getId()).orElseThrow().getClosedAt()).isNull();
+        assertThat(statusOf(e)).isEqualTo(EnrollmentStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("§12.6: chưa bật ví điểm → học viên đã đóng tiền nằm lại trong failures, người khác vẫn xử lý; bật ví rồi gọi lại là xong")
+    void cancellationCanBeRetriedForStudentsThatFailed() throws Exception {
+        Partner root = rootCenter("CancelRetry");
+        Integer parentId = parentIdOf(root);
+        Enrolled paying = enrolledFor(root, 10, 0, "1000000", parentId);
+        Student placed = studentOf(root, parentId);
+        enrollStudent(placed, paying.clazz());
+
+        MvcResult first = cancelClass(paying.clazz(), ownerUserOf(root));
+
+        assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
+        JsonNode firstJson = JSON.readTree(body(first));
+        assertThat(firstJson.get("studentsExited").asInt()).as("học viên xếp lớp trực tiếp vẫn rời được").isEqualTo(1);
+        assertThat(firstJson.get("failures")).hasSize(1);
+        assertThat(firstJson.get("failures").get(0).get("studentId").asInt()).isEqualTo(paying.student().getId());
+        assertThat(statusOf(paying)).as("chưa bị đụng tới").isEqualTo(EnrollmentStatus.ACTIVE);
+        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).isZero();
+        assertThat(keyRepository.findById(paying.key().getId()).orElseThrow().getRemainingSessions()).isEqualTo(10);
+
+        enableProgram(root);
+        MvcResult second = cancelClass(paying.clazz(), ownerUserOf(root));
+
+        assertThat(second.getResponse().getStatus()).as(body(second)).isEqualTo(200);
+        JsonNode secondJson = JSON.readTree(body(second));
+        assertThat(secondJson.get("studentsExited").asInt()).isEqualTo(1);
+        assertThat(secondJson.get("totalCredited").decimalValue()).isEqualByComparingTo("1000000");
+        assertThat(secondJson.get("failures")).isEmpty();
+        assertThat(statusOf(paying)).isEqualTo(EnrollmentStatus.WITHDRAWN);
+        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).isEqualByComparingTo("-1000000");
+    }
+
     /** Như {@link #enrolled} nhưng trên một tổ hợp đã tạo sẵn (để học viên thuộc phụ huynh của tổ hợp đó). */
     private Enrolled enrolledFor(Partner root, int total, int used, String paid, Integer parentId) {
-        ClassEntity clazz = classOf(root);
+        return enrolledIn(root, classOf(root), total, used, paid, parentId);
+    }
+
+    /** Như {@link #enrolledFor} nhưng vào một lớp có sẵn (nhiều học viên cùng lớp). */
+    private Enrolled enrolledIn(Partner root, ClassEntity clazz, int total, int used, String paid, Integer parentId) {
         Student student = studentOf(root, parentId);
         enrollStudent(student, clazz);
         MoovPassKey key = keyRepository.save(MoovPassKey.builder()

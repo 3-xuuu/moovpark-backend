@@ -7,16 +7,19 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.EnrollmentExit;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.PointTopup;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentExitType;
 import com.moovpark.moovparkbackend.models.enums.ExitOutcome;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.EnrollmentExitRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.EnrollmentChangeService.ExitFacts;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,6 +37,9 @@ import java.math.RoundingMode;
  *
  * <p>Quyền: ai cũng chọn được "không hoàn". Lễ tân / học vụ cho tín dụng tới mức gợi ý của {@link EnrollmentExitPolicy};
  * vượt mức gợi ý và "đã hoàn ngoài hệ thống" chỉ chủ trung tâm. Mọi lần rút để lại một dòng {@code enrollment_exits}.</p>
+ *
+ * <p>Trung tâm huỷ lớp là ca riêng ({@link #exitForCenterCancellation}): không phải lỗi của học viên nên tín dụng 100% phần
+ * chưa học, tự động.</p>
  *
  * <p>Đường {@code RegistrationService.cancelConfirmed} (đảo toàn bộ doanh thu) chỉ còn dùng cho đơn nhập nhầm chưa học buổi
  * nào — {@link #assertFullReversalAllowed} chặn dùng nó để lách luật khi học viên đã học.</p>
@@ -53,20 +59,52 @@ public class EnrollmentExitService {
     private final EnrollmentService enrollmentService;
     private final SeatWaitlistService seatWaitlistService;
     private final StudentRepository studentRepository;
+    private final ParentRepository parentRepository;
+    private final NotificationService notificationService;
+    private final TenantLanguageService tenantLanguageService;
 
     @Transactional
     public ExitResult exit(ExitRequest request, Integer rootTenantId, Integer branchId, Integer actorUserId, boolean owner) {
         ExitFacts facts = changeService.exitFacts(request.studentId(), request.classId(), rootTenantId, branchId);
         BigDecimal amount = validatedAmount(request, facts, owner);
-        String reason = request.reason().strip();
+        return execute(facts, EnrollmentExitType.WITHDRAWN, request.outcome(), amount, request.reason().strip(),
+                blankToNull(request.externalRef()), rootTenantId, actorUserId).result();
+    }
+
+    /**
+     * Một học viên rời lớp vì TRUNG TÂM huỷ lớp: tín dụng 100% phần chưa học (cả số đã thu nếu chưa học buổi nào), tự động,
+     * không cần nhân viên chọn. Không có khoản thu (xếp lớp trực tiếp) hoặc không còn buổi thì chỉ rời lớp.
+     * {@link ClassCancellationService} gọi từng học viên ngoài transaction để một người lỗi — thường là tổ hợp chưa bật ví
+     * điểm — không kéo cả lớp.
+     */
+    @Transactional
+    public ExitResult exitForCenterCancellation(Integer studentId, Integer classId, Integer rootTenantId,
+                                                Integer actorUserId, String reason) {
+        ExitFacts facts = changeService.exitFacts(studentId, classId, rootTenantId, null);
+        BigDecimal amount = centerCancelAmount(facts);
+        ExitOutcome outcome = amount.signum() > 0 ? ExitOutcome.WALLET_CREDIT : ExitOutcome.NO_REFUND;
+        Executed done = execute(facts, EnrollmentExitType.CENTER_CANCELLED, outcome, amount, reason, null,
+                rootTenantId, actorUserId);
+        notifyClassCancelled(facts, reason, done, rootTenantId);
+        return done.result();
+    }
+
+    /** Kết quả {@link #execute}: kết quả trả ra ngoài và đồng tiền của khoản tín dụng (null nếu không có tín dụng). */
+    private record Executed(ExitResult result, String creditCurrency) {}
+
+    private Executed execute(ExitFacts facts, EnrollmentExitType type, ExitOutcome outcome, BigDecimal requested,
+                             String reason, String externalRef, Integer rootTenantId, Integer actorUserId) {
+        Integer studentId = facts.enrollment().getStudentId();
+        Integer classId = facts.clazz().getId();
+        BigDecimal amount = requested;
 
         EnrollmentExit exit = exitRepository.save(EnrollmentExit.builder()
                 .partnerId(facts.clazz().getPartnerId())
-                .studentId(request.studentId())
-                .classId(facts.clazz().getId())
+                .studentId(studentId)
+                .classId(classId)
                 .registrationRequestId(facts.registration() == null ? null : facts.registration().getId())
-                .exitType(EnrollmentExitType.WITHDRAWN)
-                .outcome(request.outcome())
+                .exitType(type)
+                .outcome(outcome)
                 .totalSessions(facts.total())
                 .usedSessions(facts.used())
                 .paidAmount(facts.paid())
@@ -74,14 +112,15 @@ public class EnrollmentExitService {
                 .suggestedRule(facts.suggestion().rule().name())
                 .amountReturned(amount)
                 .reason(reason)
-                .externalRef(blankToNull(request.externalRef()))
+                .externalRef(externalRef)
                 .actorUserId(actorUserId)
                 .build());
 
         // Tín dụng trước: nếu tổ hợp chưa bật ví điểm thì lỗi ngay, chưa đụng tới buổi hay đơn. Số tiền quy đổi thực tế có
         // thể nhỏ hơn số yêu cầu (làm tròn xuống theo mệnh giá điểm) — doanh thu chỉ đảo đúng số đã quy đổi.
-        if (request.outcome() == ExitOutcome.WALLET_CREDIT) {
-            Student student = studentRepository.findById(request.studentId())
+        String currency = null;
+        if (outcome == ExitOutcome.WALLET_CREDIT) {
+            Student student = studentRepository.findById(studentId)
                     .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
             if (student.getParentId() == null) {
                 throw new BusinessException("This student has no parent account to receive the credit.");
@@ -89,33 +128,66 @@ public class EnrollmentExitService {
             PointTopup topup = pointTopupService.creditFromWithdrawal(rootTenantId, student.getParentId(), amount,
                     actorUserId, "Tín dụng rút lớp " + facts.clazz().getClassName() + ": " + reason);
             amount = topup.getAmount();
+            currency = topup.getCurrencyCode();
             exit.setPointTopupId(topup.getId());
             exit.setAmountReturned(amount);
         }
 
         // Buổi còn lại mất quyền dùng TRƯỚC khi khoá thẻ (khoá thẻ làm thẻ không còn "sống" để tìm).
         exit.setForfeitedSessions(sessionLedgerService.forfeitRemaining(
-                request.studentId(), facts.clazz().getId(), "Withdrawn: " + reason, actorUserId, exit.getId()));
+                studentId, classId, "Withdrawn: " + reason, actorUserId, exit.getId()));
 
         if (facts.registration() != null) {
             registrationService.cancelConfirmedKeepingRevenue(
                     facts.registration().getId(), facts.registration().getPartnerId(), reason);
         } else {
-            enrollmentService.withdraw(request.studentId(), facts.clazz().getId(), reason, actorUserId);
+            enrollmentService.withdraw(studentId, classId, reason, actorUserId);
         }
-        changeService.lockKeys(request.studentId(), facts.clazz().getId(), MoovPassKey.REVOKE_REASON_WITHDRAWN);
+        changeService.lockKeys(studentId, classId, MoovPassKey.REVOKE_REASON_WITHDRAWN);
 
         if (amount.signum() > 0) {
             revenueLedgerService.recordEnrollmentRefund(facts.registration(), amount, exit.getId(), reason);
         }
         exitRepository.save(exit);
-        seatWaitlistService.offerFreeSeats(facts.clazz().getId());
+        seatWaitlistService.offerFreeSeats(classId);
 
-        log.info("Enrollment exit: id={}, student={}, class={}, outcome={}, returned={}, forfeitedSessions={}",
-                exit.getId(), request.studentId(), facts.clazz().getId(), request.outcome(), amount,
-                exit.getForfeitedSessions());
-        return new ExitResult(exit.getId(), request.studentId(), facts.clazz().getId(), request.outcome().name(),
-                amount, exit.getForfeitedSessions());
+        log.info("Enrollment exit: id={}, type={}, student={}, class={}, outcome={}, returned={}, forfeitedSessions={}",
+                exit.getId(), type, studentId, classId, outcome, amount, exit.getForfeitedSessions());
+        return new Executed(new ExitResult(exit.getId(), studentId, classId, outcome.name(),
+                amount, exit.getForfeitedSessions()), currency);
+    }
+
+    /** 100% phần chưa học: nguyên số đã thu nếu chưa học buổi nào, ngược lại giá trị mỗi buổi × số buổi còn lại. */
+    private BigDecimal centerCancelAmount(ExitFacts facts) {
+        if (facts.registration() == null || facts.paid().signum() <= 0 || facts.remaining() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        if (facts.used() <= 0) {
+            return facts.paid().setScale(2, RoundingMode.DOWN);
+        }
+        return facts.perSession().multiply(BigDecimal.valueOf(facts.remaining()))
+                .min(facts.paid()).setScale(2, RoundingMode.DOWN);
+    }
+
+    /** Báo phụ huynh. Lỗi gửi thông báo không được làm hỏng khoản tín dụng đã ghi. */
+    private void notifyClassCancelled(ExitFacts facts, String reason, Executed done, Integer rootTenantId) {
+        try {
+            Student student = studentRepository.findById(facts.enrollment().getStudentId()).orElse(null);
+            if (student == null || student.getParentId() == null) return;
+            Parent parent = parentRepository.findById(student.getParentId()).orElse(null);
+            if (parent == null || parent.getUserId() == null) return;
+            String lang = tenantLanguageService.uiLangFor(rootTenantId);
+            String className = facts.clazz().getClassName() == null ? "" : facts.clazz().getClassName();
+            String body = done.creditCurrency() == null
+                    ? ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.CLASS_CANCELLED_BODY, className, reason)
+                    : ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.CLASS_CANCELLED_CREDIT_BODY, className, reason,
+                            ParentNotificationI18n.formatMoney(done.result().amountReturned(), done.creditCurrency(), lang));
+            notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                    ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.CLASS_CANCELLED_TITLE), body, null);
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo huỷ lớp cho phụ huynh của học viên {}: {}",
+                    facts.enrollment().getStudentId(), ex.getMessage());
+        }
     }
 
     /**

@@ -77,7 +77,9 @@ public final class ParentNotificationI18n {
         /** Có chỗ trống, mời nhận. {0}=lớp, {1}=số giờ giữ chỗ. */
         REG_SEAT_OFFERED_TITLE, REG_SEAT_OFFERED_BODY,
         /** Không nhận chỗ kịp. {0}=lớp. */
-        REG_OFFER_LAPSED_TITLE, REG_OFFER_LAPSED_BODY
+        REG_OFFER_LAPSED_TITLE, REG_OFFER_LAPSED_BODY,
+        /** Trung tâm huỷ lớp đã vào học. CLASS_CANCELLED_BODY {0}=lớp, {1}=lý do; _CREDIT_BODY thêm {2}=số tiền đã cộng vào ví. */
+        CLASS_CANCELLED_TITLE, CLASS_CANCELLED_BODY, CLASS_CANCELLED_CREDIT_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -173,6 +175,33 @@ public final class ParentNotificationI18n {
                 "Pendaftaran kelas %s dibatalkan oleh pusat. Sebab: %s",
                 "L'inscription à la classe %s a été annulée par le centre. Motif : %s",
                 "La inscripción a la clase %s fue cancelada por el centro. Motivo: %s");
+        reg(Key.CLASS_CANCELLED_TITLE,
+                "Lớp học đã bị huỷ",
+                "Class cancelled",
+                "班级已取消",
+                "ชั้นเรียนถูกยกเลิก",
+                "Kelas dibatalkan",
+                "Kelas dibatalkan",
+                "Classe annulée",
+                "Clase cancelada");
+        reg(Key.CLASS_CANCELLED_BODY,
+                "Trung tâm đã huỷ lớp %s. Lý do: %s",
+                "The centre has cancelled class %s. Reason: %s",
+                "中心已取消 %s 班。原因：%s",
+                "ศูนย์ยกเลิกชั้นเรียน %s เหตุผล: %s",
+                "Pusat membatalkan kelas %s. Alasan: %s",
+                "Pusat telah membatalkan kelas %s. Sebab: %s",
+                "Le centre a annulé la classe %s. Motif : %s",
+                "El centro ha cancelado la clase %s. Motivo: %s");
+        reg(Key.CLASS_CANCELLED_CREDIT_BODY,
+                "Trung tâm đã huỷ lớp %s. Lý do: %s. Học phí các buổi chưa học (%s) đã được cộng vào ví điểm của bạn.",
+                "The centre has cancelled class %s. Reason: %s. The tuition for the sessions not attended (%s) has been added to your points wallet.",
+                "中心已取消 %s 班。原因：%s。未上课时的学费（%s）已转入您的积分钱包。",
+                "ศูนย์ยกเลิกชั้นเรียน %s เหตุผล: %s ค่าเล่าเรียนของคาบที่ยังไม่ได้เรียน (%s) ถูกเพิ่มเข้ากระเป๋าแต้มของคุณแล้ว",
+                "Pusat membatalkan kelas %s. Alasan: %s. Biaya sesi yang belum diikuti (%s) telah ditambahkan ke dompet poin Anda.",
+                "Pusat telah membatalkan kelas %s. Sebab: %s. Yuran sesi yang belum dihadiri (%s) telah ditambah ke dompet mata anda.",
+                "Le centre a annulé la classe %s. Motif : %s. Les frais des séances non suivies (%s) ont été ajoutés à votre portefeuille de points.",
+                "El centro ha cancelado la clase %s. Motivo: %s. La matrícula de las sesiones no cursadas (%s) se ha añadido a su monedero de puntos.");
         reg(Key.REG_ENROLLED_TITLE,
                 "Đã vào lớp",
                 "Enrolment confirmed",

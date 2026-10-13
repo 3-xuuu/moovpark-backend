@@ -115,6 +115,17 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
             """)
     List<Integer> findExpiredHoldIds(@Param("now") java.time.LocalDateTime now);
 
+    /** Đơn của lớp chưa ngã ngũ (chờ duyệt, chờ tiền, hàng chờ) — dọn khi trung tâm huỷ lớp. */
+    @Query("""
+            SELECT r FROM RegistrationRequest r
+            WHERE r.classId = :classId
+              AND r.status IN (com.moovpark.moovparkbackend.models.enums.RegistrationStatus.PENDING,
+                               com.moovpark.moovparkbackend.models.enums.RegistrationStatus.PAID,
+                               com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED)
+            ORDER BY r.id ASC
+            """)
+    List<RegistrationRequest> findOpenByClassId(@Param("classId") Integer classId);
+
     /** Số đơn của lớp theo trạng thái — PAID = chỗ đang giữ chờ tiền, tính vào sĩ số. */
     long countByClassIdAndStatus(Integer classId, com.moovpark.moovparkbackend.models.enums.RegistrationStatus status);
 

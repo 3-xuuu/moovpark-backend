@@ -36,6 +36,12 @@ public final class EnrollmentChangeRequests {
             @Size(max = 500) String capacityOverrideReason
     ) {}
 
+    /** Trung tâm huỷ cả lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6): chỉ chủ trung tâm, bắt buộc lý do. */
+    public record CancelClassRequest(
+            @NotNull Integer classId,
+            @NotBlank @Size(max = 500) String reason
+    ) {}
+
     /**
      * Rút lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6). {@code amount} bắt buộc và dương với WALLET_CREDIT / REFUNDED_OUTSIDE,
      * bị bỏ qua với NO_REFUND. Lễ tân / học vụ chỉ được tín dụng không vượt mức gợi ý; vượt mức và hoàn ngoài hệ thống

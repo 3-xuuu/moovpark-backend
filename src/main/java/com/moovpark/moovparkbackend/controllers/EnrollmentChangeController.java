@@ -4,7 +4,9 @@ import com.moovpark.moovparkbackend.dto.request.EnrollmentChangeRequests.*;
 import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.ClassCancellationService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.EnrollmentChangeService;
@@ -30,6 +32,7 @@ public class EnrollmentChangeController {
 
     private final EnrollmentChangeService changeService;
     private final EnrollmentExitService exitService;
+    private final ClassCancellationService classCancellationService;
     private final CallerContextService callerContextService;
     private final DelegationGuard delegationGuard;
 
@@ -60,6 +63,17 @@ public class EnrollmentChangeController {
     public ExitResult exit(@Valid @RequestBody ExitRequest request, @AuthenticationPrincipal User user) {
         CallerContext ctx = scoped(user);
         return exitService.exit(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
+    }
+
+    @Operation(summary = "Cancel a whole class (school owner only): the class is closed, upcoming sessions are cancelled, open orders "
+            + "are dropped and every student gets 100% of the tuition for sessions not attended as wallet points")
+    @PostMapping("/cancel-class")
+    public ClassCancelResult cancelClass(@Valid @RequestBody CancelClassRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        if (!ctx.isOwner()) {
+            throw new ForbiddenException("Only the school owner can cancel a class.");
+        }
+        return classCancellationService.cancel(request.classId(), request.reason(), ctx.rootId(), branchOf(ctx), user.getId());
     }
 
     @Operation(summary = "Preview of withdrawing a student: used / remaining sessions and a suggested value (nothing is saved)")

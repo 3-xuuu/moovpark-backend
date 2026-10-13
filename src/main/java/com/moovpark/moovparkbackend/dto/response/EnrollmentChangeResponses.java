@@ -26,6 +26,16 @@ public final class EnrollmentChangeResponses {
                                   BigDecimal paidAmount, BigDecimal valuePerSession, BigDecimal suggestedCredit,
                                   String suggestedRule, EnrollmentStatus enrollmentStatus) {}
 
+    /**
+     * Kết quả trung tâm huỷ lớp. {@code failures} là học viên chưa xử lý được (vẫn đang học, chưa bị đụng tới) — sửa nguyên
+     * nhân rồi gọi lại, chỉ những học viên còn lại được xử lý.
+     */
+    public record ClassCancelResult(Integer classId, String className, int studentsExited, int studentsCredited,
+                                    BigDecimal totalCredited, int openOrdersCancelled, int sessionsCancelled,
+                                    java.util.List<ClassCancelFailure> failures) {}
+
+    public record ClassCancelFailure(Integer studentId, String message) {}
+
     /** Kết quả rút lớp. {@code amountReturned} = số tiền thực trả lại (0 với NO_REFUND). */
     public record ExitResult(Integer exitId, Integer studentId, Integer classId, String outcome,
                              BigDecimal amountReturned, int forfeitedSessions) {}
