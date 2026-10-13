@@ -22,6 +22,22 @@ public interface TrialBookingRepository extends JpaRepository<TrialBooking, Inte
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<TrialBooking> findByIdForUpdate(@Param("id") Integer id);
 
+    /** Số lead (trong danh sách) đã đặt học thử, không tính lượt đã huỷ. KPI phễu tuyển sinh. */
+    @Query("""
+            SELECT COUNT(DISTINCT b.leadId) FROM TrialBooking b
+            WHERE b.leadId IN :leadIds AND b.status <> com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.CANCELLED
+            """)
+    long countLeadsWithTrial(@Param("leadIds") java.util.Collection<Integer> leadIds);
+
+    /** Số lead (trong danh sách) thật sự đã đến học thử (có mặt, hoặc ở lại học sau buổi thử). */
+    @Query("""
+            SELECT COUNT(DISTINCT b.leadId) FROM TrialBooking b
+            WHERE b.leadId IN :leadIds
+              AND b.status IN (com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.ATTENDED,
+                               com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.CONVERTED)
+            """)
+    long countLeadsAttendedTrial(@Param("leadIds") java.util.Collection<Integer> leadIds);
+
     /** Số chỗ buổi này đang bị học thử chiếm. */
     @Query("""
             SELECT COUNT(b) FROM TrialBooking b

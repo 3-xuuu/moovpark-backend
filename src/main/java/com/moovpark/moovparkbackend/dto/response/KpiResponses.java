@@ -37,6 +37,17 @@ public class KpiResponses {
             int lostCount,
             /** WON / tổng lead cohort, %. */
             int convertRate,
+            // ── Phễu tuyển sinh (VONG_DOI_HOC_VIEN_PLAN L3): lead → kiểm tra đầu vào → học thử → nhập học ──
+            /** Số lead cohort đã được đặt lịch kiểm tra đầu vào. */
+            int placementCount,
+            /** Số lead cohort đã đặt học thử. */
+            int trialCount,
+            /** Số lead cohort thật sự đã đến học thử. */
+            int trialAttendedCount,
+            /** Số lead cohort ĐÃ NHẬP HỌC (có ghi danh sau khi trả tiền — leads.enrolled_at), khác WON là lúc chốt. */
+            int enrolledCount,
+            /** Đã nhập học / tổng lead cohort, %. KPI chuyển đổi thật; convertRate vẫn tính theo lúc chốt. */
+            int enrollRate,
             /** Doanh thu KỲ VỌNG = tổng expectedValue lead WON (số SALES tự khai, KHÔNG phải tiền). */
             BigDecimal revenue,
             /** Doanh thu THẬT đã thu = tổng invoice CONFIRMED của cohort. So với revenue để lộ thổi số. */

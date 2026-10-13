@@ -78,6 +78,8 @@ public class KpiServiceImpl implements KpiService {
     private final LeadRepository leadRepository;
     private final LeadStageEventRepository stageEventRepository;
     private final LeadActivityRepository activityRepository;
+    private final com.moovpark.moovparkbackend.repositories.PlacementTestRepository placementTestRepository;
+    private final com.moovpark.moovparkbackend.repositories.TrialBookingRepository trialBookingRepository;
     private final com.moovpark.moovparkbackend.repositories.InvoiceRepository invoiceRepository;
     private final KpiTargetRepository targetRepository;
     private final StaffRepository staffRepository;
@@ -440,7 +442,9 @@ public class KpiServiceImpl implements KpiService {
             int total, int won, int lost, int convertRate, BigDecimal revenue,
             Integer avgResponseMinutes, int slaBreaches, long activityCount,
             /** Tiền THẬT đã thu (invoice CONFIRMED) của cohort — đối chứng với revenue (expectedValue). */
-            BigDecimal confirmedRevenue
+            BigDecimal confirmedRevenue,
+            /** Phễu tuyển sinh của cohort: có lịch kiểm tra đầu vào / đặt học thử / đã đến học thử / đã nhập học. */
+            int placement, int trial, int trialAttended, int enrolled
     ) {}
 
     private KpiSummary summaryFor(Integer scopePartnerId, Integer rootId, Staff staff, YearMonth ym, int slaMinutes) {
@@ -473,6 +477,11 @@ public class KpiServiceImpl implements KpiService {
                 .wonCount(s.won())
                 .lostCount(s.lost())
                 .convertRate(s.convertRate())
+                .placementCount(s.placement())
+                .trialCount(s.trial())
+                .trialAttendedCount(s.trialAttended())
+                .enrolledCount(s.enrolled())
+                .enrollRate(s.total() > 0 ? Math.round(s.enrolled() * 100f / s.total()) : 0)
                 .revenue(s.revenue())
                 .confirmedRevenue(s.confirmedRevenue())
                 .avgResponseMinutes(s.avgResponseMinutes())
@@ -561,7 +570,14 @@ public class KpiServiceImpl implements KpiService {
                 : invoiceRepository.sumConfirmedByLeadIds(
                         leadIds, com.moovpark.moovparkbackend.models.enums.InvoiceStatus.CONFIRMED);
 
-        return new LeadStats(total, won, lost, convertRate, revenue, avgResponse, breaches, activity, confirmedRevenue);
+        // Phễu tuyển sinh: mỗi bước đếm số LEAD (không đếm lượt), cùng cohort với total — nên tỉ lệ so được với nhau.
+        int enrolled = (int) cohort.stream().filter(l -> l.getEnrolledAt() != null).count();
+        int placement = leadIds.isEmpty() ? 0 : (int) placementTestRepository.countLeadsWithTest(leadIds);
+        int trial = leadIds.isEmpty() ? 0 : (int) trialBookingRepository.countLeadsWithTrial(leadIds);
+        int trialAttended = leadIds.isEmpty() ? 0 : (int) trialBookingRepository.countLeadsAttendedTrial(leadIds);
+
+        return new LeadStats(total, won, lost, convertRate, revenue, avgResponse, breaches, activity, confirmedRevenue,
+                placement, trial, trialAttended, enrolled);
     }
 
     /**

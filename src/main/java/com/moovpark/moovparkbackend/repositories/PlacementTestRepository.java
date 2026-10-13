@@ -14,6 +14,13 @@ public interface PlacementTestRepository extends JpaRepository<PlacementTest, In
 
     List<PlacementTest> findByLeadIdOrderByScheduledAtDescIdDesc(Integer leadId);
 
+    /** Số lead (trong danh sách) đã từng được đặt lịch kiểm tra đầu vào, không tính lịch đã huỷ. KPI phễu tuyển sinh. */
+    @Query("""
+            SELECT COUNT(DISTINCT t.leadId) FROM PlacementTest t
+            WHERE t.leadId IN :leadIds AND t.status <> com.moovpark.moovparkbackend.models.enums.PlacementTestStatus.CANCELLED
+            """)
+    long countLeadsWithTest(@Param("leadIds") java.util.Collection<Integer> leadIds);
+
     /** Test chưa diễn ra trong cây tenant (chi nhánh: chỉ node mình), cho màn lịch. */
     @Query("""
             SELECT t FROM PlacementTest t

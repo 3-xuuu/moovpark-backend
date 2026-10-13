@@ -397,6 +397,45 @@ class AdmissionIT extends RoleAuditTestSupport {
         assertThat(created.getAssignedPartnerId()).isEqualTo(s.root.getId());
     }
 
+    @Test
+    @DisplayName("L3: KPI phễu tuyển sinh đếm theo số LEAD của cohort: có lịch test, đặt học thử, đã đến học thử, đã nhập học; huỷ không tính")
+    void kpiFunnelCountsLeadsPerStep() throws Exception {
+        Setup s = new Setup();
+        ClassEntity clazz = s.trialClass(20, true);
+        ClassSchedule slot = s.session(clazz, LocalDateTime.now().plusDays(2));
+        Lead a = s.lead;                       // test + học thử + đến + nhập học
+        Lead b = leadFor(s.root, s.sales);     // chỉ test (rồi huỷ test): không tính
+        Lead c = leadFor(s.root, s.sales);     // học thử nhưng huỷ: không tính
+        leadFor(s.root, s.sales);              // lead trơn
+
+        String at = LocalDateTime.now().plusDays(1).withNano(0).toString();
+        send(post("/api/admissions/leads/" + a.getId() + "/placement-tests"), s.sales, "{\"scheduledAt\":\"" + at + "\"}");
+        send(post("/api/admissions/leads/" + a.getId() + "/placement-tests"), s.sales, "{\"scheduledAt\":\"" + at + "\"}");
+        int bTest = json(send(post("/api/admissions/leads/" + b.getId() + "/placement-tests"), s.sales, "{\"scheduledAt\":\"" + at + "\"}")).get("id").asInt();
+        send(delete("/api/admissions/placement-tests/" + bTest), s.sales, null);
+
+        int aTrial = json(send(post("/api/admissions/leads/" + a.getId() + "/trial-bookings"), s.sales, "{\"scheduleId\":" + slot.getId() + "}")).get("id").asInt();
+        int cTrial = json(send(post("/api/admissions/leads/" + c.getId() + "/trial-bookings"), s.sales, "{\"scheduleId\":" + slot.getId() + "}")).get("id").asInt();
+        send(delete("/api/admissions/trial-bookings/" + cTrial), s.sales, null);
+        // Dời buổi về quá khứ để điểm danh được, rồi đánh dấu đã đến + nhập học.
+        slot.setDate(LocalDate.now().minusDays(1));
+        slot.setStartTime(LocalTime.of(9, 0));
+        slot.setEndTime(LocalTime.of(10, 0));
+        classScheduleRepository.save(slot);
+        assertThat(status(send(put("/api/admissions/trial-bookings/" + aTrial + "/attendance"), s.teacher, "{\"status\":\"ATTENDED\"}"))).isEqualTo(200);
+        funnel.markEnrolled(a.getId());
+
+        MvcResult kpi = send(get("/api/partner/kpi/me"), s.owner, null);
+        assertThat(status(kpi)).as(body(kpi)).isEqualTo(200);
+        JsonNode k = json(kpi);
+        assertThat(k.get("totalLeads").asInt()).isEqualTo(4);
+        assertThat(k.get("placementCount").asInt()).as("lead a (hai lịch test chỉ tính một lần); b đã huỷ").isEqualTo(1);
+        assertThat(k.get("trialCount").asInt()).as("lead a; c đã huỷ").isEqualTo(1);
+        assertThat(k.get("trialAttendedCount").asInt()).isEqualTo(1);
+        assertThat(k.get("enrolledCount").asInt()).isEqualTo(1);
+        assertThat(k.get("enrollRate").asInt()).isEqualTo(25);
+    }
+
     // ───────────────────────── phễu ─────────────────────────
 
     @Test
