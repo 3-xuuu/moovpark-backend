@@ -180,6 +180,10 @@ public final class FrameworkDefinition {
             List<String> periodTypeCodes,
             /** Giáo viên chính / giáo viên môn chấm mục này (Q9); chuỗi tự do do trung tâm quy ước. */
             String grader,
+            /**
+             * Nguồn dữ liệu của mục AUTO, ví dụ {@code attendance.present_pct}. Danh sách nguồn: {@link AutoSources#ALL}.
+             */
+            String source,
             /** Mục bắt buộc phải có dữ liệu thì mục cha mới tính được. Mặc định true. */
             Boolean required,
             Rounding rounding,

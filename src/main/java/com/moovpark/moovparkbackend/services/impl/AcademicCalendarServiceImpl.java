@@ -37,6 +37,7 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
     private final CourseRepository courseRepository;
     private final PartnerRepository partnerRepository;
     private final PeriodReportRepository periodReportRepository;
+    private final com.moovpark.moovparkbackend.services.AssessmentFrameworkService frameworkService;
 
     // ═════════════════════════ Năm học ═════════════════════════
 
@@ -239,8 +240,24 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
                 period.setLockedByUserId(null);
             }
         }
+        if (from == PeriodStatus.OPEN && to == PeriodStatus.GRADING) lockFrameworks(period, rootTenantId);
         period.setStatus(to);
         return toResponses(rootTenantId, List.of(periodRepository.save(period))).get(0);
+    }
+
+    /**
+     * Kỳ sang GRADING: chốt khung đánh giá cho từng lớp từ khung đã công bố của khoá (Q8). Từ đây phiếu của lớp tính theo đúng
+     * phiên bản này dù khung có phiên bản mới. Lớp đã có khung, hoặc không có khung nào khớp, giữ nguyên (phiếu theo mẫu cũ).
+     */
+    private void lockFrameworks(AcademicPeriod period, Integer rootTenantId) {
+        for (ClassPeriod classPeriod : classPeriodRepository.findByPeriodId(period.getId())) {
+            if (classPeriod.getFrameworkId() != null) continue;
+            Integer courseId = classRepository.findById(classPeriod.getClassId()).map(ClassEntity::getCourseId).orElse(null);
+            frameworkService.resolvePublishedFor(rootTenantId, courseId).ifPresent(id -> {
+                classPeriod.setFrameworkId(id);
+                classPeriodRepository.save(classPeriod);
+            });
+        }
     }
 
     /**

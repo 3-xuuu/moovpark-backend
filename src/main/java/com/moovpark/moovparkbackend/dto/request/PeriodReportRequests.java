@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
+import java.math.BigDecimal;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -12,6 +13,19 @@ import java.util.List;
 public final class PeriodReportRequests {
 
     private PeriodReportRequests() {}
+
+    /**
+     * Một lần chấm theo khung đánh giá. Client chỉ gửi điểm / mức nhập; điểm tổng, xếp loại BE tính (luật 9).
+     * {@code seq} null = tự đánh số theo thứ tự gửi trong cùng mục + cột.
+     */
+    public record EntryRequest(
+            @NotBlank String item,
+            String component,
+            Integer seq,
+            BigDecimal score,
+            String level,
+            BigDecimal weight
+    ) {}
 
     /**
      * Tạo phiếu nháp. Client KHÔNG gửi chương trình, trạng thái, điểm tổng: chương trình suy từ lớp → khoá, trạng thái
@@ -30,7 +44,9 @@ public final class PeriodReportRequests {
             String aiDraftComment,
             List<String> aiStrengths,
             List<String> aiImprovements,
-            List<String> aiNextSteps
+            List<String> aiNextSteps,
+            /** Điểm theo khung đánh giá của lớp trong kỳ. Null = không đổi. */
+            List<EntryRequest> entries
     ) {}
 
     /** Sửa nội dung (chỉ phiếu DRAFT / RETURNED). Trường null = giữ nguyên. */
@@ -42,7 +58,9 @@ public final class PeriodReportRequests {
             String aiDraftComment,
             List<String> aiStrengths,
             List<String> aiImprovements,
-            List<String> aiNextSteps
+            List<String> aiNextSteps,
+            /** Thay TOÀN BỘ điểm đã nhập bằng danh sách này. Null = không đổi. */
+            List<EntryRequest> entries
     ) {}
 
     /** Trả lại / mở đính chính: bắt buộc lý do để giáo viên biết sửa gì và để lại dấu vết. */

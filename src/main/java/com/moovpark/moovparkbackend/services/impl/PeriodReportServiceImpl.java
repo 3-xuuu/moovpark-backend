@@ -1,6 +1,11 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
+import com.moovpark.moovparkbackend.assessment.EntryValidator;
+import com.moovpark.moovparkbackend.assessment.FrameworkDefinition;
+import com.moovpark.moovparkbackend.assessment.FrameworkValidator;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.CreatePeriodReportRequest;
+import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.EntryRequest;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.UpdatePeriodReportRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore;
 import com.moovpark.moovparkbackend.dto.response.PeriodReportResponses.*;
@@ -14,6 +19,8 @@ import com.moovpark.moovparkbackend.models.enums.ReleaseMode;
 import com.moovpark.moovparkbackend.models.enums.ReportStatus;
 import com.moovpark.moovparkbackend.models.enums.RevisionAction;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.AssessmentAutoValueService;
+import com.moovpark.moovparkbackend.services.AssessmentFrameworkService;
 import com.moovpark.moovparkbackend.services.PeriodReportService;
 import com.moovpark.moovparkbackend.services.StudentScopeGuard;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +49,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private final ReportTemplateRepository reportTemplateRepository;
     private final AcademicProgramRepository programRepository;
     private final StudentScopeGuard studentScopeGuard;
+    private final AssessmentFrameworkService frameworkService;
+    private final AssessmentAutoValueService autoValueService;
+    private final AssessmentEngine engine = new AssessmentEngine();
 
     // ═════════════════════════ Soạn ═════════════════════════
 
@@ -78,6 +88,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 .status(ReportStatus.DRAFT)
                 .build();
         applyAiDraftAudit(report, request.aiDraftComment(), request.comment());
+        attachFramework(report, period);
+        if (request.entries() != null) replaceEntries(report, request.entries());
+        calculate(report, period);
         return detailOf(reportRepository.save(report));
     }
 
@@ -85,7 +98,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     @Transactional
     public PeriodReportDetail update(Integer id, UpdatePeriodReportRequest request, ReportActor actor) {
         PeriodReport report = loadForWrite(id, actor);
-        gradingPeriodOf(report);
+        AcademicPeriod period = gradingPeriodOf(report);
         assertEditable(report);
         if (request.reportTemplateId() != null) {
             // L4: mẫu phải thuộc trung tâm — kiểm cả lúc sửa, không chỉ lúc tạo.
@@ -99,6 +112,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         if (request.aiImprovements() != null) report.setAiImprovements(request.aiImprovements());
         if (request.aiNextSteps() != null) report.setAiNextSteps(request.aiNextSteps());
         if (request.aiDraftComment() != null) applyAiDraftAudit(report, request.aiDraftComment(), report.getComment());
+        if (request.entries() != null) replaceEntries(report, request.entries());
+        // Tính lại mỗi lần lưu: chuyên cần (mục AUTO) có thể đã đổi từ lần lưu trước.
+        calculate(report, period);
         return detailOf(reportRepository.save(report));
     }
 
@@ -123,10 +139,15 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         PeriodReport report = loadForWrite(id, actor);
         AcademicPeriod period = gradingPeriodOf(report);
         assertEditable(report);
-        boolean hasContent = (report.getComment() != null && !report.getComment().isBlank())
-                || (report.getResults() != null && !report.getResults().isEmpty());
-        if (!hasContent) {
-            throw new BusinessException("Add a comment or rate at least one criterion before submitting.");
+        if (report.getFrameworkId() != null) {
+            calculate(report, period);
+            assertFrameworkComplete(report);
+        } else {
+            boolean hasContent = (report.getComment() != null && !report.getComment().isBlank())
+                    || (report.getResults() != null && !report.getResults().isEmpty());
+            if (!hasContent) {
+                throw new BusinessException("Add a comment or rate at least one criterion before submitting.");
+            }
         }
         report.setStatus(ReportStatus.SUBMITTED);
         report.setApprovalStep(0);
@@ -223,7 +244,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         return revisionRepository.findByReportIdOrderByRevisionNoDesc(report.getId()).stream()
                 .map(rev -> new RevisionResponse(rev.getRevisionNo(), rev.getAction(), rev.getApprovalStep(),
                         rev.getReason(), rev.getActorUserId(), rev.getCreatedAt(),
-                        rev.getContent().getComment(), rev.getContent().getResults()))
+                        rev.getContent().getComment(), rev.getContent().getResults(), rev.getContent().getFrameworkResults()))
                 .toList();
     }
 
@@ -243,13 +264,16 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 existing++;
                 continue;
             }
-            reportRepository.save(PeriodReport.builder()
+            PeriodReport draft = PeriodReport.builder()
                     .rootTenantId(actor.rootTenantId())
                     .periodId(period.getId())
                     .classId(classId)
                     .studentId(enrollment.getStudentId())
                     .teacherId(teacherId)
-                    .build());
+                    .build();
+            attachFramework(draft, period);
+            calculate(draft, period);
+            reportRepository.save(draft);
             created++;
         }
         return new DraftsResult(created, existing);
@@ -538,6 +562,63 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         return loadForUpdate(id, actor);
     }
 
+    // ═════════════════════════ Khung đánh giá ═════════════════════════
+
+    /** Chốt khung của phiếu theo khung đã chốt cho lớp trong kỳ (lúc kỳ sang GRADING); lớp chưa có khung → phiếu theo mẫu cũ. */
+    private void attachFramework(PeriodReport report, AcademicPeriod period) {
+        classPeriodRepository.findByClassIdAndPeriodId(report.getClassId(), period.getId())
+                .map(ClassPeriod::getFrameworkId)
+                .ifPresent(report::setFrameworkId);
+    }
+
+    /** Thay toàn bộ điểm đã nhập. Kiểm so với khung; sai thì từ chối cả lô, không lưu một phần. */
+    private void replaceEntries(PeriodReport report, List<EntryRequest> requested) {
+        if (report.getFrameworkId() == null) {
+            throw new BusinessException("NO_FRAMEWORK", "This class has no assessment framework for the period, so scores cannot be entered.");
+        }
+        Map<String, Integer> nextSeq = new HashMap<>();
+        List<AssessmentEngine.Entry> entries = new ArrayList<>();
+        for (EntryRequest e : requested) {
+            int seq = e.seq() != null ? e.seq() : nextSeq.merge(e.item() + "|" + e.component(), 1, Integer::sum);
+            entries.add(new AssessmentEngine.Entry(e.item(), e.component(), seq, e.score(), e.level(), e.weight()));
+        }
+        FrameworkDefinition.Definition definition = frameworkService.usableDefinition(report.getRootTenantId(), report.getFrameworkId());
+        List<FrameworkValidator.Issue> issues = EntryValidator.check(definition, entries);
+        if (!issues.isEmpty()) {
+            String sample = String.join("; ", issues.stream().limit(3).map(i -> i.path() + ": " + i.message()).toList());
+            throw new BusinessException("ENTRIES_INVALID", "Some scores are not valid for this framework. " + sample);
+        }
+        report.setFrameworkEntries(entries);
+    }
+
+    /** Engine tính lại mọi mục + xếp loại từ điểm đã nhập và chuyên cần (luật 9: client không gửi điểm tổng). */
+    private void calculate(PeriodReport report, AcademicPeriod period) {
+        if (report.getFrameworkId() == null) return;
+        FrameworkDefinition.Definition definition = frameworkService.usableDefinition(report.getRootTenantId(), report.getFrameworkId());
+        List<AssessmentEngine.Entry> entries = report.getFrameworkEntries() == null ? List.of() : report.getFrameworkEntries();
+        try {
+            report.setFrameworkResults(engine.compute(definition, new AssessmentEngine.Input(entries,
+                    autoValueService.valuesFor(definition, report.getStudentId(), report.getClassId(),
+                            period.getStartDate(), period.getEndDate()), null)));
+        } catch (RuntimeException ex) {
+            throw new BusinessException("FRAMEWORK_INVALID", "The framework cannot be calculated: " + ex.getMessage());
+        }
+    }
+
+    /** Nộp được khi mọi mục phải chấm tay (bắt buộc) đã đủ dữ liệu. Mục AUTO thiếu dữ liệu (chưa có buổi nào) không chặn. */
+    private void assertFrameworkComplete(PeriodReport report) {
+        FrameworkDefinition.Definition definition = frameworkService.usableDefinition(report.getRootTenantId(), report.getFrameworkId());
+        AssessmentEngine.Output calc = report.getFrameworkResults();
+        List<String> missing = EntryValidator.gradableItems(definition).values().stream()
+                .filter(FrameworkDefinition.Item::isRequired)
+                .filter(i -> calc == null || calc.items().get(i.code()) == null
+                        || calc.items().get(i.code()).status() == AssessmentEngine.Status.INCOMPLETE)
+                .map(FrameworkDefinition.Item::code).toList();
+        if (!missing.isEmpty()) {
+            throw new BusinessException("REPORT_INCOMPLETE", "Finish grading before submitting. Missing: " + String.join(", ", missing));
+        }
+    }
+
     private void applyAiDraftAudit(PeriodReport report, String aiDraft, String savedComment) {
         if (aiDraft == null || aiDraft.isBlank()) return;
         report.setAiDraftUsed(true);
@@ -549,6 +630,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private ReportRevision.Content liveContent(PeriodReport r) {
         return ReportRevision.Content.builder()
                 .reportTemplateId(r.getReportTemplateId())
+                .frameworkId(r.getFrameworkId())
+                .frameworkEntries(r.getFrameworkEntries() == null ? new ArrayList<>() : new ArrayList<>(r.getFrameworkEntries()))
+                .frameworkResults(r.getFrameworkResults())
                 .level(r.getLevel())
                 .comment(r.getComment())
                 .results(r.getResults() == null ? new ArrayList<>() : new ArrayList<>(r.getResults()))
@@ -570,7 +654,10 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 r.getAiImprovements() == null ? List.of() : r.getAiImprovements(),
                 r.getAiNextSteps() == null ? List.of() : r.getAiNextSteps(),
                 scoresOf(r.getReportTemplateId(), r.getRootTenantId(), r.getResults()),
-                previousScores(r, period));
+                previousScores(r, period),
+                r.getFrameworkId(),
+                r.getFrameworkEntries() == null ? List.of() : r.getFrameworkEntries(),
+                r.getFrameworkResults());
     }
 
     /** Danh sách → summary cho cả lô: học viên, lớp, giáo viên, kỳ mỗi thứ 1 câu truy vấn. */
@@ -608,6 +695,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 ids(reports, PeriodReport::getTeacherId)), Teacher::getId);
         Map<Integer, AcademicPeriod> periods = byId(periodRepository.findAllById(ids(reports, PeriodReport::getPeriodId)), AcademicPeriod::getId);
         List<ReleasedPeriodReport> out = new ArrayList<>();
+        Map<Integer, com.fasterxml.jackson.databind.JsonNode> frameworks = new HashMap<>();
         for (PeriodReport r : reports) {
             ReportRevision snapshot = snapshots.get(r.getId());
             if (snapshot == null) continue;   // không thể xảy ra khi published_revision_no có giá trị; bỏ qua cho an toàn
@@ -623,7 +711,11 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                     c.getAiStrengths(), c.getAiImprovements(), c.getAiNextSteps(),
                     snapshot.getRevisionNo(), r.getReleasedAt(),
                     scoresOf(c.getReportTemplateId(), r.getRootTenantId(), c.getResults()),
-                    p == null ? List.of() : previousScores(r, p)));
+                    p == null ? List.of() : previousScores(r, p),
+                    c.getFrameworkId(),
+                    c.getFrameworkId() == null ? null : frameworks.computeIfAbsent(c.getFrameworkId(),
+                            id -> frameworkService.definitionTree(r.getRootTenantId(), id)),
+                    c.getFrameworkResults()));
         }
         return out;
     }

@@ -25,4 +25,6 @@ public interface AssessmentFrameworkRepository extends JpaRepository<AssessmentF
     int maxVersion(@Param("lineageId") UUID lineageId);
 
     List<AssessmentFramework> findByLineageIdAndStatus(UUID lineageId, FrameworkStatus status);
+
+    List<AssessmentFramework> findByRootTenantIdAndStatus(Integer rootTenantId, FrameworkStatus status);
 }

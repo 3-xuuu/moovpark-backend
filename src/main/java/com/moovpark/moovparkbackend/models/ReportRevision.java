@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
 import com.moovpark.moovparkbackend.models.enums.RevisionAction;
 import jakarta.persistence.*;
 import lombok.*;
@@ -62,6 +63,11 @@ public class ReportRevision {
     @Builder
     public static class Content {
         private Integer reportTemplateId;
+        /** Khung đánh giá + điểm nhập + kết quả tính tại thời điểm này (V56); null với phiếu theo mẫu cũ. */
+        private Integer frameworkId;
+        @Builder.Default
+        private List<AssessmentEngine.Entry> frameworkEntries = new ArrayList<>();
+        private AssessmentEngine.Output frameworkResults;
         private String level;
         private String comment;
         @Builder.Default

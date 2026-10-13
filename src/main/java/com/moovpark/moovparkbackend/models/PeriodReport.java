@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
 import com.moovpark.moovparkbackend.models.enums.ReportStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -48,6 +49,21 @@ public class PeriodReport extends BaseEntity {
     /** Mẫu đánh giá đang dùng (thay bằng phiên bản khung ở H2). */
     @Column(name = "report_template_id")
     private Integer reportTemplateId;
+
+    /** Phiên bản khung đánh giá của phiếu (V56); null = phiếu theo mẫu cũ. Chốt lúc tạo phiếu, không đổi. */
+    @Column(name = "framework_id")
+    private Integer frameworkId;
+
+    /** Điểm / mức giáo viên nhập theo mục của khung. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "framework_entries", columnDefinition = "TEXT")
+    @Builder.Default
+    private List<AssessmentEngine.Entry> frameworkEntries = new ArrayList<>();
+
+    /** Kết quả do engine tính từ {@link #frameworkEntries}; client không bao giờ gửi (luật 9). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "framework_results", columnDefinition = "TEXT")
+    private AssessmentEngine.Output frameworkResults;
 
     @Column(length = 50)
     private String level;

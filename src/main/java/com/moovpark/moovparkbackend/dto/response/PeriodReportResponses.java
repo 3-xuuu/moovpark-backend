@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore;
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import com.moovpark.moovparkbackend.models.enums.ReportStatus;
@@ -52,7 +54,11 @@ public final class PeriodReportResponses {
             List<String> aiNextSteps,
             List<SectionScore> sectionScores,
             /** Radar của phiếu đã phát hành gần nhất kỳ trước (cùng học viên + chương trình). Rỗng = chưa có. */
-            List<SectionScore> sectionScoresPrevious
+            List<SectionScore> sectionScoresPrevious,
+            /** Khung đánh giá của phiếu (null = phiếu theo mẫu cũ), điểm đã nhập và kết quả BE tính. */
+            Integer frameworkId,
+            List<AssessmentEngine.Entry> entries,
+            AssessmentEngine.Output calc
     ) {}
 
     /**
@@ -78,7 +84,11 @@ public final class PeriodReportResponses {
             Integer revisionNo,
             LocalDateTime releasedAt,
             List<SectionScore> sectionScores,
-            List<SectionScore> sectionScoresPrevious
+            List<SectionScore> sectionScoresPrevious,
+            /** Khung (nhãn, thang, cây mục) và kết quả tính của BẢN CHỤP đã phát hành; null với phiếu theo mẫu cũ. */
+            Integer frameworkId,
+            JsonNode framework,
+            AssessmentEngine.Output calc
     ) {}
 
     public record RevisionResponse(
@@ -89,7 +99,8 @@ public final class PeriodReportResponses {
             Integer actorUserId,
             LocalDateTime createdAt,
             String comment,
-            List<ReportDetailInfo> results
+            List<ReportDetailInfo> results,
+            AssessmentEngine.Output calc
     ) {}
 
     /** Kết quả tạo nháp hàng loạt cho một lớp trong kỳ. */

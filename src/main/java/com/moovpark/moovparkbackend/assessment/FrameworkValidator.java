@@ -206,7 +206,13 @@ public final class FrameworkValidator {
                 else expression(item.expression(), path + ".expression");
             }
             case GROUP -> group(item, path, scale);
-            case AUTO, COMMENT -> { /* không ràng buộc thêm */ }
+            case AUTO -> {
+                if (item.source() == null || !AutoSources.ALL.contains(item.source())) {
+                    issue(path, "UNKNOWN_SOURCE", "Auto item '" + item.code() + "' needs a source, one of: "
+                            + String.join(", ", new java.util.TreeSet<>(AutoSources.ALL)) + ".");
+                }
+            }
+            case COMMENT -> { /* không ràng buộc thêm */ }
         }
     }
 

@@ -190,6 +190,15 @@ class FrameworkValidatorTest {
     }
 
     @Test
+    @DisplayName("Mục AUTO cần nguồn hợp lệ")
+    void autoItemsNeedAKnownSource() {
+        assertThat(codes(validate(framework("{\"code\":\"a\",\"type\":\"AUTO\",\"scale\":\"s\"}")))).contains("UNKNOWN_SOURCE");
+        assertThat(codes(validate(framework("{\"code\":\"a\",\"type\":\"AUTO\",\"scale\":\"s\",\"source\":\"weather.rain\"}"))))
+                .contains("UNKNOWN_SOURCE");
+        assertThat(validate(framework("{\"code\":\"a\",\"type\":\"AUTO\",\"scale\":\"s\",\"source\":\"attendance.present_pct\"}"))).isEmpty();
+    }
+
+    @Test
     @DisplayName("Khung rỗng và khung không có mục bị từ chối")
     void emptyFrameworks() {
         assertThat(codes(FrameworkValidator.validate(null))).containsExactly("EMPTY");

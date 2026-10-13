@@ -22,4 +22,11 @@ public class ClassPeriod extends BaseEntity {
 
     @Column(name = "period_id", nullable = false)
     private Integer periodId;
+
+    /**
+     * Khung đánh giá đã chốt cho lớp trong kỳ (V56): đặt lúc kỳ sang GRADING từ khung đã công bố của khoá; phiếu của lớp trong
+     * kỳ tính theo đúng phiên bản này dù sau đó khung có phiên bản mới. Null = lớp chưa có khung (dùng mẫu cũ).
+     */
+    @Column(name = "framework_id")
+    private Integer frameworkId;
 }

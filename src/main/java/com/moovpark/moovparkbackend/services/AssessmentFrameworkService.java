@@ -182,6 +182,29 @@ public class AssessmentFrameworkService {
 
     // ═════════════════════════ dùng cho phiếu (H2b) ═════════════════════════
 
+    /**
+     * Khung đã công bố áp cho một khoá: khung gắn đúng khoá đó, nếu không có thì khung dùng chung (không gắn khoá). Nhiều khung
+     * cùng khớp thì lấy khung mới công bố nhất. Dùng lúc kỳ sang GRADING để chốt khung cho từng lớp.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Integer> resolvePublishedFor(Integer rootTenantId, Integer courseId) {
+        List<AssessmentFramework> published = frameworkRepository.findByRootTenantIdAndStatus(rootTenantId, FrameworkStatus.PUBLISHED);
+        java.util.Comparator<AssessmentFramework> newest = java.util.Comparator.comparing(
+                (AssessmentFramework f) -> f.getPublishedAt() == null ? LocalDateTime.MIN : f.getPublishedAt())
+                .thenComparing(AssessmentFramework::getId);
+        return published.stream()
+                .filter(f -> courseId != null && courseId.equals(f.getCourseId()))
+                .max(newest)
+                .or(() -> published.stream().filter(f -> f.getCourseId() == null).max(newest))
+                .map(AssessmentFramework::getId);
+    }
+
+    /** Nội dung khung dạng JSON cho view phụ huynh / PDF (nhãn, thang, cây mục). */
+    @Transactional(readOnly = true)
+    public JsonNode definitionTree(Integer rootTenantId, Integer frameworkId) {
+        return tree(load(rootTenantId, frameworkId).getDefinition());
+    }
+
     /** Khung phải thuộc trung tâm, đã công bố hoặc đã lưu trữ (không phải nháp) mới gắn được vào kỳ / phiếu. */
     @Transactional(readOnly = true)
     public Definition usableDefinition(Integer rootTenantId, Integer frameworkId) {
