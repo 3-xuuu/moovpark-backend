@@ -671,6 +671,14 @@ public class Endpoints {
     };
 
     /**
+     * Khung đánh giá tuỳ biến (học bạ H2). Mọi nhân sự và giáo viên của chuỗi đọc được; chỉ trung tâm mẹ soạn / công bố —
+     * từng thao tác siết thêm bằng {@code @PreAuthorize} và kiểm persona trong controller.
+     */
+    public static final String[] ASSESSMENT_FRAMEWORK_ROUTES = {
+            "/api/assessment-frameworks", "/api/assessment-frameworks/**",
+    };
+
+    /**
      * Phiếu kỳ — học bạ (H1). Nhân sự học vụ, chủ và giáo viên soạn / duyệt; phụ huynh đọc qua {@code /api/app/period-reports}
      * (đã thuộc MOBILE_APP_ROUTES). Từng thao tác siết thêm bằng {@code @PreAuthorize} và kiểm persona trong service.
      */
