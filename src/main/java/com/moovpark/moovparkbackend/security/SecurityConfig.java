@@ -337,6 +337,8 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACADEMIC", "TEACHER")
                         .requestMatchers(Endpoints.ASSESSMENT_FRAMEWORK_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACADEMIC", "TEACHER")
+                        .requestMatchers(Endpoints.ADMISSION_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "TEACHER")
                         .requestMatchers(Endpoints.ENROLLMENT_CHANGE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACADEMIC")
                         .requestMatchers(Endpoints.PERIOD_REPORT_ROUTES)

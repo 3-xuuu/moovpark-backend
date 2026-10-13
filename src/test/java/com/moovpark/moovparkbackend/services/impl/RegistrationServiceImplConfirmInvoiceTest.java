@@ -123,6 +123,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 mock(com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup.class),
                 enrollmentService,
                 mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class),
+                mock(com.moovpark.moovparkbackend.services.LeadFunnelService.class),
                 mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class));
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");

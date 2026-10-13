@@ -136,6 +136,8 @@ public class Endpoints {
             // Form tư vấn trên trang tenant đẩy thẳng vào phễu (trước 2026-07-10 là
             // /consultations, một bảng riêng không gán được SALES — đã gộp vào leads).
             "/api/public/tenants/{slug}/leads",
+            // Đặt học thử công khai (L3): tạo lead + chiếm một chỗ của buổi; honeypot + rate limit trong controller.
+            "/api/public/tenants/{slug}/trial-bookings",
             // Webhook fanpage/Zalo: permitAll ở Security, xác thực bằng HMAC-SHA256
             //   với partners.intake_token trong controller (giống VNPAY IPN).
             "/api/public/tenants/{slug}/leads/webhook",
@@ -684,6 +686,14 @@ public class Endpoints {
      */
     public static final String[] PERIOD_REPORT_ROUTES = {
             "/api/period-reports", "/api/period-reports/**",
+    };
+
+    /**
+     * Tuyển sinh có lịch (L3): kiểm tra đầu vào + học thử. Nhân sự tuyển sinh đặt lịch trên lead; giáo viên chỉ chấm test /
+     * điểm danh / nhận xét học thử của chính mình. Từng thao tác siết thêm bằng {@code @PreAuthorize} và {@code AdmissionAccess}.
+     */
+    public static final String[] ADMISSION_ROUTES = {
+            "/api/admissions", "/api/admissions/**",
     };
 
     /** Bảo lưu / chuyển lớp / xem trước nghỉ học (L2): chủ, lễ tân, học vụ. */

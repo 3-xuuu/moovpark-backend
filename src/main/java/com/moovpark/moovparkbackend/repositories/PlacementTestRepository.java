@@ -1,0 +1,27 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.PlacementTest;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Repository
+public interface PlacementTestRepository extends JpaRepository<PlacementTest, Integer> {
+
+    List<PlacementTest> findByLeadIdOrderByScheduledAtDescIdDesc(Integer leadId);
+
+    /** Test chưa diễn ra trong cây tenant (chi nhánh: chỉ node mình), cho màn lịch. */
+    @Query("""
+            SELECT t FROM PlacementTest t
+            WHERE t.rootTenantId = :rootId AND (:branchId IS NULL OR t.partnerId = :branchId)
+              AND t.status = com.moovpark.moovparkbackend.models.enums.PlacementTestStatus.SCHEDULED
+              AND t.scheduledAt >= :from
+            ORDER BY t.scheduledAt ASC
+            """)
+    List<PlacementTest> findUpcoming(@Param("rootId") Integer rootId, @Param("branchId") Integer branchId,
+                                     @Param("from") LocalDateTime from);
+}

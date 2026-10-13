@@ -96,6 +96,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final RegistrationPaymentCleanup paymentCleanup;
     private final EnrollmentService enrollmentService;
     private final LeadRepository leadRepository;
+    private final com.moovpark.moovparkbackend.services.LeadFunnelService leadFunnelService;
     private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
 
     /** Đơn đã duyệt giữ chỗ bao lâu để chờ tiền (giờ). Mặc định 72; chính sách học vụ theo trung tâm thay thế ở H3. */
@@ -489,6 +490,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         notifyParent(request, ParentNotificationI18n.Key.REG_REJECTED_TITLE,
                 ParentNotificationI18n.Key.REG_REJECTED_BODY, reason == null ? "" : reason);
         // Từ chối một đơn đang giữ chỗ cho lời mời hàng chờ thì chỗ đó chuyển cho người kế.
+        reopenLeadAfterLostSeat(request, "the order was rejected: " + (reason == null ? "" : reason));
         seatWaitlistService.offerFreeSeats(request.getClassId());
         log.info("Registration rejected: id={}", requestId);
     }
@@ -520,6 +522,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         int charges = paymentCleanup.cancelOpenChargesAndIntents(requestId);
         notifyParent(request, ParentNotificationI18n.Key.REG_CANCELLED_TITLE,
                 ParentNotificationI18n.Key.REG_CANCELLED_BODY, reason.strip());
+        reopenLeadAfterLostSeat(request, "the order was cancelled: " + reason.strip());
         seatWaitlistService.offerFreeSeats(request.getClassId());
         log.info("Registration cancelled while awaiting payment: id={}, cancelledCharges={}", requestId, charges);
     }
@@ -551,7 +554,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         registrationRepository.save(request);
         int charges = paymentCleanup.cancelOpenChargesAndIntents(requestId);
         notifyParent(request, ParentNotificationI18n.Key.REG_EXPIRED_TITLE, ParentNotificationI18n.Key.REG_EXPIRED_BODY);
-        reopenLeadAfterLostSeat(request);
+        reopenLeadAfterLostSeat(request, "the seat hold expired without payment.");
         seatWaitlistService.offerFreeSeats(request.getClassId());
         log.info("Seat hold expired: registration={}, cancelledCharges={}", requestId, charges);
         return true;
@@ -601,15 +604,9 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         return request;
     }
 
-    /** Lead đã chốt nhưng đơn hết hạn không trả tiền → quay về "đã tư vấn" để SALES chăm tiếp. */
-    private void reopenLeadAfterLostSeat(RegistrationRequest request) {
-        if (request.getLeadId() == null) return;
-        leadRepository.findById(request.getLeadId()).ifPresent(lead -> {
-            if (lead.getStage() == com.moovpark.moovparkbackend.models.enums.LeadStage.WON) {
-                lead.setStage(com.moovpark.moovparkbackend.models.enums.LeadStage.CONSULTED);
-                leadRepository.save(lead);
-            }
-        });
+    /** Lead đã chốt nhưng đơn không đi tới nhập học (hết hạn / huỷ / từ chối) → quay về "đã tư vấn" + việc gọi lại cho SALES.*/
+    private void reopenLeadAfterLostSeat(RegistrationRequest request, String reason) {
+        leadFunnelService.returnToConsulted(request.getLeadId(), reason);
     }
 
     @Override
@@ -1218,6 +1215,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Rich Domain: entity enforces PAID → CONFIRMED transition
         registration.confirmPayment();
         registrationRepository.save(registration);
+        leadFunnelService.markEnrolled(registration.getLeadId());
 
         // Đơn đã thu tiền → mọi link thanh toán còn chờ của đơn (và của phiếu thu) hết nghĩa. Không huỷ thì app
         // phụ huynh vẫn hiện "khoản cần trả", và trả thêm lần nữa là tiền vào cổng mà không có hoá đơn (B3).

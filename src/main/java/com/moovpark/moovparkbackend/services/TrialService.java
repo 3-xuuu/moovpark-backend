@@ -1,0 +1,323 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.dto.request.AdmissionRequests.PublicTrialBookingRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.PublicLeadRequest;
+import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.PublicTrialBookingResult;
+import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.TrialBookingDto;
+import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.TrialSlot;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.Course;
+import com.moovpark.moovparkbackend.models.Lead;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.TrialBooking;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.LeadStage;
+import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
+import com.moovpark.moovparkbackend.models.enums.TrialBookingStatus;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import com.moovpark.moovparkbackend.repositories.LeadRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.TrialBookingRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Học thử (docs/VONG_DOI_HOC_VIEN_PLAN.md L3, §4.1, Q8): một lead vào MỘT BUỔI THẬT của lớp bật {@code allow_trial}, chiếm
+ * một chỗ của buổi đó. Sau buổi, giáo viên điểm danh và ghi nhận xét ngắn + đề xuất khoá; nhận xét ở lại lead, không vào học bạ.
+ *
+ * <p>Đặt học thử đưa lead tới HỌC THỬ. Không đến thì nhắc SALES gọi lại. Chưa có thẻ vào một lần ở cổng: lượt học thử dựa
+ * vào danh sách của giáo viên. Tham số mặc định theo code cho tới khi có chính sách học vụ theo trung tâm (H3).</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class TrialService {
+
+    private final TrialBookingRepository bookingRepository;
+    private final ClassScheduleRepository scheduleRepository;
+    private final ClassRepository classRepository;
+    private final CourseRepository courseRepository;
+    private final PartnerRepository partnerRepository;
+    private final LeadRepository leadRepository;
+    private final LeadService leadService;
+    private final LeadFunnelService funnel;
+    private final SeatWaitlistService seatWaitlistService;
+    private final AdmissionAccess access;
+    private final PublicWebsitePolicy publicWebsitePolicy;
+
+    /** Số lượt học thử còn sống tối đa mỗi lead (0 = không giới hạn). */
+    @Value("${app.trial.max-per-lead:1}")
+    private int maxPerLead;
+
+    /** Chỉ cho đặt trước ngần này ngày. */
+    @Value("${app.trial.window-days:30}")
+    private int windowDays;
+
+    /** Lượt học thử có tính vào sĩ số của buổi không. */
+    @Value("${app.trial.counts-capacity:true}")
+    private boolean countsCapacity;
+
+    // ───────────────────────────── lớp bật học thử ─────────────────────────────
+
+    /** Bật / tắt học thử cho lớp. Tắt khi đã có lượt đặt còn sống thì từ chối: huỷ các lượt đó trước. */
+    @Transactional
+    public void setAllowTrial(Integer classId, boolean allow, Integer rootTenantId, Integer branchId) {
+        ClassEntity clazz = classRepository.findByIdForUpdate(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        if (!rootTenantId.equals(rootOf(clazz.getPartnerId())) || (branchId != null && branchId != clazz.getPartnerId())) {
+            throw new ResourceNotFoundException("Class not found.");
+        }
+        if (!allow && clazz.isAllowTrial()) {
+            boolean live = scheduleRepository.findByClassId(classId).stream()
+                    .anyMatch(s -> bookingRepository.findByClassScheduleIdOrderByIdAsc(s.getId()).stream()
+                            .anyMatch(b -> b.getStatus() == TrialBookingStatus.BOOKED));
+            if (live) {
+                throw new BusinessException("TRIAL_BOOKINGS_EXIST", "Cancel the upcoming trial bookings of this class first.");
+            }
+        }
+        clazz.setAllowTrial(allow);
+        classRepository.save(clazz);
+    }
+
+    // ───────────────────────────── buổi còn nhận học thử ─────────────────────────────
+
+    /** @param branchId null = cả cây của trung tâm mẹ; khác null = chỉ node đó */
+    @Transactional(readOnly = true)
+    public List<TrialSlot> slots(Integer rootTenantId, Integer branchId, Integer courseId) {
+        LocalDate today = LocalDate.now();
+        List<TrialSlot> out = new ArrayList<>();
+        for (ClassSchedule s : scheduleRepository.findTrialCandidates(
+                rootTenantId, branchId, courseId, today, today.plusDays(windowDays))) {
+            if (!startOf(s).isAfter(LocalDateTime.now())) continue;
+            Integer left = seatsLeft(s, s.getClassEntity());
+            if (left != null && left <= 0) continue;
+            out.add(slotOf(s, s.getClassEntity(), left));
+        }
+        return out;
+    }
+
+    // ───────────────────────────── đặt / huỷ ─────────────────────────────
+
+    /** Lead đã được caller kiểm quyền ghi (LeadService#writableLead). */
+    @Transactional
+    public TrialBookingDto book(Lead lead, Integer scheduleId, Integer actorUserId, Integer actorStaffId) {
+        if (lead.getStage() == LeadStage.LOST) {
+            throw new BusinessException("LEAD_LOST", "This lead is marked lost. Reopen it before booking a trial.");
+        }
+        if (lead.getEnrolledAt() != null) {
+            throw new BusinessException("LEAD_ENROLLED", "This child is already enrolled.");
+        }
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        ClassEntity clazz = classRepository.findByIdForUpdate(schedule.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        Integer rootId = rootOf(clazz.getPartnerId());
+        if (!rootId.equals(rootOf(lead.getAssignedPartnerId()))) {
+            throw new ResourceNotFoundException("Schedule not found.");
+        }
+        if (!clazz.isAllowTrial() || clazz.getClosedAt() != null) {
+            throw new BusinessException("TRIAL_NOT_ALLOWED", "This class does not accept trial students.");
+        }
+        if (schedule.getStatus() != null && schedule.getStatus() != ScheduleStatus.SCHEDULED) {
+            throw new BusinessException("TRIAL_SESSION_UNAVAILABLE", "This session is not open for a trial.");
+        }
+        if (!startOf(schedule).isAfter(LocalDateTime.now())) {
+            throw new BusinessException("TRIAL_SESSION_STARTED", "This session has already started.");
+        }
+        if (schedule.getDate().isAfter(LocalDate.now().plusDays(windowDays))) {
+            throw new BusinessException("TRIAL_TOO_FAR", "Trials can be booked up to " + windowDays + " days ahead.");
+        }
+        if (bookingRepository.existsByLeadIdAndClassScheduleIdAndStatusIn(lead.getId(), scheduleId,
+                List.of(TrialBookingStatus.BOOKED, TrialBookingStatus.ATTENDED, TrialBookingStatus.CONVERTED))) {
+            throw new BusinessException("TRIAL_ALREADY_BOOKED", "This child already has a trial in this session.");
+        }
+        if (maxPerLead > 0 && bookingRepository.countUsedByLead(lead.getId()) >= maxPerLead) {
+            throw new BusinessException("TRIAL_LIMIT", "This child has already used the free trial.");
+        }
+        Integer left = seatsLeft(schedule, clazz);
+        if (left != null && left <= 0) {
+            throw new BusinessException("CLASS_FULL", "This session has no free seat.");
+        }
+        TrialBooking booking = bookingRepository.save(TrialBooking.builder()
+                .rootTenantId(rootId).partnerId(clazz.getPartnerId()).leadId(lead.getId())
+                .classId(clazz.getId()).classScheduleId(schedule.getId()).createdByUserId(actorUserId).build());
+        funnel.advance(lead, LeadStage.TRIAL, actorStaffId,
+                "A trial was booked in " + clazz.getClassName() + " on " + schedule.getDate() + ".");
+        log.info("Trial booked: id={}, lead={}, schedule={}", booking.getId(), lead.getId(), scheduleId);
+        return toDto(booking, lead, schedule, clazz);
+    }
+
+    /**
+     * Phụ huynh tự đặt từ website / chat: tạo lead mới (nguồn web) rồi đặt. Lead về đúng node của lớp. Website tạm ngưng thì
+     * không nhận (cùng luật với form lead công khai).
+     */
+    @Transactional
+    public PublicTrialBookingResult bookPublic(String slug, PublicTrialBookingRequest req) {
+        ClassSchedule schedule = scheduleRepository.findById(req.scheduleId())
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        ClassEntity clazz = classRepository.findById(schedule.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        Partner root = publicWebsitePolicy.requireOpenPublicSite(slug);
+        if (!root.getId().equals(rootOf(clazz.getPartnerId()))) throw new ResourceNotFoundException("Schedule not found.");
+        if ((req.parentPhone() == null || req.parentPhone().isBlank()) && (req.parentEmail() == null || req.parentEmail().isBlank())) {
+            throw new BusinessException("CONTACT_REQUIRED", "Enter a phone number or an email so the school can reach you.");
+        }
+        Integer branchId = clazz.getPartnerId() == root.getId() ? null : clazz.getPartnerId();
+        Integer leadId = leadService.submitPublicLead(slug, PublicLeadRequest.builder()
+                .parentName(req.parentName()).parentPhone(req.parentPhone()).parentEmail(req.parentEmail())
+                .childName(req.childName()).source("WEB_FORM").note(req.note())
+                .interests("Trial class").branchId(branchId).build());
+        Lead lead = leadRepository.findById(leadId).orElseThrow();
+        TrialBookingDto booking = book(lead, req.scheduleId(), null, null);
+        return new PublicTrialBookingResult(booking.id(),
+                slotOf(schedule, clazz, seatsLeft(schedule, clazz)));
+    }
+
+    @Transactional
+    public TrialBookingDto cancel(Integer bookingId, User user) {
+        TrialBooking booking = loadForRecord(bookingId, user);
+        if (booking.getStatus() != TrialBookingStatus.BOOKED) {
+            throw new BusinessException("TRIAL_NOT_BOOKED", "Only an upcoming trial can be cancelled.");
+        }
+        booking.setStatus(TrialBookingStatus.CANCELLED);
+        bookingRepository.save(booking);
+        return toDto(booking);
+    }
+
+    // ───────────────────────────── sau buổi học thử ─────────────────────────────
+
+    /** Điểm danh buổi thử: đến hoặc vắng. Vắng thì nhắc SALES gọi lại; chỉ ghi được từ lúc buổi bắt đầu. */
+    @Transactional
+    public TrialBookingDto markAttendance(Integer bookingId, TrialBookingStatus status, User user) {
+        if (status != TrialBookingStatus.ATTENDED && status != TrialBookingStatus.NO_SHOW) {
+            throw new BusinessException("TRIAL_BAD_STATUS", "Attendance must be ATTENDED or NO_SHOW.");
+        }
+        TrialBooking booking = loadForRecord(bookingId, user);
+        if (booking.getStatus() == TrialBookingStatus.CANCELLED || booking.getStatus() == TrialBookingStatus.CONVERTED) {
+            throw new BusinessException("TRIAL_NOT_OPEN", "This trial can no longer be changed.");
+        }
+        ClassSchedule schedule = scheduleRepository.findById(booking.getClassScheduleId()).orElseThrow();
+        if (startOf(schedule).isAfter(LocalDateTime.now())) {
+            throw new BusinessException("TRIAL_NOT_STARTED", "The session has not started yet.");
+        }
+        booking.setStatus(status);
+        bookingRepository.save(booking);
+        if (status == TrialBookingStatus.NO_SHOW) {
+            leadRepository.findById(booking.getLeadId()).ifPresent(lead -> {
+                lead.setNextFollowUpAt(LocalDateTime.now());
+                leadRepository.save(lead);
+                funnel.note(lead, null, "The child did not come to the trial on " + schedule.getDate() + ". Call the parent to rebook.");
+            });
+        }
+        return toDto(booking);
+    }
+
+    /** Nhận xét ngắn + đề xuất khoá của giáo viên. Chỉ sau khi đã điểm danh có mặt. */
+    @Transactional
+    public TrialBookingDto recordFeedback(Integer bookingId, String feedback, Integer recommendedCourseId, User user) {
+        TrialBooking booking = loadForRecord(bookingId, user);
+        if (booking.getStatus() != TrialBookingStatus.ATTENDED && booking.getStatus() != TrialBookingStatus.CONVERTED) {
+            throw new BusinessException("TRIAL_NOT_ATTENDED", "Mark the child as attended before writing feedback.");
+        }
+        if (recommendedCourseId != null) {
+            Course course = courseRepository.findById(recommendedCourseId)
+                    .orElseThrow(() -> new BusinessException("COURSE_NOT_FOUND", "Course not found."));
+            if (!booking.getRootTenantId().equals(rootOf(course.getPartnerId()))) {
+                throw new BusinessException("COURSE_NOT_FOUND", "Course not found.");
+            }
+        }
+        booking.setTeacherFeedback(feedback.strip());
+        booking.setRecommendedCourseId(recommendedCourseId);
+        booking.setFeedbackByUserId(user.getId());
+        booking.setFeedbackAt(LocalDateTime.now());
+        bookingRepository.save(booking);
+        leadRepository.findById(booking.getLeadId()).ifPresent(lead ->
+                funnel.note(lead, null, "Trial feedback from the teacher: " + feedback.strip()));
+        return toDto(booking);
+    }
+
+    // ───────────────────────────── đọc ─────────────────────────────
+
+    @Transactional(readOnly = true)
+    public List<TrialBookingDto> forLead(Lead lead) {
+        return bookingRepository.findByLeadIdOrderByIdDesc(lead.getId()).stream().map(this::toDto).toList();
+    }
+
+    /** Danh sách học thử của một buổi, cho giáo viên / học vụ. */
+    @Transactional(readOnly = true)
+    public List<TrialBookingDto> forSchedule(Integer scheduleId, User user) {
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        ClassEntity clazz = classRepository.findById(schedule.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        access.assertCanView(user, rootOf(clazz.getPartnerId()), clazz.getPartnerId(), schedule.getTeacherId());
+        return bookingRepository.findByClassScheduleIdOrderByIdAsc(scheduleId).stream()
+                .filter(b -> b.getStatus() != TrialBookingStatus.CANCELLED)
+                .map(this::toDto).toList();
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private TrialBooking loadForRecord(Integer bookingId, User user) {
+        TrialBooking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(() -> new ResourceNotFoundException("Trial booking not found."));
+        ClassSchedule schedule = scheduleRepository.findById(booking.getClassScheduleId()).orElse(null);
+        access.assertCanRecord(user, booking.getRootTenantId(), booking.getPartnerId(), booking.getLeadId(),
+                schedule == null ? null : schedule.getTeacherId());
+        return booking;
+    }
+
+    /** Chỗ còn lại của buổi: sĩ số − chỗ đang bị chiếm của lớp − học thử đã đặt. null = lớp không giới hạn. */
+    private Integer seatsLeft(ClassSchedule schedule, ClassEntity clazz) {
+        if (clazz.getCapacity() == null || clazz.getCapacity() <= 0) return null;
+        long taken = seatWaitlistService.seatsTaken(clazz.getId())
+                + (countsCapacity ? bookingRepository.countHeldBySchedule(schedule.getId()) : 0);
+        return (int) (clazz.getCapacity() - taken);
+    }
+
+    private TrialSlot slotOf(ClassSchedule s, ClassEntity c, Integer left) {
+        return new TrialSlot(s.getId(), c.getId(), c.getClassName(), c.getCourseId(), titleOf(c.getCourseId()),
+                c.getPartnerId(), s.getDate(), s.getStartTime(), s.getEndTime(), left);
+    }
+
+    private TrialBookingDto toDto(TrialBooking b) {
+        return toDto(b, leadRepository.findById(b.getLeadId()).orElse(null),
+                scheduleRepository.findById(b.getClassScheduleId()).orElse(null),
+                classRepository.findById(b.getClassId()).orElse(null));
+    }
+
+    private TrialBookingDto toDto(TrialBooking b, Lead lead, ClassSchedule schedule, ClassEntity clazz) {
+        return new TrialBookingDto(b.getId(), b.getLeadId(), lead == null ? null : lead.getParentName(),
+                lead == null ? null : lead.getChildName(), b.getClassId(), clazz == null ? null : clazz.getClassName(),
+                b.getClassScheduleId(), schedule == null ? null : schedule.getDate(),
+                schedule == null ? null : schedule.getStartTime(), schedule == null ? null : schedule.getEndTime(),
+                b.getStatus(), b.getTeacherFeedback(), b.getRecommendedCourseId(), titleOf(b.getRecommendedCourseId()),
+                b.getFeedbackAt());
+    }
+
+    private String titleOf(Integer courseId) {
+        return courseId == null ? null : courseRepository.findById(courseId).map(Course::getTitle).orElse(null);
+    }
+
+    private Integer rootOf(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(Partner::resolveTenantRootId).orElse(partnerId);
+    }
+
+    private static LocalDateTime startOf(ClassSchedule schedule) {
+        return LocalDateTime.of(schedule.getDate(), schedule.getStartTime() == null ? LocalTime.MIDNIGHT : schedule.getStartTime());
+    }
+}

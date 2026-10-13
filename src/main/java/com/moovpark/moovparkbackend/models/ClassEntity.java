@@ -73,6 +73,11 @@ public class ClassEntity extends BaseEntity {
     private com.moovpark.moovparkbackend.models.enums.ClassMode classMode =
             com.moovpark.moovparkbackend.models.enums.ClassMode.COHORT;
 
+    /** Lớp cho phép học thử (V58): mới nhận được lượt học thử vào các buổi của lớp. */
+    @Column(name = "allow_trial", nullable = false)
+    @Builder.Default
+    private boolean allowTrial = false;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

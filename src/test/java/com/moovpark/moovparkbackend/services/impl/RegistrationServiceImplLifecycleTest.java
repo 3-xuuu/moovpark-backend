@@ -90,6 +90,7 @@ class RegistrationServiceImplLifecycleTest {
                 tenantLanguageService, mock(BankAccountService.class), mock(CallerContextService.class),
                 mock(FinanceSettingsService.class), quotaValidator, paymentCleanup, enrollmentService,
                 mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class),
+                mock(com.moovpark.moovparkbackend.services.LeadFunnelService.class),
                 mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class));
 
         student = new Student();

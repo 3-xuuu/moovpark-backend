@@ -771,6 +771,18 @@ public class LeadServiceImpl implements LeadService {
     @Override
     @Transactional
     public void submitPublic(String slug, PublicLeadRequest request) {
+        submitPublicLead(slug, request);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Lead writableLead(User user, Integer id) {
+        return loadWritable(callerContextService.resolve(user), id);
+    }
+
+    @Override
+    @Transactional
+    public Integer submitPublicLead(String slug, PublicLeadRequest request) {
         // Form này SỐNG TRÊN website của tenant → website tạm ngưng thì form cũng không
         // nhận nữa. Webhook fanpage/Zalo (submitFromWebhook) CỐ Ý không đi qua luật này:
         // nó không nằm trên website, xác thực bằng intake_token riêng của tenant, và là
@@ -805,6 +817,7 @@ public class LeadServiceImpl implements LeadService {
         recordEvent(lead, null, LeadStage.NEW, null);
 
         notifyUnassignedAtNode(lead);
+        return lead.getId();
     }
 
     @Override

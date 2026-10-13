@@ -84,6 +84,15 @@ public interface LeadService {
     /** Intake public (form/fanpage/Zalo) theo slug tenant — không auth. */
     void submitPublic(String slug, PublicLeadRequest request);
 
+    /** Như {@link #submitPublic} nhưng trả id lead vừa tạo (đặt lịch học thử công khai cần gắn lượt học thử vào lead đó). */
+    Integer submitPublicLead(String slug, PublicLeadRequest request);
+
+    /**
+     * Lead mà caller được GHI: cùng luật phạm vi với mọi thao tác ghi lead (owner phủ cả cây, staff chỉ lead gán cho mình,
+     * lead của đối tác vận hành chỉ xem). Dùng cho đặt lịch kiểm tra đầu vào / học thử trên lead.
+     */
+    com.moovpark.moovparkbackend.models.Lead writableLead(User user, Integer id);
+
     /** Authenticated parent CTA from an approved growth profile. Returns the new CRM lead ID. */
     Integer submitGrowthProfileConsultation(Integer ownerPartnerId, String parentName, String parentPhone,
                                              String parentEmail, String childName, String courseTitle,

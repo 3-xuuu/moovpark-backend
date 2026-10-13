@@ -1,0 +1,47 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.TrialBooking;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface TrialBookingRepository extends JpaRepository<TrialBooking, Integer> {
+
+    List<TrialBooking> findByLeadIdOrderByIdDesc(Integer leadId);
+
+    List<TrialBooking> findByClassScheduleIdOrderByIdAsc(Integer classScheduleId);
+
+    @Query("SELECT b FROM TrialBooking b WHERE b.id = :id")
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<TrialBooking> findByIdForUpdate(@Param("id") Integer id);
+
+    /** Số chỗ buổi này đang bị học thử chiếm. */
+    @Query("""
+            SELECT COUNT(b) FROM TrialBooking b
+            WHERE b.classScheduleId = :scheduleId
+              AND b.status IN (com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.BOOKED,
+                               com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.ATTENDED,
+                               com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.CONVERTED)
+            """)
+    long countHeldBySchedule(@Param("scheduleId") Integer scheduleId);
+
+    /** Lượt học thử của lead chưa bị huỷ / vắng (tính vào hạn mức mỗi lead). */
+    @Query("""
+            SELECT COUNT(b) FROM TrialBooking b
+            WHERE b.leadId = :leadId
+              AND b.status IN (com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.BOOKED,
+                               com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.ATTENDED,
+                               com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.CONVERTED)
+            """)
+    long countUsedByLead(@Param("leadId") Integer leadId);
+
+    boolean existsByLeadIdAndClassScheduleIdAndStatusIn(Integer leadId, Integer classScheduleId,
+            java.util.Collection<com.moovpark.moovparkbackend.models.enums.TrialBookingStatus> statuses);
+}

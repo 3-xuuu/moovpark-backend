@@ -120,6 +120,10 @@ public class Lead {
     @Column(name = "last_activity_at")
     private LocalDateTime lastActivityAt;
 
+    /** Mốc "đã nhập học": có ghi danh ACTIVE. KPI phễu tính theo mốc này, không theo lúc chốt WON. */
+    @Column(name = "enrolled_at")
+    private LocalDateTime enrolledAt;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
