@@ -33,6 +33,7 @@ class SessionLedgerIT extends RoleAuditTestSupport {
     @Autowired MoovPassKeyRepository keyRepository;
     @Autowired AttendanceServiceImpl attendanceService;
     @Autowired MoovPassService moovPassService;
+    @Autowired com.moovpark.moovparkbackend.services.SessionLedgerReconciliationJob reconciliationJob;
 
     private final class Setup {
         final Partner root = rootCenter("L2" + uid());
@@ -152,6 +153,26 @@ class SessionLedgerIT extends RoleAuditTestSupport {
         assertThat(s.remaining()).isEqualTo(6);
         assertThat(ledger.balanceOfEnrollment(s.student.getId(), s.clazz.getId())).isEqualTo(6);
         assertThat(ledger.findKeysOutOfBalance()).noneMatch(row -> s.key.getId().equals(row[0]));
+    }
+
+    @Test
+    @DisplayName("L2: job đối chiếu phát hiện thẻ bị sửa số buổi ngoài sổ và báo đúng trung tâm; thẻ khớp thì không báo")
+    void reconciliationJobFlagsAKeyEditedOutsideTheLedger() {
+        Setup tampered = new Setup(10);
+        Setup healthy = new Setup(10);
+        var key = keyRepository.findById(tampered.key.getId()).orElseThrow();
+        key.setRemainingSessions(7);
+        keyRepository.save(key);
+
+        var perTenant = reconciliationJob.reconcile();
+
+        assertThat(perTenant).containsEntry(tampered.root.getId(), 1);
+        assertThat(perTenant).doesNotContainKey(healthy.root.getId());
+        assertThat(tampered.remaining()).as("job chỉ báo, không tự sửa").isEqualTo(7);
+
+        key.setRemainingSessions(10);
+        keyRepository.save(key);
+        assertThat(reconciliationJob.reconcile()).doesNotContainKey(tampered.root.getId());
     }
 
     @Test

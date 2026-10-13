@@ -49,7 +49,10 @@ public enum StaffNotice {
     PAYMENT_UNAPPLIED,
 
     /** Bảo lưu sắp hết hạn hoặc đã quá hạn mà học viên chưa quay lại. subject = "học viên — lớp". */
-    FREEZE_ENDING;
+    FREEZE_ENDING,
+
+    /** Số buổi trên thẻ lệch sổ buổi học — cần kiểm tra. subject = số thẻ lệch. */
+    SESSION_BALANCE_MISMATCH;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -167,6 +170,16 @@ public enum StaffNotice {
                 case "fr" -> "Le congé arrive à échéance, contactez les parents";
                 case "es" -> "La reserva de plaza vence pronto, contacte a la familia";
                 default -> "A hold is ending soon, contact the parent";
+            };
+            case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
+                case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";
+                case "th" -> "จำนวนคาบบนบัตรไม่ตรงกับสมุดบันทึกคาบเรียน ต้องตรวจสอบ";
+                case "id" -> "Sisa sesi pada kartu tidak cocok dengan buku sesi, perlu diperiksa";
+                case "ms" -> "Baki sesi pada kad tidak sepadan dengan lejar sesi, perlu disemak";
+                case "zh" -> "卡上剩余课时与课时账簿不一致，请核查";
+                case "fr" -> "Le solde de séances d'une carte ne correspond pas au registre, à vérifier";
+                case "es" -> "El saldo de sesiones de una tarjeta no coincide con el registro, revisar";
+                default -> "A pass's remaining sessions do not match the session ledger, please check";
             };
         };
     }
