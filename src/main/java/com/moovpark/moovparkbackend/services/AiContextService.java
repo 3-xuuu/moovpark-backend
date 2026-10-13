@@ -52,6 +52,9 @@ public interface AiContextService {
     /** Lớp đang mở nhận HS. */
     AiContextSlice<List<AiContextResponse.ClassInfo>> getClasses(Integer partnerId, String lang);
 
+    /** Các buổi còn nhận học thử trong 30 ngày tới (lớp bật học thử, còn chỗ); chi nhánh chỉ thấy lớp của mình. */
+    AiContextSlice<List<AiContextResponse.TrialSlotItem>> getTrialSlots(Integer partnerId, String lang);
+
     /**
      * Lịch học public (không PII) trong khoảng ngày.
      *

@@ -57,6 +57,7 @@ public class MakeupService {
     private final PartnerRepository partnerRepository;
     private final SessionLedgerService sessionLedgerService;
     private final EnrollmentNotifier notifier;
+    private final TenantClock clock;
 
     @Value("${app.makeup.enabled:true}")
     private boolean enabled;
@@ -81,7 +82,9 @@ public class MakeupService {
         if (!enabled || leave == null) return Optional.empty();
         ClassSchedule schedule = scheduleRepository.findById(leave.getClassScheduleId()).orElse(null);
         if (schedule == null || schedule.getClassId() == null) return Optional.empty();
-        LocalDateTime requestedAt = leave.getCreatedAt() != null ? leave.getCreatedAt() : LocalDateTime.now();
+        // createdAt do máy chủ ghi (UTC); giờ học là giờ treo tường của trung tâm → đổi cùng một hệ trước khi so.
+        Integer node = schedule.getPartnerId();
+        LocalDateTime requestedAt = leave.getCreatedAt() != null ? clock.toLocal(node, leave.getCreatedAt()) : clock.now(node);
         if (requestedAt.plusHours(excusedNoticeHours).isAfter(startOf(schedule))) {
             log.info("Makeup: leave {} sent too late (needs {}h notice)", leave.getId(), excusedNoticeHours);
             return Optional.empty();
@@ -186,12 +189,13 @@ public class MakeupService {
                     "This class is not linked to a course, so there is no matching class to make up in.");
         }
         List<MakeupOption> options = new ArrayList<>();
-        LocalDate today = LocalDate.now();
+        LocalDate today = clock.today(home.getPartnerId());
+        LocalDateTime now = clock.now(home.getPartnerId());
         for (ClassSchedule s : scheduleRepository.findMakeupCandidates(
                 home.getCourseId(), home.getId(), today, right.getExpiresOn())) {
             Integer seatsLeft = bookableSeats(s, right.getStudentId());
             if (seatsLeft != null && seatsLeft <= 0) continue;
-            if (!startOf(s).isAfter(LocalDateTime.now())) continue;
+            if (!startOf(s).isAfter(now)) continue;
             options.add(new MakeupOption(s.getId(), s.getClassId(), s.getClassEntity().getClassName(), s.getDate(),
                     s.getStartTime(), s.getEndTime(), seatsLeft == null || seatsLeft == Integer.MAX_VALUE ? null : seatsLeft));
         }
@@ -221,7 +225,7 @@ public class MakeupService {
                 || (target.getStatus() != null && target.getStatus() != ScheduleStatus.SCHEDULED)) {
             throw new BusinessException("MAKEUP_SESSION_UNAVAILABLE", "This session is not open for makeup.");
         }
-        if (target.getDate().isAfter(right.getExpiresOn()) || !startOf(target).isAfter(LocalDateTime.now())) {
+        if (target.getDate().isAfter(right.getExpiresOn()) || !startOf(target).isAfter(clock.now(targetClass.getPartnerId()))) {
             throw new BusinessException("MAKEUP_OUT_OF_WINDOW",
                     "The session must be in the future and no later than " + right.getExpiresOn() + ".");
         }
@@ -249,7 +253,7 @@ public class MakeupService {
             throw new BusinessException("MAKEUP_NOT_BOOKED", "This makeup right has no booking to cancel.");
         }
         ClassSchedule target = scheduleRepository.findById(right.getBookedScheduleId()).orElse(null);
-        if (target != null && !startOf(target).isAfter(LocalDateTime.now())) {
+        if (target != null && !startOf(target).isAfter(clock.now(right.getPartnerId()))) {
             throw new BusinessException("MAKEUP_ALREADY_STARTED", "The session has already started.");
         }
         right.releaseBooking();
@@ -261,7 +265,7 @@ public class MakeupService {
         if (right.getStatus() != MakeupRightStatus.AVAILABLE) {
             throw new BusinessException("MAKEUP_NOT_AVAILABLE", "This makeup right is " + right.getStatus() + ".");
         }
-        if (right.getExpiresOn().isBefore(LocalDate.now())) {
+        if (right.getExpiresOn().isBefore(clock.today(right.getPartnerId()))) {
             throw new BusinessException("MAKEUP_EXPIRED", "This makeup right expired on " + right.getExpiresOn() + ".");
         }
         StudentClass home = studentClassRepository.findByStudentIdAndClassId(right.getStudentId(), right.getHomeClassId()).orElse(null);

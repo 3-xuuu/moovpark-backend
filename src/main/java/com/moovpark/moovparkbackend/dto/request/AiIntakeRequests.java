@@ -51,6 +51,40 @@ public class AiIntakeRequests {
 
     public record AiLeadResponse(Integer leadId, boolean updated) {}
 
+    /**
+     * Tool {@code book_trial}: tạo / cập nhật lead của chat rồi đặt chỗ học thử vào một buổi, trong cùng một transaction. Có
+     * SĐT hoặc email là đủ; tên trẻ không nhận (chỉ tuổi), cùng nguyên tắc với {@link AiLeadRequest}.
+     */
+    public record AiTrialBookingRequest(
+            @NotNull Integer partnerId,
+            @NotBlank String chatId,
+            Integer leadId,
+            @NotNull Integer scheduleId,
+            @Size(max = 255) String parentName,
+            @Size(max = 50) String parentPhone,
+            @Email @Size(max = 255) String parentEmail,
+            @Min(0) @Max(30) Integer childAge,
+            @Size(max = 255) String interests,
+            @Size(max = 2_000) String summary
+    ) {
+        @AssertTrue(message = "parentPhone or parentEmail is required")
+        public boolean isContactPresent() {
+            return (parentPhone != null && !parentPhone.isBlank())
+                    || (parentEmail != null && !parentEmail.isBlank());
+        }
+    }
+
+    public record AiTrialBookingResponse(
+            Integer leadId,
+            /** true = lead đã có (cùng chat hoặc cùng SĐT / email trong 7 ngày) và được cập nhật. */
+            boolean leadUpdated,
+            Integer bookingId,
+            String className,
+            java.time.LocalDate date,
+            java.time.LocalTime startTime,
+            java.time.LocalTime endTime
+    ) {}
+
     /** Tool {@code request_handoff}: khách đòi gặp người / AI bí 2 lần / khiếu nại. */
     public record AiHandoffRequest(
             @NotNull Integer partnerId,

@@ -3,8 +3,11 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiHandoffRequest;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadResponse;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiTrialBookingRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiTrialBookingResponse;
 import com.moovpark.moovparkbackend.security.AiServiceKeyGuard;
 import com.moovpark.moovparkbackend.services.LeadService;
+import com.moovpark.moovparkbackend.services.TrialService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -39,6 +42,7 @@ import java.util.Map;
 public class AiIntakeController {
 
     private final LeadService leadService;
+    private final TrialService trialService;
     private final AiServiceKeyGuard serviceKeyGuard;
 
     @Operation(summary = "AI tool create_lead → lead source AI_CHAT (dedupe 7 ngày theo SĐT).")
@@ -48,6 +52,15 @@ public class AiIntakeController {
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
         serviceKeyGuard.verify(key);
         return ResponseEntity.ok(leadService.submitFromAi(request));
+    }
+
+    @Operation(summary = "AI tool book_trial → tạo / cập nhật lead của chat rồi đặt chỗ học thử vào một buổi (cùng transaction).")
+    @PostMapping("/trial-bookings")
+    public ResponseEntity<AiTrialBookingResponse> bookTrial(
+            @Valid @RequestBody AiTrialBookingRequest request,
+            @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
+        serviceKeyGuard.verify(key);
+        return ResponseEntity.ok(trialService.bookFromAi(request));
     }
 
     @Operation(summary = "AI tool request_handoff → notif SALES + chủ trường.")

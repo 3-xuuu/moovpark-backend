@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.AdmissionRequests.PublicTrialBookingRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiTrialBookingRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiTrialBookingResponse;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.PublicLeadRequest;
 import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.PublicTrialBookingResult;
 import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.TrialBookingDto;
@@ -58,6 +61,7 @@ public class TrialService {
     private final SeatWaitlistService seatWaitlistService;
     private final AdmissionAccess access;
     private final PublicWebsitePolicy publicWebsitePolicy;
+    private final TenantClock clock;
 
     /** Số lượt học thử còn sống tối đa mỗi lead (0 = không giới hạn). */
     @Value("${app.trial.max-per-lead:1}")
@@ -98,11 +102,13 @@ public class TrialService {
     /** @param branchId null = cả cây của trung tâm mẹ; khác null = chỉ node đó */
     @Transactional(readOnly = true)
     public List<TrialSlot> slots(Integer rootTenantId, Integer branchId, Integer courseId) {
-        LocalDate today = LocalDate.now();
+        // Buổi học lưu giờ treo tường của trung tâm: so với giờ của trung tâm, không phải giờ máy chủ (UTC).
+        LocalDate today = clock.today(rootTenantId);
+        LocalDateTime now = clock.now(rootTenantId);
         List<TrialSlot> out = new ArrayList<>();
         for (ClassSchedule s : scheduleRepository.findTrialCandidates(
                 rootTenantId, branchId, courseId, today, today.plusDays(windowDays))) {
-            if (!startOf(s).isAfter(LocalDateTime.now())) continue;
+            if (!startOf(s).isAfter(now)) continue;
             Integer left = seatsLeft(s, s.getClassEntity());
             if (left != null && left <= 0) continue;
             out.add(slotOf(s, s.getClassEntity(), left));
@@ -135,10 +141,10 @@ public class TrialService {
         if (schedule.getStatus() != null && schedule.getStatus() != ScheduleStatus.SCHEDULED) {
             throw new BusinessException("TRIAL_SESSION_UNAVAILABLE", "This session is not open for a trial.");
         }
-        if (!startOf(schedule).isAfter(LocalDateTime.now())) {
+        if (!startOf(schedule).isAfter(clock.now(clazz.getPartnerId()))) {
             throw new BusinessException("TRIAL_SESSION_STARTED", "This session has already started.");
         }
-        if (schedule.getDate().isAfter(LocalDate.now().plusDays(windowDays))) {
+        if (schedule.getDate().isAfter(clock.today(clazz.getPartnerId()).plusDays(windowDays))) {
             throw new BusinessException("TRIAL_TOO_FAR", "Trials can be booked up to " + windowDays + " days ahead.");
         }
         if (bookingRepository.existsByLeadIdAndClassScheduleIdAndStatusIn(lead.getId(), scheduleId,
@@ -187,6 +193,37 @@ public class TrialService {
                 slotOf(schedule, clazz, seatsLeft(schedule, clazz)));
     }
 
+    /**
+     * Tool {@code book_trial} của Moov AI: giữ lead của chính chat này (hoặc tạo mới, gộp theo SĐT / email trong 7 ngày như
+     * {@code create_lead}) rồi đặt chỗ. Cùng transaction: đặt chỗ lỗi thì không để lại lead mồ côi do lượt này tạo ra.
+     */
+    @Transactional
+    public AiTrialBookingResponse bookFromAi(AiTrialBookingRequest req) {
+        ClassSchedule schedule = scheduleRepository.findById(req.scheduleId())
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        ClassEntity clazz = classRepository.findById(schedule.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        Partner node = partnerRepository.findById(req.partnerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + req.partnerId()));
+        // Buổi phải thuộc trung tâm mà chat đang phục vụ; chat của chi nhánh chỉ đặt vào lớp của chi nhánh đó.
+        Integer nodeRoot = node.resolveTenantRootId();
+        boolean branchChat = !node.getId().equals(nodeRoot);
+        if (!nodeRoot.equals(rootOf(clazz.getPartnerId())) || (branchChat && node.getId() != clazz.getPartnerId())) {
+            throw new ResourceNotFoundException("Schedule not found.");
+        }
+        String summary = req.summary() == null || req.summary().isBlank()
+                ? "The parent asked to book a trial class in " + clazz.getClassName() + " on " + schedule.getDate() + "."
+                : req.summary().strip();
+        var lead = leadService.submitFromAi(new AiIntakeRequests.AiLeadRequest(req.partnerId(), req.chatId(), req.leadId(),
+                req.parentName(), req.parentPhone(), req.parentEmail(), req.childAge(), null,
+                req.interests() == null || req.interests().isBlank() ? "Trial class" : req.interests(), null, null,
+                summary, "HOT"));
+        Lead entity = leadRepository.findById(lead.leadId()).orElseThrow();
+        TrialBookingDto booking = book(entity, req.scheduleId(), null, null);
+        return new AiTrialBookingResponse(entity.getId(), lead.updated(), booking.id(), clazz.getClassName(),
+                schedule.getDate(), schedule.getStartTime(), schedule.getEndTime());
+    }
+
     @Transactional
     public TrialBookingDto cancel(Integer bookingId, User user) {
         TrialBooking booking = loadForRecord(bookingId, user);
@@ -211,7 +248,7 @@ public class TrialService {
             throw new BusinessException("TRIAL_NOT_OPEN", "This trial can no longer be changed.");
         }
         ClassSchedule schedule = scheduleRepository.findById(booking.getClassScheduleId()).orElseThrow();
-        if (startOf(schedule).isAfter(LocalDateTime.now())) {
+        if (startOf(schedule).isAfter(clock.now(booking.getPartnerId()))) {
             throw new BusinessException("TRIAL_NOT_STARTED", "The session has not started yet.");
         }
         booking.setStatus(status);

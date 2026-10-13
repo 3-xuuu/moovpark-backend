@@ -144,6 +144,16 @@ public class AiContextController {
         return ResponseEntity.ok(aiContextService.getClasses(partnerId, lang));
     }
 
+    @Operation(summary = "Buổi còn nhận học thử trong 30 ngày tới (lớp bật học thử, còn chỗ, không PII).")
+    @GetMapping("/{partnerId}/trial-slots")
+    public ResponseEntity<AiContextSlice<List<AiContextResponse.TrialSlotItem>>> getTrialSlots(
+            @PathVariable Integer partnerId,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
+        serviceKeyGuard.verify(key);
+        return ResponseEntity.ok(aiContextService.getTrialSlots(partnerId, lang));
+    }
+
     @Operation(summary = "Lịch học public (không PII). from/to = yyyy-MM-dd; "
             + "bỏ trống → hôm nay .. +30 ngày.")
     @GetMapping("/{partnerId}/schedule")

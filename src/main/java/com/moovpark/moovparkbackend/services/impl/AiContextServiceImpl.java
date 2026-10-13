@@ -77,6 +77,7 @@ public class AiContextServiceImpl implements AiContextService {
     private final EventService eventService;
     private final ClassService classService;
     private final ScheduleService scheduleService;
+    private final com.moovpark.moovparkbackend.services.TrialService trialService;
     /**
      * Đọc repo trực tiếp (không qua TestimonialService.getAdminTestimonials): method đó gate
      * assertCanManageTenantPage → cần JWT, mà ai-context là server-to-server không auth → 400.
@@ -291,6 +292,27 @@ public class AiContextServiceImpl implements AiContextService {
                         classTuition(plansByClass.getOrDefault(c.id(), List.of()), c.numberOfSessions(), centerTree)))
                 .toList();
         return new AiContextSlice<>(partnerId, resolvedLang, classes);
+    }
+
+    /** Trần số buổi trả cho AI: đủ để chọn, không nhồi cả tháng lịch vào prompt. */
+    private static final int MAX_TRIAL_SLOTS = 30;
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.TrialSlotItem>> getTrialSlots(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        Integer rootId = partner.resolveTenantRootId();
+        Integer branchId = partner.getId().equals(rootId) ? null : partner.getId();
+        java.util.Map<Integer, String> branchNames = new java.util.HashMap<>();
+        List<AiContextResponse.TrialSlotItem> items = trialService.slots(rootId, branchId, null).stream()
+                .limit(MAX_TRIAL_SLOTS)
+                .map(s -> new AiContextResponse.TrialSlotItem(s.scheduleId(), s.className(), s.courseTitle(),
+                        branchNames.computeIfAbsent(s.partnerId(),
+                                id -> partnerRepository.findById(id).map(Partner::getName).orElse(null)),
+                        s.date(), s.startTime(), s.endTime(), s.seatsLeft()))
+                .toList();
+        return new AiContextSlice<>(partnerId, resolvedLang, items);
     }
 
     @Override

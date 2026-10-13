@@ -162,4 +162,11 @@ public record AiContextResponse(
     public record ScheduleItem(LocalDate date, LocalTime startTime, LocalTime endTime,
                                String className, String courseTitle,
                                String teacherName, String status) {}
+
+    /**
+     * 1 buổi còn nhận học thử (V58). {@code seatsLeft} null = lớp không giới hạn sĩ số. Không kèm tên học viên hay giáo viên;
+     * {@code scheduleId} là khoá để đặt qua tool {@code book_trial}.
+     */
+    public record TrialSlotItem(Integer scheduleId, String className, String courseTitle, String branchName,
+                                LocalDate date, LocalTime startTime, LocalTime endTime, Integer seatsLeft) {}
 }
