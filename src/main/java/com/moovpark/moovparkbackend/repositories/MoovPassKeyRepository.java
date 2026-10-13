@@ -319,4 +319,23 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to
     );
+
+    /**
+     * Thẻ theo buổi của lớp LIÊN TỤC còn ≤ {@code threshold} buổi, học viên đang học, chưa nhắc trong đợt cạn này.
+     * JOIN FETCH lớp để job lấy tên lớp mà không phát sinh thêm query.
+     */
+    @Query("""
+            SELECT k FROM MoovPassKey k JOIN FETCH k.classEntity c
+            WHERE k.passType = 3 AND k.revokedAt IS NULL AND k.studentId IS NOT NULL
+              AND c.classMode = com.moovpark.moovparkbackend.models.enums.ClassMode.ROLLING
+              AND k.remainingSessions <= :threshold AND k.lowBalanceNotifiedAt IS NULL
+              AND EXISTS (SELECT 1 FROM StudentClass sc WHERE sc.studentId = k.studentId AND sc.classId = k.classId
+                          AND sc.status = com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.ACTIVE)
+            ORDER BY k.id
+            """)
+    List<MoovPassKey> findLowBalanceRollingKeys(@Param("threshold") int threshold);
+
+    /** Thẻ đã nhắc nhưng số buổi đã vượt ngưỡng trở lại (đã nạp) — xoá dấu để lần cạn sau nhắc lại. */
+    @Query("SELECT k FROM MoovPassKey k WHERE k.lowBalanceNotifiedAt IS NOT NULL AND k.remainingSessions > :threshold")
+    List<MoovPassKey> findNotifiedAboveThreshold(@Param("threshold") int threshold);
 }

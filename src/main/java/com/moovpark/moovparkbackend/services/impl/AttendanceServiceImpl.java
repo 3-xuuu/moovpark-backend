@@ -53,6 +53,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final StudentClassRepository studentClassRepository;
     private final FileService fileService;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
+    private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
 
     /**
      * Teacher điểm danh — KidsmoovController.SubmitAttendance().
@@ -70,7 +71,11 @@ public class AttendanceServiceImpl implements AttendanceService {
         ClassSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
         assertAssignedTeacher(schedule, teacherId);
-        assertStudentEnrolled(schedule, studentId);
+        // Học viên lớp khác đã đặt học bù vào buổi này được điểm danh dù không có ghi danh ở lớp này.
+        var makeup = makeupService.findBooking(studentId, scheduleId).orElse(null);
+        if (makeup == null) {
+            assertStudentEnrolled(schedule, studentId);
+        }
 
         // Kiểm tra có đơn nghỉ phép được duyệt không → tự động set status EXCUSED
         Optional<LeaveRequest> approvedLeave = leaveRequestRepository
@@ -116,8 +121,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         Attendance saved = attendanceRepository.save(attendance);
         // Sổ buổi học: giáo viên điểm danh cũng tiêu buổi (trước đây chỉ quét cổng mới trừ). Idempotent: học viên đã
         // quét cổng rồi thì không trừ lần hai; sửa có mặt → vắng thì hoàn lại.
-        sessionLedgerService.applyAttendance(studentId, schedule.getClassId(), scheduleId, finalStatus,
-                saved.getId(), null, "Teacher attendance");
+        // Học bù: buổi tiêu từ thẻ của LỚP GỐC, không phải lớp đang ngồi.
+        Integer ledgerClassId = makeup != null ? makeup.getHomeClassId() : schedule.getClassId();
+        sessionLedgerService.applyAttendance(studentId, ledgerClassId, scheduleId, finalStatus,
+                saved.getId(), null, makeup != null ? "Makeup attendance" : "Teacher attendance");
+        if (makeup != null) {
+            makeupService.syncAttendance(makeup, sessionLedgerService.consumes(finalStatus));
+        }
         return saved;
     }
 
@@ -262,6 +272,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         request.setRespondedAt(LocalDateTime.now());
 
         LeaveRequest saved = leaveRequestRepository.save(request);
+        // Nghỉ có phép báo trước đủ hạn → quyền học bù (không đủ hạn thì không sinh, nghỉ vẫn được duyệt).
+        makeupService.grantForExcusedLeave(saved);
         return LeaveRequestResponse.fromEntity(saved);
     }
 

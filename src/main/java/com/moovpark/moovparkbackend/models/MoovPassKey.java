@@ -93,6 +93,10 @@ public class MoovPassKey extends BaseEntity {
     @Column(name = "revoked_reason", length = 500)
     private String revokedReason;
 
+    /** Đã nhắc phụ huynh nạp thêm vì còn ít buổi (V54); xoá khi số buổi vượt ngưỡng trở lại. */
+    @Column(name = "low_balance_notified_at")
+    private LocalDateTime lowBalanceNotifiedAt;
+
     @Column(name = "key_code", nullable = false, length = 255)
     private String keyCode;
 

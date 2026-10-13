@@ -108,7 +108,7 @@ public class SessionLedgerService {
     }
 
     /** Điểm danh nào tiêu một buổi. Nghỉ có phép (đã duyệt hoặc đang xin) không tiêu — sinh quyền học bù ở đợt sau. */
-    private boolean consumes(AttendanceStatus status) {
+    public boolean consumes(AttendanceStatus status) {
         if (status == null) return false;
         return switch (status) {
             case PRESENT, LATE -> true;

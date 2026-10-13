@@ -40,6 +40,9 @@ public final class EnrollmentChangeRequests {
             @Size(max = 500) String capacityOverrideReason
     ) {}
 
+    /** Đặt học bù vào một buổi của lớp khác. */
+    public record MakeupBookRequest(@NotNull Integer scheduleId) {}
+
     /** Trung tâm huỷ cả lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6): chỉ chủ trung tâm, bắt buộc lý do. */
     public record CancelClassRequest(
             @NotNull Integer classId,

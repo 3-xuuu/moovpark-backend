@@ -33,6 +33,7 @@ public class EnrollmentChangeController {
     private final EnrollmentChangeService changeService;
     private final EnrollmentExitService exitService;
     private final ClassCancellationService classCancellationService;
+    private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
     private final CallerContextService callerContextService;
     private final DelegationGuard delegationGuard;
 
@@ -81,6 +82,41 @@ public class EnrollmentChangeController {
     public java.util.List<FrozenEnrollmentItem> frozenAttention(@AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
         return changeService.frozenNeedingAttention(ctx.rootId(), branchOf(ctx));
+    }
+
+    @Operation(summary = "Makeup rights of a student (excused absences and sessions cancelled by the center)")
+    @GetMapping("/makeup/rights")
+    public java.util.List<com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupRightDto> makeupRights(
+            @RequestParam Integer studentId, @AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        return makeupService.rightsOf(studentId, ctx.rootId(), branchOf(ctx));
+    }
+
+    @Operation(summary = "Sessions a makeup right can be booked into (same course, another class, free seat)")
+    @GetMapping("/makeup/rights/{id}/options")
+    public java.util.List<com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupOption> makeupOptions(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        makeupService.rightInScope(id, ctx.rootId(), branchOf(ctx));
+        return makeupService.options(id);
+    }
+
+    @Operation(summary = "Book a makeup right into a session on behalf of the parent")
+    @PostMapping("/makeup/rights/{id}/book")
+    public com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupRightDto bookMakeup(
+            @PathVariable Integer id, @Valid @RequestBody MakeupBookRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        makeupService.rightInScope(id, ctx.rootId(), branchOf(ctx));
+        return makeupService.book(id, request.scheduleId(), true);
+    }
+
+    @Operation(summary = "Cancel the booking of a makeup right before the session starts")
+    @DeleteMapping("/makeup/rights/{id}/booking")
+    public com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupRightDto cancelMakeupBooking(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        makeupService.rightInScope(id, ctx.rootId(), branchOf(ctx));
+        return makeupService.cancelBooking(id);
     }
 
     @Operation(summary = "Preview of withdrawing a student: used / remaining sessions and a suggested value (nothing is saved)")

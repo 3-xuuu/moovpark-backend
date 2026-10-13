@@ -87,7 +87,13 @@ public final class ParentNotificationI18n {
         /** Chuyển lớp. {0}=lớp cũ, {1}=lớp mới, {2}=số buổi chuyển sang. */
         ENROLLMENT_TRANSFERRED_TITLE, ENROLLMENT_TRANSFERRED_BODY,
         /** Rút lớp. {0}=lớp, {1}=số buổi đã học, {2}=tổng số buổi; _CREDIT thêm {3}=số tiền. */
-        ENROLLMENT_EXIT_TITLE, ENROLLMENT_EXIT_NO_REFUND_BODY, ENROLLMENT_EXIT_CREDIT_BODY, ENROLLMENT_EXIT_REFUNDED_BODY
+        ENROLLMENT_EXIT_TITLE, ENROLLMENT_EXIT_NO_REFUND_BODY, ENROLLMENT_EXIT_CREDIT_BODY, ENROLLMENT_EXIT_REFUNDED_BODY,
+        /** Quyền học bù. {0}=lớp, {1}=ngày buổi nghỉ / bị huỷ, {2}=hạn dùng. */
+        MAKEUP_GRANTED_TITLE, MAKEUP_GRANTED_BODY,
+        /** Nhân viên đặt học bù hộ. {0}=lớp học bù, {1}=ngày, {2}=giờ. */
+        MAKEUP_BOOKED_TITLE, MAKEUP_BOOKED_BODY,
+        /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
+        LOW_BALANCE_TITLE, LOW_BALANCE_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -300,6 +306,60 @@ public final class ParentNotificationI18n {
                 "Anak anda telah keluar dari kelas %s selepas menghadiri %s daripada %s sesi. Pusat telah merekodkan bayaran balik yuran untuk anda.",
                 "Votre enfant a quitté la classe %s après %s séances sur %s. Le centre a enregistré un remboursement des frais.",
                 "Su hijo/a ha dejado la clase %s tras asistir a %s de %s sesiones. El centro ha registrado un reembolso de la matrícula.");
+        reg(Key.MAKEUP_GRANTED_TITLE,
+                "Bé được học bù",
+                "Makeup class available",
+                "孩子可以补课",
+                "ลูกของคุณมีสิทธิ์เรียนชดเชย",
+                "Anak Anda berhak kelas pengganti",
+                "Anak anda berhak kelas ganti",
+                "Cours de rattrapage disponible",
+                "Clase de recuperación disponible");
+        reg(Key.MAKEUP_GRANTED_BODY,
+                "Bé có một buổi học bù cho buổi lớp %s ngày %s. Đặt buổi học bù trước ngày %s.",
+                "Your child can make up the %s session of %s. Please book a makeup session by %s.",
+                "孩子可以补上 %s 班 %s 的课程。请在 %s 前预约补课。",
+                "ลูกของคุณเรียนชดเชยคาบของชั้นเรียน %s วันที่ %s ได้ กรุณาจองคาบชดเชยภายในวันที่ %s",
+                "Anak Anda dapat mengganti sesi kelas %s tanggal %s. Silakan pesan sesi pengganti sebelum %s.",
+                "Anak anda boleh menggantikan sesi kelas %s pada %s. Sila tempah sesi ganti sebelum %s.",
+                "Votre enfant peut rattraper la séance de la classe %s du %s. Réservez une séance de rattrapage avant le %s.",
+                "Su hijo/a puede recuperar la sesión de la clase %s del %s. Reserve una sesión de recuperación antes del %s.");
+        reg(Key.MAKEUP_BOOKED_TITLE,
+                "Đã đặt buổi học bù",
+                "Makeup session booked",
+                "已预约补课",
+                "จองคาบชดเชยแล้ว",
+                "Sesi pengganti dipesan",
+                "Sesi ganti ditempah",
+                "Séance de rattrapage réservée",
+                "Sesión de recuperación reservada");
+        reg(Key.MAKEUP_BOOKED_BODY,
+                "Bé được xếp học bù ở lớp %s vào ngày %s lúc %s.",
+                "Your child is booked for a makeup session in class %s on %s at %s.",
+                "孩子已预约在 %s 班 %s %s 补课。",
+                "ลูกของคุณได้รับการจองคาบชดเชยที่ชั้นเรียน %s วันที่ %s เวลา %s",
+                "Anak Anda dijadwalkan sesi pengganti di kelas %s pada %s pukul %s.",
+                "Anak anda ditempah sesi ganti di kelas %s pada %s jam %s.",
+                "Votre enfant est inscrit à une séance de rattrapage dans la classe %s le %s à %s.",
+                "Su hijo/a tiene una sesión de recuperación en la clase %s el %s a las %s.");
+        reg(Key.LOW_BALANCE_TITLE,
+                "Sắp hết buổi học",
+                "Sessions running low",
+                "课时即将用完",
+                "คาบเรียนใกล้หมด",
+                "Sesi hampir habis",
+                "Sesi hampir habis",
+                "Il reste peu de séances",
+                "Quedan pocas sesiones");
+        reg(Key.LOW_BALANCE_BODY,
+                "Lớp %s của bé chỉ còn %s buổi. Hãy nạp thêm buổi để bé học liên tục.",
+                "Your child has only %2$s session(s) left in class %1$s. Top up so lessons can continue without a break.",
+                "孩子在 %s 班只剩 %s 节课，请及时续费以免中断。",
+                "ชั้นเรียน %s ของลูกคุณเหลืออีกเพียง %s คาบ กรุณาเติมคาบเพื่อให้เรียนต่อเนื่อง",
+                "Kelas %s anak Anda tinggal %s sesi. Silakan isi ulang agar belajar tidak terputus.",
+                "Kelas %s anak anda tinggal %s sesi. Sila tambah sesi supaya pembelajaran tidak terhenti.",
+                "Il ne reste que %2$s séance(s) à votre enfant dans la classe %1$s. Rechargez pour continuer sans interruption.",
+                "A su hijo/a solo le quedan %2$s sesión(es) en la clase %1$s. Recargue para seguir sin interrupciones.");
         reg(Key.REG_ENROLLED_TITLE,
                 "Đã vào lớp",
                 "Enrolment confirmed",

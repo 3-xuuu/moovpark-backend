@@ -1,0 +1,356 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupOption;
+import com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupRightDto;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.models.MakeupRight;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.StudentClass;
+import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
+import com.moovpark.moovparkbackend.models.enums.MakeupRightSource;
+import com.moovpark.moovparkbackend.models.enums.MakeupRightStatus;
+import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
+import com.moovpark.moovparkbackend.repositories.MakeupRightRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Học bù (docs/VONG_DOI_HOC_VIEN_PLAN.md L2, §3.5, §4.3).
+ *
+ * <p>Quyền học bù sinh khi (1) nghỉ có phép và đơn xin nghỉ được gửi trước giờ học ít nhất {@code excused-notice-hours},
+ * hoặc (2) trung tâm huỷ một buổi. Quyền có hạn dùng (hết khoá nếu lớp có ngày bế giảng, ngược lại {@code expiry-days} ngày
+ * sau buổi nghỉ). Dùng quyền = đặt vào một buổi CÙNG KHOÁ của lớp khác còn chỗ; điểm danh có mặt ở buổi đó tiêu một buổi từ
+ * thẻ của lớp gốc (sổ buổi học ghi theo lớp gốc). Học bù không tạo ghi danh ở lớp đến.</p>
+ *
+ * <p>Tham số theo code cho tới khi có chính sách học vụ theo trung tâm (H3). Đang bảo lưu thì chưa dừng đồng hồ hạn dùng.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class MakeupService {
+
+    private final MakeupRightRepository rightRepository;
+    private final ClassScheduleRepository scheduleRepository;
+    private final ClassRepository classRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final StudentRepository studentRepository;
+    private final PartnerRepository partnerRepository;
+    private final SessionLedgerService sessionLedgerService;
+    private final EnrollmentNotifier notifier;
+
+    @Value("${app.makeup.enabled:true}")
+    private boolean enabled;
+
+    /** Phải gửi đơn xin nghỉ trước giờ học ngần này giờ thì nghỉ có phép mới sinh quyền học bù. */
+    @Value("${app.makeup.excused-notice-hours:24}")
+    private int excusedNoticeHours;
+
+    /** Hạn dùng khi lớp không có ngày bế giảng: ngần này ngày sau buổi nghỉ. */
+    @Value("${app.makeup.expiry-days:30}")
+    private int expiryDays;
+
+    /** Số quyền học bù do nghỉ có phép tối đa mỗi ghi danh (buổi trung tâm huỷ không tính). */
+    @Value("${app.makeup.max-per-enrollment:2}")
+    private int maxPerEnrollment;
+
+    // ───────────────────────────── sinh quyền ─────────────────────────────
+
+    /** Đơn xin nghỉ vừa được duyệt: sinh quyền nếu báo trước đủ hạn. */
+    @Transactional
+    public Optional<MakeupRight> grantForExcusedLeave(LeaveRequest leave) {
+        if (!enabled || leave == null) return Optional.empty();
+        ClassSchedule schedule = scheduleRepository.findById(leave.getClassScheduleId()).orElse(null);
+        if (schedule == null || schedule.getClassId() == null) return Optional.empty();
+        LocalDateTime requestedAt = leave.getCreatedAt() != null ? leave.getCreatedAt() : LocalDateTime.now();
+        if (requestedAt.plusHours(excusedNoticeHours).isAfter(startOf(schedule))) {
+            log.info("Makeup: leave {} sent too late (needs {}h notice)", leave.getId(), excusedNoticeHours);
+            return Optional.empty();
+        }
+        if (maxPerEnrollment > 0
+                && rightRepository.countExcusedGrants(leave.getStudentId(), schedule.getClassId()) >= maxPerEnrollment) {
+            return Optional.empty();
+        }
+        return grant(leave.getStudentId(), schedule, MakeupRightSource.EXCUSED_ABSENCE);
+    }
+
+    /**
+     * Trung tâm huỷ một buổi: mọi học viên đang học của lớp nhận một quyền (không giới hạn số lần, lỗi không phải của học viên).
+     *
+     * @return số quyền đã cấp
+     */
+    @Transactional
+    public int grantForCancelledSchedule(ClassSchedule schedule) {
+        if (!enabled || schedule == null || schedule.getClassId() == null) return 0;
+        int granted = 0;
+        for (StudentClass sc : studentClassRepository.findByClassId(schedule.getClassId())) {
+            if (sc.getStatus() == EnrollmentStatus.ACTIVE
+                    && grant(sc.getStudentId(), schedule, MakeupRightSource.CENTER_CANCELLED).isPresent()) {
+                granted++;
+            }
+        }
+        return granted;
+    }
+
+    private Optional<MakeupRight> grant(Integer studentId, ClassSchedule schedule, MakeupRightSource source) {
+        StudentClass enrollment = studentClassRepository.findByStudentIdAndClassId(studentId, schedule.getClassId()).orElse(null);
+        if (enrollment == null || enrollment.getStatus() != EnrollmentStatus.ACTIVE) return Optional.empty();
+        if (rightRepository.existsByStudentIdAndSourceScheduleId(studentId, schedule.getId())) return Optional.empty();
+        ClassEntity clazz = classRepository.findById(schedule.getClassId()).orElse(null);
+        if (clazz == null) return Optional.empty();
+
+        LocalDate date = schedule.getDate();
+        LocalDate expiresOn = clazz.getEndDate() != null && clazz.getEndDate().isAfter(date)
+                ? clazz.getEndDate() : date.plusDays(expiryDays);
+        MakeupRight right = rightRepository.save(MakeupRight.builder()
+                .studentId(studentId).homeClassId(clazz.getId()).partnerId(clazz.getPartnerId())
+                .source(source).sourceScheduleId(schedule.getId()).expiresOn(expiresOn).build());
+        notifier.toParentOf(studentId, rootOf(clazz), ParentNotificationI18n.Key.MAKEUP_GRANTED_TITLE,
+                ParentNotificationI18n.Key.MAKEUP_GRANTED_BODY, clazz.getClassName(), date.toString(), expiresOn.toString());
+        log.info("Makeup right granted: id={}, student={}, class={}, source={}, expires={}",
+                right.getId(), studentId, clazz.getId(), source, expiresOn);
+        return Optional.of(right);
+    }
+
+    // ───────────────────────────── đọc ─────────────────────────────
+
+    /** Quyền của một học viên cho nhân viên: học viên phải thuộc trung tâm của caller; chi nhánh chỉ thấy quyền của lớp mình. */
+    @Transactional(readOnly = true)
+    public List<MakeupRightDto> rightsOf(Integer studentId, Integer rootTenantId, Integer branchId) {
+        boolean inTenant = studentRepository.findById(studentId)
+                .map(s -> rootTenantId.equals(s.getRootTenantId())).orElse(false);
+        if (!inTenant) throw new ResourceNotFoundException("Student not found.");
+        return rightRepository.findByStudentIdOrderByExpiresOnAscIdAsc(studentId).stream()
+                .filter(r -> branchId == null || branchId.equals(r.getPartnerId()))
+                .map(this::toDto).toList();
+    }
+
+    /** Quyền của một học viên cho phụ huynh — caller PHẢI đã kiểm học viên là con của phụ huynh. */
+    @Transactional(readOnly = true)
+    public List<MakeupRightDto> rightsOf(Integer studentId) {
+        return rightRepository.findByStudentIdOrderByExpiresOnAscIdAsc(studentId).stream().map(this::toDto).toList();
+    }
+
+    /** Quyền thuộc trung tâm của caller (và chi nhánh nếu có); 404 nếu không để không lộ quyền của nơi khác. */
+    @Transactional(readOnly = true)
+    public MakeupRight rightInScope(Integer rightId, Integer rootTenantId, Integer branchId) {
+        MakeupRight right = rightRepository.findById(rightId)
+                .orElseThrow(() -> new ResourceNotFoundException("Makeup right not found."));
+        Integer root = partnerRepository.findById(right.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+        if (!rootTenantId.equals(root) || (branchId != null && !branchId.equals(right.getPartnerId()))) {
+            throw new ResourceNotFoundException("Makeup right not found.");
+        }
+        return right;
+    }
+
+    /** Quyền của con của phụ huynh; 404 nếu không phải. */
+    @Transactional(readOnly = true)
+    public MakeupRight rightOfParent(Integer rightId, Integer parentId) {
+        MakeupRight right = rightRepository.findById(rightId)
+                .orElseThrow(() -> new ResourceNotFoundException("Makeup right not found."));
+        boolean mine = studentRepository.findById(right.getStudentId())
+                .map(s -> parentId.equals(s.getParentId())).orElse(false);
+        if (!mine) throw new ResourceNotFoundException("Makeup right not found.");
+        return right;
+    }
+
+    /** Các buổi có thể đặt cho một quyền còn chưa đặt. */
+    @Transactional(readOnly = true)
+    public List<MakeupOption> options(Integer rightId) {
+        MakeupRight right = rightRepository.findById(rightId)
+                .orElseThrow(() -> new ResourceNotFoundException("Makeup right not found."));
+        assertCanBook(right);
+        ClassEntity home = classRepository.findById(right.getHomeClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        if (home.getCourseId() == null) {
+            throw new BusinessException("MAKEUP_NO_COURSE",
+                    "This class is not linked to a course, so there is no matching class to make up in.");
+        }
+        List<MakeupOption> options = new ArrayList<>();
+        LocalDate today = LocalDate.now();
+        for (ClassSchedule s : scheduleRepository.findMakeupCandidates(
+                home.getCourseId(), home.getId(), today, right.getExpiresOn())) {
+            Integer seatsLeft = bookableSeats(s, right.getStudentId());
+            if (seatsLeft != null && seatsLeft <= 0) continue;
+            if (!startOf(s).isAfter(LocalDateTime.now())) continue;
+            options.add(new MakeupOption(s.getId(), s.getClassId(), s.getClassEntity().getClassName(), s.getDate(),
+                    s.getStartTime(), s.getEndTime(), seatsLeft == null || seatsLeft == Integer.MAX_VALUE ? null : seatsLeft));
+        }
+        return options;
+    }
+
+    // ───────────────────────────── đặt / huỷ đặt ─────────────────────────────
+
+    /** @param notifyParent true khi nhân viên đặt hộ (phụ huynh tự đặt thì không cần báo lại) */
+    @Transactional
+    public MakeupRightDto book(Integer rightId, Integer scheduleId, boolean notifyParent) {
+        MakeupRight right = rightRepository.findByIdForUpdate(rightId)
+                .orElseThrow(() -> new ResourceNotFoundException("Makeup right not found."));
+        assertCanBook(right);
+        ClassEntity home = classRepository.findById(right.getHomeClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        ClassSchedule target = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        ClassEntity targetClass = classRepository.findByIdForUpdate(target.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+
+        if (home.getCourseId() == null || !home.getCourseId().equals(targetClass.getCourseId())
+                || targetClass.getId().equals(home.getId())) {
+            throw new BusinessException("MAKEUP_WRONG_CLASS", "A makeup session must be in another class of the same course.");
+        }
+        if (targetClass.getClosedAt() != null
+                || (target.getStatus() != null && target.getStatus() != ScheduleStatus.SCHEDULED)) {
+            throw new BusinessException("MAKEUP_SESSION_UNAVAILABLE", "This session is not open for makeup.");
+        }
+        if (target.getDate().isAfter(right.getExpiresOn()) || !startOf(target).isAfter(LocalDateTime.now())) {
+            throw new BusinessException("MAKEUP_OUT_OF_WINDOW",
+                    "The session must be in the future and no later than " + right.getExpiresOn() + ".");
+        }
+        Integer seatsLeft = bookableSeats(target, right.getStudentId());
+        if (seatsLeft != null && seatsLeft <= 0) {
+            throw new BusinessException("CLASS_FULL", "This session has no free seat.");
+        }
+        right.book(target.getId());
+        rightRepository.save(right);
+        if (notifyParent) {
+            notifier.toParentOf(right.getStudentId(), rootOf(home), ParentNotificationI18n.Key.MAKEUP_BOOKED_TITLE,
+                    ParentNotificationI18n.Key.MAKEUP_BOOKED_BODY, targetClass.getClassName(), target.getDate().toString(),
+                    target.getStartTime() == null ? "" : target.getStartTime().toString());
+        }
+        log.info("Makeup booked: right={}, student={}, schedule={}", right.getId(), right.getStudentId(), target.getId());
+        return toDto(right);
+    }
+
+    /** Bỏ đặt khi buổi chưa bắt đầu: quyền quay lại còn dùng được (nếu chưa hết hạn). */
+    @Transactional
+    public MakeupRightDto cancelBooking(Integer rightId) {
+        MakeupRight right = rightRepository.findByIdForUpdate(rightId)
+                .orElseThrow(() -> new ResourceNotFoundException("Makeup right not found."));
+        if (right.getStatus() != MakeupRightStatus.BOOKED) {
+            throw new BusinessException("MAKEUP_NOT_BOOKED", "This makeup right has no booking to cancel.");
+        }
+        ClassSchedule target = scheduleRepository.findById(right.getBookedScheduleId()).orElse(null);
+        if (target != null && !startOf(target).isAfter(LocalDateTime.now())) {
+            throw new BusinessException("MAKEUP_ALREADY_STARTED", "The session has already started.");
+        }
+        right.releaseBooking();
+        rightRepository.save(right);
+        return toDto(right);
+    }
+
+    private void assertCanBook(MakeupRight right) {
+        if (right.getStatus() != MakeupRightStatus.AVAILABLE) {
+            throw new BusinessException("MAKEUP_NOT_AVAILABLE", "This makeup right is " + right.getStatus() + ".");
+        }
+        if (right.getExpiresOn().isBefore(LocalDate.now())) {
+            throw new BusinessException("MAKEUP_EXPIRED", "This makeup right expired on " + right.getExpiresOn() + ".");
+        }
+        StudentClass home = studentClassRepository.findByStudentIdAndClassId(right.getStudentId(), right.getHomeClassId()).orElse(null);
+        if (home == null || home.getStatus() != EnrollmentStatus.ACTIVE) {
+            throw new BusinessException("MAKEUP_NOT_ENROLLED", "The student is not currently studying in the home class.");
+        }
+        if (sessionLedgerService.balanceOfEnrollment(right.getStudentId(), right.getHomeClassId()) <= 0) {
+            throw new BusinessException("MAKEUP_NO_SESSIONS_LEFT", "The student has no sessions left to attend a makeup class.");
+        }
+    }
+
+    /**
+     * Chỗ còn lại của buổi cho học viên học bù: sĩ số − học viên đang học − học bù đã đặt. null = lớp không giới hạn.
+     * Học viên đã học ở lớp đó thì không có chỗ (không cần học bù ở chính lớp mình).
+     */
+    private Integer bookableSeats(ClassSchedule schedule, Integer studentId) {
+        ClassEntity clazz = schedule.getClassEntity() != null ? schedule.getClassEntity()
+                : classRepository.findById(schedule.getClassId()).orElse(null);
+        if (clazz == null) return 0;
+        if (studentClassRepository.findByStudentIdAndClassId(studentId, clazz.getId())
+                .map(e -> e.getStatus() == EnrollmentStatus.ACTIVE).orElse(false)) {
+            return 0;
+        }
+        if (clazz.getCapacity() == null || clazz.getCapacity() <= 0) return Integer.MAX_VALUE;
+        long taken = studentClassRepository.countActiveByClassId(clazz.getId())
+                + rightRepository.countBookedForSchedule(schedule.getId());
+        return (int) (clazz.getCapacity() - taken);
+    }
+
+    // ───────────────────────────── điểm danh ─────────────────────────────
+
+    /** Quyền đã đặt vào đúng buổi này của học viên này (chờ đến hoặc đã đi). */
+    @Transactional(readOnly = true)
+    public Optional<MakeupRight> findBooking(Integer studentId, Integer scheduleId) {
+        return rightRepository.findBooking(studentId, scheduleId);
+    }
+
+    /** Điểm danh học bù: có mặt / đi muộn → đã dùng; sửa thành không đến → quay lại đã đặt. */
+    @Transactional
+    public void syncAttendance(MakeupRight right, boolean attended) {
+        if (attended && right.getStatus() != MakeupRightStatus.USED) {
+            right.markUsed();
+            rightRepository.save(right);
+        } else if (!attended && right.getStatus() == MakeupRightStatus.USED) {
+            right.markBookedAgain();
+            rightRepository.save(right);
+        }
+    }
+
+    // ───────────────────────────── dọn dẹp ─────────────────────────────
+
+    /** Học viên rời lớp gốc (nghỉ / chuyển lớp): các quyền còn sống không còn nghĩa. */
+    @Transactional
+    public int cancelLiveRights(Integer studentId, Integer classId) {
+        List<MakeupRight> live = rightRepository.findLiveByEnrollment(studentId, classId);
+        live.forEach(r -> { r.setStatus(MakeupRightStatus.CANCELLED); r.setBookedScheduleId(null); });
+        rightRepository.saveAll(live);
+        return live.size();
+    }
+
+    /** Job hằng ngày gọi từng quyền, mỗi quyền một transaction. @return true nếu đã hết hạn */
+    @Transactional
+    public boolean expire(Integer rightId) {
+        MakeupRight right = rightRepository.findByIdForUpdate(rightId).orElse(null);
+        if (right == null || !right.isLive() || !right.getExpiresOn().isBefore(LocalDate.now())) return false;
+        right.setStatus(MakeupRightStatus.EXPIRED);
+        rightRepository.save(right);
+        return true;
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private static LocalDateTime startOf(ClassSchedule schedule) {
+        return LocalDateTime.of(schedule.getDate(), schedule.getStartTime() == null ? LocalTime.MIDNIGHT : schedule.getStartTime());
+    }
+
+    private Integer rootOf(ClassEntity clazz) {
+        return partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+    }
+
+    private MakeupRightDto toDto(MakeupRight r) {
+        ClassEntity home = classRepository.findById(r.getHomeClassId()).orElse(null);
+        ClassSchedule source = scheduleRepository.findById(r.getSourceScheduleId()).orElse(null);
+        ClassSchedule booked = r.getBookedScheduleId() == null ? null : scheduleRepository.findById(r.getBookedScheduleId()).orElse(null);
+        String bookedClass = booked == null || booked.getClassId() == null ? null
+                : classRepository.findById(booked.getClassId()).map(ClassEntity::getClassName).orElse(null);
+        return new MakeupRightDto(r.getId(), r.getStudentId(), r.getHomeClassId(), home == null ? null : home.getClassName(),
+                r.getSource(), r.getSourceScheduleId(), source == null ? null : source.getDate(), r.getExpiresOn(),
+                r.getStatus(), r.getBookedScheduleId(), booked == null ? null : booked.getDate(),
+                booked == null ? null : booked.getStartTime(), bookedClass);
+    }
+}

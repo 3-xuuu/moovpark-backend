@@ -241,6 +241,21 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         @Param("fromDate") LocalDate fromDate,
                         @Param("toDate") LocalDate toDate);
 
+        /**
+         * Buổi học bù có thể đặt: cùng khoá, lớp chưa đóng và khác lớp gốc, buổi chưa bị huỷ, trong khoảng ngày. Lọc giờ và
+         * sĩ số ở service.
+         */
+        @Query("""
+                        SELECT s FROM ClassSchedule s JOIN FETCH s.classEntity c
+                        WHERE c.courseId = :courseId AND c.id <> :excludeClassId AND c.closedAt IS NULL
+                          AND s.date BETWEEN :fromDate AND :toDate
+                          AND (s.status IS NULL OR s.status = com.moovpark.moovparkbackend.models.enums.ScheduleStatus.SCHEDULED)
+                        ORDER BY s.date ASC, s.startTime ASC
+                        """)
+        List<ClassSchedule> findMakeupCandidates(@Param("courseId") Integer courseId,
+                        @Param("excludeClassId") Integer excludeClassId,
+                        @Param("fromDate") LocalDate fromDate, @Param("toDate") LocalDate toDate);
+
         @EntityGraph(attributePaths = { "lessons" })
         List<ClassSchedule> findWithLessonsByClassId(Integer classId);
 

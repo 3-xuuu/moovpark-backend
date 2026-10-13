@@ -66,6 +66,7 @@ public class EnrollmentChangeService {
     private final EnrollmentEventRepository eventRepository;
     private final StudentRepository studentRepository;
     private final EnrollmentNotifier notifier;
+    private final MakeupService makeupService;
 
     /** Hạn bảo lưu tối đa (ngày); 0 = không giới hạn. Tham số theo code cho tới khi có chính sách học vụ theo trung tâm. */
     @Value("${app.enrollment.freeze-max-days:90}")
@@ -205,6 +206,7 @@ public class EnrollmentChangeService {
         String reason = "Transferred to class " + to.getClassName()
                 + (request.reason() == null || request.reason().isBlank() ? "" : ": " + request.reason().strip());
         enrollmentService.transferOut(request.studentId(), from.getId(), reason, actorUserId);
+        makeupService.cancelLiveRights(request.studentId(), from.getId());
         enrollmentService.enroll(request.studentId(), to.getId(), null, actorUserId);
         seatWaitlistService.offerFreeSeats(from.getId());
         log.info("Enrollment transferred: student={}, {} -> {}, movedSessions={}",

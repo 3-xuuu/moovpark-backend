@@ -44,6 +44,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
     private final TeacherRepository teacherRepository;
+    private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
 
     /**
      * Resolve GV cho 1 buổi học của lớp {@code classId}.
@@ -214,11 +215,16 @@ public class ScheduleServiceImpl implements ScheduleService {
         schedule.setTeacherId(newTeacherId);
         schedule.setStartTime(newStartTime);
         schedule.setEndTime(newEndTime);
+        ScheduleStatus previousStatus = schedule.getStatus();
         if (request.status() != null) {
             schedule.setStatus(ScheduleStatus.valueOf(request.status()));
         }
 
         ClassSchedule saved = scheduleRepository.save(schedule);
+        // Trung tâm huỷ buổi → học viên đang học của lớp nhận quyền học bù.
+        if (saved.getStatus() == ScheduleStatus.CANCELLED && previousStatus != ScheduleStatus.CANCELLED) {
+            makeupService.grantForCancelledSchedule(saved);
+        }
 
         // Replace lessons khi client gửi lessonIds (null = giữ nguyên — xem doc DTO).
         if (request.lessonIds() != null) {

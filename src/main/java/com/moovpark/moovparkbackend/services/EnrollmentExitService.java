@@ -58,6 +58,7 @@ public class EnrollmentExitService {
     private final SeatWaitlistService seatWaitlistService;
     private final StudentRepository studentRepository;
     private final EnrollmentNotifier notifier;
+    private final MakeupService makeupService;
 
     @Transactional
     public ExitResult exit(ExitRequest request, Integer rootTenantId, Integer branchId, Integer actorUserId, boolean owner) {
@@ -142,6 +143,7 @@ public class EnrollmentExitService {
             enrollmentService.withdraw(studentId, classId, reason, actorUserId);
         }
         changeService.lockKeys(studentId, classId, MoovPassKey.REVOKE_REASON_WITHDRAWN);
+        makeupService.cancelLiveRights(studentId, classId);
 
         if (amount.signum() > 0) {
             revenueLedgerService.recordEnrollmentRefund(facts.registration(), amount, exit.getId(), reason);
