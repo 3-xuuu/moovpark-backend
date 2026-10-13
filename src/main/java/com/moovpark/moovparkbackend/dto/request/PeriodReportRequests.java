@@ -63,6 +63,18 @@ public final class PeriodReportRequests {
             List<EntryRequest> entries
     ) {}
 
+    /** Một dòng lưu từ lưới chấm cả lớp. {@code entries} thay toàn bộ điểm của học viên; null = giữ nguyên. */
+    public record GridRowInput(
+            @NotNull Integer studentId,
+            String comment,
+            List<EntryRequest> entries
+    ) {}
+
+    public record GridSaveRequest(@NotEmpty List<GridRowInput> rows) {}
+
+    /** Nộp cả lớp: {@code studentIds} null = mọi phiếu đang sửa được của lớp. */
+    public record GridSubmitRequest(List<Integer> studentIds) {}
+
     /** Trả lại / mở đính chính: bắt buộc lý do để giáo viên biết sửa gì và để lại dấu vết. */
     public record ReasonRequest(@NotBlank @Size(max = 500) String reason) {}
 

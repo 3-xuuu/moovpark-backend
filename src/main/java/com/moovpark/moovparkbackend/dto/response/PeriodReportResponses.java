@@ -103,6 +103,46 @@ public final class PeriodReportResponses {
             AssessmentEngine.Output calc
     ) {}
 
+    /** Một dòng của lưới chấm cả lớp: một học viên, phiếu của em (nếu đã có) cùng điểm đã nhập và kết quả BE tính. */
+    public record GridRow(
+            Integer studentId,
+            String studentName,
+            /** ACTIVE / FROZEN / WITHDRAWN — học viên đã rút giữa kỳ vẫn có dòng nếu đã có phiếu (Q12). */
+            String enrollmentStatus,
+            Integer reportId,
+            ReportStatus status,
+            String comment,
+            List<AssessmentEngine.Entry> entries,
+            AssessmentEngine.Output calc,
+            String returnedReason,
+            /** Sửa được: kỳ đang chấm và phiếu chưa có hoặc đang DRAFT / RETURNED. */
+            boolean editable
+    ) {}
+
+    /** Lưới chấm cả lớp trong một kỳ: khung đã chốt của lớp và mọi học viên. */
+    public record ReportGrid(
+            Integer periodId,
+            Integer classId,
+            String className,
+            String periodStatus,
+            Integer frameworkId,
+            String frameworkName,
+            JsonNode framework,
+            List<GridRow> rows
+    ) {}
+
+    /** Kết quả xử lý một dòng khi lưu / nộp cả lớp: lỗi ở dòng này không chặn các dòng khác. */
+    public record GridRowResult(
+            Integer studentId,
+            Integer reportId,
+            ReportStatus status,
+            AssessmentEngine.Output calc,
+            String errorCode,
+            String error
+    ) {}
+
+    public record GridResult(List<GridRowResult> rows, int ok, int failed) {}
+
     /** Kết quả tạo nháp hàng loạt cho một lớp trong kỳ. */
     public record DraftsResult(int created, int alreadyExisting) {}
 

@@ -251,6 +251,45 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     // ═════════════════════════ Hàng loạt ═════════════════════════
 
     @Override
+    @Transactional(readOnly = true)
+    public ReportGrid grid(Integer periodId, Integer classId, ReportActor actor) {
+        AcademicPeriod period = findPeriod(periodId, actor.rootTenantId());
+        ClassEntity clazz = classInScope(classId, actor);
+        ClassPeriod classPeriod = classPeriodRepository.findByClassIdAndPeriodId(classId, periodId)
+                .orElseThrow(() -> new BusinessException("This class does not belong to the period."));
+        if (classPeriod.getFrameworkId() == null) {
+            throw new BusinessException("NO_FRAMEWORK", "This class has no assessment framework for the period.");
+        }
+        var framework = frameworkService.get(actor.rootTenantId(), classPeriod.getFrameworkId());
+
+        Map<Integer, PeriodReport> reportByStudent = new HashMap<>();
+        for (PeriodReport r : reportRepository.findLiveByPeriod(periodId, classId)) {
+            if (visibleTo(r, actor)) reportByStudent.put(r.getStudentId(), r);
+        }
+        List<StudentClass> enrollments = studentClassRepository.findByClassId(classId);
+        Map<Integer, Student> students = byId(studentRepository.findAllById(
+                enrollments.stream().map(StudentClass::getStudentId).collect(Collectors.toSet())), Student::getId);
+        boolean periodOpen = period.getStatus() == PeriodStatus.GRADING;
+
+        List<GridRow> rows = new ArrayList<>();
+        for (StudentClass sc : enrollments) {
+            PeriodReport r = reportByStudent.get(sc.getStudentId());
+            if (sc.isWithdrawn() && r == null) continue;
+            Student s = students.get(sc.getStudentId());
+            boolean editable = periodOpen && (r == null || r.getStatus().isEditable());
+            rows.add(new GridRow(sc.getStudentId(), s == null ? null : s.getFullName(), sc.getStatus().name(),
+                    r == null ? null : r.getId(), r == null ? null : r.getStatus(),
+                    r == null ? null : r.getComment(),
+                    r == null || r.getFrameworkEntries() == null ? List.of() : r.getFrameworkEntries(),
+                    r == null ? null : r.getFrameworkResults(),
+                    r == null ? null : r.getReturnedReason(), editable));
+        }
+        rows.sort(Comparator.comparing(GridRow::studentName, Comparator.nullsLast(String::compareToIgnoreCase)));
+        return new ReportGrid(periodId, classId, clazz.getClassName(), period.getStatus().name(),
+                framework.id(), framework.name(), framework.definition(), rows);
+    }
+
+    @Override
     @Transactional
     public DraftsResult createDrafts(Integer periodId, Integer classId, ReportActor actor) {
         AcademicPeriod period = gradingPeriod(periodId, actor);

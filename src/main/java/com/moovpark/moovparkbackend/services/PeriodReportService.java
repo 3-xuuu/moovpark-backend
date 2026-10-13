@@ -55,6 +55,9 @@ public interface PeriodReportService {
 
     List<RevisionResponse> revisions(Integer id, ReportActor actor);
 
+    /** Lưới chấm cả lớp trong kỳ: khung đã chốt của lớp, mọi học viên kèm điểm đã nhập và kết quả tính. */
+    ReportGrid grid(Integer periodId, Integer classId, ReportActor actor);
+
     /** Tạo nháp cho mọi học viên của lớp trong kỳ chưa có phiếu. */
     DraftsResult createDrafts(Integer periodId, Integer classId, ReportActor actor);
 

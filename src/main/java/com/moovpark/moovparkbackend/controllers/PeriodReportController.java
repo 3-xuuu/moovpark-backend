@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContext.Persona;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.PeriodReportGridService;
 import com.moovpark.moovparkbackend.services.PeriodReportService;
 import com.moovpark.moovparkbackend.services.PeriodReportService.ReportActor;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
@@ -51,6 +52,7 @@ public class PeriodReportController {
     private final DelegationGuard delegationGuard;
     private final ReportTemplateService templateService;
     private final ReportTemplatePdfService pdfService;
+    private final PeriodReportGridService gridService;
 
     // ─── Soạn ───
 
@@ -166,6 +168,29 @@ public class PeriodReportController {
     public DraftsResult createDrafts(@PathVariable Integer periodId, @PathVariable Integer classId,
                                      @AuthenticationPrincipal User user) {
         return reportService.createDrafts(periodId, classId, actorOf(user));
+    }
+
+    @PreAuthorize(AUTHORS)
+    @Operation(summary = "[WEB] Grading grid of a whole class in a period: the locked framework and every student's scores")
+    @GetMapping("/api/academic-periods/{periodId}/classes/{classId}/report-grid")
+    public ReportGrid grid(@PathVariable Integer periodId, @PathVariable Integer classId, @AuthenticationPrincipal User user) {
+        return reportService.grid(periodId, classId, actorOf(user));
+    }
+
+    @PreAuthorize(AUTHORS)
+    @Operation(summary = "[WEB] Save the scores of many students at once; a bad row does not block the others")
+    @PutMapping("/api/academic-periods/{periodId}/classes/{classId}/report-grid")
+    public GridResult saveGrid(@PathVariable Integer periodId, @PathVariable Integer classId,
+                               @Valid @RequestBody GridSaveRequest request, @AuthenticationPrincipal User user) {
+        return gridService.save(periodId, classId, request.rows(), actorOf(user));
+    }
+
+    @PreAuthorize(AUTHORS)
+    @Operation(summary = "[WEB] Submit the editable report cards of a class; incomplete ones are rejected one by one")
+    @PostMapping("/api/academic-periods/{periodId}/classes/{classId}/report-grid/submit")
+    public GridResult submitGrid(@PathVariable Integer periodId, @PathVariable Integer classId,
+                                 @RequestBody(required = false) GridSubmitRequest request, @AuthenticationPrincipal User user) {
+        return gridService.submit(periodId, classId, request == null ? null : request.studentIds(), actorOf(user));
     }
 
     @PreAuthorize(REVIEWERS)
