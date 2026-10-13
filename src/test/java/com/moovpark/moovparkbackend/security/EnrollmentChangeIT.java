@@ -16,6 +16,8 @@ import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.SessionLedgerRepository;
+import com.moovpark.moovparkbackend.services.EnrollmentService;
+import com.moovpark.moovparkbackend.services.FreezeEndReminderJob;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.SessionLedgerService;
 import org.junit.jupiter.api.DisplayName;
@@ -43,6 +45,8 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
     @Autowired SessionLedgerService ledger;
     @Autowired InvoiceRepository invoiceRepository;
     @Autowired RegistrationService registrationService;
+    @Autowired EnrollmentService enrollmentService;
+    @Autowired FreezeEndReminderJob freezeEndReminderJob;
 
     private ClassEntity classWith(Partner node, Integer capacity) {
         ClassEntity c = classOf(node);
@@ -237,5 +241,158 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
         assertThat(postAs("/api/partner/enrollments/freeze", freeze, ownerUserOf(rootCenter("L2stranger"))).getResponse().getStatus()).isEqualTo(404);
         assertThat(statusOf(student, clazz)).isEqualTo(EnrollmentStatus.ACTIVE);
         assertThat(postAs("/api/partner/enrollments/freeze", freeze, staffOf(root, StaffRole.ACADEMIC)).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("§12.6: bảo lưu và chuyển lớp đều báo phụ huynh kèm số buổi còn lại")
+    void freezeAndTransferNotifyTheParent() throws Exception {
+        Partner root = rootCenter("L2notify");
+        User parentUser = parentOf(root);
+        Parent parent = parentRepository.findAll().stream()
+                .filter(p -> parentUser.getId().equals(p.getUserId())).findFirst().orElseThrow();
+        ClassEntity from = classWith(root, 5);
+        ClassEntity to = classWith(root, 5);
+        Student student = studentOf(root, parent.getId());
+        enrollStudent(student, from);
+        keyFor(root, student, from, 8);
+        User reception = staffOf(root, StaffRole.RECEPTION);
+
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, from, null, null), reception)
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(postAs("/api/partner/enrollments/unfreeze",
+                "{\"studentId\":" + student.getId() + ",\"classId\":" + from.getId() + "}", reception)
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(postAs("/api/partner/enrollments/transfer", "{\"studentId\":" + student.getId() + ",\"fromClassId\":"
+                + from.getId() + ",\"toClassId\":" + to.getId() + "}", reception).getResponse().getStatus()).isEqualTo(200);
+
+        var messages = notificationRepository.findAll().stream()
+                .filter(n -> parentUser.getId().equals(n.getRecipientUserId()))
+                .map(n -> n.getMessage()).toList();
+        assertThat(messages).anyMatch(m -> m != null && m.contains(from.getClassName()) && m.contains("8"));
+        assertThat(messages).anyMatch(m -> m != null && m.contains(from.getClassName()) && m.contains(to.getClassName()));
+    }
+
+    private String freezeBody(Student s, ClassEntity c, String until, String override) {
+        return "{\"studentId\":" + s.getId() + ",\"classId\":" + c.getId() + ",\"reason\":\"Trip\""
+                + (until == null ? "" : ",\"frozenUntil\":\"" + until + "\"")
+                + (override == null ? "" : ",\"limitOverrideReason\":\"" + override + "\"") + "}";
+    }
+
+    private java.time.LocalDate frozenUntilOf(Student s, ClassEntity c) {
+        return studentClassRepository.findByStudentIdAndClassId(s.getId(), c.getId()).orElseThrow().getFrozenUntil();
+    }
+
+    @Test
+    @DisplayName("§12.6: không nhập hạn → lấy tối đa 90 ngày; vượt 90 ngày bị 400, nhân viên không vượt được, chủ vượt được kèm lý do")
+    void freezeLengthIsLimited() throws Exception {
+        Partner root = rootCenter("L2freezeLen");
+        ClassEntity clazz = classWith(root, 5);
+        Student student = studentOf(root, null);
+        enrollStudent(student, clazz);
+        User reception = staffOf(root, StaffRole.RECEPTION);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        String tooLong = today.plusDays(120).toString();
+
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, tooLong, null), reception)
+                .getResponse().getStatus()).isEqualTo(400);
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, tooLong, "Surgery"), reception)
+                .getResponse().getStatus()).isEqualTo(403);
+        assertThat(statusOf(student, clazz)).isEqualTo(EnrollmentStatus.ACTIVE);
+
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, tooLong, "Surgery"), ownerUserOf(root))
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(frozenUntilOf(student, clazz)).isEqualTo(today.plusDays(120));
+
+        Student other = studentOf(root, null);
+        enrollStudent(other, clazz);
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(other, clazz, null, null), reception)
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(frozenUntilOf(other, clazz)).as("không nhập hạn → 90 ngày").isEqualTo(today.plusDays(90));
+    }
+
+    @Test
+    @DisplayName("§12.6: mỗi ghi danh bảo lưu 1 lần; lần 2 bị 400, chủ vượt được; vào lại lớp sau khi nghỉ thì được tính lại")
+    void freezeCountIsLimitedPerEnrollment() throws Exception {
+        Partner root = rootCenter("L2freezeTimes");
+        ClassEntity clazz = classWith(root, 5);
+        Student student = studentOf(root, null);
+        enrollmentService.enroll(student.getId(), clazz.getId(), null, null);
+        User reception = staffOf(root, StaffRole.RECEPTION);
+        String resume = "{\"studentId\":" + student.getId() + ",\"classId\":" + clazz.getId() + "}";
+
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, null, null), reception)
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(postAs("/api/partner/enrollments/unfreeze", resume, reception).getResponse().getStatus()).isEqualTo(200);
+
+        MvcResult second = postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, null, null), reception);
+        assertThat(second.getResponse().getStatus()).isEqualTo(400);
+        assertThat(body(second)).contains("FREEZE_LIMIT_REACHED");
+        assertThat(statusOf(student, clazz)).isEqualTo(EnrollmentStatus.ACTIVE);
+
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, null, "Exception"), ownerUserOf(root))
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(postAs("/api/partner/enrollments/unfreeze", resume, ownerUserOf(root)).getResponse().getStatus()).isEqualTo(200);
+
+        // Nghỉ rồi vào lại = ghi danh mới → được bảo lưu lại.
+        enrollmentService.withdraw(student.getId(), clazz.getId(), "left", null);
+        enrollmentService.enroll(student.getId(), clazz.getId(), null, null);
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, null, null), reception)
+                .getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("§12.6: danh sách cần xử lý có bảo lưu sắp hết hạn (≤ 7 ngày) và đã quá hạn, không có bảo lưu còn xa; không lộ trung tâm khác")
+    void frozenEnrollmentsNeedingAttention() throws Exception {
+        Partner root = rootCenter("L2freezeList");
+        ClassEntity clazz = classWith(root, 9);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        Student ending = frozenUntil(root, clazz, null, today.plusDays(5));
+        Student overdue = frozenUntil(root, clazz, null, today.minusDays(3));
+        Student far = frozenUntil(root, clazz, null, today.plusDays(40));
+
+        MvcResult result = mockMvc.perform(get("/api/partner/enrollments/frozen-attention")
+                .header("Authorization", bearer(staffOf(root, StaffRole.RECEPTION)))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        var json = JSON.readTree(body(result));
+        java.util.Map<Integer, Long> daysLeft = new java.util.HashMap<>();
+        json.forEach(n -> daysLeft.put(n.get("studentId").asInt(), n.get("daysLeft").asLong()));
+        assertThat(daysLeft).containsEntry(ending.getId(), 5L).containsEntry(overdue.getId(), -3L)
+                .doesNotContainKey(far.getId());
+
+        MvcResult stranger = mockMvc.perform(get("/api/partner/enrollments/frozen-attention")
+                .header("Authorization", bearer(ownerUserOf(rootCenter("L2freezeStranger"))))).andReturn();
+        assertThat(JSON.readTree(body(stranger))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("§12.6: job nhắc đúng mốc 7 ngày trước hạn (nhân viên + phụ huynh) và 1 ngày sau hạn (nhân viên); không tự huỷ ghi danh")
+    void reminderJobFiresOnTheRightDays() {
+        Partner root = rootCenter("L2freezeJob");
+        User parentUser = parentOf(root);
+        Parent parent = parentRepository.findAll().stream()
+                .filter(p -> parentUser.getId().equals(p.getUserId())).findFirst().orElseThrow();
+        ClassEntity clazz = classWith(root, 9);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        Student ending = frozenUntil(root, clazz, parent.getId(), today.plusDays(7));
+        frozenUntil(root, clazz, null, today.plusDays(6));
+        frozenUntil(root, clazz, null, today.minusDays(1));
+        frozenUntil(root, clazz, null, today.minusDays(5));
+
+        int sent = freezeEndReminderJob.remind(today);
+
+        assertThat(sent).as("mốc +7 và mốc -1 (DB dùng chung nên có thể nhiều hơn)").isGreaterThanOrEqualTo(2);
+        assertThat(notificationRepository.findAll().stream()
+                .filter(n -> parentUser.getId().equals(n.getRecipientUserId())).count()).isEqualTo(1);
+        assertThat(statusOf(ending, clazz)).as("không tự huỷ").isEqualTo(EnrollmentStatus.FROZEN);
+    }
+
+    private Student frozenUntil(Partner root, ClassEntity clazz, Integer parentId, java.time.LocalDate until) {
+        Student student = studentOf(root, parentId);
+        enrollStudent(student, clazz);
+        var sc = studentClassRepository.findByStudentIdAndClassId(student.getId(), clazz.getId()).orElseThrow();
+        sc.freeze(until, "Trip");
+        studentClassRepository.save(sc);
+        return student;
     }
 }

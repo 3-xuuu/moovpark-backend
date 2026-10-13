@@ -7,14 +7,12 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.EnrollmentExit;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
-import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.PointTopup;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentExitType;
 import com.moovpark.moovparkbackend.models.enums.ExitOutcome;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.EnrollmentExitRepository;
-import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.EnrollmentChangeService.ExitFacts;
@@ -59,16 +57,16 @@ public class EnrollmentExitService {
     private final EnrollmentService enrollmentService;
     private final SeatWaitlistService seatWaitlistService;
     private final StudentRepository studentRepository;
-    private final ParentRepository parentRepository;
-    private final NotificationService notificationService;
-    private final TenantLanguageService tenantLanguageService;
+    private final EnrollmentNotifier notifier;
 
     @Transactional
     public ExitResult exit(ExitRequest request, Integer rootTenantId, Integer branchId, Integer actorUserId, boolean owner) {
         ExitFacts facts = changeService.exitFacts(request.studentId(), request.classId(), rootTenantId, branchId);
         BigDecimal amount = validatedAmount(request, facts, owner);
-        return execute(facts, EnrollmentExitType.WITHDRAWN, request.outcome(), amount, request.reason().strip(),
-                blankToNull(request.externalRef()), rootTenantId, actorUserId).result();
+        Executed done = execute(facts, EnrollmentExitType.WITHDRAWN, request.outcome(), amount, request.reason().strip(),
+                blankToNull(request.externalRef()), rootTenantId, actorUserId);
+        notifyWithdrawn(facts, request.outcome(), done, rootTenantId);
+        return done.result();
     }
 
     /**
@@ -169,24 +167,40 @@ public class EnrollmentExitService {
                 .min(facts.paid()).setScale(2, RoundingMode.DOWN);
     }
 
-    /** Báo phụ huynh. Lỗi gửi thông báo không được làm hỏng khoản tín dụng đã ghi. */
+    /** Báo phụ huynh lớp bị huỷ, kèm số tiền đã cộng vào ví nếu có. */
     private void notifyClassCancelled(ExitFacts facts, String reason, Executed done, Integer rootTenantId) {
-        try {
-            Student student = studentRepository.findById(facts.enrollment().getStudentId()).orElse(null);
-            if (student == null || student.getParentId() == null) return;
-            Parent parent = parentRepository.findById(student.getParentId()).orElse(null);
-            if (parent == null || parent.getUserId() == null) return;
-            String lang = tenantLanguageService.uiLangFor(rootTenantId);
-            String className = facts.clazz().getClassName() == null ? "" : facts.clazz().getClassName();
-            String body = done.creditCurrency() == null
-                    ? ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.CLASS_CANCELLED_BODY, className, reason)
-                    : ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.CLASS_CANCELLED_CREDIT_BODY, className, reason,
-                            ParentNotificationI18n.formatMoney(done.result().amountReturned(), done.creditCurrency(), lang));
-            notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
-                    ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.CLASS_CANCELLED_TITLE), body, null);
-        } catch (Exception ex) {
-            log.warn("Không gửi được thông báo huỷ lớp cho phụ huynh của học viên {}: {}",
-                    facts.enrollment().getStudentId(), ex.getMessage());
+        String lang = notifier.languageOf(rootTenantId);
+        String className = facts.clazz().getClassName() == null ? "" : facts.clazz().getClassName();
+        Integer studentId = facts.enrollment().getStudentId();
+        if (done.creditCurrency() == null) {
+            notifier.toParentOf(studentId, rootTenantId, ParentNotificationI18n.Key.CLASS_CANCELLED_TITLE,
+                    ParentNotificationI18n.Key.CLASS_CANCELLED_BODY, className, reason);
+        } else {
+            notifier.toParentOf(studentId, rootTenantId, ParentNotificationI18n.Key.CLASS_CANCELLED_TITLE,
+                    ParentNotificationI18n.Key.CLASS_CANCELLED_CREDIT_BODY, className, reason,
+                    ParentNotificationI18n.formatMoney(done.result().amountReturned(), done.creditCurrency(), lang));
+        }
+    }
+
+    /** Báo phụ huynh con đã rút lớp: đã học bao nhiêu và kết quả tiền. */
+    private void notifyWithdrawn(ExitFacts facts, ExitOutcome outcome, Executed done, Integer rootTenantId) {
+        String lang = notifier.languageOf(rootTenantId);
+        String className = facts.clazz().getClassName() == null ? "" : facts.clazz().getClassName();
+        Integer studentId = facts.enrollment().getStudentId();
+        var title = ParentNotificationI18n.Key.ENROLLMENT_EXIT_TITLE;
+        if (outcome == ExitOutcome.NO_REFUND) {
+            notifier.toParentOf(studentId, rootTenantId, title, ParentNotificationI18n.Key.ENROLLMENT_EXIT_NO_REFUND_BODY,
+                    className, facts.used(), facts.total());
+            return;
+        }
+        if (outcome == ExitOutcome.WALLET_CREDIT) {
+            String money = ParentNotificationI18n.formatMoney(done.result().amountReturned(), done.creditCurrency(), lang);
+            notifier.toParentOf(studentId, rootTenantId, title, ParentNotificationI18n.Key.ENROLLMENT_EXIT_CREDIT_BODY,
+                    className, facts.used(), facts.total(), money);
+        } else {
+            // Hoàn ngoài hệ thống: hệ thống không biết đồng tiền đã hoàn nên không nêu số tiền.
+            notifier.toParentOf(studentId, rootTenantId, title, ParentNotificationI18n.Key.ENROLLMENT_EXIT_REFUNDED_BODY,
+                    className, facts.used(), facts.total());
         }
     }
 

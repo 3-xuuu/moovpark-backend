@@ -46,7 +46,10 @@ public enum StaffNotice {
     REGISTRATION_SUBMITTED,
 
     /** Tiền đã vào cổng nhưng không áp được vào đơn — kế toán cần xử lý. subject = mô tả khoản tiền. */
-    PAYMENT_UNAPPLIED;
+    PAYMENT_UNAPPLIED,
+
+    /** Bảo lưu sắp hết hạn hoặc đã quá hạn mà học viên chưa quay lại. subject = "học viên — lớp". */
+    FREEZE_ENDING;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -154,6 +157,16 @@ public enum StaffNotice {
                 case "fr" -> "Un paiement reçu n'a pas pu être rattaché à une commande";
                 case "es" -> "Se recibió un pago que no pudo asociarse a un pedido";
                 default -> "A payment was received but could not be matched to an order";
+            };
+            case FREEZE_ENDING -> switch (safe(lang)) {
+                case "vi" -> "Bảo lưu sắp hết hạn, cần liên hệ phụ huynh";
+                case "th" -> "การสงวนสิทธิ์ใกล้หมดอายุ ต้องติดต่อผู้ปกครอง";
+                case "id" -> "Masa cuti hampir berakhir, hubungi orang tua";
+                case "ms" -> "Tempoh tangguh hampir tamat, hubungi ibu bapa";
+                case "zh" -> "保留学籍即将到期，请联系家长";
+                case "fr" -> "Le congé arrive à échéance, contactez les parents";
+                case "es" -> "La reserva de plaza vence pronto, contacte a la familia";
+                default -> "A hold is ending soon, contact the parent";
             };
         };
     }

@@ -79,7 +79,15 @@ public final class ParentNotificationI18n {
         /** Không nhận chỗ kịp. {0}=lớp. */
         REG_OFFER_LAPSED_TITLE, REG_OFFER_LAPSED_BODY,
         /** Trung tâm huỷ lớp đã vào học. CLASS_CANCELLED_BODY {0}=lớp, {1}=lý do; _CREDIT_BODY thêm {2}=số tiền đã cộng vào ví. */
-        CLASS_CANCELLED_TITLE, CLASS_CANCELLED_BODY, CLASS_CANCELLED_CREDIT_BODY
+        CLASS_CANCELLED_TITLE, CLASS_CANCELLED_BODY, CLASS_CANCELLED_CREDIT_BODY,
+        /** Bảo lưu sắp hết hạn. {0}=lớp, {1}=ngày hết hạn. */
+        FREEZE_ENDING_TITLE, FREEZE_ENDING_BODY,
+        /** Bảo lưu. {0}=lớp, {1}=hạn bảo lưu, {2}=số buổi còn được giữ. */
+        ENROLLMENT_FROZEN_TITLE, ENROLLMENT_FROZEN_BODY,
+        /** Chuyển lớp. {0}=lớp cũ, {1}=lớp mới, {2}=số buổi chuyển sang. */
+        ENROLLMENT_TRANSFERRED_TITLE, ENROLLMENT_TRANSFERRED_BODY,
+        /** Rút lớp. {0}=lớp, {1}=số buổi đã học, {2}=tổng số buổi; _CREDIT thêm {3}=số tiền. */
+        ENROLLMENT_EXIT_TITLE, ENROLLMENT_EXIT_NO_REFUND_BODY, ENROLLMENT_EXIT_CREDIT_BODY, ENROLLMENT_EXIT_REFUNDED_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -202,6 +210,96 @@ public final class ParentNotificationI18n {
                 "Pusat telah membatalkan kelas %s. Sebab: %s. Yuran sesi yang belum dihadiri (%s) telah ditambah ke dompet mata anda.",
                 "Le centre a annulé la classe %s. Motif : %s. Les frais des séances non suivies (%s) ont été ajoutés à votre portefeuille de points.",
                 "El centro ha cancelado la clase %s. Motivo: %s. La matrícula de las sesiones no cursadas (%s) se ha añadido a su monedero de puntos.");
+        reg(Key.FREEZE_ENDING_TITLE,
+                "Bảo lưu sắp hết hạn",
+                "Your hold is ending soon",
+                "保留学籍即将到期",
+                "การสงวนสิทธิ์ใกล้หมดอายุ",
+                "Masa cuti hampir berakhir",
+                "Tempoh tangguh hampir tamat",
+                "Votre congé arrive à échéance",
+                "Su reserva vence pronto");
+        reg(Key.FREEZE_ENDING_BODY,
+                "Bảo lưu lớp %s sẽ hết hạn vào %s. Vui lòng liên hệ trung tâm để quay lại lớp hoặc chọn lớp khác.",
+                "The hold on class %s ends on %s. Please contact the centre to rejoin the class or choose another one.",
+                "%s 班的保留将于 %s 到期。请联系中心回到班级或选择其他班级。",
+                "การสงวนสิทธิ์ชั้นเรียน %s จะสิ้นสุดวันที่ %s กรุณาติดต่อศูนย์เพื่อกลับเข้าเรียนหรือเลือกชั้นเรียนอื่น",
+                "Masa cuti kelas %s berakhir pada %s. Hubungi pusat untuk kembali ke kelas atau memilih kelas lain.",
+                "Tempoh tangguh kelas %s tamat pada %s. Sila hubungi pusat untuk kembali ke kelas atau memilih kelas lain.",
+                "Le congé pour la classe %s se termine le %s. Contactez le centre pour reprendre la classe ou en choisir une autre.",
+                "La reserva de la clase %s termina el %s. Contacte con el centro para volver a la clase o elegir otra.");
+        reg(Key.ENROLLMENT_FROZEN_TITLE,
+                "Đã bảo lưu",
+                "Hold confirmed",
+                "已办理保留",
+                "สงวนสิทธิ์เรียบร้อย",
+                "Cuti disetujui",
+                "Tangguh disahkan",
+                "Congé confirmé",
+                "Reserva confirmada");
+        reg(Key.ENROLLMENT_FROZEN_BODY,
+                "Bé đã được bảo lưu lớp %s đến %s. Còn %s buổi được giữ lại.",
+                "Your child's place in class %s is on hold until %s. %s remaining sessions are kept.",
+                "孩子在 %s 班的学籍已保留至 %s，剩余 %s 节课将继续保留。",
+                "ลูกของคุณสงวนสิทธิ์ชั้นเรียน %s ถึงวันที่ %s และเก็บคาบเรียนที่เหลือ %s คาบไว้",
+                "Anak Anda cuti dari kelas %s hingga %s. Sisa %s sesi tetap disimpan.",
+                "Anak anda ditangguhkan daripada kelas %s hingga %s. Baki %s sesi dikekalkan.",
+                "Votre enfant est en congé de la classe %s jusqu'au %s. Les %s séances restantes sont conservées.",
+                "Su hijo/a tiene la plaza de la clase %s en reserva hasta el %s. Se conservan las %s sesiones restantes.");
+        reg(Key.ENROLLMENT_TRANSFERRED_TITLE,
+                "Đã chuyển lớp",
+                "Class changed",
+                "已转班",
+                "ย้ายชั้นเรียนแล้ว",
+                "Pindah kelas",
+                "Pertukaran kelas",
+                "Changement de classe",
+                "Cambio de clase");
+        reg(Key.ENROLLMENT_TRANSFERRED_BODY,
+                "Bé đã được chuyển từ lớp %s sang lớp %s, mang theo %s buổi còn lại.",
+                "Your child has moved from class %s to class %s, with %s remaining sessions.",
+                "孩子已从 %s 班转到 %s 班，剩余 %s 节课一并转入。",
+                "ลูกของคุณย้ายจากชั้นเรียน %s ไปชั้นเรียน %s พร้อมคาบเรียนที่เหลือ %s คาบ",
+                "Anak Anda pindah dari kelas %s ke kelas %s dengan sisa %s sesi.",
+                "Anak anda telah berpindah dari kelas %s ke kelas %s bersama baki %s sesi.",
+                "Votre enfant est passé de la classe %s à la classe %s avec %s séances restantes.",
+                "Su hijo/a ha pasado de la clase %s a la clase %s con %s sesiones restantes.");
+        reg(Key.ENROLLMENT_EXIT_TITLE,
+                "Đã rút khỏi lớp",
+                "Left the class",
+                "已退出班级",
+                "ออกจากชั้นเรียนแล้ว",
+                "Keluar dari kelas",
+                "Keluar dari kelas",
+                "Sortie de la classe",
+                "Baja de la clase");
+        reg(Key.ENROLLMENT_EXIT_NO_REFUND_BODY,
+                "Bé đã rút khỏi lớp %s. Đã học %s/%s buổi; không hoàn học phí.",
+                "Your child has left class %s after attending %s of %s sessions. No tuition is refunded.",
+                "孩子已退出 %s 班，已上 %s/%s 节课，学费不予退还。",
+                "ลูกของคุณออกจากชั้นเรียน %s เรียนไปแล้ว %s/%s คาบ ไม่คืนค่าเล่าเรียน",
+                "Anak Anda keluar dari kelas %s setelah mengikuti %s dari %s sesi. Biaya tidak dikembalikan.",
+                "Anak anda telah keluar dari kelas %s selepas menghadiri %s daripada %s sesi. Yuran tidak dikembalikan.",
+                "Votre enfant a quitté la classe %s après %s séances sur %s. Aucun remboursement.",
+                "Su hijo/a ha dejado la clase %s tras asistir a %s de %s sesiones. No se reembolsa la matrícula.");
+        reg(Key.ENROLLMENT_EXIT_CREDIT_BODY,
+                "Bé đã rút khỏi lớp %s. Đã học %s/%s buổi. Học phí các buổi chưa học (%s) đã được cộng vào ví điểm của bạn.",
+                "Your child has left class %s after attending %s of %s sessions. The tuition for the sessions not attended (%s) has been added to your points wallet.",
+                "孩子已退出 %s 班，已上 %s/%s 节课。未上课时的学费（%s）已转入您的积分钱包。",
+                "ลูกของคุณออกจากชั้นเรียน %s เรียนไปแล้ว %s/%s คาบ ค่าเล่าเรียนของคาบที่ยังไม่ได้เรียน (%s) ถูกเพิ่มเข้ากระเป๋าแต้มของคุณแล้ว",
+                "Anak Anda keluar dari kelas %s setelah mengikuti %s dari %s sesi. Biaya sesi yang belum diikuti (%s) telah ditambahkan ke dompet poin Anda.",
+                "Anak anda telah keluar dari kelas %s selepas menghadiri %s daripada %s sesi. Yuran sesi yang belum dihadiri (%s) telah ditambah ke dompet mata anda.",
+                "Votre enfant a quitté la classe %s après %s séances sur %s. Les frais des séances non suivies (%s) ont été ajoutés à votre portefeuille de points.",
+                "Su hijo/a ha dejado la clase %s tras asistir a %s de %s sesiones. La matrícula de las sesiones no cursadas (%s) se ha añadido a su monedero de puntos.");
+        reg(Key.ENROLLMENT_EXIT_REFUNDED_BODY,
+                "Bé đã rút khỏi lớp %s. Đã học %s/%s buổi. Trung tâm đã ghi nhận hoàn học phí cho bạn.",
+                "Your child has left class %s after attending %s of %s sessions. The centre has recorded a tuition refund for you.",
+                "孩子已退出 %s 班，已上 %s/%s 节课。中心已记录为您退还学费。",
+                "ลูกของคุณออกจากชั้นเรียน %s เรียนไปแล้ว %s/%s คาบ ศูนย์บันทึกการคืนเงินค่าเล่าเรียนให้คุณแล้ว",
+                "Anak Anda keluar dari kelas %s setelah mengikuti %s dari %s sesi. Pusat telah mencatat pengembalian biaya untuk Anda.",
+                "Anak anda telah keluar dari kelas %s selepas menghadiri %s daripada %s sesi. Pusat telah merekodkan bayaran balik yuran untuk anda.",
+                "Votre enfant a quitté la classe %s après %s séances sur %s. Le centre a enregistré un remboursement des frais.",
+                "Su hijo/a ha dejado la clase %s tras asistir a %s de %s sesiones. El centro ha registrado un reembolso de la matrícula.");
         reg(Key.REG_ENROLLED_TITLE,
                 "Đã vào lớp",
                 "Enrolment confirmed",

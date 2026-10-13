@@ -11,24 +11,30 @@ import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
+import com.moovpark.moovparkbackend.models.EnrollmentEvent;
 import com.moovpark.moovparkbackend.models.StudentClass;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.EnrollmentEventRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.SessionLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -57,23 +63,101 @@ public class EnrollmentChangeService {
     private final EnrollmentExitPolicy exitPolicy;
     private final EnrollmentService enrollmentService;
     private final SeatWaitlistService seatWaitlistService;
+    private final EnrollmentEventRepository eventRepository;
+    private final StudentRepository studentRepository;
+    private final EnrollmentNotifier notifier;
+
+    /** Hạn bảo lưu tối đa (ngày); 0 = không giới hạn. Tham số theo code cho tới khi có chính sách học vụ theo trung tâm. */
+    @Value("${app.enrollment.freeze-max-days:90}")
+    private int freezeMaxDays;
+
+    /** Số lần bảo lưu tối đa mỗi ghi danh; 0 = không giới hạn. */
+    @Value("${app.enrollment.freeze-max-times:1}")
+    private int freezeMaxTimes;
+
+    /** Bảo lưu hết hạn trong ngần này ngày thì đưa vào danh sách cần xử lý và nhắc phụ huynh. */
+    static final int FREEZE_REMINDER_DAYS = 7;
 
     /** Bảo lưu: nhả chỗ, khoá thẻ (buổi còn lại giữ nguyên), mời người đầu hàng chờ. */
     @Transactional
-    public EnrollmentChangeResult freeze(FreezeRequest request, Integer rootTenantId, Integer branchId, Integer actorUserId) {
+    public EnrollmentChangeResult freeze(FreezeRequest request, Integer rootTenantId, Integer branchId,
+                                         Integer actorUserId, boolean owner) {
         ClassEntity clazz = classInScope(request.classId(), rootTenantId, branchId);
         StudentClass sc = enrollment(request.studentId(), clazz.getId());
         if (sc.getStatus() != EnrollmentStatus.ACTIVE) {
             throw new IllegalStateException("Only a student who is currently studying can be put on hold.");
         }
-        if (request.frozenUntil() != null && !request.frozenUntil().isAfter(java.time.LocalDate.now())) {
+        LocalDate today = LocalDate.now();
+        if (request.frozenUntil() != null && !request.frozenUntil().isAfter(today)) {
             throw new BusinessException("The hold end date must be in the future.");
         }
-        enrollmentService.freeze(request.studentId(), clazz.getId(), request.frozenUntil(), request.reason(), actorUserId);
+        LocalDate until = freezeEnd(request, clazz, owner, today);
+        enrollmentService.freeze(request.studentId(), clazz.getId(), until, request.reason(), actorUserId);
         int locked = lockKeys(request.studentId(), clazz.getId(), MoovPassKey.REVOKE_REASON_FROZEN);
         seatWaitlistService.offerFreeSeats(clazz.getId());
         log.info("Enrollment frozen: student={}, class={}, lockedPasses={}", request.studentId(), clazz.getId(), locked);
-        return result(request.studentId(), clazz.getId(), null);
+        EnrollmentChangeResult frozen = result(request.studentId(), clazz.getId(), null);
+        notifier.toParentOf(request.studentId(), rootTenantId, ParentNotificationI18n.Key.ENROLLMENT_FROZEN_TITLE,
+                ParentNotificationI18n.Key.ENROLLMENT_FROZEN_BODY, clazz.getClassName(),
+                until == null ? "" : until.toString(), Math.max(0, frozen.sessionBalance()));
+        return frozen;
+    }
+
+    /**
+     * Hạn bảo lưu cuối cùng: không nhập thì lấy hạn tối đa; vượt hạn tối đa hoặc quá số lần cho phép thì chỉ chủ trung tâm
+     * được đi tiếp, bắt buộc có lý do.
+     */
+    private LocalDate freezeEnd(FreezeRequest request, ClassEntity clazz, boolean owner, LocalDate today) {
+        LocalDate until = request.frozenUntil();
+        LocalDate latest = freezeMaxDays > 0 ? today.plusDays(freezeMaxDays) : null;
+        if (until == null) until = latest;
+        boolean tooLong = latest != null && until.isAfter(latest);
+        int done = previousFreezes(request.studentId(), clazz.getId());
+        boolean tooMany = freezeMaxTimes > 0 && done >= freezeMaxTimes;
+        if (!tooLong && !tooMany) return until;
+
+        String limit = tooMany
+                ? "This enrollment has already been put on hold %d time(s); the limit is %d.".formatted(done, freezeMaxTimes)
+                : "A hold can last at most %d days (until %s).".formatted(freezeMaxDays, latest);
+        String code = tooMany ? "FREEZE_LIMIT_REACHED" : "FREEZE_TOO_LONG";
+        if (request.limitOverrideReason() == null || request.limitOverrideReason().isBlank()) {
+            throw new BusinessException(code, limit);
+        }
+        if (!owner) throw new ForbiddenException("Only the school owner can go over the hold limits.");
+        log.warn("Hold limit overridden: student={}, class={}, until={}, reason={}", request.studentId(), clazz.getId(),
+                until, request.limitOverrideReason());
+        return until;
+    }
+
+    /** Số lần đã bảo lưu trong lần ghi danh hiện tại (đếm từ lần vào lớp / vào lại gần nhất). */
+    private int previousFreezes(Integer studentId, Integer classId) {
+        int count = 0;
+        for (EnrollmentEvent e : eventRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(studentId, classId)) {
+            if (EnrollmentEvent.ENROLLED.equals(e.getEventType()) || EnrollmentEvent.RE_ENROLLED.equals(e.getEventType())) break;
+            if (EnrollmentEvent.FROZEN.equals(e.getEventType())) count++;
+        }
+        return count;
+    }
+
+    /**
+     * Học viên đang bảo lưu mà hạn hết trong {@value #FREEZE_REMINDER_DAYS} ngày tới hoặc đã quá hạn — nhân viên phải liên
+     * hệ phụ huynh để quay lại, chuyển lớp hoặc cho nghỉ. Hết hạn KHÔNG tự huỷ ghi danh.
+     */
+    @Transactional(readOnly = true)
+    public List<FrozenEnrollmentItem> frozenNeedingAttention(Integer rootTenantId, Integer branchId) {
+        LocalDate today = LocalDate.now();
+        List<FrozenEnrollmentItem> items = new java.util.ArrayList<>();
+        for (StudentClass sc : studentClassRepository.findFrozenUntilOnOrBefore(today.plusDays(FREEZE_REMINDER_DAYS))) {
+            ClassEntity clazz = classRepository.findById(sc.getClassId()).orElse(null);
+            if (clazz == null) continue;
+            Integer root = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+            if (!rootTenantId.equals(root) || (branchId != null && !branchId.equals(clazz.getPartnerId()))) continue;
+            String name = studentRepository.findById(sc.getStudentId()).map(s -> s.getFullName()).orElse(null);
+            items.add(new FrozenEnrollmentItem(sc.getStudentId(), name, sc.getClassId(), clazz.getClassName(),
+                    sc.getFrozenUntil(), java.time.temporal.ChronoUnit.DAYS.between(today, sc.getFrozenUntil()),
+                    sc.getStatusReason()));
+        }
+        return items;
     }
 
     /** Quay lại sau bảo lưu: phải còn chỗ (chủ trung tâm vượt được khi nhập lý do). */
@@ -125,6 +209,8 @@ public class EnrollmentChangeService {
         seatWaitlistService.offerFreeSeats(from.getId());
         log.info("Enrollment transferred: student={}, {} -> {}, movedSessions={}",
                 request.studentId(), from.getId(), to.getId(), moved);
+        notifier.toParentOf(request.studentId(), rootTenantId, ParentNotificationI18n.Key.ENROLLMENT_TRANSFERRED_TITLE,
+                ParentNotificationI18n.Key.ENROLLMENT_TRANSFERRED_BODY, from.getClassName(), to.getClassName(), moved);
         return result(request.studentId(), to.getId(), moved);
     }
 

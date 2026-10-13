@@ -13,12 +13,16 @@ public final class EnrollmentChangeRequests {
 
     private EnrollmentChangeRequests() {}
 
-    /** {@code frozenUntil} null = bảo lưu không hạn. Lý do bắt buộc để còn dấu vết. */
+    /**
+     * {@code frozenUntil} null = lấy hạn tối đa của chính sách. Lý do bắt buộc để còn dấu vết. {@code limitOverrideReason}:
+     * chỉ chủ trung tâm được vượt hạn tối đa hoặc số lần bảo lưu, kèm lý do.
+     */
     public record FreezeRequest(
             @NotNull Integer studentId,
             @NotNull Integer classId,
             LocalDate frozenUntil,
-            @NotBlank @Size(max = 500) String reason
+            @NotBlank @Size(max = 500) String reason,
+            @Size(max = 500) String limitOverrideReason
     ) {}
 
     /** {@code capacityOverrideReason}: chỉ chủ trung tâm được vượt sĩ số khi lớp đã đầy. */

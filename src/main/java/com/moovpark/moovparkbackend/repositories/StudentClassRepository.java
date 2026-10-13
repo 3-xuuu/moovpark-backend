@@ -50,6 +50,15 @@ public interface StudentClassRepository extends JpaRepository<StudentClass, Stud
 
     boolean existsByStudentIdAndClassId(int studentId, int classId);
 
+    /** Học viên đang bảo lưu mà hạn bảo lưu đến vào hoặc trước {@code date} (kể cả đã quá hạn). */
+    @Query("""
+            SELECT sc FROM StudentClass sc
+            WHERE sc.status = com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.FROZEN
+              AND sc.frozenUntil IS NOT NULL AND sc.frozenUntil <= :date
+            ORDER BY sc.frozenUntil ASC
+            """)
+    List<StudentClass> findFrozenUntilOnOrBefore(@Param("date") java.time.LocalDate date);
+
     Optional<StudentClass> findByStudentIdAndClassId(int studentId, int classId);
 
     @Query("""

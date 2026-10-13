@@ -42,17 +42,35 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
         Long getValue();
     }
 
+    /**
+     * Học viên nghỉ theo thời gian: đơn huỷ-đảo-toàn-bộ (REGISTRATION_REVERSAL, đơn nhập nhầm) CỘNG các lần rút lớp theo luật
+     * §12.6 ({@code enrollment_exits} có đơn đã thu tiền). Hai nguồn không giao nhau: rút lớp giữ doanh thu nên không sinh
+     * dòng REGISTRATION_REVERSAL.
+     */
     @Query(value = """
-            SELECT COALESCE(r.zone_id, r.complex_id) AS branchId,
-                   CAST(date_trunc(:granularity, r.occurred_at) AS date) AS bucket,
-                   COUNT(*) AS value
-            FROM revenue_ledger r
-            WHERE r.complex_id = :rootId
-              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
-              AND r.source_type = 'REGISTRATION_REVERSAL'
-              AND r.occurred_at BETWEEN :from AND :to
-            GROUP BY 1, 2
-            ORDER BY bucket, branchId
+            SELECT t.branchId AS branchId, t.bucket AS bucket, CAST(SUM(t.value) AS BIGINT) AS value
+            FROM (
+                SELECT COALESCE(r.zone_id, r.complex_id) AS branchId,
+                       CAST(date_trunc(:granularity, r.occurred_at) AS date) AS bucket,
+                       COUNT(*) AS value
+                FROM revenue_ledger r
+                WHERE r.complex_id = :rootId
+                  AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+                  AND r.source_type = 'REGISTRATION_REVERSAL'
+                  AND r.occurred_at BETWEEN :from AND :to
+                GROUP BY 1, 2
+                UNION ALL
+                SELECT x.partner_id AS branchId,
+                       CAST(date_trunc(:granularity, x.created_at) AS date) AS bucket,
+                       COUNT(*) AS value
+                FROM enrollment_exits x
+                WHERE x.partner_id IN (:branchIds)
+                  AND x.registration_request_id IS NOT NULL
+                  AND x.created_at BETWEEN :from AND :to
+                GROUP BY 1, 2
+            ) t
+            GROUP BY t.branchId, t.bucket
+            ORDER BY t.bucket, t.branchId
             """, nativeQuery = true)
     List<BranchCountTrendRow> reversalTrend(@Param("rootId") Integer rootId,
             @Param("branchIds") List<Integer> branchIds, @Param("from") LocalDateTime from,
@@ -411,20 +429,36 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
     );
 
     /**
-     * So luong REGISTRATION_REVERSAL theo branch — tin hieu "hoc sinh nghi hoc"
-     * cho EnrollmentMetricProvider (xem doc comment RevenueSourceType.REGISTRATION_REVERSAL).
+     * So hoc sinh nghi hoc theo branch cho EnrollmentMetricProvider: don huy-dao-toan-bo (REGISTRATION_REVERSAL, xem doc
+     * comment RevenueSourceType.REGISTRATION_REVERSAL) CONG cac lan rut lop theo luat 12.6 (enrollment_exits co don da thu
+     * tien) — rut lop giu doanh thu nen khong sinh dong REVERSAL.
      * Cung quy uoc COALESCE zone_id/complex_id + loc branchIds nhu {@link #aggregateGrossByBranch}.
      */
     @Query(value = """
-            SELECT COALESCE(r.zone_id, r.complex_id)                                          AS branchId,
-                   COUNT(*) FILTER (WHERE r.occurred_at BETWEEN :from AND :to)                 AS curValue,
-                   COUNT(*) FILTER (WHERE r.occurred_at BETWEEN :prevFrom AND :prevTo)         AS prevValue
-            FROM revenue_ledger r
-            WHERE r.complex_id = :rootId
-              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
-              AND r.source_type = 'REGISTRATION_REVERSAL'
-              AND r.occurred_at BETWEEN :prevFrom AND :to
-            GROUP BY COALESCE(r.zone_id, r.complex_id)
+            SELECT t.branchId AS branchId,
+                   CAST(SUM(t.curValue) AS BIGINT)  AS curValue,
+                   CAST(SUM(t.prevValue) AS BIGINT) AS prevValue
+            FROM (
+                SELECT COALESCE(r.zone_id, r.complex_id)                                          AS branchId,
+                       COUNT(*) FILTER (WHERE r.occurred_at BETWEEN :from AND :to)                 AS curValue,
+                       COUNT(*) FILTER (WHERE r.occurred_at BETWEEN :prevFrom AND :prevTo)         AS prevValue
+                FROM revenue_ledger r
+                WHERE r.complex_id = :rootId
+                  AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+                  AND r.source_type = 'REGISTRATION_REVERSAL'
+                  AND r.occurred_at BETWEEN :prevFrom AND :to
+                GROUP BY COALESCE(r.zone_id, r.complex_id)
+                UNION ALL
+                SELECT x.partner_id                                                                AS branchId,
+                       COUNT(*) FILTER (WHERE x.created_at BETWEEN :from AND :to)                  AS curValue,
+                       COUNT(*) FILTER (WHERE x.created_at BETWEEN :prevFrom AND :prevTo)          AS prevValue
+                FROM enrollment_exits x
+                WHERE x.partner_id IN (:branchIds)
+                  AND x.registration_request_id IS NOT NULL
+                  AND x.created_at BETWEEN :prevFrom AND :to
+                GROUP BY x.partner_id
+            ) t
+            GROUP BY t.branchId
             """, nativeQuery = true)
     List<BranchCountRow> aggregateReversalCountByBranch(
             @Param("rootId") Integer rootId,

@@ -40,7 +40,7 @@ public class EnrollmentChangeController {
     @PostMapping("/freeze")
     public EnrollmentChangeResult freeze(@Valid @RequestBody FreezeRequest request, @AuthenticationPrincipal User user) {
         CallerContext ctx = scoped(user);
-        return changeService.freeze(request, ctx.rootId(), branchOf(ctx), user.getId());
+        return changeService.freeze(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
     }
 
     @Operation(summary = "Bring a frozen student back into the class (needs a free seat)")
@@ -74,6 +74,13 @@ public class EnrollmentChangeController {
             throw new ForbiddenException("Only the school owner can cancel a class.");
         }
         return classCancellationService.cancel(request.classId(), request.reason(), ctx.rootId(), branchOf(ctx), user.getId());
+    }
+
+    @Operation(summary = "Students on hold whose hold ends within 7 days or is overdue; staff must follow up, nothing is cancelled automatically")
+    @GetMapping("/frozen-attention")
+    public java.util.List<FrozenEnrollmentItem> frozenAttention(@AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        return changeService.frozenNeedingAttention(ctx.rootId(), branchOf(ctx));
     }
 
     @Operation(summary = "Preview of withdrawing a student: used / remaining sessions and a suggested value (nothing is saved)")

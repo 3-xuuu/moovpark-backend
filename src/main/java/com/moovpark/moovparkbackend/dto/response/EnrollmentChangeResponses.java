@@ -36,6 +36,10 @@ public final class EnrollmentChangeResponses {
 
     public record ClassCancelFailure(Integer studentId, String message) {}
 
+    /** Học viên đang bảo lưu cần nhân viên xử lý: {@code daysLeft} < 0 là đã quá hạn. */
+    public record FrozenEnrollmentItem(Integer studentId, String studentName, Integer classId, String className,
+                                       java.time.LocalDate frozenUntil, long daysLeft, String reason) {}
+
     /** Kết quả rút lớp. {@code amountReturned} = số tiền thực trả lại (0 với NO_REFUND). */
     public record ExitResult(Integer exitId, Integer studentId, Integer classId, String outcome,
                              BigDecimal amountReturned, int forfeitedSessions) {}

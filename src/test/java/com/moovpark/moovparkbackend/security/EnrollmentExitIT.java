@@ -55,6 +55,7 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     @Autowired EnrollmentExitRepository exitRepository;
     @Autowired PointWalletRepository walletRepository;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository revenueLedgerRepository;
 
     @BeforeEach
     void planAllowsPoints() {
@@ -241,6 +242,35 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
                 .header("Authorization", bearer(ownerUserOf(fresh.root())))).andReturn();
         assertThat(allowed.getResponse().getStatus()).as(body(allowed)).isEqualTo(200);
         assertThat(ledgerSum(fresh.root(), "REGISTRATION_REVERSAL")).isEqualByComparingTo("-1000000");
+    }
+
+    @Test
+    @DisplayName("§12.6: rút lớp báo phụ huynh; và được tính vào chỉ số học viên nghỉ học của dashboard điều hành")
+    void exitNotifiesTheParentAndCountsAsChurn() throws Exception {
+        Partner root = rootCenter("ExitNotify");
+        User parentUser = parentOf(root);
+        Integer parentId = parentRepository.findAll().stream()
+                .filter(p -> parentUser.getId().equals(p.getUserId())).findFirst().orElseThrow().getId();
+        Enrolled e = enrolledFor(root, 10, 7, "1000000", parentId);
+        LocalDateTime now = LocalDateTime.now();
+
+        MvcResult result = exit(e, "NO_REFUND", null, ownerUserOf(root));
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        assertThat(notificationRepository.findAll().stream()
+                .filter(n -> parentUser.getId().equals(n.getRecipientUserId()))
+                .anyMatch(n -> n.getMessage() != null && n.getMessage().contains(e.clazz().getClassName())
+                        && n.getMessage().contains("7") && n.getMessage().contains("10")))
+                .as("phụ huynh nhận thông báo kèm số buổi đã học").isTrue();
+
+        var rows = revenueLedgerRepository.aggregateReversalCountByBranch(root.getId(), java.util.List.of(root.getId()),
+                now.minusDays(2), now.minusHours(1), now.plusHours(1), now.minusHours(1).minusSeconds(1));
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).getCurValue()).as("một lần rút lớp = một học viên nghỉ").isEqualTo(1L);
+        var trend = revenueLedgerRepository.reversalTrend(root.getId(), java.util.List.of(root.getId()),
+                now.minusHours(1), now.plusHours(1), "month");
+        assertThat(trend).isNotEmpty();
+        assertThat(trend.stream().mapToLong(t -> t.getValue()).sum()).isEqualTo(1L);
     }
 
     private MvcResult cancelClass(ClassEntity clazz, User caller) throws Exception {
