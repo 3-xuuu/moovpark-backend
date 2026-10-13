@@ -51,6 +51,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private final StudentScopeGuard studentScopeGuard;
     private final AssessmentFrameworkService frameworkService;
     private final AssessmentAutoValueService autoValueService;
+    private final ReportAcknowledgementRepository acknowledgementRepository;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     // ═════════════════════════ Soạn ═════════════════════════
@@ -360,20 +361,69 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReleasedPeriodReport> releasedForStudents(List<Integer> studentIds, Integer rootTenantId) {
+    public List<ReleasedPeriodReport> releasedForStudents(List<Integer> studentIds, Integer rootTenantId, Integer parentId) {
         if (studentIds == null || studentIds.isEmpty()) return List.of();
         List<PeriodReport> reports = reportRepository.findReleasedForStudents(studentIds, rootTenantId, LocalDateTime.now());
-        return releasedViews(reports);
+        return releasedViews(reports, parentId);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public ReleasedPeriodReport releasedById(Integer id) {
-        PeriodReport report = reportRepository.findLiveById(id)
-                // 404 chứ không 403: phiếu chưa phát hành coi như chưa tồn tại với phụ huynh.
+    public ReleasedPeriodReport releasedById(Integer id, Integer parentId) {
+        return releasedViews(List.of(releasedReport(id)), parentId).get(0);
+    }
+
+    @Override
+    @Transactional
+    public ReleasedPeriodReport acknowledge(Integer id, Integer parentId) {
+        PeriodReport report = releasedReport(id);
+        if (!acknowledgementRepository.existsByReportIdAndRevisionNoAndParentId(id, report.getPublishedRevisionNo(), parentId)) {
+            acknowledgementRepository.save(ReportAcknowledgement.builder()
+                    .reportId(id).revisionNo(report.getPublishedRevisionNo()).parentId(parentId).build());
+        }
+        return releasedViews(List.of(report), parentId).get(0);
+    }
+
+    /** 404 chứ không 403: phiếu chưa phát hành coi như chưa tồn tại với phụ huynh. */
+    private PeriodReport releasedReport(Integer id) {
+        return reportRepository.findLiveById(id)
                 .filter(r -> r.isReleasedAt(LocalDateTime.now()))
                 .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
-        return releasedViews(List.of(report)).get(0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProgressClass> progress(Integer periodId, ReportActor actor) {
+        findPeriod(periodId, actor.rootTenantId());
+        if (actor.isTeacher()) throw new ForbiddenException("Teachers cannot see the progress of whole periods.");
+        List<ClassPeriod> classPeriods = classPeriodRepository.findByPeriodId(periodId);
+        Map<Integer, ClassEntity> classes = byId(classRepository.findAllById(
+                classPeriods.stream().map(ClassPeriod::getClassId).toList()), ClassEntity::getId);
+        List<PeriodReport> reports = reportRepository.findLiveByPeriod(periodId, null).stream()
+                .filter(r -> visibleTo(r, actor)).toList();
+        Set<String> acked = acknowledgementRepository.findByReportIdIn(reports.stream().map(PeriodReport::getId).toList()).stream()
+                .map(a -> a.getReportId() + "|" + a.getRevisionNo()).collect(Collectors.toSet());
+        LocalDateTime now = LocalDateTime.now();
+
+        List<ProgressClass> out = new ArrayList<>();
+        for (ClassPeriod cp : classPeriods) {
+            ClassEntity clazz = classes.get(cp.getClassId());
+            if (clazz == null || (actor.branchId() != null && !actor.branchId().equals(clazz.getPartnerId()))) continue;
+            List<PeriodReport> mine = reports.stream().filter(r -> r.getClassId().equals(cp.getClassId())).toList();
+            int students = studentClassRepository.countActiveByClassId(cp.getClassId());
+            out.add(new ProgressClass(cp.getClassId(), clazz.getClassName(), cp.getFrameworkId(), students,
+                    Math.max(0, students - mine.size()),
+                    (int) mine.stream().filter(r -> r.getStatus() == ReportStatus.DRAFT).count(),
+                    (int) mine.stream().filter(r -> r.getStatus() == ReportStatus.SUBMITTED).count(),
+                    (int) mine.stream().filter(r -> r.getStatus() == ReportStatus.RETURNED).count(),
+                    (int) mine.stream().filter(r -> r.getStatus() == ReportStatus.APPROVED).count(),
+                    (int) mine.stream().filter(r -> r.isReleasedAt(now)).count(),
+                    (int) mine.stream().filter(PeriodReport::isNotReleased).count(),
+                    (int) mine.stream().filter(r -> r.getPublishedRevisionNo() != null
+                            && acked.contains(r.getId() + "|" + r.getPublishedRevisionNo())).count()));
+        }
+        out.sort(Comparator.comparing(ProgressClass::className, Comparator.nullsLast(String::compareToIgnoreCase)));
+        return out;
     }
 
     @Override
@@ -757,6 +807,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         Map<Integer, Teacher> teachers = byId(teacherRepository.findAllById(
                 ids(reports, PeriodReport::getTeacherId)), Teacher::getId);
         Map<Integer, AcademicPeriod> periods = byId(periodRepository.findAllById(ids(reports, PeriodReport::getPeriodId)), AcademicPeriod::getId);
+        Set<String> acked = acknowledgementRepository.findByReportIdIn(reports.stream().map(PeriodReport::getId).toList()).stream()
+                .map(a -> a.getReportId() + "|" + a.getRevisionNo()).collect(Collectors.toSet());
         return reports.stream().map(r -> {
             AcademicPeriod p = periods.get(r.getPeriodId());
             Student s = students.get(r.getStudentId());
@@ -768,13 +820,22 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                     r.getTeacherId(), t == null ? null : t.getFullName(),
                     r.getStatus(), r.getApprovalStep(), p == null ? 0 : p.getApprovalSteps(),
                     r.getSubmittedAt(), r.getReturnedReason(), r.hasBeenPublished(), r.getReleasedAt(),
-                    r.isNotReleased(), r.getUpdatedAt());
+                    r.isNotReleased(), r.getUpdatedAt(),
+                    r.getPublishedRevisionNo() != null && acked.contains(r.getId() + "|" + r.getPublishedRevisionNo()));
         }).toList();
     }
 
     /** Phiếu đã phát hành → view phụ huynh, nội dung lấy từ bản chụp (1 câu cho cả lô). */
-    private List<ReleasedPeriodReport> releasedViews(List<PeriodReport> reports) {
+    private List<ReleasedPeriodReport> releasedViews(List<PeriodReport> reports, Integer parentId) {
         if (reports.isEmpty()) return List.of();
+        Map<Integer, LocalDateTime> ackedAt = new HashMap<>();
+        if (parentId != null) {
+            Map<Integer, Integer> published = reports.stream().collect(Collectors.toMap(PeriodReport::getId,
+                    r -> r.getPublishedRevisionNo() == null ? -1 : r.getPublishedRevisionNo()));
+            for (ReportAcknowledgement a : acknowledgementRepository.findByParentIdAndReportIdIn(parentId, published.keySet())) {
+                if (a.getRevisionNo().equals(published.get(a.getReportId()))) ackedAt.put(a.getReportId(), a.getAcknowledgedAt());
+            }
+        }
         Map<Integer, ReportRevision> snapshots = revisionRepository
                 .findPublishedSnapshots(reports.stream().map(PeriodReport::getId).toList()).stream()
                 .collect(Collectors.toMap(ReportRevision::getReportId, Function.identity(), (a, b) -> a));
@@ -804,7 +865,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                     c.getFrameworkId(),
                     c.getFrameworkId() == null ? null : frameworks.computeIfAbsent(c.getFrameworkId(),
                             id -> frameworkService.definitionTree(r.getRootTenantId(), id)),
-                    c.getFrameworkResults()));
+                    c.getFrameworkResults(), ackedAt.get(r.getId())));
         }
         return out;
     }

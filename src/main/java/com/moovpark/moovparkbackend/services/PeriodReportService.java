@@ -55,6 +55,9 @@ public interface PeriodReportService {
 
     List<RevisionResponse> revisions(Integer id, ReportActor actor);
 
+    /** Tiến độ học bạ theo lớp trong kỳ: số học viên chưa có phiếu, nháp, chờ duyệt, bị trả, đã duyệt, đã công bố, đã xem. */
+    List<ProgressClass> progress(Integer periodId, ReportActor actor);
+
     /** Lưới chấm cả lớp trong kỳ: khung đã chốt của lớp, mọi học viên kèm điểm đã nhập và kết quả tính. */
     ReportGrid grid(Integer periodId, Integer classId, ReportActor actor);
 
@@ -74,10 +77,16 @@ public interface PeriodReportService {
 
     // ─── Phụ huynh (chỉ bản đã phát hành) ───
 
-    List<ReleasedPeriodReport> releasedForStudents(List<Integer> studentIds, Integer rootTenantId);
+    List<ReleasedPeriodReport> releasedForStudents(List<Integer> studentIds, Integer rootTenantId, Integer parentId);
 
     /** Một phiếu đã phát hành; 404 nếu chưa phát hành (không lộ phiếu đang chờ duyệt). */
-    ReleasedPeriodReport releasedById(Integer id);
+    ReleasedPeriodReport releasedById(Integer id, Integer parentId);
+
+    /**
+     * Phụ huynh bấm "Đã xem" bản đang phát hành (idempotent). Caller PHẢI đã kiểm phiếu là của con mình. Bản mới sau đính chính
+     * cần xác nhận lại. 404 nếu phiếu chưa phát hành.
+     */
+    ReleasedPeriodReport acknowledge(Integer id, Integer parentId);
 
     // ─── PDF: dùng lại renderer của phiếu cũ nên trả về dạng ReportDetail ───
 

@@ -243,4 +243,81 @@ class PeriodReportGridIT extends RoleAuditTestSupport {
         assertThat(status(send(get(f.base), staffOf(f.root, StaffRole.RECEPTION), null))).isEqualTo(403);
         assertThat(status(send(get(f.base), ownerUserOf(rootCenter("H4stranger")), null))).isEqualTo(404);
     }
+
+    private static final String FULL = "[{\"item\":\"listening\",\"score\":8},{\"item\":\"writing\",\"score\":9}]";
+
+    @Test
+    @DisplayName("H4: tiến độ theo lớp đếm đúng từng trạng thái; ZIP chỉ gồm phiếu đã duyệt; giáo viên không xem tiến độ cả kỳ")
+    void progressAndZip() throws Exception {
+        Fixture f = new Fixture(true);
+        send(put(f.base), f.teacher, "{\"rows\":[" + f.row(f.ann, null, FULL) + "," + f.row(f.bob, null, FULL) + ","
+                + f.row(f.cara, "draft", "[{\"item\":\"listening\",\"score\":3}]") + "]}");
+        send(post(f.base + "/submit"), f.teacher, "{\"studentIds\":[" + f.ann.getId() + "," + f.bob.getId() + "]}");
+        int annReport = periodReportRepository.findLiveByPeriod(f.periodId, null).stream()
+                .filter(r -> r.getStudentId().equals(f.ann.getId())).findFirst().orElseThrow().getId();
+        assertThat(status(send(post("/api/period-reports/" + annReport + "/approve"), f.owner, null))).isEqualTo(200);
+
+        MvcResult progress = send(get("/api/academic-periods/" + f.periodId + "/report-progress"), f.owner, null);
+
+        assertThat(status(progress)).as(body(progress)).isEqualTo(200);
+        JsonNode row = json(progress).get(0);
+        assertThat(row.get("students").asInt()).isEqualTo(3);
+        assertThat(row.get("noReport").asInt()).isZero();
+        assertThat(row.get("draft").asInt()).isEqualTo(1);
+        assertThat(row.get("submitted").asInt()).isEqualTo(1);
+        assertThat(row.get("approved").asInt()).isEqualTo(1);
+        assertThat(row.get("released").asInt()).isEqualTo(1);
+        assertThat(status(send(get("/api/academic-periods/" + f.periodId + "/report-progress"), f.teacher, null))).isEqualTo(403);
+
+        MvcResult zip = mockMvc.perform(get("/api/academic-periods/" + f.periodId + "/classes/" + f.clazz.getId() + "/report-cards.zip")
+                .header("Authorization", bearer(f.owner))).andReturn();
+        assertThat(status(zip)).isEqualTo(200);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip.getResponse().getContentAsByteArray()))) {
+            for (var entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                names.add(entry.getName());
+                assertThat(in.readAllBytes()).startsWith("%PDF".getBytes());
+            }
+        }
+        assertThat(names).hasSize(1);
+        assertThat(names.get(0)).startsWith("Ann").endsWith("-" + annReport + ".pdf");
+    }
+
+    @Test
+    @DisplayName("H4: phụ huynh bấm \"Đã xem\" gắn với bản phát hành — đính chính rồi duyệt lại thì phải xác nhận lại; phụ huynh khác 404")
+    void parentAcknowledgement() throws Exception {
+        Fixture f = new Fixture(true);
+        User parentUser = parentOf(f.root);
+        Integer parentId = parentRepository.findAll().stream()
+                .filter(p -> parentUser.getId().equals(p.getUserId())).findFirst().orElseThrow().getId();
+        Student kid = studentOf(f.root, parentId);
+        enrollStudent(kid, f.clazz);
+        send(put(f.base), f.teacher, "{\"rows\":[" + f.row(kid, null, FULL) + "]}");
+        send(post(f.base + "/submit"), f.teacher, null);
+        int id = periodReportRepository.findLiveByPeriod(f.periodId, null).stream()
+                .filter(r -> r.getStudentId().equals(kid.getId())).findFirst().orElseThrow().getId();
+        send(post("/api/period-reports/" + id + "/approve"), f.owner, null);
+        String list = "{\"studentIds\":[" + kid.getId() + "]}";
+
+        assertThat(json(send(post("/api/app/period-reports/by-parent"), parentUser, list)).get(0).get("acknowledgedAt").isNull()).isTrue();
+        MvcResult acked = send(post("/api/app/period-reports/" + id + "/acknowledge"), parentUser, null);
+        assertThat(status(acked)).as(body(acked)).isEqualTo(200);
+        assertThat(json(acked).get("acknowledgedAt").isNull()).isFalse();
+        assertThat(status(send(post("/api/app/period-reports/" + id + "/acknowledge"), parentUser, null))).as("idempotent").isEqualTo(200);
+        JsonNode staffRow = json(send(get("/api/period-reports?periodId=" + f.periodId + "&classId=" + f.clazz.getId()), f.owner, null)).get(0);
+        assertThat(staffRow.get("acknowledged").asBoolean()).isTrue();
+
+        // Đính chính xong, duyệt lại: bản mới chưa được xác nhận.
+        send(post("/api/period-reports/" + id + "/reopen"), f.owner, "{\"reason\":\"Fix\"}");
+        send(put(f.base), f.teacher, "{\"rows\":[" + f.row(kid, null, "[{\"item\":\"listening\",\"score\":2},{\"item\":\"writing\",\"score\":9}]") + "]}");
+        send(post(f.base + "/submit"), f.teacher, null);
+        send(post("/api/period-reports/" + id + "/approve"), f.owner, null);
+        assertThat(json(send(post("/api/app/period-reports/by-parent"), parentUser, list)).get(0).get("acknowledgedAt").isNull()).isTrue();
+        assertThat(json(send(get("/api/period-reports?periodId=" + f.periodId + "&classId=" + f.clazz.getId()), f.owner, null))
+                .get(0).get("acknowledged").asBoolean()).isFalse();
+
+        User stranger = parentOf(f.root);
+        assertThat(status(send(post("/api/app/period-reports/" + id + "/acknowledge"), stranger, null))).isEqualTo(404);
+        assertThat(status(send(post("/api/app/period-reports/" + id + "/acknowledge"), f.teacher, null))).isEqualTo(403);
+    }
 }

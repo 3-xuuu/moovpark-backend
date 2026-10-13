@@ -194,6 +194,38 @@ public class PeriodReportController {
     }
 
     @PreAuthorize(REVIEWERS)
+    @Operation(summary = "[WEB] Progress of report cards per class in a period")
+    @GetMapping("/api/academic-periods/{periodId}/report-progress")
+    public List<ProgressClass> progress(@PathVariable Integer periodId, @AuthenticationPrincipal User user) {
+        return reportService.progress(periodId, actorOf(user));
+    }
+
+    @PreAuthorize(REVIEWERS)
+    @Operation(summary = "[WEB] ZIP of the PDFs of every approved report card of a class in a period")
+    @GetMapping("/api/academic-periods/{periodId}/classes/{classId}/report-cards.zip")
+    public ResponseEntity<byte[]> classPdfs(@PathVariable Integer periodId, @PathVariable Integer classId,
+                                            @RequestParam(required = false) String lang, @AuthenticationPrincipal User user) throws java.io.IOException {
+        ReportActor actor = actorOf(user);
+        CallerContext ctx = callerContextService.resolve(user);
+        var out = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(out)) {
+            for (PeriodReportSummary summary : reportService.listByPeriod(periodId, classId, actor)) {
+                if (summary.status() != com.moovpark.moovparkbackend.models.enums.ReportStatus.APPROVED) continue;
+                byte[] pdf = renderPdf(reportService.pdfView(summary.id(), actor, lang), ctx.rootId(), lang);
+                String name = (summary.studentName() == null ? "student" : summary.studentName().replaceAll("[^\\p{L}\\p{N}._-]+", "_"))
+                        + "-" + summary.id() + ".pdf";
+                zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                zip.write(pdf);
+                zip.closeEntry();
+            }
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"report-cards-" + classId + ".zip\"")
+                .body(out.toByteArray());
+    }
+
+    @PreAuthorize(REVIEWERS)
     @Operation(summary = "[WEB] Release every approved report card of a period (manual release mode)")
     @PostMapping("/api/academic-periods/{periodId}/release")
     public ReleaseResult release(@PathVariable Integer periodId, @AuthenticationPrincipal User user) {
@@ -208,7 +240,7 @@ public class PeriodReportController {
     public List<ReleasedPeriodReport> byParent(@Valid @RequestBody StudentIdsRequest request,
                                                @AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
-        callerContextService.requireParent(ctx, null);
+        Integer parentId = callerContextService.requireParent(ctx, null);
         // Mỗi học viên phải là con mình. Root lấy từ CON (phụ huynh không có tenant), không từ client.
         var children = callerContextService.requireStudents(ctx, request.studentIds());
         return children.stream()
@@ -216,7 +248,7 @@ public class PeriodReportController {
                 .filter(java.util.Objects::nonNull).distinct()
                 .flatMap(root -> reportService.releasedForStudents(
                         children.stream().filter(c -> root.equals(c.getRootTenantId()))
-                                .map(com.moovpark.moovparkbackend.models.Student::getId).toList(), root).stream())
+                                .map(com.moovpark.moovparkbackend.models.Student::getId).toList(), root, parentId).stream())
                 .toList();
     }
 
@@ -225,7 +257,15 @@ public class PeriodReportController {
     @GetMapping("/api/app/period-reports/{id}")
     public ReleasedPeriodReport releasedById(@PathVariable Integer id, @AuthenticationPrincipal User user) {
         requireOwnChild(id, user);
-        return reportService.releasedById(id);
+        return reportService.releasedById(id, callerContextService.resolve(user).parentId());
+    }
+
+    @PreAuthorize("hasRole('PARENT')")
+    @Operation(summary = "[APP] Parent confirms having seen the released report card (again after every correction)")
+    @PostMapping("/api/app/period-reports/{id}/acknowledge")
+    public ReleasedPeriodReport acknowledge(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        requireOwnChild(id, user);
+        return reportService.acknowledge(id, callerContextService.resolve(user).parentId());
     }
 
     @PreAuthorize("hasRole('PARENT')")
@@ -251,7 +291,7 @@ public class PeriodReportController {
         }
     }
 
-    private ResponseEntity<byte[]> pdfResponse(Integer id, ReportDetail detail, Integer rootTenantId, String lang) {
+    private byte[] renderPdf(ReportDetail detail, Integer rootTenantId, String lang) {
         ReportTemplateDetail template = null;
         if (detail.reportTemplateId() != null) {
             try {
@@ -260,7 +300,11 @@ public class PeriodReportController {
                 // Mẫu đã xoá — renderer tự rơi về dạng phẳng từ snapshot trong results.
             }
         }
-        byte[] pdf = pdfService.renderReport(detail, template, lang);
+        return pdfService.renderReport(detail, template, lang);
+    }
+
+    private ResponseEntity<byte[]> pdfResponse(Integer id, ReportDetail detail, Integer rootTenantId, String lang) {
+        byte[] pdf = renderPdf(detail, rootTenantId, lang);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"report-card-" + id + ".pdf\"")

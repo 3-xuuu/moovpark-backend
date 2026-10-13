@@ -37,7 +37,9 @@ public final class PeriodReportResponses {
             boolean published,
             LocalDateTime releasedAt,
             boolean notReleased,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            /** Có phụ huynh đã bấm "Đã xem" bản đang phát hành. */
+            boolean acknowledged
     ) {}
 
     /** Phiếu đang sửa (bản nháp mới nhất) kèm nội dung — dành cho người soạn và người duyệt. */
@@ -88,7 +90,25 @@ public final class PeriodReportResponses {
             /** Khung (nhãn, thang, cây mục) và kết quả tính của BẢN CHỤP đã phát hành; null với phiếu theo mẫu cũ. */
             Integer frameworkId,
             JsonNode framework,
-            AssessmentEngine.Output calc
+            AssessmentEngine.Output calc,
+            /** Lúc phụ huynh đang xem bấm "Đã xem" bản này; null = chưa. Bản mới sau đính chính cần xác nhận lại. */
+            LocalDateTime acknowledgedAt
+    ) {}
+
+    /** Tiến độ học bạ của một lớp trong kỳ — màn quản lý theo dõi lớp nào còn thiếu phiếu / chưa duyệt. */
+    public record ProgressClass(
+            Integer classId,
+            String className,
+            Integer frameworkId,
+            int students,
+            int noReport,
+            int draft,
+            int submitted,
+            int returned,
+            int approved,
+            int released,
+            int notReleased,
+            int acknowledged
     ) {}
 
     public record RevisionResponse(
