@@ -53,6 +53,10 @@ public class TrialBooking extends BaseEntity {
     @Column(name = "feedback_at")
     private LocalDateTime feedbackAt;
 
+    /** Đã nhắc lead trước giờ học thử (V59); null = chưa. */
+    @Column(name = "reminder_sent_at")
+    private LocalDateTime reminderSentAt;
+
     @Column(name = "created_by_user_id")
     private Integer createdByUserId;
 }

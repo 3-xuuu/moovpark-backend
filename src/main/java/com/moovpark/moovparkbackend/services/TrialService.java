@@ -62,6 +62,7 @@ public class TrialService {
     private final AdmissionAccess access;
     private final PublicWebsitePolicy publicWebsitePolicy;
     private final TenantClock clock;
+    private final AdmissionNotifier notifier;
 
     /** Số lượt học thử còn sống tối đa mỗi lead (0 = không giới hạn). */
     @Value("${app.trial.max-per-lead:1}")
@@ -163,6 +164,7 @@ public class TrialService {
                 .classId(clazz.getId()).classScheduleId(schedule.getId()).createdByUserId(actorUserId).build());
         funnel.advance(lead, LeadStage.TRIAL, actorStaffId,
                 "A trial was booked in " + clazz.getClassName() + " on " + schedule.getDate() + ".");
+        notifier.trialBooked(lead, clazz, schedule);
         log.info("Trial booked: id={}, lead={}, schedule={}", booking.getId(), lead.getId(), scheduleId);
         return toDto(booking, lead, schedule, clazz);
     }

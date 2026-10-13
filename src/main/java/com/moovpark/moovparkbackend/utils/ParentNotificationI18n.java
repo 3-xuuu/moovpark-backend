@@ -93,7 +93,13 @@ public final class ParentNotificationI18n {
         /** Nhân viên đặt học bù hộ. {0}=lớp học bù, {1}=ngày, {2}=giờ. */
         MAKEUP_BOOKED_TITLE, MAKEUP_BOOKED_BODY,
         /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
-        LOW_BALANCE_TITLE, LOW_BALANCE_BODY
+        LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
+        /**
+         * Email cho LEAD (phụ huynh chưa có tài khoản) về kiểm tra đầu vào / học thử — xác nhận lúc đặt và nhắc trước giờ.
+         * Học thử: {0}=lớp, {1}=ngày, {2}=giờ, {3}=trung tâm. Kiểm tra đầu vào: {0}=ngày, {1}=giờ, {2}=trung tâm.
+         */
+        ADMISSION_TRIAL_BOOKED_TITLE, ADMISSION_TRIAL_BOOKED_BODY, ADMISSION_TRIAL_REMINDER_TITLE, ADMISSION_TRIAL_REMINDER_BODY,
+        ADMISSION_TEST_BOOKED_TITLE, ADMISSION_TEST_BOOKED_BODY, ADMISSION_TEST_REMINDER_TITLE, ADMISSION_TEST_REMINDER_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -360,6 +366,78 @@ public final class ParentNotificationI18n {
                 "Kelas %s anak anda tinggal %s sesi. Sila tambah sesi supaya pembelajaran tidak terhenti.",
                 "Il ne reste que %2$s séance(s) à votre enfant dans la classe %1$s. Rechargez pour continuer sans interruption.",
                 "A su hijo/a solo le quedan %2$s sesión(es) en la clase %1$s. Recargue para seguir sin interrupciones.");
+        reg(Key.ADMISSION_TRIAL_BOOKED_TITLE,
+                "Đã đặt học thử",
+                "Trial class booked",
+                "已预约试听",
+                "จองเรียนทดลองแล้ว",
+                "Kelas percobaan dipesan",
+                "Kelas percubaan ditempah",
+                "Cours d'essai réservé",
+                "Clase de prueba reservada");
+        reg(Key.ADMISSION_TRIAL_BOOKED_BODY,
+                "Bé đã được đặt học thử lớp %s vào ngày %s lúc %s tại %s. Nếu cần đổi lịch, vui lòng liên hệ trung tâm.",
+                "Your child is booked for a trial of %s on %s at %s at %s. If you need to change it, please contact the center.",
+                "您的孩子已预约 %s 班的试听课，时间：%s %s，地点：%s。如需改期，请联系中心。",
+                "ลูกของคุณจองเรียนทดลองชั้นเรียน %s วันที่ %s เวลา %s ที่ %s หากต้องการเปลี่ยนเวลา กรุณาติดต่อศูนย์",
+                "Anak Anda terdaftar untuk kelas percobaan %s pada %s pukul %s di %s. Jika perlu mengubah jadwal, silakan hubungi pusat.",
+                "Anak anda telah ditempah untuk kelas percubaan %s pada %s jam %s di %s. Jika perlu menukar jadual, sila hubungi pusat.",
+                "Votre enfant est inscrit à un cours d'essai de %s le %s à %s, %s. Pour modifier la réservation, contactez le centre.",
+                "Su hijo/a tiene reservada una clase de prueba de %s el %s a las %s en %s. Si necesita cambiarla, contacte con el centro.");
+        reg(Key.ADMISSION_TRIAL_REMINDER_TITLE,
+                "Nhắc lịch học thử",
+                "Trial class reminder",
+                "试听课提醒",
+                "เตือนเรียนทดลอง",
+                "Pengingat kelas percobaan",
+                "Peringatan kelas percubaan",
+                "Rappel du cours d'essai",
+                "Recordatorio de la clase de prueba");
+        reg(Key.ADMISSION_TRIAL_REMINDER_BODY,
+                "Bé có buổi học thử lớp %s vào ngày %s lúc %s tại %s. Hẹn gặp bé!",
+                "Your child has a trial of %s on %s at %s at %s. See you there!",
+                "您的孩子将参加 %s 班的试听课，时间：%s %s，地点：%s。期待见到孩子！",
+                "ลูกของคุณมีเรียนทดลองชั้นเรียน %s วันที่ %s เวลา %s ที่ %s แล้วพบกัน!",
+                "Anak Anda memiliki kelas percobaan %s pada %s pukul %s di %s. Sampai jumpa!",
+                "Anak anda ada kelas percubaan %s pada %s jam %s di %s. Jumpa nanti!",
+                "Votre enfant a un cours d'essai de %s le %s à %s, %s. À bientôt !",
+                "Su hijo/a tiene una clase de prueba de %s el %s a las %s en %s. ¡Le esperamos!");
+        reg(Key.ADMISSION_TEST_BOOKED_TITLE,
+                "Đã đặt lịch kiểm tra đầu vào",
+                "Placement test scheduled",
+                "已预约分班测试",
+                "นัดทดสอบวัดระดับแล้ว",
+                "Tes penempatan dijadwalkan",
+                "Ujian penempatan dijadualkan",
+                "Test de niveau planifié",
+                "Prueba de nivel programada");
+        reg(Key.ADMISSION_TEST_BOOKED_BODY,
+                "Bé có lịch kiểm tra đầu vào vào ngày %s lúc %s tại %s. Nếu cần đổi lịch, vui lòng liên hệ trung tâm.",
+                "Your child's placement test is on %s at %s at %s. If you need to change it, please contact the center.",
+                "您的孩子的分班测试时间：%s %s，地点：%s。如需改期，请联系中心。",
+                "ลูกของคุณมีนัดทดสอบวัดระดับวันที่ %s เวลา %s ที่ %s หากต้องการเปลี่ยนเวลา กรุณาติดต่อศูนย์",
+                "Tes penempatan anak Anda pada %s pukul %s di %s. Jika perlu mengubah jadwal, silakan hubungi pusat.",
+                "Ujian penempatan anak anda pada %s jam %s di %s. Jika perlu menukar jadual, sila hubungi pusat.",
+                "Le test de niveau de votre enfant a lieu le %s à %s, %s. Pour modifier le rendez-vous, contactez le centre.",
+                "La prueba de nivel de su hijo/a es el %s a las %s en %s. Si necesita cambiarla, contacte con el centro.");
+        reg(Key.ADMISSION_TEST_REMINDER_TITLE,
+                "Nhắc lịch kiểm tra đầu vào",
+                "Placement test reminder",
+                "分班测试提醒",
+                "เตือนทดสอบวัดระดับ",
+                "Pengingat tes penempatan",
+                "Peringatan ujian penempatan",
+                "Rappel du test de niveau",
+                "Recordatorio de la prueba de nivel");
+        reg(Key.ADMISSION_TEST_REMINDER_BODY,
+                "Bé có buổi kiểm tra đầu vào vào ngày %s lúc %s tại %s. Hẹn gặp bé!",
+                "Your child has a placement test on %s at %s at %s. See you there!",
+                "您的孩子将于 %s %s 参加分班测试，地点：%s。期待见到孩子！",
+                "ลูกของคุณมีนัดทดสอบวัดระดับวันที่ %s เวลา %s ที่ %s แล้วพบกัน!",
+                "Anak Anda memiliki tes penempatan pada %s pukul %s di %s. Sampai jumpa!",
+                "Anak anda ada ujian penempatan pada %s jam %s di %s. Jumpa nanti!",
+                "Votre enfant passe un test de niveau le %s à %s, %s. À bientôt !",
+                "Su hijo/a tiene una prueba de nivel el %s a las %s en %s. ¡Le esperamos!");
         reg(Key.REG_ENROLLED_TITLE,
                 "Đã vào lớp",
                 "Enrolment confirmed",

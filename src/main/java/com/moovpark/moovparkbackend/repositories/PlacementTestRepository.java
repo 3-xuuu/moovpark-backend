@@ -14,6 +14,14 @@ public interface PlacementTestRepository extends JpaRepository<PlacementTest, In
 
     List<PlacementTest> findByLeadIdOrderByScheduledAtDescIdDesc(Integer leadId);
 
+    /** Test sắp diễn ra mà chưa nhắc (AdmissionReminderJob). Giờ so theo giờ máy chủ, cùng hệ với scheduled_at. */
+    @Query("""
+            SELECT t FROM PlacementTest t
+            WHERE t.status = com.moovpark.moovparkbackend.models.enums.PlacementTestStatus.SCHEDULED
+              AND t.reminderSentAt IS NULL AND t.scheduledAt > :from AND t.scheduledAt <= :to
+            """)
+    List<PlacementTest> findRemindable(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     /** Số lead (trong danh sách) đã từng được đặt lịch kiểm tra đầu vào, không tính lịch đã huỷ. KPI phễu tuyển sinh. */
     @Query("""
             SELECT COUNT(DISTINCT t.leadId) FROM PlacementTest t

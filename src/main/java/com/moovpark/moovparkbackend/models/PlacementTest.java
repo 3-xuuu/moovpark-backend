@@ -92,6 +92,10 @@ public class PlacementTest extends BaseEntity {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    /** Đã nhắc lead trước giờ test (V59); null = chưa. */
+    @Column(name = "reminder_sent_at")
+    private LocalDateTime reminderSentAt;
+
     @Column(name = "created_by_user_id")
     private Integer createdByUserId;
 }

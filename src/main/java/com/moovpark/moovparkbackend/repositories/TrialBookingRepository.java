@@ -16,6 +16,14 @@ public interface TrialBookingRepository extends JpaRepository<TrialBooking, Inte
 
     List<TrialBooking> findByLeadIdOrderByIdDesc(Integer leadId);
 
+    /** Lượt học thử còn hiệu lực mà chưa nhắc, buổi trong khoảng ngày (AdmissionReminderJob lọc tiếp theo giờ trung tâm). */
+    @Query("""
+            SELECT b FROM TrialBooking b, ClassSchedule s
+            WHERE s.id = b.classScheduleId AND b.status = com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.BOOKED
+              AND b.reminderSentAt IS NULL AND s.date BETWEEN :from AND :to
+            """)
+    List<TrialBooking> findRemindable(@Param("from") java.time.LocalDate from, @Param("to") java.time.LocalDate to);
+
     List<TrialBooking> findByClassScheduleIdOrderByIdAsc(Integer classScheduleId);
 
     @Query("SELECT b FROM TrialBooking b WHERE b.id = :id")

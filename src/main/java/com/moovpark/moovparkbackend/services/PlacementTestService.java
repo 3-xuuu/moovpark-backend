@@ -57,6 +57,7 @@ public class PlacementTestService {
     private final AssessmentFrameworkService frameworkService;
     private final LeadFunnelService funnel;
     private final AdmissionAccess access;
+    private final AdmissionNotifier notifier;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     /** Kết quả dùng để xếp lớp được ngần này ngày kể từ lúc chấm. */
@@ -88,6 +89,7 @@ public class PlacementTestService {
                 .examinerStaffId(req.examinerStaffId()).examinerTeacherId(req.examinerTeacherId())
                 .createdByUserId(user.getId()).build());
         funnel.advance(lead, LeadStage.CONSULTED, null, "A placement test was scheduled for " + req.scheduledAt() + ".");
+        notifier.testBooked(lead, test);
         return toDto(test, lead);
     }
 
@@ -99,7 +101,10 @@ public class PlacementTestService {
             throw new BusinessException("TEST_IN_PAST", "The test must be scheduled in the future.");
         }
         test.setScheduledAt(when);
-        return toDto(testRepository.save(test), null);
+        test.setReminderSentAt(null); // giờ mới → nhắc lại theo giờ mới
+        testRepository.save(test);
+        leadRepository.findById(test.getLeadId()).ifPresent(lead -> notifier.testBooked(lead, test));
+        return toDto(test, null);
     }
 
     /** Học viên không đến: ghi nhận và nhắc SALES gọi lại. */
