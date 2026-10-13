@@ -34,7 +34,9 @@ public class ClassResponse {
             String courseTitle,
             LocalDate startDate,
             LocalDate endDate,
-            ClassMode classMode
+            ClassMode classMode,
+            /** Lớp nhận học thử (V58). */
+            boolean allowTrial
     ) {}
 
     /** Chi tiết lớp — kèm danh sách students. */
@@ -54,7 +56,8 @@ public class ClassResponse {
             String courseTitle,
             LocalDate startDate,
             LocalDate endDate,
-            ClassMode classMode
+            ClassMode classMode,
+            boolean allowTrial
     ) {}
 
     public record StudentInClass(

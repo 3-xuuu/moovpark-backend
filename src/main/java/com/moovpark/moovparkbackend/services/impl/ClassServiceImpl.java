@@ -132,7 +132,8 @@ public class ClassServiceImpl implements ClassService {
                 clazz.getCourseId() == null ? null : courseTitlesOf(List.of(clazz)).get(clazz.getCourseId()),
                 clazz.getStartDate(),
                 clazz.getEndDate(),
-                clazz.getClassMode()
+                clazz.getClassMode(),
+                clazz.isAllowTrial()
         );
     }
 
@@ -297,7 +298,8 @@ public class ClassServiceImpl implements ClassService {
                 c.getCourseId() == null ? null : courseTitles.get(c.getCourseId()),
                 c.getStartDate(),
                 c.getEndDate(),
-                c.getClassMode()
+                c.getClassMode(),
+                c.isAllowTrial()
         );
     }
 }
