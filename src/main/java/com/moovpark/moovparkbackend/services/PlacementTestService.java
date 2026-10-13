@@ -8,6 +8,9 @@ import com.moovpark.moovparkbackend.dto.request.AdmissionRequests.PlacementResul
 import com.moovpark.moovparkbackend.dto.request.AdmissionRequests.SchedulePlacementTestRequest;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.EntryRequest;
 import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.PlacementTestDto;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiPlacementBookingRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiPlacementBookingResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Course;
@@ -58,6 +61,7 @@ public class PlacementTestService {
     private final LeadFunnelService funnel;
     private final AdmissionAccess access;
     private final AdmissionNotifier notifier;
+    private final LeadService leadService;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     /** Kết quả dùng để xếp lớp được ngần này ngày kể từ lúc chấm. */
@@ -91,6 +95,33 @@ public class PlacementTestService {
         funnel.advance(lead, LeadStage.CONSULTED, null, "A placement test was scheduled for " + req.scheduledAt() + ".");
         notifier.testBooked(lead, test);
         return toDto(test, lead);
+    }
+
+    /** AI đặt giờ phụ huynh đã chốt; nhân sự phân người chấm sau nên examiner để trống. */
+    @Transactional
+    public AiPlacementBookingResponse scheduleFromAi(AiPlacementBookingRequest req) {
+        if (req.scheduledAt().isBefore(LocalDateTime.now().minusMinutes(5))) {
+            throw new BusinessException("TEST_IN_PAST", "The test must be scheduled in the future.");
+        }
+        var leadResult = leadService.submitFromAi(new AiLeadRequest(req.partnerId(), req.chatId(), req.leadId(),
+                req.parentName(), req.parentPhone(), req.parentEmail(), req.childAge(), null,
+                req.interests() == null || req.interests().isBlank() ? "Placement test" : req.interests(),
+                null, req.scheduledAt().toString(),
+                req.summary() == null || req.summary().isBlank()
+                        ? "The parent asked to schedule a placement test at " + req.scheduledAt() + "."
+                        : req.summary().strip(), "HOT"));
+        Lead lead = leadRepository.findById(leadResult.leadId()).orElseThrow();
+        Integer rootId = rootOf(lead.getAssignedPartnerId());
+        requireCourse(req.courseId(), rootId);
+        PlacementTest test = testRepository.save(PlacementTest.builder()
+                .rootTenantId(rootId).partnerId(lead.getAssignedPartnerId()).leadId(lead.getId())
+                .courseId(req.courseId()).scheduledAt(req.scheduledAt()).build());
+        funnel.advance(lead, LeadStage.CONSULTED, null,
+                "A placement test was scheduled by AI chat for " + req.scheduledAt() + ".");
+        notifier.testBooked(lead, test);
+        Course course = req.courseId() == null ? null : courseRepository.findById(req.courseId()).orElse(null);
+        return new AiPlacementBookingResponse(lead.getId(), leadResult.updated(), test.getId(), test.getScheduledAt(),
+                test.getCourseId(), course == null ? null : course.getTitle());
     }
 
     @Transactional

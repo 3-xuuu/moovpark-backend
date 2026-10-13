@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.time.LocalDateTime;
 
 /**
  * Payload moovpark-ai-service gửi sang (server-to-server, gate {@code X-AI-Service-Key}).
@@ -83,6 +84,36 @@ public class AiIntakeRequests {
             java.time.LocalDate date,
             java.time.LocalTime startTime,
             java.time.LocalTime endTime
+    ) {}
+
+    /** Tool {@code schedule_placement_test}: lưu lead và lịch kiểm tra trong cùng transaction. */
+    public record AiPlacementBookingRequest(
+            @NotNull Integer partnerId,
+            @NotBlank String chatId,
+            Integer leadId,
+            @NotNull LocalDateTime scheduledAt,
+            Integer courseId,
+            @Size(max = 255) String parentName,
+            @Size(max = 50) String parentPhone,
+            @Email @Size(max = 255) String parentEmail,
+            @Min(0) @Max(30) Integer childAge,
+            @Size(max = 255) String interests,
+            @Size(max = 2_000) String summary
+    ) {
+        @AssertTrue(message = "parentPhone or parentEmail is required")
+        public boolean isContactPresent() {
+            return (parentPhone != null && !parentPhone.isBlank())
+                    || (parentEmail != null && !parentEmail.isBlank());
+        }
+    }
+
+    public record AiPlacementBookingResponse(
+            Integer leadId,
+            boolean leadUpdated,
+            Integer placementTestId,
+            LocalDateTime scheduledAt,
+            Integer courseId,
+            String courseTitle
     ) {}
 
     /** Tool {@code request_handoff}: khách đòi gặp người / AI bí 2 lần / khiếu nại. */

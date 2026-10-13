@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiTrialBookingRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiPlacementBookingRequest;
 import com.moovpark.moovparkbackend.dto.response.AiContextResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -13,8 +14,10 @@ import com.moovpark.moovparkbackend.models.enums.LeadSource;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.TrialBookingRepository;
+import com.moovpark.moovparkbackend.repositories.PlacementTestRepository;
 import com.moovpark.moovparkbackend.services.AiContextService;
 import com.moovpark.moovparkbackend.services.TrialService;
+import com.moovpark.moovparkbackend.services.PlacementTestService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +37,8 @@ class AiTrialIT extends RoleAuditTestSupport {
     @Autowired TrialService trialService;
     @Autowired LeadRepository leadRepository;
     @Autowired TrialBookingRepository trialBookingRepository;
+    @Autowired PlacementTestRepository placementTestRepository;
+    @Autowired PlacementTestService placementTestService;
 
     private Partner publicRoot() {
         Partner root = rootCenter("AIT" + uid());
@@ -147,5 +152,21 @@ class AiTrialIT extends RoleAuditTestSupport {
         assertThatThrownBy(() -> trialService.bookFromAi(booking(root, "chat-" + uid(), foreign, "0913000002")))
                 .isInstanceOf(ResourceNotFoundException.class);
         assertThat(leadRepository.count()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("L3 AI: đặt kiểm tra đầu vào tạo lead và lịch trong cùng transaction")
+    void schedulesPlacementTest() {
+        Partner root = publicRoot();
+        String chat = "placement-" + uid();
+        LocalDateTime when = LocalDateTime.now().plusDays(4).withSecond(0).withNano(0);
+        var result = placementTestService.scheduleFromAi(new AiPlacementBookingRequest(root.getId(), chat, null,
+                when, null, "Mai", "0914000001", null, 8, "English", "Needs a level test"));
+
+        Lead lead = leadRepository.findById(result.leadId()).orElseThrow();
+        assertThat(lead.getSource()).isEqualTo(LeadSource.AI_CHAT);
+        assertThat(lead.getStage()).isEqualTo(LeadStage.CONSULTED);
+        assertThat(result.scheduledAt()).isEqualTo(when);
+        assertThat(placementTestRepository.findById(result.placementTestId()).orElseThrow().getLeadId()).isEqualTo(lead.getId());
     }
 }
