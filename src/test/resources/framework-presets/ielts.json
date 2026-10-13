@@ -1,0 +1,123 @@
+{
+  "tierLabels": {
+    "vi": "Kỹ năng",
+    "en": "Skill"
+  },
+  "rounding": {
+    "mode": "HALF_UP",
+    "step": 0.5,
+    "stage": "FINAL_ONLY"
+  },
+  "scales": [
+    {
+      "code": "band",
+      "name": {
+        "vi": "Band",
+        "en": "Band"
+      },
+      "kind": "NUMERIC",
+      "direction": "HIGHER_IS_BETTER",
+      "min": 0,
+      "max": 9,
+      "step": 0.5,
+      "decimals": 1
+    }
+  ],
+  "items": [
+    {
+      "code": "overall",
+      "name": {
+        "vi": "Overall",
+        "en": "Overall"
+      },
+      "type": "GROUP",
+      "scale": "band",
+      "aggregation": "AVERAGE",
+      "children": [
+        {
+          "code": "listening",
+          "name": {
+            "vi": "Nghe",
+            "en": "Listening"
+          },
+          "type": "GRADED",
+          "scale": "band",
+          "showInRadar": true
+        },
+        {
+          "code": "speaking",
+          "name": {
+            "vi": "Nói",
+            "en": "Speaking"
+          },
+          "type": "GRADED",
+          "scale": "band",
+          "showInRadar": true
+        },
+        {
+          "code": "reading",
+          "name": {
+            "vi": "Đọc",
+            "en": "Reading"
+          },
+          "type": "GRADED",
+          "scale": "band",
+          "showInRadar": true
+        },
+        {
+          "code": "writing",
+          "name": {
+            "vi": "Viết",
+            "en": "Writing"
+          },
+          "type": "GRADED",
+          "scale": "band",
+          "showInRadar": true
+        }
+      ]
+    }
+  ],
+  "classifications": [
+    {
+      "code": "target",
+      "label": {
+        "vi": "Mục tiêu",
+        "en": "Target"
+      },
+      "rules": [
+        {
+          "level": "band7",
+          "label": {
+            "vi": "Đạt band 7+",
+            "en": "Band 7+"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "overall"
+              },
+              7
+            ]
+          }
+        },
+        {
+          "level": "band6",
+          "label": {
+            "vi": "Band 6–6.5",
+            "en": "Band 6–6.5"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "overall"
+              },
+              6
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

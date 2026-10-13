@@ -290,7 +290,7 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
                 .filter(c -> branchVisible == null || branchVisible.test(c.getPartnerId()))
                 .sorted(Comparator.comparing(ClassEntity::getClassName, Comparator.nullsLast(String::compareToIgnoreCase)))
                 .toList();
-        return toClassResponses(classes);
+        return toClassResponses(periodId, classes);
     }
 
     @Override
@@ -317,7 +317,7 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
             }
             classes.add(clazz);
         }
-        return toClassResponses(classes);
+        return toClassResponses(periodId, classes);
     }
 
     @Override
@@ -520,6 +520,30 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
                 .orElseThrow(() -> new ResourceNotFoundException("Period type not found: " + id));
     }
 
+    @Override
+    @Transactional
+    public void setClassFramework(Integer rootTenantId, Integer periodId, Integer classId, Integer frameworkId) {
+        AcademicPeriod period = findPeriod(rootTenantId, periodId);
+        assertNotLocked(period);
+        ClassPeriod classPeriod = classPeriodRepository.findByClassIdAndPeriodId(classId, periodId)
+                .orElseThrow(() -> new BusinessException("This class does not belong to the period."));
+        // Phiếu đã tạo theo khung cũ thì không đổi khung của lớp: điểm đã nhập gắn với mục của khung đó.
+        if (periodReportRepository.existsLiveByPeriodIdAndClassId(periodId, classId)) {
+            throw new IllegalStateException("This class already has report cards in the period, so its framework can no longer change.");
+        }
+        // Khung phải thuộc trung tâm và đã công bố (không phải nháp); lỗi tương ứng do dịch vụ khung ném.
+        if (frameworkId != null) frameworkService.usableDefinition(rootTenantId, frameworkId);
+        classPeriod.setFrameworkId(frameworkId);
+        classPeriodRepository.save(classPeriod);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Integer> classFrameworkId(Integer rootTenantId, Integer periodId, Integer classId) {
+        findPeriod(rootTenantId, periodId);
+        return classPeriodRepository.findByClassIdAndPeriodId(classId, periodId).map(ClassPeriod::getFrameworkId);
+    }
+
     private AcademicPeriod findPeriod(Integer rootTenantId, Integer id) {
         return periodRepository.findByIdAndRootTenantId(id, rootTenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Academic period not found: " + id));
@@ -550,7 +574,11 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
                 classCounts.getOrDefault(p.getId(), 0L))).toList();
     }
 
-    private List<PeriodClassResponse> toClassResponses(List<ClassEntity> classes) {
+    private List<PeriodClassResponse> toClassResponses(Integer periodId, List<ClassEntity> classes) {
+        Map<Integer, Integer> frameworks = new HashMap<>();
+        for (ClassPeriod cp : classPeriodRepository.findByPeriodId(periodId)) {
+            if (cp.getFrameworkId() != null) frameworks.put(cp.getClassId(), cp.getFrameworkId());
+        }
         Set<Integer> courseIds = classes.stream().map(ClassEntity::getCourseId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Integer, String> titles = courseIds.isEmpty() ? Map.of()
@@ -559,6 +587,6 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
         return classes.stream().map(c -> new PeriodClassResponse(
                 c.getId(), c.getClassName(), c.getPartnerId(), c.getCourseId(),
                 c.getCourseId() == null ? null : titles.get(c.getCourseId()),
-                c.getStartDate(), c.getEndDate(), c.getClassMode())).toList();
+                c.getStartDate(), c.getEndDate(), c.getClassMode(), frameworks.get(c.getId()))).toList();
     }
 }

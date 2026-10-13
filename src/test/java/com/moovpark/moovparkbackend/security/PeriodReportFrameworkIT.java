@@ -45,6 +45,7 @@ class PeriodReportFrameworkIT extends RoleAuditTestSupport {
     @Autowired ClassPeriodRepository classPeriodRepository;
     @Autowired PeriodReportRepository periodReportRepository;
     @Autowired AttendanceRepository attendanceRepository;
+    @Autowired com.moovpark.moovparkbackend.services.GrowthProfileService growthProfileService;
 
     private static final String FRAMEWORK = """
             {"scales":[{"code":"ten","kind":"NUMERIC","direction":"HIGHER_IS_BETTER","min":0,"max":10},
@@ -143,6 +144,13 @@ class PeriodReportFrameworkIT extends RoleAuditTestSupport {
         assertThat(classPeriodRepository.findByClassIdAndPeriodId(f.clazz.getId(), f.periodId).orElseThrow().getFrameworkId())
                 .isEqualTo(f.frameworkId);
 
+        // Giáo viên đọc được khung đã chốt của lớp trong kỳ để dựng form chấm.
+        MvcResult locked = send(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/academic-periods/" + f.periodId + "/classes/" + f.clazz.getId() + "/framework"), f.teacher, null);
+        assertThat(status(locked)).as(body(locked)).isEqualTo(200);
+        assertThat(json(locked).get("id").asInt()).isEqualTo(f.frameworkId);
+        assertThat(json(locked).get("definition").get("items")).isNotEmpty();
+
         MvcResult created = send(post("/api/period-reports"), f.teacher, f.create(ALL_SCORES));
 
         assertThat(status(created)).as(body(created)).isEqualTo(201);
@@ -202,6 +210,15 @@ class PeriodReportFrameworkIT extends RoleAuditTestSupport {
         assertThat(released.get("framework").get("items").get(0).get("code").asText()).isEqualTo("overall");
         assertThat(released.get("calc").get("items").get("overall").get("score").decimalValue()).isEqualByComparingTo("8.3");
 
+        // PDF phụ huynh tải có điểm do engine tính (renderer cũ nhận các dòng dựng từ kết quả khung).
+        MvcResult pdf = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/app/period-reports/" + id + "/report.pdf").header("Authorization", bearer(f.parentUser))).andReturn();
+        assertThat(status(pdf)).isEqualTo(200);
+        try (org.apache.pdfbox.pdmodel.PDDocument document = org.apache.pdfbox.pdmodel.PDDocument.load(pdf.getResponse().getContentAsByteArray())) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
+            assertThat(text).contains("overall").contains("8.3").contains("math").contains("7.6").contains("standing").contains("good");
+        }
+
         // Đính chính: sửa điểm thì phụ huynh vẫn thấy bản cũ cho tới khi duyệt lại (luật 1).
         assertThat(status(send(post("/api/period-reports/" + id + "/reopen"), f.owner, "{\"reason\":\"Fix eng score\"}"))).isEqualTo(200);
         assertThat(status(send(put("/api/period-reports/" + id), f.teacher,
@@ -254,6 +271,9 @@ class PeriodReportFrameworkIT extends RoleAuditTestSupport {
     void classWithoutAFrameworkKeepsTheLegacyFlow() throws Exception {
         Fixture f = new Fixture(false);
         assertThat(classPeriodRepository.findByClassIdAndPeriodId(f.clazz.getId(), f.periodId).orElseThrow().getFrameworkId()).isNull();
+        assertThat(status(send(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/academic-periods/" + f.periodId + "/classes/" + f.clazz.getId() + "/framework"), f.teacher, null)))
+                .as("lớp không có khung").isEqualTo(204);
 
         MvcResult plain = send(post("/api/period-reports"), f.teacher,
                 "{\"periodId\":" + f.periodId + ",\"classId\":" + f.clazz.getId() + ",\"studentId\":" + f.student.getId()
@@ -297,5 +317,88 @@ class PeriodReportFrameworkIT extends RoleAuditTestSupport {
                 "{\"periodId\":" + period2 + ",\"classId\":" + f.clazz.getId() + ",\"studentId\":" + f.student.getId()
                         + ",\"entries\":[{\"item\":\"eng\",\"score\":6}]}");
         assertThat(status(byAcademic)).as(body(byAcademic)).isEqualTo(201);
+    }
+
+    @Test
+    @DisplayName("H2b: chọn tay khung cho lớp trong kỳ; khung nháp / của trung tâm khác bị từ chối; có phiếu rồi thì không đổi được; giáo viên không chọn được")
+    void pickingTheFrameworkByHand() throws Exception {
+        Fixture f = new Fixture(false);
+        String url = "/api/academic-periods/" + f.periodId + "/classes/" + f.clazz.getId() + "/framework";
+        int published = f.publishFramework(FRAMEWORK);
+        int draft = idOf(send(post("/api/assessment-frameworks"), f.owner, "{\"name\":\"Draft\",\"definition\":" + FRAMEWORK + "}"));
+        Partner other = rootCenter("H2bother");
+        int foreign = idOf(send(post("/api/assessment-frameworks"), ownerUserOf(other), "{\"name\":\"Foreign\",\"definition\":" + FRAMEWORK + "}"));
+        send(post("/api/assessment-frameworks/" + foreign + "/publish"), ownerUserOf(other), null);
+
+        assertThat(status(send(put(url), f.teacher, "{\"frameworkId\":" + published + "}"))).isEqualTo(403);
+        assertThat(status(send(put(url), f.owner, "{\"frameworkId\":" + draft + "}"))).as("khung nháp").isEqualTo(400);
+        assertThat(status(send(put(url), f.owner, "{\"frameworkId\":" + foreign + "}"))).as("khung của trung tâm khác").isEqualTo(404);
+
+        assertThat(status(send(put(url), f.owner, "{\"frameworkId\":" + published + "}"))).isEqualTo(204);
+        MvcResult listed = send(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/academic-periods/" + f.periodId + "/classes"), f.owner, null);
+        assertThat(json(listed).get(0).get("frameworkId").asInt()).isEqualTo(published);
+
+        // Phiếu tạo sau đó theo khung vừa chọn; có phiếu rồi thì không đổi / bỏ khung được nữa.
+        MvcResult report = send(post("/api/period-reports"), f.teacher, f.create("[{\"item\":\"eng\",\"score\":6}]"));
+        assertThat(status(report)).as(body(report)).isEqualTo(201);
+        assertThat(json(report).get("frameworkId").asInt()).isEqualTo(published);
+        assertThat(status(send(put(url), f.owner, "{\"frameworkId\":null}"))).isEqualTo(409);
+    }
+
+    private static final String SKILL_FRAMEWORK = """
+            {"scales":[{"code":"ten","kind":"NUMERIC","min":0,"max":10}],
+             "items":[{"code":"eng","scale":"ten","skillKey":"language_communication"},
+                      {"code":"math","scale":"ten","skillKey":"logic"}]}""";
+
+    @Test
+    @DisplayName("H2b: khoá kỹ năng phải thuộc taxonomy nền tảng khi công bố khung")
+    void skillKeysMustBeCanonical() throws Exception {
+        Fixture f = new Fixture(false);
+        int id = idOf(send(post("/api/assessment-frameworks"), f.owner, "{\"name\":\"Skills\",\"definition\":"
+                + "{\"scales\":[{\"code\":\"s\",\"kind\":\"NUMERIC\",\"min\":0,\"max\":10}],\"items\":[{\"code\":\"a\",\"scale\":\"s\",\"skillKey\":\"telepathy\"}]}}"));
+
+        MvcResult publish = send(post("/api/assessment-frameworks/" + id + "/publish"), f.owner, null);
+
+        assertThat(status(publish)).isEqualTo(400);
+        assertThat(body(publish)).contains("FRAMEWORK_INVALID").contains("telepathy");
+    }
+
+    @Test
+    @DisplayName("H2b: hồ sơ phát triển đọc điểm kỹ năng của học bạ kỳ đã phát hành (hai kỳ → đủ bằng chứng, xu hướng đi lên)")
+    void growthProfileUsesPublishedFrameworkSkills() throws Exception {
+        Fixture f = new Fixture(false);
+        int framework = f.publishFramework(SKILL_FRAMEWORK);
+        assertThat(status(send(put("/api/academic-periods/" + f.periodId + "/classes/" + f.clazz.getId() + "/framework"), f.owner,
+                "{\"frameworkId\":" + framework + "}"))).isEqualTo(204);
+
+        int first = idOf(send(post("/api/period-reports"), f.teacher,
+                f.create("[{\"item\":\"eng\",\"score\":8},{\"item\":\"math\",\"score\":6}]")));
+        assertThat(status(send(post("/api/period-reports/" + first + "/submit"), f.teacher, null))).isEqualTo(200);
+        assertThat(status(send(post("/api/period-reports/" + first + "/approve"), f.owner, null))).isEqualTo(200);
+
+        // Chưa đủ: một học bạ → một ngày.
+        assertThat(growthProfileService.getContext(f.student.getId(), f.root.getId(), null).readiness().reportPathReady()).isFalse();
+
+        int typeId = idOf(send(post("/api/period-types"), f.owner, "{\"code\":\"G" + uid() + "\",\"label\":{\"vi\":\"Kỳ\"}}"));
+        int period2 = idOf(send(post("/api/academic-periods"), f.owner, "{\"periodTypeId\":" + typeId
+                + ",\"name\":{\"vi\":\"Kỳ 2\"},\"startDate\":\"2027-01-10\",\"endDate\":\"2027-04-30\",\"approvalSteps\":1,\"releaseMode\":\"ON_APPROVE\"}"));
+        send(post("/api/academic-periods/" + period2 + "/classes"), f.owner, "{\"classIds\":[" + f.clazz.getId() + "]}");
+        send(patch("/api/academic-periods/" + period2 + "/status"), f.owner, "{\"status\":\"GRADING\"}");
+        int second = idOf(send(post("/api/period-reports"), f.teacher, "{\"periodId\":" + period2 + ",\"classId\":" + f.clazz.getId()
+                + ",\"studentId\":" + f.student.getId() + ",\"entries\":[{\"item\":\"eng\",\"score\":9},{\"item\":\"math\",\"score\":7}]}"));
+        assertThat(status(send(post("/api/period-reports/" + second + "/submit"), f.teacher, null))).isEqualTo(200);
+        assertThat(status(send(post("/api/period-reports/" + second + "/approve"), f.owner, null))).isEqualTo(200);
+
+        var context = growthProfileService.getContext(f.student.getId(), f.root.getId(), null);
+
+        assertThat(context.readiness().approvedReportCount()).isEqualTo(2);
+        assertThat(context.readiness().distinctReportDates()).isEqualTo(2);
+        assertThat(context.readiness().reportPathReady()).isTrue();
+        var language = context.skillSeries().stream().filter(s -> s.skillKey().equals("language_communication")).findFirst().orElseThrow();
+        assertThat(language.points()).extracting(pt -> pt.score()).containsExactly(0.8, 0.9);
+        assertThat(language.trend()).isEqualTo("UP");
+        assertThat(context.skillSeries().stream().filter(s -> s.skillKey().equals("logic")).findFirst().orElseThrow().points())
+                .extracting(pt -> pt.score()).containsExactly(0.6, 0.7);
     }
 }

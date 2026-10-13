@@ -381,11 +381,61 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 programId, programName, r.getStudentId(), student == null ? null : student.getFullName(),
                 r.getTeacherId(), teacher == null ? null : teacher.getFullName(),
                 c.getReportTemplateId(), c.getLevel(), "TERM", pick(period.getNameI18n(), lang),
-                c.getComment(), null, c.getResults(), null, r.getCreatedAt(), r.getUpdatedAt(), status,
+                c.getComment(), null, rowsOf(r, c, lang), null, r.getCreatedAt(), r.getUpdatedAt(), status,
                 c.isAiDraftUsed(), c.getAiDraftEditRatio(), r.getApprovedAt(), r.getApprovedByUserId(),
                 c.getAiStrengths(), c.getAiImprovements(), c.getAiNextSteps(),
                 scoresOf(c.getReportTemplateId(), r.getRootTenantId(), c.getResults()),
                 previousScores(r, period));
+    }
+
+    /**
+     * Các dòng "tiêu chí — giá trị" cho renderer PDF cũ. Phiếu theo khung: mỗi mục là một dòng (thụt theo tầng) với điểm + mức do
+     * engine tính, kèm xếp loại; renderer theo layout khối ở H3 sẽ thay cách này. Phiếu theo mẫu cũ: giữ nguyên kết quả cũ.
+     */
+    private List<Report.ReportDetailInfo> rowsOf(PeriodReport r, ReportRevision.Content c, String lang) {
+        if (c.getFrameworkId() == null || c.getFrameworkResults() == null) return c.getResults();
+        FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), c.getFrameworkId());
+        List<Report.ReportDetailInfo> rows = new ArrayList<>();
+        frameworkRows(definition, definition.items(), c.getFrameworkResults(), lang, 0, rows);
+        for (FrameworkDefinition.Classification set : definition.classifications()) {
+            AssessmentEngine.ClassificationResult result = c.getFrameworkResults().classifications().get(set.code());
+            if (result == null) continue;
+            String label = pick(result.label(), lang);
+            rows.add(row(pick(set.label(), lang) == null ? set.code() : pick(set.label(), lang), label == null ? result.level() : label));
+        }
+        return rows;
+    }
+
+    private void frameworkRows(FrameworkDefinition.Definition definition, List<FrameworkDefinition.Item> items,
+                               AssessmentEngine.Output out, String lang, int depth, List<Report.ReportDetailInfo> rows) {
+        for (FrameworkDefinition.Item item : items) {
+            if (item.type() == FrameworkDefinition.ItemType.COMMENT) continue;
+            AssessmentEngine.ItemResult result = out.items().get(item.code());
+            String name = pick(item.name(), lang) == null ? item.code() : pick(item.name(), lang);
+            rows.add(row("  ".repeat(depth) + name, valueText(definition, item, result, lang)));
+            frameworkRows(definition, item.children(), out, lang, depth + 1, rows);
+        }
+    }
+
+    private static String valueText(FrameworkDefinition.Definition definition, FrameworkDefinition.Item item,
+                                    AssessmentEngine.ItemResult result, String lang) {
+        if (result == null || result.status() != AssessmentEngine.Status.COMPLETE) return "—";
+        FrameworkDefinition.Scale scale = item.scale() == null ? null : definition.scale(item.scale()).orElse(null);
+        FrameworkDefinition.Level level = scale == null || result.level() == null ? null : scale.level(result.level()).orElse(null);
+        String levelText = level == null ? result.level()
+                : (pick(level.shortLabel(), lang) != null ? pick(level.shortLabel(), lang)
+                : pick(level.label(), lang) != null ? pick(level.label(), lang) : level.code());
+        boolean levelOnly = item.inputMode() == FrameworkDefinition.InputMode.LEVEL || item.inputMode() == FrameworkDefinition.InputMode.CHECK;
+        String scoreText = result.score() == null || levelOnly ? null : result.score().stripTrailingZeros().toPlainString();
+        if (scoreText != null && levelText != null) return scoreText + " · " + levelText;
+        return scoreText != null ? scoreText : levelText != null ? levelText : "—";
+    }
+
+    private static Report.ReportDetailInfo row(String label, String value) {
+        Report.ReportDetailInfo info = new Report.ReportDetailInfo();
+        info.setLabel(label);
+        info.setValue(value);
+        return info;
     }
 
     /** Nhãn theo ngôn ngữ; thiếu thì lấy nhãn tiếng Anh rồi nhãn đầu tiên. */

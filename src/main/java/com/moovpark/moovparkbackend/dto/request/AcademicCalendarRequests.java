@@ -65,4 +65,7 @@ public final class AcademicCalendarRequests {
     ) {}
 
     public record PeriodClassesRequest(@NotEmpty List<Integer> classIds) {}
+
+    /** Chọn tay khung đánh giá của một lớp trong kỳ; null = bỏ khung (chấm theo mẫu cũ). */
+    public record ClassFrameworkRequest(Integer frameworkId) {}
 }

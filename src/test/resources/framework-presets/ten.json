@@ -1,0 +1,200 @@
+{
+  "tierLabels": {
+    "vi": "Kỹ năng",
+    "en": "Skill"
+  },
+  "rounding": {
+    "mode": "HALF_UP",
+    "decimals": 1,
+    "stage": "FINAL_ONLY"
+  },
+  "scales": [
+    {
+      "code": "ten",
+      "name": {
+        "vi": "Thang 10",
+        "en": "Scale of 10"
+      },
+      "kind": "NUMERIC",
+      "direction": "HIGHER_IS_BETTER",
+      "min": 0,
+      "max": 10,
+      "decimals": 1,
+      "passMark": 5
+    },
+    {
+      "code": "attitude",
+      "name": {
+        "vi": "Thái độ học tập",
+        "en": "Learning attitude"
+      },
+      "kind": "ORDINAL",
+      "direction": "HIGHER_IS_BETTER",
+      "levels": [
+        {
+          "code": "good",
+          "label": {
+            "vi": "Tốt",
+            "en": "Good"
+          },
+          "color": "#16a34a",
+          "points": 3,
+          "passing": true
+        },
+        {
+          "code": "fair",
+          "label": {
+            "vi": "Khá",
+            "en": "Fair"
+          },
+          "color": "#ca8a04",
+          "points": 2,
+          "passing": true
+        },
+        {
+          "code": "improve",
+          "label": {
+            "vi": "Cần cố gắng",
+            "en": "Needs improvement"
+          },
+          "color": "#dc2626",
+          "points": 1,
+          "passing": false
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "code": "overall",
+      "name": {
+        "vi": "Điểm trung bình",
+        "en": "Average"
+      },
+      "type": "GROUP",
+      "scale": "ten",
+      "aggregation": "AVERAGE",
+      "children": [
+        {
+          "code": "listening",
+          "name": {
+            "vi": "Nghe",
+            "en": "Listening"
+          },
+          "type": "GRADED",
+          "scale": "ten",
+          "showInRadar": true
+        },
+        {
+          "code": "speaking",
+          "name": {
+            "vi": "Nói",
+            "en": "Speaking"
+          },
+          "type": "GRADED",
+          "scale": "ten",
+          "showInRadar": true
+        },
+        {
+          "code": "reading",
+          "name": {
+            "vi": "Đọc",
+            "en": "Reading"
+          },
+          "type": "GRADED",
+          "scale": "ten",
+          "showInRadar": true
+        },
+        {
+          "code": "writing",
+          "name": {
+            "vi": "Viết",
+            "en": "Writing"
+          },
+          "type": "GRADED",
+          "scale": "ten",
+          "showInRadar": true
+        }
+      ]
+    },
+    {
+      "code": "attitude",
+      "name": {
+        "vi": "Thái độ học tập",
+        "en": "Learning attitude"
+      },
+      "type": "GRADED",
+      "scale": "attitude",
+      "inputMode": "LEVEL",
+      "required": false
+    }
+  ],
+  "classifications": [
+    {
+      "code": "standing",
+      "label": {
+        "vi": "Xếp loại",
+        "en": "Standing"
+      },
+      "rules": [
+        {
+          "level": "excellent",
+          "label": {
+            "vi": "Giỏi",
+            "en": "Excellent"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "overall"
+              },
+              8
+            ]
+          }
+        },
+        {
+          "level": "good",
+          "label": {
+            "vi": "Khá",
+            "en": "Good"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "overall"
+              },
+              6.5
+            ]
+          }
+        },
+        {
+          "level": "pass",
+          "label": {
+            "vi": "Đạt",
+            "en": "Pass"
+          },
+          "promote": true,
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "overall"
+              },
+              5
+            ]
+          }
+        },
+        {
+          "level": "fail",
+          "label": {
+            "vi": "Chưa đạt",
+            "en": "Not yet"
+          },
+          "when": true
+        }
+      ]
+    }
+  ]
+}

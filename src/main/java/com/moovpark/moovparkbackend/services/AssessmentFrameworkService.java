@@ -51,6 +51,7 @@ public class AssessmentFrameworkService {
     private final AssessmentFrameworkRepository frameworkRepository;
     private final CourseRepository courseRepository;
     private final PartnerRepository partnerRepository;
+    private final SkillDimensionService skillDimensionService;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     // ═════════════════════════ đọc ═════════════════════════
@@ -116,8 +117,30 @@ public class AssessmentFrameworkService {
 
     @Transactional(readOnly = true)
     public ValidationResult validate(Integer rootTenantId, Integer id) {
-        List<Issue> issues = FrameworkValidator.validate(parse(load(rootTenantId, id).getDefinition()));
+        List<Issue> issues = allIssues(parse(load(rootTenantId, id).getDefinition()));
         return new ValidationResult(issues.isEmpty(), issues);
+    }
+
+    /** Lỗi của khung thuần cộng lỗi cần dữ liệu hệ thống: khoá kỹ năng phải thuộc taxonomy chuẩn của nền tảng. */
+    private List<Issue> allIssues(Definition definition) {
+        List<Issue> issues = new java.util.ArrayList<>(FrameworkValidator.validate(definition));
+        java.util.Set<String> canonical = skillDimensionService.getCanonicalKeys();
+        skillKeyIssues(definition.items(), "items", canonical, issues);
+        return issues;
+    }
+
+    private static void skillKeyIssues(List<com.moovpark.moovparkbackend.assessment.FrameworkDefinition.Item> items, String path,
+                                       java.util.Set<String> canonical, List<Issue> issues) {
+        for (int i = 0; i < items.size(); i++) {
+            var item = items.get(i);
+            String itemPath = path + "[" + i + "]";
+            if (item.skillKey() != null && !item.skillKey().isBlank()
+                    && !canonical.contains(item.skillKey().strip().toLowerCase(java.util.Locale.ROOT))) {
+                issues.add(new Issue(itemPath, "UNKNOWN_SKILL", "Item '" + item.code() + "' uses skill key '" + item.skillKey()
+                        + "' which is not one of the platform's skills."));
+            }
+            skillKeyIssues(item.children(), itemPath + ".children", canonical, issues);
+        }
     }
 
     /** Công bố: chỉ khi khung hợp lệ. Bản công bố trước của cùng khung chuyển sang ARCHIVED. */
@@ -125,7 +148,7 @@ public class AssessmentFrameworkService {
     public FrameworkDetail publish(Integer rootTenantId, Integer actorUserId, Integer id) {
         AssessmentFramework f = load(rootTenantId, id);
         assertDraft(f);
-        List<Issue> issues = FrameworkValidator.validate(parse(f.getDefinition()));
+        List<Issue> issues = allIssues(parse(f.getDefinition()));
         if (!issues.isEmpty()) {
             String sample = String.join("; ", issues.stream().limit(3).map(i -> i.path() + ": " + i.message()).toList());
             throw new BusinessException("FRAMEWORK_INVALID",

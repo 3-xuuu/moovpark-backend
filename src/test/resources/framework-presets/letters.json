@@ -1,0 +1,164 @@
+{
+  "tierLabels": {
+    "vi": "Môn",
+    "en": "Subject"
+  },
+  "rounding": {
+    "mode": "HALF_UP",
+    "decimals": 2,
+    "stage": "FINAL_ONLY"
+  },
+  "scales": [
+    {
+      "code": "letter",
+      "name": {
+        "vi": "Điểm chữ",
+        "en": "Letter grade"
+      },
+      "kind": "ORDINAL",
+      "direction": "HIGHER_IS_BETTER",
+      "levels": [
+        {
+          "code": "A",
+          "points": 4,
+          "color": "#16a34a",
+          "passing": true
+        },
+        {
+          "code": "B",
+          "points": 3,
+          "color": "#65a30d",
+          "passing": true
+        },
+        {
+          "code": "C",
+          "points": 2,
+          "color": "#ca8a04",
+          "passing": true
+        },
+        {
+          "code": "D",
+          "points": 1,
+          "color": "#ea580c",
+          "passing": true
+        },
+        {
+          "code": "F",
+          "points": 0,
+          "color": "#dc2626",
+          "passing": false
+        },
+        {
+          "code": "W",
+          "label": {
+            "vi": "Rút môn",
+            "en": "Withdrawn"
+          },
+          "countsInAverage": false
+        }
+      ]
+    },
+    {
+      "code": "gpa",
+      "name": {
+        "vi": "GPA",
+        "en": "GPA"
+      },
+      "kind": "NUMERIC",
+      "direction": "HIGHER_IS_BETTER",
+      "min": 0,
+      "max": 4,
+      "decimals": 2
+    }
+  ],
+  "items": [
+    {
+      "code": "gpa",
+      "name": {
+        "vi": "GPA",
+        "en": "GPA"
+      },
+      "type": "GROUP",
+      "scale": "gpa",
+      "aggregation": "CREDIT_WEIGHTED",
+      "children": [
+        {
+          "code": "english",
+          "name": {
+            "vi": "Tiếng Anh",
+            "en": "English"
+          },
+          "type": "GRADED",
+          "scale": "letter",
+          "inputMode": "LEVEL",
+          "credits": 3
+        },
+        {
+          "code": "math",
+          "name": {
+            "vi": "Toán",
+            "en": "Math"
+          },
+          "type": "GRADED",
+          "scale": "letter",
+          "inputMode": "LEVEL",
+          "credits": 3
+        },
+        {
+          "code": "science",
+          "name": {
+            "vi": "Khoa học",
+            "en": "Science"
+          },
+          "type": "GRADED",
+          "scale": "letter",
+          "inputMode": "LEVEL",
+          "credits": 2
+        }
+      ]
+    }
+  ],
+  "classifications": [
+    {
+      "code": "honors",
+      "label": {
+        "vi": "Danh hiệu",
+        "en": "Honors"
+      },
+      "rules": [
+        {
+          "level": "high",
+          "label": {
+            "vi": "Xuất sắc",
+            "en": "High honors"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "gpa"
+              },
+              3.5
+            ]
+          }
+        },
+        {
+          "level": "honors",
+          "label": {
+            "vi": "Giỏi",
+            "en": "Honors"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "gpa"
+              },
+              3
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

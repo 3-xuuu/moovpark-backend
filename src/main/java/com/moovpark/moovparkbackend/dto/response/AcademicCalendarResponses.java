@@ -44,6 +44,8 @@ public final class AcademicCalendarResponses {
             String courseTitle,
             LocalDate startDate,
             LocalDate endDate,
-            ClassMode classMode
+            ClassMode classMode,
+            /** Khung đánh giá đã chốt cho lớp trong kỳ (null = lớp chấm theo mẫu cũ). */
+            Integer frameworkId
     ) {}
 }

@@ -57,6 +57,15 @@ public interface AcademicCalendarService {
 
     // ─── Lớp thuộc kỳ ───
     /** @param branchVisible lọc lớp theo chi nhánh của caller (nhận id chi nhánh của lớp); null = mọi chi nhánh. */
+    /**
+     * Chọn tay khung đánh giá cho một lớp trong kỳ (thay cho khung tự chốt theo khoá); null = bỏ khung, chấm theo mẫu cũ.
+     * Chỉ khi kỳ chưa khoá và lớp chưa có phiếu nào trong kỳ.
+     */
+    void setClassFramework(Integer rootTenantId, Integer periodId, Integer classId, Integer frameworkId);
+
+    /** Khung đánh giá đã chốt cho lớp trong kỳ; rỗng nếu lớp chưa có khung (phiếu theo mẫu cũ). 404 nếu kỳ không thuộc trung tâm. */
+    java.util.Optional<Integer> classFrameworkId(Integer rootTenantId, Integer periodId, Integer classId);
+
     List<PeriodClassResponse> listPeriodClasses(Integer rootTenantId, Integer periodId,
                                                 Predicate<Integer> branchVisible);
 

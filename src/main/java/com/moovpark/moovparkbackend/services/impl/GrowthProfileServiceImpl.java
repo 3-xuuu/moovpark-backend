@@ -34,6 +34,7 @@ public class GrowthProfileServiceImpl implements GrowthProfileService {
     private final ReportTemplateRepository reportTemplateRepository;
     private final AttendanceRepository attendanceRepository;
     private final SkillDimensionService skillDimensionService;
+    private final PeriodSkillEvidence periodSkillEvidence;
 
     @Override
     @Transactional(readOnly = true)
@@ -45,20 +46,24 @@ public class GrowthProfileServiceImpl implements GrowthProfileService {
                 ? attendanceRepository.countGrowthProfileNotesInRoot(studentId, rootTenantId)
                 : attendanceRepository.countGrowthProfileNotesInBranch(studentId, branchId);
 
-        int distinctDates = (int) reports.stream()
-                .map(GrowthProfileAnalytics::reportDate)
+        // Học bạ theo kỳ đã phát hành (chấm theo khung, có kỹ năng) cũng là bằng chứng như phiếu theo buổi đã duyệt.
+        List<PeriodSkillEvidence.Evidence> periodEvidence = periodSkillEvidence.forStudent(studentId, rootTenantId, branchId);
+        int approvedCount = reports.size() + periodEvidence.size();
+        int distinctDates = (int) java.util.stream.Stream.concat(
+                        reports.stream().map(GrowthProfileAnalytics::reportDate),
+                        periodEvidence.stream().map(PeriodSkillEvidence.Evidence::date))
                 .filter(Objects::nonNull)
                 .distinct()
                 .count();
-        boolean reportPathReady = reports.size() >= REQUIRED_APPROVED_REPORTS
+        boolean reportPathReady = approvedCount >= REQUIRED_APPROVED_REPORTS
                 && distinctDates >= REQUIRED_REPORT_DATES;
         boolean notePathReady = sessionNotes >= REQUIRED_SESSION_NOTES;
 
         boolean ready = reportPathReady || notePathReady;
         var missing = new ArrayList<MissingEvidence>();
         if (!ready) {
-            if (reports.size() < REQUIRED_APPROVED_REPORTS) {
-                missing.add(new MissingEvidence("APPROVED_REPORTS", REQUIRED_APPROVED_REPORTS, reports.size()));
+            if (approvedCount < REQUIRED_APPROVED_REPORTS) {
+                missing.add(new MissingEvidence("APPROVED_REPORTS", REQUIRED_APPROVED_REPORTS, approvedCount));
             }
             if (distinctDates < REQUIRED_REPORT_DATES) {
                 missing.add(new MissingEvidence("REPORT_DATES", REQUIRED_REPORT_DATES, distinctDates));
@@ -85,7 +90,12 @@ public class GrowthProfileServiceImpl implements GrowthProfileService {
             skillNames.put(skill.key(), skill.name());
             skillOrder.put(skill.key(), skill.sortOrder());
         });
-        List<SkillSeries> series = GrowthProfileAnalytics.buildSeries(reports, templatesById).entrySet().stream()
+        List<GrowthProfileAnalytics.Observation> observations = periodEvidence.stream()
+                .flatMap(e -> e.skills().entrySet().stream()
+                        .map(s -> new GrowthProfileAnalytics.Observation(s.getKey(), e.date(), s.getValue())))
+                .toList();
+        List<SkillSeries> series = GrowthProfileAnalytics.mergeSeries(
+                        GrowthProfileAnalytics.buildSeries(reports, templatesById), observations).entrySet().stream()
                 .sorted(java.util.Comparator.comparingInt(
                         entry -> skillOrder.getOrDefault(entry.getKey(), Integer.MAX_VALUE)))
                 .map(entry -> new SkillSeries(
@@ -103,7 +113,7 @@ public class GrowthProfileServiceImpl implements GrowthProfileService {
                         ready,
                         reportPathReady,
                         notePathReady,
-                        reports.size(),
+                        approvedCount,
                         distinctDates,
                         sessionNotes,
                         List.copyOf(missing)),

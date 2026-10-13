@@ -88,6 +88,37 @@ final class GrowthProfileAnalytics {
         return series;
     }
 
+    /** Một điểm kỹ năng 0–1 từ học bạ theo kỳ đã phát hành, gắn ngày kết thúc kỳ. */
+    record Observation(String skillKey, LocalDate date, double score) {}
+
+    /**
+     * Gộp điểm kỹ năng từ học bạ theo kỳ vào chuỗi sẵn có từ phiếu theo buổi: cùng (kỹ năng, ngày) thì lấy trung bình có trọng
+     * số theo số phiếu. Chuỗi có sẵn giữ thứ tự; kỹ năng mới (chỉ có ở học bạ kỳ) xếp sau.
+     */
+    static Map<String, List<Point>> mergeSeries(Map<String, List<Point>> base, List<Observation> extra) {
+        Map<String, TreeMap<LocalDate, double[]>> grouped = new LinkedHashMap<>();
+        base.forEach((skill, points) -> {
+            TreeMap<LocalDate, double[]> byDate = grouped.computeIfAbsent(skill, k -> new TreeMap<>());
+            for (Point p : points) {
+                double[] agg = byDate.computeIfAbsent(p.date(), k -> new double[2]);
+                agg[0] += p.score() * p.reportCount();
+                agg[1] += p.reportCount();
+            }
+        });
+        for (Observation o : extra) {
+            if (o.date() == null) continue;
+            double[] agg = grouped.computeIfAbsent(o.skillKey(), k -> new TreeMap<>())
+                    .computeIfAbsent(o.date(), k -> new double[2]);
+            agg[0] += o.score();
+            agg[1] += 1;
+        }
+        Map<String, List<Point>> merged = new LinkedHashMap<>();
+        grouped.forEach((skill, byDate) -> merged.put(skill, byDate.entrySet().stream()
+                .map(e -> new Point(e.getKey(), round(e.getValue()[0] / e.getValue()[1]), (int) e.getValue()[1]))
+                .toList()));
+        return merged;
+    }
+
     static String trend(List<Point> points) {
         if (points == null || points.size() < 2) return "STEADY";
         double delta;

@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.AcademicCalendarRequests.*;
 import com.moovpark.moovparkbackend.dto.response.AcademicCalendarResponses.*;
+import com.moovpark.moovparkbackend.dto.response.AssessmentFrameworkResponses.FrameworkDetail;
+import com.moovpark.moovparkbackend.services.AssessmentFrameworkService;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PeriodStatus;
@@ -40,6 +42,7 @@ public class AcademicCalendarController {
 
     private final AcademicCalendarService calendarService;
     private final CallerContextService callerContextService;
+    private final AssessmentFrameworkService frameworkService;
 
     // ─── Năm học ───
 
@@ -177,6 +180,26 @@ public class AcademicCalendarController {
             visible = branch -> scope.rootTenantId().equals(branch) || scope.branchIds().contains(branch);
         }
         return calendarService.listPeriodClasses(scope.rootTenantId(), id, visible);
+    }
+
+    @PreAuthorize(READERS)
+    @Operation(summary = "[WEB] The assessment framework locked for a class in a period; 204 when the class has none")
+    @GetMapping("/api/academic-periods/{id}/classes/{classId}/framework")
+    public ResponseEntity<FrameworkDetail> classFramework(@PathVariable Integer id, @PathVariable Integer classId,
+                                                          @AuthenticationPrincipal User user) {
+        Integer root = readScope(user).rootTenantId();
+        return calendarService.classFrameworkId(root, id, classId)
+                .map(frameworkId -> ResponseEntity.ok(frameworkService.get(root, frameworkId)))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @PreAuthorize(WRITERS)
+    @Operation(summary = "[WEB] Pick the assessment framework of a class for the period (null clears it)")
+    @PutMapping("/api/academic-periods/{id}/classes/{classId}/framework")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void setClassFramework(@PathVariable Integer id, @PathVariable Integer classId,
+                                  @RequestBody ClassFrameworkRequest request, @AuthenticationPrincipal User user) {
+        calendarService.setClassFramework(writeRoot(user).rootId(), id, classId, request.frameworkId());
     }
 
     @PreAuthorize(WRITERS)
