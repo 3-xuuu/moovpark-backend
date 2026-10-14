@@ -114,7 +114,8 @@ public class PointMoovPassPayService {
                 .bonusPoints(0)
                 .moneyValue(BigDecimal.ZERO)
                 .currencyCode(program.getCurrencyCode())
-                .staffUserId(owner.userId())
+                // Customer-created app order: attribute to approver (or seller owner for legacy rows), never parent user.
+                .staffUserId(request.getApprovedBy() != null ? request.getApprovedBy() : seller.getUserId())
                 .moovPassTopUpRequestId(request.getId())
                 .requestKey("mp-topup-" + request.getId())
                 .note(label)

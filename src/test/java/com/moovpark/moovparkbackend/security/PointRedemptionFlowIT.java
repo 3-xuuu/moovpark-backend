@@ -343,6 +343,26 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Huỷ đơn không trả lại điểm thưởng thuộc lần nạp đã bị huỷ")
+    void voidOrderDoesNotRestoreBonusFromVoidedTopup() throws Exception {
+        Shop s = shop("PtVoidLot");
+        User parent = parentOf(s.complex());
+        int topupId = topUp(s, parent);
+        User reception = staffOf(s.complex(), StaffRole.RECEPTION);
+        JsonNode order = charge(reception, s.complex().getId(), token(parent, 100),
+                "void-lot-" + uid(), s.drink(), 1, 201);
+
+        call(post("/api/partner/points/topups/" + topupId + "/void")
+                .content("{\"reason\":\"Nạp nhầm\"}"), ownerUserOf(s.complex()), 200);
+        call(post("/api/partner/points/pos/orders/" + order.get("id").asInt() + "/void")
+                .content("{\"reason\":\"Huỷ món sau khi huỷ lần nạp\"}"), reception, 200);
+
+        JsonNode wallet = json(call(get("/api/app/points/wallet"), parent, 200));
+        assertThat(wallet.get("paidBalance").asInt()).isZero();
+        assertThat(wallet.get("bonusBalance").asInt()).isZero();
+    }
+
+    @Test
     @DisplayName("PIN: QR trên trần không-PIN cần PIN; sai 5 lần thì khoá, kể cả PIN đúng")
     void pinRules() throws Exception {
         Shop s = shop("PtPin");
@@ -477,13 +497,14 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     }
 
     /** Nạp gói 500 + 50 tại quầy cho phụ huynh / giáo viên đang dùng {@code customer}. */
-    private void topUp(Shop s, User customer) throws Exception {
+    private int topUp(Shop s, User customer) throws Exception {
         boolean teacher = customer.getRoles().contains(UserRole.TEACHER);
         Integer ownerId = teacher ? teacherIdOf(customer)
                 : parentRepository.findByUserId(customer.getId()).orElseThrow().getId();
-        call(post("/api/partner/points/pos/topups").content("{\"ownerType\":\"" + (teacher ? "TEACHER" : "PARENT")
+        return json(call(post("/api/partner/points/pos/topups").content("{\"ownerType\":\"" + (teacher ? "TEACHER" : "PARENT")
                 + "\",\"ownerId\":" + ownerId + ",\"packageId\":" + s.packageId()
-                + ",\"paymentMethod\":\"CASH\",\"requestKey\":\"t-" + uid() + "\"}"), ownerUserOf(s.complex()), 201);
+                + ",\"paymentMethod\":\"CASH\",\"requestKey\":\"t-" + uid() + "\"}"), ownerUserOf(s.complex()), 201))
+                .get("id").asInt();
     }
 
     private String token(User customer, int maxPoints) throws Exception {

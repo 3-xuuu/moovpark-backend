@@ -73,7 +73,7 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Ví khách: kế toán xem lịch sử, điều chỉnh, huỷ lần nạp nhầm; lễ tân chỉ khoá / mở; tặng thưởng riêng chủ tổ hợp")
+    @DisplayName("Ví khách: chỉ chủ cộng điểm nạp; kế toán cộng thưởng / trừ điểm; lễ tân chỉ khoá / mở")
     void walletOperations() throws Exception {
         Shop s = shop("PaWal");
         User parent = parentOf(s.complex());
@@ -94,11 +94,12 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
         call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":100}"), parent, 201);
 
         call(post(w + "/adjustments").content("{\"points\":10,\"bonus\":false,\"reason\":\"Quầy nhập thiếu\"}"), reception, 403);
+        call(post(w + "/adjustments").content("{\"points\":10,\"bonus\":false,\"reason\":\"Quầy nhập thiếu\"}"),
+                accountant, 403);
         assertThat(json(call(post(w + "/adjustments").content("{\"points\":10,\"bonus\":false,\"reason\":\"Quầy nhập thiếu\"}"),
-                accountant, 200)).get("paidBalance").asInt()).isEqualTo(510);
-        call(post(w + "/adjustments").content("{\"points\":20,\"bonus\":true,\"reason\":\"Bồi thường\"}"), accountant, 403);
+                ownerUserOf(s.complex()), 200)).get("paidBalance").asInt()).isEqualTo(510);
         assertThat(json(call(post(w + "/adjustments").content("{\"points\":20,\"bonus\":true,\"reason\":\"Bồi thường\"}"),
-                ownerUserOf(s.complex()), 200)).get("bonusBalance").asInt()).isEqualTo(70);
+                accountant, 200)).get("bonusBalance").asInt()).isEqualTo(70);
         assertThat(json(call(post(w + "/adjustments").content("{\"points\":-10,\"bonus\":false,\"reason\":\"Sửa lại\"}"),
                 accountant, 200)).get("paidBalance").asInt()).isEqualTo(500);
 

@@ -50,6 +50,7 @@ import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
+import com.moovpark.moovparkbackend.services.TenantClock;
 import com.moovpark.moovparkbackend.services.points.PointOwnerResolver.Owner;
 import com.moovpark.moovparkbackend.services.points.PointWalletService.Redeem;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
@@ -128,6 +129,7 @@ public class PointRedemptionService {
     private final RevenueLedgerService revenueLedgerService;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
+    private final TenantClock tenantClock;
     private final PasswordEncoder passwordEncoder;
     private final EntityManager entityManager;
 
@@ -272,6 +274,13 @@ public class PointRedemptionService {
         accessGuard.assertPlanAllows(root.getId());
         Partner seller = requireSeller(ctx, root, req.sellerNodeId());
         String key = requireRequestKey(requestKey);
+        assertCustomPointsAccess(ctx, req);
+
+        PointPayToken token = tokenRepository.findByTokenHashForUpdate(sha256(req.token())).orElse(null);
+        // Card setting is the equivalent lock for a static MoovPass code. Lock token/card before replay lookup so
+        // concurrent retries queue on the same payer instrument and can see the order committed by the first call.
+        PointCardService.ChargeableCard card = token == null ? cardService.findChargeable(root, req.token(), true) : null;
+        if (token == null && card == null) throw invalidToken();
 
         var replay = orderRepository.findByRootPartnerIdAndRequestKey(root.getId(), key);
         if (replay.isPresent()) {
@@ -284,16 +293,11 @@ public class PointRedemptionService {
         }
 
         PointProgram program = programService.requireProgram(root.getId());
-        PointPayToken token = tokenRepository.findByTokenHashForUpdate(sha256(req.token())).orElse(null);
-        // W6: không phải QR động → thẻ MoovPass của con; khoá cài đặt thẻ (thẻ → ví) để không vượt hạn mức ngày.
-        PointCardService.ChargeableCard card = token == null ? cardService.findChargeable(root, req.token(), true) : null;
-        if (token == null && card == null) throw invalidToken();
         PointWallet wallet = token != null ? usableTokenWallet(token, root) : card.wallet();
 
         List<PointOrderItem> lines = buildLines(root, seller, req);
-        int total = lines.stream().mapToInt(l -> l.getUnitPoints() * l.getQuantity()).sum();
-        int maxBonus = lines.stream().filter(PointOrderItem::isAcceptsBonus)
-                .mapToInt(l -> l.getUnitPoints() * l.getQuantity()).sum();
+        int total = sumLinePoints(lines, false);
+        int maxBonus = sumLinePoints(lines, true);
         if (token != null && total > token.getMaxPoints()) {
             throw new BusinessException("POINT_TOKEN_LIMIT",
                     "This QR allows at most %d points — ask the customer for a new one.".formatted(token.getMaxPoints()));
@@ -393,8 +397,8 @@ public class PointRedemptionService {
     @Transactional(readOnly = true)
     public ShiftSummaryView shiftSummary(CallerContext ctx, Integer actorUserId, LocalDate date) {
         Partner root = accessGuard.requirePointsRoot(ctx);
-        LocalDateTime from = date.atStartOfDay();
-        LocalDateTime to = date.plusDays(1).atStartOfDay().minusNanos(1);
+        LocalDateTime from = tenantClock.toServer(root.getId(), date.atStartOfDay());
+        LocalDateTime to = tenantClock.toServer(root.getId(), date.plusDays(1).atStartOfDay()).minusNanos(1);
         List<PointOrder> orders = orderRepository
                 .findByStaffUserIdAndRootPartnerIdAndCreatedAtBetweenOrderByCreatedAtDesc(actorUserId, root.getId(), from, to);
         List<PointOrder> done = orders.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
@@ -419,8 +423,8 @@ public class PointRedemptionService {
                 done.stream().mapToInt(PointOrder::getBonusPoints).sum(),
                 done.stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add),
                 topups.size(), cash, transfer, currency, toViews(orders),
-                orders.isEmpty() ? null : orders.get(orders.size() - 1).getCreatedAt(),
-                orders.isEmpty() ? null : orders.get(0).getCreatedAt(),
+                orders.isEmpty() ? null : tenantClock.toLocal(root.getId(), orders.get(orders.size() - 1).getCreatedAt()),
+                orders.isEmpty() ? null : tenantClock.toLocal(root.getId(), orders.get(0).getCreatedAt()),
                 aggregateItems(doneLines));
     }
 
@@ -431,16 +435,17 @@ public class PointRedemptionService {
     @Transactional(readOnly = true)
     public List<ShiftDayRow> shiftHistory(CallerContext ctx, Integer actorUserId, int days) {
         Partner root = accessGuard.requirePointsRoot(ctx);
-        LocalDate today = LocalDate.now();
-        LocalDateTime from = today.minusDays(Math.min(Math.max(days, 1), 90) - 1L).atStartOfDay();
-        LocalDateTime to = today.plusDays(1).atStartOfDay().minusNanos(1);
+        LocalDate today = tenantClock.today(root.getId());
+        LocalDateTime from = tenantClock.toServer(root.getId(),
+                today.minusDays(Math.min(Math.max(days, 1), 90) - 1L).atStartOfDay());
+        LocalDateTime to = tenantClock.toServer(root.getId(), today.plusDays(1).atStartOfDay()).minusNanos(1);
         Map<LocalDate, List<PointOrder>> ordersByDay = orderRepository
                 .findByStaffUserIdAndRootPartnerIdAndCreatedAtBetweenOrderByCreatedAtDesc(actorUserId, root.getId(), from, to)
-                .stream().collect(Collectors.groupingBy(o -> o.getCreatedAt().toLocalDate()));
+                .stream().collect(Collectors.groupingBy(o -> tenantClock.toLocal(root.getId(), o.getCreatedAt()).toLocalDate()));
         Map<LocalDate, List<PointTopup>> topupsByDay = topupRepository
                 .findByCreatedByUserIdAndRootPartnerIdAndChannelAndStatusAndPaidAtBetween(actorUserId, root.getId(),
                         PointTopupChannel.COUNTER, PointTopupStatus.PAID, from, to)
-                .stream().collect(Collectors.groupingBy(t -> t.getPaidAt().toLocalDate()));
+                .stream().collect(Collectors.groupingBy(t -> tenantClock.toLocal(root.getId(), t.getPaidAt()).toLocalDate()));
         java.util.TreeSet<LocalDate> dates = new java.util.TreeSet<>(java.util.Comparator.reverseOrder());
         dates.addAll(ordersByDay.keySet());
         dates.addAll(topupsByDay.keySet());
@@ -489,12 +494,14 @@ public class PointRedemptionService {
                         .filter(p -> root.getId().equals(p.getParentId()))
                         .orElseThrow(() -> new ResourceNotFoundException("Counter not found: #" + sellerNodeId));
         accessGuard.requireAllowedSeller(root, seller);
-        boolean counterStaff = ctx.role() == StaffRole.RECEPTION || ctx.role() == StaffRole.CASHIER;
+        boolean counterStaff = ctx.role() == StaffRole.RECEPTION || ctx.role() == StaffRole.CASHIER
+                || ctx.role() == StaffRole.ACCOUNTANT;
         boolean allowed = switch (ctx.persona()) {
             case ROOT_OWNER -> true;
             case ROOT_STAFF -> counterStaff;
             case BRANCH_OWNER -> ctx.partnerId().equals(seller.getId());
-            case BRANCH_STAFF -> counterStaff && ctx.partnerId().equals(seller.getId());
+            case BRANCH_STAFF -> (ctx.role() == StaffRole.RECEPTION || ctx.role() == StaffRole.CASHIER)
+                    && ctx.partnerId().equals(seller.getId());
             default -> false;
         };
         if (!allowed) {
@@ -571,7 +578,7 @@ public class PointRedemptionService {
                     .nameSnapshot(req.note() != null && !req.note().isBlank() ? truncate(req.note().trim(), 160) : "Nhập số điểm")
                     .unitPoints(req.customPoints())
                     .quantity(1)
-                    .acceptsBonus(!leased)
+                    .acceptsBonus(false)
                     .build());
         }
         if (lines.isEmpty()) {
@@ -580,8 +587,46 @@ public class PointRedemptionService {
         return lines;
     }
 
+    private static int linePoints(PointOrderItem line) {
+        try {
+            return Math.multiplyExact(line.getUnitPoints(), line.getQuantity());
+        } catch (ArithmeticException ex) {
+            throw new BusinessException("POINT_AMOUNT_TOO_LARGE", "The points total is too large.");
+        }
+    }
+
+    private static int sumLinePoints(List<PointOrderItem> lines, boolean bonusOnly) {
+        try {
+            int total = 0;
+            for (PointOrderItem line : lines) {
+                if (!bonusOnly || line.isAcceptsBonus()) total = Math.addExact(total, linePoints(line));
+            }
+            return total;
+        } catch (ArithmeticException ex) {
+            throw new BusinessException("POINT_AMOUNT_TOO_LARGE", "The points total is too large.");
+        }
+    }
+
     private static boolean isLeased(Partner seller) {
         return seller.getParentId() != null && seller.getOperatedBy() == OperatedBy.THIRD_PARTY;
+    }
+
+    private static void assertCustomPointsAccess(CallerContext ctx, ChargeRequest req) {
+        boolean custom = req.customPoints() != null;
+        boolean accountant = ctx.persona() == CallerContext.Persona.ROOT_STAFF && ctx.role() == StaffRole.ACCOUNTANT;
+        if (!custom) {
+            if (accountant) throw new ForbiddenException("Accountants may only enter a custom points charge.");
+            return;
+        }
+        if (req.items() != null && !req.items().isEmpty()) {
+            throw new BusinessException("POINT_CUSTOM_MIXED", "A custom points charge cannot include catalog items.");
+        }
+        if (req.note() == null || req.note().isBlank()) {
+            throw new BusinessException("POINT_CUSTOM_REASON_REQUIRED", "Enter a reason for a custom points charge.");
+        }
+        boolean allowed = ctx.isRootOwner() || ctx.isBranchOwner() || accountant
+                || ctx.role() == StaffRole.RECEPTION;
+        if (!allowed) throw new ForbiddenException("You cannot enter a custom points charge.");
     }
 
     private PointProgram requireOpenProgram(Integer rootId) {

@@ -121,14 +121,22 @@ public class PointProgramService {
         program.setEnabled(req.enabled());
         program.setUnitName(req.unitName().trim());
         program.setBonusExpiryDays(req.bonusExpiryDays());
-        program.setMaxBalancePoints(req.maxBalancePoints());
+        if (Boolean.TRUE.equals(req.clearMaxBalancePoints())) {
+            program.setMaxBalancePoints(null);
+        } else if (req.maxBalancePoints() != null) {
+            program.setMaxBalancePoints(req.maxBalancePoints());
+        } else if (program.getId() == null) {
+            program.setMaxBalancePoints(defaultMaxBalance(program.getCurrencyCode(), faceValue));
+        }
         if (req.topupGatewayEnabled() != null) program.setTopupGatewayEnabled(req.topupGatewayEnabled());
         if (req.topupTransferEnabled() != null) program.setTopupTransferEnabled(req.topupTransferEnabled());
         if (req.topupCounterEnabled() != null) program.setTopupCounterEnabled(req.topupCounterEnabled());
         if (req.staffAllowancePoints() != null) {
             program.setStaffAllowancePoints(req.staffAllowancePoints() > 0 ? req.staffAllowancePoints() : null);
         }
-        if (req.noPinLimitPoints() != null) {
+        if (Boolean.TRUE.equals(req.clearNoPinLimitPoints())) {
+            program.setNoPinLimitPoints(null);
+        } else if (req.noPinLimitPoints() != null) {
             program.setNoPinLimitPoints(req.noPinLimitPoints());
         } else if (program.getId() == null) {
             program.setNoPinLimitPoints(defaultNoPinLimit(program.getCurrencyCode()));
@@ -195,6 +203,14 @@ public class PointProgramService {
         if ("VND".equals(currency)) return VND_NO_PIN_LIMIT_POINTS;
         ForeignDefaults foreign = FOREIGN_DEFAULTS.get(currency);
         return foreign != null ? foreign.noPinLimitPoints() : null;
+    }
+
+    private static Integer defaultMaxBalance(String currency, BigDecimal faceValue) {
+        if ("VND".equals(currency)) {
+            return VND_MAX_BALANCE_MONEY.divide(faceValue, 0, RoundingMode.DOWN).intValueExact();
+        }
+        ForeignDefaults foreign = FOREIGN_DEFAULTS.get(currency);
+        return foreign != null ? foreign.maxBalancePoints() : null;
     }
 
     static ProgramView toView(PointProgram p) {

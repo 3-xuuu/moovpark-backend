@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.PointCardSetting;
 import com.moovpark.moovparkbackend.models.PointProgram;
 import com.moovpark.moovparkbackend.models.PointWallet;
 import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PointCardSettingRepository;
@@ -71,11 +72,12 @@ public class PointCardService {
                 .findByMoovPassKeyIdIn(keys.stream().map(MoovPassKey::getId).toList()).stream()
                 .collect(Collectors.toMap(PointCardSetting::getMoovPassKeyId, Function.identity()));
         Integer cap = program.getNoPinLimitPoints();
+        Map<Integer, Integer> used = usedToday(keys.stream().map(MoovPassKey::getId).toList());
         return keys.stream().map(k -> {
             PointCardSetting s = settings.get(k.getId());
             int limit = s != null ? s.getDailyLimitPoints() : defaultLimit(cap);
             return new CardView(k.getId(), tail(k.getKeyCode()), k.displayChildName(), s != null && s.isEnabled(),
-                    limit, usedToday(k.getId()), cap);
+                    limit, used.getOrDefault(k.getId(), 0), cap);
         }).toList();
     }
 
@@ -127,6 +129,9 @@ public class PointCardService {
                     "Paying with this MoovPass card is not turned on — the parent turns it on in the app.");
         }
         PointWallet wallet = walletRepository.findById(setting.get().getWalletId()).orElseThrow();
+        if (wallet.getStatus() == PointWalletStatus.LOCKED) {
+            throw new BusinessException("POINT_WALLET_LOCKED", "This points wallet is locked.");
+        }
         int remaining = Math.max(0, setting.get().getDailyLimitPoints() - usedToday(key.getId()));
         return new ChargeableCard(key, setting.get(), wallet, remaining);
     }
@@ -139,6 +144,16 @@ public class PointCardService {
         LocalDateTime from = today.atStartOfDay(tz).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
         LocalDateTime to = today.plusDays(1).atStartOfDay(tz).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
         return (int) orderRepository.sumCardPointsBetween(keyId, from, to);
+    }
+
+    private Map<Integer, Integer> usedToday(List<Integer> keyIds) {
+        if (keyIds.isEmpty()) return Map.of();
+        ZoneId tz = ZoneId.of(zone);
+        LocalDate today = LocalDate.now(tz);
+        LocalDateTime from = today.atStartOfDay(tz).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+        LocalDateTime to = today.plusDays(1).atStartOfDay(tz).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+        return orderRepository.sumCardPointsBetweenByKeyIds(keyIds, from, to).stream()
+                .collect(Collectors.toMap(r -> ((Number) r[0]).intValue(), r -> ((Number) r[1]).intValue()));
     }
 
     private List<MoovPassKey> parentKeysInTree(Owner owner) {

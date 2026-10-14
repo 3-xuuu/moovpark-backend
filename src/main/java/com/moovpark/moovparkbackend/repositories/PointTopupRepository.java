@@ -44,6 +44,7 @@ public interface PointTopupRepository extends JpaRepository<PointTopup, Integer>
             SELECT COALESCE(SUM(t.amount), 0), COUNT(t) FROM PointTopup t
             WHERE t.rootPartnerId = :rootId
               AND t.status = com.moovpark.moovparkbackend.models.enums.PointTopupStatus.PAID
+              AND t.channel <> com.moovpark.moovparkbackend.models.enums.PointTopupChannel.CREDIT
               AND t.paidAt BETWEEN :from AND :to
             """)
     List<Object[]> paidTotals(@Param("rootId") Integer rootId,
@@ -60,4 +61,6 @@ public interface PointTopupRepository extends JpaRepository<PointTopup, Integer>
 
     /** Ví đã có lần nạp thành công chưa — chiến dịch "chỉ lần nạp đầu" (W6). */
     boolean existsByWalletIdAndStatus(Integer walletId, com.moovpark.moovparkbackend.models.enums.PointTopupStatus status);
+
+    boolean existsByIdAndStatus(Integer id, com.moovpark.moovparkbackend.models.enums.PointTopupStatus status);
 }

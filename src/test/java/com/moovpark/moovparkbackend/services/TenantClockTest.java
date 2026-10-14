@@ -50,6 +50,8 @@ class TenantClockTest {
         Duration shown = Duration.between(server.atZone(ZoneId.systemDefault()), local.atZone(ZoneId.of("Asia/Ho_Chi_Minh")));
         assertThat(shown).isZero();
         assertThat(clock.toLocal(1, null)).isNull();
+        assertThat(clock.toServer(1, local)).isEqualTo(server);
+        assertThat(clock.toServer(1, null)).isNull();
     }
 
     @Test

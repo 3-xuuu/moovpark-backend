@@ -49,7 +49,7 @@ public class PointCatalogItem extends BaseEntity {
     @Column(name = "accepts_bonus", nullable = false)
     private boolean acceptsBonus;
 
-    /** Thuế suất GTGT (%) — hoá đơn lập lúc tiêu theo từng món (Q7). {@code null} = kế toán chưa nhập. */
+    /** Thuế suất GTGT (%) của món, chỉ dùng cho bảng kê / đối soát; VAT khách đã ghi lúc nạp điểm. */
     @Column(name = "vat_rate", precision = 5, scale = 2)
     private BigDecimal vatRate;
 

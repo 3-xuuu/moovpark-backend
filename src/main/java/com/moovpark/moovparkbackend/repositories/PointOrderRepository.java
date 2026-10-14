@@ -82,4 +82,16 @@ public interface PointOrderRepository extends JpaRepository<PointOrder, Integer>
     long sumCardPointsBetween(@org.springframework.data.repository.query.Param("keyId") Integer keyId,
                               @org.springframework.data.repository.query.Param("from") java.time.LocalDateTime from,
                               @org.springframework.data.repository.query.Param("to") java.time.LocalDateTime to);
+
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT o.moovPassKeyId, COALESCE(SUM(o.totalPoints), 0) FROM PointOrder o
+            WHERE o.moovPassKeyId IN :keyIds
+              AND o.status = com.moovpark.moovparkbackend.models.enums.PointOrderStatus.COMPLETED
+              AND o.createdAt >= :from AND o.createdAt < :to
+            GROUP BY o.moovPassKeyId
+            """)
+    List<Object[]> sumCardPointsBetweenByKeyIds(
+            @Param("keyIds") java.util.Collection<Integer> keyIds,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
 }

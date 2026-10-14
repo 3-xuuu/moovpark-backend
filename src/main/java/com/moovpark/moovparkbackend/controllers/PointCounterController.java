@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.ShiftSummaryView
 import com.moovpark.moovparkbackend.dto.response.PointResponses.TopupView;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.TenantClock;
 import com.moovpark.moovparkbackend.services.points.PointRedemptionService;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -45,6 +46,7 @@ public class PointCounterController {
     private final CallerContextService callerContextService;
     private final PointTopupService topupService;
     private final PointRedemptionService redemptionService;
+    private final TenantClock tenantClock;
 
     @Operation(summary = "Top up a parent / teacher wallet at the counter after collecting cash or a transfer")
     @PostMapping("/topups")
@@ -87,8 +89,9 @@ public class PointCounterController {
     public ShiftSummaryView shiftSummary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @AuthenticationPrincipal User user) {
-        return redemptionService.shiftSummary(callerContextService.resolve(user), user.getId(),
-                date != null ? date : LocalDate.now());
+        var ctx = callerContextService.resolve(user);
+        return redemptionService.shiftSummary(ctx, user.getId(),
+                date != null ? date : tenantClock.today(ctx.rootId()));
     }
 
     @Operation(summary = "Daily history of the caller's own shifts (last N days, default 30, max 90)")

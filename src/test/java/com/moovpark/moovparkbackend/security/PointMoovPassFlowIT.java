@@ -14,12 +14,15 @@ import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,6 +54,7 @@ class PointMoovPassFlowIT extends RoleAuditTestSupport {
     @Autowired MoovPassTopUpRequestRepository topUpRequestRepository;
     @Autowired RevenueLedgerRepository revenueRepository;
     @Autowired InvoiceRepository invoiceRepository;
+    @Autowired PointWalletRepository walletRepository;
 
     /** {@code RoleAuditTestSupport} mock {@code PlanQuotaValidator} — xem {@code PointTopupFlowIT}. */
     @BeforeEach
@@ -112,6 +116,15 @@ class PointMoovPassFlowIT extends RoleAuditTestSupport {
                 .get("errorCode").asText());                                       // 30 nữa > 20 còn lại
         JsonNode after = json(call(get("/api/app/points/cards"), parent, 200));
         assertEquals(30, after.get(0).get("usedTodayPoints").asInt());
+
+        var wallet = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(
+                s.complex().getId(), PointWalletOwnerType.PARENT, parentId).orElseThrow();
+        wallet.setStatus(PointWalletStatus.LOCKED);
+        walletRepository.save(wallet);
+        assertEquals("POINT_WALLET_LOCKED", json(call(post("/api/partner/points/pos/resolve")
+                .content(resolveBody(card.getKeyCode(), s)), reception, 400)).get("errorCode").asText());
+        wallet.setStatus(PointWalletStatus.ACTIVE);
+        walletRepository.save(wallet);
 
         call(put("/api/app/points/cards/" + card.getId()).content("{\"enabled\":false,\"dailyLimitPoints\":50}"), parent, 200);
         assertEquals("POINT_CARD_NOT_ENABLED", charge(reception, s, card.getKeyCode(), s.drink(), 1, 400)

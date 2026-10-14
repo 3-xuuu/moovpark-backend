@@ -49,4 +49,10 @@ public class TenantClock {
         if (serverTime == null) return null;
         return serverTime.atZone(ZoneId.systemDefault()).withZoneSameInstant(zoneOf(partnerId)).toLocalDateTime();
     }
+
+    /** Giờ treo tường của trung tâm → thời điểm lưu theo múi giờ máy chủ. */
+    public LocalDateTime toServer(Integer partnerId, LocalDateTime tenantTime) {
+        if (tenantTime == null) return null;
+        return tenantTime.atZone(zoneOf(partnerId)).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+    }
 }

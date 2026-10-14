@@ -66,6 +66,29 @@ class PointConfigAccessIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Không gửi trần thì giữ nguyên; muốn xoá phải gửi cờ rõ ràng")
+    void optionalProgramLimitsArePreservedAndExplicitlyCleared() throws Exception {
+        Partner complex = complexRoot("PtLimits");
+        User owner = ownerUserOf(complex);
+        JsonNode configured = json(call(put("/api/partner/points/program").content("{\"enabled\":true,"
+                + "\"unitName\":\"điểm\",\"faceValue\":1000,\"bonusExpiryDays\":90,"
+                + "\"maxBalancePoints\":4321,\"noPinLimitPoints\":123}"), owner, 200));
+        assertThat(configured.get("maxBalancePoints").asInt()).isEqualTo(4321);
+        assertThat(configured.get("noPinLimitPoints").asInt()).isEqualTo(123);
+
+        JsonNode preserved = json(call(put("/api/partner/points/program").content("{\"enabled\":true,"
+                + "\"unitName\":\"điểm\",\"faceValue\":1000,\"bonusExpiryDays\":120}"), owner, 200));
+        assertThat(preserved.get("maxBalancePoints").asInt()).isEqualTo(4321);
+        assertThat(preserved.get("noPinLimitPoints").asInt()).isEqualTo(123);
+
+        JsonNode cleared = json(call(put("/api/partner/points/program").content("{\"enabled\":true,"
+                + "\"unitName\":\"điểm\",\"faceValue\":1000,\"bonusExpiryDays\":120,"
+                + "\"clearMaxBalancePoints\":true,\"clearNoPinLimitPoints\":true}"), owner, 200));
+        assertThat(cleared.get("maxBalancePoints").isNull()).isTrue();
+        assertThat(cleared.get("noPinLimitPoints").isNull()).isTrue();
+    }
+
+    @Test
     @DisplayName("Mệnh giá khoá sau lần cộng điểm đầu tiên; các trường khác vẫn sửa được")
     void pointValueLocksOnceIssued() throws Exception {
         Partner complex = complexRoot("PtLock");

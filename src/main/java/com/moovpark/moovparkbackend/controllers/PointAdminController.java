@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.WalletDetailView
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.TenantClock;
 import com.moovpark.moovparkbackend.services.points.PointAdminService;
 import com.moovpark.moovparkbackend.services.points.PointCloseOutService;
 import com.moovpark.moovparkbackend.services.points.PointCloseOutService.CloseOutPreview;
@@ -48,6 +49,7 @@ public class PointAdminController {
     private final PointAdminService adminService;
     private final PointCloseOutService closeOutService;
     private final PointStaffAllowanceService staffAllowanceService;
+    private final TenantClock tenantClock;
 
     @Operation(summary = "Find parents / teachers of the complex by name, phone or email, with their balance")
     @GetMapping("/customers")
@@ -92,7 +94,7 @@ public class PointAdminController {
                             @RequestParam(defaultValue = "0") int page,
                             @RequestParam(defaultValue = "20") int size,
                             @AuthenticationPrincipal User user) {
-        return adminService.orders(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to),
+        return adminService.orders(callerContextService.resolve(user), fromOrMonthStart(from, user), toOrToday(to, user),
                 sellerNodeId, status, staffUserId, page, size);
     }
 
@@ -104,8 +106,8 @@ public class PointAdminController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) Integer sellerNodeId,
             @AuthenticationPrincipal User user) {
-        LocalDate f = fromOrMonthStart(from);
-        LocalDate t = toOrToday(to);
+        LocalDate f = fromOrMonthStart(from, user);
+        LocalDate t = toOrToday(to, user);
         byte[] csv = adminService.exportOrdersCsv(callerContextService.resolve(user), f, t, sellerNodeId);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-orders_" + f + "_" + t + ".csv\"")
@@ -120,7 +122,7 @@ public class PointAdminController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) Integer sellerNodeId,
             @AuthenticationPrincipal User user) {
-        return adminService.salesReport(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to),
+        return adminService.salesReport(callerContextService.resolve(user), fromOrMonthStart(from, user), toOrToday(to, user),
                 sellerNodeId);
     }
 
@@ -132,8 +134,8 @@ public class PointAdminController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) Integer sellerNodeId,
             @AuthenticationPrincipal User user) {
-        return adminService.staffReport(callerContextService.resolve(user), userId, fromOrMonthStart(from),
-                toOrToday(to), sellerNodeId);
+        return adminService.staffReport(callerContextService.resolve(user), userId, fromOrMonthStart(from, user),
+                toOrToday(to, user), sellerNodeId);
     }
 
     @Operation(summary = "Paid top-ups in a period (owner / accountant)")
@@ -143,7 +145,7 @@ public class PointAdminController {
                             @RequestParam(defaultValue = "0") int page,
                             @RequestParam(defaultValue = "20") int size,
                             @AuthenticationPrincipal User user) {
-        return adminService.topups(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to), page, size);
+        return adminService.topups(callerContextService.resolve(user), fromOrMonthStart(from, user), toOrToday(to, user), page, size);
     }
 
     /** §7.17: sửa sai của nhân viên, không phải hoàn tiền cho khách. */
@@ -161,8 +163,8 @@ public class PointAdminController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @AuthenticationPrincipal User user) {
-        LocalDate f = fromOrMonthStart(from);
-        LocalDate t = toOrToday(to);
+        LocalDate f = fromOrMonthStart(from, user);
+        LocalDate t = toOrToday(to, user);
         byte[] csv = adminService.exportTopupsCsv(callerContextService.resolve(user), f, t);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-topups_" + f + "_" + t + ".csv\"")
@@ -175,7 +177,7 @@ public class PointAdminController {
     public PointsSummaryView summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                      @AuthenticationPrincipal User user) {
-        return adminService.summary(callerContextService.resolve(user), fromOrMonthStart(from), toOrToday(to));
+        return adminService.summary(callerContextService.resolve(user), fromOrMonthStart(from, user), toOrToday(to, user));
     }
 
     @Operation(summary = "Close-out preview: points still to refund and what blocks closing (owner)")
@@ -197,8 +199,8 @@ public class PointAdminController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @AuthenticationPrincipal User user) {
-        LocalDate f = fromOrMonthStart(from);
-        LocalDate t = toOrToday(to);
+        LocalDate f = fromOrMonthStart(from, user);
+        LocalDate t = toOrToday(to, user);
         byte[] csv = closeOutService.refundsCsv(callerContextService.resolve(user), f, t);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-refunds_" + f + "_" + t + ".csv\"")
@@ -227,11 +229,11 @@ public class PointAdminController {
                 .body(csv);
     }
 
-    private static LocalDate fromOrMonthStart(LocalDate from) {
-        return from != null ? from : LocalDate.now().withDayOfMonth(1);
+    private LocalDate fromOrMonthStart(LocalDate from, User user) {
+        return from != null ? from : tenantClock.today(callerContextService.resolve(user).rootId()).withDayOfMonth(1);
     }
 
-    private static LocalDate toOrToday(LocalDate to) {
-        return to != null ? to : LocalDate.now();
+    private LocalDate toOrToday(LocalDate to, User user) {
+        return to != null ? to : tenantClock.today(callerContextService.resolve(user).rootId());
     }
 }

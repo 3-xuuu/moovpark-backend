@@ -185,8 +185,13 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
         Integer otherParent = parentRepository.findByUserId(parentOf(s.complex()).getId()).orElseThrow().getId();
         call(post("/api/partner/points/pos/topups").content(counterBody(otherParent, s, "CASH", key)), reception, 400);
 
+        User accountant = staffOf(s.complex(), StaffRole.ACCOUNTANT);
+        call(post("/api/partner/points/pos/topups").content(counterBody(parentId, s, "BANK_TRANSFER", "acc-off-" + uid())),
+                accountant, 403);
+        call(put("/api/partner/finance-settings")
+                .content("{\"confirmRoles\":[\"RECEPTION\",\"ACCOUNTANT\"]}"), ownerUserOf(s.complex()), 200);
         call(post("/api/partner/points/pos/topups").content(counterBody(parentId, s, "BANK_TRANSFER", "acc-" + uid())),
-                staffOf(s.complex(), StaffRole.ACCOUNTANT), 201);
+                accountant, 201);
         call(post("/api/partner/points/pos/topups").content(counterBody(parentId, s, "CASH", "own-" + uid())),
                 ownerUserOf(s.complex()), 201);
 
@@ -201,6 +206,25 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
                 reception, 400);
 
         assertThat(walletRepository.findById(wallet.getId()).orElseThrow().getPaidBalance()).isEqualTo(1500);
+    }
+
+    @Test
+    @DisplayName("Khoản CREDIT không tính là tiền nạp đã thu và không được huỷ như nạp nhầm")
+    void withdrawalCreditIsNotCollectedTopupAndCannotBeVoided() throws Exception {
+        Setup s = setup("PtCredit", null);
+        User owner = ownerUserOf(s.complex());
+        Integer parentId = parentRepository.findByUserId(parentOf(s.complex()).getId()).orElseThrow().getId();
+        PointTopup credit = topupService.creditFromWithdrawal(s.complex().getId(), parentId,
+                new BigDecimal("100000"), owner.getId(), "Hoàn học phí vào ví");
+
+        Object[] totals = topupRepository.paidTotals(s.complex().getId(),
+                LocalDateTime.now().minusHours(1), LocalDateTime.now().plusHours(1)).get(0);
+        assertThat(((Number) totals[0]).longValue()).isZero();
+        assertThat(((Number) totals[1]).longValue()).isZero();
+        assertThat(json(call(post("/api/partner/points/topups/" + credit.getId() + "/void")
+                .content("{\"reason\":\"Không được huỷ CREDIT\"}"), owner, 400))
+                .get("errorCode").asText()).isEqualTo("POINT_TOPUP_NOT_VOIDABLE");
+        assertThat(topupRepository.findById(credit.getId()).orElseThrow().getStatus()).isEqualTo(PointTopupStatus.PAID);
     }
 
     @Test

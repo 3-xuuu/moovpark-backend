@@ -29,6 +29,7 @@ import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.services.points.PointWalletService.Credit;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -107,7 +108,8 @@ public class PointRewardService {
     public record TeacherGrantRequest(Integer studentId, Integer points, String reason) {}
 
     /** Kết quả một lần xét thưởng — job đếm để log. */
-    public enum GrantOutcome { GRANTED, ALREADY_GRANTED, NO_PARENT, BUDGET_REACHED, STUDENT_CAP_REACHED, SKIPPED }
+    public enum GrantOutcome { GRANTED, ALREADY_GRANTED, NO_PARENT, BUDGET_REACHED, STUDENT_CAP_REACHED,
+        TEACHER_ALLOWANCE_REACHED, SKIPPED }
 
     // ───────────────────────────── admin ─────────────────────────────
 
@@ -273,10 +275,6 @@ public class PointRewardService {
         if (reason.isEmpty()) {
             throw new BusinessException("POINT_REWARD_INVALID", "Say why the child earned the points.");
         }
-        if (teacherUsedThisMonth(owner.id()) + points > monthly) {
-            throw new BusinessException("POINT_TEACHER_ALLOWANCE", "Your monthly allowance of %d points is used up."
-                    .formatted(monthly));
-        }
         boolean teaches = teacherStudents(owner.rootId(), owner.id()).stream()
                 .anyMatch(s -> s.studentId().equals(req.studentId()));
         if (!teaches) {
@@ -291,6 +289,8 @@ public class PointRewardService {
             case BUDGET_REACHED -> throw new BusinessException("POINT_REWARD_BUDGET", "This month's reward budget is used up.");
             case STUDENT_CAP_REACHED -> throw new BusinessException("POINT_REWARD_STUDENT_CAP",
                     "This child has reached this month's reward limit.");
+            case TEACHER_ALLOWANCE_REACHED -> throw new BusinessException("POINT_TEACHER_ALLOWANCE",
+                    "Your monthly allowance of %d points is used up.".formatted(monthly));
             default -> throw new BusinessException("POINT_REWARD_INVALID", "This child cannot receive points right now.");
         }
         return teacherView(owner);
@@ -305,9 +305,6 @@ public class PointRewardService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public GrantOutcome grant(PointRewardRule rule, Integer studentId, String periodKey, String reasonDetail, Notice notice) {
-        if (grantRepository.existsByRuleIdAndStudentIdAndPeriodKey(rule.getId(), studentId, periodKey)) {
-            return GrantOutcome.ALREADY_GRANTED;
-        }
         return doGrant(rule.getRootPartnerId(), rule.getId(), null, studentId, periodKey, rule.getPoints(), reasonDetail, notice);
     }
 
@@ -345,10 +342,27 @@ public class PointRewardService {
                                  int points, String reasonDetail, Notice notice) {
         Student student = studentRepository.findById(studentId).orElse(null);
         if (student == null || student.getParentId() == null) return GrantOutcome.NO_PARENT;
-        PointProgram program = programService.findOpen(rootId).orElse(null);
-        if (program == null) return GrantOutcome.SKIPPED;
+        PointWallet wallet;
+        try {
+            wallet = walletService.getOrCreate(rootId, PointWalletOwnerType.PARENT, student.getParentId());
+        } catch (ForbiddenException ex) {
+            return GrantOutcome.SKIPPED; // phụ huynh không thuộc cây này
+        }
+        // Lock wallet first, then program. Every grant in this root queues on the program before checking shared budget;
+        // grants for the same child also queue on the wallet before checking that child's cap.
+        entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
+        PointProgram program = programRepository.findByRootPartnerIdForUpdate(rootId)
+                .filter(PointProgram::isEnabled).orElse(null);
+        if (program == null || !accessGuard.isAvailable(rootId)) return GrantOutcome.SKIPPED;
 
+        if (ruleId != null && grantRepository.existsByRuleIdAndStudentIdAndPeriodKey(ruleId, studentId, periodKey)) {
+            return GrantOutcome.ALREADY_GRANTED;
+        }
         LocalDateTime[] month = monthWindow(YearMonth.now(ZoneId.of(zone)));
+        if (teacherId != null && program.getTeacherRewardMonthlyPoints() != null
+                && teacherUsedThisMonth(teacherId) + points > program.getTeacherRewardMonthlyPoints()) {
+            return GrantOutcome.TEACHER_ALLOWANCE_REACHED;
+        }
         Integer budget = program.getRewardMonthlyBudgetPoints();
         if (budget != null && grantRepository.sumRootPointsBetween(rootId, month[0], month[1]) + points > budget) {
             return GrantOutcome.BUDGET_REACHED;
@@ -356,13 +370,6 @@ public class PointRewardService {
         Integer cap = program.getRewardStudentMonthlyCap();
         if (cap != null && grantRepository.sumStudentPointsBetween(rootId, studentId, month[0], month[1]) + points > cap) {
             return GrantOutcome.STUDENT_CAP_REACHED;
-        }
-
-        PointWallet wallet;
-        try {
-            wallet = walletService.getOrCreate(rootId, PointWalletOwnerType.PARENT, student.getParentId());
-        } catch (ForbiddenException ex) {
-            return GrantOutcome.SKIPPED; // phụ huynh không thuộc cây này
         }
         String child = student.getFullName() != null ? student.getFullName() : "Bé #" + studentId;
         String note = (teacherId != null ? "Giáo viên thưởng: %s — %s" : "Thưởng học tập: %s %s").formatted(child, reasonDetail);

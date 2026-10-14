@@ -18,6 +18,8 @@ import com.moovpark.moovparkbackend.repositories.PointLedgerLotUseRepository;
 import com.moovpark.moovparkbackend.models.PointLedgerLotUse;
 import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
 import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
+import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
+import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -80,6 +82,7 @@ public class PointWalletService {
     private final PointBonusLotRepository lotRepository;
     private final PointLedgerLotUseRepository lotUseRepository;
     private final PointProgramService programService;
+    private final PointTopupRepository topupRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
     private final TeacherRepository teacherRepository;
@@ -294,6 +297,12 @@ public class PointWalletService {
         for (PointLedgerLotUse use : lotUseRepository.findByLedgerIdOrderByIdAsc(original.getId())) {
             PointBonusLot lot = lotRepository.findById(use.getLotId()).orElseThrow();
             if (!lot.getExpiresAt().isAfter(now)) continue;
+            PointLedgerEntry source = ledgerRepository.findById(lot.getLedgerId()).orElse(null);
+            if (source != null && source.getEntryType() == PointLedgerEntryType.TOPUP
+                    && source.getRefId() != null
+                    && topupRepository.existsByIdAndStatus(source.getRefId(), PointTopupStatus.VOIDED)) {
+                continue;
+            }
             lot.setRemainingPoints(lot.getRemainingPoints() + use.getPoints());
             lotRepository.save(lot);
             bonusBack += use.getPoints();

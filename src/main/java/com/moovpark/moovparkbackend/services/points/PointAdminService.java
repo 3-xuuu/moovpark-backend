@@ -43,10 +43,12 @@ import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
 import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.TenantClock;
 import com.moovpark.moovparkbackend.services.points.PointWalletService.Credit;
 import com.moovpark.moovparkbackend.services.points.PointWalletService.Debit;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import com.moovpark.moovparkbackend.utils.PhoneBlindIndex;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -66,6 +68,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -108,6 +111,8 @@ public class PointAdminService {
     private final com.moovpark.moovparkbackend.repositories.UserRepository userRepository;
     private final PhoneBlindIndex phoneBlindIndex;
     private final EntityManager entityManager;
+    private final TenantClock tenantClock;
+    private final PointOwnerNotificationService ownerNotificationService;
 
     // ═════════════════════════════ khách & ví ═════════════════════════════
 
@@ -173,6 +178,12 @@ public class PointAdminService {
         entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
         wallet.setStatus(locked ? PointWalletStatus.LOCKED : PointWalletStatus.ACTIVE);
         walletRepository.save(wallet);
+        ownerNotificationService.notify(wallet,
+                locked ? ParentNotificationI18n.Key.POINTS_WALLET_LOCKED_TITLE
+                        : ParentNotificationI18n.Key.POINTS_WALLET_UNLOCKED_TITLE,
+                locked ? ParentNotificationI18n.Key.POINTS_WALLET_LOCKED_BODY
+                        : ParentNotificationI18n.Key.POINTS_WALLET_UNLOCKED_BODY,
+                reason.trim());
         log.info("Points wallet {}: wallet={}, root={}, reason={}", locked ? "locked" : "unlocked",
                 walletId, root.getId(), reason);
         return customerOf(wallet);
@@ -196,9 +207,6 @@ public class PointAdminService {
         String note = "Điều chỉnh: " + req.reason().trim();
         String key = "adjust-" + UUID.randomUUID();
         if (req.bonus()) {
-            if (!ctx.isRootOwner()) {
-                throw new ForbiddenException("Only the owner can grant bonus points.");
-            }
             if (points < 0) {
                 throw new BusinessException("POINT_ADJUST_BONUS_NEGATIVE",
                         "Bonus points can only be granted. Use a refund to cancel them.");
@@ -206,13 +214,23 @@ public class PointAdminService {
             walletService.credit(new Credit(walletId, PointLedgerEntryType.BONUS_GRANT, 0, points, null, null,
                     actorUserId, key, note));
         } else if (points > 0) {
+            if (!ctx.isRootOwner()) {
+                throw new ForbiddenException("Only the owner can add paid points manually.");
+            }
             walletService.credit(new Credit(walletId, PointLedgerEntryType.ADJUST, points, 0, null, null,
                     actorUserId, key, note));
         } else {
             walletService.debit(new Debit(walletId, PointLedgerEntryType.ADJUST, -points, false, null,
                     actorUserId, key, note));
         }
-        return customerOf(walletRepository.findById(walletId).orElseThrow());
+        PointWallet fresh = walletRepository.findById(walletId).orElseThrow();
+        String unit = programService.requireProgram(root.getId()).getUnitName();
+        ownerNotificationService.notify(fresh,
+                ParentNotificationI18n.Key.POINTS_ADJUSTED_TITLE,
+                ParentNotificationI18n.Key.POINTS_ADJUSTED_BODY,
+                points > 0 ? "+" : "", points, unit, req.reason().trim(),
+                fresh.getPaidBalance() + fresh.getBonusBalance(), unit);
+        return customerOf(fresh);
     }
 
     /**
@@ -232,7 +250,7 @@ public class PointAdminService {
     public OrderPage orders(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId,
                             PointOrderStatus status, Integer staffUserId, int page, int size) {
         Scope scope = requireOrderScope(ctx, sellerNodeId);
-        Page<PointOrder> result = orderRepository.search(scope.root().getId(), from.atStartOfDay(), endOf(to),
+        Page<PointOrder> result = orderRepository.search(scope.root().getId(), startOf(scope.root(), from), endOf(scope.root(), to),
                 scope.sellerNodeId(), status, staffUserId, PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
         return new OrderPage(redemptionService.toViews(result.getContent()), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
@@ -243,7 +261,7 @@ public class PointAdminService {
         Partner root = requireFinance(ctx);
         Page<com.moovpark.moovparkbackend.models.PointTopup> result = topupRepository
                 .findByRootPartnerIdAndStatusInAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), SOLD,
-                        from.atStartOfDay(), endOf(to), PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
+                        startOf(root, from), endOf(root, to), PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
         return new TopupPage(topupService.toViews(result.getContent()), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
     }
@@ -262,11 +280,11 @@ public class PointAdminService {
         long paid = ((Number) outstanding[0]).longValue();
         long bonus = ((Number) outstanding[1]).longValue();
         long wallets = ((Number) outstanding[2]).longValue();
-        Object[] topups = topupRepository.paidTotals(root.getId(), from.atStartOfDay(), endOf(to)).get(0);
+        Object[] topups = topupRepository.paidTotals(root.getId(), startOf(root, from), endOf(root, to)).get(0);
         LocalDateTime now = LocalDateTime.now();
         long expiring = lotRepository.sumExpiringBetween(root.getId(), now, now.plusDays(7));
 
-        List<PointOrder> orders = orderRepository.findCompleted(root.getId(), from.atStartOfDay(), endOf(to), null);
+        List<PointOrder> orders = orderRepository.findCompleted(root.getId(), startOf(root, from), endOf(root, to), null);
         Map<Integer, Partner> sellers = partnerRepository.findAllById(
                         orders.stream().map(PointOrder::getSellerNodeId).distinct().toList()).stream()
                 .collect(Collectors.toMap(Partner::getId, Function.identity()));
@@ -303,19 +321,20 @@ public class PointAdminService {
         Scope scope = requireOrderScope(ctx, sellerNodeId);
         Partner root = scope.root();
         PointProgram program = programService.requireProgram(root.getId());
-        List<PointOrder> all = orderRepository.findAllInRange(root.getId(), from.atStartOfDay(), endOf(to),
+        List<PointOrder> all = orderRepository.findAllInRange(root.getId(), startOf(root, from), endOf(root, to),
                 scope.sellerNodeId());
         List<PointOrder> done = all.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
         List<PointOrderItem> lines = done.isEmpty() ? List.of()
                 : orderItemRepository.findByOrderIdInOrderByIdAsc(done.stream().map(PointOrder::getId).toList());
 
         java.util.TreeMap<LocalDate, List<PointOrder>> doneByDay = done.stream().collect(Collectors.groupingBy(
-                o -> o.getCreatedAt().toLocalDate(), java.util.TreeMap::new, Collectors.toList()));
+                o -> tenantClock.toLocal(root.getId(), o.getCreatedAt()).toLocalDate(),
+                java.util.TreeMap::new, Collectors.toList()));
         List<SalesDayRow> byDay = doneByDay.entrySet().stream().map(e -> new SalesDayRow(e.getKey(), e.getValue().size(),
                 e.getValue().stream().mapToInt(PointOrder::getTotalPoints).sum(),
                 e.getValue().stream().map(PointOrder::getMoneyValue).reduce(BigDecimal.ZERO, BigDecimal::add))).toList();
 
-        Map<Integer, List<PointOrder>> byStaffId = all.stream()
+        Map<Integer, List<PointOrder>> byStaffId = all.stream().filter(o -> o.getStaffUserId() != null)
                 .collect(Collectors.groupingBy(PointOrder::getStaffUserId, LinkedHashMap::new, Collectors.toList()));
         Map<Integer, String> staffNames = userRepository.findAllById(byStaffId.keySet()).stream()
                 .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.User::getId,
@@ -351,14 +370,15 @@ public class PointAdminService {
         Scope scope = requireOrderScope(ctx, sellerNodeId);
         Partner root = scope.root();
         PointProgram program = programService.requireProgram(root.getId());
-        List<PointOrder> mine = orderRepository.findAllInRange(root.getId(), from.atStartOfDay(), endOf(to),
-                scope.sellerNodeId()).stream().filter(o -> o.getStaffUserId().equals(staffUserId)).toList();
+        List<PointOrder> mine = orderRepository.findAllInRange(root.getId(), startOf(root, from), endOf(root, to),
+                scope.sellerNodeId()).stream().filter(o -> Objects.equals(o.getStaffUserId(), staffUserId)).toList();
         List<PointOrder> done = mine.stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
         List<PointOrderItem> lines = done.isEmpty() ? List.of()
                 : orderItemRepository.findByOrderIdInOrderByIdAsc(done.stream().map(PointOrder::getId).toList());
 
         java.util.TreeMap<LocalDate, List<PointOrder>> byDate = new java.util.TreeMap<>(java.util.Comparator.reverseOrder());
-        for (PointOrder o : mine) byDate.computeIfAbsent(o.getCreatedAt().toLocalDate(), k -> new ArrayList<>()).add(o);
+        for (PointOrder o : mine) byDate.computeIfAbsent(
+                tenantClock.toLocal(root.getId(), o.getCreatedAt()).toLocalDate(), k -> new ArrayList<>()).add(o);
         List<StaffDayRow> byDay = byDate.entrySet().stream().map(e -> {
             List<PointOrder> d = e.getValue().stream().filter(o -> o.getStatus() == PointOrderStatus.COMPLETED).toList();
             return new StaffDayRow(e.getKey(), d.size(), e.getValue().size() - d.size(),
@@ -390,7 +410,7 @@ public class PointAdminService {
         Partner root = requireFinance(ctx);
         List<TopupView> rows = topupService.toViews(topupRepository
                 .findByRootPartnerIdAndStatusInAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), SOLD,
-                        from.atStartOfDay(), endOf(to), Pageable.unpaged())
+                        startOf(root, from), endOf(root, to), Pageable.unpaged())
                 .getContent());
         DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
         StringBuilder csv = new StringBuilder("﻿");
@@ -398,7 +418,7 @@ public class PointAdminService {
         for (TopupView t : rows) {
             csv.append(t.id()).append(',')
                     .append(t.invoiceId() != null ? t.invoiceId() : "").append(',')
-                    .append(t.paidAt() != null ? t.paidAt().format(ts) : "").append(',')
+                    .append(t.paidAt() != null ? tenantClock.toLocal(root.getId(), t.paidAt()).format(ts) : "").append(',')
                     .append(cell(t.payerName())).append(',')
                     .append(t.ownerType() != null ? t.ownerType().name() : "").append(',')
                     .append(t.channel().name()).append(',')
@@ -407,7 +427,7 @@ public class PointAdminService {
                     .append(t.paidPoints()).append(',')
                     .append(t.bonusPoints()).append(',')
                     .append(t.status().name()).append(',')
-                    .append(t.voidedAt() != null ? t.voidedAt().format(ts) : "").append(',')
+                    .append(t.voidedAt() != null ? tenantClock.toLocal(root.getId(), t.voidedAt()).format(ts) : "").append(',')
                     .append(cell(t.voidReason())).append('\n');
         }
         return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -428,7 +448,7 @@ public class PointAdminService {
     public byte[] exportOrdersCsv(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId) {
         Scope scope = requireOrderScope(ctx, sellerNodeId);
         PointProgram program = programService.requireProgram(scope.root().getId());
-        List<PointOrder> orders = orderRepository.findCompleted(scope.root().getId(), from.atStartOfDay(), endOf(to),
+        List<PointOrder> orders = orderRepository.findCompleted(scope.root().getId(), startOf(scope.root(), from), endOf(scope.root(), to),
                 scope.sellerNodeId());
         Map<Integer, List<PointOrderItem>> lines = orders.isEmpty() ? Map.of()
                 : orderItemRepository.findByOrderIdInOrderByIdAsc(orders.stream().map(PointOrder::getId).toList())
@@ -448,7 +468,8 @@ public class PointAdminService {
                 int linePoints = l.getUnitPoints() * l.getQuantity();
                 int linePaid = linePoints - bonusShare[i];
                 csv.append(o.getId()).append(',')
-                        .append(o.getCreatedAt() != null ? o.getCreatedAt().format(ts) : "").append(',')
+                        .append(o.getCreatedAt() != null
+                                ? tenantClock.toLocal(scope.root().getId(), o.getCreatedAt()).format(ts) : "").append(',')
                         .append(cell(sellerNames.get(o.getSellerNodeId()))).append(',')
                         .append(cell(l.getNameSnapshot())).append(',')
                         .append(l.getQuantity()).append(',')
@@ -557,8 +578,12 @@ public class PointAdminService {
                 w != null ? w.getStatus() : PointWalletStatus.ACTIVE);
     }
 
-    private static LocalDateTime endOf(LocalDate to) {
-        return to.plusDays(1).atStartOfDay().minusNanos(1);
+    private LocalDateTime startOf(Partner root, LocalDate date) {
+        return tenantClock.toServer(root.getId(), date.atStartOfDay());
+    }
+
+    private LocalDateTime endOf(Partner root, LocalDate date) {
+        return tenantClock.toServer(root.getId(), date.plusDays(1).atStartOfDay()).minusNanos(1);
     }
 
     /** Ô CSV: bọc ngoặc kép, nhân đôi ngoặc trong; chặn công thức Excel (=, +, -, @) bằng dấu nháy đơn. */

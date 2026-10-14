@@ -37,6 +37,7 @@ import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplier;
@@ -58,7 +59,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -86,9 +86,6 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PointTopupService implements TuitionPaymentApplier, ManualPaymentApplier {
 
-    /** Q9 + §5.2: ngoài chủ tổ hợp, chỉ lễ tân và kế toán GẮN TỔ HỢP được nạp tại quầy. */
-    private static final Set<StaffRole> COUNTER_ROLES = Set.of(StaffRole.RECEPTION, StaffRole.ACCOUNTANT);
-
     private final PointTopupRepository topupRepository;
     private final PointTopupPackageRepository packageRepository;
     private final PointProgramRepository programRepository;
@@ -97,6 +94,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private final PointsAccessGuard accessGuard;
     private final PointCampaignService campaignService;
     private final PointProgramService programService;
+    private final FinanceSettingsService financeSettingsService;
     private final PointOwnerResolver ownerResolver;
     private final ParentRepository parentRepository;
     private final TeacherRepository teacherRepository;
@@ -106,6 +104,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private final TuitionPaymentGatewayResolver gatewayResolver;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
+    private final PointOwnerNotificationService ownerNotificationService;
     private final com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository ledgerRepository;
     private final com.moovpark.moovparkbackend.services.RevenueLedgerService revenueLedgerService;
 
@@ -208,7 +207,10 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
      */
     @Transactional
     public PaymentIntentResponse createPaymentIntent(Owner owner, Integer topupId) {
-        PointTopup topup = findOwnedTopup(owner, topupId);
+        // Serialize link creation on the top-up. Two app retries cannot both pass the PENDING-intent lookup.
+        PointTopup topup = topupRepository.findByIdForUpdate(topupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up not found: #" + topupId));
+        assertOwnedTopup(owner, topup);
         if (topup.getStatus() != PointTopupStatus.PENDING) {
             throw new BusinessException("POINT_TOPUP_NOT_PENDING", "This top-up has already been paid or cancelled.");
         }
@@ -344,8 +346,12 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     @Transactional
     public TopupView counterTopup(CallerContext ctx, Integer actorUserId, CounterTopupRequest req) {
         Partner root = accessGuard.requirePointsRoot(ctx);
-        boolean rootStaff = ctx.persona() == CallerContext.Persona.ROOT_STAFF && COUNTER_ROLES.contains(ctx.role());
-        if (!ctx.isRootOwner() && !rootStaff && !accessGuard.isCenterBranchDesk(ctx, root)) {
+        boolean rootReception = ctx.persona() == CallerContext.Persona.ROOT_STAFF
+                && ctx.role() == StaffRole.RECEPTION;
+        boolean rootAccountant = ctx.persona() == CallerContext.Persona.ROOT_STAFF
+                && ctx.role() == StaffRole.ACCOUNTANT
+                && financeSettingsService.getForTree(root.getId()).effectiveConfirmRoles().contains(StaffRole.ACCOUNTANT);
+        if (!ctx.isRootOwner() && !rootReception && !rootAccountant && !accessGuard.isCenterBranchDesk(ctx, root)) {
             throw new ForbiddenException("Only the owner, or reception and accountants of the head office "
                     + "(or of a center's own branch), can top up points at the counter.");
         }
@@ -354,13 +360,14 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
             throw new BusinessException("Counter top-ups are paid in cash or by bank transfer.");
         }
 
+        PointProgram program = requireOpenProgram(root.getId());
+        program = programRepository.findByRootPartnerIdForUpdate(root.getId()).orElseThrow();
         String key = req.requestKey().trim();
         var replay = topupRepository.findByRootPartnerIdAndRequestKey(root.getId(), key);
         if (replay.isPresent()) {
             return replayed(replay.get(), req);
         }
 
-        PointProgram program = requireOpenProgram(root.getId());
         if (!program.isTopupCounterEnabled()) {
             throw new BusinessException("POINT_CHANNEL_DISABLED", "Counter top-ups are turned off.");
         }
@@ -591,6 +598,10 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         if (topup.getStatus() != PointTopupStatus.PAID) {
             throw new BusinessException("POINT_TOPUP_NOT_PAID", "Only a paid top-up can be voided.");
         }
+        if (topup.getChannel() == PointTopupChannel.CREDIT) {
+            throw new BusinessException("POINT_TOPUP_NOT_VOIDABLE",
+                    "Points credited from a withdrawal cannot be voided as a cash top-up.");
+        }
         String why = reason.trim();
         var credit = ledgerRepository.findFirstByWalletIdAndEntryTypeAndRefId(
                         topup.getWalletId(), PointLedgerEntryType.TOPUP, topup.getId())
@@ -611,6 +622,12 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         topup.setVoidedByUserId(actorUserId);
         topup.setVoidReason(why.length() > 300 ? why.substring(0, 300) : why);
         topupRepository.save(topup);
+        PointWallet wallet = walletRepository.findById(topup.getWalletId()).orElseThrow();
+        String unit = programRepository.findByRootPartnerId(rootId).map(PointProgram::getUnitName).orElse("");
+        ownerNotificationService.notify(wallet,
+                ParentNotificationI18n.Key.POINTS_TOPUP_VOIDED_TITLE,
+                ParentNotificationI18n.Key.POINTS_TOPUP_VOIDED_BODY,
+                topup.getId(), wallet.getPaidBalance() + wallet.getBonusBalance(), unit);
         log.info("Points top-up voided: id={}, wallet={}, amount={} {}, by user={}, reason={}", topup.getId(),
                 topup.getWalletId(), topup.getAmount(), topup.getCurrencyCode(), actorUserId, why);
         return toViews(List.of(topup)).get(0);
@@ -674,11 +691,15 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private PointTopup findOwnedTopup(Owner owner, Integer topupId) {
         PointTopup topup = topupRepository.findById(topupId)
                 .orElseThrow(() -> new ResourceNotFoundException("Top-up not found: #" + topupId));
+        assertOwnedTopup(owner, topup);
+        return topup;
+    }
+
+    private void assertOwnedTopup(Owner owner, PointTopup topup) {
         PointWallet wallet = walletRepository.findById(topup.getWalletId()).orElseThrow();
         if (wallet.getOwnerType() != owner.type() || !wallet.getOwnerId().equals(owner.id())) {
-            throw new ResourceNotFoundException("Top-up not found: #" + topupId);
+            throw new ResourceNotFoundException("Top-up not found: #" + topup.getId());
         }
-        return topup;
     }
 
     private void markIntentPaid(TuitionPaymentIntent intent, String transactionId) {

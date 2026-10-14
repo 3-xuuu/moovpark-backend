@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,6 +42,7 @@ import java.util.Map;
 public class PointBonusExpiryWarningJob {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final long JOB_LOCK_KEY = 0x504F494E54574152L; // "POINTWAR"
 
     private final PointBonusLotRepository lotRepository;
     private final PointWalletRepository walletRepository;
@@ -48,6 +51,7 @@ public class PointBonusExpiryWarningJob {
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final PlatformTransactionManager transactionManager;
+    private final JdbcTemplate jdbcTemplate;
 
     @Value("${app.points.bonus-warning-days:7}")
     private int warningDays;
@@ -58,6 +62,32 @@ public class PointBonusExpiryWarningJob {
 
     @Scheduled(cron = "${app.points.bonus-warning-cron:0 0 9 * * *}", zone = "${app.points.zone:Asia/Ho_Chi_Minh}")
     public void run() {
+        jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
+            boolean locked;
+            try (var statement = connection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
+                statement.setLong(1, JOB_LOCK_KEY);
+                try (var result = statement.executeQuery()) {
+                    result.next();
+                    locked = result.getBoolean(1);
+                }
+            }
+            if (!locked) {
+                log.info("Bonus expiry warning job skipped: another node holds the scheduler lock");
+                return null;
+            }
+            try {
+                runLocked();
+            } finally {
+                try (var statement = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+                    statement.setLong(1, JOB_LOCK_KEY);
+                    statement.execute();
+                }
+            }
+            return null;
+        });
+    }
+
+    private void runLocked() {
         LocalDateTime now = LocalDateTime.now();
         Map<Integer, List<PointBonusLot>> byWallet = new LinkedHashMap<>();
         for (PointBonusLot lot : lotRepository.findLotsToWarn(now, now.plusDays(warningDays))) {

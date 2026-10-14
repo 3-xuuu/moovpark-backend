@@ -20,6 +20,9 @@ import java.util.List;
 /** Request cấu hình ví điểm (docs/WALLET_POINTS_PLAN.md W1). */
 public class PointRequests {
 
+    /** Hard API limit. Prevents integer overflow and accidental multi-million-point operations. */
+    public static final int MAX_POINT_OPERATION = 1_000_000;
+
     private PointRequests() {}
 
     /**
@@ -37,6 +40,9 @@ public class PointRequests {
             @NotNull @Min(1) Integer bonusExpiryDays,
             @Positive Integer maxBalancePoints,
             @Positive Integer noPinLimitPoints,
+            /** Explicit clear flags; omitted numeric fields preserve existing limits. */
+            Boolean clearMaxBalancePoints,
+            Boolean clearNoPinLimitPoints,
             /** W5b: {@code null} = giữ nguyên (FE cũ không gửi). */
             Boolean topupGatewayEnabled,
             Boolean topupTransferEnabled,
@@ -54,7 +60,7 @@ public class PointRequests {
         public SaveProgramRequest(Boolean enabled, String unitName, BigDecimal faceValue, Integer bonusExpiryDays,
                                   Integer maxBalancePoints, Integer noPinLimitPoints) {
             this(enabled, unitName, faceValue, bonusExpiryDays, maxBalancePoints, noPinLimitPoints,
-                    null, null, null, null);
+                    null, null, null, null, null, null);
         }
     }
 
@@ -76,7 +82,7 @@ public class PointRequests {
             Integer sellerNodeId,
             @NotBlank @Size(max = 160) String name,
             @NotNull PointCatalogCategory category,
-            @NotNull @Positive Integer pricePoints,
+            @NotNull @Positive @Max(MAX_POINT_OPERATION) Integer pricePoints,
             @Size(max = 500) String imageUrl,
             Boolean acceptsBonus,
             @DecimalMin(value = "0") @DecimalMax(value = "100") BigDecimal vatRate,
@@ -110,7 +116,7 @@ public class PointRequests {
      * @param pin       bắt buộc khi {@code maxPoints} vượt trần không-PIN của tổ hợp
      */
     public record PayTokenRequest(
-            @NotNull @Positive Integer maxPoints,
+            @NotNull @Positive @Max(MAX_POINT_OPERATION) Integer maxPoints,
             @Pattern(regexp = "\\d{4,6}") String pin
     ) {}
 
@@ -140,7 +146,7 @@ public class PointRequests {
             @NotBlank @Size(max = 100) String token,
             @NotNull Integer sellerNodeId,
             @Valid @Size(max = 50) List<ChargeLine> items,
-            @Positive Integer customPoints,
+            @Positive @Max(MAX_POINT_OPERATION) Integer customPoints,
             @Size(max = 500) String note
     ) {}
 
@@ -159,7 +165,7 @@ public class PointRequests {
      * tặng điểm thưởng — chỉ số dương, chỉ chủ tổ hợp.
      */
     public record AdjustWalletRequest(
-            @NotNull Integer points,
+            @NotNull @Min(-MAX_POINT_OPERATION) @Max(MAX_POINT_OPERATION) Integer points,
             boolean bonus,
             @NotBlank @Size(max = 500) String reason
     ) {}

@@ -54,6 +54,12 @@ public final class ParentNotificationI18n {
         POINTS_BONUS_EXPIRING_TITLE, POINTS_BONUS_EXPIRING_BODY,
         /** Ví điểm W5b: quầy huỷ đơn. {0}=mã đơn, {1}=số điểm hoàn, {2}=đơn vị, {3}=số dư, {4}=đơn vị. */
         POINTS_VOIDED_TITLE, POINTS_VOIDED_BODY,
+        /** W10: thay đổi ví do nhân viên / đóng ví. */
+        POINTS_TOPUP_VOIDED_TITLE, POINTS_TOPUP_VOIDED_BODY,
+        POINTS_ADJUSTED_TITLE, POINTS_ADJUSTED_BODY,
+        POINTS_WALLET_LOCKED_TITLE, POINTS_WALLET_LOCKED_BODY,
+        POINTS_WALLET_UNLOCKED_TITLE, POINTS_WALLET_UNLOCKED_BODY,
+        POINTS_REFUNDED_TITLE, POINTS_REFUNDED_BODY,
         /** Ví điểm W6: thưởng học tập. ATTENDANCE: {0}=tên bé, {1}=tháng, {2}=điểm, {3}=đơn vị. HOMEWORK: {0}=tên bé, {1}=điểm, {2}=đơn vị. */
         POINTS_REWARD_TITLE, POINTS_REWARD_ATTENDANCE_BODY, POINTS_REWARD_HOMEWORK_BODY,
         /** W6: SCORE {0}=tên bé, {1}=điểm chấm, {2}=điểm thưởng, {3}=đơn vị. TEACHER {0}=bé, {1}=giáo viên, {2}=điểm, {3}=đơn vị, {4}=lý do. */
@@ -107,7 +113,14 @@ public final class ParentNotificationI18n {
          * Học thử: {0}=lớp, {1}=ngày, {2}=giờ, {3}=trung tâm. Kiểm tra đầu vào: {0}=ngày, {1}=giờ, {2}=trung tâm.
          */
         ADMISSION_TRIAL_BOOKED_TITLE, ADMISSION_TRIAL_BOOKED_BODY, ADMISSION_TRIAL_REMINDER_TITLE, ADMISSION_TRIAL_REMINDER_BODY,
-        ADMISSION_TEST_BOOKED_TITLE, ADMISSION_TEST_BOOKED_BODY, ADMISSION_TEST_REMINDER_TITLE, ADMISSION_TEST_REMINDER_BODY
+        ADMISSION_TEST_BOOKED_TITLE, ADMISSION_TEST_BOOKED_BODY, ADMISSION_TEST_REMINDER_TITLE, ADMISSION_TEST_REMINDER_BODY,
+        /**
+         * Cam kết đầu ra (L4). {0}=lớp; OPENED: {1}=hạn nộp kết quả; RETAKE: {1}=hạn dùng quyền học lại; DEADLINE: {1}=hạn nộp.
+         */
+        GUARANTEE_TITLE, GUARANTEE_OPENED_BODY, GUARANTEE_ACHIEVED_BODY, GUARANTEE_RETAKE_BODY,
+        GUARANTEE_NOT_ELIGIBLE_BODY, GUARANTEE_DEADLINE_BODY,
+        /** Nhắc xác nhận "Đã xem" học bạ (trung tâm bật REQUIRED). {0}=tên bé, {1}=kỳ. */
+        REPORT_ACK_TITLE, REPORT_ACK_BODY
     }
 
     private static final Map<Key, String> VI = new EnumMap<>(Key.class);
@@ -778,6 +791,44 @@ public final class ParentNotificationI18n {
                 "Pesanan #%d dibatalkan, %d %s dikembalikan ke dompet. Baki: %d %s.",
                 "Commande n°%d annulée, %d %s rendus à votre portefeuille. Solde : %d %s.",
                 "Pedido #%d anulado, se devolvieron %d %s a tu monedero. Saldo: %d %s.");
+        reg(Key.POINTS_TOPUP_VOIDED_TITLE,
+                "Lần nạp điểm đã huỷ", "Points top-up cancelled", "积分充值已取消", "ยกเลิกการเติมพอยต์แล้ว",
+                "Isi ulang poin dibatalkan", "Tambah nilai mata dibatalkan", "Recharge de points annulée", "Recarga de puntos cancelada");
+        reg(Key.POINTS_TOPUP_VOIDED_BODY,
+                "Lần nạp #%d đã bị huỷ. Số dư hiện tại: %d %s.", "Top-up #%d was cancelled. Current balance: %d %s.",
+                "充值 #%d 已取消。当前余额：%d %s。", "การเติม #%d ถูกยกเลิก ยอดปัจจุบัน: %d %s",
+                "Isi ulang #%d dibatalkan. Saldo saat ini: %d %s.", "Tambah nilai #%d dibatalkan. Baki semasa: %d %s.",
+                "La recharge n°%d a été annulée. Solde actuel : %d %s.", "La recarga #%d fue cancelada. Saldo actual: %d %s.");
+        reg(Key.POINTS_ADJUSTED_TITLE,
+                "Ví điểm đã điều chỉnh", "Points wallet adjusted", "积分钱包已调整", "ปรับกระเป๋าพอยต์แล้ว",
+                "Dompet poin disesuaikan", "Dompet mata diselaraskan", "Portefeuille de points ajusté", "Monedero de puntos ajustado");
+        reg(Key.POINTS_ADJUSTED_BODY,
+                "Điều chỉnh %s%d %s: %s. Số dư: %d %s.", "Adjustment %s%d %s: %s. Balance: %d %s.",
+                "调整 %s%d %s：%s。余额：%d %s。", "ปรับ %s%d %s: %s ยอดคงเหลือ: %d %s",
+                "Penyesuaian %s%d %s: %s. Saldo: %d %s.", "Pelarasan %s%d %s: %s. Baki: %d %s.",
+                "Ajustement %s%d %s : %s. Solde : %d %s.", "Ajuste %s%d %s: %s. Saldo: %d %s.");
+        reg(Key.POINTS_WALLET_LOCKED_TITLE,
+                "Ví điểm đã khoá", "Points wallet locked", "积分钱包已锁定", "ล็อกกระเป๋าพอยต์แล้ว",
+                "Dompet poin dikunci", "Dompet mata dikunci", "Portefeuille de points verrouillé", "Monedero de puntos bloqueado");
+        reg(Key.POINTS_WALLET_LOCKED_BODY,
+                "Ví điểm đã bị khoá: %s. Liên hệ quầy để được hỗ trợ.", "Your points wallet was locked: %s. Contact the counter for help.",
+                "积分钱包已锁定：%s。请联系柜台。", "กระเป๋าพอยต์ถูกล็อก: %s โปรดติดต่อเคาน์เตอร์",
+                "Dompet poin dikunci: %s. Hubungi konter untuk bantuan.", "Dompet mata dikunci: %s. Hubungi kaunter untuk bantuan.",
+                "Votre portefeuille de points a été verrouillé : %s. Contactez le comptoir.", "Tu monedero de puntos fue bloqueado: %s. Contacta con el mostrador.");
+        reg(Key.POINTS_WALLET_UNLOCKED_TITLE,
+                "Ví điểm đã mở khoá", "Points wallet unlocked", "积分钱包已解锁", "ปลดล็อกกระเป๋าพอยต์แล้ว",
+                "Dompet poin dibuka", "Dompet mata dibuka", "Portefeuille de points déverrouillé", "Monedero de puntos desbloqueado");
+        reg(Key.POINTS_WALLET_UNLOCKED_BODY,
+                "Ví điểm đã được mở khoá: %s.", "Your points wallet was unlocked: %s.", "积分钱包已解锁：%s。", "ปลดล็อกกระเป๋าพอยต์แล้ว: %s",
+                "Dompet poin dibuka: %s.", "Dompet mata dibuka: %s.", "Votre portefeuille de points a été déverrouillé : %s.", "Tu monedero de puntos fue desbloqueado: %s.");
+        reg(Key.POINTS_REFUNDED_TITLE,
+                "Ví điểm đã đóng", "Points wallet closed", "积分钱包已关闭", "ปิดกระเป๋าพอยต์แล้ว",
+                "Dompet poin ditutup", "Dompet mata ditutup", "Portefeuille de points fermé", "Monedero de puntos cerrado");
+        reg(Key.POINTS_REFUNDED_BODY,
+                "Đã đóng ví: hoàn %d %s nạp và huỷ %d %s thưởng.", "Wallet closed: %d paid %s refunded and %d bonus %s cancelled.",
+                "钱包已关闭：退还 %d %s 充值积分，取消 %d %s 奖励积分。", "ปิดกระเป๋าแล้ว: คืน %d %s ที่เติมและยกเลิกโบนัส %d %s",
+                "Dompet ditutup: %d %s berbayar dikembalikan dan %d %s bonus dibatalkan.", "Dompet ditutup: %d %s berbayar dipulangkan dan %d %s bonus dibatalkan.",
+                "Portefeuille fermé : %d %s payés remboursés et %d %s bonus annulés.", "Monedero cerrado: %d %s pagados reembolsados y %d %s de bonificación cancelados.");
         reg(Key.POINTS_REWARD_TITLE,
                 "Bé được thưởng điểm",
                 "Your child earned bonus points",
@@ -853,6 +904,84 @@ public final class ParentNotificationI18n {
     }
 
     /** Chuỗi thuần, không tham số. */
+    static {
+        reg(Key.GUARANTEE_TITLE,
+                "Cam kết đầu ra",
+                "Outcome guarantee",
+                "结果保障",
+                "การรับประกันผลลัพธ์",
+                "Jaminan hasil",
+                "Jaminan hasil",
+                "Garantie de résultat",
+                "Garantía de resultados");
+        reg(Key.GUARANTEE_OPENED_BODY,
+                "Bé đã hoàn thành lớp %s. Để được xét cam kết đầu ra, hãy gửi kết quả cho trung tâm trước ngày %s.",
+                "Your child has completed %s. To be covered by the outcome guarantee, send the result to the centre by %s.",
+                "孩子已完成 %s 课程。如需适用结果保障，请在 %s 前向中心提交成绩。",
+                "บุตรหลานเรียนจบ %s แล้ว หากต้องการใช้การรับประกันผลลัพธ์ กรุณาส่งผลสอบให้ศูนย์ภายในวันที่ %s",
+                "Anak Anda telah menyelesaikan %s. Untuk mendapat jaminan hasil, kirim hasilnya ke pusat sebelum %s.",
+                "Anak anda telah menamatkan %s. Untuk mendapat jaminan hasil, hantar keputusan kepada pusat sebelum %s.",
+                "Votre enfant a terminé %s. Pour bénéficier de la garantie de résultat, transmettez le résultat au centre avant le %s.",
+                "Su hijo ha completado %s. Para acogerse a la garantía de resultados, envíe el resultado al centro antes del %s.");
+        reg(Key.GUARANTEE_ACHIEVED_BODY,
+                "Chúc mừng! Bé đã đạt kết quả đầu ra sau lớp %s.",
+                "Congratulations! Your child reached the target result after %s.",
+                "恭喜！孩子在 %s 之后已达到目标成绩。",
+                "ขอแสดงความยินดี! บุตรหลานทำผลลัพธ์ถึงเป้าหมายหลังเรียน %s",
+                "Selamat! Anak Anda mencapai hasil target setelah %s.",
+                "Tahniah! Anak anda mencapai keputusan sasaran selepas %s.",
+                "Félicitations ! Votre enfant a atteint le résultat visé après %s.",
+                "¡Enhorabuena! Su hijo alcanzó el resultado objetivo tras %s.");
+        reg(Key.GUARANTEE_RETAKE_BODY,
+                "Kết quả đầu ra của bé sau lớp %s chưa đạt. Trung tâm cấp quyền học lại miễn phí, dùng trước ngày %s.",
+                "Your child's result after %s did not reach the target. The centre grants a free retake, to be used by %s.",
+                "孩子在 %s 之后的成绩未达标。中心提供免费重读机会，请在 %s 前使用。",
+                "ผลลัพธ์ของบุตรหลานหลังเรียน %s ยังไม่ถึงเป้าหมาย ศูนย์ให้สิทธิ์เรียนซ้ำฟรี ใช้ได้ภายในวันที่ %s",
+                "Hasil anak Anda setelah %s belum mencapai target. Pusat memberikan hak belajar ulang gratis, gunakan sebelum %s.",
+                "Keputusan anak anda selepas %s belum mencapai sasaran. Pusat memberikan hak belajar semula percuma, gunakan sebelum %s.",
+                "Le résultat de votre enfant après %s n'a pas atteint l'objectif. Le centre accorde une reprise gratuite, à utiliser avant le %s.",
+                "El resultado de su hijo tras %s no alcanzó el objetivo. El centro concede una repetición gratuita, que debe usarse antes del %s.");
+        reg(Key.GUARANTEE_NOT_ELIGIBLE_BODY,
+                "Bé chưa đủ điều kiện của cam kết đầu ra ở lớp %s nên chưa có quyền học lại miễn phí. Liên hệ trung tâm để biết chi tiết.",
+                "Your child did not meet the conditions of the outcome guarantee for %s, so no free retake applies. Contact the centre for details.",
+                "孩子未满足 %s 的结果保障条件，因此不适用免费重读。详情请联系中心。",
+                "บุตรหลานยังไม่ผ่านเงื่อนไขการรับประกันผลลัพธ์ของ %s จึงยังไม่ได้สิทธิ์เรียนซ้ำฟรี ติดต่อศูนย์เพื่อสอบถามรายละเอียด",
+                "Anak Anda belum memenuhi syarat jaminan hasil untuk %s sehingga belum berhak belajar ulang gratis. Hubungi pusat untuk detail.",
+                "Anak anda belum memenuhi syarat jaminan hasil untuk %s, maka tiada hak belajar semula percuma. Hubungi pusat untuk butiran.",
+                "Votre enfant n'a pas rempli les conditions de la garantie de résultat pour %s ; aucune reprise gratuite ne s'applique. Contactez le centre.",
+                "Su hijo no cumplió las condiciones de la garantía de resultados de %s, por lo que no corresponde una repetición gratuita. Contacte con el centro.");
+        reg(Key.GUARANTEE_DEADLINE_BODY,
+                "Sắp hết hạn gửi kết quả đầu ra của lớp %s (hạn %s). Gửi sớm để không mất quyền lợi cam kết.",
+                "The deadline to send the result for %s is near (%s). Send it soon so the guarantee does not lapse.",
+                "%s 的成绩提交期限将至（%s）。请尽快提交，以免失去保障权益。",
+                "ใกล้ครบกำหนดส่งผลลัพธ์ของ %s (กำหนด %s) กรุณาส่งโดยเร็วเพื่อไม่ให้สิทธิ์การรับประกันหมดอายุ",
+                "Batas waktu mengirim hasil untuk %s hampir tiba (%s). Kirim segera agar jaminan tidak hangus.",
+                "Tarikh akhir menghantar keputusan untuk %s hampir tiba (%s). Hantar segera supaya jaminan tidak luput.",
+                "La date limite pour transmettre le résultat de %s approche (%s). Envoyez-le rapidement pour ne pas perdre la garantie.",
+                "Se acerca el plazo para enviar el resultado de %s (%s). Envíelo pronto para no perder la garantía.");
+    }
+
+    static {
+        reg(Key.REPORT_ACK_TITLE,
+                "Học bạ cần xác nhận",
+                "Report card to confirm",
+                "成绩册待确认",
+                "สมุดรายงานผลรอการยืนยัน",
+                "Rapor perlu dikonfirmasi",
+                "Laporan perlu disahkan",
+                "Bulletin à confirmer",
+                "Boletín por confirmar");
+        reg(Key.REPORT_ACK_BODY,
+                "Học bạ %s (%s) đã phát hành. Vui lòng mở ứng dụng, xem và bấm \"Đã xem\".",
+                "The report card of %s (%s) has been released. Please open the app, read it and tap \"I have seen it\".",
+                "%s（%s）的成绩册已发布。请打开应用查看并点击“我已查看”。",
+                "สมุดรายงานผลของ %s (%s) เผยแพร่แล้ว โปรดเปิดแอป อ่าน และกด \"ฉันดูแล้ว\"",
+                "Rapor %s (%s) sudah dirilis. Buka aplikasi, baca, lalu ketuk \"Sudah dilihat\".",
+                "Laporan %s (%s) telah dikeluarkan. Sila buka aplikasi, baca dan tekan \"Sudah dilihat\".",
+                "Le bulletin de %s (%s) est publié. Ouvrez l’application, lisez-le et appuyez sur « J’ai vu ».",
+                "El boletín de %s (%s) se ha publicado. Abra la aplicación, léalo y pulse «Lo he visto».");
+    }
+
     public static String t(String lang, Key key) {
         Map<Key, String> table = BY_LANG.get(normalize(lang));
         if (table == null) table = BY_LANG.get(FALLBACK);

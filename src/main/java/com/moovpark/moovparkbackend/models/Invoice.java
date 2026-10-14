@@ -44,9 +44,8 @@ public class Invoice {
     private Integer eventRegistrationId;
 
     /**
-     * Hoá đơn của một lần nạp điểm (V23, docs/WALLET_POINTS_PLAN.md W2). Đây là CHỨNG TỪ THU, không
-     * phải doanh thu: tiền nạp là tiền khách gửi trước, doanh thu ghi lúc tiêu (§3.3 luật 5). Mọi
-     * chỗ cộng Invoice CONFIRMED làm doanh thu phải loại dòng có cột này.
+     * Hoá đơn / chứng từ của một lần nạp điểm. Theo mô hình doanh thu hiện hành, toàn bộ doanh thu và
+     * VAT được ghi lúc nạp; lúc tiêu điểm không tính thuế lần nữa.
      */
     @Column(name = "point_topup_id", unique = true)
     private Integer pointTopupId;

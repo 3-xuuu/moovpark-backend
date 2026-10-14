@@ -12,6 +12,8 @@ import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.TenantClock;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -57,6 +59,9 @@ public class PointCloseOutService {
     private final EntityManager entityManager;
     private final com.moovpark.moovparkbackend.services.RevenueLedgerService revenueLedgerService;
     private final org.springframework.transaction.PlatformTransactionManager transactionManager;
+    private final TenantClock tenantClock;
+    private final com.moovpark.moovparkbackend.repositories.PointWalletRepository walletRepository;
+    private final PointOwnerNotificationService ownerNotificationService;
 
     /** Số liệu trước khi đóng: còn bao nhiêu điểm phải hoàn, còn gì đang chặn. */
     public record CloseOutPreview(boolean programEnabled, String unitName, String currencyCode, long walletsWithBalance,
@@ -120,6 +125,12 @@ public class PointCloseOutService {
                             revenueLedgerService.recordPointRefund(rootId, e.getId(),
                                     program.getFaceValue().multiply(BigDecimal.valueOf(-e.getPaidDelta())), walletNote);
                         }
+                        if (e != null) {
+                            walletRepository.findById(walletId).ifPresent(wallet -> ownerNotificationService.notify(wallet,
+                                    ParentNotificationI18n.Key.POINTS_REFUNDED_TITLE,
+                                    ParentNotificationI18n.Key.POINTS_REFUNDED_BODY,
+                                    -e.getPaidDelta(), program.getUnitName(), -e.getBonusDelta(), program.getUnitName()));
+                        }
                         return e;
                     });
             if (entry == null) continue;
@@ -155,8 +166,8 @@ public class PointCloseOutService {
                 ORDER BY e.id
                 """)
                 .setParameter("root", root.getId())
-                .setParameter("from", from.atStartOfDay())
-                .setParameter("to", to.plusDays(1).atStartOfDay())
+                .setParameter("from", tenantClock.toServer(root.getId(), from.atStartOfDay()))
+                .setParameter("to", tenantClock.toServer(root.getId(), to.plusDays(1).atStartOfDay()))
                 .getResultList();
 
         DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -168,7 +179,7 @@ public class PointCloseOutService {
             String[] who = ownerOf(type, ownerId);
             int paidPoints = ((Number) r[4]).intValue();
             LocalDateTime at = r[0] instanceof java.sql.Timestamp t ? t.toLocalDateTime() : (LocalDateTime) r[0];
-            csv.append(at != null ? at.format(ts) : "").append(',')
+            csv.append(at != null ? tenantClock.toLocal(root.getId(), at).format(ts) : "").append(',')
                     .append(((Number) r[1]).intValue()).append(',')
                     .append(type).append(',')
                     .append(cell(who[0])).append(',')
