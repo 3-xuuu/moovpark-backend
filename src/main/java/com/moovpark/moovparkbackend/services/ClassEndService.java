@@ -58,6 +58,9 @@ public class ClassEndService {
     private final AcademicPolicyService academicPolicies;
     private final TenantClock clock;
     private final EntityManager entityManager;
+    private final NotificationService notificationService;
+    private final TenantLanguageService tenantLanguageService;
+    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
 
     /** Mở đợt rà soát cho lớp theo khoá đã qua ngày kết thúc. Idempotent. @return số đợt mới mở */
     @Transactional
@@ -148,6 +151,7 @@ public class ClassEndService {
                         .reason(manual ? (request == null ? null : request.note()) : null)
                         .actorUserId(actorUserId).registrationRequestId(sc.getRegistrationRequestId()).build());
             }
+            if (previous != result) notifyParent(sc, clazz, rootId, result);
             if (result == CompletionResult.COMPLETED) completed++; else notCompleted++;
             if (manual) overridden++;
         }
@@ -166,6 +170,28 @@ public class ClassEndService {
     }
 
     // ───────────────────────── nội bộ ─────────────────────────
+
+    /** Báo phụ huynh có tài khoản khi kết quả đổi; lỗi gửi không được làm hỏng việc chốt. */
+    private void notifyParent(StudentClass sc, ClassEntity clazz, Integer rootId, CompletionResult result) {
+        try {
+            Student student = studentRepository.findById(sc.getStudentId()).orElse(null);
+            if (student == null || student.getParentId() == null) return;
+            var parent = parentRepository.findById(student.getParentId()).orElse(null);
+            if (parent == null || parent.getUserId() == null) return;
+            String lang = tenantLanguageService.uiLangFor(rootId);
+            var key = result == CompletionResult.COMPLETED
+                    ? com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.COURSE_COMPLETED_BODY
+                    : com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.COURSE_NOT_COMPLETED_BODY;
+            notificationService.notifyParentUser(rootId, parent.getUserId(),
+                    com.moovpark.moovparkbackend.utils.ParentNotificationI18n.t(lang,
+                            com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.COURSE_RESULT_TITLE),
+                    com.moovpark.moovparkbackend.utils.ParentNotificationI18n.t(lang, key,
+                            clazz.getClassName() == null ? "" : clazz.getClassName()),
+                    null);
+        } catch (Exception ex) {
+            log.warn("Course result notification failed (student {}, class {}): {}", sc.getStudentId(), clazz.getId(), ex.getMessage());
+        }
+    }
 
     private EndReview buildReview(ClassEntity clazz, Integer rootId) {
         int minPct = academicPolicies.intValue(rootId, branchOf(clazz, rootId), clazz.getCourseId(),

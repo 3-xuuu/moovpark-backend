@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Response DTOs cho Certificate module (Student Certificates + Templates).
@@ -44,8 +45,22 @@ public class CertificateResponses {
             Integer studentId,
             String studentName,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            /** Mã tra cứu công khai; null với chứng chỉ upload tay hoặc cấp trước V64. */
+            String verificationCode
     ) {}
+
+    /** Kết quả cấp hàng loạt cho một lớp (L4): chỉ học viên đã chốt COMPLETED và chưa có chứng chỉ của lớp. */
+    public record BulkIssueResult(Integer classId, int issued, int alreadyCertified, int notCompleted,
+                                  List<IssuedItem> items, List<IssueFailure> failures) {}
+
+    public record IssuedItem(Integer studentId, String studentName, Integer certificateId, String verificationCode) {}
+
+    public record IssueFailure(Integer studentId, String message) {}
+
+    /** Thông tin công khai của một chứng chỉ khi tra cứu theo mã — cố ý không có id nội bộ, ngày sinh hay phụ huynh. */
+    public record CertificateVerification(boolean valid, String recipientName, String courseName, String className,
+                                          LocalDate awardDate, String issuer) {}
 
     // ==================== CERTIFICATE TEMPLATES ====================
 

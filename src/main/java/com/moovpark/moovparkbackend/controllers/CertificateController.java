@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.CertificateRequests.BulkIssueRequest;
 import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertificateRequest;
+import com.moovpark.moovparkbackend.dto.response.CertificateResponses.BulkIssueResult;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentDetail;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentResponse;
 import com.moovpark.moovparkbackend.models.User;
@@ -155,6 +157,18 @@ public class CertificateController {
             throw new ForbiddenException("Class is outside your tenant scope.");
         }
         return ResponseEntity.ok(certificateService.getCertifiedStudentIdsForClass(classId));
+    }
+
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Issue certificates for every student who completed the class (L4)")
+    @PostMapping("/api/certificates/class/{classId}/issue-bulk")
+    public ResponseEntity<BulkIssueResult> issueForClass(
+            @PathVariable Integer classId,
+            @Valid @RequestBody BulkIssueRequest request,
+            @AuthenticationPrincipal User user) {
+        TemplateScope scope = scopeOf(user);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(certificateService.issueForClass(classId, request, scope.rootTenantId(), scope.branchId()));
     }
 
     @Operation(summary = "[WEB] Render PDF of a generated certificate")

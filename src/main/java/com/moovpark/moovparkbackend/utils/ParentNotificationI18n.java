@@ -94,6 +94,12 @@ public final class ParentNotificationI18n {
         MAKEUP_BOOKED_TITLE, MAKEUP_BOOKED_BODY,
         /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
         LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
+        /** Chốt kết quả cuối khoá. {0}=lớp. */
+        COURSE_RESULT_TITLE, COURSE_COMPLETED_BODY, COURSE_NOT_COMPLETED_BODY,
+        /** Đề nghị tái tục. {0}=lớp mới, {1}=hạn giữ chỗ; _EXPIRED: {0}=lớp mới. */
+        RENEWAL_OFFER_TITLE, RENEWAL_OFFER_BODY, RENEWAL_OFFER_EXPIRED_BODY,
+        /** Chứng chỉ đã cấp. {0}=lớp / khoá, {1}=mã tra cứu. */
+        CERTIFICATE_ISSUED_TITLE, CERTIFICATE_ISSUED_BODY,
         /**
          * Email cho LEAD (phụ huynh chưa có tài khoản) về kiểm tra đầu vào / học thử — xác nhận lúc đặt và nhắc trước giờ.
          * Học thử: {0}=lớp, {1}=ngày, {2}=giờ, {3}=trung tâm. Kiểm tra đầu vào: {0}=ngày, {1}=giờ, {2}=trung tâm.
@@ -122,6 +128,78 @@ public final class ParentNotificationI18n {
     }
 
     static {
+        reg(Key.RENEWAL_OFFER_TITLE,
+                "Đề nghị học tiếp",
+                "Invitation to continue",
+                "续读邀请",
+                "คำเชิญเรียนต่อ",
+                "Undangan melanjutkan belajar",
+                "Jemputan untuk menyambung belajar",
+                "Invitation à poursuivre",
+                "Invitación para continuar");
+        reg(Key.RENEWAL_OFFER_BODY,
+                "Trung tâm giữ chỗ cho bé ở lớp %s đến hết ngày %s. Mở ứng dụng để xác nhận đăng ký.",
+                "The centre is holding a seat for your child in %s until %s. Open the app to confirm the registration.",
+                "中心已为孩子在 %s 保留名额至 %s。请打开应用确认报名。",
+                "ศูนย์กันที่นั่งให้บุตรหลานในชั้นเรียน %s ถึงวันที่ %s เปิดแอปเพื่อยืนยันการสมัคร",
+                "Pusat menahan satu kursi untuk anak Anda di kelas %s sampai %s. Buka aplikasi untuk mengonfirmasi pendaftaran.",
+                "Pusat menahan satu tempat untuk anak anda di kelas %s sehingga %s. Buka aplikasi untuk mengesahkan pendaftaran.",
+                "Le centre réserve une place à votre enfant en %s jusqu’au %s. Ouvrez l’application pour confirmer l’inscription.",
+                "El centro reserva una plaza para su hijo en %s hasta el %s. Abra la aplicación para confirmar la inscripción.");
+        reg(Key.RENEWAL_OFFER_EXPIRED_BODY,
+                "Chỗ giữ cho bé ở lớp %s đã hết hạn. Liên hệ trung tâm nếu bé vẫn muốn học tiếp.",
+                "The seat held for your child in %s has expired. Contact the centre if your child still wants to continue.",
+                "为孩子在 %s 保留的名额已过期。如仍想续读，请联系中心。",
+                "ที่นั่งที่กันไว้ให้บุตรหลานในชั้นเรียน %s หมดอายุแล้ว หากยังต้องการเรียนต่อ กรุณาติดต่อศูนย์",
+                "Kursus yang ditahan untuk anak Anda di kelas %s telah kedaluwarsa. Hubungi pusat jika anak masih ingin melanjutkan.",
+                "Tempat yang ditahan untuk anak anda di kelas %s telah tamat tempoh. Hubungi pusat jika anak masih mahu menyambung.",
+                "La place réservée à votre enfant en %s a expiré. Contactez le centre si votre enfant souhaite poursuivre.",
+                "La plaza reservada para su hijo en %s ha caducado. Contacte con el centro si su hijo aún quiere continuar.");
+        reg(Key.COURSE_RESULT_TITLE,
+                "Kết quả khoá học",
+                "Course result",
+                "课程结果",
+                "ผลการเรียนคอร์ส",
+                "Hasil kursus",
+                "Keputusan kursus",
+                "Résultat du cours",
+                "Resultado del curso");
+        reg(Key.COURSE_COMPLETED_BODY,
+                "Bé đã hoàn thành khoá học %s. Chúc mừng gia đình!",
+                "Your child has completed the course %s. Congratulations!",
+                "孩子已完成课程 %s。恭喜！",
+                "บุตรหลานเรียนจบคอร์ส %s แล้ว ขอแสดงความยินดี!",
+                "Anak Anda telah menyelesaikan kursus %s. Selamat!",
+                "Anak anda telah menamatkan kursus %s. Tahniah!",
+                "Votre enfant a terminé le cours %s. Félicitations !",
+                "Su hijo ha completado el curso %s. ¡Felicidades!");
+        reg(Key.COURSE_NOT_COMPLETED_BODY,
+                "Khoá học %s đã kết thúc nhưng bé chưa đủ điều kiện hoàn thành. Vui lòng liên hệ trung tâm để được tư vấn bước tiếp theo.",
+                "The course %s has ended but your child has not met the completion requirements. Please contact the centre to discuss next steps.",
+                "课程 %s 已结束，但孩子尚未达到结业条件。请联系中心了解后续安排。",
+                "คอร์ส %s สิ้นสุดแล้ว แต่บุตรหลานยังไม่ผ่านเกณฑ์การเรียนจบ กรุณาติดต่อศูนย์เพื่อปรึกษาขั้นตอนต่อไป",
+                "Kursus %s telah berakhir tetapi anak Anda belum memenuhi syarat penyelesaian. Hubungi pusat untuk membahas langkah berikutnya.",
+                "Kursus %s telah tamat tetapi anak anda belum memenuhi syarat penyelesaian. Hubungi pusat untuk membincangkan langkah seterusnya.",
+                "Le cours %s est terminé mais votre enfant n’a pas atteint les critères de réussite. Contactez le centre pour discuter de la suite.",
+                "El curso %s ha terminado pero su hijo no ha cumplido los requisitos de finalización. Contacte con el centro para ver los siguientes pasos.");
+        reg(Key.CERTIFICATE_ISSUED_TITLE,
+                "Chứng chỉ mới",
+                "New certificate",
+                "新证书",
+                "ใบประกาศนียบัตรใหม่",
+                "Sertifikat baru",
+                "Sijil baharu",
+                "Nouveau certificat",
+                "Nuevo certificado");
+        reg(Key.CERTIFICATE_ISSUED_BODY,
+                "Bé đã được cấp chứng chỉ %s. Mã tra cứu: %s.",
+                "Your child has received a certificate for %s. Verification code: %s.",
+                "孩子已获得 %s 的证书。验证码：%s。",
+                "บุตรหลานได้รับใบประกาศนียบัตร %s รหัสตรวจสอบ: %s",
+                "Anak Anda menerima sertifikat %s. Kode verifikasi: %s.",
+                "Anak anda menerima sijil %s. Kod pengesahan: %s.",
+                "Votre enfant a reçu un certificat pour %s. Code de vérification : %s.",
+                "Su hijo ha recibido un certificado de %s. Código de verificación: %s.");
         reg(Key.COURSE_SURVEY_TITLE,
                 "Chia sẻ cảm nhận về khóa học",
                 "Tell us about the course",

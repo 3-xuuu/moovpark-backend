@@ -60,4 +60,12 @@ public class CertificateRequests {
             String courseName,
             LocalDate awardDate
     ) {}
+
+    /** Cấp hàng loạt cho học viên đã hoàn thành khoá của một lớp. {@code courseName} null → lấy tên khoá của lớp. */
+    public record BulkIssueRequest(
+            @NotNull(message = "Template ID is required") Integer templateId,
+            String title,
+            String courseName,
+            LocalDate awardDate
+    ) {}
 }

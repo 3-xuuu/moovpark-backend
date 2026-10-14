@@ -56,6 +56,17 @@ public interface CertificateService {
      */
     byte[] renderCertificatePdf(Integer id);
 
+    /**
+     * Cấp hàng loạt cho học viên đã chốt COMPLETED của lớp (L4): mỗi người một chứng chỉ có mã tra cứu, bỏ qua người đã có
+     * chứng chỉ của lớp. Một học viên lỗi không chặn những người còn lại.
+     */
+    com.moovpark.moovparkbackend.dto.response.CertificateResponses.BulkIssueResult issueForClass(
+            Integer classId, com.moovpark.moovparkbackend.dto.request.CertificateRequests.BulkIssueRequest request,
+            Integer rootTenantId, Integer branchId);
+
+    /** Tra cứu công khai theo mã; mã sai định dạng hoặc không tồn tại → {@code valid=false}. */
+    com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateVerification verify(String code);
+
     /** studentId đã được cấp chứng chỉ GENERATED trong 1 lớp (để FE lọc dropdown). */
     List<Integer> getCertifiedStudentIdsForClass(Integer classId);
 

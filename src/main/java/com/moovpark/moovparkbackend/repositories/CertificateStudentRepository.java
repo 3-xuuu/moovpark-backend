@@ -21,6 +21,10 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
      */
     boolean existsByStudentIdAndClassIdAndTemplateIdNotNull(int studentId, Integer classId);
 
+    java.util.Optional<CertificateStudent> findByVerificationCode(String verificationCode);
+
+    boolean existsByVerificationCode(String verificationCode);
+
     /**
      * Danh sách studentId ĐÃ được cấp chứng chỉ GENERATED trong 1 lớp — để FE
      * lọc khỏi dropdown (không cấp trùng). Chỉ tính cert tạo từ mẫu.

@@ -21,6 +21,7 @@ public class Endpoints {
             //   KidsmoovController). Chức năng chuyển sang GET /api/partners/active.
             //   Whitelist trỏ vào path không còn handler → chỉ gây nhiễu.
             "/api/public/tenants/**",
+            "/api/public/certificates/**", // tra cứu chứng chỉ theo mã (L4) — chỉ tên, khoá, ngày, trung tâm
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
             "/api/public/job-categories/**", // taxonomy nganh nghe — dung chung talent site + form Staff/Teacher trong /admin
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
@@ -928,6 +929,7 @@ public class Endpoints {
             "/api/certificates",
             "/api/certificates/class/{classId}/certified-students",
             "/api/certificates/issue",
+            "/api/certificates/class/{classId}/issue-bulk",
             "/api/certificates/{id}",
             "/api/certificates/{id}/certificate.pdf",
 

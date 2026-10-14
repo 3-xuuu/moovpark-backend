@@ -35,6 +35,7 @@ import java.util.List;
 public class SeatWaitlistService {
 
     private final RegistrationRequestRepository registrationRepository;
+    private final com.moovpark.moovparkbackend.repositories.RenewalOfferRepository renewalOfferRepository;
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;
     private final ParentRepository parentRepository;
@@ -51,7 +52,9 @@ public class SeatWaitlistService {
     public long seatsTaken(Integer classId) {
         return studentClassRepository.countActiveByClassId(classId)
                 + registrationRepository.countByClassIdAndStatus(classId, RegistrationStatus.PAID)
-                + registrationRepository.countLiveOffersByClassId(classId, LocalDateTime.now());
+                + registrationRepository.countLiveOffersByClassId(classId, LocalDateTime.now())
+                // Chỗ đang giữ ưu tiên cho học viên cũ được đề nghị tái tục (L5, V65).
+                + renewalOfferRepository.countLiveByToClassId(classId, LocalDateTime.now());
     }
 
     /** Lớp đã đủ sĩ số chưa (không giới hạn sĩ số → không bao giờ đầy). */

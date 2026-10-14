@@ -92,7 +92,8 @@ class RegistrationServiceImplLifecycleTest {
                 mock(com.moovpark.moovparkbackend.repositories.LeadRepository.class),
                 mock(com.moovpark.moovparkbackend.services.LeadFunnelService.class),
                 mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class),
-                mock(com.moovpark.moovparkbackend.services.AcademicPolicyService.class));
+                mock(com.moovpark.moovparkbackend.services.AcademicPolicyService.class),
+                mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class));
 
         student = new Student();
         student.setId(STUDENT_ID);

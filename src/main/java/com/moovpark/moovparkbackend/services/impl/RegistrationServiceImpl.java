@@ -107,6 +107,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final com.moovpark.moovparkbackend.services.LeadFunnelService leadFunnelService;
     private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
     private final AcademicPolicyService academicPolicyService;
+    private final com.moovpark.moovparkbackend.repositories.RenewalOfferRepository renewalOfferRepository;
 
     /** Đơn đã duyệt giữ chỗ bao lâu để chờ tiền (giờ). Mặc định 72; chính sách học vụ theo trung tâm thay thế ở H3. */
     @Value("${app.registration.seat-hold-hours:72}")
@@ -475,7 +476,9 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         long taken = studentClassRepository.countActiveByClassId(clazz.getId())
                 + registrationRepository.countByClassIdAndStatus(clazz.getId(), RegistrationStatus.PAID)
-                + registrationRepository.countLiveOffersByClassId(clazz.getId(), LocalDateTime.now());
+                + registrationRepository.countLiveOffersByClassId(clazz.getId(), LocalDateTime.now())
+                // Chỗ giữ ưu tiên cho học viên cũ được đề nghị tái tục (L5); đề nghị đã nhận thì không còn tính ở đây.
+                + renewalOfferRepository.countLiveByToClassId(clazz.getId(), LocalDateTime.now());
         if (taken < capacity) return;
 
         if (capacityOverrideReason != null && !capacityOverrideReason.isBlank()) {

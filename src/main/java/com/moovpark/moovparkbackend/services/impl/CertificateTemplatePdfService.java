@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter;
 public class CertificateTemplatePdfService {
 
     private final PdfRenderSupport pdf;
+    private final com.moovpark.moovparkbackend.services.QRCodeService qrCodeService;
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd MMMM yyyy");
 
@@ -36,8 +37,25 @@ public class CertificateTemplatePdfService {
     /** Render chứng chỉ đã cấp cho 1 học sinh (dữ liệu thật). */
     public byte[] renderCertificate(CertificateTemplateDetail t, String studentName,
                                     String className, String courseName, LocalDate awardDate) {
-        return pdf.toPdf(buildHtml(t, blankToDefault(studentName, "—"), className, courseName,
-                awardDate != null ? awardDate : LocalDate.now()), "certificate", t.id());
+        return renderCertificate(t, studentName, className, courseName, awardDate, null, null);
+    }
+
+    /**
+     * Chứng chỉ có mã tra cứu: {@code verifyUrl} được mã hoá thành QR ở góc dưới, kèm mã chữ để nhập tay. Cả hai null → như
+     * chứng chỉ không có mã (Academy, mẫu xem thử).
+     */
+    public byte[] renderCertificate(CertificateTemplateDetail t, String studentName,
+                                    String className, String courseName, LocalDate awardDate,
+                                    String verifyUrl, String verificationCode) {
+        String html = buildHtml(t, blankToDefault(studentName, "—"), className, courseName,
+                awardDate != null ? awardDate : LocalDate.now());
+        if (verifyUrl != null && verificationCode != null) {
+            String qr = "<table class=\"verify\"><tr><td><img class=\"qr\" src=\"data:image/png;base64,"
+                    + qrCodeService.generateQrCode(verifyUrl) + "\" /></td><td class=\"verify-code\">"
+                    + esc(verificationCode) + "</td></tr></table>";
+            html = html.replace("</div></body></html>", qr + "</div></body></html>");
+        }
+        return pdf.toPdf(html, "certificate", t.id());
     }
 
     // ──────────────────────── HTML builder ────────────────────────
@@ -178,7 +196,11 @@ public class CertificateTemplatePdfService {
                 + ".sig-line{border-top:1.5px solid #374151;width:80%;margin:0 auto 4px;}"
                 + ".sig-name{font-size:12px;font-weight:bold;color:#111827;}"
                 + ".sig-title{font-size:10px;color:#6b7280;}"
-                + ".footer{font-size:9.5px;color:#9ca3af;margin-top:14px;}";
+                + ".footer{font-size:9.5px;color:#9ca3af;margin-top:14px;}"
+                + ".verify{margin:10px 0 0 auto;border-collapse:collapse;}"
+                + ".verify td{vertical-align:middle;padding:0 0 0 6px;}"
+                + ".qr{width:54px;height:54px;}"
+                + ".verify-code{font-size:9px;color:#6b7280;letter-spacing:0.5px;}";
     }
 
     /** Viền khung theo style: CLASSIC=viền đôi, MODERN=viền nhấn, PLAIN=không. */

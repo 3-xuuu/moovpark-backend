@@ -59,6 +59,10 @@ public class CertificateStudent extends BaseEntity {
     @Column(name = "award_date")
     private LocalDate awardDate;
 
+    /** Mã tra cứu công khai (V64), dạng XXXX-XXXX-XXXX; null với chứng chỉ upload tay hoặc cấp trước V64. */
+    @Column(name = "verification_code", length = 16)
+    private String verificationCode;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
     private Student student;
