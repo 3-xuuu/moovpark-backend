@@ -19,7 +19,10 @@ public final class ClassEndResponses {
 
     public record EndReview(Integer classId, String className, LocalDate endDate, boolean ended, boolean classClosed,
                             String status, LocalDateTime openedAt, LocalDateTime completedAt, int minAttendancePct,
-                            int heldSessions, List<StudentEndRow> students) {}
+                            int heldSessions, List<StudentEndRow> students, List<ChecklistItem> checklist) {}
+
+    /** Một mục checklist cuối khoá suy từ dữ liệu: RESULTS_CONFIRMED | CERTIFICATES_ISSUED | RENEWAL_OFFERED | PARENT_MEETING. */
+    public record ChecklistItem(String key, boolean done) {}
 
     /** Một dòng trong danh sách lớp đã kết thúc cần xử lý. */
     public record PendingEnd(Integer classId, String className, LocalDate endDate, String status, LocalDateTime openedAt,

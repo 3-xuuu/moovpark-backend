@@ -52,7 +52,10 @@ public enum StaffNotice {
     FREEZE_ENDING,
 
     /** Số buổi trên thẻ lệch sổ buổi học — cần kiểm tra. subject = số thẻ lệch. */
-    SESSION_BALANCE_MISMATCH;
+    SESSION_BALANCE_MISMATCH,
+
+    /** Lớp theo khoá đã qua ngày kết thúc, cần rà soát chuyên cần và chốt kết quả. subject = tên lớp. */
+    CLASS_END_REVIEW;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -170,6 +173,16 @@ public enum StaffNotice {
                 case "fr" -> "Le congé arrive à échéance, contactez les parents";
                 case "es" -> "La reserva de plaza vence pronto, contacte a la familia";
                 default -> "A hold is ending soon, contact the parent";
+            };
+            case CLASS_END_REVIEW -> switch (safe(lang)) {
+                case "vi" -> "Có lớp đã kết thúc, cần chốt kết quả cuối khoá";
+                case "th" -> "มีชั้นเรียนที่สิ้นสุดแล้ว ต้องยืนยันผลปลายคอร์ส";
+                case "id" -> "Ada kelas yang telah berakhir, hasil akhir kursus perlu dikonfirmasi";
+                case "ms" -> "Ada kelas yang telah tamat, keputusan akhir kursus perlu disahkan";
+                case "zh" -> "有班级已结束，请确认结业结果";
+                case "fr" -> "Une classe est terminée, les résultats de fin de cours sont à confirmer";
+                case "es" -> "Hay una clase terminada, hay que confirmar los resultados finales";
+                default -> "A class has ended, confirm the end-of-course results";
             };
             case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
                 case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";

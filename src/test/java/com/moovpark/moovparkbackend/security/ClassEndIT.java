@@ -101,12 +101,18 @@ class ClassEndIT extends RoleAuditTestSupport {
         assertThat(row(review, s.diligent.getId()).get("suggested").asText()).isEqualTo("COMPLETED");
         assertThat(row(review, s.absent.getId()).get("attendancePct").asDouble()).isEqualTo(40.0);
         assertThat(row(review, s.absent.getId()).get("suggested").asText()).isEqualTo("NOT_COMPLETED");
+        assertThat(review.at("/checklist/0/key").asText()).isEqualTo("RESULTS_CONFIRMED");
+        assertThat(review.at("/checklist/0/done").asBoolean()).isFalse();
 
         MvcResult done = call(post(BASE + "/" + s.clazz.getId() + "/complete"), s.owner, "{}");
         assertThat(done.getResponse().getStatus()).as(body(done)).isEqualTo(200);
         JsonNode summary = JSON.readTree(body(done));
         assertThat(summary.get("completed").asInt()).isEqualTo(1);
         assertThat(summary.get("notCompleted").asInt()).isEqualTo(1);
+
+        JsonNode afterConfirm = JSON.readTree(body(call(get(BASE + "/" + s.clazz.getId()), s.owner, null)));
+        assertThat(afterConfirm.at("/checklist/0/done").asBoolean()).isTrue();
+        assertThat(afterConfirm.at("/checklist/1/done").asBoolean()).as("no certificate yet").isFalse();
 
         StudentClass kept = studentClassRepository.findByStudentIdAndClassId(s.absent.getId(), s.clazz.getId()).orElseThrow();
         assertThat(kept.getCompletionResult()).isEqualTo(CompletionResult.NOT_COMPLETED);

@@ -72,9 +72,20 @@ public class ClassEndService {
             Integer root = rootOf(clazz);
             if (root == null || !isEnded(clazz, root)) continue;
             reviewRepository.save(ClassEndReview.builder().rootTenantId(root).classId(clazz.getId()).build());
+            notifyStaff(root, clazz);
             opened++;
         }
         return opened;
+    }
+
+    /** Báo học vụ (và chủ trường) có lớp cần rà soát; lỗi gửi không được làm hỏng việc mở đợt. */
+    private void notifyStaff(Integer rootId, ClassEntity clazz) {
+        try {
+            notificationService.notifyStaffRole(rootId, com.moovpark.moovparkbackend.models.enums.StaffRole.ACADEMIC,
+                    StaffNotice.CLASS_END_REVIEW, clazz.getClassName() == null ? "" : clazz.getClassName(), "/admin/classes");
+        } catch (Exception ex) {
+            log.warn("Class end notification failed (class {}): {}", clazz.getId(), ex.getMessage());
+        }
     }
 
     /** Đóng lớp đã chốt kết quả quá {@code completion.autoCloseDays} ngày (0 / không đặt = không tự đóng). @return số lớp đã đóng */
@@ -231,7 +242,30 @@ public class ClassEndService {
         ClassEndReview r = reviewRepository.findByClassId(clazz.getId()).orElse(null);
         return new EndReview(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), isEnded(clazz, rootId), clazz.isClosed(),
                 r == null ? null : r.getStatus(), r == null ? null : r.getOpenedAt(), r == null ? null : r.getCompletedAt(),
-                minPct, held, rows);
+                minPct, held, rows, checklist(clazz, r));
+    }
+
+    /**
+     * Checklist cuối khoá suy từ dữ liệu thật, không phải ô tích tay: rà soát chuyên cần đã chốt → đã cấp chứng chỉ → đã đề nghị
+     * lớp tiếp → đã có buổi họp phụ huynh sau ngày kết thúc. Bài thi cuối khoá và tiêu chí hoàn thành theo xếp loại chưa có.
+     */
+    private List<ChecklistItem> checklist(ClassEntity clazz, ClassEndReview review) {
+        Integer classId = clazz.getId();
+        boolean confirmed = review != null && ClassEndReview.COMPLETED.equals(review.getStatus());
+        boolean certificates = count("SELECT COUNT(*) FROM certificate_students WHERE class_id = :classId AND template_id IS NOT NULL", classId) > 0;
+        boolean offers = count("SELECT COUNT(*) FROM renewal_offers WHERE from_class_id = :classId", classId) > 0;
+        boolean meeting = clazz.getEndDate() != null && count(
+                "SELECT COUNT(*) FROM class_meetings WHERE class_id = :classId AND meeting_at >= '" + clazz.getEndDate() + "'", classId) > 0;
+        return List.of(new ChecklistItem("RESULTS_CONFIRMED", confirmed), new ChecklistItem("CERTIFICATES_ISSUED", certificates),
+                new ChecklistItem("RENEWAL_OFFERED", offers), new ChecklistItem("PARENT_MEETING", meeting));
+    }
+
+    private long count(String sql, Integer classId) {
+        try {
+            return ((Number) entityManager.createNativeQuery(sql).setParameter("classId", classId).getSingleResult()).longValue();
+        } catch (RuntimeException ex) {
+            return 0;
+        }
     }
 
     private com.fasterxml.jackson.databind.JsonNode detail(StudentEndRow row, int minPct, boolean manual, String note) {
