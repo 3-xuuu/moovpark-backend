@@ -57,7 +57,10 @@ public class CourseEndSurveyServiceImpl implements CourseEndSurveyService {
                 JOIN student_classes sc ON sc.class_id = c.id AND sc.is_withdrawn = FALSE
                 JOIN students st ON st.id = sc.student_id
                 JOIN parents par ON par.id = st.parent_id AND par.user_id IS NOT NULL
-                WHERE c.closed_at IS NOT NULL AND c.closed_at >= :since AND c.closed_at <= :now
+                WHERE (c.closed_at IS NOT NULL AND c.closed_at >= :since AND c.closed_at <= :now)
+                   -- L4/B14: lớp theo khoá gửi khảo sát theo NGÀY KẾT THÚC THẬT, không chờ ai bấm đóng lớp.
+                   OR (c.class_mode = 'COHORT' AND c.end_date IS NOT NULL
+                       AND c.end_date >= CAST(:since AS date) AND c.end_date < CAST(:now AS date))
                 ON CONFLICT (class_id, student_id) DO NOTHING
                 RETURNING root_tenant_id, parent_id, class_id
                 """)

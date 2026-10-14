@@ -154,7 +154,7 @@ public class AcademicPolicyService {
         checkNonNegative(policy, "withdrawal", "noticeDays", "creditMinRemainingPercent", "adminFeePercent");
         checkPercent(policy, "withdrawal", "creditMinRemainingPercent", "adminFeePercent");
         checkNonNegative(policy, "attendance", "excusedNoticeHours");
-        checkNonNegative(policy, "completion", "minAttendancePct");
+        checkNonNegative(policy, "completion", "minAttendancePct", "autoCloseDays");
         checkPercent(policy, "completion", "minAttendancePct");
         checkNonNegative(policy, "renewal", "windowDaysBeforeEnd", "priorityHoldDays", "lowBalanceThreshold");
         validateReportSettings(policy.path("reportSettings"));

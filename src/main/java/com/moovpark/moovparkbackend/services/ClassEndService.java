@@ -1,0 +1,251 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.moovpark.moovparkbackend.dto.request.ClassEndRequests.CompleteRequest;
+import com.moovpark.moovparkbackend.dto.response.ClassEndResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEndReview;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.EnrollmentEvent;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.StudentClass;
+import com.moovpark.moovparkbackend.models.enums.ClassMode;
+import com.moovpark.moovparkbackend.models.enums.CompletionResult;
+import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
+import com.moovpark.moovparkbackend.repositories.ClassEndReviewRepository;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.EnrollmentEventRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+
+/**
+ * Kết thúc khoá (docs/VONG_DOI_HOC_VIEN_PLAN.md L4, §4.5): job mở đợt rà soát khi lớp theo khoá qua ngày kết thúc; học vụ
+ * xem chuyên cần từng học viên, đối chiếu ngưỡng {@code completion.minAttendancePct} của academic policy rồi chốt
+ * {@link CompletionResult}.
+ *
+ * <p>Chuyên cần = buổi có mặt / (buổi đã diễn ra − buổi nghỉ có phép). Buổi bị trung tâm huỷ không tính. Kết quả chốt không
+ * đổi trạng thái ghi danh (xem {@link StudentClass#getCompletionResult()}).</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class ClassEndService {
+
+    /** Ngưỡng chuyên cần khi trung tâm chưa công bố policy (khớp ví dụ trong plan §3.6). */
+    static final int DEFAULT_MIN_ATTENDANCE_PCT = 80;
+    /** Job chỉ mở đợt rà soát cho lớp kết thúc trong ngần này ngày gần đây, tránh phát sinh hàng loạt cho lớp quá cũ. */
+    static final int OPEN_LOOKBACK_DAYS = 60;
+
+    private final ClassRepository classRepository;
+    private final PartnerRepository partnerRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final StudentRepository studentRepository;
+    private final ClassEndReviewRepository reviewRepository;
+    private final EnrollmentEventRepository eventRepository;
+    private final AcademicPolicyService academicPolicies;
+    private final TenantClock clock;
+    private final EntityManager entityManager;
+
+    /** Mở đợt rà soát cho lớp theo khoá đã qua ngày kết thúc. Idempotent. @return số đợt mới mở */
+    @Transactional
+    public int openDueReviews(LocalDate today) {
+        int opened = 0;
+        for (ClassEntity clazz : classRepository.findEndedCohortWithoutReview(today.minusDays(OPEN_LOOKBACK_DAYS), today)) {
+            Integer root = rootOf(clazz);
+            if (root == null || !isEnded(clazz, root)) continue;
+            reviewRepository.save(ClassEndReview.builder().rootTenantId(root).classId(clazz.getId()).build());
+            opened++;
+        }
+        return opened;
+    }
+
+    /** Đóng lớp đã chốt kết quả quá {@code completion.autoCloseDays} ngày (0 / không đặt = không tự đóng). @return số lớp đã đóng */
+    @Transactional
+    public int autoCloseCompleted(LocalDateTime now) {
+        int closed = 0;
+        for (ClassEndReview review : reviewRepository.findAll()) {
+            if (!ClassEndReview.COMPLETED.equals(review.getStatus()) || review.getCompletedAt() == null) continue;
+            ClassEntity clazz = classRepository.findById(review.getClassId()).orElse(null);
+            if (clazz == null || clazz.isClosed()) continue;
+            int days = academicPolicies.intValue(review.getRootTenantId(), branchOf(clazz, review.getRootTenantId()),
+                    clazz.getCourseId(), "completion", "autoCloseDays", 0);
+            if (days > 0 && !review.getCompletedAt().plusDays(days).isAfter(now)) {
+                clazz.close();
+                classRepository.save(clazz);
+                closed++;
+            }
+        }
+        return closed;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PendingEnd> pending(Integer rootId, Integer branchId) {
+        List<PendingEnd> out = new ArrayList<>();
+        for (ClassEndReview review : reviewRepository.findByRootTenantIdAndStatusOrderByOpenedAtAsc(rootId, ClassEndReview.OPEN)) {
+            ClassEntity clazz = classRepository.findById(review.getClassId()).orElse(null);
+            if (clazz == null || (branchId != null && !branchId.equals(clazz.getPartnerId()))) continue;
+            long active = studentClassRepository.findByClassId(clazz.getId()).stream()
+                    .filter(sc -> sc.getStatus() == EnrollmentStatus.ACTIVE).count();
+            out.add(new PendingEnd(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), review.getStatus(),
+                    review.getOpenedAt(), (int) active));
+        }
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public EndReview review(Integer classId, Integer rootId, Integer branchId) {
+        ClassEntity clazz = classInScope(classId, rootId, branchId);
+        return buildReview(clazz, rootId);
+    }
+
+    @Transactional
+    public CompleteResult complete(Integer classId, CompleteRequest request, Integer rootId, Integer branchId, Integer actorUserId) {
+        ClassEntity clazz = classInScope(classId, rootId, branchId);
+        if (clazz.getClassMode() != ClassMode.COHORT) {
+            throw new BusinessException("CLASS_NOT_COHORT", "Only cohort classes have an end-of-course review.");
+        }
+        if (!isEnded(clazz, rootId)) {
+            throw new BusinessException("CLASS_NOT_ENDED", "The class has not reached its end date yet.");
+        }
+        Map<Integer, CompletionResult> overrides = request == null || request.overrides() == null ? Map.of() : request.overrides();
+        EndReview view = buildReview(clazz, rootId);
+        Set<Integer> known = new HashSet<>();
+        view.students().forEach(row -> known.add(row.studentId()));
+        for (Integer studentId : overrides.keySet()) {
+            if (!known.contains(studentId)) {
+                throw new BusinessException("STUDENT_NOT_IN_CLASS", "Student " + studentId + " is not an active student of this class.");
+            }
+        }
+
+        int completed = 0, notCompleted = 0, overridden = 0;
+        for (StudentEndRow row : view.students()) {
+            CompletionResult override = overrides.get(row.studentId());
+            CompletionResult result = override != null ? override : row.suggested();
+            boolean manual = override != null && override != row.suggested();
+            StudentClass sc = studentClassRepository.findByStudentIdAndClassId(row.studentId(), classId).orElseThrow();
+            CompletionResult previous = sc.getCompletionResult();
+            sc.setCompletionResult(result);
+            sc.setCompletedAt(LocalDateTime.now());
+            sc.setCompletionDetail(detail(row, view.minAttendancePct(), manual, request == null ? null : request.note()));
+            studentClassRepository.save(sc);
+            if (previous != result) {
+                eventRepository.save(EnrollmentEvent.builder().studentId(sc.getStudentId()).classId(classId)
+                        .eventType(result == CompletionResult.COMPLETED ? EnrollmentEvent.COMPLETED : EnrollmentEvent.NOT_COMPLETED)
+                        .fromStatus(sc.getStatus()).toStatus(sc.getStatus())
+                        .reason(manual ? (request == null ? null : request.note()) : null)
+                        .actorUserId(actorUserId).registrationRequestId(sc.getRegistrationRequestId()).build());
+            }
+            if (result == CompletionResult.COMPLETED) completed++; else notCompleted++;
+            if (manual) overridden++;
+        }
+
+        ClassEndReview review = reviewRepository.findByClassId(classId)
+                .orElseGet(() -> ClassEndReview.builder().rootTenantId(rootId).classId(classId).build());
+        review.setStatus(ClassEndReview.COMPLETED);
+        review.setCompletedAt(LocalDateTime.now());
+        review.setCompletedByUserId(actorUserId);
+        ObjectNode summary = JsonNodeFactory.instance.objectNode();
+        summary.put("completed", completed).put("notCompleted", notCompleted).put("overridden", overridden)
+                .put("minAttendancePct", view.minAttendancePct());
+        review.setSummary(summary);
+        reviewRepository.save(review);
+        return new CompleteResult(classId, completed, notCompleted, overridden);
+    }
+
+    // ───────────────────────── nội bộ ─────────────────────────
+
+    private EndReview buildReview(ClassEntity clazz, Integer rootId) {
+        int minPct = academicPolicies.intValue(rootId, branchOf(clazz, rootId), clazz.getCourseId(),
+                "completion", "minAttendancePct", DEFAULT_MIN_ATTENDANCE_PCT);
+        int held = heldSessions(clazz.getId(), clock.today(rootId));
+        Map<Integer, int[]> stats = attendanceStats(clazz.getId());
+        List<StudentEndRow> rows = new ArrayList<>();
+        for (StudentClass sc : studentClassRepository.findByClassId(clazz.getId())) {
+            if (sc.getStatus() != EnrollmentStatus.ACTIVE) continue;
+            Student student = studentRepository.findById(sc.getStudentId()).orElse(null);
+            int[] s = stats.getOrDefault(sc.getStudentId(), new int[]{0, 0});
+            int attended = s[0], excused = s[1];
+            int due = held - excused;
+            Double pct = due > 0 ? Math.round(attended * 1000.0 / due) / 10.0 : null;
+            boolean meets = pct == null || pct >= minPct;
+            CompletionResult suggested = meets ? CompletionResult.COMPLETED : CompletionResult.NOT_COMPLETED;
+            boolean overridden = sc.getCompletionResult() != null && sc.getCompletionDetail() != null
+                    && sc.getCompletionDetail().path("overridden").asBoolean(false);
+            rows.add(new StudentEndRow(sc.getStudentId(), student == null ? null : student.getFullName(), attended, excused,
+                    held, pct, meets, suggested, sc.getCompletionResult(), sc.getCompletedAt(), overridden));
+        }
+        rows.sort(Comparator.comparing(StudentEndRow::studentName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+        ClassEndReview r = reviewRepository.findByClassId(clazz.getId()).orElse(null);
+        return new EndReview(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), isEnded(clazz, rootId), clazz.isClosed(),
+                r == null ? null : r.getStatus(), r == null ? null : r.getOpenedAt(), r == null ? null : r.getCompletedAt(),
+                minPct, held, rows);
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode detail(StudentEndRow row, int minPct, boolean manual, String note) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("attended", row.attended()).put("excused", row.excused()).put("held", row.held())
+                .put("minAttendancePct", minPct).put("overridden", manual);
+        if (row.attendancePct() != null) node.put("attendancePct", row.attendancePct());
+        node.put("suggested", row.suggested().name());
+        if (note != null && !note.isBlank()) node.put("note", note);
+        return node;
+    }
+
+    private int heldSessions(Integer classId, LocalDate today) {
+        Number n = (Number) entityManager.createNativeQuery(
+                "SELECT COUNT(*) FROM class_schedules WHERE class_id = :classId AND COALESCE(status, 'SCHEDULED') <> 'CANCELLED' AND date <= :today")
+                .setParameter("classId", classId).setParameter("today", today).getSingleResult();
+        return n.intValue();
+    }
+
+    /** student_id → [có mặt (kể cả đi muộn), nghỉ có phép] trên các buổi của chính lớp, bỏ buổi đã huỷ. */
+    private Map<Integer, int[]> attendanceStats(Integer classId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                SELECT a.student_id,
+                       COUNT(*) FILTER (WHERE a.status IN ('PRESENT', 'LATE')),
+                       COUNT(*) FILTER (WHERE a.status IN ('LEAVE_APPROVED', 'LEAVE_REQUESTED'))
+                FROM attendances a JOIN class_schedules s ON s.id = a.class_schedule_id
+                WHERE s.class_id = :classId AND COALESCE(s.status, 'SCHEDULED') <> 'CANCELLED'
+                GROUP BY a.student_id
+                """).setParameter("classId", classId).getResultList();
+        Map<Integer, int[]> out = new HashMap<>();
+        for (Object[] r : rows) out.put(((Number) r[0]).intValue(), new int[]{((Number) r[1]).intValue(), ((Number) r[2]).intValue()});
+        return out;
+    }
+
+    private boolean isEnded(ClassEntity clazz, Integer rootId) {
+        return clazz.getEndDate() != null && clazz.getEndDate().isBefore(clock.today(rootId));
+    }
+
+    private Integer rootOf(ClassEntity clazz) {
+        return partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+    }
+
+    private static Integer branchOf(ClassEntity clazz, Integer rootId) {
+        return rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
+    }
+
+    private ClassEntity classInScope(Integer classId, Integer rootId, Integer branchId) {
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
+        Integer root = rootOf(clazz);
+        if (!rootId.equals(root) || (branchId != null && !branchId.equals(clazz.getPartnerId()))) {
+            throw new ResourceNotFoundException("Class not found: " + classId);
+        }
+        return clazz;
+    }
+}

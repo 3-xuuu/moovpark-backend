@@ -57,6 +57,22 @@ public class StudentClass {
     @Column(name = "status_reason", length = 500)
     private String statusReason;
 
+    /**
+     * Kết quả hoàn thành khoá (V63); null = chưa chốt. Cố ý KHÔNG đổi {@link #status}: học viên vẫn ACTIVE trong lớp để
+     * phiếu cuối kỳ, chứng chỉ và điểm danh còn đọc được.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "completion_result", length = 16)
+    private com.moovpark.moovparkbackend.models.enums.CompletionResult completionResult;
+
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
+    /** Số liệu lúc chốt: chuyên cần, ngưỡng, có được học vụ ghi đè không. */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "completion_detail", columnDefinition = "jsonb")
+    private com.fasterxml.jackson.databind.JsonNode completionDetail;
+
     /** Đơn đăng ký đã đưa học viên vào lớp (nullable: nhập Excel, chuyển dữ liệu, dòng cũ). */
     @Column(name = "registration_request_id")
     private Integer registrationRequestId;

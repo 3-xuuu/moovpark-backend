@@ -33,6 +33,9 @@ public class EnrollmentEvent {
     public static final String UNFROZEN = "UNFROZEN";
     /** Chuyển sang lớp khác: dòng của lớp cũ ghi sự kiện này thay cho WITHDRAWN. */
     public static final String TRANSFERRED = "TRANSFERRED";
+    /** Chốt kết quả cuối khoá (V63); trạng thái ghi danh không đổi. */
+    public static final String COMPLETED = "COMPLETED";
+    public static final String NOT_COMPLETED = "NOT_COMPLETED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

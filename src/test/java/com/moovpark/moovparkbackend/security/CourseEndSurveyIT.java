@@ -111,4 +111,26 @@ class CourseEndSurveyIT extends RoleAuditTestSupport {
         assertThatThrownBy(() -> surveyService.answer(surveyId, parentId,
                 new CourseEndSurveyService.Answer(4, 4, "MAYBE", null), later)).isInstanceOf(BusinessException.class);
     }
+
+    @Test
+    void cohortClassSendsSurveyAfterItsEndDateWithoutBeingClosed() {
+        LocalDateTime now = LocalDateTime.now();
+        Partner root = rootCenter("survey-end-date");
+        User parentUser = parentOf(root);
+        Integer parentId = parentRepository.findByUserId(parentUser.getId()).orElseThrow().getId();
+        Student child = studentOf(root, parentId);
+        ClassEntity ended = classOf(root);
+        ended.setEndDate(now.toLocalDate().minusDays(1));
+        classRepository.save(ended);
+        ClassEntity stillRunning = classOf(root);
+        stillRunning.setEndDate(now.toLocalDate().plusDays(3));
+        classRepository.save(stillRunning);
+        enrollStudent(child, ended);
+        enrollStudent(child, stillRunning);
+
+        surveyService.sendForRecentlyClosedClasses(now);
+
+        assertThat(surveyService.pendingForParent(parentId, now)).singleElement()
+                .satisfies(item -> assertThat(item.classId()).isEqualTo(ended.getId()));
+    }
 }

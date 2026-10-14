@@ -19,6 +19,17 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
      * Chỉ dùng ở {@code RegistrationServiceImpl.approve}; không giữ khoá lâu vì transaction duyệt rất ngắn.
      */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    /** Lớp theo khoá đã qua ngày kết thúc (trong {@code since}..{@code before}), chưa đóng, chưa có đợt rà soát cuối khoá (L4). */
+    @Query("""
+            SELECT c FROM ClassEntity c
+            WHERE c.classMode = com.moovpark.moovparkbackend.models.enums.ClassMode.COHORT
+              AND c.endDate IS NOT NULL AND c.endDate >= :since AND c.endDate < :before
+              AND c.closedAt IS NULL
+              AND NOT EXISTS (SELECT 1 FROM ClassEndReview r WHERE r.classId = c.id)
+            """)
+    List<ClassEntity> findEndedCohortWithoutReview(@Param("since") java.time.LocalDate since,
+                                                   @Param("before") java.time.LocalDate before);
+
     @Query("SELECT c FROM ClassEntity c WHERE c.id = :id")
     Optional<ClassEntity> findByIdForUpdate(@Param("id") Integer id);
 
