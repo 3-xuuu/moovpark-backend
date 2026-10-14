@@ -53,6 +53,8 @@ public class PeriodReportController {
     private final ReportTemplateService templateService;
     private final ReportTemplatePdfService pdfService;
     private final PeriodReportGridService gridService;
+    private final com.moovpark.moovparkbackend.services.ReportLayoutService layoutService;
+    private final com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService layoutPdfService;
 
     // ─── Soạn ───
 
@@ -156,8 +158,7 @@ public class PeriodReportController {
     public ResponseEntity<byte[]> pdf(@PathVariable Integer id, @RequestParam(required = false) String lang,
                                       @AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
-        ReportDetail detail = reportService.pdfView(id, actorOf(user), lang);
-        return pdfResponse(id, detail, ctx.rootId(), lang);
+        return pdfResponse(id, renderWorking(id, actorOf(user), ctx.rootId(), lang));
     }
 
     // ─── Hàng loạt ───
@@ -211,7 +212,7 @@ public class PeriodReportController {
         try (var zip = new java.util.zip.ZipOutputStream(out)) {
             for (PeriodReportSummary summary : reportService.listByPeriod(periodId, classId, actor)) {
                 if (summary.status() != com.moovpark.moovparkbackend.models.enums.ReportStatus.APPROVED) continue;
-                byte[] pdf = renderPdf(reportService.pdfView(summary.id(), actor, lang), ctx.rootId(), lang);
+                byte[] pdf = renderWorking(summary.id(), actor, ctx.rootId(), lang);
                 String name = (summary.studentName() == null ? "student" : summary.studentName().replaceAll("[^\\p{L}\\p{N}._-]+", "_"))
                         + "-" + summary.id() + ".pdf";
                 zip.putNextEntry(new java.util.zip.ZipEntry(name));
@@ -276,7 +277,7 @@ public class PeriodReportController {
         requireOwnChild(id, user);
         ReportDetail detail = reportService.pdfViewReleased(id, lang);
         var student = callerContextService.requireStudent(callerContextService.resolve(user), detail.studentId());
-        return pdfResponse(id, detail, student.getRootTenantId(), lang);
+        return pdfResponse(id, renderReleased(id, detail, student.getRootTenantId(), lang));
     }
 
     // ─── Helpers ───
@@ -303,8 +304,29 @@ public class PeriodReportController {
         return pdfService.renderReport(detail, template, lang);
     }
 
-    private ResponseEntity<byte[]> pdfResponse(Integer id, ReportDetail detail, Integer rootTenantId, String lang) {
-        byte[] pdf = renderPdf(detail, rootTenantId, lang);
+    /**
+     * Nội dung đang sửa → PDF: trung tâm có layout khối đang công bố thì in theo layout (khổ giấy, chiều chữ, song ngữ…), chưa có thì
+     * dùng bộ dựng cũ theo mẫu {@code ReportTemplate}.
+     */
+    private byte[] renderWorking(Integer id, ReportActor actor, Integer rootTenantId, String lang) {
+        var layout = layoutService.active(rootTenantId);
+        if (layout.isPresent()) {
+            String primary = com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService.primaryOf(layout.get(), lang);
+            return layoutPdfService.render(layout.get(), reportService.layoutView(id, actor, primary), lang);
+        }
+        return renderPdf(reportService.pdfView(id, actor, lang), rootTenantId, lang);
+    }
+
+    private byte[] renderReleased(Integer id, ReportDetail legacy, Integer rootTenantId, String lang) {
+        var layout = layoutService.active(rootTenantId);
+        if (layout.isPresent()) {
+            String primary = com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService.primaryOf(layout.get(), lang);
+            return layoutPdfService.render(layout.get(), reportService.layoutViewReleased(id, primary), lang);
+        }
+        return renderPdf(legacy, rootTenantId, lang);
+    }
+
+    private ResponseEntity<byte[]> pdfResponse(Integer id, byte[] pdf) {
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"report-card-" + id + ".pdf\"")

@@ -686,6 +686,11 @@ public class Endpoints {
             "/api/custom-field-defs", "/api/custom-field-defs/**",
     };
 
+    /** Layout học bạ dạng khối (H3): học vụ / chủ đọc, chỉ trung tâm mẹ ghi (siết trong controller). */
+    public static final String[] REPORT_LAYOUT_ROUTES = {
+            "/api/report-layouts", "/api/report-layouts/**",
+    };
+
     public static final String[] ACADEMIC_POLICY_ROUTES = {
             "/api/report-packs", "/api/report-packs/**",
             "/api/academic-policies", "/api/academic-policies/**",

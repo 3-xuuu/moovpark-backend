@@ -148,6 +148,18 @@ public class CustomFieldService {
         return out;
     }
 
+    /** Định nghĩa của các trường có giá trị trong {@code values}, theo thứ tự trung tâm đặt — cho renderer layout. */
+    @Transactional(readOnly = true)
+    public List<CustomFieldDef> definitionsWithValues(Integer rootId, Map<String, Object> values) {
+        if (values == null || values.isEmpty()) return List.of();
+        return repository.findByRootTenantIdAndScopeOrderBySortOrderAscIdAsc(rootId, SCOPE_REPORT).stream()
+                .filter(d -> values.get(d.getCode()) != null).toList();
+    }
+
+    public String displayValue(CustomFieldDef def, Object value, String lang) {
+        return display(def, value, lang);
+    }
+
     // ───────────────────────── nội bộ ─────────────────────────
 
     private Object coerce(CustomFieldDef def, Object raw) {

@@ -96,6 +96,12 @@ public interface PeriodReportService {
     /** Bản đã phát hành (phụ huynh). 404 nếu chưa phát hành. */
     ReportDetail pdfViewReleased(Integer id, String lang);
 
+    /** Dữ liệu cho renderer layout: nội dung ĐANG SỬA (nhân sự / giáo viên xem trước khi duyệt). */
+    ReportLayoutData layoutView(Integer id, ReportActor actor, String lang);
+
+    /** Dữ liệu cho renderer layout: bản đã phát hành (phụ huynh). 404 nếu chưa phát hành. */
+    ReportLayoutData layoutViewReleased(Integer id, String lang);
+
     /** Mã học viên của phiếu — controller dùng để kiểm phụ huynh có phải cha mẹ của học viên đó không. */
     Integer studentIdOf(Integer id);
 }

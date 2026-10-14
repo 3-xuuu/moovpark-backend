@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AssessmentAutoValueService;
 import com.moovpark.moovparkbackend.services.AssessmentFrameworkService;
 import com.moovpark.moovparkbackend.services.CustomFieldService;
+import com.moovpark.moovparkbackend.services.ReportLayoutData;
 import com.moovpark.moovparkbackend.services.PeriodReportService;
 import com.moovpark.moovparkbackend.services.StudentScopeGuard;
 import lombok.RequiredArgsConstructor;
@@ -458,6 +459,76 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         ReportRevision snapshot = revisionRepository.findByReportIdAndRevisionNo(r.getId(), r.getPublishedRevisionNo())
                 .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
         return legacyDetail(r, snapshot.getContent(), ReportStatus.APPROVED.name(), lang);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportLayoutData layoutView(Integer id, ReportActor actor, String lang) {
+        PeriodReport r = loadForRead(id, actor);
+        return layoutData(r, liveContent(r), lang);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportLayoutData layoutViewReleased(Integer id, String lang) {
+        PeriodReport r = reportRepository.findLiveById(id)
+                .filter(rep -> rep.isReleasedAt(LocalDateTime.now()))
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+        ReportRevision snapshot = revisionRepository.findByReportIdAndRevisionNo(r.getId(), r.getPublishedRevisionNo())
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+        return layoutData(r, snapshot.getContent(), lang);
+    }
+
+    /**
+     * Dữ liệu phiếu cho renderer layout. Nhãn giữ bản đồ đa ngôn ngữ (để in song ngữ); giá trị định dạng theo {@code lang} (ngôn ngữ
+     * chính). Phiếu theo mẫu cũ (không khung) đưa các dòng kết quả cũ vào bảng điểm.
+     */
+    private ReportLayoutData layoutData(PeriodReport r, ReportRevision.Content c, String lang) {
+        AcademicPeriod period = periodOf(r);
+        ClassEntity clazz = classRepository.findById(r.getClassId()).orElse(null);
+        Student student = studentRepository.findById(r.getStudentId()).orElse(null);
+        Teacher teacher = r.getTeacherId() == null ? null : teacherRepository.findById(r.getTeacherId()).orElse(null);
+        Integer programId = programOfClass(r.getClassId());
+        String programName = programId == null ? null : programRepository.findById(programId).map(AcademicProgram::getName).orElse(null);
+        String center = partnerRepository.findById(r.getRootTenantId()).map(Partner::getName).orElse(null);
+
+        List<ReportLayoutData.Row> items = new ArrayList<>();
+        List<ReportLayoutData.Row> classifications = new ArrayList<>();
+        if (c.getFrameworkId() != null && c.getFrameworkResults() != null) {
+            FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), c.getFrameworkId());
+            layoutItems(definition, definition.items(), c.getFrameworkResults(), lang, 0, items);
+            for (FrameworkDefinition.Classification set : definition.classifications()) {
+                AssessmentEngine.ClassificationResult result = c.getFrameworkResults().classifications().get(set.code());
+                if (result == null) continue;
+                String label = pick(result.label(), lang);
+                classifications.add(new ReportLayoutData.Row(0, set.label() == null ? Map.of("en", set.code()) : set.label(),
+                        label == null ? result.level() : label));
+            }
+        } else if (c.getResults() != null) {
+            for (Report.ReportDetailInfo info : c.getResults()) {
+                items.add(new ReportLayoutData.Row(0, Map.of("en", info.getLabel() == null ? "" : info.getLabel()),
+                        info.getValue() == null ? "—" : info.getValue()));
+            }
+        }
+        List<ReportLayoutData.Row> custom = new ArrayList<>();
+        for (CustomFieldDef def : customFieldService.definitionsWithValues(r.getRootTenantId(), c.getCustomFields())) {
+            custom.add(new ReportLayoutData.Row(0, def.getLabel(), customFieldService.displayValue(def, c.getCustomFields().get(def.getCode()), lang)));
+        }
+        return new ReportLayoutData(center, student == null ? null : student.getFullName(), clazz == null ? null : clazz.getClassName(),
+                programName, teacher == null ? null : teacher.getFullName(), period.getNameI18n(), c.getLevel(), c.getComment(),
+                items, classifications, custom, c.getAiStrengths(), c.getAiImprovements(), c.getAiNextSteps(),
+                r.getReleasedAt() == null ? null : r.getReleasedAt().toLocalDate());
+    }
+
+    private void layoutItems(FrameworkDefinition.Definition definition, List<FrameworkDefinition.Item> items, AssessmentEngine.Output out,
+                             String lang, int depth, List<ReportLayoutData.Row> rows) {
+        for (FrameworkDefinition.Item item : items) {
+            if (item.type() == FrameworkDefinition.ItemType.COMMENT) continue;
+            AssessmentEngine.ItemResult result = out.items().get(item.code());
+            rows.add(new ReportLayoutData.Row(depth, item.name() == null || item.name().isEmpty() ? Map.of("en", item.code()) : item.name(),
+                    valueText(definition, item, result, lang)));
+            layoutItems(definition, item.children(), out, lang, depth + 1, rows);
+        }
     }
 
     /**

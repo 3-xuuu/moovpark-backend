@@ -491,6 +491,30 @@ class PeriodReportIT extends RoleAuditTestSupport {
         assertThat(released.at("/0/customFields/1/value/en").asText()).as("select shows its option label").isEqualTo("Club");
     }
 
+    @Autowired com.moovpark.moovparkbackend.services.ReportLayoutService layoutService;
+
+    @Test
+    @DisplayName("H3: trung tâm có layout khối đang công bố thì PDF phiếu kỳ in theo layout (ngôn ngữ chính + phụ), chưa có thì giữ bộ dựng cũ")
+    void activeLayoutDrivesThePdf() throws Exception {
+        Fixture f = new Fixture(1, "ON_APPROVE");
+        int id = idOf(send(post("/api/period-reports"), f.teacher, f.createJson("Good term")));
+
+        MvcResult legacy = send(get("/api/period-reports/" + id + "/report.pdf"), f.teacher, null);
+        assertThat(status(legacy)).isEqualTo(200);
+
+        var doc = (com.fasterxml.jackson.databind.node.ObjectNode) layoutService.defaultLayout();
+        doc.set("locale", JSON.readTree("{\"primary\":\"vi\",\"secondary\":\"en\",\"mode\":\"STACKED\"}"));
+        var layout = layoutService.create(f.root.getId(), null, "Card", doc);
+        layoutService.publish(f.root.getId(), null, layout.getId());
+
+        MvcResult styled = send(get("/api/period-reports/" + id + "/report.pdf"), f.teacher, null);
+        assertThat(status(styled)).isEqualTo(200);
+        try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.pdmodel.PDDocument.load(styled.getResponse().getContentAsByteArray())) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(pdf);
+            assertThat(text).contains("Học viên").contains("Student").contains("Good term");
+        }
+    }
+
     @Autowired com.moovpark.moovparkbackend.services.PeriodReportService periodReportService;
 
     private com.moovpark.moovparkbackend.services.PeriodReportService periodReportServiceBean() {
