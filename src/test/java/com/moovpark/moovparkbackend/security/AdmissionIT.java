@@ -17,9 +17,11 @@ import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.LeadActivityRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.LeadStageEventRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PlacementTestRepository;
 import com.moovpark.moovparkbackend.repositories.TrialBookingRepository;
 import com.moovpark.moovparkbackend.services.LeadFunnelService;
+import com.moovpark.moovparkbackend.services.MoovPassService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,7 +54,9 @@ class AdmissionIT extends RoleAuditTestSupport {
     @Autowired LeadActivityRepository activityRepository;
     @Autowired PlacementTestRepository placementTestRepository;
     @Autowired TrialBookingRepository trialBookingRepository;
+    @Autowired MoovPassKeyRepository moovPassKeyRepository;
     @Autowired LeadFunnelService funnel;
+    @Autowired MoovPassService moovPassService;
 
     private static final String FRAMEWORK = """
             {"scales":[{"code":"ten","kind":"NUMERIC","direction":"HIGHER_IS_BETTER","min":0,"max":10}],
@@ -174,6 +178,9 @@ class AdmissionIT extends RoleAuditTestSupport {
     @DisplayName("L3: chấm test theo khung → BE tính điểm tổng + xếp loại, điểm sai khung bị từ chối cả lô, test không khung gửi điểm theo mục → 400")
     void placementTestWithFramework() throws Exception {
         Setup s = new Setup();
+        s.course.setLevel("upper");
+        s.course.setLevelOrder(2);
+        courseRepository.save(s.course);
         int frameworkId = json(send(post("/api/assessment-frameworks"), s.owner,
                 "{\"name\":\"Placement " + uid() + "\",\"courseId\":" + s.course.getId() + ",\"definition\":" + FRAMEWORK + "}")).get("id").asInt();
         assertThat(status(send(post("/api/assessment-frameworks/" + frameworkId + "/publish"), s.owner, null))).isEqualTo(200);
@@ -195,6 +202,7 @@ class AdmissionIT extends RoleAuditTestSupport {
         var calc = placementTestRepository.findById(withFw).orElseThrow().getResultCalc();
         assertThat(calc.items().get("overall").score()).isEqualByComparingTo("7");
         assertThat(calc.classifications().get("level").level()).isEqualTo("upper");
+        assertThat(json(ok).get("suggestedCourses")).anyMatch(n -> n.get("courseId").asInt() == s.course.getId());
 
         MvcResult noFw = send(put("/api/admissions/placement-tests/" + withoutFw + "/result"), s.sales,
                 "{\"entries\":[{\"item\":\"listening\",\"score\":8}]}");
@@ -263,6 +271,8 @@ class AdmissionIT extends RoleAuditTestSupport {
                 "{\"scheduleId\":" + slot.getId() + "}");
         assertThat(status(booked)).as(body(booked)).isEqualTo(200);
         assertThat(json(booked).get("status").asText()).isEqualTo("BOOKED");
+        assertThat(json(booked).get("entryPassCode").asText()).hasSize(10);
+        assertThat(json(booked).get("entryPassQr").asText()).isNotBlank();
         assertThat(stageOf(s.lead)).isEqualTo(LeadStage.TRIAL);
 
         // Cùng buổi lần hai và buổi thứ hai đều bị chặn: mỗi lead một lượt học thử miễn phí.
@@ -275,6 +285,7 @@ class AdmissionIT extends RoleAuditTestSupport {
         // Huỷ thì được đặt lại buổi khác.
         int bookingId = json(booked).get("id").asInt();
         assertThat(status(send(delete("/api/admissions/trial-bookings/" + bookingId), s.sales, null))).isEqualTo(200);
+        assertThat(moovPassKeyRepository.findByTrialBookingId(bookingId).orElseThrow().isRevoked()).isTrue();
         MvcResult rebook = send(post("/api/admissions/leads/" + s.lead.getId() + "/trial-bookings"), s.sales,
                 "{\"scheduleId\":" + second.getId() + "}");
         assertThat(status(rebook)).as(body(rebook)).isEqualTo(200);
@@ -354,6 +365,26 @@ class AdmissionIT extends RoleAuditTestSupport {
         assertThat(status(send(get("/api/admissions/schedules/" + slot.getId() + "/trial-bookings"), otherTeacher, null))).isEqualTo(403);
     }
 
+    @Test
+    @DisplayName("L3: thẻ học thử chỉ quét đúng ngày, dùng một lần và tự ghi nhận có mặt")
+    void trialEntryPassChecksInOnce() throws Exception {
+        Setup s = new Setup();
+        ClassEntity clazz = s.trialClass(5, true);
+        ClassSchedule slot = s.session(clazz, LocalDateTime.of(LocalDate.now(), LocalTime.of(23, 59)));
+        MvcResult response = send(post("/api/admissions/leads/" + s.lead.getId() + "/trial-bookings"), s.sales,
+                "{\"scheduleId\":" + slot.getId() + "}");
+        assertThat(status(response)).as(body(response)).isEqualTo(200);
+        JsonNode booked = json(response);
+        int bookingId = booked.get("id").asInt();
+        String code = booked.get("entryPassCode").asText();
+        Integer staffId = staffRepository.findByUserId(s.reception.getId()).orElseThrow().getId();
+
+        assertThat(moovPassService.checkIn(code, staffId, clazz.getId()).success()).isTrue();
+        assertThat(trialBookingRepository.findById(bookingId).orElseThrow().getStatus())
+                .isEqualTo(TrialBookingStatus.ATTENDED);
+        assertThat(moovPassService.checkIn(code, staffId, clazz.getId()).success()).isFalse();
+    }
+
     // ───────────────────────── công khai ─────────────────────────
 
     @Test
@@ -389,6 +420,8 @@ class AdmissionIT extends RoleAuditTestSupport {
         MvcResult ok = send(post(path), null, "{\"parentName\":\"Mai\",\"parentPhone\":\"0900000003\",\"childName\":\"Bi\","
                 + "\"scheduleId\":" + slot.getId() + "}");
         assertThat(status(ok)).as(body(ok)).isEqualTo(200);
+        assertThat(json(ok).get("entryPassCode").asText()).hasSize(10);
+        assertThat(json(ok).get("entryPassQr").asText()).isNotBlank();
         assertThat(leadRepository.count()).isEqualTo(leadsBefore + 1);
         var booking = trialBookingRepository.findById(json(ok).get("bookingId").asInt()).orElseThrow();
         Lead created = leadRepository.findById(booking.getLeadId()).orElseThrow();

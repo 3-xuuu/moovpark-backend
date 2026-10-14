@@ -54,6 +54,10 @@ public class MoovPassKey extends BaseEntity {
     @Column(name = "registration_request_id")
     private Integer registrationRequestId;
 
+    /** Trial booking that owns this single-use entry pass. */
+    @Column(name = "trial_booking_id")
+    private Integer trialBookingId;
+
     /** Tên trẻ free-text — Entry/Day Pass bán tại quầy (không có student FK). */
     @Column(name = "child_name", length = 200)
     private String childName;

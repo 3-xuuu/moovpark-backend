@@ -15,6 +15,8 @@ import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.enums.AttendanceSource;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.moovpark.moovparkbackend.models.enums.MoovPassSource;
+import com.moovpark.moovparkbackend.models.enums.TrialBookingStatus;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
@@ -57,6 +59,7 @@ public class MoovPassServiceImpl implements MoovPassService {
     private final DelegationGuard delegationGuard;
     private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
+    private final TrialBookingRepository trialBookingRepository;
 
     private static final int PASS_TYPE_ENTRY = 1;
     private static final int PASS_TYPE_CLASS = 2;
@@ -456,6 +459,19 @@ public class MoovPassServiceImpl implements MoovPassService {
             return failure("This pass does not belong to this partner or its parent.");
         }
 
+        if (key.getSource() == MoovPassSource.TRIAL_BOOKING) {
+            var trial = key.getTrialBookingId() == null ? null
+                    : trialBookingRepository.findByIdForUpdate(key.getTrialBookingId()).orElse(null);
+            if (trial == null || trial.getStatus() != TrialBookingStatus.BOOKED) {
+                return failure("This trial pass is no longer active.");
+            }
+            ClassSchedule schedule = classScheduleRepository.findById(trial.getClassScheduleId()).orElse(null);
+            LocalDate today = LocalDate.now(zone);
+            if (schedule == null || !today.equals(schedule.getDate())) {
+                return failure("This trial pass is valid only on the scheduled trial date.");
+            }
+        }
+
         if (key.isTimeExpired()) {
             return failure("This entry pass has expired (30-day shelf-life reached).");
         }
@@ -495,6 +511,15 @@ public class MoovPassServiceImpl implements MoovPassService {
 
         moovPassKeyRepository.save(key);
         scanLogRepository.save(scanLog);
+
+        if (key.getSource() == MoovPassSource.TRIAL_BOOKING && key.getTrialBookingId() != null) {
+            trialBookingRepository.findByIdForUpdate(key.getTrialBookingId()).ifPresent(trial -> {
+                if (trial.getStatus() == TrialBookingStatus.BOOKED) {
+                    trial.setStatus(TrialBookingStatus.ATTENDED);
+                    trialBookingRepository.save(trial);
+                }
+            });
+        }
 
         return success("Check-in successful.", key);
     }

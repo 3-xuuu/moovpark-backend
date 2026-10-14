@@ -16,6 +16,8 @@ public final class AdmissionResponses {
 
     private AdmissionResponses() {}
 
+    public record CourseSuggestion(Integer courseId, String courseTitle, String level, Integer levelOrder) {}
+
     public record PlacementTestDto(
             Integer id,
             Integer leadId,
@@ -36,6 +38,7 @@ public final class AdmissionResponses {
             Map<String, String> certificate,
             Integer recommendedCourseId,
             String recommendedCourseTitle,
+            List<CourseSuggestion> suggestedCourses,
             LocalDate validUntil,
             /** Đã quá hạn dùng để xếp lớp. */
             boolean expired,
@@ -71,8 +74,10 @@ public final class AdmissionResponses {
             String teacherFeedback,
             Integer recommendedCourseId,
             String recommendedCourseTitle,
+            String entryPassCode,
+            String entryPassQr,
             LocalDateTime feedbackAt
     ) {}
 
-    public record PublicTrialBookingResult(Integer bookingId, TrialSlot slot) {}
+    public record PublicTrialBookingResult(Integer bookingId, TrialSlot slot, String entryPassCode, String entryPassQr) {}
 }

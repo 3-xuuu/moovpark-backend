@@ -42,6 +42,12 @@ public class EnrollmentExitPolicy {
     }
 
     public Suggestion suggest(BigDecimal paid, int totalSessions, int usedSessions, int remainingSessions) {
+        return suggest(paid, totalSessions, usedSessions, remainingSessions,
+                creditMinRemainingPercent, adminFeePercent);
+    }
+
+    public Suggestion suggest(BigDecimal paid, int totalSessions, int usedSessions, int remainingSessions,
+                              int creditMinRemainingPercent, int adminFeePercent) {
         if (paid.signum() <= 0) {
             return new Suggestion(BigDecimal.ZERO, Rule.NOTHING_PAID);
         }
@@ -57,4 +63,7 @@ public class EnrollmentExitPolicy {
                 .setScale(2, RoundingMode.DOWN);
         return new Suggestion(unused.min(paid), Rule.UNUSED_SESSIONS);
     }
+
+    int defaultCreditMinRemainingPercent() { return creditMinRemainingPercent; }
+    int defaultAdminFeePercent() { return adminFeePercent; }
 }

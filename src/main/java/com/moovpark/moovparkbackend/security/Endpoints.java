@@ -680,6 +680,11 @@ public class Endpoints {
             "/api/assessment-frameworks", "/api/assessment-frameworks/**",
     };
 
+    public static final String[] ACADEMIC_POLICY_ROUTES = {
+            "/api/report-packs", "/api/report-packs/**",
+            "/api/academic-policies", "/api/academic-policies/**",
+    };
+
     /**
      * Phiếu kỳ — học bạ (H1). Nhân sự học vụ, chủ và giáo viên soạn / duyệt; phụ huynh đọc qua {@code /api/app/period-reports}
      * (đã thuộc MOBILE_APP_ROUTES). Từng thao tác siết thêm bằng {@code @PreAuthorize} và kiểm persona trong service.

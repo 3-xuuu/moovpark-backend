@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 
@@ -219,8 +221,14 @@ class StudentLifecycleDayZeroIT extends RoleAuditTestSupport {
         registrationRequestRepository.save(RegistrationRequest.builder()
                 .studentId(student.getId()).classId(clazz.getId()).parentId(parent.getId())
                 .partnerId(root.getId()).status(RegistrationStatus.CANCELLED).rejectedReason("Wrong age").build());
+        MvcResult terms = mockMvc.perform(get("/api/app/registrations/terms")
+                        .param("parentId", parent.getId().toString()).param("studentId", student.getId().toString())
+                        .param("classId", clazz.getId().toString()).header("Authorization", bearer(parentUser)))
+                .andReturn();
+        String termsVersion = new ObjectMapper().readTree(body(terms)).get("version").asText();
         String body = "{\"studentId\":" + student.getId() + ",\"classId\":" + clazz.getId()
-                + ",\"parentId\":" + parent.getId() + "}";
+                + ",\"parentId\":" + parent.getId() + ",\"termsAccepted\":true,\"termsVersion\":\""
+                + termsVersion + "\"}";
 
         int first = mockMvc.perform(post("/api/app/registrations").contentType(MediaType.APPLICATION_JSON)
                         .content(body).header("Authorization", bearer(parentUser)))

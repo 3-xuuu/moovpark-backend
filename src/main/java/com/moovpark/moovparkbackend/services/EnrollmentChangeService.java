@@ -67,6 +67,7 @@ public class EnrollmentChangeService {
     private final StudentRepository studentRepository;
     private final EnrollmentNotifier notifier;
     private final MakeupService makeupService;
+    private final AcademicPolicyService academicPolicies;
 
     /** Hạn bảo lưu tối đa (ngày); 0 = không giới hạn. Tham số theo code cho tới khi có chính sách học vụ theo trung tâm. */
     @Value("${app.enrollment.freeze-max-days:90}")
@@ -92,7 +93,7 @@ public class EnrollmentChangeService {
         if (request.frozenUntil() != null && !request.frozenUntil().isAfter(today)) {
             throw new BusinessException("The hold end date must be in the future.");
         }
-        LocalDate until = freezeEnd(request, clazz, owner, today);
+        LocalDate until = freezeEnd(request, clazz, rootTenantId, branchId, owner, today);
         enrollmentService.freeze(request.studentId(), clazz.getId(), until, request.reason(), actorUserId);
         int locked = lockKeys(request.studentId(), clazz.getId(), MoovPassKey.REVOKE_REASON_FROZEN);
         seatWaitlistService.offerFreeSeats(clazz.getId());
@@ -108,18 +109,23 @@ public class EnrollmentChangeService {
      * Hạn bảo lưu cuối cùng: không nhập thì lấy hạn tối đa; vượt hạn tối đa hoặc quá số lần cho phép thì chỉ chủ trung tâm
      * được đi tiếp, bắt buộc có lý do.
      */
-    private LocalDate freezeEnd(FreezeRequest request, ClassEntity clazz, boolean owner, LocalDate today) {
+    private LocalDate freezeEnd(FreezeRequest request, ClassEntity clazz, Integer rootTenantId, Integer branchId,
+                                boolean owner, LocalDate today) {
+        int policyMaxDays = academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
+                "freeze", "maxDays", freezeMaxDays);
+        int policyMaxTimes = academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
+                "freeze", "maxTimes", freezeMaxTimes);
         LocalDate until = request.frozenUntil();
-        LocalDate latest = freezeMaxDays > 0 ? today.plusDays(freezeMaxDays) : null;
+        LocalDate latest = policyMaxDays > 0 ? today.plusDays(policyMaxDays) : null;
         if (until == null) until = latest;
         boolean tooLong = latest != null && until.isAfter(latest);
         int done = previousFreezes(request.studentId(), clazz.getId());
-        boolean tooMany = freezeMaxTimes > 0 && done >= freezeMaxTimes;
+        boolean tooMany = policyMaxTimes > 0 && done >= policyMaxTimes;
         if (!tooLong && !tooMany) return until;
 
         String limit = tooMany
-                ? "This enrollment has already been put on hold %d time(s); the limit is %d.".formatted(done, freezeMaxTimes)
-                : "A hold can last at most %d days (until %s).".formatted(freezeMaxDays, latest);
+                ? "This enrollment has already been put on hold %d time(s); the limit is %d.".formatted(done, policyMaxTimes)
+                : "A hold can last at most %d days (until %s).".formatted(policyMaxDays, latest);
         String code = tooMany ? "FREEZE_LIMIT_REACHED" : "FREEZE_TOO_LONG";
         if (request.limitOverrideReason() == null || request.limitOverrideReason().isBlank()) {
             throw new BusinessException(code, limit);
@@ -267,7 +273,11 @@ public class EnrollmentChangeService {
             }
         }
         return new ExitFacts(clazz, sc, registration, total, used, remaining, paid,
-                exitPolicy.valuePerSession(paid, total), exitPolicy.suggest(paid, total, used, remaining));
+                exitPolicy.valuePerSession(paid, total), exitPolicy.suggest(paid, total, used, remaining,
+                        academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
+                                "withdrawal", "creditMinRemainingPercent", exitPolicy.defaultCreditMinRemainingPercent()),
+                        academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
+                                "withdrawal", "adminFeePercent", exitPolicy.defaultAdminFeePercent())));
     }
 
     /**

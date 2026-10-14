@@ -14,16 +14,19 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Lead;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TrialBooking;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
+import com.moovpark.moovparkbackend.models.enums.MoovPassSource;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.models.enums.TrialBookingStatus;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TrialBookingRepository;
 import lombok.RequiredArgsConstructor;
@@ -35,8 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Học thử (docs/VONG_DOI_HOC_VIEN_PLAN.md L3, §4.1, Q8): một lead vào MỘT BUỔI THẬT của lớp bật {@code allow_trial}, chiếm
@@ -63,6 +68,9 @@ public class TrialService {
     private final PublicWebsitePolicy publicWebsitePolicy;
     private final TenantClock clock;
     private final AdmissionNotifier notifier;
+    private final MoovPassKeyRepository keyRepository;
+    private final QRCodeService qrCodeService;
+    private final AcademicPolicyService academicPolicies;
 
     /** Số lượt học thử còn sống tối đa mỗi lead (0 = không giới hạn). */
     @Value("${app.trial.max-per-lead:1}")
@@ -107,8 +115,10 @@ public class TrialService {
         LocalDate today = clock.today(rootTenantId);
         LocalDateTime now = clock.now(rootTenantId);
         List<TrialSlot> out = new ArrayList<>();
+        int effectiveWindow = academicPolicies.intValue(rootTenantId, branchId, courseId,
+                "admissions", "trialWindowDays", windowDays);
         for (ClassSchedule s : scheduleRepository.findTrialCandidates(
-                rootTenantId, branchId, courseId, today, today.plusDays(windowDays))) {
+                rootTenantId, branchId, courseId, today, today.plusDays(effectiveWindow))) {
             if (!startOf(s).isAfter(now)) continue;
             Integer left = seatsLeft(s, s.getClassEntity());
             if (left != null && left <= 0) continue;
@@ -133,11 +143,15 @@ public class TrialService {
         ClassEntity clazz = classRepository.findByIdForUpdate(schedule.getClassId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
         Integer rootId = rootOf(clazz.getPartnerId());
+        Integer branchId = clazz.getPartnerId() == rootId ? null : clazz.getPartnerId();
         if (!rootId.equals(rootOf(lead.getAssignedPartnerId()))) {
             throw new ResourceNotFoundException("Schedule not found.");
         }
         if (!clazz.isAllowTrial() || clazz.getClosedAt() != null) {
             throw new BusinessException("TRIAL_NOT_ALLOWED", "This class does not accept trial students.");
+        }
+        if (!academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(), "admissions", "trialEnabled", true)) {
+            throw new BusinessException("TRIAL_DISABLED", "Trial classes are disabled by the academic policy.");
         }
         if (schedule.getStatus() != null && schedule.getStatus() != ScheduleStatus.SCHEDULED) {
             throw new BusinessException("TRIAL_SESSION_UNAVAILABLE", "This session is not open for a trial.");
@@ -145,14 +159,18 @@ public class TrialService {
         if (!startOf(schedule).isAfter(clock.now(clazz.getPartnerId()))) {
             throw new BusinessException("TRIAL_SESSION_STARTED", "This session has already started.");
         }
-        if (schedule.getDate().isAfter(clock.today(clazz.getPartnerId()).plusDays(windowDays))) {
-            throw new BusinessException("TRIAL_TOO_FAR", "Trials can be booked up to " + windowDays + " days ahead.");
+        int effectiveWindow = academicPolicies.intValue(rootId, branchId, clazz.getCourseId(),
+                "admissions", "trialWindowDays", windowDays);
+        if (schedule.getDate().isAfter(clock.today(clazz.getPartnerId()).plusDays(effectiveWindow))) {
+            throw new BusinessException("TRIAL_TOO_FAR", "Trials can be booked up to " + effectiveWindow + " days ahead.");
         }
         if (bookingRepository.existsByLeadIdAndClassScheduleIdAndStatusIn(lead.getId(), scheduleId,
                 List.of(TrialBookingStatus.BOOKED, TrialBookingStatus.ATTENDED, TrialBookingStatus.CONVERTED))) {
             throw new BusinessException("TRIAL_ALREADY_BOOKED", "This child already has a trial in this session.");
         }
-        if (maxPerLead > 0 && bookingRepository.countUsedByLead(lead.getId()) >= maxPerLead) {
+        int effectiveMax = academicPolicies.intValue(rootId, branchId, clazz.getCourseId(),
+                "admissions", "trialMaxPerLead", maxPerLead);
+        if (effectiveMax > 0 && bookingRepository.countUsedByLead(lead.getId()) >= effectiveMax) {
             throw new BusinessException("TRIAL_LIMIT", "This child has already used the free trial.");
         }
         Integer left = seatsLeft(schedule, clazz);
@@ -162,6 +180,7 @@ public class TrialService {
         TrialBooking booking = bookingRepository.save(TrialBooking.builder()
                 .rootTenantId(rootId).partnerId(clazz.getPartnerId()).leadId(lead.getId())
                 .classId(clazz.getId()).classScheduleId(schedule.getId()).createdByUserId(actorUserId).build());
+        issueEntryPass(booking, lead);
         funnel.advance(lead, LeadStage.TRIAL, actorStaffId,
                 "A trial was booked in " + clazz.getClassName() + " on " + schedule.getDate() + ".");
         notifier.trialBooked(lead, clazz, schedule);
@@ -192,7 +211,7 @@ public class TrialService {
         Lead lead = leadRepository.findById(leadId).orElseThrow();
         TrialBookingDto booking = book(lead, req.scheduleId(), null, null);
         return new PublicTrialBookingResult(booking.id(),
-                slotOf(schedule, clazz, seatsLeft(schedule, clazz)));
+                slotOf(schedule, clazz, seatsLeft(schedule, clazz)), booking.entryPassCode(), booking.entryPassQr());
     }
 
     /**
@@ -234,6 +253,10 @@ public class TrialService {
         }
         booking.setStatus(TrialBookingStatus.CANCELLED);
         bookingRepository.save(booking);
+        keyRepository.findByTrialBookingId(bookingId).ifPresent(pass -> {
+            pass.revoke("TRIAL_CANCELLED");
+            keyRepository.save(pass);
+        });
         return toDto(booking);
     }
 
@@ -323,8 +346,12 @@ public class TrialService {
     /** Chỗ còn lại của buổi: sĩ số − chỗ đang bị chiếm của lớp − học thử đã đặt. null = lớp không giới hạn. */
     private Integer seatsLeft(ClassSchedule schedule, ClassEntity clazz) {
         if (clazz.getCapacity() == null || clazz.getCapacity() <= 0) return null;
+        Integer rootId = rootOf(clazz.getPartnerId());
+        Integer branchId = clazz.getPartnerId() == rootId ? null : clazz.getPartnerId();
+        boolean effectiveCountsCapacity = academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(),
+                "admissions", "trialCountsCapacity", countsCapacity);
         long taken = seatWaitlistService.seatsTaken(clazz.getId())
-                + (countsCapacity ? bookingRepository.countHeldBySchedule(schedule.getId()) : 0);
+                + (effectiveCountsCapacity ? bookingRepository.countHeldBySchedule(schedule.getId()) : 0);
         return (int) (clazz.getCapacity() - taken);
     }
 
@@ -340,12 +367,34 @@ public class TrialService {
     }
 
     private TrialBookingDto toDto(TrialBooking b, Lead lead, ClassSchedule schedule, ClassEntity clazz) {
+        MoovPassKey pass = keyRepository.findByTrialBookingId(b.getId()).orElse(null);
         return new TrialBookingDto(b.getId(), b.getLeadId(), lead == null ? null : lead.getParentName(),
                 lead == null ? null : lead.getChildName(), b.getClassId(), clazz == null ? null : clazz.getClassName(),
                 b.getClassScheduleId(), schedule == null ? null : schedule.getDate(),
                 schedule == null ? null : schedule.getStartTime(), schedule == null ? null : schedule.getEndTime(),
                 b.getStatus(), b.getTeacherFeedback(), b.getRecommendedCourseId(), titleOf(b.getRecommendedCourseId()),
+                pass == null ? null : pass.getKeyCode(), pass == null ? null : pass.getQrCodeData(),
                 b.getFeedbackAt());
+    }
+
+    private void issueEntryPass(TrialBooking booking, Lead lead) {
+        String keyCode;
+        do {
+            keyCode = UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase();
+        } while (keyRepository.existsByKeyCode(keyCode));
+        keyRepository.save(MoovPassKey.builder()
+                .partnerId(booking.getPartnerId())
+                .classId(booking.getClassId())
+                .trialBookingId(booking.getId())
+                .childName(lead.getChildName())
+                .parentNameSnapshot(lead.getParentName())
+                .source(MoovPassSource.TRIAL_BOOKING)
+                .issuePrice(BigDecimal.ZERO)
+                .passCategory(1).passType(1).durationDays(0)
+                .totalSessions(1).remainingSessions(1)
+                .keyCode(keyCode).qrCodeData(qrCodeService.generateQrCode(keyCode))
+                .generatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7))
+                .build());
     }
 
     private String titleOf(Integer courseId) {

@@ -1,9 +1,12 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Nationalized;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -79,6 +82,31 @@ public class RegistrationRequest {
     /** Hạn nhận lời mời; quá hạn mà chưa nhận thì đơn EXPIRED và chỗ chuyển cho người kế. */
     @Column(name = "waitlist_offer_expires_at")
     private LocalDateTime waitlistOfferExpiresAt;
+
+    /** Policy đã resolve tại lúc tạo đơn. Không đổi khi policy trung tâm đổi về sau. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "policy_snapshot", columnDefinition = "jsonb")
+    private JsonNode policySnapshot;
+
+    /** Các academic_policies PUBLISHED đã merge để tạo snapshot, theo ROOT → BRANCH → COURSE. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "policy_source_ids", columnDefinition = "jsonb")
+    private JsonNode policySourceIds;
+
+    /** SHA-256 ổn định của snapshot; client dùng để xác nhận đúng bản điều khoản đang xem. */
+    @Column(name = "terms_version", length = 64)
+    private String termsVersion;
+
+    /** Điều khoản có cấu trúc tại lúc tạo đơn; hiện bằng policy snapshot, sẵn sàng cho renderer đa ngôn ngữ H3. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "terms_snapshot", columnDefinition = "jsonb")
+    private JsonNode termsSnapshot;
+
+    @Column(name = "terms_accepted_at")
+    private LocalDateTime termsAcceptedAt;
+
+    @Column(name = "terms_accepted_by")
+    private Integer termsAcceptedBy;
 
     @PrePersist
     protected void onCreate() {

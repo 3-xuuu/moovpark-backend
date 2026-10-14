@@ -1,0 +1,161 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.moovpark.moovparkbackend.dto.request.AcademicPolicyRequests.PolicyRequest;
+import com.moovpark.moovparkbackend.dto.response.AcademicPolicyResponses.PolicyDto;
+import com.moovpark.moovparkbackend.dto.response.AcademicPolicyResponses.ResolvedPolicy;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.AcademicPolicy;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.AcademicPolicyScope;
+import com.moovpark.moovparkbackend.models.enums.FrameworkStatus;
+import com.moovpark.moovparkbackend.repositories.AcademicPolicyRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class AcademicPolicyService {
+    private final AcademicPolicyRepository repository;
+    private final PartnerRepository partnerRepository;
+    private final CourseRepository courseRepository;
+    private final ReportPackRegistry packs;
+
+    @Transactional(readOnly = true)
+    public List<PolicyDto> list(Integer rootId) {
+        return repository.findByRootTenantIdOrderByScopeAscScopeIdAscVersionDesc(rootId).stream().map(this::dto).toList();
+    }
+
+    @Transactional
+    public PolicyDto create(Integer rootId, Integer userId, PolicyRequest request) {
+        validateScope(rootId, request.scope(), request.scopeId());
+        validatePolicy(request.policy());
+        return dto(repository.save(AcademicPolicy.builder().rootTenantId(rootId).scope(request.scope())
+                .scopeId(request.scopeId()).lineageId(UUID.randomUUID()).version(1).packKey(request.packKey())
+                .policy(request.policy().deepCopy()).createdByUserId(userId).build()));
+    }
+
+    @Transactional
+    public PolicyDto update(Integer rootId, Integer id, PolicyRequest request) {
+        AcademicPolicy policy = owned(rootId, id);
+        if (policy.getStatus() != FrameworkStatus.DRAFT) throw new BusinessException("POLICY_IMMUTABLE", "Published policies cannot be edited. Create a new version.");
+        if (policy.getScope() != request.scope() || !policy.getScopeId().equals(request.scopeId())) {
+            throw new BusinessException("POLICY_SCOPE_IMMUTABLE", "Policy scope cannot change between versions.");
+        }
+        validatePolicy(request.policy());
+        policy.setPolicy(request.policy().deepCopy());
+        policy.setPackKey(request.packKey());
+        return dto(repository.save(policy));
+    }
+
+    @Transactional
+    public PolicyDto publish(Integer rootId, Integer userId, Integer id) {
+        AcademicPolicy policy = owned(rootId, id);
+        if (policy.getStatus() != FrameworkStatus.DRAFT) throw new BusinessException("POLICY_NOT_DRAFT", "Only a draft policy can be published.");
+        validatePolicy(policy.getPolicy());
+        repository.findFirstByRootTenantIdAndScopeAndScopeIdAndStatusOrderByVersionDesc(rootId, policy.getScope(), policy.getScopeId(), FrameworkStatus.PUBLISHED)
+                .ifPresent(old -> { old.setStatus(FrameworkStatus.ARCHIVED); repository.save(old); });
+        policy.setStatus(FrameworkStatus.PUBLISHED);
+        policy.setPublishedAt(LocalDateTime.now());
+        policy.setPublishedByUserId(userId);
+        return dto(repository.save(policy));
+    }
+
+    @Transactional
+    public PolicyDto newVersion(Integer rootId, Integer userId, Integer id) {
+        AcademicPolicy source = owned(rootId, id);
+        int version = repository.findFirstByLineageIdOrderByVersionDesc(source.getLineageId()).map(AcademicPolicy::getVersion).orElse(0) + 1;
+        return dto(repository.save(AcademicPolicy.builder().rootTenantId(rootId).scope(source.getScope()).scopeId(source.getScopeId())
+                .lineageId(source.getLineageId()).version(version).packKey(source.getPackKey()).policy(source.getPolicy().deepCopy())
+                .createdByUserId(userId).build()));
+    }
+
+    @Transactional
+    public PolicyDto applyPack(Integer rootId, Integer userId, String key) {
+        JsonNode pack = packs.get(key);
+        JsonNode policy = pack.path("academicPolicy");
+        PolicyDto draft = create(rootId, userId, new PolicyRequest(AcademicPolicyScope.ROOT, rootId, key, policy));
+        return publish(rootId, userId, draft.id());
+    }
+
+    @Transactional(readOnly = true)
+    public ResolvedPolicy resolve(Integer rootId, Integer branchId, Integer courseId) {
+        ObjectNode merged = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        List<Integer> sources = new ArrayList<>();
+        mergePublished(merged, sources, rootId, AcademicPolicyScope.ROOT, rootId);
+        if (branchId != null && !branchId.equals(rootId)) mergePublished(merged, sources, rootId, AcademicPolicyScope.BRANCH, branchId);
+        if (courseId != null) mergePublished(merged, sources, rootId, AcademicPolicyScope.COURSE, courseId);
+        return new ResolvedPolicy(merged, sources);
+    }
+
+    public int intValue(Integer rootId, Integer branchId, Integer courseId, String group, String key, int fallback) {
+        JsonNode value = resolve(rootId, branchId, courseId).policy().path(group).path(key);
+        return value.isIntegralNumber() ? value.asInt() : fallback;
+    }
+
+    public boolean boolValue(Integer rootId, Integer branchId, Integer courseId, String group, String key, boolean fallback) {
+        JsonNode value = resolve(rootId, branchId, courseId).policy().path(group).path(key);
+        return value.isBoolean() ? value.asBoolean() : fallback;
+    }
+
+    private void mergePublished(ObjectNode target, List<Integer> sources, Integer rootId, AcademicPolicyScope scope, Integer scopeId) {
+        repository.findFirstByRootTenantIdAndScopeAndScopeIdAndStatusOrderByVersionDesc(rootId, scope, scopeId, FrameworkStatus.PUBLISHED)
+                .ifPresent(policy -> { deepMerge(target, policy.getPolicy()); sources.add(policy.getId()); });
+    }
+
+    private static void deepMerge(ObjectNode target, JsonNode override) {
+        override.fields().forEachRemaining(entry -> {
+            JsonNode current = target.get(entry.getKey());
+            if (current instanceof ObjectNode object && entry.getValue().isObject()) deepMerge(object, entry.getValue());
+            else target.set(entry.getKey(), entry.getValue().deepCopy());
+        });
+    }
+
+    private void validateScope(Integer rootId, AcademicPolicyScope scope, Integer scopeId) {
+        boolean valid = switch (scope) {
+            case ROOT -> rootId.equals(scopeId);
+            case BRANCH -> partnerRepository.findById(scopeId).map(p -> rootId.equals(p.getParentId())).orElse(false);
+            case COURSE -> courseRepository.findById(scopeId).map(c -> rootId.equals(rootOf(c.getPartnerId()))).orElse(false);
+        };
+        if (!valid) throw new BusinessException("POLICY_SCOPE_INVALID", "Policy scope is outside this center.");
+    }
+
+    private void validatePolicy(JsonNode policy) {
+        if (policy == null || !policy.isObject()) throw new BusinessException("POLICY_INVALID", "Policy must be a JSON object.");
+        checkNonNegative(policy, "admissions", "placementValidDays", "trialMaxPerLead", "trialWindowDays");
+        checkNonNegative(policy, "registration", "seatHoldHours", "waitlistOfferHours");
+        checkNonNegative(policy, "freeze", "maxDays", "maxTimes", "noticeDays");
+        checkNonNegative(policy, "makeup", "noticeHours", "expiryDays", "maxPerTerm");
+        checkNonNegative(policy, "withdrawal", "noticeDays", "creditMinRemainingPercent", "adminFeePercent");
+        checkPercent(policy, "withdrawal", "creditMinRemainingPercent", "adminFeePercent");
+    }
+
+    private static void checkNonNegative(JsonNode policy, String group, String... keys) {
+        JsonNode node = policy.path(group);
+        for (String key : keys) if (node.has(key) && (!node.get(key).isIntegralNumber() || node.get(key).asInt() < 0)) {
+            throw new BusinessException("POLICY_INVALID", group + "." + key + " must be a non-negative integer.");
+        }
+    }
+
+    private static void checkPercent(JsonNode policy, String group, String... keys) {
+        JsonNode node = policy.path(group);
+        for (String key : keys) if (node.has(key) && node.get(key).asInt() > 100) {
+            throw new BusinessException("POLICY_INVALID", group + "." + key + " must be between 0 and 100.");
+        }
+    }
+
+    private AcademicPolicy owned(Integer rootId, Integer id) {
+        return repository.findById(id).filter(p -> rootId.equals(p.getRootTenantId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Academic policy not found."));
+    }
+    private Integer rootOf(Integer partnerId) { return partnerRepository.findById(partnerId).map(Partner::resolveTenantRootId).orElse(partnerId); }
+    private PolicyDto dto(AcademicPolicy p) { return new PolicyDto(p.getId(), p.getScope(), p.getScopeId(), p.getLineageId(), p.getVersion(), p.getStatus(), p.getPackKey(), p.getPolicy(), p.getPublishedAt()); }
+}

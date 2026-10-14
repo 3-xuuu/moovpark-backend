@@ -54,13 +54,24 @@ public class AppRegistrationController {
         try {
             var parent = identityGuard.requireParent(user, request.parentId());
             identityGuard.requireChild(parent, request.studentId());
-            var registration = registrationService.registerClass(
-                    request.studentId(), request.classId(), parent.getId());
+            var registration = registrationService.registerClassAccepted(
+                    request.studentId(), request.classId(), parent.getId(),
+                    Boolean.TRUE.equals(request.termsAccepted()), request.termsVersion());
             return ResponseEntity.ok(Map.of("success", true, "data", registration));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
         }
+    }
+
+    @Operation(summary = "Get the versioned academic terms that must be accepted for a class registration")
+    @GetMapping("/terms")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<?> terms(@RequestParam Integer parentId, @RequestParam Integer studentId,
+                                   @RequestParam Integer classId, @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        identityGuard.requireChild(parent, studentId);
+        return ResponseEntity.ok(registrationService.registrationTerms(studentId, classId));
     }
 }

@@ -125,7 +125,9 @@ public class KidsmoovRequests {
     public record ClassRegistrationRequest(
             @NotNull Integer studentId,
             @NotNull Integer classId,
-            @NotNull Integer parentId
+            @NotNull Integer parentId,
+            @NotNull Boolean termsAccepted,
+            @jakarta.validation.constraints.NotBlank String termsVersion
     ) {}
 
     // ── Cập nhật thông tin Parent (mobile) ──

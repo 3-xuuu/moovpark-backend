@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.request.AdmissionRequests.PlacementResul
 import com.moovpark.moovparkbackend.dto.request.AdmissionRequests.SchedulePlacementTestRequest;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.EntryRequest;
 import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.PlacementTestDto;
+import com.moovpark.moovparkbackend.dto.response.AdmissionResponses.CourseSuggestion;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiPlacementBookingRequest;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiPlacementBookingResponse;
@@ -35,10 +36,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 /**
  * Kiểm tra đầu vào (docs/VONG_DOI_HOC_VIEN_PLAN.md L3, §4.1, Q9): đặt lịch từ lead, nhập kết quả tay (điểm / mức, hoặc điểm
@@ -62,6 +65,7 @@ public class PlacementTestService {
     private final AdmissionAccess access;
     private final AdmissionNotifier notifier;
     private final LeadService leadService;
+    private final AcademicPolicyService academicPolicies;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     /** Kết quả dùng để xếp lớp được ngần này ngày kể từ lúc chấm. */
@@ -204,7 +208,9 @@ public class PlacementTestService {
         test.setRecommendedCourseId(req.recommendedCourseId());
         test.setStatus(PlacementTestStatus.COMPLETED);
         test.setCompletedAt(LocalDateTime.now());
-        test.setValidUntil(req.validUntil() != null ? req.validUntil() : LocalDate.now().plusDays(validDays));
+        int effectiveValidDays = academicPolicies.intValue(test.getRootTenantId(), branchOf(test.getPartnerId(), test.getRootTenantId()),
+                test.getCourseId(), "admissions", "placementValidDays", validDays);
+        test.setValidUntil(req.validUntil() != null ? req.validUntil() : LocalDate.now().plusDays(effectiveValidDays));
         testRepository.save(test);
         leadRepository.findById(test.getLeadId()).ifPresent(lead -> funnel.note(lead, null,
                 "Placement test result recorded" + (test.getResultLevel() != null ? ": " + test.getResultLevel() : "") + "."));
@@ -272,14 +278,45 @@ public class PlacementTestService {
         return partnerRepository.findById(partnerId).map(Partner::resolveTenantRootId).orElse(partnerId);
     }
 
+    private static Integer branchOf(Integer partnerId, Integer rootId) {
+        return partnerId != null && !partnerId.equals(rootId) ? partnerId : null;
+    }
+
     private PlacementTestDto toDto(PlacementTest t, Lead leadHint) {
         Lead lead = leadHint != null ? leadHint : leadRepository.findById(t.getLeadId()).orElse(null);
         return new PlacementTestDto(t.getId(), t.getLeadId(), lead == null ? null : lead.getParentName(),
                 lead == null ? null : lead.getChildName(), t.getCourseId(), titleOf(t.getCourseId()), t.getFrameworkId(),
                 t.getScheduledAt(), t.getExaminerStaffId(), t.getExaminerTeacherId(), t.getStatus(), t.getResultScore(),
                 t.getResultLevel(), t.getResultNotes(), t.getResultEntries(), t.getResultCalc(), t.getExternalCertificate(),
-                t.getRecommendedCourseId(), titleOf(t.getRecommendedCourseId()), t.getValidUntil(),
+                t.getRecommendedCourseId(), titleOf(t.getRecommendedCourseId()), suggestions(t), t.getValidUntil(),
                 t.getValidUntil() != null && t.getValidUntil().isBefore(LocalDate.now()), t.getCompletedAt());
+    }
+
+    private List<CourseSuggestion> suggestions(PlacementTest test) {
+        String level = suggestedLevel(test);
+        if (level == null) return List.of();
+        Course target = test.getCourseId() == null ? null : courseRepository.findById(test.getCourseId()).orElse(null);
+        String normalized = level.strip().toLowerCase(Locale.ROOT);
+        return courseRepository.findByPartnerId(test.getRootTenantId()).stream()
+                .filter(c -> target == null || c.getProgramId() == target.getProgramId())
+                .filter(c -> c.getLevel() != null && c.getLevel().strip().toLowerCase(Locale.ROOT).equals(normalized))
+                .sorted(Comparator.comparing((Course c) -> c.getLevelOrder() == null ? Integer.MAX_VALUE : c.getLevelOrder())
+                        .thenComparing(Course::getTitle, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
+                .limit(5)
+                .map(c -> new CourseSuggestion(c.getId(), c.getTitle(), c.getLevel(), c.getLevelOrder()))
+                .toList();
+    }
+
+    private static String suggestedLevel(PlacementTest test) {
+        if (test.getResultLevel() != null && !test.getResultLevel().isBlank()) return test.getResultLevel();
+        AssessmentEngine.Output calc = test.getResultCalc();
+        if (calc == null) return null;
+        String classified = calc.classifications().values().stream()
+                .map(AssessmentEngine.ClassificationResult::level)
+                .filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
+        if (classified != null) return classified;
+        return calc.items().values().stream().map(AssessmentEngine.ItemResult::level)
+                .filter(v -> v != null && !v.isBlank()).findFirst().orElse(null);
     }
 
     private String titleOf(Integer courseId) {

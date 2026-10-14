@@ -1,0 +1,19 @@
+{
+  "key": "global-default",
+  "version": 1,
+  "name": {"en": "Global default", "vi": "Mặc định toàn cầu"},
+  "countryCodes": [],
+  "defaultLocale": "en",
+  "reportLocales": ["en"],
+  "academicPolicy": {
+    "admissions": {"placementTest": "OPTIONAL", "placementValidDays": 180, "trialEnabled": true, "trialMaxPerLead": 1, "trialWindowDays": 30, "trialCountsCapacity": true},
+    "registration": {"approvalMode": "MANUAL", "seatHoldHours": 72, "waitlistEnabled": true, "waitlistOfferHours": 48},
+    "withdrawal": {"noticeDays": 0, "refundRule": "NONE", "refundAs": "CREDIT", "creditMinRemainingPercent": 50, "adminFeePercent": 0},
+    "attendance": {"absenceConsumesSession": true, "excusedNoticeHours": 24, "lateCountsPresent": true},
+    "makeup": {"enabled": true, "noticeHours": 24, "expiryDays": 30, "maxPerTerm": 2, "centerCancelRule": "MAKEUP_RIGHT"},
+    "freeze": {"enabled": true, "maxDays": 90, "maxTimes": 1, "noticeDays": 0, "keepsSeat": false, "requiresEvidence": false},
+    "completion": {"minAttendancePct": 80, "requireFinalTest": false, "certificateAutoSuggest": true},
+    "renewal": {"windowDaysBeforeEnd": 21, "priorityHoldDays": 14, "lowBalanceThreshold": 2}
+  },
+  "reportSettings": {"workflow": {"releaseMode": "MANUAL_BULK", "parentAcknowledgement": "OPTIONAL"}, "privacy": {"showRank": false, "showClassAverage": false, "minClassSize": 5}}
+}

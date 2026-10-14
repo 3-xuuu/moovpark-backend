@@ -18,5 +18,7 @@ package com.moovpark.moovparkbackend.models.enums;
  */
 public enum MoovPassSource {
     STANDALONE_PURCHASE,
-    BUNDLED_REGISTRATION
+    BUNDLED_REGISTRATION,
+    /** Free one-time entry pass issued for a scheduled trial. Never counts as MoovPass revenue. */
+    TRIAL_BOOKING
 }

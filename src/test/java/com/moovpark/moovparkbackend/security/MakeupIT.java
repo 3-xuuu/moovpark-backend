@@ -148,6 +148,26 @@ class MakeupIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("H3/L2: hạn và giới hạn học bù lấy từ academic policy")
+    void makeupUsesAcademicPolicy() throws Exception {
+        Setup s = new Setup();
+        String policy = "{\"scope\":\"ROOT\",\"scopeId\":" + s.root.getId()
+                + ",\"policy\":{\"makeup\":{\"enabled\":true,\"noticeHours\":1,\"expiryDays\":5,\"maxPerTerm\":1}}}";
+        MvcResult draft = call(MockMvcRequestBuilders.post("/api/academic-policies").content(policy), ownerUserOf(s.root));
+        int policyId = JSON.readTree(body(draft)).get("id").asInt();
+        assertThat(call(MockMvcRequestBuilders.post("/api/academic-policies/" + policyId + "/publish"), ownerUserOf(s.root))
+                .getResponse().getStatus()).isEqualTo(200);
+
+        ClassSchedule first = scheduleAt(s.home, s.teacherId, s.root, LocalDateTime.now().plusHours(3));
+        ClassSchedule second = scheduleAt(s.home, s.teacherId, s.root, LocalDateTime.now().plusDays(2));
+        approvedLeave(s, first);
+        approvedLeave(s, second);
+
+        assertThat(rightsOf(s.student)).hasSize(1);
+        assertThat(rightsOf(s.student).get(0).getExpiresOn()).isEqualTo(first.getDate().plusDays(5));
+    }
+
+    @Test
     @DisplayName("L2: tối đa 2 quyền học bù do nghỉ có phép mỗi ghi danh; buổi trung tâm huỷ không bị giới hạn")
     void excusedGrantsAreCappedButCentreCancellationsAreNot() {
         Setup s = new Setup();

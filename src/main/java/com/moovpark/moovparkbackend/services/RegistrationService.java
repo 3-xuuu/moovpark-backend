@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentForParentResponse;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
+import com.moovpark.moovparkbackend.dto.response.AcademicPolicyResponses.RegistrationTerms;
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.ManualPaymentProof;
 import com.moovpark.moovparkbackend.models.Invoice;
@@ -46,6 +47,11 @@ public interface RegistrationService {
 
     // ──── Workflow ────
     RegistrationRequest registerClass(Integer studentId, Integer classId, Integer parentId);
+
+    RegistrationTerms registrationTerms(Integer studentId, Integer classId);
+
+    RegistrationRequest registerClassAccepted(Integer studentId, Integer classId, Integer parentId,
+                                              boolean termsAccepted, String termsVersion);
 
     void approve(Integer requestId, Integer partnerId);
 

@@ -1,10 +1,14 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentForParentResponse;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
+import com.moovpark.moovparkbackend.dto.response.AcademicPolicyResponses.RegistrationTerms;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
@@ -21,6 +25,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.AcademicPolicyService;
 import com.moovpark.moovparkbackend.services.EnrollmentService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FileService;
@@ -52,7 +57,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -98,6 +106,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final LeadRepository leadRepository;
     private final com.moovpark.moovparkbackend.services.LeadFunnelService leadFunnelService;
     private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
+    private final AcademicPolicyService academicPolicyService;
 
     /** Đơn đã duyệt giữ chỗ bao lâu để chờ tiền (giờ). Mặc định 72; chính sách học vụ theo trung tâm thay thế ở H3. */
     @Value("${app.registration.seat-hold-hours:72}")
@@ -139,6 +148,16 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             return new PaymentEvidence(null, null, provider, transactionId,
                     InvoicePaymentMethod.fromProvider(provider), null, null, custodianNodeId);
         }
+    }
+
+    private int seatHoldHoursFor(RegistrationRequest request) {
+        ClassEntity clazz = classRepository.findById(request.getClassId()).orElse(null);
+        Integer nodeId = clazz != null ? clazz.getPartnerId() : request.getPartnerId();
+        Integer rootId = partnerRepository.findById(nodeId).map(Partner::resolveTenantRootId).orElse(nodeId);
+        Integer branchId = nodeId != null && !nodeId.equals(rootId) ? nodeId : null;
+        Integer courseId = clazz == null ? null : clazz.getCourseId();
+        return academicPolicyService.intValue(rootId, branchId, courseId,
+                "registration", "seatHoldHours", seatHoldHours);
     }
 
     /**
@@ -273,6 +292,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .requestedAt(LocalDateTime.now())
                 .build();
 
+        snapshotAcademicTerms(request, clazz);
+
         registrationRepository.save(request);
         if (waitlisted) seatWaitlistService.notifyWaitlisted(request, clazz);
         log.info("Registration saved: student={}, class={}", req.studentId(), req.classId());
@@ -360,11 +381,44 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .status(waitlisted ? RegistrationStatus.WAITLISTED : RegistrationStatus.PENDING)
                 .build();
 
+        snapshotAcademicTerms(request, classEntity);
+
         var saved = registrationRepository.save(request);
         if (waitlisted) seatWaitlistService.notifyWaitlisted(saved, classEntity);
         notifyStaffAboutNewRegistration(classEntity, student);
         log.info("Registration created: student={}, class={}", studentId, classId);
         return saved;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RegistrationTerms registrationTerms(Integer studentId, Integer classId) {
+        Student student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        Integer classRootId = resolveRootTenantId(clazz.getPartnerId());
+        if (student.getRootTenantId() == null || !student.getRootTenantId().equals(classRootId)) {
+            throw new ResourceNotFoundException("Class not found.");
+        }
+        TermsBundle bundle = termsFor(clazz);
+        List<Integer> sourceIds = java.util.stream.StreamSupport.stream(bundle.sourceIds().spliterator(), false)
+                .map(JsonNode::asInt).toList();
+        return new RegistrationTerms(bundle.version(), bundle.terms().deepCopy(), sourceIds);
+    }
+
+    @Override
+    @Transactional
+    public RegistrationRequest registerClassAccepted(Integer studentId, Integer classId, Integer parentId,
+                                                     boolean termsAccepted, String termsVersion) {
+        if (!termsAccepted) throw new BusinessException("TERMS_REQUIRED", "Academic terms must be accepted.");
+        RegistrationRequest request = registerClass(studentId, classId, parentId);
+        if (!request.getTermsVersion().equals(termsVersion)) {
+            throw new BusinessException("TERMS_VERSION_CHANGED", "Academic terms changed. Review and accept the latest version.");
+        }
+        request.setTermsAcceptedAt(LocalDateTime.now());
+        request.setTermsAcceptedBy(parentId);
+        return registrationRepository.save(request);
     }
 
     /**
@@ -395,7 +449,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             assertQuotaForReturningStudent(request, partnerId);
         }
         // Duyệt = giữ chỗ có hạn; hết hạn mà chưa trả tiền thì job nhả chỗ (SeatHoldExpiryJob).
-        request.approve(seatHoldHours > 0 ? LocalDateTime.now().plusHours(seatHoldHours) : null);
+        int effectiveSeatHoldHours = seatHoldHoursFor(request);
+        request.approve(effectiveSeatHoldHours > 0 ? LocalDateTime.now().plusHours(effectiveSeatHoldHours) : null);
         registrationRepository.save(request);
         notifyParent(request, ParentNotificationI18n.Key.REG_APPROVED_TITLE,
                 ParentNotificationI18n.Key.REG_APPROVED_BODY);
@@ -572,7 +627,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("OFFER_EXPIRED", "This seat offer is no longer open.");
         }
         assertQuotaForReturningStudent(request, request.getPartnerId());
-        request.acceptOffer(seatHoldHours > 0 ? LocalDateTime.now().plusHours(seatHoldHours) : null);
+        int effectiveSeatHoldHours = seatHoldHoursFor(request);
+        request.acceptOffer(effectiveSeatHoldHours > 0 ? LocalDateTime.now().plusHours(effectiveSeatHoldHours) : null);
         registrationRepository.save(request);
         notifyParent(request, ParentNotificationI18n.Key.REG_APPROVED_TITLE, ParentNotificationI18n.Key.REG_APPROVED_BODY);
         classRepository.findById(request.getClassId()).flatMap(c -> studentRepository.findById(request.getStudentId())
@@ -1362,6 +1418,47 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 r.isPaid() ? r.getHoldExpiresAt() : null,
                 r.isWaitlisted() ? r.getWaitlistOfferExpiresAt() : null
         );
+    }
+
+    /**
+     * Đóng băng policy hiệu lực lúc tạo đơn. Điều khoản trên đơn không bị đổi khi head office công bố policy mới.
+     * Việc ghi nhận phụ huynh đã chấp nhận chỉ diễn ra ở endpoint có checkbox/version, không suy diễn từ hành động tạo đơn.
+     */
+    private void snapshotAcademicTerms(RegistrationRequest request, ClassEntity clazz) {
+        TermsBundle bundle = termsFor(clazz);
+        request.setPolicySnapshot(bundle.policy().deepCopy());
+        request.setPolicySourceIds(bundle.sourceIds().deepCopy());
+        request.setTermsSnapshot(bundle.terms().deepCopy());
+        request.setTermsVersion(bundle.version());
+    }
+
+    private TermsBundle termsFor(ClassEntity clazz) {
+        Integer rootId = resolveRootTenantId(clazz.getPartnerId());
+        Integer branchId = rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
+        var resolved = academicPolicyService.resolve(rootId, branchId, clazz.getCourseId());
+        JsonNode effectivePolicy = resolved == null || resolved.policy() == null
+                ? JsonNodeFactory.instance.objectNode() : resolved.policy();
+        var sourceIds = JsonNodeFactory.instance.arrayNode();
+        if (resolved != null && resolved.sourcePolicyIds() != null) resolved.sourcePolicyIds().forEach(sourceIds::add);
+
+        ObjectNode terms = JsonNodeFactory.instance.objectNode();
+        terms.put("schemaVersion", 1);
+        terms.set("academicPolicy", effectivePolicy.deepCopy());
+        terms.set("sourcePolicyIds", sourceIds.deepCopy());
+
+        return new TermsBundle(effectivePolicy, sourceIds, terms, sha256(terms.toString()));
+    }
+
+    private record TermsBundle(JsonNode policy, com.fasterxml.jackson.databind.node.ArrayNode sourceIds,
+                               ObjectNode terms, String version) {}
+
+    private static String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is unavailable.", ex);
+        }
     }
 
     /**

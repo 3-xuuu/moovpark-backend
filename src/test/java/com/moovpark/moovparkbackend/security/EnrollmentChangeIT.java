@@ -64,8 +64,10 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
     }
 
     private MvcResult postAs(String path, String json, User caller) throws Exception {
-        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json)
-                .header("Authorization", bearer(caller))).andReturn();
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                .contentType(MediaType.APPLICATION_JSON).header("Authorization", bearer(caller));
+        if (json != null) request.content(json);
+        return mockMvc.perform(request).andReturn();
     }
 
     private EnrollmentStatus statusOf(Student s, ClassEntity c) {
@@ -308,6 +310,26 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
         assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(other, clazz, null, null), reception)
                 .getResponse().getStatus()).isEqualTo(200);
         assertThat(frozenUntilOf(other, clazz)).as("không nhập hạn → 90 ngày").isEqualTo(today.plusDays(90));
+    }
+
+    @Test
+    @DisplayName("H3/L2: giới hạn bảo lưu lấy từ academic policy đã công bố")
+    void freezeLimitUsesAcademicPolicy() throws Exception {
+        Partner root = rootCenter("L2freezePolicy");
+        ClassEntity clazz = classWith(root, 5);
+        Student student = studentOf(root, null);
+        enrollStudent(student, clazz);
+        User owner = ownerUserOf(root);
+        String policy = "{\"scope\":\"ROOT\",\"scopeId\":" + root.getId()
+                + ",\"policy\":{\"freeze\":{\"maxDays\":7,\"maxTimes\":1}}}";
+        MvcResult draft = postAs("/api/academic-policies", policy, owner);
+        int policyId = JSON.readTree(body(draft)).get("id").asInt();
+        assertThat(postAs("/api/academic-policies/" + policyId + "/publish", null, owner)
+                .getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(postAs("/api/partner/enrollments/freeze", freezeBody(student, clazz, null, null), owner)
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(frozenUntilOf(student, clazz)).isEqualTo(java.time.LocalDate.now().plusDays(7));
     }
 
     @Test

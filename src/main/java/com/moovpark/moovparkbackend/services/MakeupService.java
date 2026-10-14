@@ -58,6 +58,7 @@ public class MakeupService {
     private final SessionLedgerService sessionLedgerService;
     private final EnrollmentNotifier notifier;
     private final TenantClock clock;
+    private final AcademicPolicyService academicPolicies;
 
     @Value("${app.makeup.enabled:true}")
     private boolean enabled;
@@ -79,21 +80,25 @@ public class MakeupService {
     /** Đơn xin nghỉ vừa được duyệt: sinh quyền nếu báo trước đủ hạn. */
     @Transactional
     public Optional<MakeupRight> grantForExcusedLeave(LeaveRequest leave) {
-        if (!enabled || leave == null) return Optional.empty();
+        if (leave == null) return Optional.empty();
         ClassSchedule schedule = scheduleRepository.findById(leave.getClassScheduleId()).orElse(null);
         if (schedule == null || schedule.getClassId() == null) return Optional.empty();
+        ClassEntity clazz = classRepository.findById(schedule.getClassId()).orElse(null);
+        if (clazz == null) return Optional.empty();
+        MakeupPolicy policy = policyFor(clazz);
+        if (!policy.enabled()) return Optional.empty();
         // createdAt do máy chủ ghi (UTC); giờ học là giờ treo tường của trung tâm → đổi cùng một hệ trước khi so.
         Integer node = schedule.getPartnerId();
         LocalDateTime requestedAt = leave.getCreatedAt() != null ? clock.toLocal(node, leave.getCreatedAt()) : clock.now(node);
-        if (requestedAt.plusHours(excusedNoticeHours).isAfter(startOf(schedule))) {
-            log.info("Makeup: leave {} sent too late (needs {}h notice)", leave.getId(), excusedNoticeHours);
+        if (requestedAt.plusHours(policy.noticeHours()).isAfter(startOf(schedule))) {
+            log.info("Makeup: leave {} sent too late (needs {}h notice)", leave.getId(), policy.noticeHours());
             return Optional.empty();
         }
-        if (maxPerEnrollment > 0
-                && rightRepository.countExcusedGrants(leave.getStudentId(), schedule.getClassId()) >= maxPerEnrollment) {
+        if (policy.maxPerEnrollment() > 0
+                && rightRepository.countExcusedGrants(leave.getStudentId(), schedule.getClassId()) >= policy.maxPerEnrollment()) {
             return Optional.empty();
         }
-        return grant(leave.getStudentId(), schedule, MakeupRightSource.EXCUSED_ABSENCE);
+        return grant(leave.getStudentId(), schedule, clazz, policy.expiryDays(), MakeupRightSource.EXCUSED_ABSENCE);
     }
 
     /**
@@ -103,27 +108,29 @@ public class MakeupService {
      */
     @Transactional
     public int grantForCancelledSchedule(ClassSchedule schedule) {
-        if (!enabled || schedule == null || schedule.getClassId() == null) return 0;
+        if (schedule == null || schedule.getClassId() == null) return 0;
+        ClassEntity clazz = classRepository.findById(schedule.getClassId()).orElse(null);
+        if (clazz == null) return 0;
+        MakeupPolicy policy = policyFor(clazz);
+        if (!policy.enabled()) return 0;
         int granted = 0;
         for (StudentClass sc : studentClassRepository.findByClassId(schedule.getClassId())) {
             if (sc.getStatus() == EnrollmentStatus.ACTIVE
-                    && grant(sc.getStudentId(), schedule, MakeupRightSource.CENTER_CANCELLED).isPresent()) {
+                    && grant(sc.getStudentId(), schedule, clazz, policy.expiryDays(), MakeupRightSource.CENTER_CANCELLED).isPresent()) {
                 granted++;
             }
         }
         return granted;
     }
 
-    private Optional<MakeupRight> grant(Integer studentId, ClassSchedule schedule, MakeupRightSource source) {
+    private Optional<MakeupRight> grant(Integer studentId, ClassSchedule schedule, ClassEntity clazz,
+                                        int policyExpiryDays, MakeupRightSource source) {
         StudentClass enrollment = studentClassRepository.findByStudentIdAndClassId(studentId, schedule.getClassId()).orElse(null);
         if (enrollment == null || enrollment.getStatus() != EnrollmentStatus.ACTIVE) return Optional.empty();
         if (rightRepository.existsByStudentIdAndSourceScheduleId(studentId, schedule.getId())) return Optional.empty();
-        ClassEntity clazz = classRepository.findById(schedule.getClassId()).orElse(null);
-        if (clazz == null) return Optional.empty();
-
         LocalDate date = schedule.getDate();
         LocalDate expiresOn = clazz.getEndDate() != null && clazz.getEndDate().isAfter(date)
-                ? clazz.getEndDate() : date.plusDays(expiryDays);
+                ? clazz.getEndDate() : date.plusDays(policyExpiryDays);
         MakeupRight right = rightRepository.save(MakeupRight.builder()
                 .studentId(studentId).homeClassId(clazz.getId()).partnerId(clazz.getPartnerId())
                 .source(source).sourceScheduleId(schedule.getId()).expiresOn(expiresOn).build());
@@ -345,6 +352,18 @@ public class MakeupService {
     private Integer rootOf(ClassEntity clazz) {
         return partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
     }
+
+    private MakeupPolicy policyFor(ClassEntity clazz) {
+        Integer rootId = rootOf(clazz);
+        Integer branchId = rootId != null && rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
+        return new MakeupPolicy(
+                academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(), "makeup", "enabled", enabled),
+                academicPolicies.intValue(rootId, branchId, clazz.getCourseId(), "makeup", "noticeHours", excusedNoticeHours),
+                academicPolicies.intValue(rootId, branchId, clazz.getCourseId(), "makeup", "expiryDays", expiryDays),
+                academicPolicies.intValue(rootId, branchId, clazz.getCourseId(), "makeup", "maxPerTerm", maxPerEnrollment));
+    }
+
+    private record MakeupPolicy(boolean enabled, int noticeHours, int expiryDays, int maxPerEnrollment) {}
 
     private MakeupRightDto toDto(MakeupRight r) {
         ClassEntity home = classRepository.findById(r.getHomeClassId()).orElse(null);

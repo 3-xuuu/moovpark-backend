@@ -198,6 +198,8 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
 
     boolean existsByRegistrationRequestId(Integer registrationRequestId);
 
+    Optional<MoovPassKey> findByTrialBookingId(Integer trialBookingId);
+
     /** WHY: Resend email cần lấy chính xác các key đã generate cho 1 GuestOrder. */
     List<MoovPassKey> findAllByGuestOrderIdOrderByIdAsc(Integer guestOrderId);
 
