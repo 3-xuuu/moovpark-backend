@@ -73,6 +73,8 @@ dependencies {
     //   Dung pdfbox backend (khong itext) de tranh license AGPL cua iText 7.
     implementation 'com.openhtmltopdf:openhtmltopdf-pdfbox:1.0.10'
     implementation 'com.openhtmltopdf:openhtmltopdf-slf4j:1.0.10'
+    // Chữ phải sang trái + ghép nét Ả Rập (ICU4J bidi / shaping) và ngắt dòng Thái / Trung — docs/HOC_BA_DIEN_TU_PLAN.md §3.7d, §8.
+    implementation 'com.openhtmltopdf:openhtmltopdf-rtl-support:1.0.10'
     compileOnly 'org.projectlombok:lombok'
     // implementation (khong phai runtimeOnly): GlobalExceptionHandler doc PSQLException
     //   .getServerErrorMessage().getConstraint() de phan loai loi UNIQUE — app chi chay

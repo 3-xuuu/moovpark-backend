@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.openhtmltopdf.bidi.support.ICUBidiReorderer;
+import com.openhtmltopdf.bidi.support.ICUBidiSplitter;
+import com.openhtmltopdf.bidi.support.ICUBreakers;
 import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder.FontStyle;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +13,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Locale;
 
 /**
  * Hạ tầng dùng chung cho mọi PDF render bằng OpenHTMLtoPDF.
@@ -41,7 +45,8 @@ public class PdfRenderSupport {
             PdfRendererBuilder builder = new PdfRendererBuilder();
             builder.useFastMode();
             registerFonts(builder);
-            builder.withHtmlContent(html, null);
+            registerBidiSupport(builder);
+            builder.withHtmlContent(withFontFallback(html), null);
             builder.toStream(os);
             builder.run();
             return os.toByteArray();
@@ -66,6 +71,45 @@ public class PdfRenderSupport {
                 "DejaVu Sans", 400, FontStyle.NORMAL, true);
         builder.useFont(() -> getClass().getResourceAsStream("/fonts/DejaVuSans-Bold.ttf"),
                 "DejaVu Sans", 700, FontStyle.NORMAL, true);
+        registerScriptFonts(builder);
+    }
+
+    /** Font bổ sung cho chữ Thái và chữ Hán; chỉ được nạp khi PDF thực sự có ký tự thuộc hệ chữ đó. */
+    private static final String[][] SCRIPT_FONTS = {
+            {"Noto Sans Thai", "NotoSansThai"},
+            {"Noto Sans SC", "NotoSansSC"},
+    };
+
+    /** Danh sách family chèn sau 'DejaVu Sans': renderer thử từng family theo từng ký tự. */
+    private static final String FONT_STACK = "'DejaVu Sans','Noto Sans Thai','Noto Sans SC'";
+
+    /**
+     * Hệ chữ ngoài Latin. DejaVu Sans đã có Ả Rập (ICU lo ghép nét + chiều chữ ở {@link #registerBidiSupport}), nên chỉ
+     * cần thêm Thái và Hán (bộ con GB2312, ~2,4 MB mỗi kiểu chữ — subset từ Noto Sans, giấy phép OFL, xem fonts/OFL.txt).
+     */
+    private void registerScriptFonts(PdfRendererBuilder builder) {
+        for (String[] font : SCRIPT_FONTS) {
+            builder.useFont(() -> getClass().getResourceAsStream("/fonts/" + font[1] + "-Regular.ttf"),
+                    font[0], 400, FontStyle.NORMAL, true);
+            builder.useFont(() -> getClass().getResourceAsStream("/fonts/" + font[1] + "-Bold.ttf"),
+                    font[0], 700, FontStyle.NORMAL, true);
+        }
+    }
+
+    /**
+     * Bidi (chữ phải sang trái, trộn Latin + Ả Rập), ghép nét Ả Rập và ngắt dòng theo ICU. Chiều chữ của từng khối do
+     * HTML quyết định bằng {@code dir="rtl"}. Spike 2026-10-14: Việt, Ả Rập, Hán, Thái đều đúng — không cần Chromium.
+     */
+    private void registerBidiSupport(PdfRendererBuilder builder) {
+        builder.useUnicodeBidiSplitter(new ICUBidiSplitter.ICUBidiSplitterFactory());
+        builder.useUnicodeBidiReorderer(new ICUBidiReorderer());
+        builder.useUnicodeCharacterBreaker(new ICUBreakers.ICUCharacterBreaker(Locale.ENGLISH));
+        builder.useUnicodeLineBreaker(new ICUBreakers.ICULineBreaker(Locale.ENGLISH));
+    }
+
+    /** Mọi PDF hiện khai 'DejaVu Sans' là family đầu: thêm family dự phòng cho Thái / Hán mà không sửa từng nơi gọi. */
+    private static String withFontFallback(String html) {
+        return html == null ? null : html.replace("'DejaVu Sans'", FONT_STACK);
     }
 
     /**
