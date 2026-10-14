@@ -370,4 +370,26 @@ class AcademicCalendarIT extends RoleAuditTestSupport {
         assertThat(status(send(put("/api/academic-years/" + yearId), owner,
                 "{\"name\":{\"vi\":\"x\"},\"startDate\":\"2026-08-15\",\"endDate\":\"2027-07-31\"}"))).isEqualTo(200);
     }
+
+    @Test
+    @DisplayName("H3: kỳ mới lấy cách phát hành và số bước duyệt từ reportSettings của policy; request chọn thì ưu tiên request")
+    void newPeriodTakesWorkflowDefaultsFromPolicy() throws Exception {
+        Partner root = rootCenter("H3wf");
+        User owner = ownerUserOf(root);
+        int yearId = createYear(owner, "2026-09-01", "2027-06-30");
+        int typeId = createType(owner, "SEMESTER");
+
+        JsonNode before = JSON.readTree(body(createPeriod(owner, yearId, null, typeId, "2026-09-01", "2027-01-15")));
+        assertThat(before.get("releaseMode").asText()).isEqualTo("ON_APPROVE");
+
+        assertThat(status(send(post("/api/report-packs/vn/apply"), owner, null))).isEqualTo(201);
+        JsonNode after = JSON.readTree(body(createPeriod(owner, yearId, null, typeId, "2027-01-16", "2027-06-30")));
+        assertThat(after.get("releaseMode").asText()).isEqualTo("MANUAL_BULK");
+
+        String explicit = periodJson(yearId, null, typeId, "2026-09-01", "2027-06-30")
+                .replaceFirst("}$", ",\"releaseMode\":\"ON_APPROVE\",\"approvalSteps\":2}");
+        JsonNode chosen = JSON.readTree(body(send(post("/api/academic-periods"), owner, explicit)));
+        assertThat(chosen.get("releaseMode").asText()).isEqualTo("ON_APPROVE");
+        assertThat(chosen.get("approvalSteps").asInt()).isEqualTo(2);
+    }
 }

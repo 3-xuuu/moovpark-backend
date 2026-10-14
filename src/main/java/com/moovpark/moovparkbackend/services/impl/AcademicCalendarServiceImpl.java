@@ -38,6 +38,7 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
     private final PartnerRepository partnerRepository;
     private final PeriodReportRepository periodReportRepository;
     private final com.moovpark.moovparkbackend.services.AssessmentFrameworkService frameworkService;
+    private final com.moovpark.moovparkbackend.services.AcademicPolicyService academicPolicies;
 
     // ═════════════════════════ Năm học ═════════════════════════
 
@@ -170,9 +171,18 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
     @Transactional
     public PeriodResponse createPeriod(Integer rootTenantId, PeriodRequest request) {
         AcademicPeriod period = AcademicPeriod.builder().rootTenantId(rootTenantId).build();
+        // Kỳ mới lấy quy trình mặc định từ policy của trung tâm (reportSettings.workflow) khi request không chọn.
+        period.setApprovalSteps(academicPolicies.nestedIntValue(rootTenantId, null, null, period.getApprovalSteps(),
+                "reportSettings", "workflow", "approvalSteps"));
+        period.setReleaseMode(policyReleaseMode(rootTenantId, null, null, period.getReleaseMode()));
         applyPeriod(period, rootTenantId, request);
         AcademicPeriod saved = periodRepository.save(period);
         return toResponses(rootTenantId, List.of(saved)).get(0);
+    }
+
+    private ReleaseMode policyReleaseMode(Integer rootId, Integer branchId, Integer courseId, ReleaseMode fallback) {
+        String value = academicPolicies.textValue(rootId, branchId, courseId, null, "reportSettings", "workflow", "releaseMode");
+        try { return value == null ? fallback : ReleaseMode.valueOf(value); } catch (IllegalArgumentException ex) { return fallback; }
     }
 
     @Override
@@ -373,8 +383,12 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
                         .labelI18n(Map.of("vi", "Khoá học", "en", "Course"))
                         .sortOrder(1000)
                         .build()));
+        Integer branchId = rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
         AcademicPeriod period = periodRepository.save(AcademicPeriod.builder()
                 .rootTenantId(rootId)
+                .approvalSteps(academicPolicies.nestedIntValue(rootId, branchId, clazz.getCourseId(), 1,
+                        "reportSettings", "workflow", "approvalSteps"))
+                .releaseMode(policyReleaseMode(rootId, branchId, clazz.getCourseId(), ReleaseMode.ON_APPROVE))
                 .periodTypeId(type.getId())
                 .nameI18n(new LinkedHashMap<>(Map.of(lang, name)))
                 .startDate(clazz.getStartDate())

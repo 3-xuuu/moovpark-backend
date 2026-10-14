@@ -142,4 +142,25 @@ class AcademicPolicyIT extends RoleAuditTestSupport {
         assertThat(registration.getTermsAcceptedAt()).isNotNull();
         assertThat(registration.getTermsAcceptedBy()).isEqualTo(parent.getId());
     }
+
+    @Test
+    @DisplayName("H3: reportSettings sai kieu bi tu choi khi luu policy")
+    void reportSettingsAreValidated() throws Exception {
+        Partner root = rootCenter("PolicyRs");
+        User owner = ownerUserOf(root);
+        String[] bad = {
+                "{\"reportSettings\":{\"workflow\":{\"releaseMode\":\"NEVER\"}}}",
+                "{\"reportSettings\":{\"workflow\":{\"approvalSteps\":5}}}",
+                "{\"reportSettings\":{\"workflow\":{\"parentAcknowledgement\":\"MAYBE\"}}}",
+                "{\"reportSettings\":{\"privacy\":{\"showRank\":\"yes\"}}}",
+                "{\"reportSettings\":{\"privacy\":{\"minClassSize\":-1}}}"};
+        for (String policy : bad) {
+            String payload = "{\"scope\":\"ROOT\",\"scopeId\":" + root.getId() + ",\"policy\":" + policy + "}";
+            assertThat(call(post("/api/academic-policies"), owner, payload).getResponse().getStatus())
+                    .as(policy).isEqualTo(400);
+        }
+        String ok = "{\"scope\":\"ROOT\",\"scopeId\":" + root.getId()
+                + ",\"policy\":{\"reportSettings\":{\"workflow\":{\"releaseMode\":\"SCHEDULED_DATE\",\"approvalSteps\":2},\"privacy\":{\"showRank\":false,\"minClassSize\":3}}}}";
+        assertThat(call(post("/api/academic-policies"), owner, ok).getResponse().getStatus()).isEqualTo(201);
+    }
 }

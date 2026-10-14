@@ -81,7 +81,11 @@ public class AcademicPolicyService {
     @Transactional
     public PolicyDto applyPack(Integer rootId, Integer userId, String key) {
         JsonNode pack = packs.get(key);
-        JsonNode policy = pack.path("academicPolicy");
+        JsonNode policy = pack.path("academicPolicy").deepCopy();
+        // Cài đặt học bạ của gói (quy trình phát hành, quyền riêng tư) nằm cùng policy để kế thừa gốc → chi nhánh → khoá.
+        if (policy instanceof ObjectNode object && pack.path("reportSettings").isObject()) {
+            object.set("reportSettings", pack.path("reportSettings").deepCopy());
+        }
         PolicyDto draft = create(rootId, userId, new PolicyRequest(AcademicPolicyScope.ROOT, rootId, key, policy));
         return publish(rootId, userId, draft.id());
     }
@@ -99,6 +103,19 @@ public class AcademicPolicyService {
     public int intValue(Integer rootId, Integer branchId, Integer courseId, String group, String key, int fallback) {
         JsonNode value = resolve(rootId, branchId, courseId).policy().path(group).path(key);
         return value.isIntegralNumber() ? value.asInt() : fallback;
+    }
+
+    /** Giá trị chuỗi ở đường dẫn lồng nhau của policy đã resolve; {@code fallback} khi thiếu. */
+    public String textValue(Integer rootId, Integer branchId, Integer courseId, String fallback, String... path) {
+        JsonNode node = resolve(rootId, branchId, courseId).policy();
+        for (String part : path) node = node.path(part);
+        return node.isTextual() ? node.asText() : fallback;
+    }
+
+    public int nestedIntValue(Integer rootId, Integer branchId, Integer courseId, int fallback, String... path) {
+        JsonNode node = resolve(rootId, branchId, courseId).policy();
+        for (String part : path) node = node.path(part);
+        return node.isIntegralNumber() ? node.asInt() : fallback;
     }
 
     public boolean boolValue(Integer rootId, Integer branchId, Integer courseId, String group, String key, boolean fallback) {
@@ -140,6 +157,35 @@ public class AcademicPolicyService {
         checkNonNegative(policy, "completion", "minAttendancePct");
         checkPercent(policy, "completion", "minAttendancePct");
         checkNonNegative(policy, "renewal", "windowDaysBeforeEnd", "priorityHoldDays", "lowBalanceThreshold");
+        validateReportSettings(policy.path("reportSettings"));
+    }
+
+    private static void validateReportSettings(JsonNode settings) {
+        if (settings.isMissingNode() || settings.isNull()) return;
+        if (!settings.isObject()) throw new BusinessException("POLICY_INVALID", "reportSettings must be an object.");
+        JsonNode workflow = settings.path("workflow");
+        if (workflow.has("releaseMode")) {
+            try { com.moovpark.moovparkbackend.models.enums.ReleaseMode.valueOf(workflow.path("releaseMode").asText()); }
+            catch (IllegalArgumentException ex) {
+                throw new BusinessException("POLICY_INVALID", "reportSettings.workflow.releaseMode must be ON_APPROVE, SCHEDULED_DATE or MANUAL_BULK.");
+            }
+        }
+        if (workflow.has("approvalSteps") && (!workflow.get("approvalSteps").isIntegralNumber()
+                || workflow.get("approvalSteps").asInt() < 0 || workflow.get("approvalSteps").asInt() > 3)) {
+            throw new BusinessException("POLICY_INVALID", "reportSettings.workflow.approvalSteps must be between 0 and 3.");
+        }
+        if (workflow.has("parentAcknowledgement") && !List.of("OFF", "OPTIONAL", "REQUIRED").contains(workflow.path("parentAcknowledgement").asText())) {
+            throw new BusinessException("POLICY_INVALID", "reportSettings.workflow.parentAcknowledgement must be OFF, OPTIONAL or REQUIRED.");
+        }
+        JsonNode privacy = settings.path("privacy");
+        if (privacy.has("minClassSize") && (!privacy.get("minClassSize").isIntegralNumber() || privacy.get("minClassSize").asInt() < 0)) {
+            throw new BusinessException("POLICY_INVALID", "reportSettings.privacy.minClassSize must be a non-negative integer.");
+        }
+        for (String flag : new String[]{"showRank", "showClassAverage"}) {
+            if (privacy.has(flag) && !privacy.get(flag).isBoolean()) {
+                throw new BusinessException("POLICY_INVALID", "reportSettings.privacy." + flag + " must be true or false.");
+            }
+        }
     }
 
     private static void checkNonNegative(JsonNode policy, String group, String... keys) {
