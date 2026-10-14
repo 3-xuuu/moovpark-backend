@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.services.AppIdentityGuard;
@@ -68,6 +69,8 @@ public class ScheduleController {
     private final ClassRepository classRepository;
     private final ClassScheduleRepository scheduleRepository;
     private final CourseRepository courseRepository;
+    private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
+    private final StudentRepository studentRepository;
 
     /**
      * Giới hạn tối đa cho range của các endpoint PUBLIC (không yêu cầu auth).
@@ -402,6 +405,7 @@ public class ScheduleController {
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<?> getAppStudentsInClasses(@RequestParam List<Integer> classIds,
                                                      @RequestParam Integer partnerId,
+                                                     @RequestParam(required = false) Integer scheduleId,
                                                      @AuthenticationPrincipal User user) {
         Integer effectivePartnerId = partnerId;
         if (isTeacher(user)) {
@@ -421,7 +425,25 @@ public class ScheduleController {
             for (Integer classId : classIds) assertClassInScope(user, classId);
             assertPartnerInScope(user, partnerId);
         }
-        var students = scheduleService.getStudentsByClassIds(classIds, effectivePartnerId);
+        var students = new java.util.ArrayList<>(scheduleService.getStudentsByClassIds(classIds, effectivePartnerId));
+        if (scheduleId != null) {
+            var schedule = scheduleRepository.findById(scheduleId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + scheduleId));
+            if (!classIds.contains(schedule.getClassId())) {
+                throw new ForbiddenException("Schedule is outside the requested classes.");
+            }
+            var known = students.stream().map(com.moovpark.moovparkbackend.dto.response.KidsmoovResponses.StudentDto::id)
+                    .collect(java.util.stream.Collectors.toSet());
+            for (Integer studentId : makeupService.bookedStudentIds(scheduleId)) {
+                if (!known.add(studentId)) continue;
+                var s = studentRepository.findById(studentId).orElse(null);
+                if (s == null || (effectivePartnerId != null && !effectivePartnerId.equals(s.getRootTenantId()))) continue;
+                students.add(new com.moovpark.moovparkbackend.dto.response.KidsmoovResponses.StudentDto(
+                        s.getId(), s.getParentId(), s.getRootTenantId(), s.getFullName(),
+                        s.getGender() == null ? null : s.getGender().name(), s.getCccd(), s.getDateOfBirth(),
+                        s.getStatus(), s.getDescriptionJson(), java.util.List.of()));
+            }
+        }
         return ResponseEntity.ok(students);
     }
 

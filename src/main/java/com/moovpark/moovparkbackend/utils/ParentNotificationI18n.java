@@ -92,6 +92,8 @@ public final class ParentNotificationI18n {
         MAKEUP_GRANTED_TITLE, MAKEUP_GRANTED_BODY,
         /** Nhân viên đặt học bù hộ. {0}=lớp học bù, {1}=ngày, {2}=giờ. */
         MAKEUP_BOOKED_TITLE, MAKEUP_BOOKED_BODY,
+        /** Quyền học bù sắp hết hạn mà chưa đặt. {0}=lớp, {1}=hạn dùng. */
+        MAKEUP_EXPIRING_TITLE, MAKEUP_EXPIRING_BODY,
         /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
         LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
         /** Chốt kết quả cuối khoá. {0}=lớp. */
@@ -426,6 +428,24 @@ public final class ParentNotificationI18n {
                 "Anak anda ditempah sesi ganti di kelas %s pada %s jam %s.",
                 "Votre enfant est inscrit à une séance de rattrapage dans la classe %s le %s à %s.",
                 "Su hijo/a tiene una sesión de recuperación en la clase %s el %s a las %s.");
+        reg(Key.MAKEUP_EXPIRING_TITLE,
+                "Buổi học bù sắp hết hạn",
+                "Makeup session expires soon",
+                "补课权益即将到期",
+                "สิทธิ์เรียนชดเชยใกล้หมดอายุ",
+                "Hak sesi pengganti segera berakhir",
+                "Hak sesi ganti hampir tamat",
+                "Le droit de rattrapage expire bientôt",
+                "La recuperación está por vencer");
+        reg(Key.MAKEUP_EXPIRING_BODY,
+                "Bé còn một buổi học bù của lớp %s chưa đặt, hạn dùng đến ngày %s. Vui lòng đặt lịch trước hạn.",
+                "Your child still has an unbooked makeup session for class %s, valid until %s. Please book it before then.",
+                "孩子还有一次 %s 班的补课尚未预约，有效期至 %s。请在到期前预约。",
+                "ลูกของคุณยังมีสิทธิ์เรียนชดเชยของชั้นเรียน %s ที่ยังไม่ได้จอง ใช้ได้ถึงวันที่ %s กรุณาจองก่อนหมดอายุ",
+                "Anak Anda masih memiliki sesi pengganti kelas %s yang belum dipesan, berlaku sampai %s. Mohon pesan sebelum batas waktu.",
+                "Anak anda masih mempunyai sesi ganti kelas %s yang belum ditempah, sah sehingga %s. Sila tempah sebelum tarikh itu.",
+                "Votre enfant a encore une séance de rattrapage de la classe %s non réservée, valable jusqu'au %s. Merci de la réserver avant cette date.",
+                "Su hijo/a aún tiene una sesión de recuperación de la clase %s sin reservar, válida hasta el %s. Resérvela antes de esa fecha.");
         reg(Key.LOW_BALANCE_TITLE,
                 "Sắp hết buổi học",
                 "Sessions running low",

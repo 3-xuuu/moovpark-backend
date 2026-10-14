@@ -58,6 +58,9 @@ public class MakeupRight extends BaseEntity {
     @Column(name = "used_at")
     private LocalDateTime usedAt;
 
+    @Column(name = "expiry_reminded_at")
+    private LocalDateTime expiryRemindedAt;
+
     public boolean isLive() {
         return status == MakeupRightStatus.AVAILABLE || status == MakeupRightStatus.BOOKED;
     }

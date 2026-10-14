@@ -234,6 +234,13 @@ class MakeupIT extends RoleAuditTestSupport {
         assertThat(booked.getResponse().getStatus()).as(body(booked)).isEqualTo(200);
         assertThat(JSON.readTree(body(booked)).get("status").asText()).isEqualTo("BOOKED");
 
+        MvcResult roster = call(MockMvcRequestBuilders.get("/api/app/schedules/students")
+                .param("classIds", String.valueOf(sameCourse.getId()))
+                .param("partnerId", String.valueOf(s.root.getId()))
+                .param("scheduleId", String.valueOf(target.getId())), s.teacherUser);
+        assertThat(roster.getResponse().getStatus()).as(body(roster)).isEqualTo(200);
+        assertThat(JSON.readTree(body(roster))).anyMatch(node -> node.get("id").asInt() == s.student.getId());
+
         // Đặt rồi thì không đặt lần hai; bỏ đặt thì đặt lại được.
         assertThat(call(MockMvcRequestBuilders.post("/api/app/makeup/rights/" + right.getId() + "/book")
                 .content("{\"scheduleId\":" + target.getId() + "}"), s.parentUser).getResponse().getStatus()).isEqualTo(400);
@@ -311,6 +318,36 @@ class MakeupIT extends RoleAuditTestSupport {
         attendanceService.recordAttendance(schedule.getId(), s.student.getId(), s.teacherId, "ABSENT", null);
         assertThat(s.remaining()).isEqualTo(10);
         assertThat(rightRepository.findById(right.getId()).orElseThrow().getStatus()).isEqualTo(MakeupRightStatus.BOOKED);
+    }
+
+    @Test
+    @DisplayName("L2: quyền chưa đặt sắp hết hạn được nhắc đúng một lần; quyền còn xa hạn hoặc đã đặt thì không nhắc")
+    void expiringRightIsRemindedOnce() {
+        Setup s = new Setup();
+        MakeupRight soon = rightRepository.save(MakeupRight.builder()
+                .studentId(s.student.getId()).homeClassId(s.home.getId()).partnerId(s.root.getId())
+                .source(MakeupRightSource.EXCUSED_ABSENCE)
+                .sourceScheduleId(scheduleAt(s.home, s.teacherId, s.root, LocalDateTime.now().plusDays(1)).getId())
+                .expiresOn(LocalDate.now().plusDays(2)).build());
+        MakeupRight far = rightRepository.save(MakeupRight.builder()
+                .studentId(s.student.getId()).homeClassId(s.home.getId()).partnerId(s.root.getId())
+                .source(MakeupRightSource.EXCUSED_ABSENCE)
+                .sourceScheduleId(scheduleAt(s.home, s.teacherId, s.root, LocalDateTime.now().plusDays(2)).getId())
+                .expiresOn(LocalDate.now().plusDays(25)).build());
+        MakeupRight booked = rightRepository.save(MakeupRight.builder()
+                .studentId(s.student.getId()).homeClassId(s.home.getId()).partnerId(s.root.getId())
+                .source(MakeupRightSource.EXCUSED_ABSENCE)
+                .sourceScheduleId(scheduleAt(s.home, s.teacherId, s.root, LocalDateTime.now().plusDays(3)).getId())
+                .expiresOn(LocalDate.now().plusDays(2)).status(MakeupRightStatus.BOOKED).build());
+
+        assertThat(expiryJob.remindUpTo(LocalDate.now())).isGreaterThanOrEqualTo(1);
+        assertThat(rightRepository.findById(soon.getId()).orElseThrow().getExpiryRemindedAt()).isNotNull();
+        assertThat(rightRepository.findById(far.getId()).orElseThrow().getExpiryRemindedAt()).isNull();
+        assertThat(rightRepository.findById(booked.getId()).orElseThrow().getExpiryRemindedAt()).isNull();
+
+        // Chạy lại không nhắc trùng.
+        assertThat(rightRepository.findIdsNeedingExpiryReminder(LocalDate.now(), LocalDate.now().plusDays(3)))
+                .doesNotContain(soon.getId());
     }
 
     @Test

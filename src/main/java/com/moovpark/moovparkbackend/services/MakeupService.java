@@ -310,6 +310,12 @@ public class MakeupService {
         return rightRepository.findBooking(studentId, scheduleId);
     }
 
+    /** Học viên học bù đã đặt vào buổi, dùng để ghép vào roster điểm danh giáo viên. */
+    @Transactional(readOnly = true)
+    public List<Integer> bookedStudentIds(Integer scheduleId) {
+        return rightRepository.findBookedForSchedule(scheduleId).stream().map(MakeupRight::getStudentId).distinct().toList();
+    }
+
     /** Điểm danh học bù: có mặt / đi muộn → đã dùng; sửa thành không đến → quay lại đã đặt. */
     @Transactional
     public void syncAttendance(MakeupRight right, boolean attended) {
@@ -339,6 +345,24 @@ public class MakeupService {
         MakeupRight right = rightRepository.findByIdForUpdate(rightId).orElse(null);
         if (right == null || !right.isLive() || !right.getExpiresOn().isBefore(LocalDate.now())) return false;
         right.setStatus(MakeupRightStatus.EXPIRED);
+        rightRepository.save(right);
+        return true;
+    }
+
+    /**
+     * Quyền chưa đặt mà sắp hết hạn: báo phụ huynh đúng một lần ({@code expiry_reminded_at}). Quyền đã đặt buổi thì không cần nhắc.
+     *
+     * @return true nếu đã gửi nhắc
+     */
+    @Transactional
+    public boolean remindExpiring(Integer rightId) {
+        MakeupRight right = rightRepository.findByIdForUpdate(rightId).orElse(null);
+        if (right == null || right.getStatus() != MakeupRightStatus.AVAILABLE || right.getExpiryRemindedAt() != null) return false;
+        ClassEntity home = classRepository.findById(right.getHomeClassId()).orElse(null);
+        if (home == null) return false;
+        notifier.toParentOf(right.getStudentId(), rootOf(home), ParentNotificationI18n.Key.MAKEUP_EXPIRING_TITLE,
+                ParentNotificationI18n.Key.MAKEUP_EXPIRING_BODY, home.getClassName(), right.getExpiresOn().toString());
+        right.setExpiryRemindedAt(LocalDateTime.now());
         rightRepository.save(right);
         return true;
     }

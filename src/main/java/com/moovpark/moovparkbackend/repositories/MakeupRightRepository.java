@@ -46,6 +46,15 @@ public interface MakeupRightRepository extends JpaRepository<MakeupRight, Intege
             """)
     long countBookedForSchedule(@Param("scheduleId") Integer scheduleId);
 
+    @Query("""
+            SELECT m FROM MakeupRight m
+            WHERE m.bookedScheduleId = :scheduleId
+              AND m.status IN (com.moovpark.moovparkbackend.models.enums.MakeupRightStatus.BOOKED,
+                               com.moovpark.moovparkbackend.models.enums.MakeupRightStatus.USED)
+            ORDER BY m.id
+            """)
+    List<MakeupRight> findBookedForSchedule(@Param("scheduleId") Integer scheduleId);
+
     @Query("SELECT m FROM MakeupRight m WHERE m.id = :id")
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MakeupRight> findByIdForUpdate(@Param("id") Integer id);
@@ -67,4 +76,12 @@ public interface MakeupRightRepository extends JpaRepository<MakeupRight, Intege
             ORDER BY m.expiresOn ASC
             """)
     List<Integer> findExpiredIds(@Param("today") LocalDate today);
+
+    @Query("""
+            SELECT m.id FROM MakeupRight m
+            WHERE m.expiryRemindedAt IS NULL AND m.expiresOn BETWEEN :today AND :until
+              AND m.status = com.moovpark.moovparkbackend.models.enums.MakeupRightStatus.AVAILABLE
+            ORDER BY m.expiresOn ASC
+            """)
+    List<Integer> findIdsNeedingExpiryReminder(@Param("today") LocalDate today, @Param("until") LocalDate until);
 }
