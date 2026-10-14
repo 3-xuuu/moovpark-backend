@@ -94,6 +94,14 @@ class LeftoverRuleIT extends RoleAuditTestSupport {
         }
     }
 
+    /** Chỉ kiểm các thẻ của test này: truy vấn đối chiếu là toàn hệ thống, thẻ lệch của test khác không được làm test này hỏng. */
+    private java.util.List<Object> outOfBalanceAmong(MoovPassKey... keys) {
+        java.util.Set<Integer> mine = new java.util.HashSet<>();
+        for (MoovPassKey k : keys) mine.add(k.getId());
+        return ledger.findKeysOutOfBalance().stream().filter(row -> mine.contains(((Number) row[0]).intValue()))
+                .map(row -> (Object) row).toList();
+    }
+
     @Test
     @DisplayName("L4: CARRY_TO_NEXT — nhận đề nghị tái tục rồi cấp thẻ khoá mới → buổi dư của thẻ cũ chuyển sang thẻ mới, sổ vẫn khớp")
     void carryToNextMovesLeftoverSessions() throws Exception {
@@ -120,7 +128,7 @@ class LeftoverRuleIT extends RoleAuditTestSupport {
         newKey = keyRepository.findById(newKey.getId()).orElseThrow();
         assertThat(s.remaining(s.oldKey)).isZero();
         assertThat(s.remaining(newKey)).as("10 bought + 3 carried").isEqualTo(13);
-        assertThat(ledger.findKeysOutOfBalance()).as("ledger still matches every key").isEmpty();
+        assertThat(outOfBalanceAmong(s.oldKey, newKey)).as("ledger still matches both keys").isEmpty();
     }
 
     @Test
@@ -148,6 +156,6 @@ class LeftoverRuleIT extends RoleAuditTestSupport {
         classEndService.complete(s.from.getId(), new CompleteRequest(null, null), s.root.getId(), null, null);
 
         assertThat(s.remaining(s.oldKey)).isZero();
-        assertThat(ledger.findKeysOutOfBalance()).isEmpty();
+        assertThat(outOfBalanceAmong(s.oldKey)).isEmpty();
     }
 }

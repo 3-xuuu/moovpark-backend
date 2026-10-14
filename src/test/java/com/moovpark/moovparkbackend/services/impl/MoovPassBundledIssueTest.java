@@ -32,6 +32,7 @@ class MoovPassBundledIssueTest {
     @Mock PlanQuotaValidator quotaValidator;
     @Mock QRCodeService qrCodeService;
     @Mock com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
+    @Mock com.moovpark.moovparkbackend.services.RenewalCarryService renewalCarryService;
 
     @InjectMocks MoovPassKeyServiceImpl keyService;
 
