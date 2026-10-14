@@ -50,6 +50,7 @@ class LeftoverRuleIT extends RoleAuditTestSupport {
     @Autowired RenewalOfferRepository offerRepository;
     @Autowired RegistrationService registrationService;
     @Autowired MoovPassKeyService moovPassKeyService;
+    @Autowired com.moovpark.moovparkbackend.services.RenewalCarryService renewalCarryService;
     @Autowired ClassEndService classEndService;
 
     private final class Setup {
@@ -106,10 +107,17 @@ class LeftoverRuleIT extends RoleAuditTestSupport {
         RenewalOffer offer = offerRepository.findById(offerId).orElseThrow();
         var registration = registrationRequestRepository.findById(offer.getRegistrationRequestId()).orElseThrow();
 
-        moovPassKeyService.issueBundledForRegistration(registration, 10);
+        // Thẻ khoá mới như lúc cấp sau khi thu tiền (cấp thẻ thật phụ thuộc gói MoovPass của trung tâm, không thuộc phạm vi test này).
+        MoovPassKey newKey = keyRepository.save(MoovPassKey.builder()
+                .partnerId(s.root.getId()).classId(s.next.getId()).studentId(s.student.getId())
+                .passCategory(2).passType(3).durationDays(0).totalSessions(10).remainingSessions(10)
+                .keyCode("N" + uid()).generatedAt(LocalDateTime.now()).build());
+        ledger.recordPurchase(newKey, 10, "REGISTRATION", registration.getId(), null);
 
-        MoovPassKey newKey = keyRepository.findByStudentId(s.student.getId()).stream()
-                .filter(k -> s.next.getId().equals(k.getClassId())).findFirst().orElseThrow();
+        int carried = renewalCarryService.carryInto(newKey, registration);
+
+        assertThat(carried).isEqualTo(3);
+        newKey = keyRepository.findById(newKey.getId()).orElseThrow();
         assertThat(s.remaining(s.oldKey)).isZero();
         assertThat(s.remaining(newKey)).as("10 bought + 3 carried").isEqualTo(13);
         assertThat(ledger.findKeysOutOfBalance()).as("ledger still matches every key").isEmpty();
