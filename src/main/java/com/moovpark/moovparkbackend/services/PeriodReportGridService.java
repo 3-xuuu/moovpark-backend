@@ -57,7 +57,7 @@ public class PeriodReportGridService {
                         ? reportService.create(new CreatePeriodReportRequest(periodId, classId, input.studentId(), null, null,
                                 null, input.comment(), null, null, null, null, null, input.entries()), actor)
                         : reportService.update(row.reportId(), new UpdatePeriodReportRequest(null, null, input.comment(), null,
-                                null, null, null, null, input.entries()), actor);
+                                null, null, null, null, input.entries(), null), actor);
                 results.add(new GridRowResult(row.studentId(), saved.summary().id(), saved.summary().status(), saved.calc(), null, null));
             } catch (RuntimeException ex) {
                 results.add(failureOf(row, ex));

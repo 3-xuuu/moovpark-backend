@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.models.enums.RevisionAction;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AssessmentAutoValueService;
 import com.moovpark.moovparkbackend.services.AssessmentFrameworkService;
+import com.moovpark.moovparkbackend.services.CustomFieldService;
 import com.moovpark.moovparkbackend.services.PeriodReportService;
 import com.moovpark.moovparkbackend.services.StudentScopeGuard;
 import lombok.RequiredArgsConstructor;
@@ -52,6 +53,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private final AssessmentFrameworkService frameworkService;
     private final AssessmentAutoValueService autoValueService;
     private final ReportAcknowledgementRepository acknowledgementRepository;
+    private final CustomFieldService customFieldService;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     // ═════════════════════════ Soạn ═════════════════════════
@@ -114,6 +116,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         if (request.aiNextSteps() != null) report.setAiNextSteps(request.aiNextSteps());
         if (request.aiDraftComment() != null) applyAiDraftAudit(report, request.aiDraftComment(), report.getComment());
         if (request.entries() != null) replaceEntries(report, request.entries());
+        if (request.customFields() != null) {
+            report.setCustomFields(customFieldService.normalize(report.getRootTenantId(), request.customFields()));
+        }
         // Tính lại mỗi lần lưu: chuyên cần (mục AUTO) có thể đã đổi từ lần lưu trước.
         calculate(report, period);
         return detailOf(reportRepository.save(report));
@@ -140,6 +145,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         PeriodReport report = loadForWrite(id, actor);
         AcademicPeriod period = gradingPeriodOf(report);
         assertEditable(report);
+        customFieldService.assertRequiredFilled(report.getRootTenantId(), report.getCustomFields());
         if (report.getFrameworkId() != null) {
             calculate(report, period);
             assertFrameworkComplete(report);
@@ -482,6 +488,13 @@ public class PeriodReportServiceImpl implements PeriodReportService {
      * engine tính, kèm xếp loại; renderer theo layout khối ở H3 sẽ thay cách này. Phiếu theo mẫu cũ: giữ nguyên kết quả cũ.
      */
     private List<Report.ReportDetailInfo> rowsOf(PeriodReport r, ReportRevision.Content c, String lang) {
+        List<Report.ReportDetailInfo> rows = new ArrayList<>(baseRowsOf(r, c, lang));
+        // Trường tuỳ biến (V67) in sau các tiêu chí, theo thứ tự trung tâm định nghĩa.
+        for (String[] extra : customFieldService.rows(r.getRootTenantId(), c.getCustomFields(), lang)) rows.add(row(extra[0], extra[1]));
+        return rows;
+    }
+
+    private List<Report.ReportDetailInfo> baseRowsOf(PeriodReport r, ReportRevision.Content c, String lang) {
         if (c.getFrameworkId() == null || c.getFrameworkResults() == null) return c.getResults();
         FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), c.getFrameworkId());
         List<Report.ReportDetailInfo> rows = new ArrayList<>();
@@ -772,6 +785,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 .frameworkId(r.getFrameworkId())
                 .frameworkEntries(r.getFrameworkEntries() == null ? new ArrayList<>() : new ArrayList<>(r.getFrameworkEntries()))
                 .frameworkResults(r.getFrameworkResults())
+                .customFields(r.getCustomFields() == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(r.getCustomFields()))
                 .level(r.getLevel())
                 .comment(r.getComment())
                 .results(r.getResults() == null ? new ArrayList<>() : new ArrayList<>(r.getResults()))
@@ -796,7 +810,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 previousScores(r, period),
                 r.getFrameworkId(),
                 r.getFrameworkEntries() == null ? List.of() : r.getFrameworkEntries(),
-                r.getFrameworkResults());
+                r.getFrameworkResults(),
+                r.getCustomFields() == null ? java.util.Map.of() : r.getCustomFields());
     }
 
     /** Danh sách → summary cho cả lô: học viên, lớp, giáo viên, kỳ mỗi thứ 1 câu truy vấn. */
@@ -865,7 +880,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                     c.getFrameworkId(),
                     c.getFrameworkId() == null ? null : frameworks.computeIfAbsent(c.getFrameworkId(),
                             id -> frameworkService.definitionTree(r.getRootTenantId(), id)),
-                    c.getFrameworkResults(), ackedAt.get(r.getId())));
+                    c.getFrameworkResults(), ackedAt.get(r.getId()),
+                    customFieldService.describe(r.getRootTenantId(), c.getCustomFields())));
         }
         return out;
     }

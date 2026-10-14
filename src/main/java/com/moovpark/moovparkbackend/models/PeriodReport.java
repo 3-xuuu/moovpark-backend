@@ -65,6 +65,12 @@ public class PeriodReport extends BaseEntity {
     @Column(name = "framework_results", columnDefinition = "TEXT")
     private AssessmentEngine.Output frameworkResults;
 
+    /** Giá trị trường tuỳ biến {mã: giá trị} (V67); đã chuẩn hoá bởi CustomFieldService, nằm trong bản chụp mỗi revision. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "custom_fields", columnDefinition = "TEXT")
+    @Builder.Default
+    private java.util.Map<String, Object> customFields = new java.util.LinkedHashMap<>();
+
     @Column(length = 50)
     private String level;
 

@@ -60,7 +60,9 @@ public final class PeriodReportRequests {
             List<String> aiImprovements,
             List<String> aiNextSteps,
             /** Thay TOÀN BỘ điểm đã nhập bằng danh sách này. Null = không đổi. */
-            List<EntryRequest> entries
+            List<EntryRequest> entries,
+            /** Thay TOÀN BỘ giá trị trường tuỳ biến (mã → giá trị). Null = không đổi. */
+            java.util.Map<String, Object> customFields
     ) {}
 
     /** Một dòng lưu từ lưới chấm cả lớp. {@code entries} thay toàn bộ điểm của học viên; null = giữ nguyên. */

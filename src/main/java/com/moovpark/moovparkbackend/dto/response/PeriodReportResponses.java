@@ -60,7 +60,9 @@ public final class PeriodReportResponses {
             /** Khung đánh giá của phiếu (null = phiếu theo mẫu cũ), điểm đã nhập và kết quả BE tính. */
             Integer frameworkId,
             List<AssessmentEngine.Entry> entries,
-            AssessmentEngine.Output calc
+            AssessmentEngine.Output calc,
+            /** Giá trị trường tuỳ biến (mã → giá trị); định nghĩa lấy ở /api/custom-field-defs. */
+            Map<String, Object> customFields
     ) {}
 
     /**
@@ -92,8 +94,12 @@ public final class PeriodReportResponses {
             JsonNode framework,
             AssessmentEngine.Output calc,
             /** Lúc phụ huynh đang xem bấm "Đã xem" bản này; null = chưa. Bản mới sau đính chính cần xác nhận lại. */
-            LocalDateTime acknowledgedAt
+            LocalDateTime acknowledgedAt,
+            /** Trường tuỳ biến của BẢN CHỤP đã phát hành, kèm nhãn theo ngôn ngữ để phụ huynh đọc không cần gọi định nghĩa. */
+            List<CustomFieldValue> customFields
     ) {}
+
+    public record CustomFieldValue(String code, Map<String, String> label, String type, Object value) {}
 
     /** Tiến độ học bạ của một lớp trong kỳ — màn quản lý theo dõi lớp nào còn thiếu phiếu / chưa duyệt. */
     public record ProgressClass(

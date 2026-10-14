@@ -455,6 +455,42 @@ class PeriodReportIT extends RoleAuditTestSupport {
         assertThat(current).isPositive();
     }
 
+    @Test
+    @DisplayName("H3: trường tuỳ biến — chỉ trung tâm mẹ định nghĩa; giá trị kiểm kiểu; thiếu trường bắt buộc không nộp được; phụ huynh thấy bản đã phát hành")
+    void customFieldsFlowThroughTheReport() throws Exception {
+        Fixture f = new Fixture(1, "ON_APPROVE");
+        assertThat(status(send(post("/api/custom-field-defs"), f.teacher,
+                "{\"code\":\"homeroom\",\"type\":\"TEXT\",\"label\":{\"en\":\"Homeroom teacher\"}}"))).isEqualTo(403);
+        assertThat(status(send(post("/api/custom-field-defs"), f.owner,
+                "{\"code\":\"homeroom\",\"type\":\"TEXT\",\"label\":{\"en\":\"Homeroom teacher\",\"vi\":\"Giáo viên chủ nhiệm\"},\"required\":true}"))).isEqualTo(201);
+        assertThat(status(send(post("/api/custom-field-defs"), f.owner,
+                "{\"code\":\"activity\",\"type\":\"SELECT\",\"label\":{\"en\":\"Activity\"},\"options\":[{\"value\":\"club\",\"label\":{\"en\":\"Club\"}}]}"))).isEqualTo(201);
+        assertThat(status(send(post("/api/custom-field-defs"), f.owner,
+                "{\"code\":\"homeroom\",\"type\":\"TEXT\",\"label\":{\"en\":\"Again\"}}"))).as("duplicate code").isEqualTo(400);
+        assertThat(JSON.readTree(body(send(get("/api/custom-field-defs"), f.teacher, null)))).hasSize(2);
+
+        int id = idOf(send(post("/api/period-reports"), f.teacher, f.createJson("Good term")));
+        MvcResult missing = send(post("/api/period-reports/" + id + "/submit"), f.teacher, null);
+        assertThat(status(missing)).isEqualTo(400);
+        assertThat(body(missing)).contains("REPORT_FIELDS_MISSING");
+
+        String path = "/api/period-reports/" + id;
+        assertThat(body(send(put(path), f.teacher, "{\"customFields\":{\"nonsense\":\"x\"}}"))).contains("FIELD_UNKNOWN");
+        assertThat(body(send(put(path), f.teacher, "{\"customFields\":{\"homeroom\":\"Ms Lan\",\"activity\":\"chess\"}}"))).contains("FIELD_VALUE_INVALID");
+        MvcResult saved = send(put(path), f.teacher, "{\"customFields\":{\"homeroom\":\"Ms Lan\",\"activity\":\"club\"}}");
+        assertThat(status(saved)).as(body(saved)).isEqualTo(200);
+        assertThat(JSON.readTree(body(saved)).at("/customFields/homeroom").asText()).isEqualTo("Ms Lan");
+
+        assertThat(status(send(post(path + "/submit"), f.teacher, null))).isEqualTo(200);
+        assertThat(status(send(post(path + "/approve"), f.academic, null))).isEqualTo(200);
+
+        JsonNode released = JSON.readTree(body(f.parentList()));
+        assertThat(released.at("/0/customFields/0/code").asText()).isEqualTo("homeroom");
+        assertThat(released.at("/0/customFields/0/value").asText()).isEqualTo("Ms Lan");
+        assertThat(released.at("/0/customFields/0/label/vi").asText()).isEqualTo("Giáo viên chủ nhiệm");
+        assertThat(released.at("/0/customFields/1/value/en").asText()).as("select shows its option label").isEqualTo("Club");
+    }
+
     @Autowired com.moovpark.moovparkbackend.services.PeriodReportService periodReportService;
 
     private com.moovpark.moovparkbackend.services.PeriodReportService periodReportServiceBean() {

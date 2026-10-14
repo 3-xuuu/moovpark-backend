@@ -68,6 +68,8 @@ public class ReportRevision {
         @Builder.Default
         private List<AssessmentEngine.Entry> frameworkEntries = new ArrayList<>();
         private AssessmentEngine.Output frameworkResults;
+        @Builder.Default
+        private java.util.Map<String, Object> customFields = new java.util.LinkedHashMap<>();
         private String level;
         private String comment;
         @Builder.Default

@@ -681,6 +681,11 @@ public class Endpoints {
             "/api/assessment-frameworks", "/api/assessment-frameworks/**",
     };
 
+    /** Trường tuỳ biến của phiếu kỳ (học bạ H3): mọi nhân sự và giáo viên đọc; chỉ trung tâm mẹ định nghĩa (siết trong controller). */
+    public static final String[] CUSTOM_FIELD_ROUTES = {
+            "/api/custom-field-defs", "/api/custom-field-defs/**",
+    };
+
     public static final String[] ACADEMIC_POLICY_ROUTES = {
             "/api/report-packs", "/api/report-packs/**",
             "/api/academic-policies", "/api/academic-policies/**",
