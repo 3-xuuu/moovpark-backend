@@ -55,7 +55,10 @@ public enum StaffNotice {
     SESSION_BALANCE_MISMATCH,
 
     /** Lớp theo khoá đã qua ngày kết thúc, cần rà soát chuyên cần và chốt kết quả. subject = tên lớp. */
-    CLASS_END_REVIEW;
+    CLASS_END_REVIEW,
+
+    /** Phụ huynh trả lời khảo sát cuối khoá là sẽ / có thể học tiếp — cần gọi lại để chốt. subject = "học viên — lớp". */
+    RENEWAL_FOLLOW_UP;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -183,6 +186,16 @@ public enum StaffNotice {
                 case "fr" -> "Une classe est terminée, les résultats de fin de cours sont à confirmer";
                 case "es" -> "Hay una clase terminada, hay que confirmar los resultados finales";
                 default -> "A class has ended, confirm the end-of-course results";
+            };
+            case RENEWAL_FOLLOW_UP -> switch (safe(lang)) {
+                case "vi" -> "Phụ huynh muốn học tiếp, cần gọi lại để chốt";
+                case "th" -> "ผู้ปกครองสนใจเรียนต่อ ต้องโทรติดตามเพื่อยืนยัน";
+                case "id" -> "Orang tua ingin melanjutkan, hubungi kembali untuk memastikan";
+                case "ms" -> "Ibu bapa mahu menyambung, hubungi semula untuk mengesahkan";
+                case "zh" -> "家长有意续读，请回电确认";
+                case "fr" -> "Des parents veulent continuer, rappelez-les pour confirmer";
+                case "es" -> "Una familia quiere continuar, llámela para confirmar";
+                default -> "A parent wants to continue, call back to confirm";
             };
             case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
                 case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";

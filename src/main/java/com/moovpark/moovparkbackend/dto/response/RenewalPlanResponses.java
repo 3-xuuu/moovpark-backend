@@ -25,9 +25,10 @@ public final class RenewalPlanResponses {
 
     /**
      * Một dòng của bảng theo dõi tái tục. {@code state}: CONTINUING (đã nhận đề nghị hoặc nhân viên ghi), OFFERED (đang giữ chỗ chờ
-     * phụ huynh), CONSIDERING, NOT_CONTINUING hoặc NONE (chưa có gì).
+     * phụ huynh), CONSIDERING, NOT_CONTINUING hoặc NONE (chưa có gì). {@code needsCallback}: phụ huynh trả lời khảo sát YES / MAYBE
+     * mà chưa có đề nghị đang chờ và chưa ai chốt kết quả — việc gọi lại còn mở.
      */
     public record BoardRow(Integer studentId, String studentName, CompletionResult completionResult, OfferSummary offer,
                            SurveySummary survey, RenewalOutcomeType outcome, String outcomeReason, Integer assigneeUserId,
-                           String state) {}
+                           String state, boolean needsCallback) {}
 }

@@ -6,8 +6,10 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.services.CourseEndSurveyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -110,6 +112,41 @@ class CourseEndSurveyIT extends RoleAuditTestSupport {
                 .isEqualTo("EXPIRED");
         assertThatThrownBy(() -> surveyService.answer(surveyId, parentId,
                 new CourseEndSurveyService.Answer(4, 4, "MAYBE", null), later)).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void answersTurnIntoRenewalFollowUpWork() {
+        LocalDateTime now = LocalDateTime.now();
+        Partner root = rootCenter("survey-follow-up");
+        User parentUser = parentOf(root);
+        Integer parentId = parentRepository.findByUserId(parentUser.getId()).orElseThrow().getId();
+        Student willing = studentOf(root, parentId);
+        Student leaving = studentOf(root, parentId);
+        Student alreadyHandled = studentOf(root, parentId);
+        ClassEntity ended = classOf(root);
+        ended.setEndDate(now.toLocalDate().minusDays(1));
+        classRepository.save(ended);
+        enrollStudent(willing, ended);
+        enrollStudent(leaving, ended);
+        enrollStudent(alreadyHandled, ended);
+        jdbc.update("INSERT INTO renewal_outcomes(root_tenant_id, student_id, from_class_id, outcome, reason) VALUES (?, ?, ?, 'CONSIDERING', 'staff note')",
+                root.getId(), alreadyHandled.getId(), ended.getId());
+
+        surveyService.sendForRecentlyClosedClasses(now);
+        for (var survey : surveyService.pendingForParent(parentId, now)) {
+            String intent = survey.studentId().equals(willing.getId()) ? "MAYBE" : "NO";
+            surveyService.answer(survey.id(), parentId, new CourseEndSurveyService.Answer(4, 4, intent, "Moving abroad"), now);
+        }
+
+        // MAYBE → SALES được báo gọi lại, chưa ghi kết quả thay nhân viên.
+        verify(notificationService, times(1)).notifyStaffRole(eq(root.getId()), eq(StaffRole.SALES),
+                eq(StaffNotice.RENEWAL_FOLLOW_UP), anyString(), anyString());
+        assertThat(jdbc.queryForList("SELECT 1 FROM renewal_outcomes WHERE student_id = ?", willing.getId())).isEmpty();
+        // NO → ghi sẵn "không học tiếp" kèm lý do; kết quả nhân viên đã ghi thì giữ nguyên.
+        assertThat(jdbc.queryForMap("SELECT outcome, reason FROM renewal_outcomes WHERE student_id = ? AND from_class_id = ?",
+                leaving.getId(), ended.getId())).containsEntry("outcome", "NOT_CONTINUING").containsEntry("reason", "Moving abroad");
+        assertThat(jdbc.queryForMap("SELECT outcome, reason FROM renewal_outcomes WHERE student_id = ? AND from_class_id = ?",
+                alreadyHandled.getId(), ended.getId())).containsEntry("outcome", "CONSIDERING").containsEntry("reason", "staff note");
     }
 
     @Test

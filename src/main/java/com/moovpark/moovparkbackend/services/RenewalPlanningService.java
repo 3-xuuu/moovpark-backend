@@ -115,10 +115,12 @@ public class RenewalPlanningService {
             OfferSummary offerSummary = offer == null ? null : new OfferSummary(offer.getId(), offer.getStatus(), offer.getToClassId(),
                     classRepository.findById(offer.getToClassId()).map(ClassEntity::getClassName).orElse(null), offer.getPriorityHoldUntil());
             RenewalOutcome outcome = outcomes.get(sc.getStudentId());
+            SurveySummary survey = surveys.get(sc.getStudentId());
+            String state = stateOf(offer, outcome);
             rows.add(new BoardRow(sc.getStudentId(), student == null ? null : student.getFullName(), sc.getCompletionResult(),
-                    offerSummary, surveys.get(sc.getStudentId()), outcome == null ? null : outcome.getOutcome(),
+                    offerSummary, survey, outcome == null ? null : outcome.getOutcome(),
                     outcome == null ? null : outcome.getReason(), outcome == null ? null : outcome.getAssigneeUserId(),
-                    stateOf(offer, outcome)));
+                    state, needsCallback(survey, state)));
         }
         rows.sort(Comparator.comparing(BoardRow::studentName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         return rows;
@@ -150,6 +152,13 @@ public class RenewalPlanningService {
         if (outcome != null) return outcome.getOutcome().name();
         if (offer != null && offer.isLive(LocalDateTime.now())) return "OFFERED";
         return "NONE";
+    }
+
+    /** Khảo sát YES / MAYBE đã trả lời mà chưa chốt: còn "chưa có gì" hoặc "đang cân nhắc" thì nhân viên còn phải gọi. */
+    static boolean needsCallback(SurveySummary survey, String state) {
+        if (survey == null || !"ANSWERED".equals(survey.status())) return false;
+        boolean willing = "YES".equals(survey.continueIntent()) || "MAYBE".equals(survey.continueIntent());
+        return willing && ("NONE".equals(state) || "CONSIDERING".equals(state));
     }
 
     private List<ClassCandidate> candidatesFor(ClassEntity from, Course fromCourse, StudentClass enrollment, Integer rootId) {

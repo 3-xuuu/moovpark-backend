@@ -2,8 +2,10 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.services.CourseEndSurveyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import jakarta.persistence.EntityManager;
@@ -131,7 +133,37 @@ public class CourseEndSurveyServiceImpl implements CourseEndSurveyService {
                 FROM course_end_surveys s JOIN classes c ON c.id = s.class_id JOIN students st ON st.id = s.student_id
                 WHERE s.id = :id
                 """).setParameter("id", surveyId).getSingleResult();
-        return toPending(row);
+        PendingSurvey result = toPending(row);
+        followUp(surveyId, result, answer.continueIntent(), comment);
+        return result;
+    }
+
+    /**
+     * B16: câu trả lời khảo sát phải sinh việc, không chỉ nằm trong bảng. YES / MAYBE → báo SALES gọi lại để chốt (chủ trung tâm
+     * luôn nhận). NO → ghi sẵn kết quả tái tục "không học tiếp" kèm lý do phụ huynh viết, trừ khi nhân viên đã ghi trước
+     * (ON CONFLICT DO NOTHING). Lỗi ở đây không được làm mất câu trả lời đã lưu.
+     */
+    private void followUp(Integer surveyId, PendingSurvey survey, String intent, String comment) {
+        try {
+            Number rootId = (Number) entityManager.createNativeQuery("SELECT root_tenant_id FROM course_end_surveys WHERE id = :id")
+                    .setParameter("id", surveyId).getSingleResult();
+            if ("NO".equals(intent)) {
+                entityManager.createNativeQuery("""
+                        INSERT INTO renewal_outcomes(root_tenant_id, student_id, from_class_id, outcome, reason, updated_at)
+                        VALUES (:root, :student, :class, 'NOT_CONTINUING', :reason, NOW())
+                        ON CONFLICT (student_id, from_class_id) DO NOTHING
+                        """).setParameter("root", rootId.intValue()).setParameter("student", survey.studentId())
+                        .setParameter("class", survey.classId())
+                        .setParameter("reason", comment == null ? null : comment.substring(0, Math.min(comment.length(), 500)))
+                        .executeUpdate();
+                return;
+            }
+            String subject = survey.studentName() + " — " + survey.className();
+            notificationService.notifyStaffRole(rootId.intValue(), StaffRole.SALES, StaffNotice.RENEWAL_FOLLOW_UP, subject,
+                    "/admin/classes");
+        } catch (Exception error) {
+            log.warn("Course-end survey follow-up failed (survey {}): {}", surveyId, error.getMessage());
+        }
     }
 
     private void validate(Answer answer) {
