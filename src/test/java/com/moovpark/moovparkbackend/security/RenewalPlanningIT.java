@@ -151,4 +151,27 @@ class RenewalPlanningIT extends RoleAuditTestSupport {
         for (JsonNode n : board) if (n.get("studentId").asInt() == studentId) return n;
         throw new AssertionError("no board row for " + studentId);
     }
+
+    @Test
+    @DisplayName("L5: KPI hoàn thành / tái tục theo lớp, giáo viên và chi nhánh trên các lớp kết thúc trong khoảng ngày")
+    void kpiCountsCompletionAndRenewal() throws Exception {
+        Setup s = new Setup();
+        call(post(BASE + "/offers/auto"), s.owner, "{\"classId\":" + s.from.getId() + "}");
+        // failed được nhân viên ghi "sẽ học tiếp"; đề nghị của hai người còn lại chưa ai nhận.
+        call(put(BASE + "/outcomes"), s.owner, "{\"studentId\":" + s.failed.getId() + ",\"fromClassId\":" + s.from.getId()
+                + ",\"outcome\":\"CONTINUING\"}");
+
+        String range = "&from=" + LocalDate.now().minusDays(10) + "&to=" + LocalDate.now();
+        JsonNode byClass = JSON.readTree(body(call(get(BASE + "/kpi?groupBy=class" + range), s.owner, null)));
+        assertThat(byClass.at("/total/decided").asInt()).isEqualTo(2);
+        assertThat(byClass.at("/total/completed").asInt()).isEqualTo(1);
+        assertThat(byClass.at("/total/completionRate").asDouble()).isEqualTo(50.0);
+        assertThat(byClass.at("/total/offered").asInt()).isEqualTo(3);
+        assertThat(byClass.at("/total/renewed").asInt()).as("only the student recorded as continuing").isEqualTo(1);
+        assertThat(byClass.get("groups")).hasSize(1);
+
+        assertThat(JSON.readTree(body(call(get(BASE + "/kpi?groupBy=branch" + range), s.owner, null))).get("groups")).hasSize(1);
+        assertThat(call(get(BASE + "/kpi?groupBy=nonsense" + range), s.owner, null).getResponse().getStatus()).isEqualTo(400);
+        assertThat(call(get(BASE + "/kpi?from=2020-01-01&to=2026-01-01"), s.owner, null).getResponse().getStatus()).isEqualTo(400);
+    }
 }

@@ -12,6 +12,8 @@ import com.moovpark.moovparkbackend.services.AppIdentityGuard;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.dto.response.RenewalKpiResponses.KpiReport;
+import com.moovpark.moovparkbackend.services.RenewalKpiService;
 import com.moovpark.moovparkbackend.services.RenewalOfferService;
 import com.moovpark.moovparkbackend.services.RenewalPlanningService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,6 +38,7 @@ public class RenewalOfferController {
 
     private final RenewalOfferService offerService;
     private final RenewalPlanningService planningService;
+    private final RenewalKpiService kpiService;
     private final CallerContextService callerContextService;
     private final DelegationGuard delegationGuard;
     private final AppIdentityGuard identityGuard;
@@ -90,6 +93,16 @@ public class RenewalOfferController {
     public List<BoardRow> board(@RequestParam Integer classId, @AuthenticationPrincipal User user) {
         CallerContext ctx = scoped(user);
         return planningService.board(classId, ctx.rootId(), branchOf(ctx));
+    }
+
+    @Operation(summary = "Completion and renewal rates of cohort classes that ended in the range, grouped by class, teacher or branch")
+    @GetMapping("/api/partner/enrollments/renewals/kpi")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
+    public KpiReport kpi(@RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+                         @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+                         @RequestParam(required = false) String groupBy, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return kpiService.report(ctx.rootId(), branchOf(ctx), from, to, groupBy);
     }
 
     @Operation(summary = "Record the renewal outcome of a student (continuing / considering / not continuing) with a reason")

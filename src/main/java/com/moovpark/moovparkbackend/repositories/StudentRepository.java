@@ -31,6 +31,20 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     /** Phụ huynh có con ở một trong các trạng thái này không — cổng đăng nhập app. */
     boolean existsByParentIdAndStatusIn(Integer parentId, java.util.Collection<String> statuses);
 
+    /**
+     * Phụ huynh cũ còn lý do vào app (L5): con đã được chốt kết quả cuối khoá (xem kết quả, chứng chỉ, học bạ) hoặc đang có đề nghị
+     * tái tục còn hiệu lực. Con chỉ bị đánh dấu nghỉ / học xong bằng tay, chưa có một trong hai thứ trên, vẫn bị chặn.
+     */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT COUNT(s) > 0 FROM Student s WHERE s.parentId = :parentId AND (
+              EXISTS (SELECT 1 FROM StudentClass sc WHERE sc.studentId = s.id AND sc.completionResult IS NOT NULL)
+              OR EXISTS (SELECT 1 FROM RenewalOffer o WHERE o.studentId = s.id
+                         AND o.status = com.moovpark.moovparkbackend.models.enums.RenewalOfferStatus.OFFERED
+                         AND o.priorityHoldUntil > :now))
+            """)
+    boolean existsFormerStudentWithAccess(@org.springframework.data.repository.query.Param("parentId") Integer parentId,
+                                          @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
     List<Student> findByParentIdAndStatus(Integer parentId, String status);
 
     // =========================================================================

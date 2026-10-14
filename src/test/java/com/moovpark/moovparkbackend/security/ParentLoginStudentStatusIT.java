@@ -68,4 +68,22 @@ class ParentLoginStudentStatusIT extends RoleAuditTestSupport {
             assertThat(response).as(status).contains("NO_ACTIVE_STUDENTS");
         }
     }
+
+    @Test
+    @DisplayName("L5: con đã học xong nhưng có kết quả cuối khoá hoặc đề nghị tái tục còn hạn → phụ huynh đăng nhập được")
+    void parentOfAFormerStudentWithResultOrOfferCanLogIn() throws Exception {
+        Partner root = rootCenter("LoginAlumni" + uid());
+
+        User withResult = parentWithChild(root, StudentStatus.FINISH);
+        Parent parent = parentRepository.findAll().stream().filter(p -> withResult.getId().equals(p.getUserId())).findFirst().orElseThrow();
+        Student child = studentRepository.findAll().stream().filter(st -> parent.getId().equals(st.getParentId())).findFirst().orElseThrow();
+        var clazz = classOf(root);
+        enrollStudent(child, clazz);
+        assertThat(login(withResult)).as("no result yet").contains("NO_ACTIVE_STUDENTS");
+
+        var enrollment = studentClassRepository.findByStudentIdAndClassId(child.getId(), clazz.getId()).orElseThrow();
+        enrollment.setCompletionResult(com.moovpark.moovparkbackend.models.enums.CompletionResult.COMPLETED);
+        studentClassRepository.save(enrollment);
+        assertThat(login(withResult)).contains("\"success\":true");
+    }
 }
