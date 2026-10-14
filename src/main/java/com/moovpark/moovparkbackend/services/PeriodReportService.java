@@ -96,6 +96,15 @@ public interface PeriodReportService {
     /** Bản đã phát hành (phụ huynh). 404 nếu chưa phát hành. */
     ReportDetail pdfViewReleased(Integer id, String lang);
 
+    /**
+     * Tiêu chí của phiếu kỳ theo khung đánh giá, dạng phẳng cho nháp AI (docs/HOC_BA_DIEN_TU_PLAN.md H4): mỗi mục chấm là một dòng
+     * (nhóm cấp trên làm {@code section}), điểm số → kiểu SCALE kèm {@code max}, chỉ có mức → TEXT; kèm các xếp loại. Rỗng khi học viên
+     * chưa có phiếu theo khung trong kỳ này.
+     */
+    List<AiCriterion> aiCriteria(Integer studentId, Integer classId, Integer periodId, ReportActor actor);
+
+    record AiCriterion(String section, String label, String type, String value, Integer max) {}
+
     /** Dữ liệu cho renderer layout: nội dung ĐANG SỬA (nhân sự / giáo viên xem trước khi duyệt). */
     ReportLayoutData layoutView(Integer id, ReportActor actor, String lang);
 

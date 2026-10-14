@@ -463,6 +463,53 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<AiCriterion> aiCriteria(Integer studentId, Integer classId, Integer periodId, ReportActor actor) {
+        PeriodReport r = reportRepository.findLiveByStudentClassPeriod(studentId, classId, periodId).orElse(null);
+        if (r == null || !r.getRootTenantId().equals(actor.rootTenantId()) || r.getFrameworkId() == null || r.getFrameworkResults() == null) {
+            return List.of();
+        }
+        FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), r.getFrameworkId());
+        AssessmentEngine.Output out = r.getFrameworkResults();
+        List<AiCriterion> rows = new ArrayList<>();
+        for (FrameworkDefinition.Item top : definition.items()) {
+            String section = pick(top.name(), null) == null ? top.code() : pick(top.name(), null);
+            aiCriteriaOf(definition, top.children().isEmpty() ? List.of(top) : top.children(), out, section, rows);
+        }
+        for (FrameworkDefinition.Classification set : definition.classifications()) {
+            AssessmentEngine.ClassificationResult result = out.classifications().get(set.code());
+            if (result == null) continue;
+            String label = pick(result.label(), null);
+            rows.add(new AiCriterion("Classification", pick(set.label(), null) == null ? set.code() : pick(set.label(), null),
+                    "TEXT", label == null ? result.level() : label, null));
+        }
+        return rows;
+    }
+
+    private void aiCriteriaOf(FrameworkDefinition.Definition definition, List<FrameworkDefinition.Item> items, AssessmentEngine.Output out,
+                              String section, List<AiCriterion> rows) {
+        for (FrameworkDefinition.Item item : items) {
+            if (item.type() == FrameworkDefinition.ItemType.COMMENT) continue;
+            AssessmentEngine.ItemResult result = out.items().get(item.code());
+            if (result != null && result.status() == AssessmentEngine.Status.COMPLETE) {
+                FrameworkDefinition.Scale scale = item.scale() == null ? null : definition.scale(item.scale()).orElse(null);
+                FrameworkDefinition.Level level = scale == null || result.level() == null ? null : scale.level(result.level()).orElse(null);
+                String levelText = level == null ? result.level()
+                        : (pick(level.label(), null) != null ? pick(level.label(), null) : level.code());
+                boolean levelOnly = item.inputMode() == FrameworkDefinition.InputMode.LEVEL || item.inputMode() == FrameworkDefinition.InputMode.CHECK;
+                String label = pick(item.name(), null) == null ? item.code() : pick(item.name(), null);
+                if (result.score() != null && !levelOnly) {
+                    Integer max = scale == null || scale.max() == null ? null : scale.max().setScale(0, java.math.RoundingMode.HALF_UP).intValue();
+                    rows.add(new AiCriterion(section, label, "SCALE", result.score().stripTrailingZeros().toPlainString(), max));
+                } else if (levelText != null) {
+                    rows.add(new AiCriterion(section, label, "TEXT", levelText, null));
+                }
+            }
+            if (!item.children().isEmpty()) aiCriteriaOf(definition, item.children(), out, section, rows);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public ReportLayoutData layoutView(Integer id, ReportActor actor, String lang) {
         PeriodReport r = loadForRead(id, actor);
         return layoutData(r, liveContent(r), lang);

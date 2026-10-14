@@ -281,8 +281,8 @@ public class ReportServiceImpl implements ReportService {
                 : reportTemplateRepository.findWithSectionsByIdAndRootTenantId(request.reportTemplateId(), rootTenantId)
                         .orElseThrow(() -> new ForbiddenException("Report template is outside your tenant scope."));
 
-        var rows = ReportAiDraftSupport.flatten(template, request.results());
-        var scores = ReportAiDraftSupport.sectionScores(rows);
+        List<ReportAiDraftSupport.CriterionRow> rows = ReportAiDraftSupport.flatten(template, request.results());
+        List<ReportAiDraftSupport.SectionScore> scores = ReportAiDraftSupport.sectionScores(rows);
 
         // Che tên thật (bé + bạn cùng lớp) trong mọi văn bản tự do trước khi rời BE (review AI P2-10).
         var classmateNames = studentClassRepository.findByClassIdWithStudent(request.classId()).stream()
@@ -300,6 +300,13 @@ public class ReportServiceImpl implements ReportService {
                 ? academicPeriodRepository.findByIdAndRootTenantId(request.periodId(), rootTenantId)
                         .orElseThrow(() -> new ResourceNotFoundException("Academic period not found: " + request.periodId()))
                 : null;
+        // Phiếu kỳ chấm theo khung đánh giá không có tiêu chí theo mẫu: lấy các mục đã chấm của chính phiếu làm tiêu chí cho nháp.
+        if (template == null && period != null && rows.isEmpty()) {
+            var actor = new com.moovpark.moovparkbackend.services.PeriodReportService.ReportActor(null, rootTenantId, branchId, null, false, false);
+            rows = periodReportService.aiCriteria(request.studentId(), request.classId(), period.getId(), actor).stream()
+                    .map(c -> new ReportAiDraftSupport.CriterionRow(c.section(), c.label(), c.type(), c.value(), c.max())).toList();
+            scores = ReportAiDraftSupport.sectionScores(rows);
+        }
         var previousPublished = period == null ? null
                 : periodReportService.previousPublished(request.studentId(), request.classId(), period.getId(),
                         new com.moovpark.moovparkbackend.services.PeriodReportService.ReportActor(

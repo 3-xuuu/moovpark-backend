@@ -164,6 +164,31 @@ class PeriodReportFrameworkIT extends RoleAuditTestSupport {
         assertThat(detail.get("entries")).hasSize(6);
     }
 
+    @Autowired com.moovpark.moovparkbackend.services.PeriodReportService periodReportService;
+
+    @Test
+    @DisplayName("H4: tiêu chí cho nháp AI lấy từ các mục đã chấm theo khung (điểm → SCALE kèm thang, kèm xếp loại); chưa có phiếu thì rỗng")
+    void aiCriteriaComeFromTheFrameworkResults() throws Exception {
+        Fixture f = new Fixture(true);
+        var actor = new com.moovpark.moovparkbackend.services.PeriodReportService.ReportActor(null, f.root.getId(), null, null, false, false);
+        assertThat(periodReportService.aiCriteria(f.student.getId(), f.clazz.getId(), f.periodId, actor)).isEmpty();
+
+        send(post("/api/period-reports"), f.teacher, f.create(ALL_SCORES));
+
+        var criteria = periodReportService.aiCriteria(f.student.getId(), f.clazz.getId(), f.periodId, actor);
+        assertThat(criteria).extracting(c -> c.label()).contains("math", "eng", "standing");
+        var eng = criteria.stream().filter(c -> c.label().equals("eng")).findFirst().orElseThrow();
+        assertThat(eng.type()).isEqualTo("SCALE");
+        assertThat(eng.value()).isEqualTo("9");
+        assertThat(eng.max()).isEqualTo(10);
+        var standing = criteria.stream().filter(c -> c.label().equals("standing")).findFirst().orElseThrow();
+        assertThat(standing.type()).isEqualTo("TEXT");
+        assertThat(standing.value()).isEqualTo("good");
+
+        var stranger = new com.moovpark.moovparkbackend.services.PeriodReportService.ReportActor(null, rootCenter("Other" + uid()).getId(), null, null, false, false);
+        assertThat(periodReportService.aiCriteria(f.student.getId(), f.clazz.getId(), f.periodId, stranger)).as("other tenant").isEmpty();
+    }
+
     @Test
     @DisplayName("H2b: điểm sai khung bị từ chối cả lô (mục không chấm được, cột lạ, ngoài thang); client không đặt được điểm tổng")
     void invalidEntriesAndClientCannotSetTotals() throws Exception {

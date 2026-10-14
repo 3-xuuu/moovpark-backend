@@ -69,7 +69,12 @@ public final class PeriodReportRequests {
     public record GridRowInput(
             @NotNull Integer studentId,
             String comment,
-            List<EntryRequest> entries
+            List<EntryRequest> entries,
+            /** Nháp Moov AI nguyên văn của dòng này (nếu nhận xét do AI soạn) — để BE đo giáo viên sửa bao nhiêu. */
+            String aiDraftComment,
+            List<String> aiStrengths,
+            List<String> aiImprovements,
+            List<String> aiNextSteps
     ) {}
 
     public record GridSaveRequest(@NotEmpty List<GridRowInput> rows) {}
