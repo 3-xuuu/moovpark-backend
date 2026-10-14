@@ -11,17 +11,25 @@ public final class ClassEndResponses {
 
     /**
      * Một học viên trong đợt rà soát. {@code suggested} là kết quả theo policy; {@code result} là kết quả đã chốt
-     * (null nếu chưa chốt). {@code attendancePct} null khi lớp chưa có buổi nào tính được.
+     * (null nếu chưa chốt). {@code attendancePct} null khi lớp chưa có buổi nào tính được. {@code finalReportStatus} là trạng thái
+     * phiếu kỳ ở kỳ cuối của lớp (null = chưa có phiếu), {@code classificationLevel} là mức xếp loại đầu tiên trên phiếu đó;
+     * {@code meetsAssessment} = đạt yêu cầu phiếu / xếp loại của policy (luôn true khi policy không đòi).
      */
     public record StudentEndRow(Integer studentId, String studentName, int attended, int excused, int held,
                                 Double attendancePct, boolean meetsAttendance, CompletionResult suggested,
-                                CompletionResult result, LocalDateTime completedAt, boolean overridden) {}
+                                CompletionResult result, LocalDateTime completedAt, boolean overridden,
+                                String finalReportStatus, String classificationLevel, boolean meetsAssessment) {}
 
+    /** {@code requireFinalReport} / {@code requiredClassificationCodes}: tiêu chí hoàn thành theo phiếu kỳ cuối của policy. */
     public record EndReview(Integer classId, String className, LocalDate endDate, boolean ended, boolean classClosed,
                             String status, LocalDateTime openedAt, LocalDateTime completedAt, int minAttendancePct,
-                            int heldSessions, List<StudentEndRow> students, List<ChecklistItem> checklist) {}
+                            int heldSessions, List<StudentEndRow> students, List<ChecklistItem> checklist,
+                            boolean requireFinalReport, List<String> requiredClassificationCodes) {}
 
-    /** Một mục checklist cuối khoá suy từ dữ liệu: RESULTS_CONFIRMED | CERTIFICATES_ISSUED | RENEWAL_OFFERED | PARENT_MEETING. */
+    /**
+     * Một mục checklist cuối khoá suy từ dữ liệu: RESULTS_CONFIRMED | CERTIFICATES_ISSUED | RENEWAL_OFFERED | PARENT_MEETING |
+     * FINAL_REPORTS (mọi học viên đã có phiếu kỳ cuối được duyệt).
+     */
     public record ChecklistItem(String key, boolean done) {}
 
     /** Một dòng trong danh sách lớp đã kết thúc cần xử lý. */

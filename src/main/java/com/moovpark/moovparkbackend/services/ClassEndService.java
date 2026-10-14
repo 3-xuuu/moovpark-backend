@@ -221,8 +221,13 @@ public class ClassEndService {
     private EndReview buildReview(ClassEntity clazz, Integer rootId) {
         int minPct = academicPolicies.intValue(rootId, branchOf(clazz, rootId), clazz.getCourseId(),
                 "completion", "minAttendancePct", DEFAULT_MIN_ATTENDANCE_PCT);
+        boolean requireReport = academicPolicies.boolValue(rootId, branchOf(clazz, rootId), clazz.getCourseId(),
+                "completion", "requireFinalReport", false);
+        List<String> requiredCodes = academicPolicies.stringList(rootId, branchOf(clazz, rootId), clazz.getCourseId(),
+                "completion", "requiredClassificationCodes");
         int held = heldSessions(clazz.getId(), clock.today(rootId));
         Map<Integer, int[]> stats = attendanceStats(clazz.getId());
+        Map<Integer, FinalReport> finalReports = finalReports(clazz.getId());
         List<StudentEndRow> rows = new ArrayList<>();
         for (StudentClass sc : studentClassRepository.findByClassId(clazz.getId())) {
             if (sc.getStatus() != EnrollmentStatus.ACTIVE) continue;
@@ -232,32 +237,85 @@ public class ClassEndService {
             int due = held - excused;
             Double pct = due > 0 ? Math.round(attended * 1000.0 / due) / 10.0 : null;
             boolean meets = pct == null || pct >= minPct;
-            CompletionResult suggested = meets ? CompletionResult.COMPLETED : CompletionResult.NOT_COMPLETED;
+            FinalReport report = finalReports.get(sc.getStudentId());
+            boolean meetsAssessment = meetsAssessment(report, requireReport, requiredCodes);
+            CompletionResult suggested = meets && meetsAssessment ? CompletionResult.COMPLETED : CompletionResult.NOT_COMPLETED;
             boolean overridden = sc.getCompletionResult() != null && sc.getCompletionDetail() != null
                     && sc.getCompletionDetail().path("overridden").asBoolean(false);
             rows.add(new StudentEndRow(sc.getStudentId(), student == null ? null : student.getFullName(), attended, excused,
-                    held, pct, meets, suggested, sc.getCompletionResult(), sc.getCompletedAt(), overridden));
+                    held, pct, meets, suggested, sc.getCompletionResult(), sc.getCompletedAt(), overridden,
+                    report == null ? null : report.status(),
+                    report == null || report.levels().isEmpty() ? null : report.levels().get(0), meetsAssessment));
         }
         rows.sort(Comparator.comparing(StudentEndRow::studentName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         ClassEndReview r = reviewRepository.findByClassId(clazz.getId()).orElse(null);
         return new EndReview(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), isEnded(clazz, rootId), clazz.isClosed(),
                 r == null ? null : r.getStatus(), r == null ? null : r.getOpenedAt(), r == null ? null : r.getCompletedAt(),
-                minPct, held, rows, checklist(clazz, r));
+                minPct, held, rows, checklist(clazz, r, rows), requireReport, requiredCodes);
+    }
+
+    /** Phiếu kỳ ở kỳ cuối của lớp: trạng thái + các mức xếp loại engine đã tính (rỗng khi phiếu không theo khung). */
+    record FinalReport(String status, List<String> levels) {}
+
+    /**
+     * Yêu cầu theo phiếu kỳ cuối của policy: {@code requireFinalReport} hoặc có {@code requiredClassificationCodes} thì học viên
+     * phải có phiếu ĐÃ DUYỆT; có danh sách mã thì thêm một mức xếp loại phải nằm trong danh sách (không phân biệt hoa thường).
+     */
+    static boolean meetsAssessment(FinalReport report, boolean requireReport, List<String> requiredCodes) {
+        if (!requireReport && requiredCodes.isEmpty()) return true;
+        if (report == null || !"APPROVED".equals(report.status())) return false;
+        if (requiredCodes.isEmpty()) return true;
+        return report.levels().stream().anyMatch(level -> requiredCodes.stream().anyMatch(code -> code.equalsIgnoreCase(level)));
+    }
+
+    /** student_id → phiếu của kỳ kết thúc muộn nhất mà học viên có phiếu trong lớp này (bỏ phiếu đã xoá). */
+    private Map<Integer, FinalReport> finalReports(Integer classId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                SELECT DISTINCT ON (pr.student_id) pr.student_id, pr.status, pr.framework_results
+                FROM period_reports pr JOIN academic_periods ap ON ap.id = pr.period_id
+                WHERE pr.class_id = :classId AND pr.deleted_at IS NULL
+                ORDER BY pr.student_id, ap.end_date DESC, pr.id DESC
+                """).setParameter("classId", classId).getResultList();
+        Map<Integer, FinalReport> out = new HashMap<>();
+        for (Object[] r : rows) {
+            out.put(((Number) r[0]).intValue(), new FinalReport((String) r[1], levelsOf((String) r[2])));
+        }
+        return out;
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** Mức xếp loại trong {@code framework_results.classifications}; JSON hỏng hoặc thiếu → rỗng. */
+    static List<String> levelsOf(String frameworkResults) {
+        if (frameworkResults == null || frameworkResults.isBlank()) return List.of();
+        try {
+            List<String> levels = new ArrayList<>();
+            JSON.readTree(frameworkResults).path("classifications").elements().forEachRemaining(node -> {
+                String level = node.path("level").asText(null);
+                if (level != null && !level.isBlank()) levels.add(level);
+            });
+            return levels;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return List.of();
+        }
     }
 
     /**
      * Checklist cuối khoá suy từ dữ liệu thật, không phải ô tích tay: rà soát chuyên cần đã chốt → đã cấp chứng chỉ → đã đề nghị
-     * lớp tiếp → đã có buổi họp phụ huynh sau ngày kết thúc. Bài thi cuối khoá và tiêu chí hoàn thành theo xếp loại chưa có.
+     * lớp tiếp → đã có buổi họp phụ huynh sau ngày kết thúc → mọi học viên đã có phiếu kỳ cuối được duyệt.
      */
-    private List<ChecklistItem> checklist(ClassEntity clazz, ClassEndReview review) {
+    private List<ChecklistItem> checklist(ClassEntity clazz, ClassEndReview review, List<StudentEndRow> rows) {
         Integer classId = clazz.getId();
         boolean confirmed = review != null && ClassEndReview.COMPLETED.equals(review.getStatus());
+        boolean finalReports = !rows.isEmpty() && rows.stream().allMatch(row -> "APPROVED".equals(row.finalReportStatus()));
         boolean certificates = count("SELECT COUNT(*) FROM certificate_students WHERE class_id = :classId AND template_id IS NOT NULL", classId) > 0;
         boolean offers = count("SELECT COUNT(*) FROM renewal_offers WHERE from_class_id = :classId", classId) > 0;
         boolean meeting = clazz.getEndDate() != null && count(
                 "SELECT COUNT(*) FROM class_meetings WHERE class_id = :classId AND meeting_at >= '" + clazz.getEndDate() + "'", classId) > 0;
         return List.of(new ChecklistItem("RESULTS_CONFIRMED", confirmed), new ChecklistItem("CERTIFICATES_ISSUED", certificates),
-                new ChecklistItem("RENEWAL_OFFERED", offers), new ChecklistItem("PARENT_MEETING", meeting));
+                new ChecklistItem("RENEWAL_OFFERED", offers), new ChecklistItem("PARENT_MEETING", meeting),
+                new ChecklistItem("FINAL_REPORTS", finalReports));
     }
 
     private long count(String sql, Integer classId) {
@@ -274,6 +332,9 @@ public class ClassEndService {
                 .put("minAttendancePct", minPct).put("overridden", manual);
         if (row.attendancePct() != null) node.put("attendancePct", row.attendancePct());
         node.put("suggested", row.suggested().name());
+        node.put("meetsAssessment", row.meetsAssessment());
+        if (row.finalReportStatus() != null) node.put("finalReportStatus", row.finalReportStatus());
+        if (row.classificationLevel() != null) node.put("classificationLevel", row.classificationLevel());
         if (note != null && !note.isBlank()) node.put("note", note);
         return node;
     }

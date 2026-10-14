@@ -118,6 +118,14 @@ public class AcademicPolicyService {
         return node.isIntegralNumber() ? node.asInt() : fallback;
     }
 
+    /** Danh sách chuỗi (bỏ phần tử rỗng) ở {@code group.key} của policy đã resolve; rỗng khi thiếu. */
+    public List<String> stringList(Integer rootId, Integer branchId, Integer courseId, String group, String key) {
+        JsonNode value = resolve(rootId, branchId, courseId).policy().path(group).path(key);
+        List<String> out = new ArrayList<>();
+        if (value.isArray()) value.forEach(item -> { if (item.isTextual() && !item.asText().isBlank()) out.add(item.asText().strip()); });
+        return out;
+    }
+
     public boolean boolValue(Integer rootId, Integer branchId, Integer courseId, String group, String key, boolean fallback) {
         JsonNode value = resolve(rootId, branchId, courseId).policy().path(group).path(key);
         return value.isBoolean() ? value.asBoolean() : fallback;
@@ -160,6 +168,21 @@ public class AcademicPolicyService {
         JsonNode leftover = policy.path("completion").path("leftoverRule");
         if (!leftover.isMissingNode() && !List.of("KEEP", "FORFEIT", "CARRY_TO_NEXT").contains(leftover.asText())) {
             throw new BusinessException("POLICY_INVALID", "completion.leftoverRule must be KEEP, FORFEIT or CARRY_TO_NEXT.");
+        }
+        JsonNode completion = policy.path("completion");
+        if (completion.has("requireFinalReport") && !completion.get("requireFinalReport").isBoolean()) {
+            throw new BusinessException("POLICY_INVALID", "completion.requireFinalReport must be true or false.");
+        }
+        JsonNode codes = completion.path("requiredClassificationCodes");
+        if (!codes.isMissingNode() && !codes.isNull()) {
+            if (!codes.isArray() || codes.size() > 20) {
+                throw new BusinessException("POLICY_INVALID", "completion.requiredClassificationCodes must be a list of at most 20 level codes.");
+            }
+            for (JsonNode code : codes) {
+                if (!code.isTextual() || code.asText().isBlank() || code.asText().length() > 40) {
+                    throw new BusinessException("POLICY_INVALID", "completion.requiredClassificationCodes must contain non-empty level codes.");
+                }
+            }
         }
         validateReportSettings(policy.path("reportSettings"));
     }

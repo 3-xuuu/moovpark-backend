@@ -40,6 +40,7 @@ class ClassEndIT extends RoleAuditTestSupport {
     @Autowired com.moovpark.moovparkbackend.services.ClassEndDetectionJob endJob;
     @Autowired com.moovpark.moovparkbackend.services.AcademicPolicyService policies;
     @Autowired com.moovpark.moovparkbackend.services.impl.AttendanceServiceImpl attendanceService;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private final class Setup {
         final Partner root = rootCenter("L4" + uid());
@@ -139,6 +140,61 @@ class ClassEndIT extends RoleAuditTestSupport {
 
         assertThat(review.get("minAttendancePct").asInt()).isEqualTo(30);
         assertThat(row(review, s.absent.getId()).get("suggested").asText()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    @DisplayName("L4: policy đòi phiếu kỳ cuối + mã xếp loại → chỉ học viên có phiếu đã duyệt đúng mức mới được gợi ý hoàn thành")
+    void completionCanRequireTheFinalReportClassification() throws Exception {
+        Setup s = new Setup();
+        Student wrongLevel = studentOf(s.root, null);
+        Student unapproved = studentOf(s.root, null);
+        Student noReport = studentOf(s.root, null);
+        for (Student st : List.of(wrongLevel, unapproved, noReport)) {
+            enrollStudent(st, s.clazz);
+            for (ClassSchedule session : s.sessions) {
+                attendanceService.recordAttendance(session.getId(), st.getId(), s.teacherId, "PRESENT", null);
+            }
+        }
+        int typeId = JSON.readTree(body(call(post("/api/period-types"), s.owner,
+                "{\"code\":\"T" + uid() + "\",\"label\":{\"vi\":\"Học kỳ\"}}"))).get("id").asInt();
+        int periodId = JSON.readTree(body(call(post("/api/academic-periods"), s.owner, "{\"periodTypeId\":" + typeId
+                + ",\"name\":{\"vi\":\"Kỳ " + uid() + "\"},\"startDate\":\"2026-09-01\",\"endDate\":\"2026-12-20\"}"))).get("id").asInt();
+        report(s, periodId, s.diligent, "APPROVED", "good");
+        report(s, periodId, wrongLevel, "APPROVED", "ok");
+        report(s, periodId, unapproved, "SUBMITTED", "good");
+
+        // Chưa đòi gì: cả bốn người đủ chuyên cần đều được gợi ý hoàn thành.
+        JsonNode before = JSON.readTree(body(call(get(BASE + "/" + s.clazz.getId()), s.owner, null)));
+        assertThat(row(before, noReport.getId()).get("suggested").asText()).isEqualTo("COMPLETED");
+
+        var draft = policies.create(s.root.getId(), null, new PolicyRequest(AcademicPolicyScope.ROOT, s.root.getId(), null,
+                JSON.readTree("{\"completion\":{\"requireFinalReport\":true,\"requiredClassificationCodes\":[\"GOOD\"]}}")));
+        policies.publish(s.root.getId(), null, draft.id());
+
+        JsonNode review = JSON.readTree(body(call(get(BASE + "/" + s.clazz.getId()), s.owner, null)));
+        assertThat(review.get("requireFinalReport").asBoolean()).isTrue();
+        assertThat(review.get("requiredClassificationCodes").get(0).asText()).isEqualTo("GOOD");
+        assertThat(row(review, s.diligent.getId()).get("suggested").asText()).isEqualTo("COMPLETED");
+        assertThat(row(review, s.diligent.getId()).get("classificationLevel").asText()).isEqualTo("good");
+        assertThat(row(review, wrongLevel.getId()).get("suggested").asText()).isEqualTo("NOT_COMPLETED");
+        assertThat(row(review, wrongLevel.getId()).get("meetsAttendance").asBoolean()).isTrue();
+        assertThat(row(review, unapproved.getId()).get("suggested").asText()).isEqualTo("NOT_COMPLETED");
+        assertThat(row(review, unapproved.getId()).get("finalReportStatus").asText()).isEqualTo("SUBMITTED");
+        assertThat(row(review, noReport.getId()).get("suggested").asText()).isEqualTo("NOT_COMPLETED");
+        assertThat(review.at("/checklist").findValuesAsText("key")).contains("FINAL_REPORTS");
+        for (JsonNode item : review.get("checklist")) {
+            if ("FINAL_REPORTS".equals(item.get("key").asText())) assertThat(item.get("done").asBoolean()).isFalse();
+        }
+
+        var bad = call(post("/api/academic-policies"), s.owner,
+                "{\"scope\":\"ROOT\",\"scopeId\":" + s.root.getId() + ",\"policy\":{\"completion\":{\"requiredClassificationCodes\":\"good\"}}}");
+        assertThat(bad.getResponse().getStatus()).isEqualTo(400);
+    }
+
+    private void report(Setup s, int periodId, Student student, String status, String level) {
+        jdbc.update("INSERT INTO period_reports(root_tenant_id, period_id, class_id, student_id, status, framework_results, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())", s.root.getId(), periodId, s.clazz.getId(), student.getId(), status,
+                "{\"items\":{},\"classifications\":{\"standing\":{\"set\":\"standing\",\"level\":\"" + level + "\",\"label\":{},\"promote\":true}}}");
     }
 
     @Test
