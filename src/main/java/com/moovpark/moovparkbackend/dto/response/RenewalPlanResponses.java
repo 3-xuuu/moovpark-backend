@@ -1,0 +1,33 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import com.moovpark.moovparkbackend.models.enums.CompletionResult;
+import com.moovpark.moovparkbackend.models.enums.RenewalOfferStatus;
+import com.moovpark.moovparkbackend.models.enums.RenewalOutcomeType;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+public final class RenewalPlanResponses {
+    private RenewalPlanResponses() {}
+
+    /** reason: NEXT_COURSE (khoá tiếp theo của lộ trình) | RETAKE (học lại cùng khoá khi chưa hoàn thành). freeSeats null = không giới hạn. */
+    public record ClassCandidate(Integer classId, String className, String courseTitle, LocalDate startDate,
+                                 Long freeSeats, String reason) {}
+
+    public record StudentSuggestion(Integer studentId, String studentName, CompletionResult completionResult,
+                                    List<ClassCandidate> candidates) {}
+
+    public record OfferSummary(Integer id, RenewalOfferStatus status, Integer toClassId, String toClassName,
+                               LocalDateTime priorityHoldUntil) {}
+
+    public record SurveySummary(String status, String continueIntent) {}
+
+    /**
+     * Một dòng của bảng theo dõi tái tục. {@code state}: CONTINUING (đã nhận đề nghị hoặc nhân viên ghi), OFFERED (đang giữ chỗ chờ
+     * phụ huynh), CONSIDERING, NOT_CONTINUING hoặc NONE (chưa có gì).
+     */
+    public record BoardRow(Integer studentId, String studentName, CompletionResult completionResult, OfferSummary offer,
+                           SurveySummary survey, RenewalOutcomeType outcome, String outcomeReason, Integer assigneeUserId,
+                           String state) {}
+}

@@ -72,6 +72,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final MoovPassSessionAdjustmentRepository sessionAdjustmentRepository;
     private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
+    private final com.moovpark.moovparkbackend.services.RenewalCarryService renewalCarryService;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -323,6 +324,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         var savedPass = keyRepository.save(pass);
         var savedId = savedPass.getId();
         sessionLedgerService.recordPurchase(savedPass, totalSessions, "REGISTRATION", registration.getId(), null);
+        // Khoá mới sinh từ đề nghị tái tục + luật CARRY_TO_NEXT: buổi dư của thẻ lớp cũ chuyển sang thẻ này (L4 leftover_rule).
+        renewalCarryService.carryInto(savedPass, registration);
 
         log.info("Issued 1 bundled session pass (totalSessions={}) for registration={}, student={}, class={}",
                 totalSessions, registration.getId(), registration.getStudentId(), registration.getClassId());

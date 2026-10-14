@@ -174,6 +174,29 @@ public class SessionLedgerService {
         return forfeited;
     }
 
+    /**
+     * Chuyển {@code quantity} buổi còn lại từ thẻ của lớp cũ sang thẻ của lớp mới (buổi dư cuối khoá, L4/L5): TRANSFER_OUT trên
+     * thẻ cũ + TRANSFER_IN trên thẻ mới, cả hai đổi {@code remaining_sessions} cùng transaction nên bất biến "bản sao = tổng sổ"
+     * giữ nguyên ở từng thẻ.
+     */
+    @Transactional
+    public void carryOver(MoovPassKey from, MoovPassKey to, int quantity, String reason, Integer refId) {
+        if (quantity <= 0) return;
+        ledgerRepository.save(SessionLedgerEntry.builder()
+                .studentId(from.getStudentId()).classId(from.getClassId()).moovPassKeyId(from.getId())
+                .entryType(LedgerEntryType.TRANSFER_OUT).quantity(-quantity)
+                .refType("RENEWAL_CARRY").refId(refId).reason(reason).build());
+        ledgerRepository.save(SessionLedgerEntry.builder()
+                .studentId(to.getStudentId()).classId(to.getClassId()).moovPassKeyId(to.getId())
+                .entryType(LedgerEntryType.TRANSFER_IN).quantity(quantity)
+                .refType("RENEWAL_CARRY").refId(refId).reason(reason).build());
+        from.setRemainingSessions(from.getRemainingSessions() - quantity);
+        to.setRemainingSessions(to.getRemainingSessions() + quantity);
+        to.setTotalSessions(to.getTotalSessions() + quantity);
+        keyRepository.save(from);
+        keyRepository.save(to);
+    }
+
     /** Số dư của học viên ở một lớp, mọi thẻ cộng lại. */
     @Transactional(readOnly = true)
     public long balanceOfEnrollment(Integer studentId, Integer classId) {

@@ -58,6 +58,8 @@ public class ClassEndService {
     private final AcademicPolicyService academicPolicies;
     private final TenantClock clock;
     private final EntityManager entityManager;
+    private final RenewalCarryService renewalCarryService;
+    private final SessionLedgerService sessionLedgerService;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
@@ -94,16 +96,22 @@ public class ClassEndService {
         return closed;
     }
 
+    /**
+     * Lớp theo khoá đã qua ngày kết thúc mà CHƯA đóng: đợt rà soát đang mở (chờ chốt kết quả) hoặc đã chốt (còn việc cấp chứng
+     * chỉ / đề nghị lớp tiếp). Đóng lớp thì rời danh sách.
+     */
     @Transactional(readOnly = true)
     public List<PendingEnd> pending(Integer rootId, Integer branchId) {
         List<PendingEnd> out = new ArrayList<>();
-        for (ClassEndReview review : reviewRepository.findByRootTenantIdAndStatusOrderByOpenedAtAsc(rootId, ClassEndReview.OPEN)) {
-            ClassEntity clazz = classRepository.findById(review.getClassId()).orElse(null);
-            if (clazz == null || (branchId != null && !branchId.equals(clazz.getPartnerId()))) continue;
-            long active = studentClassRepository.findByClassId(clazz.getId()).stream()
-                    .filter(sc -> sc.getStatus() == EnrollmentStatus.ACTIVE).count();
-            out.add(new PendingEnd(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), review.getStatus(),
-                    review.getOpenedAt(), (int) active));
+        for (String status : List.of(ClassEndReview.OPEN, ClassEndReview.COMPLETED)) {
+            for (ClassEndReview review : reviewRepository.findByRootTenantIdAndStatusOrderByOpenedAtAsc(rootId, status)) {
+                ClassEntity clazz = classRepository.findById(review.getClassId()).orElse(null);
+                if (clazz == null || clazz.isClosed() || (branchId != null && !branchId.equals(clazz.getPartnerId()))) continue;
+                long active = studentClassRepository.findByClassId(clazz.getId()).stream()
+                        .filter(sc -> sc.getStatus() == EnrollmentStatus.ACTIVE).count();
+                out.add(new PendingEnd(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), review.getStatus(),
+                        review.getOpenedAt(), (int) active));
+            }
         }
         return out;
     }
@@ -133,6 +141,8 @@ public class ClassEndService {
             }
         }
 
+        // FORFEIT: buổi còn lại của khoá đã kết thúc mất hết khi chốt kết quả (KEEP giữ nguyên, CARRY_TO_NEXT chờ đề nghị tái tục).
+        boolean forfeitLeftover = RenewalCarryService.FORFEIT.equals(renewalCarryService.leftoverRule(clazz));
         int completed = 0, notCompleted = 0, overridden = 0;
         for (StudentEndRow row : view.students()) {
             CompletionResult override = overrides.get(row.studentId());
@@ -152,6 +162,10 @@ public class ClassEndService {
                         .actorUserId(actorUserId).registrationRequestId(sc.getRegistrationRequestId()).build());
             }
             if (previous != result) notifyParent(sc, clazz, rootId, result);
+            if (forfeitLeftover) {
+                sessionLedgerService.forfeitRemaining(sc.getStudentId(), classId, "End of course: leftover sessions forfeited",
+                        actorUserId, null);
+            }
             if (result == CompletionResult.COMPLETED) completed++; else notCompleted++;
             if (manual) overridden++;
         }

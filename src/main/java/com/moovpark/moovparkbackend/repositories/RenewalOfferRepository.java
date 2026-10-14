@@ -23,6 +23,8 @@ public interface RenewalOfferRepository extends JpaRepository<RenewalOffer, Inte
 
     Optional<RenewalOffer> findFirstByStudentIdAndToClassIdAndStatus(Integer studentId, Integer toClassId, RenewalOfferStatus status);
 
+    Optional<RenewalOffer> findFirstByRegistrationRequestId(Integer registrationRequestId);
+
     List<RenewalOffer> findByRootTenantIdOrderByOfferedAtDesc(Integer rootTenantId);
 
     List<RenewalOffer> findByFromClassIdOrderByOfferedAtDesc(Integer fromClassId);

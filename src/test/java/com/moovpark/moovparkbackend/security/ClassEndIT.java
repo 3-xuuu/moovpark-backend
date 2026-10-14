@@ -154,7 +154,7 @@ class ClassEndIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("L4: job mở đợt rà soát cho lớp vừa kết thúc, danh sách chờ có lớp đó, chốt xong thì rời danh sách")
+    @DisplayName("L4: job mở đợt rà soát cho lớp vừa kết thúc, danh sách có lớp đó; chốt xong vẫn còn (để cấp chứng chỉ) tới khi lớp đóng")
     void jobOpensReviewAndPendingListFollows() throws Exception {
         Setup s = new Setup();
 
@@ -167,8 +167,15 @@ class ClassEndIT extends RoleAuditTestSupport {
                 .as("job idempotent").containsOnlyOnce(String.valueOf(s.clazz.getId()));
 
         call(post(BASE + "/" + s.clazz.getId() + "/complete"), s.owner, "{}");
+        JsonNode afterComplete = JSON.readTree(body(call(get(BASE + "/pending"), s.owner, null)));
+        assertThat(afterComplete.findValuesAsText("classId")).contains(String.valueOf(s.clazz.getId()));
+        assertThat(afterComplete.findValuesAsText("status")).contains("COMPLETED");
+
+        ClassEntity reloaded = classRepository.findById(s.clazz.getId()).orElseThrow();
+        reloaded.close();
+        classRepository.save(reloaded);
         assertThat(JSON.readTree(body(call(get(BASE + "/pending"), s.owner, null))).findValuesAsText("classId"))
-                .doesNotContain(String.valueOf(s.clazz.getId()));
+                .as("closed class leaves the list").doesNotContain(String.valueOf(s.clazz.getId()));
     }
 
     @Test

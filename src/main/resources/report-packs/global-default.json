@@ -12,7 +12,7 @@
     "attendance": {"absenceConsumesSession": true, "excusedNoticeHours": 24, "lateCountsPresent": true},
     "makeup": {"enabled": true, "noticeHours": 24, "expiryDays": 30, "maxPerTerm": 2, "centerCancelRule": "MAKEUP_RIGHT"},
     "freeze": {"enabled": true, "maxDays": 90, "maxTimes": 1, "noticeDays": 0, "keepsSeat": false, "requiresEvidence": false},
-    "completion": {"minAttendancePct": 80, "requireFinalTest": false, "certificateAutoSuggest": true},
+    "completion": {"minAttendancePct": 80, "requireFinalTest": false, "certificateAutoSuggest": true, "leftoverRule": "CARRY_TO_NEXT"},
     "renewal": {"windowDaysBeforeEnd": 21, "priorityHoldDays": 14, "lowBalanceThreshold": 2}
   },
   "reportSettings": {"workflow": {"releaseMode": "MANUAL_BULK", "parentAcknowledgement": "OPTIONAL"}, "privacy": {"showRank": false, "showClassAverage": false, "minClassSize": 5}}

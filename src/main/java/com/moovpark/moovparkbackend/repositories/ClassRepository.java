@@ -30,6 +30,16 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
     List<ClassEntity> findEndedCohortWithoutReview(@Param("since") java.time.LocalDate since,
                                                    @Param("before") java.time.LocalDate before);
 
+    /** Lớp chưa đóng của các khoá cho trước trong cây trung tâm (trung tâm mẹ + chi nhánh) — gợi ý lớp tái tục (L5). */
+    @Query("""
+            SELECT c FROM ClassEntity c, Partner p
+            WHERE p.id = c.partnerId AND (p.id = :rootId OR p.parentId = :rootId)
+              AND c.courseId IN :courseIds AND c.closedAt IS NULL
+            ORDER BY c.startDate ASC, c.id ASC
+            """)
+    List<ClassEntity> findOpenByCourseIdsInTenant(@Param("rootId") Integer rootId,
+                                                  @Param("courseIds") java.util.Collection<Integer> courseIds);
+
     @Query("SELECT c FROM ClassEntity c WHERE c.id = :id")
     Optional<ClassEntity> findByIdForUpdate(@Param("id") Integer id);
 

@@ -157,6 +157,10 @@ public class AcademicPolicyService {
         checkNonNegative(policy, "completion", "minAttendancePct", "autoCloseDays");
         checkPercent(policy, "completion", "minAttendancePct");
         checkNonNegative(policy, "renewal", "windowDaysBeforeEnd", "priorityHoldDays", "lowBalanceThreshold");
+        JsonNode leftover = policy.path("completion").path("leftoverRule");
+        if (!leftover.isMissingNode() && !List.of("KEEP", "FORFEIT", "CARRY_TO_NEXT").contains(leftover.asText())) {
+            throw new BusinessException("POLICY_INVALID", "completion.leftoverRule must be KEEP, FORFEIT or CARRY_TO_NEXT.");
+        }
         validateReportSettings(policy.path("reportSettings"));
     }
 

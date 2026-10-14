@@ -132,6 +132,13 @@ public class RenewalOfferService {
         return toDto(offer);
     }
 
+    /** Đề nghị gần nhất của một học viên từ một lớp cũ (mọi trạng thái); null nếu chưa có. */
+    @Transactional(readOnly = true)
+    public RenewalOffer latestFor(Integer studentId, Integer fromClassId) {
+        return offerRepository.findByFromClassIdOrderByOfferedAtDesc(fromClassId).stream()
+                .filter(o -> o.getStudentId().equals(studentId)).findFirst().orElse(null);
+    }
+
     // ───────────────────────── phụ huynh ─────────────────────────
 
     @Transactional(readOnly = true)

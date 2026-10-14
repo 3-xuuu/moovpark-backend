@@ -1,7 +1,11 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.RenewalOfferRequests.*;
+import com.moovpark.moovparkbackend.dto.request.RenewalPlanRequests.AutoOfferRequest;
+import com.moovpark.moovparkbackend.dto.request.RenewalPlanRequests.OutcomeRequest;
 import com.moovpark.moovparkbackend.dto.response.RenewalOfferResponses.*;
+import com.moovpark.moovparkbackend.dto.response.RenewalPlanResponses.BoardRow;
+import com.moovpark.moovparkbackend.dto.response.RenewalPlanResponses.StudentSuggestion;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.services.AppIdentityGuard;
@@ -9,6 +13,7 @@ import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.RenewalOfferService;
+import com.moovpark.moovparkbackend.services.RenewalPlanningService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -30,6 +35,7 @@ import java.util.List;
 public class RenewalOfferController {
 
     private final RenewalOfferService offerService;
+    private final RenewalPlanningService planningService;
     private final CallerContextService callerContextService;
     private final DelegationGuard delegationGuard;
     private final AppIdentityGuard identityGuard;
@@ -59,6 +65,39 @@ public class RenewalOfferController {
     public OfferDto withdraw(@PathVariable Integer id, @AuthenticationPrincipal User user) {
         CallerContext ctx = scoped(user);
         return offerService.withdraw(id, ctx.rootId(), branchOf(ctx));
+    }
+
+    @Operation(summary = "Suggested next classes for every active student of a class (next course on the path, or a retake)")
+    @GetMapping("/api/partner/enrollments/renewals/suggestions")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
+    public List<StudentSuggestion> suggestions(@RequestParam Integer classId, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return planningService.suggestions(classId, ctx.rootId(), branchOf(ctx));
+    }
+
+    @Operation(summary = "Offer every student of a class the first suggested class that still has a seat")
+    @PostMapping("/api/partner/enrollments/renewals/offers/auto")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
+    public CreateResult autoOffer(@Valid @RequestBody AutoOfferRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return planningService.autoOffer(request.classId(), request.note(), ctx.rootId(), branchOf(ctx), user.getId());
+    }
+
+    @Operation(summary = "Renewal board of a class: offer, end-of-course survey answer and the outcome staff recorded per student")
+    @GetMapping("/api/partner/enrollments/renewals/board")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
+    public List<BoardRow> board(@RequestParam Integer classId, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return planningService.board(classId, ctx.rootId(), branchOf(ctx));
+    }
+
+    @Operation(summary = "Record the renewal outcome of a student (continuing / considering / not continuing) with a reason")
+    @PutMapping("/api/partner/enrollments/renewals/outcomes")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
+    public BoardRow setOutcome(@Valid @RequestBody OutcomeRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return planningService.setOutcome(request, ctx.rootId(), branchOf(ctx), user.getId());
     }
 
     // ───────────── phụ huynh ─────────────
