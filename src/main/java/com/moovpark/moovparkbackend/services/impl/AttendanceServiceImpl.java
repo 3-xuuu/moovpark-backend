@@ -126,7 +126,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         sessionLedgerService.applyAttendance(studentId, ledgerClassId, scheduleId, finalStatus,
                 saved.getId(), null, makeup != null ? "Makeup attendance" : "Teacher attendance");
         if (makeup != null) {
-            makeupService.syncAttendance(makeup, sessionLedgerService.consumes(finalStatus));
+            makeupService.syncAttendance(makeup, sessionLedgerService.consumes(finalStatus, ledgerClassId));
         }
         return saved;
     }

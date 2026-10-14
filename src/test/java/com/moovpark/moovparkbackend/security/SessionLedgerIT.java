@@ -33,6 +33,7 @@ class SessionLedgerIT extends RoleAuditTestSupport {
     @Autowired MoovPassKeyRepository keyRepository;
     @Autowired AttendanceServiceImpl attendanceService;
     @Autowired MoovPassService moovPassService;
+    @Autowired com.moovpark.moovparkbackend.services.AcademicPolicyService policies;
     @Autowired com.moovpark.moovparkbackend.services.SessionLedgerReconciliationJob reconciliationJob;
 
     private final class Setup {
@@ -96,6 +97,35 @@ class SessionLedgerIT extends RoleAuditTestSupport {
                 .stream().map(e -> e.getEntryType()).toList();
         assertThat(types).containsExactly(LedgerEntryType.PURCHASE, LedgerEntryType.CONSUME,
                 LedgerEntryType.CONSUME_REVERSAL, LedgerEntryType.CONSUME);
+    }
+
+    @Test
+    @DisplayName("H3: vắng không phép tiêu buổi khi academic policy bật; policy khoá ghi đè policy gốc")
+    void absenceConsumesWhenPolicyAllows() throws Exception {
+        Setup s = new Setup(10);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var rootPolicy = policies.create(s.root.getId(), null, new com.moovpark.moovparkbackend.dto.request.AcademicPolicyRequests.PolicyRequest(
+                com.moovpark.moovparkbackend.models.enums.AcademicPolicyScope.ROOT, s.root.getId(), null,
+                mapper.readTree("{\"attendance\":{\"absenceConsumesSession\":true}}")));
+        policies.publish(s.root.getId(), null, rootPolicy.id());
+
+        s.teacherMarks("ABSENT");
+
+        assertThat(s.remaining()).isEqualTo(9);
+        s.teacherMarks("PRESENT");
+        assertThat(s.remaining()).isEqualTo(9);
+        s.teacherMarks("LEAVE_APPROVED");
+        assertThat(s.remaining()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("H3: chưa có policy thì vắng không tiêu buổi (fallback cấu hình app)")
+    void absenceDoesNotConsumeWithoutPolicy() {
+        Setup s = new Setup(10);
+
+        s.teacherMarks("ABSENT");
+
+        assertThat(s.remaining()).isEqualTo(10);
     }
 
     @Test

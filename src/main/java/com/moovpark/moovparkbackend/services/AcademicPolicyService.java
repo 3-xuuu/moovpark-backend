@@ -136,6 +136,10 @@ public class AcademicPolicyService {
         checkNonNegative(policy, "makeup", "noticeHours", "expiryDays", "maxPerTerm");
         checkNonNegative(policy, "withdrawal", "noticeDays", "creditMinRemainingPercent", "adminFeePercent");
         checkPercent(policy, "withdrawal", "creditMinRemainingPercent", "adminFeePercent");
+        checkNonNegative(policy, "attendance", "excusedNoticeHours");
+        checkNonNegative(policy, "completion", "minAttendancePct");
+        checkPercent(policy, "completion", "minAttendancePct");
+        checkNonNegative(policy, "renewal", "windowDaysBeforeEnd", "priorityHoldDays", "lowBalanceThreshold");
     }
 
     private static void checkNonNegative(JsonNode policy, String group, String... keys) {

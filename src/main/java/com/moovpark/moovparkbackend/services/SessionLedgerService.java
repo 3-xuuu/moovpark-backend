@@ -1,10 +1,14 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.SessionLedgerRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,10 +35,14 @@ public class SessionLedgerService {
 
     private final SessionLedgerRepository ledgerRepository;
     private final MoovPassKeyRepository keyRepository;
+    private final AcademicPolicyService academicPolicies;
+    private final ClassRepository classRepository;
+    private final PartnerRepository partnerRepository;
 
     /**
      * Vắng không phép có tính một buổi không. Plan Q3 đề xuất mặc định "có tính", nhưng đó là đổi hành vi với phụ huynh
-     * đang quen "vắng thì không mất buổi" — để tắt cho tới khi có chính sách học vụ theo trung tâm (H3).
+     * đang quen "vắng thì không mất buổi" — mặc định tắt; trung tâm bật qua {@code academic_policies.attendance.absenceConsumesSession}
+     * (gói quốc gia / ghi đè theo chi nhánh, khoá). Giá trị này chỉ là fallback khi chưa có policy.
      */
     @Value("${app.attendance.absence-consumes-session:false}")
     private boolean absenceConsumesSession;
@@ -73,7 +81,7 @@ public class SessionLedgerService {
                                Integer attendanceId, Integer actorUserId, String reason) {
         if (studentId == null || classId == null || scheduleId == null) return 0;
 
-        int desired = consumes(status) ? -1 : 0;
+        int desired = consumes(status, classId) ? -1 : 0;
         long current = ledgerRepository.consumedForSchedule(studentId, scheduleId);
         int delta = (int) (desired - current);
         if (delta == 0) return 0;
@@ -107,14 +115,28 @@ public class SessionLedgerService {
         return delta;
     }
 
-    /** Điểm danh nào tiêu một buổi. Nghỉ có phép (đã duyệt hoặc đang xin) không tiêu — sinh quyền học bù ở đợt sau. */
-    public boolean consumes(AttendanceStatus status) {
+    /**
+     * Điểm danh nào tiêu một buổi, theo chính sách của lớp (trung tâm → chi nhánh → khoá). Nghỉ có phép (đã duyệt hoặc
+     * đang xin) không tiêu — sinh quyền học bù ở {@code MakeupService}.
+     */
+    @Transactional(readOnly = true)
+    public boolean consumes(AttendanceStatus status, Integer classId) {
         if (status == null) return false;
         return switch (status) {
             case PRESENT, LATE -> true;
-            case ABSENT -> absenceConsumesSession;
+            case ABSENT -> absenceConsumes(classId);
             case LEAVE_REQUESTED, LEAVE_APPROVED -> false;
         };
+    }
+
+    private boolean absenceConsumes(Integer classId) {
+        ClassEntity clazz = classId == null ? null : classRepository.findById(classId).orElse(null);
+        if (clazz == null) return absenceConsumesSession;
+        Integer rootId = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+        if (rootId == null) return absenceConsumesSession;
+        Integer branchId = rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
+        return academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(), "attendance",
+                "absenceConsumesSession", absenceConsumesSession);
     }
 
     /** Số buổi học viên đã tiêu ở một lớp (điểm danh có mặt / đi muộn / vắng bị tính, đã trừ phần hoàn). */
