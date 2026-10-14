@@ -40,6 +40,10 @@ public class CustomFieldDef {
     @Column(nullable = false, length = 12)
     private CustomFieldType type;
 
+    /** Null = giáo viên nhập; có giá trị = hệ thống tự lấy khi lưu/nộp phiếu. */
+    @Column(length = 40)
+    private String source;
+
     /** Nhãn theo ngôn ngữ {vi: ..., en: ...}; ngôn ngữ thiếu rơi về tiếng Anh rồi ngôn ngữ đầu tiên. */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "TEXT")

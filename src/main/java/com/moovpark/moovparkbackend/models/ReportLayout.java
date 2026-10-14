@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.FrameworkStatus;
+import com.moovpark.moovparkbackend.models.enums.ReportLayoutScope;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -23,6 +24,14 @@ public class ReportLayout {
 
     @Column(name = "root_tenant_id", nullable = false)
     private Integer rootTenantId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 12)
+    @Builder.Default
+    private ReportLayoutScope scope = ReportLayoutScope.ROOT;
+
+    @Column(name = "scope_id", nullable = false)
+    private Integer scopeId;
 
     @Column(name = "lineage_id", nullable = false)
     private UUID lineageId;

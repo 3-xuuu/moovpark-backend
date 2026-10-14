@@ -10,7 +10,11 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ReportLayout;
 import com.moovpark.moovparkbackend.models.enums.FrameworkStatus;
+import com.moovpark.moovparkbackend.models.enums.ReportLayoutScope;
 import com.moovpark.moovparkbackend.repositories.ReportLayoutRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +40,10 @@ public class ReportLayoutService {
     private static final Pattern LANG = Pattern.compile("^[a-z]{2,3}$");
 
     private final ReportLayoutRepository repository;
+    private final CourseRepository courseRepository;
+    private final AcademicProgramRepository programRepository;
+    private final PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
     private final ObjectMapper mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
 
     @Transactional(readOnly = true)
@@ -50,8 +58,16 @@ public class ReportLayoutService {
 
     @Transactional
     public ReportLayout create(Integer rootId, Integer userId, String name, JsonNode layout) {
+        return create(rootId, userId, name, layout, ReportLayoutScope.ROOT, rootId);
+    }
+
+    @Transactional
+    public ReportLayout create(Integer rootId, Integer userId, String name, JsonNode layout, ReportLayoutScope requestedScope, Integer requestedScopeId) {
         LayoutDocument doc = parseAndValidate(layout);
-        return repository.save(ReportLayout.builder().rootTenantId(rootId).lineageId(UUID.randomUUID()).name(cleanName(name))
+        ReportLayoutScope scope = requestedScope == null ? ReportLayoutScope.ROOT : requestedScope;
+        Integer scopeId = requestedScopeId == null && scope == ReportLayoutScope.ROOT ? rootId : requestedScopeId;
+        validateScope(rootId, scope, scopeId);
+        return repository.save(ReportLayout.builder().rootTenantId(rootId).scope(scope).scopeId(scopeId).lineageId(UUID.randomUUID()).name(cleanName(name))
                 .layout(write(doc)).createdByUserId(userId).build());
     }
 
@@ -71,7 +87,7 @@ public class ReportLayoutService {
         ReportLayout row = owned(rootId, id);
         if (row.getStatus() != FrameworkStatus.DRAFT) throw new BusinessException("LAYOUT_NOT_DRAFT", "Only a draft layout can be published.");
         parseAndValidate(tree(row));
-        repository.findFirstByRootTenantIdAndStatus(rootId, FrameworkStatus.PUBLISHED).ifPresent(old -> {
+        repository.findFirstByRootTenantIdAndScopeAndScopeIdAndStatus(rootId, row.getScope(), row.getScopeId(), FrameworkStatus.PUBLISHED).ifPresent(old -> {
             old.setStatus(FrameworkStatus.ARCHIVED);
             repository.saveAndFlush(old);
         });
@@ -85,14 +101,50 @@ public class ReportLayoutService {
     public ReportLayout newVersion(Integer rootId, Integer userId, Integer id) {
         ReportLayout source = owned(rootId, id);
         int next = repository.findFirstByLineageIdOrderByVersionDesc(source.getLineageId()).map(ReportLayout::getVersion).orElse(0) + 1;
-        return repository.save(ReportLayout.builder().rootTenantId(rootId).lineageId(source.getLineageId()).version(next)
+        return repository.save(ReportLayout.builder().rootTenantId(rootId).scope(source.getScope()).scopeId(source.getScopeId())
+                .lineageId(source.getLineageId()).version(next)
                 .name(source.getName()).layout(source.getLayout()).createdByUserId(userId).build());
     }
 
     /** Layout đang công bố của trung tâm; rỗng = in bằng bộ dựng cũ. */
     @Transactional(readOnly = true)
     public Optional<LayoutDocument> active(Integer rootId) {
-        return repository.findFirstByRootTenantIdAndStatus(rootId, FrameworkStatus.PUBLISHED).map(this::read);
+        return active(rootId, null);
+    }
+
+    /** Khoá thắng chương trình, chương trình thắng layout gốc. */
+    @Transactional(readOnly = true)
+    public Optional<LayoutDocument> active(Integer rootId, Integer classId) {
+        if (classId != null) {
+            var clazz = classRepository.findById(classId).orElse(null);
+            if (clazz != null && clazz.getCourseId() != null) {
+                var course = courseRepository.findById(clazz.getCourseId()).orElse(null);
+                if (course != null) {
+                    var byCourse = published(rootId, ReportLayoutScope.COURSE, course.getId());
+                    if (byCourse.isPresent()) return byCourse;
+                    var byProgram = published(rootId, ReportLayoutScope.PROGRAM, course.getProgramId());
+                    if (byProgram.isPresent()) return byProgram;
+                }
+            }
+        }
+        return published(rootId, ReportLayoutScope.ROOT, rootId);
+    }
+
+    private Optional<LayoutDocument> published(Integer rootId, ReportLayoutScope scope, Integer scopeId) {
+        return repository.findFirstByRootTenantIdAndScopeAndScopeIdAndStatus(rootId, scope, scopeId, FrameworkStatus.PUBLISHED).map(this::read);
+    }
+
+    private void validateScope(Integer rootId, ReportLayoutScope scope, Integer scopeId) {
+        if (scopeId == null) throw invalid("scopeId is required");
+        boolean valid = switch (scope) {
+            case ROOT -> rootId.equals(scopeId);
+            case PROGRAM -> programRepository.findById(scopeId).map(p -> rootId.equals(rootOf(p.getPartnerId()))).orElse(false);
+            case COURSE -> courseRepository.findById(scopeId).map(c -> rootId.equals(rootOf(c.getPartnerId()))).orElse(false);
+        };
+        if (!valid) throw new BusinessException("LAYOUT_SCOPE_INVALID", "Layout scope is outside this center.");
+    }
+    private Integer rootOf(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(com.moovpark.moovparkbackend.models.Partner::resolveTenantRootId).orElse(partnerId);
     }
 
     public LayoutDocument read(ReportLayout row) {

@@ -73,7 +73,7 @@ public class ReportLayoutController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public LayoutDto create(@Valid @RequestBody LayoutRequest request, @AuthenticationPrincipal User user) {
-        return dto(layoutService.create(headOffice(user).rootId(), user.getId(), request.name(), request.layout()));
+        return dto(layoutService.create(headOffice(user).rootId(), user.getId(), request.name(), request.layout(), request.scope(), request.scopeId()));
     }
 
     @PreAuthorize(WRITERS)
@@ -113,7 +113,7 @@ public class ReportLayoutController {
 
     private LayoutDto dto(ReportLayout l) {
         try {
-            return new LayoutDto(l.getId(), l.getLineageId(), l.getVersion(), l.getStatus(), l.getName(),
+            return new LayoutDto(l.getId(), l.getLineageId(), l.getVersion(), l.getStatus(), l.getScope(), l.getScopeId(), l.getName(),
                     mapper.readTree(l.getLayout()), l.getPublishedAt(), l.getCreatedAt());
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Stored layout is not valid JSON: " + l.getId(), ex);

@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CustomFieldDef;
 import com.moovpark.moovparkbackend.models.enums.CustomFieldType;
 import com.moovpark.moovparkbackend.repositories.CustomFieldDefRepository;
+import com.moovpark.moovparkbackend.repositories.AttendanceRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +31,13 @@ public class CustomFieldService {
     static final int MAX_FIELDS = 30;
 
     private final CustomFieldDefRepository repository;
+    private final StudentRepository studentRepository;
+    private final AttendanceRepository attendanceRepository;
+
+    public static final Set<String> AUTO_SOURCES = Set.of(
+            "student.full_name", "student.date_of_birth",
+            "attendance.present_pct", "attendance.present_count", "attendance.absent_count",
+            "attendance.excused_count", "attendance.sessions_count");
 
     @Transactional(readOnly = true)
     public List<FieldDto> list(Integer rootId, boolean includeInactive) {
@@ -60,6 +69,9 @@ public class CustomFieldService {
         if (def.getType() != request.type()) {
             throw new BusinessException("FIELD_TYPE_IMMUTABLE", "The type of a field cannot change; create a new field instead.");
         }
+        if (!Objects.equals(def.getSource(), cleanSource(request.source()))) {
+            throw new BusinessException("FIELD_SOURCE_IMMUTABLE", "The automatic source cannot change; create a new field instead.");
+        }
         apply(def, request);
         return dto(repository.save(def));
     }
@@ -79,6 +91,9 @@ public class CustomFieldService {
             if (options.isEmpty()) throw new BusinessException("FIELD_OPTIONS_INVALID", "A select field needs at least one option.");
         }
         def.setLabel(label);
+        String source = cleanSource(request.source());
+        validateSource(def.getType(), source);
+        def.setSource(source);
         def.setRequired(request.required());
         def.setOptions(options);
         if (request.sortOrder() != null) def.setSortOrder(request.sortOrder());
@@ -114,6 +129,46 @@ public class CustomFieldService {
         if (!missing.isEmpty()) {
             throw new BusinessException("REPORT_FIELDS_MISSING", "Fill the required fields before submitting: " + String.join(", ", missing));
         }
+    }
+
+    /** Ghi đè trường tự động bằng dữ liệu chuẩn tại thời điểm lưu; giá trị đi vào revision như trường nhập tay. */
+    @Transactional(readOnly = true)
+    public void populateAutomatic(com.moovpark.moovparkbackend.models.PeriodReport report,
+                                  com.moovpark.moovparkbackend.models.AcademicPeriod period) {
+        List<CustomFieldDef> defs = repository.findByRootTenantIdAndScopeAndActiveTrueOrderBySortOrderAscIdAsc(
+                report.getRootTenantId(), SCOPE_REPORT).stream().filter(d -> d.getSource() != null).toList();
+        if (defs.isEmpty()) return;
+        var student = studentRepository.findById(report.getStudentId()).orElse(null);
+        long present = 0, absent = 0, excused = 0;
+        if (defs.stream().anyMatch(d -> d.getSource().startsWith("attendance."))) {
+            for (var row : attendanceRepository.aggregateByStudentAndClassInRange(report.getStudentId(), report.getClassId(),
+                    period.getStartDate(), period.getEndDate())) {
+                switch (row.getStatus()) {
+                    case PRESENT, LATE -> present += row.getTotal();
+                    case ABSENT -> absent += row.getTotal();
+                    case LEAVE_APPROVED, LEAVE_REQUESTED -> excused += row.getTotal();
+                }
+            }
+        }
+        long sessions = present + absent + excused;
+        Map<String, Object> values = report.getCustomFields() == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(report.getCustomFields());
+        for (CustomFieldDef def : defs) {
+            Object value = switch (def.getSource()) {
+                case "student.full_name" -> student == null ? null : student.getFullName();
+                case "student.date_of_birth" -> student == null || student.getDateOfBirth() == null ? null : student.getDateOfBirth().toString();
+                case "attendance.present_count" -> sessions == 0 ? null : present;
+                case "attendance.absent_count" -> sessions == 0 ? null : absent;
+                case "attendance.excused_count" -> sessions == 0 ? null : excused;
+                case "attendance.sessions_count" -> sessions == 0 ? null : sessions;
+                case "attendance.present_pct" -> present + absent == 0 ? null
+                        : java.math.BigDecimal.valueOf(present * 100).divide(java.math.BigDecimal.valueOf(present + absent), 2,
+                        java.math.RoundingMode.HALF_UP);
+                default -> null;
+            };
+            if (value == null) values.remove(def.getCode()); else values.put(def.getCode(), value);
+        }
+        report.setCustomFields(values);
     }
 
     /** Các dòng "nhãn — giá trị" in trên PDF, theo thứ tự định nghĩa; chỉ trường có giá trị. Trường đã tắt vẫn in nếu phiếu đã có giá trị. */
@@ -226,6 +281,18 @@ public class CustomFieldService {
         return out;
     }
 
+    private static String cleanSource(String source) {
+        return source == null || source.isBlank() ? null : source.strip();
+    }
+
+    private static void validateSource(CustomFieldType type, String source) {
+        if (source == null) return;
+        if (!AUTO_SOURCES.contains(source)) throw new BusinessException("FIELD_SOURCE_INVALID", "Unknown automatic source: " + source);
+        CustomFieldType expected = source.equals("student.full_name") ? CustomFieldType.TEXT
+                : source.equals("student.date_of_birth") ? CustomFieldType.DATE : CustomFieldType.NUMBER;
+        if (type != expected) throw new BusinessException("FIELD_SOURCE_TYPE_INVALID", "Automatic source " + source + " requires type " + expected + ".");
+    }
+
     static String pick(Map<String, String> labels, String lang) {
         if (labels == null || labels.isEmpty()) return "";
         if (lang != null && labels.get(lang) != null) return labels.get(lang);
@@ -239,7 +306,7 @@ public class CustomFieldService {
     }
 
     private static FieldDto dto(CustomFieldDef d) {
-        return new FieldDto(d.getId(), d.getScope(), d.getCode(), d.getType(), d.getLabel(), d.isRequired(), d.getOptions(),
+        return new FieldDto(d.getId(), d.getScope(), d.getCode(), d.getType(), d.getSource(), d.getLabel(), d.isRequired(), d.getOptions(),
                 d.getSortOrder(), d.isActive());
     }
 }

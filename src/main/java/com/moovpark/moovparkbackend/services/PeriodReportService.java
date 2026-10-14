@@ -113,4 +113,6 @@ public interface PeriodReportService {
 
     /** Mã học viên của phiếu — controller dùng để kiểm phụ huynh có phải cha mẹ của học viên đó không. */
     Integer studentIdOf(Integer id);
+
+    Integer classIdOf(Integer id);
 }

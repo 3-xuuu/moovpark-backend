@@ -466,8 +466,10 @@ class PeriodReportIT extends RoleAuditTestSupport {
         assertThat(status(send(post("/api/custom-field-defs"), f.owner,
                 "{\"code\":\"activity\",\"type\":\"SELECT\",\"label\":{\"en\":\"Activity\"},\"options\":[{\"value\":\"club\",\"label\":{\"en\":\"Club\"}}]}"))).isEqualTo(201);
         assertThat(status(send(post("/api/custom-field-defs"), f.owner,
+                "{\"code\":\"student_name\",\"type\":\"TEXT\",\"source\":\"student.full_name\",\"label\":{\"en\":\"Student name\"},\"required\":true}"))).isEqualTo(201);
+        assertThat(status(send(post("/api/custom-field-defs"), f.owner,
                 "{\"code\":\"homeroom\",\"type\":\"TEXT\",\"label\":{\"en\":\"Again\"}}"))).as("duplicate code").isEqualTo(400);
-        assertThat(JSON.readTree(body(send(get("/api/custom-field-defs"), f.teacher, null)))).hasSize(2);
+        assertThat(JSON.readTree(body(send(get("/api/custom-field-defs"), f.teacher, null)))).hasSize(3);
 
         int id = idOf(send(post("/api/period-reports"), f.teacher, f.createJson("Good term")));
         MvcResult missing = send(post("/api/period-reports/" + id + "/submit"), f.teacher, null);
@@ -480,6 +482,7 @@ class PeriodReportIT extends RoleAuditTestSupport {
         MvcResult saved = send(put(path), f.teacher, "{\"customFields\":{\"homeroom\":\"Ms Lan\",\"activity\":\"club\"}}");
         assertThat(status(saved)).as(body(saved)).isEqualTo(200);
         assertThat(JSON.readTree(body(saved)).at("/customFields/homeroom").asText()).isEqualTo("Ms Lan");
+        assertThat(JSON.readTree(body(saved)).at("/customFields/student_name").asText()).isEqualTo(f.student.getFullName());
 
         assertThat(status(send(post(path + "/submit"), f.teacher, null))).isEqualTo(200);
         assertThat(status(send(post(path + "/approve"), f.academic, null))).isEqualTo(200);

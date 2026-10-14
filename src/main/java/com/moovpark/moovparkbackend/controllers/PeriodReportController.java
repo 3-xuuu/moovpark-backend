@@ -205,13 +205,15 @@ public class PeriodReportController {
     @Operation(summary = "[WEB] ZIP of the PDFs of every approved report card of a class in a period")
     @GetMapping("/api/academic-periods/{periodId}/classes/{classId}/report-cards.zip")
     public ResponseEntity<byte[]> classPdfs(@PathVariable Integer periodId, @PathVariable Integer classId,
-                                            @RequestParam(required = false) String lang, @AuthenticationPrincipal User user) throws java.io.IOException {
+                                            @RequestParam(required = false) String lang,
+                                            @RequestParam(defaultValue = "false") boolean includeUnapproved,
+                                            @AuthenticationPrincipal User user) throws java.io.IOException {
         ReportActor actor = actorOf(user);
         CallerContext ctx = callerContextService.resolve(user);
         var out = new java.io.ByteArrayOutputStream();
         try (var zip = new java.util.zip.ZipOutputStream(out)) {
             for (PeriodReportSummary summary : reportService.listByPeriod(periodId, classId, actor)) {
-                if (summary.status() != com.moovpark.moovparkbackend.models.enums.ReportStatus.APPROVED) continue;
+                if (!includeUnapproved && summary.status() != com.moovpark.moovparkbackend.models.enums.ReportStatus.APPROVED) continue;
                 byte[] pdf = renderWorking(summary.id(), actor, ctx.rootId(), lang);
                 String name = (summary.studentName() == null ? "student" : summary.studentName().replaceAll("[^\\p{L}\\p{N}._-]+", "_"))
                         + "-" + summary.id() + ".pdf";
@@ -223,6 +225,37 @@ public class PeriodReportController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/zip"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"report-cards-" + classId + ".zip\"")
+                .body(out.toByteArray());
+    }
+
+    @PreAuthorize(REVIEWERS)
+    @Operation(summary = "[WEB] One merged PDF containing every approved report card of a class in a period")
+    @GetMapping("/api/academic-periods/{periodId}/classes/{classId}/report-cards.pdf")
+    public ResponseEntity<byte[]> mergedClassPdfs(@PathVariable Integer periodId, @PathVariable Integer classId,
+                                                   @RequestParam(required = false) String lang,
+                                                   @RequestParam(defaultValue = "false") boolean includeUnapproved,
+                                                   @AuthenticationPrincipal User user) throws java.io.IOException {
+        ReportActor actor = actorOf(user);
+        CallerContext ctx = callerContextService.resolve(user);
+        var merger = new org.apache.pdfbox.multipdf.PDFMergerUtility();
+        var out = new java.io.ByteArrayOutputStream();
+        int count = 0;
+        for (PeriodReportSummary summary : reportService.listByPeriod(periodId, classId, actor)) {
+            if (!includeUnapproved && summary.status() != com.moovpark.moovparkbackend.models.enums.ReportStatus.APPROVED) continue;
+            merger.addSource(new java.io.ByteArrayInputStream(renderWorking(summary.id(), actor, ctx.rootId(), lang)));
+            count++;
+        }
+        if (count == 0) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                    "NO_REPORTS_TO_EXPORT", includeUnapproved
+                            ? "There are no report cards to merge."
+                            : "There are no approved report cards to merge.");
+        }
+        merger.setDestinationStream(out);
+        merger.mergeDocuments(org.apache.pdfbox.io.MemoryUsageSetting.setupMainMemoryOnly());
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"report-cards-" + classId + ".pdf\"")
                 .body(out.toByteArray());
     }
 
@@ -309,7 +342,7 @@ public class PeriodReportController {
      * dùng bộ dựng cũ theo mẫu {@code ReportTemplate}.
      */
     private byte[] renderWorking(Integer id, ReportActor actor, Integer rootTenantId, String lang) {
-        var layout = layoutService.active(rootTenantId);
+        var layout = layoutService.active(rootTenantId, reportService.classIdOf(id));
         if (layout.isPresent()) {
             String primary = com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService.primaryOf(layout.get(), lang);
             return layoutPdfService.render(layout.get(), reportService.layoutView(id, actor, primary), lang);
@@ -318,7 +351,7 @@ public class PeriodReportController {
     }
 
     private byte[] renderReleased(Integer id, ReportDetail legacy, Integer rootTenantId, String lang) {
-        var layout = layoutService.active(rootTenantId);
+        var layout = layoutService.active(rootTenantId, reportService.classIdOf(id));
         if (layout.isPresent()) {
             String primary = com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService.primaryOf(layout.get(), lang);
             return layoutPdfService.render(layout.get(), reportService.layoutViewReleased(id, primary), lang);

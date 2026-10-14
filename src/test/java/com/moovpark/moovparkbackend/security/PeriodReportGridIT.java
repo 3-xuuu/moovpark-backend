@@ -281,6 +281,22 @@ class PeriodReportGridIT extends RoleAuditTestSupport {
         }
         assertThat(names).hasSize(1);
         assertThat(names.get(0)).startsWith("Ann").endsWith("-" + annReport + ".pdf");
+
+        MvcResult merged = send(get("/api/academic-periods/" + f.periodId + "/classes/" + f.clazz.getId() + "/report-cards.pdf"), f.owner, null);
+        assertThat(status(merged)).as(body(merged)).isEqualTo(200);
+        assertThat(merged.getResponse().getContentType()).isEqualTo("application/pdf");
+        try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.pdmodel.PDDocument.load(
+                merged.getResponse().getContentAsByteArray())) {
+            assertThat(pdf.getNumberOfPages()).isPositive();
+        }
+
+        MvcResult all = send(get("/api/academic-periods/" + f.periodId + "/classes/" + f.clazz.getId()
+                + "/report-cards.zip?includeUnapproved=true"), f.owner, null);
+        java.util.List<String> allNames = new java.util.ArrayList<>();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(all.getResponse().getContentAsByteArray()))) {
+            for (var entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) allNames.add(entry.getName());
+        }
+        assertThat(allNames).hasSize(3);
     }
 
     @Test

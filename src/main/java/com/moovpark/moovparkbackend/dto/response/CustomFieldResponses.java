@@ -9,6 +9,6 @@ import java.util.Map;
 public final class CustomFieldResponses {
     private CustomFieldResponses() {}
 
-    public record FieldDto(Integer id, String scope, String code, CustomFieldType type, Map<String, String> label, boolean required,
+    public record FieldDto(Integer id, String scope, String code, CustomFieldType type, String source, Map<String, String> label, boolean required,
                            List<CustomFieldDef.Option> options, int sortOrder, boolean active) {}
 }

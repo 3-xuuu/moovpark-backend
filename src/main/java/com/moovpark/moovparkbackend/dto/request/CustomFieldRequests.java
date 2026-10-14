@@ -16,6 +16,7 @@ public final class CustomFieldRequests {
     public record FieldRequest(
             @NotNull @Pattern(regexp = "^[a-z][a-z0-9_]{1,39}$", message = "code must be 2-40 chars: lowercase letters, digits, underscore") String code,
             @NotNull CustomFieldType type,
+            String source,
             @NotEmpty Map<String, String> label,
             boolean required,
             List<CustomFieldDef.Option> options,

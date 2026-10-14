@@ -146,6 +146,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         PeriodReport report = loadForWrite(id, actor);
         AcademicPeriod period = gradingPeriodOf(report);
         assertEditable(report);
+        customFieldService.populateAutomatic(report, period);
         customFieldService.assertRequiredFilled(report.getRootTenantId(), report.getCustomFields());
         if (report.getFrameworkId() != null) {
             calculate(report, period);
@@ -438,6 +439,13 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     public Integer studentIdOf(Integer id) {
         return reportRepository.findLiveById(id)
                 .map(PeriodReport::getStudentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Integer classIdOf(Integer id) {
+        return reportRepository.findById(id).filter(r -> r.getDeletedAt() == null).map(PeriodReport::getClassId)
                 .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
     }
 
@@ -863,6 +871,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
     /** Engine tính lại mọi mục + xếp loại từ điểm đã nhập và chuyên cần (luật 9: client không gửi điểm tổng). */
     private void calculate(PeriodReport report, AcademicPeriod period) {
+        customFieldService.populateAutomatic(report, period);
         if (report.getFrameworkId() == null) return;
         FrameworkDefinition.Definition definition = frameworkService.usableDefinition(report.getRootTenantId(), report.getFrameworkId());
         List<AssessmentEngine.Entry> entries = report.getFrameworkEntries() == null ? List.of() : report.getFrameworkEntries();
