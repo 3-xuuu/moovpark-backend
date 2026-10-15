@@ -14,7 +14,11 @@ public class PointReceiptPdfService {
     public byte[] render(PointReceiptService.ReceiptView receipt) {
         StringBuilder rows = new StringBuilder();
         for (var line : receipt.lines()) {
-            rows.append("<tr><td>").append(esc(line.name())).append("</td><td>")
+            // Tuỳ chọn + ghi chú in nhỏ ngay dưới tên món để khách đối chiếu với ly / phần đã nhận.
+            StringBuilder detail = new StringBuilder();
+            for (String option : line.options()) detail.append("<br/><small>").append(esc(option)).append("</small>");
+            if (line.note() != null) detail.append("<br/><small>* ").append(esc(line.note())).append("</small>");
+            rows.append("<tr><td>").append(esc(line.name())).append(detail).append("</td><td>")
                     .append(line.quantity()).append("</td><td>").append(line.totalPoints()).append("</td></tr>");
         }
         String html = """

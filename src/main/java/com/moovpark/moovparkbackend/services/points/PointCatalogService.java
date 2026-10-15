@@ -199,7 +199,9 @@ public class PointCatalogService {
             java.util.Set<String> choiceIds = new java.util.HashSet<>();
             for (JsonNode choice : choices) {
                 if (choice.path("id").asText("").isBlank() || choice.path("name").asText("").isBlank()
-                        || !choiceIds.add(choice.path("id").asText()) || choice.path("extraPoints").asInt(-1) < 0) {
+                        || !choiceIds.add(choice.path("id").asText())
+                        // canConvertToInt: asInt() cắt bớt số lớn hơn int → giá trị khổng lồ có thể thành số âm / nhỏ.
+                        || !choice.path("extraPoints").canConvertToInt() || choice.path("extraPoints").asInt(-1) < 0) {
                     throw new BusinessException("POINT_OPTIONS_INVALID", "Option choices need unique ids, names and non-negative extraPoints.");
                 }
             }

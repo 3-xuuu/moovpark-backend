@@ -67,7 +67,10 @@ public enum StaffNotice {
     REPORT_PART_ASSIGNED,
 
     /** Học bạ kỳ bị trả lại để sửa; giáo viên chủ nhiệm và giáo viên môn đều được báo. subject = "học viên — lớp". */
-    REPORT_RETURNED;
+    REPORT_RETURNED,
+
+    /** Món bán bằng điểm chạm ngưỡng sắp hết (hoặc đã hết) hàng. subject = "tên món (số còn lại)". */
+    POINT_STOCK_LOW;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -235,6 +238,16 @@ public enum StaffNotice {
                 case "fr" -> "Le bulletin de la période est renvoyé, à corriger";
                 case "es" -> "El boletín del periodo fue devuelto, debe corregirse";
                 default -> "The term report card was returned and needs changes";
+            };
+            case POINT_STOCK_LOW -> switch (safe(lang)) {
+                case "vi" -> "Món sắp hết hàng ở quầy điểm";
+                case "th" -> "สินค้าที่เคาน์เตอร์แต้มใกล้หมด";
+                case "id" -> "Stok item di konter poin hampir habis";
+                case "ms" -> "Stok item di kaunter mata hampir habis";
+                case "zh" -> "积分柜台商品库存不足";
+                case "fr" -> "Un article du comptoir de points est presque épuisé";
+                case "es" -> "Un artículo del mostrador de puntos se está agotando";
+                default -> "A points-counter item is running low";
             };
             case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
                 case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";

@@ -43,3 +43,7 @@ out/
 *.dump
 # Claude Code: worktree tạm của agent, không commit
 .claude/worktrees/
+
+# JVM crash / compiler replay dumps (hs_err_pid*.log, replay_pid*.log) — rác chẩn đoán, không commit
+hs_err_pid*.log
+replay_pid*.log

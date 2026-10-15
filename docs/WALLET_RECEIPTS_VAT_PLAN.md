@@ -1,9 +1,9 @@
 # W10 — Ví điểm: POS, kho, biên nhận, thuế, hai loại điểm
 
 **Liên kết:** bảng TIẾN ĐỘ (hàng W10) và §7.19 trong `docs/WALLET_POINTS_PLAN.md`; §2.5 ở đó đã cập nhật luật mới.
-**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B và backend Đợt C đã code xong**;
+**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B, backend Đợt C và backend Đợt D đã code xong**;
 migration **V79** thêm số biên nhận `S/T/G`, snapshot VAT, hồ sơ bên bán, receipt JSON/PDF, yêu cầu hoá đơn công ty và
-bảng kê mở rộng. Admin web đã hiển thị số biên nhận; UI in máy làm ở Đợt E, UI app làm ở Đợt F. Tiếp theo là Đợt D.
+bảng kê mở rộng. Admin web đã hiển thị số biên nhận; UI in máy làm ở Đợt E, UI app làm ở Đợt F. Đợt D: backend + test xong (V80), còn UI web (form món, màn kho); sau đó Đợt E.
 
 **Lịch sử cập nhật (2026-10-14):**
 1. Soát code ví, tra luật, user chốt: in biên nhận (không tích hợp HĐĐT), máy in qua trình duyệt, làm thêm sửa lỗi /
@@ -230,17 +230,31 @@ seller profile, receipt cho quầy và app, PDF 80mm, tìm theo số, yêu cầu
   mặc định loại `CREDIT`. Đơn thêm receipt_no, point_type, tuỳ chọn, ghi chú; quà tách riêng. Đối soát gian hàng thuê
   khớp công thức sếp. Giờ `TenantClock`; đọc theo trang; bỏ N+1 `PointCloseOutService` ~228.
 
-### Đợt D — Kho, mã vạch, topping / size (migration 3)
+### 🚧 Đợt D — Kho, mã vạch, topping / size (V80) — backend xong 2026-10-15, còn UI web
 
-- Món: `sku`, `barcode` (unique theo root), `track_stock`, `stock_qty`, `low_stock_threshold`, `option_groups jsonb`
-  (`[{id, name, required, maxSelect, choices:[{id, name, extraPoints}]}]`).
-- Đơn: `point_order_items.options_snapshot jsonb`, `note varchar(200)`; điểm dòng = giá gốc + điểm cộng, máy chủ tính.
-  Topping / size không trừ kho; kho chỉ tính món chính.
-- Sổ kho `point_stock_movements` (IN / SALE / VOID_RETURN / ADJUST, qty_delta, qty_after, order_id, user_id, note).
-- Nhập kho `POST /catalog/{id}/stock`, lịch sử `GET /catalog/{id}/stock-movements`; quyền chủ tổ hợp / chủ khu.
-- `charge` khoá món quản kho (id tăng dần, sau ví), thiếu → 409 `POINT_OUT_OF_STOCK`, đủ → trừ kho + ghi `SALE`.
-  Huỷ → cộng lại + `VOID_RETURN`. Chạm ngưỡng → báo chủ / chủ khu. `GET /catalog` trả `stockQty`, `outOfStock`.
-- Web: form món (SKU, mã vạch, kho, ngưỡng, tuỳ chọn); màn kho (nhập, điều chỉnh, lịch sử, lọc sắp hết).
+**Đã xong (BE, test `PointStockOptionsFlowIT` 6 ca + `*Point*` 67 ca xanh):**
+- V80: `sku`, `barcode` (unique theo root, bỏ qua NULL), `track_stock`, `stock_qty`, `low_stock_threshold`,
+  `option_groups jsonb` trên món; `options_snapshot jsonb`, `note` trên dòng đơn; bảng `point_stock_movements`.
+- Nhóm tuỳ chọn `[{id, name, required, maxSelect, choices:[{id, name, extraPoints}]}]`, kiểm lúc lưu món
+  (`POINT_OPTIONS_INVALID`; `extraPoints` ≥ 0 và vừa int).
+- Dòng đơn: client gửi `options` = `{groupId: [choiceId,…]}` + `note`; **máy chủ tự tính** điểm dòng = giá gốc + điểm
+  cộng (`PointOptionResolver`), lưu snapshot tên + điểm cộng lúc bán. Lỗi: `POINT_OPTIONS_REQUIRED` (thiếu nhóm bắt
+  buộc), `POINT_OPTIONS_INVALID` (nhóm / lựa chọn lạ, quá `maxSelect`, lặp lựa chọn, món không có tuỳ chọn).
+- Kho (`PointStockService`): nhập / điều chỉnh `POST /catalog/{id}/stock` (+ `GET …/stock-movements`); chủ tổ hợp quản
+  kho tổ hợp + khu tự vận hành, chủ khu cho thuê tự quản kho khu mình. `charge` trừ kho **sau ví, trước bộ đếm số biên
+  nhận**; hết hàng → `POINT_OUT_OF_STOCK`, rollback cả đơn lẫn điểm. `voidOrder` hoàn kho đúng 1 lần (`VOID_RETURN`).
+  Topping không trừ kho. `GET /catalog` trả `stockQty`, `outOfStock`.
+- Chạm ngưỡng đi xuống → `StaffNotice.POINT_STOCK_LOW` cho chủ khu bán + chủ tổ hợp (một lần lúc vượt ngưỡng; ngưỡng 0
+  = chỉ báo khi hết hàng).
+- Biên nhận / PDF / CSV bảng kê đơn có tuỳ chọn + ghi chú (`ReceiptView.Line.options`, `.note`).
+- **Khoá món bằng `EntityManager.refresh(PESSIMISTIC_WRITE)`, KHÔNG dùng query `FOR UPDATE`:** `charge` đã nạp món vào
+  persistence context lúc dựng dòng đơn, query khoá trả bản cũ → 2 quầy cùng bán món cuối đều thành công (test
+  `lastItemRace` bắt được). Giống lý do ghi ở `PointWalletService`.
+- Lệch nhỏ so với plan: lỗi nghiệp vụ trả **HTTP 400 + `errorCode`** (cùng kiểu `POINT_INSUFFICIENT_BALANCE`), không
+  phải 409; client phân loại theo `errorCode`.
+
+**Còn lại (web):** form món (SKU, mã vạch, quản kho, ngưỡng, nhóm tuỳ chọn), màn kho (nhập, điều chỉnh, lịch sử, lọc
+sắp hết), từ điển 8 ngôn ngữ. Popup chọn tuỳ chọn / quét barcode trên POS làm ở Đợt E.
 
 ### Đợt E — Màn POS theo thiết kế sếp, máy in, yêu cầu huỷ, mất mạng (migration 4)
 

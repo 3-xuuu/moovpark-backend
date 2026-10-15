@@ -202,8 +202,8 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
                 .getContentAsByteArray(), StandardCharsets.UTF_8);
         String[] rows = csv.replace("﻿", "").trim().split("\n");
         assertThat(rows).hasSize(4);
-        assertThat(rows[0]).startsWith("order_id,created_at,seller,item");
-        assertThat(rows[0]).contains("point_type,vat_rate,money_value,currency");
+        assertThat(rows[0]).startsWith("receipt_no,order_id,created_at,seller,item");
+        assertThat(rows[0]).contains("point_type,options,note,vat_rate,money_value,currency");
         assertThat(rows[1]).contains("\"Nước cam\"").contains(",2,30,60,PAID,").endsWith(",60000.00,VND");
         assertThat(rows[2]).contains("\"Bánh\"").contains(",1,40,40,PAID,").endsWith(",40000.00,VND");
         assertThat(rows[3]).contains("\"Lượt RoboKids\"").contains(",1,100,100,PAID,").endsWith(",100000.00,VND");

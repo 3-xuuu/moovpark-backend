@@ -132,6 +132,7 @@ public class PointRedemptionService {
     private final TenantLanguageService tenantLanguageService;
     private final TenantClock tenantClock;
     private final PointReceiptNumberService receiptNumberService;
+    private final PointStockService stockService;
     private final PasswordEncoder passwordEncoder;
     private final EntityManager entityManager;
 
@@ -336,10 +337,13 @@ public class PointRedemptionService {
         order.setBonusPoints(-entry.getBonusDelta());
         order.setMoneyValue(pointType == PointType.PAID
                 ? program.getFaceValue().multiply(BigDecimal.valueOf(order.getPaidPoints())) : BigDecimal.ZERO);
+        // Kho: khoá món quản kho (id tăng dần) SAU ví, TRƯỚC bộ đếm số biên nhận (plan §5, thứ tự khoá).
+        // Hết hàng → BusinessException → rollback cả đơn lẫn dòng sổ điểm vừa trừ ở trên.
+        lines.forEach(l -> l.setOrderId(order.getId()));
+        List<PointCatalogItem> lowStock = stockService.sale(root.getId(), order.getId(), actorUserId, lines);
         // Counter row is the final lock in the transaction.
         order.setReceiptNo(receiptNumberService.next(root.getId(), pointType == PointType.REWARD ? 'G' : 'S'));
         orderRepository.save(order);
-        lines.forEach(l -> l.setOrderId(order.getId()));
         orderItemRepository.saveAll(lines);
 
         if (token != null) {
@@ -350,6 +354,7 @@ public class PointRedemptionService {
         // §3.3 luật 5: doanh thu ghi lúc tiêu, cho đúng người bán; phần thưởng = 0 nên không ghi.
         revenueLedgerService.recordPointRedemption(order);
         notifySpent(order, seller, wallet.getId(), program.getUnitName());
+        stockService.notifyLowStock(lowStock);
 
         log.info("Points charged: order={}, wallet={}, seller={}, {} points ({} paid + {} bonus), money={} {}, by user={}",
                 order.getId(), wallet.getId(), seller.getId(), total, order.getPaidPoints(), order.getBonusPoints(),
@@ -386,6 +391,10 @@ public class PointRedemptionService {
                 .orElseThrow(() -> new IllegalStateException("Point order #" + orderId + " has no REDEEM entry."));
         walletService.voidRedeem(redeem.getId(), actorUserId, "void-order-" + order.getId(),
                 "Huỷ đơn #%d: %s".formatted(order.getId(), reason));
+        // Hoàn kho cùng transaction với hoàn điểm: huỷ xong mà kho không về thì tồn kho lệch vĩnh viễn.
+        // Khoá theo thứ tự đơn → ví → món, khớp luồng charge (token → ví → món) nên không khoá chéo.
+        stockService.returnForVoid(root.getId(), order.getId(), actorUserId,
+                orderItemRepository.findByOrderIdInOrderByIdAsc(List.of(order.getId())));
         if (order.getMoneyValue().signum() > 0) {
             revenueLedgerService.recordPointRedemptionReversal(order.getId(), reason);
         }
@@ -572,13 +581,24 @@ public class PointRedemptionService {
                     throw new BusinessException("POINT_ITEM_NOT_AT_COUNTER",
                             "Reward items are not available at partner-operated counters.");
                 }
+                // Điểm dòng = giá gốc + điểm cộng của size / topping, do MÁY CHỦ tính từ option_groups.
+                PointOptionResolver.Resolved options =
+                        PointOptionResolver.resolve(item.getName(), item.getOptionGroups(), line.options());
+                int unitPoints;
+                try {
+                    unitPoints = Math.addExact(item.getPricePoints(), options.extraPoints());
+                } catch (ArithmeticException ex) {
+                    throw new BusinessException("POINT_AMOUNT_TOO_LARGE", "The points total is too large.");
+                }
                 lines.add(PointOrderItem.builder()
                         .itemId(item.getId())
                         .nameSnapshot(item.getName())
-                        .unitPoints(item.getPricePoints())
+                        .unitPoints(unitPoints)
                         .quantity(line.quantity())
                         .pointType(item.getPointType())
                         .vatRateSnapshot(item.getVatRate())
+                        .optionsSnapshot(options.snapshot())
+                        .note(blankToNull(line.note()))
                         .build());
             }
         }
@@ -804,7 +824,7 @@ public class PointRedemptionService {
                     o.getStaffUserId(),
                     lines.getOrDefault(o.getId(), List.of()).stream()
                             .map(l -> new OrderLineView(l.getItemId(), l.getNameSnapshot(), l.getUnitPoints(),
-                                    l.getQuantity(), l.getPointType()))
+                                    l.getQuantity(), l.getPointType(), l.getOptionsSnapshot(), l.getNote()))
                             .toList(),
                     o.getNote(), o.getCreatedAt(), o.getVoidedAt(), o.getVoidReason(),
                     staffNames.get(o.getStaffUserId()));

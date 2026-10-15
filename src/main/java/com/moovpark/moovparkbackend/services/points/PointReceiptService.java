@@ -24,7 +24,8 @@ public class PointReceiptService {
 
     public record Seller(String legalName, String taxCode, String address, String phone, String email,
                          String receiptFooter) {}
-    public record Line(String name, int unitPoints, int quantity, int totalPoints) {}
+    /** {@code options}: mỗi phần tử một nhóm đã chọn, dạng "Size: L" / "Topping: Trân châu, Thạch" (tên LÚC BÁN). */
+    public record Line(String name, int unitPoints, int quantity, int totalPoints, List<String> options, String note) {}
     public record CompanyInvoice(boolean requested, String status, String number) {}
     public record CompanyInvoiceRequest(String companyName, String taxCode, String address, String email) {}
     public record ReceiptView(String kind, String receiptNo, String status, boolean copy, LocalDateTime issuedAt,
@@ -137,6 +138,18 @@ public class PointReceiptService {
 
     private static boolean blank(String value) { return value == null || value.isBlank(); }
 
+    /** Snapshot size / topping → nhãn in được. Dùng tên đã chụp lúc bán nên sửa danh mục không đổi biên nhận cũ. */
+    static List<String> optionLabels(com.fasterxml.jackson.databind.JsonNode snapshot) {
+        if (snapshot == null || !snapshot.isArray()) return List.of();
+        List<String> labels = new java.util.ArrayList<>();
+        for (var group : snapshot) {
+            List<String> names = new java.util.ArrayList<>();
+            for (var choice : group.path("choices")) names.add(choice.path("name").asText());
+            if (!names.isEmpty()) labels.add(group.path("groupName").asText() + ": " + String.join(", ", names));
+        }
+        return labels;
+    }
+
     private PointOrder ownedOrder(PointOwnerResolver.Owner owner, Integer id) {
         return orderRepository.findById(id).filter(o -> ownedWallet(owner, o.getWalletId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Point order not found: #" + id));
@@ -166,7 +179,7 @@ public class PointReceiptService {
         Partner counter = partnerRepository.findById(order.getSellerNodeId()).orElseThrow();
         List<Line> lines = itemRepository.findByOrderIdInOrderByIdAsc(List.of(order.getId())).stream()
                 .map(i -> new Line(i.getNameSnapshot(), i.getUnitPoints(), i.getQuantity(),
-                        i.getUnitPoints() * i.getQuantity())).toList();
+                        i.getUnitPoints() * i.getQuantity(), optionLabels(i.getOptionsSnapshot()), i.getNote())).toList();
         var ledger = ledgerRepository.findFirstByWalletIdAndEntryTypeAndRefId(
                 wallet.getId(), PointLedgerEntryType.REDEEM, order.getId()).orElse(null);
         Integer balanceAfter = ledger == null ? null
@@ -192,7 +205,7 @@ public class PointReceiptService {
         CompanyInvoice company = invoice == null ? null : new CompanyInvoice(Boolean.TRUE.equals(invoice.getInvoiceRequested()),
                 invoice.getEinvoiceStatus(), invoice.getEinvoiceNumber());
         List<Line> lines = List.of(new Line(topup.getPackageNameSnapshot() != null ? topup.getPackageNameSnapshot() : "Top-up",
-                topup.getPaidPoints() + topup.getBonusPoints(), 1, topup.getPaidPoints() + topup.getBonusPoints()));
+                topup.getPaidPoints() + topup.getBonusPoints(), 1, topup.getPaidPoints() + topup.getBonusPoints(), List.of(), null));
         return new ReceiptView("TOPUP", topup.getReceiptNo(), topup.getStatus().name(), copy,
                 tenantClock.toLocal(topup.getRootPartnerId(), topup.getPaidAt() != null ? topup.getPaidAt() : topup.getCreatedAt()),
                 seller(topup.getRootPartnerId()), partnerRepository.findById(topup.getRootPartnerId()).map(Partner::getName).orElse(""),

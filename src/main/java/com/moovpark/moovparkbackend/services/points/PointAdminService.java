@@ -500,13 +500,27 @@ public class PointAdminService {
                         .append(l.getUnitPoints()).append(',')
                         .append(linePoints).append(',')
                         .append(PointType.PAID).append(',')
-                        .append(',').append(cell(o.getNote())).append(',')
+                        .append(cell(optionsCell(l))).append(',')
+                        .append(cell(joinNotes(l.getNote(), o.getNote()))).append(',')
                         .append(l.getVatRateSnapshot() != null ? l.getVatRateSnapshot().toPlainString() : "").append(',')
                         .append(program.getFaceValue().multiply(BigDecimal.valueOf(linePoints)).toPlainString()).append(',')
                         .append(o.getCurrencyCode()).append('\n');
             }
         }
         return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String optionsCell(PointOrderItem line) {
+        List<String> labels = PointReceiptService.optionLabels(line.getOptionsSnapshot());
+        return labels.isEmpty() ? null : String.join(" | ", labels);
+    }
+
+    /** Ghi chú món (bếp) + ghi chú cả đơn trên cùng một ô; null khi cả hai trống. */
+    private static String joinNotes(String lineNote, String orderNote) {
+        boolean hasLine = lineNote != null && !lineNote.isBlank();
+        boolean hasOrder = orderNote != null && !orderNote.isBlank();
+        if (hasLine && hasOrder) return lineNote + " / " + orderNote;
+        return hasLine ? lineNote : (hasOrder ? orderNote : null);
     }
 
     /** Bảng kê quà đã đổi bằng điểm thưởng; không phải hoá đơn, không có giá trị tiền. */
