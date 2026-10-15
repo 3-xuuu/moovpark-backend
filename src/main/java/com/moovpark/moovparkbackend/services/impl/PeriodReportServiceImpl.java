@@ -22,6 +22,8 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AssessmentAutoValueService;
 import com.moovpark.moovparkbackend.services.AssessmentFrameworkService;
 import com.moovpark.moovparkbackend.services.CustomFieldService;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.ReportLayoutData;
 import com.moovpark.moovparkbackend.services.PeriodReportService;
 import com.moovpark.moovparkbackend.services.ReportInsightsService;
@@ -58,6 +60,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private final CustomFieldService customFieldService;
     private final ReportInsightsService insightsService;
     private final AttendanceRepository attendanceRepository;
+    private final ClassPeriodGraderRepository graderRepository;
+    private final NotificationService notificationService;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     // ═════════════════════════ Soạn ═════════════════════════
@@ -73,7 +77,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         if (studentClassRepository.findByStudentIdAndClassId(request.studentId(), clazz.getId()).isEmpty()) {
             throw new ForbiddenException("Student is not enrolled in the report class.");
         }
-        Integer teacherId = resolveTeacher(request.teacherId(), clazz, actor);
+        Integer teacherId = resolveTeacher(request.teacherId(), clazz, actor, period.getId());
         assertTemplateInTenant(request.reportTemplateId(), actor.rootTenantId());
         if (reportRepository.findLiveByStudentClassPeriod(request.studentId(), clazz.getId(), period.getId()).isPresent()) {
             throw new IllegalStateException("This student already has a report card for this class and period.");
@@ -96,9 +100,12 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 .build();
         applyAiDraftAudit(report, request.aiDraftComment(), request.comment());
         attachFramework(report, period);
-        if (request.entries() != null) replaceEntries(report, request.entries());
+        GradingScope scope = scopeOf(clazz, period.getId(), report.getFrameworkId(), actor);
+        if (!scope.general()) assertOnlySubjectContent(report, request);
+        if (request.entries() != null) replaceEntries(report, request.entries(), scope, actor);
+        applySubjectComments(report, request.subjectComments(), scope, actor);
         calculate(report, period);
-        return detailOf(reportRepository.save(report));
+        return detailOf(reportRepository.save(report), actor);
     }
 
     @Override
@@ -107,6 +114,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         PeriodReport report = loadForWrite(id, actor);
         AcademicPeriod period = gradingPeriodOf(report);
         assertEditable(report);
+        GradingScope scope = scopeOf(report, actor);
+        if (!scope.general()) assertOnlySubjectContent(report, request);
         if (request.reportTemplateId() != null) {
             // L4: mẫu phải thuộc trung tâm — kiểm cả lúc sửa, không chỉ lúc tạo.
             assertTemplateInTenant(request.reportTemplateId(), actor.rootTenantId());
@@ -119,19 +128,23 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         if (request.aiImprovements() != null) report.setAiImprovements(request.aiImprovements());
         if (request.aiNextSteps() != null) report.setAiNextSteps(request.aiNextSteps());
         if (request.aiDraftComment() != null) applyAiDraftAudit(report, request.aiDraftComment(), report.getComment());
-        if (request.entries() != null) replaceEntries(report, request.entries());
+        if (request.entries() != null) replaceEntries(report, request.entries(), scope, actor);
+        applySubjectComments(report, request.subjectComments(), scope, actor);
         if (request.customFields() != null) {
             report.setCustomFields(customFieldService.normalize(report.getRootTenantId(), request.customFields()));
         }
         // Tính lại mỗi lần lưu: chuyên cần (mục AUTO) có thể đã đổi từ lần lưu trước.
         calculate(report, period);
-        return detailOf(reportRepository.save(report));
+        return detailOf(reportRepository.save(report), actor);
     }
 
     @Override
     @Transactional
     public void delete(Integer id, ReportActor actor) {
         PeriodReport report = loadForWrite(id, actor);
+        if (!scopeOf(report, actor).general()) {
+            throw new ForbiddenException("Subject teachers cannot delete a report card.");
+        }
         assertNotLocked(periodOf(report));
         // Luật 2: phiếu đã từng duyệt là một phần học bạ đã phát hành — không xoá, kể cả khi đang đính chính.
         if (report.hasBeenPublished()) {
@@ -149,6 +162,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         PeriodReport report = loadForWrite(id, actor);
         AcademicPeriod period = gradingPeriodOf(report);
         assertEditable(report);
+        if (!scopeOf(report, actor).general()) {
+            throw new ForbiddenException("Only the homeroom teacher can submit the report card.");
+        }
         customFieldService.populateAutomatic(report, period);
         customFieldService.assertRequiredFilled(report.getRootTenantId(), report.getCustomFields());
         if (report.getFrameworkId() != null) {
@@ -170,7 +186,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         if (period.getApprovalSteps() == 0) {
             finalizeApproval(report, period, actor);
         }
-        return detailOf(reportRepository.save(report));
+        return detailOf(reportRepository.save(report), actor);
     }
 
     @Override
@@ -203,7 +219,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         report.setReturnedReason(reason.trim());
         record(report, RevisionAction.RETURN, report.getApprovalStep(), reason.trim(), actor);
         report.setApprovalStep(0);
-        return detailOf(reportRepository.save(report));
+        PeriodReport saved = reportRepository.save(report);
+        notifyReturned(saved);
+        return detailOf(saved);
     }
 
     @Override
@@ -231,7 +249,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     @Override
     @Transactional(readOnly = true)
     public PeriodReportDetail get(Integer id, ReportActor actor) {
-        return detailOf(loadForRead(id, actor));
+        return detailOf(loadForRead(id, actor), actor);
     }
 
     @Override
@@ -246,7 +264,51 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     @Transactional(readOnly = true)
     public List<PeriodReportSummary> listByTeacher(ReportActor actor) {
         if (!actor.isTeacher()) throw new ForbiddenException("Only teachers have a personal report list.");
-        return summariesOf(reportRepository.findLiveByTeacher(actor.teacherId(), actor.rootTenantId()));
+        Map<Integer, PeriodReport> mine = new LinkedHashMap<>();
+        reportRepository.findLiveByTeacher(actor.teacherId(), actor.rootTenantId()).forEach(r -> mine.put(r.getId(), r));
+        // Giáo viên môn thấy cả phiếu của các lớp được giao (phiếu đứng tên giáo viên chủ nhiệm).
+        Set<String> seen = new HashSet<>();
+        for (ClassPeriodGrader g : graderRepository.findByTeacherId(actor.teacherId())) {
+            if (!seen.add(g.getClassId() + "|" + g.getPeriodId())) continue;
+            reportRepository.findLiveByPeriod(g.getPeriodId(), g.getClassId()).stream()
+                    .filter(r -> actor.rootTenantId().equals(r.getRootTenantId()))
+                    .forEach(r -> mine.putIfAbsent(r.getId(), r));
+        }
+        return summariesOf(new ArrayList<>(mine.values()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<GradingScopeInfo> gradingScopes(ReportActor actor) {
+        if (!actor.isTeacher()) throw new ForbiddenException("Only teachers have grading scopes.");
+        Integer me = actor.teacherId();
+        Map<String, GradingScopeInfo> out = new LinkedHashMap<>();
+        Map<Integer, AcademicPeriod> grading = new HashMap<>();
+        Function<Integer, AcademicPeriod> gradingPeriod = pid -> grading.computeIfAbsent(pid,
+                k -> periodRepository.findByIdAndRootTenantId(k, actor.rootTenantId())
+                        .filter(p -> p.getStatus() == PeriodStatus.GRADING).orElse(null));
+        for (ClassEntity c : classRepository.findByTeacherId(me)) {
+            for (ClassPeriod cp : classPeriodRepository.findByClassId(c.getId())) {
+                AcademicPeriod p = gradingPeriod.apply(cp.getPeriodId());
+                if (p == null) continue;
+                out.put(c.getId() + "|" + p.getId(), new GradingScopeInfo(p.getId(), p.getNameI18n(), c.getId(), c.getClassName(), "MAIN", null));
+            }
+        }
+        Map<String, List<String>> subjects = new LinkedHashMap<>();
+        for (ClassPeriodGrader g : graderRepository.findByTeacherId(me)) {
+            if (gradingPeriod.apply(g.getPeriodId()) == null) continue;
+            subjects.computeIfAbsent(g.getClassId() + "|" + g.getPeriodId(), k -> new ArrayList<>()).add(g.getItemCode());
+        }
+        for (Map.Entry<String, List<String>> e : subjects.entrySet()) {
+            if (out.containsKey(e.getKey())) continue;
+            String[] ids = e.getKey().split("\\|");
+            AcademicPeriod p = grading.get(Integer.valueOf(ids[1]));
+            ClassEntity c = classRepository.findById(Integer.valueOf(ids[0])).orElse(null);
+            if (c == null) continue;
+            out.put(e.getKey(), new GradingScopeInfo(p.getId(), p.getNameI18n(), c.getId(), c.getClassName(), "SUBJECT",
+                    e.getValue().stream().sorted().toList()));
+        }
+        return new ArrayList<>(out.values());
     }
 
     @Override
@@ -274,10 +336,15 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         }
         var framework = frameworkService.get(actor.rootTenantId(), classPeriod.getFrameworkId());
 
+        GradingScope scope = scopeOf(clazz, periodId, classPeriod.getFrameworkId(), actor);
+        FrameworkDefinition.Definition definition = frameworkService.usableDefinition(actor.rootTenantId(), classPeriod.getFrameworkId());
         Map<Integer, PeriodReport> reportByStudent = new HashMap<>();
+        Set<Integer> hiddenStudents = new HashSet<>();   // đã có phiếu nhưng người gọi không thấy: không tạo trùng được
         for (PeriodReport r : reportRepository.findLiveByPeriod(periodId, classId)) {
             if (visibleTo(r, actor)) reportByStudent.put(r.getStudentId(), r);
+            else hiddenStudents.add(r.getStudentId());
         }
+        boolean mayGrade = scope.itemCodes() == null || !scope.itemCodes().isEmpty();
         List<StudentClass> enrollments = studentClassRepository.findByClassId(classId);
         Map<Integer, Student> students = byId(studentRepository.findAllById(
                 enrollments.stream().map(StudentClass::getStudentId).collect(Collectors.toSet())), Student::getId);
@@ -288,17 +355,21 @@ public class PeriodReportServiceImpl implements PeriodReportService {
             PeriodReport r = reportByStudent.get(sc.getStudentId());
             if (sc.isWithdrawn() && r == null) continue;
             Student s = students.get(sc.getStudentId());
-            boolean editable = periodOpen && (r == null || r.getStatus().isEditable());
+            boolean editable = periodOpen && mayGrade
+                    && (r == null ? !hiddenStudents.contains(sc.getStudentId()) : r.getStatus().isEditable());
             rows.add(new GridRow(sc.getStudentId(), s == null ? null : s.getFullName(), sc.getStatus().name(),
                     r == null ? null : r.getId(), r == null ? null : r.getStatus(),
                     r == null ? null : r.getComment(),
                     r == null || r.getFrameworkEntries() == null ? List.of() : r.getFrameworkEntries(),
                     r == null ? null : r.getFrameworkResults(),
-                    r == null ? null : r.getReturnedReason(), editable));
+                    r == null ? null : r.getReturnedReason(), editable,
+                    r == null || r.getSubjectComments() == null ? Map.of() : r.getSubjectComments(),
+                    r == null ? List.of() : partsOf(r, definition)));
         }
         rows.sort(Comparator.comparing(GridRow::studentName, Comparator.nullsLast(String::compareToIgnoreCase)));
         return new ReportGrid(periodId, classId, clazz.getClassName(), period.getStatus().name(),
-                framework.id(), framework.name(), framework.definition(), rows);
+                framework.id(), framework.name(), framework.definition(), rows,
+                scope.subject() ? "SUBJECT" : "MAIN", editableCodes(scope), gradersOf(classId, periodId));
     }
 
     @Override
@@ -307,7 +378,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         AcademicPeriod period = gradingPeriod(periodId, actor);
         ClassEntity clazz = classInScope(classId, actor);
         assertClassInPeriod(classId, periodId);
-        Integer teacherId = resolveTeacher(null, clazz, actor);
+        Integer teacherId = resolveTeacher(null, clazz, actor, period.getId());
         int created = 0, existing = 0;
         for (StudentClass enrollment : studentClassRepository.findByClassId(classId)) {
             if (enrollment.isWithdrawn()) continue;
@@ -821,8 +892,13 @@ public class PeriodReportServiceImpl implements PeriodReportService {
      * Giáo viên của phiếu: giáo viên đăng nhập tự là chính mình; nhân sự chọn giáo viên (hoặc lấy giáo viên chủ nhiệm).
      * Giáo viên chủ nhiệm đã gán thì người khác không soạn thay dưới tên mình.
      */
-    private Integer resolveTeacher(Integer requested, ClassEntity clazz, ReportActor actor) {
+    private Integer resolveTeacher(Integer requested, ClassEntity clazz, ReportActor actor, Integer periodId) {
         Integer teacherId = actor.isTeacher() ? actor.teacherId() : requested;
+        // Giáo viên môn được gán chấm lớp này trong kỳ: phiếu vẫn đứng tên giáo viên chủ nhiệm (Q9).
+        if (teacherId != null && clazz.getTeacherId() != null && !teacherId.equals(clazz.getTeacherId())
+                && graderRepository.existsByClassIdAndPeriodIdAndTeacherId(clazz.getId(), periodId, teacherId)) {
+            return clazz.getTeacherId();
+        }
         if (teacherId != null && clazz.getTeacherId() != null && !teacherId.equals(clazz.getTeacherId())) {
             throw new ForbiddenException("Report teacher is not assigned to this class.");
         }
@@ -854,7 +930,10 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     /** Phiếu trong phạm vi caller; teacher chỉ thấy phiếu của mình, chi nhánh chỉ thấy phiếu lớp của mình. */
     private boolean visibleTo(PeriodReport report, ReportActor actor) {
         if (!actor.rootTenantId().equals(report.getRootTenantId())) return false;
-        if (actor.isTeacher()) return actor.teacherId().equals(report.getTeacherId());
+        if (actor.isTeacher()) {
+            return actor.teacherId().equals(report.getTeacherId())
+                    || graderRepository.existsByClassIdAndPeriodIdAndTeacherId(report.getClassId(), report.getPeriodId(), actor.teacherId());
+        }
         if (actor.branchId() == null) return true;
         return classRepository.findById(report.getClassId())
                 .map(c -> actor.branchId().equals(c.getPartnerId())).orElse(false);
@@ -884,6 +963,177 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         return loadForUpdate(id, actor);
     }
 
+    // ═════════════════════════ Giáo viên môn (Q9) ═════════════════════════
+
+    /**
+     * Phần phiếu người gọi được chấm. {@code itemCodes} là mã các môn (mục cấp 1) được sửa, null = tất cả. {@code general}: được
+     * sửa nhận xét chung, trường tuỳ biến, AI và nộp phiếu (giáo viên chủ nhiệm và nhân sự). Lớp không chia môn → ALL.
+     */
+    private record GradingScope(Set<String> itemCodes, boolean general, boolean subject) {
+        static final GradingScope ALL = new GradingScope(null, true, false);
+
+        boolean allows(String topCode) {
+            return itemCodes == null || itemCodes.contains(topCode);
+        }
+    }
+
+    private GradingScope scopeOf(PeriodReport report, ReportActor actor) {
+        if (!actor.isTeacher() || report.getFrameworkId() == null) return GradingScope.ALL;
+        ClassEntity clazz = classRepository.findById(report.getClassId()).orElse(null);
+        return clazz == null ? GradingScope.ALL : scopeOf(clazz, report.getPeriodId(), report.getFrameworkId(), actor);
+    }
+
+    private GradingScope scopeOf(ClassEntity clazz, Integer periodId, Integer frameworkId, ReportActor actor) {
+        if (!actor.isTeacher() || frameworkId == null) return GradingScope.ALL;
+        List<ClassPeriodGrader> graders = graderRepository.findByClassIdAndPeriodId(clazz.getId(), periodId);
+        if (graders.isEmpty()) return GradingScope.ALL;
+        Integer me = actor.teacherId();
+        Set<String> tops = frameworkService.usableDefinition(actor.rootTenantId(), frameworkId).items().stream()
+                .map(FrameworkDefinition.Item::code).collect(Collectors.toCollection(LinkedHashSet::new));
+        if (me.equals(clazz.getTeacherId())) {
+            // Giáo viên chủ nhiệm chấm phần chưa giao cho ai và phần giao cho chính mình; môn của giáo viên khác chỉ xem.
+            Set<String> editable = new LinkedHashSet<>(tops);
+            graders.stream().filter(g -> !me.equals(g.getTeacherId())).forEach(g -> editable.remove(g.getItemCode()));
+            return new GradingScope(editable, true, false);
+        }
+        Set<String> mine = graders.stream().filter(g -> me.equals(g.getTeacherId())).map(ClassPeriodGrader::getItemCode)
+                .filter(tops::contains).collect(Collectors.toCollection(LinkedHashSet::new));
+        return new GradingScope(mine, false, true);
+    }
+
+    private static List<String> editableCodes(GradingScope scope) {
+        return scope.itemCodes() == null ? null : scope.itemCodes().stream().sorted().toList();
+    }
+
+    /** Mã mục → mã môn (mục cấp 1) chứa nó; mục cấp 1 tự trỏ về mình. */
+    private static Map<String, String> topOf(FrameworkDefinition.Definition definition) {
+        Map<String, String> out = new HashMap<>();
+        for (FrameworkDefinition.Item top : definition.items()) mark(top, top.code(), out);
+        return out;
+    }
+
+    private static void mark(FrameworkDefinition.Item item, String top, Map<String, String> out) {
+        out.put(item.code(), top);
+        for (FrameworkDefinition.Item child : item.children()) mark(child, top, out);
+    }
+
+    private void touchPart(PeriodReport report, String topCode, ReportActor actor) {
+        if (actor == null || !actor.isTeacher()) return;
+        Map<String, Map<String, Object>> next = report.getPartUpdates() == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(report.getPartUpdates());
+        Map<String, Object> stamp = new LinkedHashMap<>();
+        stamp.put("teacherId", actor.teacherId());
+        stamp.put("at", LocalDateTime.now().toString());
+        next.put(topCode, stamp);
+        report.setPartUpdates(next);
+    }
+
+    /** Ghi nhận xét theo môn: môn phải có trong khung và nằm trong phần người gọi được chấm. Chữ rỗng xoá nhận xét. */
+    private void applySubjectComments(PeriodReport report, Map<String, String> requested, GradingScope scope, ReportActor actor) {
+        if (requested == null || requested.isEmpty()) return;
+        if (report.getFrameworkId() == null) {
+            throw new BusinessException("NO_FRAMEWORK", "This class has no assessment framework for the period, so subject comments cannot be written.");
+        }
+        Set<String> tops = frameworkService.usableDefinition(report.getRootTenantId(), report.getFrameworkId()).items().stream()
+                .map(FrameworkDefinition.Item::code).collect(Collectors.toSet());
+        Map<String, String> next = report.getSubjectComments() == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(report.getSubjectComments());
+        for (Map.Entry<String, String> e : requested.entrySet()) {
+            String code = e.getKey();
+            if (!tops.contains(code)) throw new BusinessException("SUBJECT_UNKNOWN", "Unknown subject: " + code);
+            if (!scope.allows(code)) throw new ForbiddenException("This subject is graded by another teacher: " + code);
+            String text = e.getValue() == null ? "" : e.getValue().trim();
+            if (text.length() > 2000) throw new BusinessException("COMMENT_TOO_LONG", "A subject comment can have at most 2000 characters.");
+            String before = next.getOrDefault(code, "");
+            if (text.equals(before)) continue;
+            if (text.isEmpty()) next.remove(code); else next.put(code, text);
+            touchPart(report, code, actor);
+        }
+        report.setSubjectComments(next);
+    }
+
+    private static boolean filled(String text) {
+        return text != null && !text.isBlank();
+    }
+
+    private static boolean filled(Collection<?> items) {
+        return items != null && !items.isEmpty();
+    }
+
+    private static void denyGeneral(boolean touched) {
+        if (touched) throw new ForbiddenException("Subject teachers can only grade their own subjects.");
+    }
+
+    /** Giáo viên môn không sửa nhận xét chung, mẫu, AI hay trường tuỳ biến của phiếu. */
+    private void assertOnlySubjectContent(PeriodReport report, CreatePeriodReportRequest r) {
+        denyGeneral(r.reportTemplateId() != null || filled(r.level()) || filled(r.comment()) || filled(r.results())
+                || filled(r.aiDraftComment()) || filled(r.aiStrengths()) || filled(r.aiImprovements()) || filled(r.aiNextSteps()));
+    }
+
+    private void assertOnlySubjectContent(PeriodReport report, UpdatePeriodReportRequest r) {
+        boolean sameComment = r.comment() == null
+                || Objects.equals(r.comment().trim(), report.getComment() == null ? "" : report.getComment().trim());
+        denyGeneral(r.reportTemplateId() != null || filled(r.level()) || !sameComment || filled(r.results())
+                || filled(r.aiDraftComment()) || filled(r.aiStrengths()) || filled(r.aiImprovements()) || filled(r.aiNextSteps())
+                || (r.customFields() != null && !r.customFields().isEmpty()));
+    }
+
+    /** Giáo viên môn của lớp trong kỳ, kèm tên để hiện cạnh môn. */
+    private List<GraderInfo> gradersOf(Integer classId, Integer periodId) {
+        List<ClassPeriodGrader> graders = graderRepository.findByClassIdAndPeriodId(classId, periodId);
+        if (graders.isEmpty()) return List.of();
+        Map<Integer, Teacher> teachers = byId(teacherRepository.findAllById(
+                graders.stream().map(ClassPeriodGrader::getTeacherId).collect(Collectors.toSet())), Teacher::getId);
+        return graders.stream().sorted(Comparator.comparing(ClassPeriodGrader::getItemCode))
+                .map(g -> new GraderInfo(g.getItemCode(), g.getTeacherId(),
+                        teachers.get(g.getTeacherId()) == null ? null : teachers.get(g.getTeacherId()).getFullName()))
+                .toList();
+    }
+
+    /** Báo giáo viên chủ nhiệm và mọi giáo viên môn của lớp khi phiếu bị trả lại. */
+    private void notifyReturned(PeriodReport report) {
+        Set<Integer> teacherIds = new LinkedHashSet<>();
+        if (report.getTeacherId() != null) teacherIds.add(report.getTeacherId());
+        graderRepository.findByClassIdAndPeriodId(report.getClassId(), report.getPeriodId())
+                .forEach(g -> teacherIds.add(g.getTeacherId()));
+        if (teacherIds.isEmpty()) return;
+        String lang = partnerRepository.findById(report.getRootTenantId()).map(Partner::getSourceLang)
+                .filter(l -> l != null && !l.isBlank()).orElse("en");
+        String student = studentRepository.findById(report.getStudentId()).map(Student::getFullName).orElse("");
+        String clazz = classRepository.findById(report.getClassId()).map(ClassEntity::getClassName).orElse("");
+        for (Teacher t : teacherRepository.findAllById(teacherIds)) {
+            if (t.getUserId() == null) continue;
+            notificationService.notifyTeacherUser(report.getRootTenantId(), t.getUserId(),
+                    StaffNotice.REPORT_RETURNED.title(lang), student + " — " + clazz, "/reports");
+        }
+    }
+
+    private List<PartStatus> partsOf(PeriodReport r) {
+        if (r.getFrameworkId() == null) return List.of();
+        return partsOf(r, frameworkService.usableDefinition(r.getRootTenantId(), r.getFrameworkId()));
+    }
+
+    /** Một môn xong khi mọi mục chấm tay bắt buộc của môn có kết quả (cùng luật với {@link #assertFrameworkComplete}). */
+    private List<PartStatus> partsOf(PeriodReport r, FrameworkDefinition.Definition definition) {
+        Map<String, String> topOf = topOf(definition);
+        AssessmentEngine.Output calc = r.getFrameworkResults();
+        Map<String, Boolean> complete = new LinkedHashMap<>();
+        for (FrameworkDefinition.Item top : definition.items()) complete.put(top.code(), true);
+        for (FrameworkDefinition.Item i : EntryValidator.gradableItems(definition).values()) {
+            if (!i.isRequired()) continue;
+            boolean done = calc != null && calc.items().get(i.code()) != null
+                    && calc.items().get(i.code()).status() != AssessmentEngine.Status.INCOMPLETE;
+            if (!done) complete.put(topOf.get(i.code()), false);
+        }
+        List<PartStatus> out = new ArrayList<>();
+        for (FrameworkDefinition.Item top : definition.items()) {
+            Map<String, Object> stamp = r.getPartUpdates() == null ? null : r.getPartUpdates().get(top.code());
+            Integer by = stamp == null || !(stamp.get("teacherId") instanceof Number n) ? null : n.intValue();
+            out.add(new PartStatus(top.code(), complete.get(top.code()), by, stamp == null ? null : (String) stamp.get("at")));
+        }
+        return out;
+    }
+
     // ═════════════════════════ Khung đánh giá ═════════════════════════
 
     /** Chốt khung của phiếu theo khung đã chốt cho lớp trong kỳ (lúc kỳ sang GRADING); lớp chưa có khung → phiếu theo mẫu cũ. */
@@ -894,7 +1144,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     }
 
     /** Thay toàn bộ điểm đã nhập. Kiểm so với khung; sai thì từ chối cả lô, không lưu một phần. */
-    private void replaceEntries(PeriodReport report, List<EntryRequest> requested) {
+    private void replaceEntries(PeriodReport report, List<EntryRequest> requested, GradingScope scope, ReportActor actor) {
         if (report.getFrameworkId() == null) {
             throw new BusinessException("NO_FRAMEWORK", "This class has no assessment framework for the period, so scores cannot be entered.");
         }
@@ -905,12 +1155,32 @@ public class PeriodReportServiceImpl implements PeriodReportService {
             entries.add(new AssessmentEngine.Entry(e.item(), e.component(), seq, e.score(), e.level(), e.weight()));
         }
         FrameworkDefinition.Definition definition = frameworkService.usableDefinition(report.getRootTenantId(), report.getFrameworkId());
-        List<FrameworkValidator.Issue> issues = EntryValidator.check(definition, entries);
+        List<AssessmentEngine.Entry> all = entries;
+        if (scope.itemCodes() != null) {
+            // Giáo viên chỉ ghi phần mình: điểm ngoài phần đó bị từ chối, điểm của người khác được giữ nguyên.
+            Map<String, String> topOf = topOf(definition);
+            for (AssessmentEngine.Entry e : entries) {
+                String top = topOf.get(e.item());
+                if (top != null && !scope.allows(top)) {
+                    throw new BusinessException("ENTRIES_INVALID", "ITEM_NOT_ASSIGNED: " + e.item() + " belongs to another teacher.");
+                }
+            }
+            all = new ArrayList<>();
+            for (AssessmentEngine.Entry old : report.getFrameworkEntries() == null ? List.<AssessmentEngine.Entry>of() : report.getFrameworkEntries()) {
+                String top = topOf.get(old.item());
+                if (top != null && !scope.allows(top)) all.add(old);
+            }
+            all.addAll(entries);
+        }
+        List<FrameworkValidator.Issue> issues = EntryValidator.check(definition, all);
         if (!issues.isEmpty()) {
             String sample = String.join("; ", issues.stream().limit(3).map(i -> i.path() + ": " + i.message()).toList());
             throw new BusinessException("ENTRIES_INVALID", "Some scores are not valid for this framework. " + sample);
         }
-        report.setFrameworkEntries(entries);
+        report.setFrameworkEntries(all);
+        Map<String, String> topOfAll = topOf(definition);
+        entries.stream().map(e -> topOfAll.get(e.item())).filter(Objects::nonNull).distinct()
+                .forEach(top -> touchPart(report, top, actor));
     }
 
     /** Engine tính lại mọi mục + xếp loại từ điểm đã nhập và chuyên cần (luật 9: client không gửi điểm tổng). */
@@ -938,7 +1208,10 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                         || calc.items().get(i.code()).status() == AssessmentEngine.Status.INCOMPLETE)
                 .map(FrameworkDefinition.Item::code).toList();
         if (!missing.isEmpty()) {
-            throw new BusinessException("REPORT_INCOMPLETE", "Finish grading before submitting. Missing: " + String.join(", ", missing));
+            Map<String, String> topOf = topOf(definition);
+            String subjects = missing.stream().map(topOf::get).filter(Objects::nonNull).distinct().collect(Collectors.joining(", "));
+            throw new BusinessException("REPORT_INCOMPLETE", "Finish grading before submitting. Missing: " + String.join(", ", missing)
+                    + (subjects.isEmpty() ? "" : " (subjects: " + subjects + ")"));
         }
     }
 
@@ -965,10 +1238,15 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 .aiStrengths(r.getAiStrengths() == null ? new ArrayList<>() : new ArrayList<>(r.getAiStrengths()))
                 .aiImprovements(r.getAiImprovements() == null ? new ArrayList<>() : new ArrayList<>(r.getAiImprovements()))
                 .aiNextSteps(r.getAiNextSteps() == null ? new ArrayList<>() : new ArrayList<>(r.getAiNextSteps()))
+                .subjectComments(r.getSubjectComments() == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(r.getSubjectComments()))
                 .build();
     }
 
     private PeriodReportDetail detailOf(PeriodReport r) {
+        return detailOf(r, null);
+    }
+
+    private PeriodReportDetail detailOf(PeriodReport r, ReportActor actor) {
         PeriodReportSummary summary = summariesOf(List.of(r)).get(0);
         AcademicPeriod period = periodOf(r);
         return new PeriodReportDetail(summary, r.getReportTemplateId(), r.getLevel(), r.getComment(),
@@ -982,7 +1260,11 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 r.getFrameworkId(),
                 r.getFrameworkEntries() == null ? List.of() : r.getFrameworkEntries(),
                 r.getFrameworkResults(),
-                r.getCustomFields() == null ? java.util.Map.of() : r.getCustomFields());
+                r.getCustomFields() == null ? java.util.Map.of() : r.getCustomFields(),
+                r.getSubjectComments() == null ? Map.of() : r.getSubjectComments(),
+                gradersOf(r.getClassId(), r.getPeriodId()),
+                partsOf(r),
+                actor == null ? null : editableCodes(scopeOf(r, actor)));
     }
 
     /** Danh sách → summary cho cả lô: học viên, lớp, giáo viên, kỳ mỗi thứ 1 câu truy vấn. */
@@ -1031,6 +1313,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 ids(reports, PeriodReport::getTeacherId)), Teacher::getId);
         Map<Integer, AcademicPeriod> periods = byId(periodRepository.findAllById(ids(reports, PeriodReport::getPeriodId)), AcademicPeriod::getId);
         List<ReleasedPeriodReport> out = new ArrayList<>();
+        Map<String, List<GraderInfo>> gradersByClassPeriod = new HashMap<>();
         Map<Integer, com.fasterxml.jackson.databind.JsonNode> frameworks = new HashMap<>();
         ReportInsightsService.Batch batch = insightsService.batch();
         for (PeriodReport r : reports) {
@@ -1057,7 +1340,10 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                     c.getFrameworkResults(), ackedAt.get(r.getId()),
                     customFieldService.describe(r.getRootTenantId(), c.getCustomFields()),
                     insights.radar(), insights.classAverage(), insights.classSize(), insights.rank(), insights.progress(),
-                    insights.acknowledgementMode(), insights.previousKind()));
+                    insights.acknowledgementMode(), insights.previousKind(),
+                    c.getSubjectComments() == null ? Map.of() : c.getSubjectComments(),
+                    gradersByClassPeriod.computeIfAbsent(r.getClassId() + "|" + r.getPeriodId(),
+                            k -> gradersOf(r.getClassId(), r.getPeriodId()))));
         }
         return out;
     }

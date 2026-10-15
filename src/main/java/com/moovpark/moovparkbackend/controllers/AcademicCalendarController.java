@@ -43,6 +43,7 @@ public class AcademicCalendarController {
     private final AcademicCalendarService calendarService;
     private final CallerContextService callerContextService;
     private final AssessmentFrameworkService frameworkService;
+    private final com.moovpark.moovparkbackend.services.ClassGraderService graderService;
 
     // ─── Năm học ───
 
@@ -200,6 +201,27 @@ public class AcademicCalendarController {
     public void setClassFramework(@PathVariable Integer id, @PathVariable Integer classId,
                                   @RequestBody ClassFrameworkRequest request, @AuthenticationPrincipal User user) {
         calendarService.setClassFramework(writeRoot(user).rootId(), id, classId, request.frameworkId());
+    }
+
+    @PreAuthorize(READERS)
+    @Operation(summary = "[WEB] Subject teachers of a class in a period (subjects without one belong to the homeroom teacher)")
+    @GetMapping("/api/academic-periods/{id}/classes/{classId}/graders")
+    public List<com.moovpark.moovparkbackend.dto.response.PeriodReportResponses.GraderInfo> graders(
+            @PathVariable Integer id, @PathVariable Integer classId, @AuthenticationPrincipal User user) {
+        return graderService.list(readScope(user).rootTenantId(), id, classId);
+    }
+
+    @PreAuthorize(WRITERS)
+    @Operation(summary = "[WEB] Replace the subject teachers of a class in a period")
+    @PutMapping("/api/academic-periods/{id}/classes/{classId}/graders")
+    public List<com.moovpark.moovparkbackend.dto.response.PeriodReportResponses.GraderInfo> setGraders(
+            @PathVariable Integer id, @PathVariable Integer classId,
+            @Valid @RequestBody GraderAssignmentsRequest request, @AuthenticationPrincipal User user) {
+        return graderService.replace(writeRoot(user).rootId(), id, classId,
+                request.assignments().stream()
+                        .map(a -> new com.moovpark.moovparkbackend.services.ClassGraderService.Assignment(a.itemCode(), a.teacherId()))
+                        .toList(),
+                user.getId());
     }
 
     @PreAuthorize(WRITERS)

@@ -222,6 +222,12 @@ public class AssessmentFrameworkService {
                 .map(AssessmentFramework::getId);
     }
 
+    /** Dòng khung (các phiên bản của cùng một khung dùng chung) — để biết hai kỳ có cùng khung hay không. */
+    @Transactional(readOnly = true)
+    public java.util.UUID lineageOf(Integer rootTenantId, Integer frameworkId) {
+        return load(rootTenantId, frameworkId).getLineageId();
+    }
+
     /** Nội dung khung dạng JSON cho view phụ huynh / PDF (nhãn, thang, cây mục). */
     @Transactional(readOnly = true)
     public JsonNode definitionTree(Integer rootTenantId, Integer frameworkId) {

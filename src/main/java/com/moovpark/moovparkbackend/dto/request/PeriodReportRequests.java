@@ -46,7 +46,9 @@ public final class PeriodReportRequests {
             List<String> aiImprovements,
             List<String> aiNextSteps,
             /** Điểm theo khung đánh giá của lớp trong kỳ. Null = không đổi. */
-            List<EntryRequest> entries
+            List<EntryRequest> entries,
+            /** Nhận xét theo môn (mã mục cấp 1 → chữ); chỉ ghi được môn mình chấm. Null = không đổi. */
+            java.util.Map<String, String> subjectComments
     ) {}
 
     /** Sửa nội dung (chỉ phiếu DRAFT / RETURNED). Trường null = giữ nguyên. */
@@ -62,7 +64,9 @@ public final class PeriodReportRequests {
             /** Thay TOÀN BỘ điểm đã nhập bằng danh sách này. Null = không đổi. */
             List<EntryRequest> entries,
             /** Thay TOÀN BỘ giá trị trường tuỳ biến (mã → giá trị). Null = không đổi. */
-            java.util.Map<String, Object> customFields
+            java.util.Map<String, Object> customFields,
+            /** Nhận xét theo môn (mã mục cấp 1 → chữ); chữ rỗng xoá nhận xét. Chỉ ghi được môn mình chấm. Null = không đổi. */
+            java.util.Map<String, String> subjectComments
     ) {}
 
     /** Một dòng lưu từ lưới chấm cả lớp. {@code entries} thay toàn bộ điểm của học viên; null = giữ nguyên. */
@@ -74,7 +78,9 @@ public final class PeriodReportRequests {
             String aiDraftComment,
             List<String> aiStrengths,
             List<String> aiImprovements,
-            List<String> aiNextSteps
+            List<String> aiNextSteps,
+            /** Nhận xét theo môn của dòng này (mã mục cấp 1 → chữ). Null = không đổi. */
+            java.util.Map<String, String> subjectComments
     ) {}
 
     public record GridSaveRequest(@NotEmpty List<GridRowInput> rows) {}

@@ -68,4 +68,9 @@ public final class AcademicCalendarRequests {
 
     /** Chọn tay khung đánh giá của một lớp trong kỳ; null = bỏ khung (chấm theo mẫu cũ). */
     public record ClassFrameworkRequest(Integer frameworkId) {}
+
+    /** Giáo viên môn của lớp trong kỳ: thay toàn bộ. Môn không có dòng (hoặc teacherId null) do giáo viên chủ nhiệm chấm. */
+    public record GraderAssignmentsRequest(@jakarta.validation.constraints.NotNull java.util.List<GraderAssignment> assignments) {}
+
+    public record GraderAssignment(@jakarta.validation.constraints.NotBlank String itemCode, Integer teacherId) {}
 }

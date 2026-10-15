@@ -134,6 +134,11 @@ public class PeriodReportController {
 
     @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "[WEB] The signed-in teacher's own report cards")
+    @GetMapping("/api/period-reports/grading-scopes")
+    public List<GradingScopeInfo> gradingScopes(@AuthenticationPrincipal User user) {
+        return reportService.gradingScopes(actorOf(user));
+    }
+
     @GetMapping("/api/period-reports/mine")
     public List<PeriodReportSummary> mine(@AuthenticationPrincipal User user) {
         return reportService.listByTeacher(actorOf(user));

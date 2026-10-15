@@ -82,5 +82,8 @@ public class ReportRevision {
         private List<String> aiImprovements = new ArrayList<>();
         @Builder.Default
         private List<String> aiNextSteps = new ArrayList<>();
+        /** Nhận xét theo môn (mã mục cấp 1 → chữ) tại thời điểm này (V77). */
+        @Builder.Default
+        private java.util.Map<String, String> subjectComments = new java.util.LinkedHashMap<>();
     }
 }

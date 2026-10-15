@@ -53,6 +53,9 @@ public interface PeriodReportService {
     /** Phiếu kỳ của giáo viên đang đăng nhập. */
     List<PeriodReportSummary> listByTeacher(ReportActor actor);
 
+    /** Lớp + kỳ đang chấm mà giáo viên là chủ nhiệm hoặc được giao một môn (Q9). */
+    List<GradingScopeInfo> gradingScopes(ReportActor actor);
+
     List<RevisionResponse> revisions(Integer id, ReportActor actor);
 
     /** Tiến độ học bạ theo lớp trong kỳ: số học viên chưa có phiếu, nháp, chờ duyệt, bị trả, đã duyệt, đã công bố, đã xem. */

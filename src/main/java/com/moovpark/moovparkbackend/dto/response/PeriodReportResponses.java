@@ -64,8 +64,26 @@ public final class PeriodReportResponses {
             List<AssessmentEngine.Entry> entries,
             AssessmentEngine.Output calc,
             /** Giá trị trường tuỳ biến (mã → giá trị); định nghĩa lấy ở /api/custom-field-defs. */
-            Map<String, Object> customFields
+            Map<String, Object> customFields,
+            /** Nhận xét theo môn (mã mục cấp 1 → chữ) do giáo viên môn viết. */
+            Map<String, String> subjectComments,
+            /** Giáo viên môn được gán cho lớp trong kỳ; môn không có dòng ở đây do giáo viên chủ nhiệm chấm. */
+            List<GraderInfo> graders,
+            /** Tiến độ từng môn (mục cấp 1): đã đủ điểm bắt buộc chưa, ai cập nhật lần cuối. */
+            List<PartStatus> parts,
+            /** Mã môn người gọi được sửa; null = sửa được tất cả (nhân sự, hoặc lớp không chia môn). */
+            List<String> editableItemCodes
     ) {}
+
+    /** Lớp + kỳ đang chấm mà giáo viên tham gia: MAIN (chủ nhiệm) hoặc SUBJECT (giáo viên môn, kèm các môn được giao). */
+    public record GradingScopeInfo(Integer periodId, Map<String, String> periodName, Integer classId, String className,
+                                   String role, List<String> itemCodes) {}
+
+    /** Môn (mục cấp 1 của khung) và giáo viên được gán chấm môn đó. */
+    public record GraderInfo(String itemCode, Integer teacherId, String teacherName) {}
+
+    /** Tiến độ một môn trong một phiếu. {@code complete}: mọi mục chấm tay bắt buộc của môn đã có kết quả. */
+    public record PartStatus(String itemCode, boolean complete, Integer updatedByTeacherId, String updatedAt) {}
 
     /**
      * Phiếu phụ huynh thấy: nội dung là BẢN CHỤP đã phát hành, không phải bản đang sửa — đính chính không làm phụ
@@ -112,7 +130,11 @@ public final class PeriodReportResponses {
             /** OFF (ẩn nút "Đã xem") | OPTIONAL | REQUIRED (trung tâm nhắc nếu chưa xem), theo policy của lớp. */
             String acknowledgementMode,
             /** Cột "kỳ trước" của radar là gì: PERIOD (phiếu kỳ trước) | PLACEMENT (kiểm tra đầu vào, khi chưa có kỳ trước); null = không có. */
-            String previousKind
+            String previousKind,
+            /** Nhận xét theo môn của BẢN CHỤP đã phát hành (mã mục cấp 1 → chữ). */
+            Map<String, String> subjectComments,
+            /** Giáo viên từng môn (để in dưới tên môn). */
+            List<GraderInfo> graders
     ) {}
 
     public record CustomFieldValue(String code, Map<String, String> label, String type, Object value) {}
@@ -158,7 +180,9 @@ public final class PeriodReportResponses {
             AssessmentEngine.Output calc,
             String returnedReason,
             /** Sửa được: kỳ đang chấm và phiếu chưa có hoặc đang DRAFT / RETURNED. */
-            boolean editable
+            boolean editable,
+            Map<String, String> subjectComments,
+            List<PartStatus> parts
     ) {}
 
     /** Lưới chấm cả lớp trong một kỳ: khung đã chốt của lớp và mọi học viên. */
@@ -170,7 +194,12 @@ public final class PeriodReportResponses {
             Integer frameworkId,
             String frameworkName,
             JsonNode framework,
-            List<GridRow> rows
+            List<GridRow> rows,
+            /** Vai trò của người gọi: MAIN (giáo viên chủ nhiệm / nhân sự) | SUBJECT (giáo viên môn). */
+            String role,
+            /** Mã môn người gọi được sửa; null = tất cả. */
+            List<String> editableItemCodes,
+            List<GraderInfo> graders
     ) {}
 
     /** Kết quả xử lý một dòng khi lưu / nộp cả lớp: lỗi ở dòng này không chặn các dòng khác. */

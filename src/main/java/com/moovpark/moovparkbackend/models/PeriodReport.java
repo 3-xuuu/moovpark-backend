@@ -71,6 +71,18 @@ public class PeriodReport extends BaseEntity {
     @Builder.Default
     private java.util.Map<String, Object> customFields = new java.util.LinkedHashMap<>();
 
+    /** Nhận xét theo môn ({mã mục cấp 1: chữ}), do giáo viên môn viết (V77). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "subject_comments", columnDefinition = "TEXT")
+    @Builder.Default
+    private java.util.Map<String, String> subjectComments = new java.util.LinkedHashMap<>();
+
+    /** Ai cập nhật phần nào lần cuối ({mã mục cấp 1: {teacherId, at}}) để giáo viên chủ nhiệm biết phần nào do ai (V77). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "part_updates", columnDefinition = "TEXT")
+    @Builder.Default
+    private java.util.Map<String, java.util.Map<String, Object>> partUpdates = new java.util.LinkedHashMap<>();
+
     @Column(length = 50)
     private String level;
 

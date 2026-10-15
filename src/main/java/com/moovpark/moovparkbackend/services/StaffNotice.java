@@ -61,7 +61,13 @@ public enum StaffNotice {
     RENEWAL_FOLLOW_UP,
 
     /** Cam kết đầu ra sắp hết hạn nộp kết quả mà chưa có kết quả. subject = "học viên — lớp". */
-    GUARANTEE_DUE;
+    GUARANTEE_DUE,
+
+    /** Giáo viên được giao chấm một môn trong học bạ kỳ của một lớp. subject = "lớp — môn". */
+    REPORT_PART_ASSIGNED,
+
+    /** Học bạ kỳ bị trả lại để sửa; giáo viên chủ nhiệm và giáo viên môn đều được báo. subject = "học viên — lớp". */
+    REPORT_RETURNED;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -209,6 +215,26 @@ public enum StaffNotice {
                 case "fr" -> "Une garantie de résultat approche de sa date limite, enregistrez le résultat";
                 case "es" -> "Una garantía de resultados se acerca a su plazo, registre el resultado";
                 default -> "An outcome guarantee is near its result deadline, record the result";
+            };
+            case REPORT_PART_ASSIGNED -> switch (safe(lang)) {
+                case "vi" -> "Bạn được giao chấm một môn trong học bạ kỳ";
+                case "th" -> "คุณได้รับมอบหมายให้ประเมินรายวิชาในรายงานผลการเรียนประจำภาคเรียน";
+                case "id" -> "Anda ditugaskan menilai satu mata pelajaran di rapor periode";
+                case "ms" -> "Anda ditugaskan menilai satu subjek dalam laporan tempoh";
+                case "zh" -> "您被指派评定学期成绩单中的一门科目";
+                case "fr" -> "Vous devez noter une matière du bulletin de la période";
+                case "es" -> "Se le asignó calificar una materia del boletín del periodo";
+                default -> "You were assigned to grade a subject in the term report card";
+            };
+            case REPORT_RETURNED -> switch (safe(lang)) {
+                case "vi" -> "Học bạ kỳ bị trả lại, cần sửa";
+                case "th" -> "รายงานผลการเรียนถูกส่งกลับ ต้องแก้ไข";
+                case "id" -> "Rapor periode dikembalikan, perlu diperbaiki";
+                case "ms" -> "Laporan tempoh dipulangkan, perlu dibetulkan";
+                case "zh" -> "学期成绩单已被退回，需要修改";
+                case "fr" -> "Le bulletin de la période est renvoyé, à corriger";
+                case "es" -> "El boletín del periodo fue devuelto, debe corregirse";
+                default -> "The term report card was returned and needs changes";
             };
             case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
                 case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";

@@ -39,6 +39,7 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
     private final PeriodReportRepository periodReportRepository;
     private final com.moovpark.moovparkbackend.services.AssessmentFrameworkService frameworkService;
     private final com.moovpark.moovparkbackend.services.AcademicPolicyService academicPolicies;
+    private final com.moovpark.moovparkbackend.services.ClassGraderService graderService;
 
     // ═════════════════════════ Năm học ═════════════════════════
 
@@ -250,7 +251,10 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
                 period.setLockedByUserId(null);
             }
         }
-        if (from == PeriodStatus.OPEN && to == PeriodStatus.GRADING) lockFrameworks(period, rootTenantId);
+        if (from == PeriodStatus.OPEN && to == PeriodStatus.GRADING) {
+            lockFrameworks(period, rootTenantId);
+            graderService.carryOver(period, rootTenantId);   // Q9: giáo viên môn kế thừa từ kỳ trước cùng dòng khung
+        }
         period.setStatus(to);
         return toResponses(rootTenantId, List.of(periodRepository.save(period))).get(0);
     }
@@ -547,6 +551,7 @@ public class AcademicCalendarServiceImpl implements AcademicCalendarService {
         }
         // Khung phải thuộc trung tâm và đã công bố (không phải nháp); lỗi tương ứng do dịch vụ khung ném.
         if (frameworkId != null) frameworkService.usableDefinition(rootTenantId, frameworkId);
+        if (!Objects.equals(classPeriod.getFrameworkId(), frameworkId)) graderService.clear(classId, periodId);   // môn đổi theo khung
         classPeriod.setFrameworkId(frameworkId);
         classPeriodRepository.save(classPeriod);
     }

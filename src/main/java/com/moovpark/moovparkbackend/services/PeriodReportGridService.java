@@ -47,7 +47,8 @@ public class PeriodReportGridService {
                 continue;
             }
             boolean empty = (input.entries() == null || input.entries().isEmpty())
-                    && (input.comment() == null || input.comment().isBlank());
+                    && (input.comment() == null || input.comment().isBlank())
+                    && (input.subjectComments() == null || input.subjectComments().isEmpty());
             if (row.reportId() == null && empty) {
                 results.add(new GridRowResult(row.studentId(), null, null, null, null, null));
                 continue;
@@ -56,10 +57,10 @@ public class PeriodReportGridService {
                 PeriodReportDetail saved = row.reportId() == null
                         ? reportService.create(new CreatePeriodReportRequest(periodId, classId, input.studentId(), null, null,
                                 null, input.comment(), null, input.aiDraftComment(), input.aiStrengths(), input.aiImprovements(),
-                                input.aiNextSteps(), input.entries()), actor)
+                                input.aiNextSteps(), input.entries(), input.subjectComments()), actor)
                         : reportService.update(row.reportId(), new UpdatePeriodReportRequest(null, null, input.comment(), null,
                                 input.aiDraftComment(), input.aiStrengths(), input.aiImprovements(), input.aiNextSteps(),
-                                input.entries(), null), actor);
+                                input.entries(), null, input.subjectComments()), actor);
                 results.add(new GridRowResult(row.studentId(), saved.summary().id(), saved.summary().status(), saved.calc(), null, null));
             } catch (RuntimeException ex) {
                 results.add(failureOf(row, ex));
