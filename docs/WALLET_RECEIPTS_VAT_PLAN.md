@@ -1,9 +1,9 @@
 # W10 — Ví điểm: POS, kho, biên nhận, thuế, hai loại điểm
 
 **Liên kết:** bảng TIẾN ĐỘ (hàng W10) và §7.19 trong `docs/WALLET_POINTS_PLAN.md`; §2.5 ở đó đã cập nhật luật mới.
-**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B, C (backend), D và E đã code xong**;
+**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A–F đã code xong**;
 migration **V79** thêm số biên nhận `S/T/G`, snapshot VAT, hồ sơ bên bán, receipt JSON/PDF, yêu cầu hoá đơn công ty và
-bảng kê mở rộng. Admin web đã hiển thị số biên nhận; Đợt D (V80): kho + mã vạch + size/topping xong. Đợt E (V81): POS mới, in 80/58mm, phiếu bếp, yêu cầu huỷ, mất mạng, hub kế toán xong (BE test + thử trình duyệt thật). Tiếp theo là Đợt F (app khách).
+bảng kê mở rộng. Admin web đã hiển thị số biên nhận; Đợt D (V80): kho + mã vạch + size/topping xong. Đợt E (V81): POS mới, in 80/58mm, phiếu bếp, yêu cầu huỷ, mất mạng, hub kế toán xong (BE test + thử trình duyệt thật). Đợt F: biên nhận / PDF / hoá đơn công ty / lý do khoá / danh sách quà trên 3 app khách xong. Còn lại: Đợt G (offline có lưu tạm — chưa làm, cần plan riêng) và thử thiết bị thật.
 
 **Lịch sử cập nhật (2026-10-14):**
 1. Soát code ví, tra luật, user chốt: in biên nhận (không tích hợp HĐĐT), máy in qua trình duyệt, làm thêm sửa lỗi /
@@ -298,11 +298,31 @@ chưa thử bằng trình duyệt. Popup chọn tuỳ chọn, ghi chú bếp và
   barcode món (modal camera dùng chung html5-qrcode, vốn giải mã nhiều định dạng nhưng khung ngắm vuông tối ưu cho QR — nếu quầy
   quét món bằng camera, nên thử EAN thật và cân nhắc khung ngắm chữ nhật).
 
-### Đợt F — App khách (family-web, teacher-web, mobile-rn)
+### ✅ Đợt F — App khách (family-web, teacher-web, mobile-rn) — xong 2026-10-15
 
-- Hai số dư tách rõ; lịch sử nạp đủ PAID / VOIDED / PENDING; dòng sổ có `refId` mở `ReceiptSheet` + tải PDF
-  (`src/lib/open-pdf.ts`, teacher-web theo `services/payslip.service.ts`, RN `apps/*/src/lib/open-pdf.ts`); xin hoá đơn
-  công ty; banner ví khoá có lý do; danh sách quà; i18n 8 ngôn ngữ. RN cần build mới.
+**Backend:** `WalletView.lockReason` + `lockedAt` (chỉ khi ví LOCKED). PDF biên nhận dựng lại: theo ngôn ngữ của KHÁCH qua
+`?lang=` (8 ngôn ngữ, lạ → tiếng Anh; nhãn ở `PointReceiptLabels`, sinh từ từ điển `points.print` của admin web), có tiêu đề,
+bên bán, tuỳ chọn / ghi chú, thuế do máy chủ tính, trạng thái hoá đơn công ty, banner BẢN SAO / ĐÃ HUỶ. Test:
+`PointReceiptPdfServiceTest` (6 ca), `PointAppWalletFlowIT` (2 ca).
+
+**3 app** (family-web, teacher-web, và `PointsWalletPanel` dùng chung của 2 app RN):
+- Dòng sổ ví của đơn / lần nạp (`REDEEM`, `REDEEM_VOID`, `TOPUP`, `TOPUP_VOID` có `refId`) mở biên nhận: tiền hàng, thuế suất,
+  tiền thuế, tổng, số dư còn lại — mọi số lấy nguyên từ máy chủ. Nút **Tải PDF** theo ngôn ngữ app (web: `open-pdf` biết
+  PWA standalone; RN: `openPdf` do từng app cấp vì expo-sharing / file-system là dependency của app, không của core).
+- Lần nạp **PAID** chưa xuất hoá đơn: khách nhập tên công ty / MST / địa chỉ / email để xin hoá đơn công ty; sau đó thấy
+  "đã yêu cầu — chờ kế toán" rồi "đã xuất — số …".
+- Lịch sử nạp đủ PAID / VOIDED / CANCELLED (PENDING vẫn ở khối "chờ thanh toán"); dòng có số biên nhận bấm xem được.
+- Banner ví khoá kèm **lý do** quầy đã ghi.
+- Danh sách quà: catalog tách "Quà — chỉ điểm thưởng" và "Món — chỉ điểm nạp", có nhãn hết hàng và tên nhóm size / topping.
+- i18n: 54 khoá mới × 8 ngôn ngữ × 4 catalog (family-web, teacher-web, RN family, RN teacher).
+- Hai số dư tách rõ đã làm ở Đợt B (điểm nạp là số chính, điểm thưởng ghi "chỉ đổi quà").
+
+**Kiểm:** `tsc` + lint sạch ở family-web / teacher-web; `tsc` sạch ở `packages/core` và app teacher RN; thử Chromium thật (API mock)
+family-web 13 ca, teacher-web 13 ca (khoá + lý do, lịch sử nạp, biên nhận có thuế, xin hoá đơn công ty, PDF `?lang=`, biên
+nhận đơn từ dòng sổ). **Chưa thử:** app RN trên máy thật / simulator (UI mới chỉ qua typecheck; **cần build mới**, vì thêm
+code JS nhưng không thêm native module — OTA đủ nếu kênh update đang bật, ngược lại build lại), PDF mở bằng share sheet trên
+iOS / Android. Lưu ý: `apps/family` có 2 lỗi `tsc` sẵn từ trước ở `navigation/index.tsx` (`root` có thể undefined) khi cài
+không khoá lockfile — không thuộc đợt này.
 
 ### Đợt G — Offline có lưu tạm (không làm bây giờ)
 
