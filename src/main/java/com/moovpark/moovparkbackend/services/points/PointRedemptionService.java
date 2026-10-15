@@ -34,6 +34,7 @@ import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
 import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
 import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
 import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
@@ -209,7 +210,7 @@ public class PointRedemptionService {
                 .orElse(List.of());
     }
 
-    /** Danh mục để khách xem giá. {@code acceptsBonus} tính theo người bán HIỆN TẠI (luật 8). */
+    /** Danh mục để khách xem món PAID và quà REWARD. */
     @Transactional(readOnly = true)
     public List<AppCatalogItemView> catalog(Owner owner) {
         return catalog(owner, null);
@@ -233,7 +234,7 @@ public class PointRedemptionService {
             Partner seller = sellers.get(i.getSellerNodeId());
             return new AppCatalogItemView(i.getId(), i.getSellerNodeId(), seller != null ? seller.getName() : null,
                     PointNameTranslations.pick(i.getNameI18n(), i.getName(), lang), i.getCategory(), i.getPricePoints(), i.getImageUrl(),
-                    i.isAcceptsBonus() && seller != null && !isLeased(seller));
+                    i.getPointType());
         }).toList();
     }
 
@@ -252,14 +253,14 @@ public class PointRedemptionService {
             if (card == null) throw invalidToken();
             PointWallet wallet = card.wallet();
             return new PayTokenPreview(ownerResolver.nameOf(wallet.getOwnerType(), wallet.getOwnerId()),
-                    wallet.getOwnerType(), wallet.getPaidBalance(), isLeased(seller) ? 0 : wallet.getBonusBalance(),
+                    wallet.getOwnerType(), wallet.getPaidBalance(), wallet.getBonusBalance(),
                     card.remainingToday(), null, program.getUnitName(), card.key().displayChildName());
         }
         PointWallet wallet = usableTokenWallet(token, root);
         // Không trừ lô hết hạn ở đây (GET không ghi) — lõi ví trừ lúc charge; số này có thể cao hơn vài điểm
         // thưởng vừa hết hạn tối qua nếu job chưa chạy. Chấp nhận: charge mới là con số thật.
         return new PayTokenPreview(ownerResolver.nameOf(wallet.getOwnerType(), wallet.getOwnerId()),
-                wallet.getOwnerType(), wallet.getPaidBalance(), isLeased(seller) ? 0 : wallet.getBonusBalance(),
+                wallet.getOwnerType(), wallet.getPaidBalance(), wallet.getBonusBalance(),
                 token.getMaxPoints(), token.getExpiresAt(), program.getUnitName(), null);
     }
 
@@ -296,8 +297,8 @@ public class PointRedemptionService {
         PointWallet wallet = token != null ? usableTokenWallet(token, root) : card.wallet();
 
         List<PointOrderItem> lines = buildLines(root, seller, req);
-        int total = sumLinePoints(lines, false);
-        int maxBonus = sumLinePoints(lines, true);
+        PointType pointType = requireSinglePointType(lines);
+        int total = sumLinePoints(lines);
         if (token != null && total > token.getMaxPoints()) {
             throw new BusinessException("POINT_TOKEN_LIMIT",
                     "This QR allows at most %d points — ask the customer for a new one.".formatted(token.getMaxPoints()));
@@ -316,6 +317,7 @@ public class PointRedemptionService {
                 .totalPoints(total)
                 .paidPoints(total)
                 .bonusPoints(0)
+                .pointType(pointType)
                 .moneyValue(BigDecimal.ZERO)
                 .currencyCode(program.getCurrencyCode())
                 .staffUserId(actorUserId)
@@ -325,12 +327,13 @@ public class PointRedemptionService {
                 .note(blankToNull(req.note()))
                 .build());
 
-        PointLedgerEntry entry = walletService.redeem(new Redeem(wallet.getId(), total, maxBonus, order.getId(),
+        PointLedgerEntry entry = walletService.redeem(new Redeem(wallet.getId(), total, pointType, order.getId(),
                 actorUserId, "order-" + order.getId(), "Đơn #%d tại %s".formatted(order.getId(), seller.getName())));
 
         order.setPaidPoints(-entry.getPaidDelta());
         order.setBonusPoints(-entry.getBonusDelta());
-        order.setMoneyValue(program.getFaceValue().multiply(BigDecimal.valueOf(order.getPaidPoints())));
+        order.setMoneyValue(pointType == PointType.PAID
+                ? program.getFaceValue().multiply(BigDecimal.valueOf(order.getPaidPoints())) : BigDecimal.ZERO);
         orderRepository.save(order);
         lines.forEach(l -> l.setOrderId(order.getId()));
         orderItemRepository.saveAll(lines);
@@ -545,11 +548,9 @@ public class PointRedemptionService {
     }
 
     /**
-     * Món phải đang bán, thuộc tổ hợp và đúng quầy. Cờ nhận thưởng tính LẠI lúc bán (luật 8): khu có thể
-     * đã chuyển sang cho thuê sau khi món được tạo.
+     * Món phải đang bán, thuộc tổ hợp và đúng quầy. Khu vừa chuyển sang cho thuê không được bán quà REWARD cũ.
      */
     private List<PointOrderItem> buildLines(Partner root, Partner seller, ChargeRequest req) {
-        boolean leased = isLeased(seller);
         List<PointOrderItem> lines = new ArrayList<>();
         List<ChargeLine> items = req.items() != null ? req.items() : List.of();
         if (!items.isEmpty()) {
@@ -563,12 +564,16 @@ public class PointRedemptionService {
                     throw new BusinessException("POINT_ITEM_NOT_AT_COUNTER",
                             "Item #%d is not sold at this counter.".formatted(line.itemId()));
                 }
+                if (isLeased(seller) && item.getPointType() == PointType.REWARD) {
+                    throw new BusinessException("POINT_ITEM_NOT_AT_COUNTER",
+                            "Reward items are not available at partner-operated counters.");
+                }
                 lines.add(PointOrderItem.builder()
                         .itemId(item.getId())
                         .nameSnapshot(item.getName())
                         .unitPoints(item.getPricePoints())
                         .quantity(line.quantity())
-                        .acceptsBonus(item.isAcceptsBonus() && !leased)
+                        .pointType(item.getPointType())
                         .vatRateSnapshot(item.getVatRate())
                         .build());
             }
@@ -578,7 +583,7 @@ public class PointRedemptionService {
                     .nameSnapshot(req.note() != null && !req.note().isBlank() ? truncate(req.note().trim(), 160) : "Nhập số điểm")
                     .unitPoints(req.customPoints())
                     .quantity(1)
-                    .acceptsBonus(false)
+                    .pointType(PointType.PAID)
                     .build());
         }
         if (lines.isEmpty()) {
@@ -595,16 +600,25 @@ public class PointRedemptionService {
         }
     }
 
-    private static int sumLinePoints(List<PointOrderItem> lines, boolean bonusOnly) {
+    private static int sumLinePoints(List<PointOrderItem> lines) {
         try {
             int total = 0;
             for (PointOrderItem line : lines) {
-                if (!bonusOnly || line.isAcceptsBonus()) total = Math.addExact(total, linePoints(line));
+                total = Math.addExact(total, linePoints(line));
             }
             return total;
         } catch (ArithmeticException ex) {
             throw new BusinessException("POINT_AMOUNT_TOO_LARGE", "The points total is too large.");
         }
+    }
+
+    private static PointType requireSinglePointType(List<PointOrderItem> lines) {
+        PointType type = lines.get(0).getPointType();
+        if (lines.stream().anyMatch(line -> line.getPointType() != type)) {
+            throw new BusinessException("POINT_MIXED_CART",
+                    "Paid-point items and reward gifts cannot be in the same order.");
+        }
+        return type;
     }
 
     private static boolean isLeased(Partner seller) {
@@ -731,7 +745,7 @@ public class PointRedemptionService {
             String title = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_VOIDED_TITLE);
             String body = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_VOIDED_BODY,
                     order.getId(), order.getTotalPoints(), unit,
-                    wallet.getPaidBalance() + wallet.getBonusBalance(), unit);
+                    balanceFor(order, wallet), unit);
             switch (wallet.getOwnerType()) {
                 case PARENT -> notificationService.notifyParentUser(order.getRootPartnerId(), userId, title, body, null);
                 case TEACHER -> notificationService.notifyTeacherUser(order.getRootPartnerId(), userId, title, body, null);
@@ -751,7 +765,7 @@ public class PointRedemptionService {
             String title = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_SPENT_TITLE);
             String body = ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.POINTS_SPENT_BODY,
                     order.getTotalPoints(), unit, seller.getName(),
-                    wallet.getPaidBalance() + wallet.getBonusBalance(), unit);
+                    balanceFor(order, wallet), unit);
             switch (wallet.getOwnerType()) {
                 case PARENT -> notificationService.notifyParentUser(order.getRootPartnerId(), userId, title, body, null);
                 case TEACHER -> notificationService.notifyTeacherUser(order.getRootPartnerId(), userId, title, body, null);
@@ -781,15 +795,19 @@ public class PointRedemptionService {
         return orders.stream().map(o -> {
             PointWallet w = wallets.get(o.getWalletId());
             return new OrderView(o.getId(), o.getSellerNodeId(), sellers.get(o.getSellerNodeId()), o.getStatus(),
-                    o.getTotalPoints(), o.getPaidPoints(), o.getBonusPoints(), o.getMoneyValue(), o.getCurrencyCode(),
+                    o.getTotalPoints(), o.getPaidPoints(), o.getBonusPoints(), o.getPointType(), o.getMoneyValue(), o.getCurrencyCode(),
                     w != null ? ownerResolver.nameOf(w.getOwnerType(), w.getOwnerId()) : null,
                     o.getStaffUserId(),
                     lines.getOrDefault(o.getId(), List.of()).stream()
                             .map(l -> new OrderLineView(l.getItemId(), l.getNameSnapshot(), l.getUnitPoints(),
-                                    l.getQuantity(), l.isAcceptsBonus()))
+                                    l.getQuantity(), l.getPointType()))
                             .toList(),
                     o.getNote(), o.getCreatedAt(), o.getVoidedAt(), o.getVoidReason(),
                     staffNames.get(o.getStaffUserId()));
         }).toList();
+    }
+
+    private static int balanceFor(PointOrder order, PointWallet wallet) {
+        return order.getPointType() == PointType.REWARD ? wallet.getBonusBalance() : wallet.getPaidBalance();
     }
 }

@@ -139,8 +139,8 @@ class PointConfigAccessIT extends RoleAuditTestSupport {
         call(post("/api/partner/points/catalog").content(item(leased.getId(), "Lượt RoboKids", "PLAY", 100, null)), owner, 403);
 
         JsonNode leasedItem = json(call(post("/api/partner/points/catalog")
-                .content(item(null, "Lượt RoboKids", "PLAY", 100, true)), leasedOwner, 201));
-        assertThat(leasedItem.get("acceptsBonus").asBoolean()).as("món khu cho thuê không nhận điểm thưởng").isFalse();
+                .content(item(null, "Lượt RoboKids", "PLAY", 100, "REWARD")), leasedOwner, 201));
+        assertThat(leasedItem.get("pointType").asText()).as("món khu cho thuê chỉ dùng điểm nạp").isEqualTo("PAID");
         assertThat(leasedItem.get("sellerNodeId").asInt()).isEqualTo(leased.getId());
 
         call(post("/api/partner/points/catalog").content(item(null, "Bánh", "FOOD", 20, null)),
@@ -214,9 +214,9 @@ class PointConfigAccessIT extends RoleAuditTestSupport {
                 + ",\"bonusExpiryDays\":90,\"maxBalancePoints\":5000}";
     }
 
-    private static String item(Integer sellerNodeId, String name, String category, int pricePoints, Boolean acceptsBonus) {
+    private static String item(Integer sellerNodeId, String name, String category, int pricePoints, String pointType) {
         return "{" + (sellerNodeId != null ? "\"sellerNodeId\":" + sellerNodeId + "," : "")
                 + "\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"pricePoints\":" + pricePoints
-                + (acceptsBonus != null ? ",\"acceptsBonus\":" + acceptsBonus : "") + "}";
+                + (pointType != null ? ",\"pointType\":\"" + pointType + "\"" : "") + "}";
     }
 }

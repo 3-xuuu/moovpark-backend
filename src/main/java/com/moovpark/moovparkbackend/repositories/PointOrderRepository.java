@@ -58,6 +58,22 @@ public interface PointOrderRepository extends JpaRepository<PointOrder, Integer>
                                    @Param("to") LocalDateTime to,
                                    @Param("sellerNodeId") Integer sellerNodeId);
 
+    /** Bảng kê tách món bán PAID và quà REWARD. */
+    @Query("""
+            SELECT o FROM PointOrder o
+            WHERE o.rootPartnerId = :rootId
+              AND o.status = com.moovpark.moovparkbackend.models.enums.PointOrderStatus.COMPLETED
+              AND o.pointType = :pointType
+              AND o.createdAt BETWEEN :from AND :to
+              AND (:sellerNodeId IS NULL OR o.sellerNodeId = :sellerNodeId)
+            ORDER BY o.createdAt ASC, o.id ASC
+            """)
+    List<PointOrder> findCompletedByType(@Param("rootId") Integer rootId,
+                                         @Param("from") LocalDateTime from,
+                                         @Param("to") LocalDateTime to,
+                                         @Param("sellerNodeId") Integer sellerNodeId,
+                                         @Param("pointType") com.moovpark.moovparkbackend.models.enums.PointType pointType);
+
     /** Báo cáo bán hàng: mọi đơn trong kỳ kể cả đã huỷ (đếm huỷ theo nhân viên), cũ trước. */
     @Query("""
             SELECT o FROM PointOrder o

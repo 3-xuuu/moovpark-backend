@@ -77,37 +77,39 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Ví dụ §3.4: thưởng trước, khu cho thuê chỉ nhận điểm nạp; doanh thu đúng người bán, tổng khớp tiền đã thu")
+    @DisplayName("Điểm nạp trả món bán; điểm thưởng chỉ đổi quà; doanh thu đúng người bán, tổng khớp tiền đã thu")
     void workedExampleFromThePlan() throws Exception {
         Shop s = shop("PtEx");
         User parent = parentOf(s.complex());
         topUp(s, parent);
         User reception = staffOf(s.complex(), StaffRole.RECEPTION);
 
-        // Nước ở quầy tổ hợp, 30 điểm: trừ toàn bằng điểm thưởng → doanh thu 0.
+        // Món bán chỉ trừ điểm nạp.
         JsonNode drink = charge(reception, s.complex().getId(), token(parent, 200), "k1-" + uid(), s.drink(), 1, 201);
-        assertThat(drink.get("bonusPoints").asInt()).isEqualTo(30);
-        assertThat(drink.get("moneyValue").decimalValue()).isEqualByComparingTo("0");
+        assertThat(drink.get("pointType").asText()).isEqualTo("PAID");
+        assertThat(drink.get("paidPoints").asInt()).isEqualTo(30);
+        assertThat(drink.get("bonusPoints").asInt()).isZero();
+        assertThat(drink.get("moneyValue").decimalValue()).isEqualByComparingTo("30000");
 
         // Lượt RoboKids 100 điểm, chủ khu cho thuê tự trừ: không nhận điểm thưởng.
         String robotToken = token(parent, 200);
         JsonNode preview = json(call(post("/api/partner/points/pos/resolve")
                 .content("{\"token\":\"" + robotToken + "\",\"sellerNodeId\":" + s.leased().getId() + "}"),
                 ownerUserOf(s.leased()), 200));
-        assertThat(preview.get("usablePaidPoints").asInt()).isEqualTo(500);
-        assertThat(preview.get("usableBonusPoints").asInt()).as("luật 8").isZero();
+        assertThat(preview.get("usablePaidPoints").asInt()).isEqualTo(470);
+        assertThat(preview.get("usableBonusPoints").asInt()).isEqualTo(50);
         JsonNode robot = charge(ownerUserOf(s.leased()), s.leased().getId(), robotToken, "k2-" + uid(), s.robot(), 1, 201);
         assertThat(robot.get("paidPoints").asInt()).isEqualTo(100);
         assertThat(robot.get("bonusPoints").asInt()).isZero();
 
-        // Bánh 40 điểm ở quầy tổ hợp: 20 thưởng còn lại + 20 điểm nạp.
+        // Món PAID không tự rơi sang điểm thưởng.
         JsonNode cake = charge(reception, s.complex().getId(), token(parent, 200), "k3-" + uid(), s.cake(), 1, 201);
-        assertThat(cake.get("bonusPoints").asInt()).isEqualTo(20);
-        assertThat(cake.get("paidPoints").asInt()).isEqualTo(20);
+        assertThat(cake.get("bonusPoints").asInt()).isZero();
+        assertThat(cake.get("paidPoints").asInt()).isEqualTo(40);
 
         JsonNode wallet = json(call(get("/api/app/points/wallet"), parent, 200));
-        assertThat(wallet.get("paidBalance").asInt()).isEqualTo(380);
-        assertThat(wallet.get("bonusBalance").asInt()).isZero();
+        assertThat(wallet.get("paidBalance").asInt()).isEqualTo(330);
+        assertThat(wallet.get("bonusBalance").asInt()).isEqualTo(50);
 
         RevenueLedger robotRow = revenue(robot.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION);
         assertThat(robotRow.getZoneId()).isEqualTo(s.leased().getId());
@@ -117,21 +119,50 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         assertThat(robotRow.getZoneNet()).isEqualByComparingTo("85000");
         RevenueLedger cakeRow = revenue(cake.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION);
         assertThat(cakeRow.getZoneId()).isNull();
-        assertThat(cakeRow.getGrossAmount()).isEqualByComparingTo("20000");
-        assertThat(revenueRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.POINT_REDEMPTION,
-                drink.get("id").asInt())).as("toàn điểm thưởng: không phải doanh thu").isFalse();
+        assertThat(cakeRow.getGrossAmount()).isEqualByComparingTo("40000");
+        RevenueLedger drinkRow = revenue(drink.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION);
+        assertThat(drinkRow.getGrossAmount()).isEqualByComparingTo("30000");
 
         // §7.17: mỗi dòng bán trả bằng điểm có dòng bù âm ở root — doanh thu đã ghi lúc nạp.
         RevenueLedger robotOffset = revenue(robotRow.getId(), RevenueSourceType.POINT_SPEND_OFFSET);
         assertThat(robotOffset.getZoneId()).isNull();
         assertThat(robotOffset.getGrossAmount()).isEqualByComparingTo("-100000");
         assertThat(revenue(cakeRow.getId(), RevenueSourceType.POINT_SPEND_OFFSET).getGrossAmount())
-                .isEqualByComparingTo("-20000");
+                .isEqualByComparingTo("-40000");
         // Tổng doanh thu của cây = đúng tiền đã thu lúc nạp; phần của khu vẫn ở dòng bán để đối soát.
         BigDecimal total = revenueRepository.findAll().stream()
                 .filter(r -> s.complex().getId().equals(r.getComplexId()))
                 .map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         assertThat(total).isEqualByComparingTo("500000");
+    }
+
+    @Test
+    @DisplayName("PAID và REWARD không trộn: quà chỉ trừ thưởng, không fallback và không tạo doanh thu")
+    void paidAndRewardStaySeparate() throws Exception {
+        Shop s = shop("PtTypes");
+        User parent = parentOf(s.complex());
+        topUp(s, parent);
+        User reception = staffOf(s.complex(), StaffRole.RECEPTION);
+
+        JsonNode gift = charge(reception, s.complex().getId(), token(parent, 100), "gift-" + uid(), s.gift(), 1, 201);
+        assertThat(gift.get("pointType").asText()).isEqualTo("REWARD");
+        assertThat(gift.get("paidPoints").asInt()).isZero();
+        assertThat(gift.get("bonusPoints").asInt()).isEqualTo(20);
+        assertThat(gift.get("moneyValue").decimalValue()).isEqualByComparingTo("0");
+        assertThat(revenueRepository.existsBySourceTypeAndSourceRefId(
+                RevenueSourceType.POINT_REDEMPTION, gift.get("id").asInt())).isFalse();
+
+        JsonNode wallet = json(call(get("/api/app/points/wallet"), parent, 200));
+        assertThat(wallet.get("paidBalance").asInt()).isEqualTo(500);
+        assertThat(wallet.get("bonusBalance").asInt()).isEqualTo(30);
+
+        assertThat(error(charge(reception, s.complex().getId(), token(parent, 100), "no-fallback-" + uid(),
+                s.gift(), 2, 400))).isEqualTo("POINT_INSUFFICIENT_BALANCE");
+        JsonNode mixed = json(call(post("/api/partner/points/pos/orders").header("Idempotency-Key", "mixed-" + uid())
+                .content("{\"token\":\"" + token(parent, 100) + "\",\"sellerNodeId\":" + s.complex().getId()
+                        + ",\"items\":[{\"itemId\":" + s.drink() + ",\"quantity\":1},{\"itemId\":"
+                        + s.gift() + ",\"quantity\":1}]}"), reception, 400));
+        assertThat(error(mixed)).isEqualTo("POINT_MIXED_CART");
     }
 
     @Test
@@ -147,7 +178,7 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         JsonNode first = charge(reception, s.complex().getId(), t, key, s.drink(), 1, 201);
         JsonNode again = charge(reception, s.complex().getId(), t, key, s.drink(), 1, 201);
         assertThat(again.get("id").asInt()).isEqualTo(first.get("id").asInt());
-        assertThat(json(call(get("/api/app/points/wallet"), parent, 200)).get("bonusBalance").asInt()).isEqualTo(20);
+        assertThat(json(call(get("/api/app/points/wallet"), parent, 200)).get("bonusBalance").asInt()).isEqualTo(50);
 
         assertThat(error(charge(reception, s.complex().getId(), t, "used-" + uid(), s.drink(), 1, 400)))
                 .isEqualTo("POINT_TOKEN_USED");
@@ -312,8 +343,8 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         LocalDateTime lotExpiry = openLot(walletId).getExpiresAt();
 
         JsonNode cake = charge(reception, s.complex().getId(), token(parent, 200), "v1-" + uid(), s.cake(), 2, 201);
-        assertThat(cake.get("bonusPoints").asInt()).isEqualTo(50);
-        assertThat(cake.get("paidPoints").asInt()).isEqualTo(30);
+        assertThat(cake.get("bonusPoints").asInt()).isZero();
+        assertThat(cake.get("paidPoints").asInt()).isEqualTo(80);
         String voidUrl = "/api/partner/points/pos/orders/" + cake.get("id").asInt() + "/void";
 
         call(post(voidUrl).content("{\"reason\":\"Bấm nhầm\"}"), staffOf(s.complex(), StaffRole.RECEPTION), 403);
@@ -326,10 +357,10 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         assertThat(wallet.get("bonusBalance").asInt()).isEqualTo(50);
         assertThat(openLot(walletId).getExpiresAt()).as("không gia hạn điểm thưởng").isEqualTo(lotExpiry);
         RevenueLedger reversal = revenue(cake.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION_REVERSAL);
-        assertThat(reversal.getGrossAmount()).isEqualByComparingTo("-30000");
+        assertThat(reversal.getGrossAmount()).isEqualByComparingTo("-80000");
         RevenueLedger cakeRow = revenue(cake.get("id").asInt(), RevenueSourceType.POINT_REDEMPTION);
         assertThat(revenue(cakeRow.getId(), RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL).getGrossAmount())
-                .as("đảo cả dòng bù").isEqualByComparingTo("30000");
+                .as("đảo cả dòng bù").isEqualByComparingTo("80000");
 
         JsonNode robot = charge(ownerUserOf(s.leased()), s.leased().getId(), token(parent, 200), "v2-" + uid(),
                 s.robot(), 1, 201);
@@ -350,7 +381,7 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         int topupId = topUp(s, parent);
         User reception = staffOf(s.complex(), StaffRole.RECEPTION);
         JsonNode order = charge(reception, s.complex().getId(), token(parent, 100),
-                "void-lot-" + uid(), s.drink(), 1, 201);
+                "void-lot-" + uid(), s.gift(), 1, 201);
 
         call(post("/api/partner/points/topups/" + topupId + "/void")
                 .content("{\"reason\":\"Nạp nhầm\"}"), ownerUserOf(s.complex()), 200);
@@ -401,10 +432,10 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         JsonNode ledger = json(call(get("/api/app/points/ledger"), parent, 200));
         assertThat(ledger.get(0).get("type").asText()).isEqualTo("BONUS_EXPIRE");
         JsonNode catalog = json(call(get("/api/app/points/catalog"), parent, 200));
-        assertThat(catalog).hasSize(3);
+        assertThat(catalog).hasSize(4);
         for (JsonNode item : catalog) {
             if (item.get("sellerNodeId").asInt() == s.leased().getId()) {
-                assertThat(item.get("acceptsBonus").asBoolean()).isFalse();
+                assertThat(item.get("pointType").asText()).isEqualTo("PAID");
             }
         }
     }
@@ -466,7 +497,7 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     // ─────────────────────────── helpers ───────────────────────────
 
     /** Tổ hợp có chương trình (trần không-PIN 300), gói 500 + 50, quầy nước / bánh và khu cho thuê 15%. */
-    private record Shop(Partner complex, Partner leased, int packageId, int drink, int cake, int robot) {}
+    private record Shop(Partner complex, Partner leased, int packageId, int drink, int cake, int robot, int gift) {}
 
     private Shop shop(String name) throws Exception {
         User owner = user("owner-" + name, UserRole.COMPLEX);
@@ -486,13 +517,19 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         int drink = item(owner, null, "Nước cam", "DRINK", 30);
         int cake = item(owner, null, "Bánh", "FOOD", 40);
         int robot = item(ownerUserOf(leased), null, "Lượt RoboKids", "PLAY", 100);
-        return new Shop(complex, leased, pkg, drink, cake, robot);
+        int gift = item(owner, null, "Quà lưu niệm", "OTHER", 20, "REWARD");
+        return new Shop(complex, leased, pkg, drink, cake, robot, gift);
     }
 
     private int item(User as, Integer sellerNodeId, String name, String category, int points) throws Exception {
+        return item(as, sellerNodeId, name, category, points, "PAID");
+    }
+
+    private int item(User as, Integer sellerNodeId, String name, String category, int points, String pointType) throws Exception {
         return json(call(post("/api/partner/points/catalog").content("{"
                 + (sellerNodeId != null ? "\"sellerNodeId\":" + sellerNodeId + "," : "")
-                + "\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"pricePoints\":" + points + "}"),
+                + "\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"pricePoints\":" + points
+                + ",\"pointType\":\"" + pointType + "\"}"),
                 as, 201)).get("id").asInt();
     }
 

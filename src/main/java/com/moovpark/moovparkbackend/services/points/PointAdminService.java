@@ -29,6 +29,7 @@ import com.moovpark.moovparkbackend.models.PointWallet;
 import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
 import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
 import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
@@ -434,13 +435,9 @@ public class PointAdminService {
     }
 
     /**
-     * Bảng kê đơn tiêu điểm dạng CSV: mỗi dòng một món, kèm thuế suất và phần trả bằng điểm nạp / điểm thưởng. Từ
+     * Bảng kê món bán bằng điểm nạp: mỗi dòng một món. Quà REWARD có bảng kê riêng.
      * §7.17 hoá đơn cho khách lập lúc nạp, nên bảng này để đối soát: chủ khu cho thuê dùng bảng của khu mình để xuất
      * hoá đơn cho tổ hợp theo kỳ đối soát.
-     *
-     * <p><b>Chia điểm thưởng của đơn về từng món:</b> điểm thưởng chỉ trả cho món nhận thưởng (luật 8), nên
-     * chia theo tỷ lệ giá các món nhận thưởng, phần dư làm tròn dồn vào món cuối — tổng từng cột luôn khớp
-     * đúng đơn.</p>
      *
      * <p>Có BOM UTF-8: Excel mở đúng tiếng Việt mà không phải chọn bảng mã.</p>
      */
@@ -448,8 +445,8 @@ public class PointAdminService {
     public byte[] exportOrdersCsv(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId) {
         Scope scope = requireOrderScope(ctx, sellerNodeId);
         PointProgram program = programService.requireProgram(scope.root().getId());
-        List<PointOrder> orders = orderRepository.findCompleted(scope.root().getId(), startOf(scope.root(), from), endOf(scope.root(), to),
-                scope.sellerNodeId());
+        List<PointOrder> orders = orderRepository.findCompletedByType(scope.root().getId(), startOf(scope.root(), from),
+                endOf(scope.root(), to), scope.sellerNodeId(), PointType.PAID);
         Map<Integer, List<PointOrderItem>> lines = orders.isEmpty() ? Map.of()
                 : orderItemRepository.findByOrderIdInOrderByIdAsc(orders.stream().map(PointOrder::getId).toList())
                         .stream().collect(Collectors.groupingBy(PointOrderItem::getOrderId));
@@ -459,14 +456,11 @@ public class PointAdminService {
 
         DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
         StringBuilder csv = new StringBuilder("﻿");
-        csv.append("order_id,created_at,seller,item,quantity,unit_points,line_points,vat_rate,paid_points,bonus_points,money_value,currency\n");
+        csv.append("order_id,created_at,seller,item,quantity,unit_points,line_points,point_type,vat_rate,money_value,currency\n");
         for (PointOrder o : orders) {
             List<PointOrderItem> items = lines.getOrDefault(o.getId(), List.of());
-            int[] bonusShare = splitBonus(items, o.getBonusPoints());
-            for (int i = 0; i < items.size(); i++) {
-                PointOrderItem l = items.get(i);
+            for (PointOrderItem l : items) {
                 int linePoints = l.getUnitPoints() * l.getQuantity();
-                int linePaid = linePoints - bonusShare[i];
                 csv.append(o.getId()).append(',')
                         .append(o.getCreatedAt() != null
                                 ? tenantClock.toLocal(scope.root().getId(), o.getCreatedAt()).format(ts) : "").append(',')
@@ -475,36 +469,46 @@ public class PointAdminService {
                         .append(l.getQuantity()).append(',')
                         .append(l.getUnitPoints()).append(',')
                         .append(linePoints).append(',')
+                        .append(PointType.PAID).append(',')
                         .append(l.getVatRateSnapshot() != null ? l.getVatRateSnapshot().toPlainString() : "").append(',')
-                        .append(linePaid).append(',')
-                        .append(bonusShare[i]).append(',')
-                        .append(program.getFaceValue().multiply(BigDecimal.valueOf(linePaid)).toPlainString()).append(',')
+                        .append(program.getFaceValue().multiply(BigDecimal.valueOf(linePoints)).toPlainString()).append(',')
                         .append(o.getCurrencyCode()).append('\n');
             }
         }
         return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    /** Điểm thưởng của đơn chia về các món nhận thưởng theo tỷ lệ giá; dư làm tròn vào món nhận thưởng cuối. */
-    static int[] splitBonus(List<PointOrderItem> items, int orderBonus) {
-        int[] share = new int[items.size()];
-        int eligibleTotal = 0;
-        int last = -1;
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).isAcceptsBonus()) {
-                eligibleTotal += items.get(i).getUnitPoints() * items.get(i).getQuantity();
-                last = i;
+    /** Bảng kê quà đã đổi bằng điểm thưởng; không phải hoá đơn, không có giá trị tiền. */
+    @Transactional(readOnly = true)
+    public byte[] exportGiftsCsv(CallerContext ctx, LocalDate from, LocalDate to, Integer sellerNodeId) {
+        Scope scope = requireOrderScope(ctx, sellerNodeId);
+        List<PointOrder> orders = orderRepository.findCompletedByType(scope.root().getId(), startOf(scope.root(), from),
+                endOf(scope.root(), to), scope.sellerNodeId(), PointType.REWARD);
+        Map<Integer, List<PointOrderItem>> lines = orders.isEmpty() ? Map.of()
+                : orderItemRepository.findByOrderIdInOrderByIdAsc(orders.stream().map(PointOrder::getId).toList())
+                        .stream().collect(Collectors.groupingBy(PointOrderItem::getOrderId));
+        Map<Integer, String> sellerNames = partnerRepository.findAllById(
+                        orders.stream().map(PointOrder::getSellerNodeId).distinct().toList()).stream()
+                .collect(Collectors.toMap(Partner::getId, p -> p.getName() != null ? p.getName() : ""));
+        Map<Integer, String> staffNames = userRepository.findAllById(
+                        orders.stream().map(PointOrder::getStaffUserId).filter(Objects::nonNull).distinct().toList()).stream()
+                .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.User::getId,
+                        u -> u.getFullName() != null ? u.getFullName() : u.getUsername()));
+        DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        StringBuilder csv = new StringBuilder("﻿");
+        csv.append("date,order_id,seller,gift,quantity,reward_points,staff\n");
+        for (PointOrder order : orders) {
+            for (PointOrderItem line : lines.getOrDefault(order.getId(), List.of())) {
+                csv.append(tenantClock.toLocal(scope.root().getId(), order.getCreatedAt()).format(ts)).append(',')
+                        .append(order.getId()).append(',')
+                        .append(cell(sellerNames.get(order.getSellerNodeId()))).append(',')
+                        .append(cell(line.getNameSnapshot())).append(',')
+                        .append(line.getQuantity()).append(',')
+                        .append(line.getUnitPoints() * line.getQuantity()).append(',')
+                        .append(cell(staffNames.get(order.getStaffUserId()))).append('\n');
             }
         }
-        if (orderBonus <= 0 || eligibleTotal == 0) return share;
-        int given = 0;
-        for (int i = 0; i < items.size(); i++) {
-            if (!items.get(i).isAcceptsBonus() || i == last) continue;
-            share[i] = (int) ((long) orderBonus * items.get(i).getUnitPoints() * items.get(i).getQuantity() / eligibleTotal);
-            given += share[i];
-        }
-        share[last] = orderBonus - given;
-        return share;
+        return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     // ═════════════════════════════ helpers ═════════════════════════════

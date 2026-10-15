@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
 import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
@@ -112,6 +113,7 @@ public class PointMoovPassPayService {
                 .totalPoints(points)
                 .paidPoints(points)
                 .bonusPoints(0)
+                .pointType(PointType.PAID)
                 .moneyValue(BigDecimal.ZERO)
                 .currencyCode(program.getCurrencyCode())
                 // Customer-created app order: attribute to approver (or seller owner for legacy rows), never parent user.
@@ -122,7 +124,7 @@ public class PointMoovPassPayService {
                 .build());
 
         // maxBonusPoints = 0: chỉ điểm nạp. Thiếu điểm nạp → lõi ví báo POINT_INSUFFICIENT_BALANCE, rollback cả đơn.
-        PointLedgerEntry entry = walletService.redeem(new Redeem(wallet.getId(), points, 0, order.getId(),
+        PointLedgerEntry entry = walletService.redeem(new Redeem(wallet.getId(), points, PointType.PAID, order.getId(),
                 owner.userId(), "order-" + order.getId(), "Đơn #%d: %s".formatted(order.getId(), label)));
         order.setPaidPoints(-entry.getPaidDelta());
         order.setMoneyValue(program.getFaceValue().multiply(BigDecimal.valueOf(order.getPaidPoints())));
@@ -132,7 +134,7 @@ public class PointMoovPassPayService {
                 .nameSnapshot(label)
                 .unitPoints(points)
                 .quantity(1)
-                .acceptsBonus(false)
+                .pointType(PointType.PAID)
                 .build());
 
         key.addSessions(sessions);

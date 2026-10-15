@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -7,7 +8,7 @@ import lombok.experimental.SuperBuilder;
 import java.math.BigDecimal;
 
 /**
- * Dòng đơn tiêu điểm — chụp tên, giá, cờ nhận thưởng và thuế suất LÚC BÁN (V24). Sửa danh mục sau đó
+ * Dòng đơn tiêu điểm — chụp tên, giá, loại điểm và thuế suất LÚC BÁN. Sửa danh mục sau đó
  * không đổi đơn cũ hay bảng kê hoá đơn (Q7). {@code itemId} null = "nhập số điểm".
  */
 @Entity
@@ -34,8 +35,10 @@ public class PointOrderItem extends BaseEntity {
     @Column(name = "quantity", nullable = false)
     private int quantity;
 
-    @Column(name = "accepts_bonus", nullable = false)
-    private boolean acceptsBonus;
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "point_type_snapshot", nullable = false, length = 10)
+    private PointType pointType = PointType.PAID;
 
     @Column(name = "vat_rate_snapshot", precision = 5, scale = 2)
     private BigDecimal vatRateSnapshot;

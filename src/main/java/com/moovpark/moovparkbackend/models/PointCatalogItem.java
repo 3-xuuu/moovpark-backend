@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.PointCatalogCategory;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -10,8 +11,8 @@ import java.math.BigDecimal;
 /**
  * Món bán bằng điểm (V22, docs/WALLET_POINTS_PLAN.md §3.1).
  *
- * <p>{@link #sellerNodeId} là người bán: tổ hợp, hoặc một khu của tổ hợp (luật 10). Món của khu
- * cho thuê luôn {@code acceptsBonus = false} (luật 8) — {@code PointCatalogServiceImpl} ép khi lưu.</p>
+ * <p>{@link #sellerNodeId} là người bán: tổ hợp, hoặc một khu của tổ hợp. Khu cho thuê chỉ có món
+ * {@link PointType#PAID}; quà {@link PointType#REWARD} chỉ do tổ hợp / khu tự vận hành quản lý.</p>
  */
 @Entity
 @Table(name = "point_catalog_items")
@@ -46,8 +47,10 @@ public class PointCatalogItem extends BaseEntity {
     @Column(name = "image_url", length = 500)
     private String imageUrl;
 
-    @Column(name = "accepts_bonus", nullable = false)
-    private boolean acceptsBonus;
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "point_type", nullable = false, length = 10)
+    private PointType pointType = PointType.PAID;
 
     /** Thuế suất GTGT (%) của món, chỉ dùng cho bảng kê / đối soát; VAT khách đã ghi lúc nạp điểm. */
     @Column(name = "vat_rate", precision = 5, scale = 2)

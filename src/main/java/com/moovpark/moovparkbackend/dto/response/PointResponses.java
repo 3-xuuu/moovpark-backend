@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
 import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
 import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -70,7 +71,7 @@ public class PointResponses {
             PointCatalogCategory category,
             int pricePoints,
             String imageUrl,
-            boolean acceptsBonus,
+            PointType pointType,
             BigDecimal vatRate,
             boolean active,
             int sortOrder,
@@ -133,7 +134,7 @@ public class PointResponses {
      * Quầy quét QR: người trả và số điểm DÙNG ĐƯỢC TẠI QUẦY NÀY. Không có lịch sử ví — khu cho thuê / lễ
      * tân gắn khu chỉ thấy đúng thứ cần để bán (§5.2).
      *
-     * @param usableBonusPoints 0 khi người bán là khu cho thuê (luật 8)
+     * Trả cả hai số dư. POS chọn số đúng theo loại giỏ.
      */
     public record PayTokenPreview(
             String ownerName,
@@ -147,7 +148,7 @@ public class PointResponses {
             String childName
     ) {}
 
-    public record OrderLineView(Integer itemId, String name, int unitPoints, int quantity, boolean acceptsBonus) {}
+    public record OrderLineView(Integer itemId, String name, int unitPoints, int quantity, PointType pointType) {}
 
     /** Đơn tiêu điểm. {@code moneyValue} = phần điểm nạp × mệnh giá (doanh thu của người bán). */
     public record OrderView(
@@ -158,6 +159,7 @@ public class PointResponses {
             int totalPoints,
             int paidPoints,
             int bonusPoints,
+            PointType pointType,
             BigDecimal moneyValue,
             String currencyCode,
             String ownerName,
@@ -263,7 +265,7 @@ public class PointResponses {
             LocalDateTime createdAt
     ) {}
 
-    /** Món trên app (danh mục để khách xem giá). {@code acceptsBonus} đã tính theo người bán hiện tại. */
+    /** Món trên app: PAID là món bán; REWARD là quà đổi bằng điểm thưởng. */
     public record AppCatalogItemView(
             Integer id,
             Integer sellerNodeId,
@@ -272,7 +274,7 @@ public class PointResponses {
             PointCatalogCategory category,
             int pricePoints,
             String imageUrl,
-            boolean acceptsBonus
+            PointType pointType
     ) {}
 
     // ───────────────────────────── W4: quản lý ─────────────────────────────

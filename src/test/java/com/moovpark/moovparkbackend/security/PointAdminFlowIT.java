@@ -184,7 +184,7 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
         User parent = parentOf(s.complex());
         topUp(s, parent);
         User reception = staffOf(s.complex(), StaffRole.RECEPTION);
-        // 2 nước (60) + 1 bánh (40) = 100: 50 thưởng chia theo giá → nước 30, bánh 20; còn 50 điểm nạp.
+        // Ba món PAID: 2 nước (60) + 1 bánh (40) + 1 lượt khu thuê (100) = 200 điểm nạp.
         charge(reception, s.complex().getId(), token(parent, 200), "[{\"itemId\":" + s.drink() + ",\"quantity\":2},"
                 + "{\"itemId\":" + s.cake() + ",\"quantity\":1}]");
         charge(ownerUserOf(s.leased()), s.leased().getId(), token(parent, 200),
@@ -203,19 +203,20 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
         String[] rows = csv.replace("﻿", "").trim().split("\n");
         assertThat(rows).hasSize(4);
         assertThat(rows[0]).startsWith("order_id,created_at,seller,item");
-        assertThat(rows[1]).contains("\"Nước cam\"").contains(",2,30,60,").endsWith(",30,30,30000.00,VND");
-        assertThat(rows[2]).contains("\"Bánh\"").endsWith(",20,20,20000.00,VND");
-        assertThat(rows[3]).contains("\"Lượt RoboKids\"").endsWith(",100,0,100000.00,VND");
+        assertThat(rows[0]).contains("point_type,vat_rate,money_value,currency");
+        assertThat(rows[1]).contains("\"Nước cam\"").contains(",2,30,60,PAID,").endsWith(",60000.00,VND");
+        assertThat(rows[2]).contains("\"Bánh\"").contains(",1,40,40,PAID,").endsWith(",40000.00,VND");
+        assertThat(rows[3]).contains("\"Lượt RoboKids\"").contains(",1,100,100,PAID,").endsWith(",100000.00,VND");
         String zoneCsv = new String(call(get("/api/partner/points/orders/export"), ownerUserOf(s.leased()), 200)
                 .getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
         assertThat(zoneCsv.trim().split("\n")).hasSize(2);
 
         JsonNode summary = json(call(get("/api/partner/points/reports/summary"), staffOf(s.complex(), StaffRole.ACCOUNTANT), 200));
-        assertThat(summary.get("outstandingPaidPoints").asLong()).isEqualTo(350);
-        assertThat(summary.get("outstandingValue").decimalValue()).isEqualByComparingTo("350000");
+        assertThat(summary.get("outstandingPaidPoints").asLong()).isEqualTo(300);
+        assertThat(summary.get("outstandingValue").decimalValue()).isEqualByComparingTo("300000");
         assertThat(summary.get("topupAmount").decimalValue()).isEqualByComparingTo("500000");
-        assertThat(summary.get("bonusSpentPoints").asInt()).isEqualTo(50);
-        assertThat(summary.get("spentValue").decimalValue()).isEqualByComparingTo("150000");
+        assertThat(summary.get("bonusSpentPoints").asInt()).isZero();
+        assertThat(summary.get("spentValue").decimalValue()).isEqualByComparingTo("200000");
         assertThat(summary.get("bySeller")).hasSize(2);
         call(get("/api/partner/points/reports/summary"), reception, 403);
     }

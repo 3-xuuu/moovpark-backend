@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.PointOrderStatus;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -10,8 +11,7 @@ import java.time.LocalDateTime;
 
 /**
  * Đơn tiêu điểm: một lần trừ điểm tại một quầy, một người bán (V24, docs/WALLET_POINTS_PLAN.md §3.1,
- * §4.2). {@link #moneyValue} = phần điểm nạp × mệnh giá — doanh thu thật của người bán; phần điểm
- * thưởng là khuyến mại, giá trị doanh thu 0.
+ * §4.2). Một đơn chỉ dùng một loại điểm. Đơn PAID có giá trị đối soát; đơn REWARD là đổi quà, giá trị tiền bằng 0.
  */
 @Entity
 @Table(name = "point_orders")
@@ -44,6 +44,11 @@ public class PointOrder extends BaseEntity {
 
     @Column(name = "bonus_points", nullable = false)
     private int bonusPoints;
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "point_type", nullable = false, length = 10)
+    private PointType pointType = PointType.PAID;
 
     @Column(name = "money_value", nullable = false, precision = 18, scale = 2)
     private BigDecimal moneyValue;

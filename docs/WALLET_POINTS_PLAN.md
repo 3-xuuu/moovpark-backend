@@ -34,6 +34,7 @@
 | W8 | Đổi mô hình tiền: doanh thu + hoá đơn lúc nạp, bỏ hoàn tiền lẻ, huỷ lần nạp nhầm, điểm phúc lợi giáo viên | ✅ Code xong 2026-10-08, commit trên máy, chưa push · migration **V41** · chi tiết §7.17 |
 | W9 | Vai trò **Thu ngân** (`CASHIER`) + màn quầy kiểu POS siêu thị | ✅ Code xong 2026-10-09, commit trên máy, full suite 1194 test xanh · migration **V42** · chi tiết §7.18 |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
+| W10 | POS + ví theo tài liệu sếp: 2 loại điểm tách hẳn (điểm thưởng chỉ đổi quà), kho + mã vạch + topping, màn POS mới, biên nhận in ở quầy (80/58mm) + số biên nhận, hồ sơ bên bán, hoá đơn công ty cho lần nạp, in lại, biên nhận trong app, sửa lỗi ví | 🚧 Đợt A sửa 16 lỗi ví đã code xong, `*Point*` test xanh 2026-10-14; tiếp theo đợt B (hai loại điểm) · 4 migration cho B–E (lấy số kế tiếp lúc làm) · chi tiết §7.19 và `docs/WALLET_RECEIPTS_VAT_PLAN.md` |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
 
@@ -222,7 +223,18 @@
   - Phiếu dùng mua **hàng hoá**: lúc bán phiếu chỉ lập chứng từ thu, chưa lập hoá đơn.
   - Phiếu dùng mua **dịch vụ**: lập hoá đơn lúc thu tiền bán phiếu.
   - Khi khách đổi phiếu lấy hàng / dịch vụ: **bên cung cấp** lập hoá đơn.
-- **Nghị định 70/2025/NĐ-CP** (sửa NĐ 123, hiệu lực 1/6/2025): doanh nghiệp bán thẳng cho người tiêu dùng trong các ngành
+- **Cập nhật 2026-10-14:** **Nghị định 254/2026/NĐ-CP** (hiệu lực 01/07/2026) **thay** NĐ 123/2020, NĐ 70/2025 và
+  Điều 1 NĐ 41/2022. Số điều trích ở mục này theo văn bản cũ — kế toán đối chiếu lại điều khoản tương ứng của NĐ 254
+  (nguyên tắc "dịch vụ thu tiền trước thì lập hoá đơn lúc thu tiền" được các nguồn nêu là vẫn giữ). Nguồn tổng hợp:
+  [LuatVietnam](https://luatvietnam.vn/tin-van-ban-moi/nghi-dinh-123-2020-nd-cp-va-nghi-dinh-70-2025-nd-cp-ve-hoa-don-chinh-thuc-het-hieu-luc-tu-01-7-2026-186-110076-article.html),
+  [Thư viện Pháp luật](https://thuvienphapluat.vn/phap-luat-doanh-nghiep/bai-viet/chinh-thuc-da-co-nghi-dinh-thay-the-nghi-dinh-123-va-nghi-dinh-70-ve-hoa-don-dien-tu-nghi-dinh-254-2026-nd-cp-22136.html).
+- **Thuế suất 2026:** giảm 10% → **8%** cho phần lớn hàng hoá, dịch vụ từ 01/07/2025 đến hết **31/12/2026**
+  (NQ 204/2025/QH15, NĐ 174/2025) — từ 2027 nhiều món quay về 10%, nên thuế suất phải là dữ liệu, chụp lại theo từng
+  giao dịch và đổi hàng loạt được (W10, §7.19). Đồ chơi trẻ em, sách: 5%. Dịch vụ dạy học: không chịu thuế.
+  Nguồn: [MISA — NQ 204](https://sme.misa.vn/345425/nghi-quyet-204-2025-qh15/),
+  [MISA — NĐ 174](https://sme.misa.vn/345453/nghi-dinh-174-ve-giam-thue-gtgt/).
+- **Nghị định 70/2025/NĐ-CP** (sửa NĐ 123, hiệu lực 1/6/2025; nay đã được NĐ 254/2026 thay — theo các nguồn, nghĩa vụ
+  dùng hoá đơn từ máy tính tiền với ăn uống / vui chơi giải trí vẫn còn, **kế toán xác nhận**): doanh nghiệp bán thẳng cho người tiêu dùng trong các ngành
   ăn uống, nhà hàng, vui chơi, giải trí... dùng **hoá đơn điện tử khởi tạo từ máy tính tiền**, kết nối cơ quan thuế —
   mỗi lần bán ở quầy sinh một hoá đơn.
 - Điểm của tổ hợp dùng được cho **cả hàng hoá lẫn dịch vụ**, của **nhiều đơn vị** — không khớp hẳn trường hợp nào ở
@@ -981,6 +993,9 @@ bằng điểm — tiền đó đã tính ở hoá đơn nạp). `PlatformFeeCal
 đổi từ "tiêu điểm" sang trừ dòng `POINT_REFUND`. Hoá đơn VAT: kế toán xuất ngoài hệ thống theo **bảng kê lần nạp**
 (`GET /api/partner/points/topups/export`, admin: Giao dịch → Lần nạp → Xuất bảng kê lần nạp) và **tự chọn thuế suất**
 (user chốt — không cấu hình thuế suất trong hệ thống). Bảng kê đơn tiêu điểm còn lại để đối soát khu.
+> **W10 (2026-10-14, §7.19):** sếp chốt giữ thuế + doanh thu lúc nạp (tài liệu "POS & Ví điểm MoovOS"). Không làm
+> chế độ "thuế lúc tiêu". Kế toán vẫn chọn thuế suất từ bảng kê lần nạp; có thể nhập một thuế suất mặc định tuỳ chọn để
+> in trên biên nhận nạp.
 
 **3. Không hoàn tiền.** Bỏ `POST /wallets/{id}/refunds`, `PointAdminService.refund`, công tắc `refund_enabled` (V41 DROP
 cột). Còn hai đường:
@@ -1059,6 +1074,33 @@ Web: bấm tên nhân viên ở bảng "Theo nhân viên" mở `staff-detail.tsx
 
 **Chưa làm / ngoài phạm vi:** xuất CSV báo cáo bán hàng, giá vốn / lãi gộp, kho xuất nhập tồn (chờ user xác nhận
 nhu cầu, cần plan riêng), thu tiền mặt / thẻ trực tiếp ở quầy không qua ví (user chốt: chỉ trừ điểm từ ví khách).
+
+### 7.19 POS, kho, biên nhận, hai loại điểm (W10, plan 2026-10-14)
+
+Plan đầy đủ: **`docs/WALLET_RECEIPTS_VAT_PLAN.md`**. Nguồn: tài liệu của sếp `d:\moovpark\Tài liệu kỹ thuật bổ sung_Moov
+Wallet..pdf` (POS & Ví điểm MoovOS, Global Edition). Tóm tắt điều sếp chốt:
+
+**Tiến độ 2026-10-14:** đợt A đã sửa đủ 16 lỗi backend, không migration; `compileTestJava`, nhóm integration trọng yếu
+và toàn bộ `*Point*` đều xanh. Tiếp theo làm đợt B trước biên nhận, kho và POS.
+
+- **Thuế + doanh thu 100% lúc nạp** trên tiền thực thu; tiêu điểm ở quầy không phát sinh VAT mới. Không làm chế độ
+  "thuế lúc tiêu".
+- **Đối soát gian hàng thuê:** tiền nạp vào tài khoản tổ hợp; cuối kỳ trả đối tác = điểm nạp đã thu × mệnh giá − % hoa
+  hồng / thuê.
+- **Điểm nạp** không hết hạn, dùng mọi F&B / lưu niệm / dịch vụ / vé. **Điểm thưởng** hạn 90 ngày, không đổi tiền,
+  **chỉ đổi quà ở Quầy Đổi Quà**; POS F&B chỉ hiện và chỉ trừ điểm nạp. **Quà đổi bằng điểm thưởng không xuất hoá
+  đơn** (sếp chốt 2026-10-14), chỉ in phiếu đổi quà `G26-…` + bảng kê quà nội bộ.
+- **Kho:** món có barcode / SKU, số lượng, ngưỡng sắp hết; bán tự trừ kho, huỷ hoàn kho; hết hàng thì món mờ.
+- **POS mới:** top bar (quầy, mạng, chốt ca), quét barcode, topping / size / ghi chú bếp, âm báo, tự xoá giỏ, < 3 giây
+  / đơn; huỷ quá 15 phút cần quản lý / kế toán xác nhận.
+- **Biên nhận in ở quầy** (80/58mm qua trình duyệt) có số `S26-…` / `T26-…`, in lại "BẢN SAO"; hồ sơ bên bán trong
+  `FinanceSettings.sellerProfile`; khách xin hoá đơn công ty cho lần nạp → hàng chờ kế toán.
+- Tiền nạp ở chi nhánh trung tâm vẫn ghi trụ sở giữ (tài liệu: tiền vào 100% tài khoản tổ hợp / trung tâm).
+- **Chốt thêm 2026-10-14:** mất mạng thì không trừ điểm; Quầy Đổi Quà chỉ nhận điểm thưởng; phúc lợi giáo viên vẫn là
+  điểm thưởng (chỉ đổi quà); huỷ quá 15 phút = thu ngân gửi yêu cầu, quản lý / kế toán duyệt; topping không trừ kho;
+  biên nhận nạp in tiền thuế (kế toán nhập thuế suất); HĐĐT vẫn xuất ở phần mềm khác, chưa kết nối.
+  In thêm phiếu bếp; nhập điểm tay chỉ chủ / chủ khu / kế toán / lễ tân (thu ngân không); thẻ MoovPass của bé đổi quà
+  được; bỏ màn trừ điểm ở staff-web (dùng POS admin trên điện thoại).
 
 ---
 

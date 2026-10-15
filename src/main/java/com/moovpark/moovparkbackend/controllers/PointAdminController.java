@@ -115,6 +115,23 @@ public class PointAdminController {
                 .body(csv);
     }
 
+    /** Bảng kê quà đổi bằng điểm thưởng; không phải hoá đơn. */
+    @Operation(summary = "Reward gift statement as CSV")
+    @GetMapping("/gifts/export")
+    public ResponseEntity<byte[]> exportGifts(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer sellerNodeId,
+            @AuthenticationPrincipal User user) {
+        LocalDate f = fromOrMonthStart(from, user);
+        LocalDate t = toOrToday(to, user);
+        byte[] csv = adminService.exportGiftsCsv(callerContextService.resolve(user), f, t, sellerNodeId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"point-gifts_" + f + "_" + t + ".csv\"")
+                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(csv);
+    }
+
     @Operation(summary = "Sales report: by day, by item, by staff (owner / accountant; zone owners see their zone)")
     @GetMapping("/reports/sales")
     public com.moovpark.moovparkbackend.dto.response.PointResponses.SalesReportView salesReport(

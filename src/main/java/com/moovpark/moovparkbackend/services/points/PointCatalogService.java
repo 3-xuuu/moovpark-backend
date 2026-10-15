@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PointCatalogItem;
 import com.moovpark.moovparkbackend.models.enums.OperatedBy;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PointCatalogItemRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
@@ -149,7 +150,7 @@ public class PointCatalogService {
 
     // ───────────────────────────── helpers ─────────────────────────────
 
-    /** Luật 8: món của khu cho thuê không bao giờ nhận điểm thưởng — tổ hợp phải trả tiền thật cho khu nếu nhận. */
+    /** Khu cho thuê chỉ bán món PAID; quà REWARD do tổ hợp hoặc khu tự vận hành quản lý. */
     private static void apply(PointCatalogItem item, SaveCatalogItemRequest req, Partner seller, Partner root) {
         boolean leased = isLeasedZone(seller, root);
         item.setSellerNodeId(seller.getId());
@@ -157,7 +158,8 @@ public class PointCatalogService {
         item.setCategory(req.category());
         item.setPricePoints(req.pricePoints());
         item.setImageUrl(req.imageUrl() == null || req.imageUrl().isBlank() ? null : req.imageUrl().trim());
-        item.setAcceptsBonus(!leased && (req.acceptsBonus() == null || req.acceptsBonus()));
+        item.setPointType(leased ? PointType.PAID
+                : (req.pointType() != null ? req.pointType() : PointType.PAID));
         item.setVatRate(req.vatRate());
         if (req.sortOrder() != null) item.setSortOrder(req.sortOrder());
     }
@@ -188,7 +190,7 @@ public class PointCatalogService {
                 item.getCategory(),
                 item.getPricePoints(),
                 item.getImageUrl(),
-                item.isAcceptsBonus(),
+                item.getPointType(),
                 item.getVatRate(),
                 item.isActive(),
                 item.getSortOrder(),

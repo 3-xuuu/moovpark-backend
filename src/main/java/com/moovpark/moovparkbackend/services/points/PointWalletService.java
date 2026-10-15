@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
 import com.moovpark.moovparkbackend.repositories.PointWalletRepository;
 import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
 import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -217,20 +218,43 @@ public class PointWalletService {
     }
 
     /**
-     * Trừ điểm cho một đơn tiêu điểm (W3). Khác {@link #debit}: đơn có thể trộn món nhận điểm thưởng
-     * và món không nhận (vd nước của tổ hợp + lượt chơi của khu cho thuê), nên điểm thưởng chỉ được trả
-     * TỐI ĐA {@code maxBonusPoints} — phần giá của các món nhận thưởng (luật 8, 9).
+     * Trừ điểm cho một đơn. PAID chỉ trừ điểm nạp; REWARD chỉ trừ điểm thưởng, không bù chéo.
      */
-    public record Redeem(Integer walletId, int points, int maxBonusPoints, Integer refId, Integer actorUserId,
+    public record Redeem(Integer walletId, int points, PointType pointType, Integer refId, Integer actorUserId,
                          String idempotencyKey, String note) {}
 
     @Transactional
     public PointLedgerEntry redeem(Redeem r) {
-        if (r.maxBonusPoints() < 0 || r.maxBonusPoints() > r.points()) {
-            throw new IllegalArgumentException("maxBonusPoints must be between 0 and points.");
+        if (r.pointType() == null) throw new IllegalArgumentException("pointType is required.");
+        if (r.points() <= 0) throw new IllegalArgumentException("Redeem must take a positive number of points.");
+
+        PointWallet wallet = lockWallet(r.walletId());
+        PointLedgerEntry replay = replayed(r.idempotencyKey(), wallet);
+        if (replay != null) return replay;
+        PointProgram program = programService.requireProgram(wallet.getRootPartnerId());
+        assertCustomerFlowAllowed(PointLedgerEntryType.REDEEM, program, wallet);
+        List<PointBonusLot> openLots = expireDueLots(wallet, r.actorUserId());
+
+        int paidUsed = r.pointType() == PointType.PAID ? r.points() : 0;
+        int bonusUsed = r.pointType() == PointType.REWARD ? r.points() : 0;
+        if (paidUsed > wallet.getPaidBalance() || bonusUsed > wallet.getBonusBalance()) {
+            throw new BusinessException("POINT_INSUFFICIENT_BALANCE",
+                    r.pointType() == PointType.PAID
+                            ? "Not enough paid points in this wallet."
+                            : "Not enough reward points in this wallet.");
         }
-        return doDebit(r.walletId(), PointLedgerEntryType.REDEEM, r.points(), r.maxBonusPoints(),
+
+        Map<Integer, Integer> lotUses = consumeLots(openLots, bonusUsed);
+        wallet.setPaidBalance(wallet.getPaidBalance() - paidUsed);
+        wallet.setBonusBalance(wallet.getBonusBalance() - bonusUsed);
+        walletRepository.save(wallet);
+        PointLedgerEntry entry = record(wallet, PointLedgerEntryType.REDEEM, -paidUsed, -bonusUsed,
                 r.refId(), r.actorUserId(), r.idempotencyKey(), r.note());
+        lotUses.forEach((lotId, used) -> lotUseRepository.save(PointLedgerLotUse.builder()
+                .ledgerId(entry.getId()).lotId(lotId).points(used).build()));
+        log.info("Points redeemed: wallet={}, type={}, -{} -> {} / {}", wallet.getId(), r.pointType(), r.points(),
+                entry.getPaidAfter(), entry.getBonusAfter());
+        return entry;
     }
 
     private PointLedgerEntry doDebit(Integer walletId, PointLedgerEntryType type, int points, int maxBonus,

@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.PointCatalogCategory;
+import com.moovpark.moovparkbackend.models.enums.PointType;
 import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
@@ -76,7 +77,7 @@ public class PointRequests {
      * Món bán bằng điểm.
      *
      * @param sellerNodeId người bán: tổ hợp hoặc một khu. {@code null} = node của người gọi.
-     * @param acceptsBonus bị ép {@code false} khi người bán là khu cho thuê (luật 8)
+     * @param pointType PAID = món bán bằng điểm nạp; REWARD = quà chỉ đổi bằng điểm thưởng
      */
     public record SaveCatalogItemRequest(
             Integer sellerNodeId,
@@ -84,7 +85,7 @@ public class PointRequests {
             @NotNull PointCatalogCategory category,
             @NotNull @Positive @Max(MAX_POINT_OPERATION) Integer pricePoints,
             @Size(max = 500) String imageUrl,
-            Boolean acceptsBonus,
+            PointType pointType,
             @DecimalMin(value = "0") @DecimalMax(value = "100") BigDecimal vatRate,
             Integer sortOrder
     ) {}
