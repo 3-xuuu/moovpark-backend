@@ -1,9 +1,9 @@
 # W10 — Ví điểm: POS, kho, biên nhận, thuế, hai loại điểm
 
 **Liên kết:** bảng TIẾN ĐỘ (hàng W10) và §7.19 trong `docs/WALLET_POINTS_PLAN.md`; §2.5 ở đó đã cập nhật luật mới.
-**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B, backend Đợt C và backend Đợt D đã code xong**;
+**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B, C (backend) và D đã code xong**;
 migration **V79** thêm số biên nhận `S/T/G`, snapshot VAT, hồ sơ bên bán, receipt JSON/PDF, yêu cầu hoá đơn công ty và
-bảng kê mở rộng. Admin web đã hiển thị số biên nhận; UI in máy làm ở Đợt E, UI app làm ở Đợt F. Đợt D: backend + test xong (V80), còn UI web (form món, màn kho); sau đó Đợt E.
+bảng kê mở rộng. Admin web đã hiển thị số biên nhận; UI in máy làm ở Đợt E, UI app làm ở Đợt F. Đợt D (V80): backend + test + UI web (form món, kho) xong. Tiếp theo là Đợt E.
 
 **Lịch sử cập nhật (2026-10-14):**
 1. Soát code ví, tra luật, user chốt: in biên nhận (không tích hợp HĐĐT), máy in qua trình duyệt, làm thêm sửa lỗi /
@@ -230,7 +230,7 @@ seller profile, receipt cho quầy và app, PDF 80mm, tìm theo số, yêu cầu
   mặc định loại `CREDIT`. Đơn thêm receipt_no, point_type, tuỳ chọn, ghi chú; quà tách riêng. Đối soát gian hàng thuê
   khớp công thức sếp. Giờ `TenantClock`; đọc theo trang; bỏ N+1 `PointCloseOutService` ~228.
 
-### 🚧 Đợt D — Kho, mã vạch, topping / size (V80) — backend xong 2026-10-15, còn UI web
+### ✅ Đợt D — Kho, mã vạch, topping / size (V80) — xong 2026-10-15
 
 **Đã xong (BE, test `PointStockOptionsFlowIT` 6 ca + `*Point*` 67 ca xanh):**
 - V80: `sku`, `barcode` (unique theo root, bỏ qua NULL), `track_stock`, `stock_qty`, `low_stock_threshold`,
@@ -253,8 +253,11 @@ seller profile, receipt cho quầy và app, PDF 80mm, tìm theo số, yêu cầu
 - Lệch nhỏ so với plan: lỗi nghiệp vụ trả **HTTP 400 + `errorCode`** (cùng kiểu `POINT_INSUFFICIENT_BALANCE`), không
   phải 409; client phân loại theo `errorCode`.
 
-**Còn lại (web):** form món (SKU, mã vạch, quản kho, ngưỡng, nhóm tuỳ chọn), màn kho (nhập, điều chỉnh, lịch sử, lọc
-sắp hết), từ điển 8 ngôn ngữ. Popup chọn tuỳ chọn / quét barcode trên POS làm ở Đợt E.
+**Web (moovpark-web, `points/_components`):** form món có SKU, mã vạch, quản kho + ngưỡng, trình sửa nhóm tuỳ chọn
+(`option-groups-editor.tsx`); cột tồn kho + nhãn "Hết hàng / Sắp hết" + lọc món sắp hết; hộp thoại kho
+(`stock-modal.tsx`: nhập, giảm / kiểm kê, lịch sử); từ điển 8 ngôn ngữ. `tsc`, lint file mới, `verify:dictionaries` xanh;
+chưa thử bằng trình duyệt. Popup chọn tuỳ chọn, ghi chú bếp và quét barcode trên POS làm ở Đợt E (type `ChargeRequest`
+đã có sẵn `options` / `note`).
 
 ### Đợt E — Màn POS theo thiết kế sếp, máy in, yêu cầu huỷ, mất mạng (migration 4)
 
