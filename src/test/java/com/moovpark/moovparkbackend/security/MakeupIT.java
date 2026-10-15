@@ -58,6 +58,7 @@ class MakeupIT extends RoleAuditTestSupport {
     @Autowired SessionLedgerService ledger;
     @Autowired AttendanceServiceImpl attendanceService;
     @Autowired MakeupService makeupService;
+    @Autowired com.moovpark.moovparkbackend.services.TenantClock tenantClock;
     @Autowired MakeupRightExpiryJob expiryJob;
     @Autowired ScheduleService scheduleService;
 
@@ -102,7 +103,13 @@ class MakeupIT extends RoleAuditTestSupport {
         return classRepository.save(c);
     }
 
+    /**
+     * {@code start} is written relative to the JVM clock (now + 3h); the service reads schedules in the tenant's time zone,
+     * so shift by the gap between the two clocks. Without it the test only passes when the JVM runs in the tenant's zone
+     * (it failed on CI, which runs in UTC).
+     */
     private ClassSchedule scheduleAt(ClassEntity clazz, Integer teacherId, Partner root, LocalDateTime start) {
+        start = start.plus(java.time.Duration.between(LocalDateTime.now(), tenantClock.now(root.getId())));
         ClassSchedule cs = scheduleOf(clazz, teacherId, root.getId());
         cs.setDate(start.toLocalDate());
         cs.setStartTime(start.toLocalTime().withNano(0));
