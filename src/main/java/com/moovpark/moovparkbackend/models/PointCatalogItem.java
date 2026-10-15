@@ -7,6 +7,9 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 import java.math.BigDecimal;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * Món bán bằng điểm (V22, docs/WALLET_POINTS_PLAN.md §3.1).
@@ -55,6 +58,14 @@ public class PointCatalogItem extends BaseEntity {
     /** Thuế suất GTGT (%) của món, chỉ dùng cho bảng kê / đối soát; VAT khách đã ghi lúc nạp điểm. */
     @Column(name = "vat_rate", precision = 5, scale = 2)
     private BigDecimal vatRate;
+
+    @Column(name = "sku", length = 80) private String sku;
+    @Column(name = "barcode", length = 120) private String barcode;
+    @Builder.Default @Column(name = "track_stock", nullable = false) private boolean trackStock = false;
+    @Builder.Default @Column(name = "stock_qty", nullable = false) private int stockQty = 0;
+    @Builder.Default @Column(name = "low_stock_threshold", nullable = false) private int lowStockThreshold = 0;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "option_groups", columnDefinition = "jsonb") private JsonNode optionGroups;
 
     @Column(name = "active", nullable = false)
     private boolean active;

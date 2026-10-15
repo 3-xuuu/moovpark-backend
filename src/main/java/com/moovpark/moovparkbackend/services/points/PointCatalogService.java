@@ -19,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * Danh mục món bán bằng điểm (docs/WALLET_POINTS_PLAN.md §3.3 luật 8, 10, 12, §5.2).
@@ -151,7 +153,7 @@ public class PointCatalogService {
     // ───────────────────────────── helpers ─────────────────────────────
 
     /** Khu cho thuê chỉ bán món PAID; quà REWARD do tổ hợp hoặc khu tự vận hành quản lý. */
-    private static void apply(PointCatalogItem item, SaveCatalogItemRequest req, Partner seller, Partner root) {
+    private void apply(PointCatalogItem item, SaveCatalogItemRequest req, Partner seller, Partner root) {
         boolean leased = isLeasedZone(seller, root);
         item.setSellerNodeId(seller.getId());
         item.setName(req.name().trim());
@@ -161,7 +163,47 @@ public class PointCatalogService {
         item.setPointType(leased ? PointType.PAID
                 : (req.pointType() != null ? req.pointType() : PointType.PAID));
         item.setVatRate(req.vatRate());
+        String sku = clean(req.sku());
+        String barcode = clean(req.barcode());
+        int selfId = item.getId() != null ? item.getId() : -1;
+        if (sku != null && itemRepository.existsByRootPartnerIdAndSkuAndIdNot(root.getId(), sku, selfId)) {
+            throw new BusinessException("POINT_SKU_DUPLICATE", "SKU already exists in this business.");
+        }
+        if (barcode != null && itemRepository.existsByRootPartnerIdAndBarcodeAndIdNot(root.getId(), barcode, selfId)) {
+            throw new BusinessException("POINT_BARCODE_DUPLICATE", "Barcode already exists in this business.");
+        }
+        validateOptionGroups(req.optionGroups());
+        item.setSku(sku);
+        item.setBarcode(barcode);
+        item.setTrackStock(Boolean.TRUE.equals(req.trackStock()));
+        item.setLowStockThreshold(req.lowStockThreshold() != null ? req.lowStockThreshold() : 0);
+        item.setOptionGroups(req.optionGroups());
         if (req.sortOrder() != null) item.setSortOrder(req.sortOrder());
+    }
+
+    private static String clean(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+
+    private static void validateOptionGroups(JsonNode groups) {
+        if (groups == null || groups.isNull()) return;
+        if (!groups.isArray() || groups.size() > 20) throw new BusinessException("POINT_OPTIONS_INVALID", "Option groups must be an array of at most 20 groups.");
+        java.util.Set<String> groupIds = new java.util.HashSet<>();
+        for (JsonNode group : groups) {
+            String id = group.path("id").asText("").trim();
+            String name = group.path("name").asText("").trim();
+            JsonNode choices = group.path("choices");
+            int max = group.path("maxSelect").asInt(1);
+            if (id.isEmpty() || name.isEmpty() || !groupIds.add(id) || !choices.isArray() || choices.isEmpty()
+                    || choices.size() > 50 || max < 1 || max > choices.size()) {
+                throw new BusinessException("POINT_OPTIONS_INVALID", "Each option group needs a unique id, name, choices and valid maxSelect.");
+            }
+            java.util.Set<String> choiceIds = new java.util.HashSet<>();
+            for (JsonNode choice : choices) {
+                if (choice.path("id").asText("").isBlank() || choice.path("name").asText("").isBlank()
+                        || !choiceIds.add(choice.path("id").asText()) || choice.path("extraPoints").asInt(-1) < 0) {
+                    throw new BusinessException("POINT_OPTIONS_INVALID", "Option choices need unique ids, names and non-negative extraPoints.");
+                }
+            }
+        }
     }
 
     private Map<Integer, Partner> treeNodes(Partner root) {
@@ -192,6 +234,8 @@ public class PointCatalogService {
                 item.getImageUrl(),
                 item.getPointType(),
                 item.getVatRate(),
+                item.getSku(), item.getBarcode(), item.isTrackStock(), item.getStockQty(), item.getLowStockThreshold(),
+                item.isTrackStock() && item.getStockQty() <= 0, item.getOptionGroups(),
                 item.isActive(),
                 item.getSortOrder(),
                 seller != null && editRefusal(ctx, root, nodes, seller) == null);

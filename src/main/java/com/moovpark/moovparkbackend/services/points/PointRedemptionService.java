@@ -235,7 +235,8 @@ public class PointRedemptionService {
             Partner seller = sellers.get(i.getSellerNodeId());
             return new AppCatalogItemView(i.getId(), i.getSellerNodeId(), seller != null ? seller.getName() : null,
                     PointNameTranslations.pick(i.getNameI18n(), i.getName(), lang), i.getCategory(), i.getPricePoints(), i.getImageUrl(),
-                    i.getPointType());
+                    i.getPointType(), i.getSku(), i.getBarcode(), i.isTrackStock(), i.getStockQty(),
+                    i.isTrackStock() && i.getStockQty() <= 0, i.getOptionGroups());
         }).toList();
     }
 

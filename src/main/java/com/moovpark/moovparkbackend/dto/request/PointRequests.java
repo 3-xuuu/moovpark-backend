@@ -88,7 +88,12 @@ public class PointRequests {
             @Size(max = 500) String imageUrl,
             PointType pointType,
             @DecimalMin(value = "0") @DecimalMax(value = "100") BigDecimal vatRate,
-            Integer sortOrder
+            Integer sortOrder,
+            @Size(max = 80) String sku,
+            @Size(max = 120) String barcode,
+            Boolean trackStock,
+            @Min(0) Integer lowStockThreshold,
+            com.fasterxml.jackson.databind.JsonNode optionGroups
     ) {}
 
     /** Khách tự nạp trên app (W2). Số tiền / số điểm KHÔNG gửi lên: lấy từ gói ở BE. */
@@ -137,7 +142,14 @@ public class PointRequests {
     /** Một dòng của đơn: món trong danh mục của quầy. */
     public record ChargeLine(
             @NotNull Integer itemId,
-            @NotNull @Min(1) @Max(99) Integer quantity
+            @NotNull @Min(1) @Max(99) Integer quantity,
+            com.fasterxml.jackson.databind.JsonNode options,
+            @Size(max = 200) String note
+    ) {}
+
+    public record StockChangeRequest(
+            @NotNull Integer quantityDelta,
+            @NotBlank @Size(max = 300) String note
     ) {}
 
     /**

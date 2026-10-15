@@ -74,6 +74,13 @@ public class PointResponses {
             String imageUrl,
             PointType pointType,
             BigDecimal vatRate,
+            String sku,
+            String barcode,
+            boolean trackStock,
+            int stockQty,
+            int lowStockThreshold,
+            boolean outOfStock,
+            com.fasterxml.jackson.databind.JsonNode optionGroups,
             boolean active,
             int sortOrder,
             boolean editable
@@ -150,7 +157,8 @@ public class PointResponses {
             String childName
     ) {}
 
-    public record OrderLineView(Integer itemId, String name, int unitPoints, int quantity, PointType pointType) {}
+    public record OrderLineView(Integer itemId, String name, int unitPoints, int quantity, PointType pointType,
+                                com.fasterxml.jackson.databind.JsonNode options, String note) {}
 
     /** Đơn tiêu điểm. {@code moneyValue} = phần điểm nạp × mệnh giá (doanh thu của người bán). */
     public record OrderView(
@@ -278,8 +286,17 @@ public class PointResponses {
             PointCatalogCategory category,
             int pricePoints,
             String imageUrl,
-            PointType pointType
+            PointType pointType,
+            String sku,
+            String barcode,
+            boolean trackStock,
+            int stockQty,
+            boolean outOfStock,
+            com.fasterxml.jackson.databind.JsonNode optionGroups
     ) {}
+
+    public record StockMovementView(Integer id, Integer itemId, String type, int quantityDelta, int quantityAfter,
+                                    Integer orderId, Integer userId, String note, LocalDateTime createdAt) {}
 
     // ───────────────────────────── W4: quản lý ─────────────────────────────
 

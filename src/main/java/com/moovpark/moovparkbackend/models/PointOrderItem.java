@@ -6,6 +6,9 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 import java.math.BigDecimal;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * Dòng đơn tiêu điểm — chụp tên, giá, loại điểm và thuế suất LÚC BÁN. Sửa danh mục sau đó
@@ -42,4 +45,11 @@ public class PointOrderItem extends BaseEntity {
 
     @Column(name = "vat_rate_snapshot", precision = 5, scale = 2)
     private BigDecimal vatRateSnapshot;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "options_snapshot", columnDefinition = "jsonb")
+    private JsonNode optionsSnapshot;
+
+    @Column(name = "note", length = 200)
+    private String note;
 }

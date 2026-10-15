@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.dto.response.PointResponses.ProgramView;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.points.PointCatalogService;
+import com.moovpark.moovparkbackend.services.points.PointStockService;
 import com.moovpark.moovparkbackend.services.points.PointPackageService;
 import com.moovpark.moovparkbackend.services.points.PointProgramService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +42,7 @@ public class PointConfigController {
     private final PointProgramService programService;
     private final PointPackageService packageService;
     private final PointCatalogService catalogService;
+    private final PointStockService stockService;
 
     // ───────────────────────────── chương trình ─────────────────────────────
 
@@ -121,5 +123,19 @@ public class PointConfigController {
     public CatalogItemView setCatalogItemActive(@PathVariable Integer id, @RequestParam boolean value,
                                                 @AuthenticationPrincipal User user) {
         return catalogService.setActive(callerContextService.resolve(user), id, value);
+    }
+
+    @PostMapping("/catalog/{id}/stock")
+    public com.moovpark.moovparkbackend.dto.response.PointResponses.StockMovementView changeStock(
+            @PathVariable Integer id, @Valid @RequestBody com.moovpark.moovparkbackend.dto.request.PointRequests.StockChangeRequest request,
+            @AuthenticationPrincipal User user) {
+        return stockService.change(callerContextService.resolve(user), user.getId(), id,
+                request.quantityDelta(), request.note());
+    }
+
+    @GetMapping("/catalog/{id}/stock-movements")
+    public java.util.List<com.moovpark.moovparkbackend.dto.response.PointResponses.StockMovementView> stockMovements(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        return stockService.history(callerContextService.resolve(user), id);
     }
 }
