@@ -111,11 +111,17 @@ class PointMoovPassFlowIT extends RoleAuditTestSupport {
         assertEquals("Bé Na", preview.get("childName").asText());
         assertEquals(50, preview.get("tokenMaxPoints").asInt());
 
-        charge(reception, s, card.getKeyCode(), s.drink(), 1, 201);              // 30 điểm
+        charge(reception, s, card.getKeyCode(), s.drink(), 1, 201);              // 30 điểm nạp
+        JsonNode gift = charge(reception, s, card.getKeyCode(), s.gift(), 1, 201); // 20 điểm thưởng
+        assertEquals("REWARD", gift.get("pointType").asText());
+        assertEquals(20, gift.get("bonusPoints").asInt());
         assertEquals("POINT_CARD_LIMIT", charge(reception, s, card.getKeyCode(), s.drink(), 1, 400)
-                .get("errorCode").asText());                                       // 30 nữa > 20 còn lại
+                .get("errorCode").asText());                                       // đã dùng đủ hạn mức 50
         JsonNode after = json(call(get("/api/app/points/cards"), parent, 200));
-        assertEquals(30, after.get(0).get("usedTodayPoints").asInt());
+        assertEquals(50, after.get(0).get("usedTodayPoints").asInt());
+        JsonNode walletAfterGift = json(call(get("/api/app/points/wallet"), parent, 200));
+        assertEquals(470, walletAfterGift.get("paidBalance").asInt());
+        assertEquals(30, walletAfterGift.get("bonusBalance").asInt());
 
         var wallet = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(
                 s.complex().getId(), PointWalletOwnerType.PARENT, parentId).orElseThrow();
@@ -182,7 +188,7 @@ class PointMoovPassFlowIT extends RoleAuditTestSupport {
 
     // ─────────────────────────── helpers ───────────────────────────
 
-    private record Shop(Partner complex, int packageId, int drink) {}
+    private record Shop(Partner complex, int packageId, int drink, int gift) {}
 
     private Shop shop(String name) throws Exception {
         User owner = user("owner-" + name, UserRole.COMPLEX);
@@ -195,7 +201,10 @@ class PointMoovPassFlowIT extends RoleAuditTestSupport {
                 .content("{\"name\":\"Gói 500k\",\"paidPoints\":500,\"bonusPoints\":50}"), owner, 201)).get("id").asInt();
         int drink = json(call(post("/api/partner/points/catalog")
                 .content("{\"name\":\"Nước cam\",\"category\":\"DRINK\",\"pricePoints\":30}"), owner, 201)).get("id").asInt();
-        return new Shop(complex, pkg, drink);
+        int gift = json(call(post("/api/partner/points/catalog")
+                .content("{\"name\":\"Quà đổi\",\"category\":\"TOY\",\"pricePoints\":20,\"pointType\":\"REWARD\"}"),
+                owner, 201)).get("id").asInt();
+        return new Shop(complex, pkg, drink, gift);
     }
 
     private void topUp(Shop s, Integer parentId) throws Exception {

@@ -1,8 +1,8 @@
 # W10 — Ví điểm: POS, kho, biên nhận, thuế, hai loại điểm
 
 **Liên kết:** bảng TIẾN ĐỘ (hàng W10) và §7.19 trong `docs/WALLET_POINTS_PLAN.md`; §2.5 ở đó đã cập nhật luật mới.
-**Trạng thái (2026-10-14):** mọi câu hỏi đã chốt (mục 4). **Đợt A đã code xong và `*Point*` test xanh**;
-tiếp theo là đợt B (hai loại điểm tách hẳn).
+**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A và lõi Đợt B đã code xong**;
+tiếp theo là đợt C (biên nhận và hoá đơn công ty). Phiếu đổi quà `G…` nằm ở C vì cần chung bộ đếm số biên nhận.
 
 **Lịch sử cập nhật (2026-10-14):**
 1. Soát code ví, tra luật, user chốt: in biên nhận (không tích hợp HĐĐT), máy in qua trình duyệt, làm thêm sửa lỗi /
@@ -162,7 +162,13 @@ xanh, và `./gradlew test --tests "*Point*"` xanh (build/cache cô lập).
 
 Lưu lý do khoá ví cần cột mới, đi cùng đợt C.
 
-### Đợt B — Hai loại điểm tách hẳn (migration 1)
+### ✅ Đợt B — Hai loại điểm tách hẳn (xong 2026-10-15, migration V78)
+
+Đã làm BE + admin web + family-web + teacher-web + mobile RN: `PAID` / `REWARD` tách hẳn; giỏ trộn bị chặn;
+quà chỉ trừ điểm thưởng, không doanh thu; món bán và MoovPass chỉ trừ điểm nạp; thẻ MoovPass của bé đổi quà được và
+dùng chung hạn mức ngày; nhập điểm tay chỉ vai trò đã chốt; CSV quà truy ngược nguồn từng lô thưởng; catalog và ví
+khách ghi rõ loại điểm bằng chữ, không chỉ bằng màu. Test BE có ca giỏ trộn, không fallback, nguồn `TOPUP_BONUS`, thẻ
+bé đổi quà và hạn mức chung. Số phiếu `G…` và bản in làm ở Đợt C cùng hạ tầng số biên nhận.
 
 - Món F&B, lưu niệm, dịch vụ, vé: **chỉ trừ điểm nạp**. Món Quầy Đổi Quà: **chỉ trừ điểm thưởng** (không bù điểm nạp).
   Không trộn trong một đơn.

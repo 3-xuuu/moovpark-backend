@@ -21,6 +21,10 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PointLedgerEntry;
+import com.moovpark.moovparkbackend.models.PointLedgerLotUse;
+import com.moovpark.moovparkbackend.models.PointBonusLot;
+import com.moovpark.moovparkbackend.models.PointRewardGrant;
+import com.moovpark.moovparkbackend.models.PointRewardRule;
 import com.moovpark.moovparkbackend.models.PointOrder;
 import com.moovpark.moovparkbackend.models.PointOrderItem;
 import com.moovpark.moovparkbackend.models.PointProgram;
@@ -38,6 +42,7 @@ import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PointBonusLotRepository;
 import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
+import com.moovpark.moovparkbackend.repositories.PointLedgerLotUseRepository;
 import com.moovpark.moovparkbackend.repositories.PointOrderItemRepository;
 import com.moovpark.moovparkbackend.repositories.PointOrderRepository;
 import com.moovpark.moovparkbackend.repositories.PointTopupRepository;
@@ -106,6 +111,9 @@ public class PointAdminService {
     private final PointOrderItemRepository orderItemRepository;
     private final PointTopupRepository topupRepository;
     private final PointBonusLotRepository lotRepository;
+    private final PointLedgerLotUseRepository lotUseRepository;
+    private final com.moovpark.moovparkbackend.repositories.PointRewardGrantRepository rewardGrantRepository;
+    private final com.moovpark.moovparkbackend.repositories.PointRewardRuleRepository rewardRuleRepository;
     private final ParentRepository parentRepository;
     private final TeacherRepository teacherRepository;
     private final PartnerRepository partnerRepository;
@@ -494,9 +502,10 @@ public class PointAdminService {
                         orders.stream().map(PointOrder::getStaffUserId).filter(Objects::nonNull).distinct().toList()).stream()
                 .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.User::getId,
                         u -> u.getFullName() != null ? u.getFullName() : u.getUsername()));
+        Map<Integer, String> rewardSources = rewardSourcesByOrder(orders);
         DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
         StringBuilder csv = new StringBuilder("﻿");
-        csv.append("date,order_id,seller,gift,quantity,reward_points,staff\n");
+        csv.append("date,order_id,seller,gift,quantity,reward_points,reward_sources,staff\n");
         for (PointOrder order : orders) {
             for (PointOrderItem line : lines.getOrDefault(order.getId(), List.of())) {
                 csv.append(tenantClock.toLocal(scope.root().getId(), order.getCreatedAt()).format(ts)).append(',')
@@ -505,10 +514,72 @@ public class PointAdminService {
                         .append(cell(line.getNameSnapshot())).append(',')
                         .append(line.getQuantity()).append(',')
                         .append(line.getUnitPoints() * line.getQuantity()).append(',')
+                        .append(cell(rewardSources.get(order.getId()))).append(',')
                         .append(cell(staffNames.get(order.getStaffUserId()))).append('\n');
             }
         }
         return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Trace every redeemed reward point back to the bonus lot that created it. */
+    private Map<Integer, String> rewardSourcesByOrder(List<PointOrder> orders) {
+        if (orders.isEmpty()) return Map.of();
+        List<PointLedgerEntry> spends = ledgerRepository.findByEntryTypeAndRefIdIn(PointLedgerEntryType.REDEEM,
+                orders.stream().map(PointOrder::getId).toList());
+        if (spends.isEmpty()) return Map.of();
+
+        Map<Integer, PointLedgerEntry> spendById = spends.stream()
+                .collect(Collectors.toMap(PointLedgerEntry::getId, Function.identity()));
+        List<PointLedgerLotUse> uses = lotUseRepository.findByLedgerIdIn(spendById.keySet());
+        Map<Integer, PointBonusLot> lots = lotRepository.findAllById(
+                        uses.stream().map(PointLedgerLotUse::getLotId).distinct().toList()).stream()
+                .collect(Collectors.toMap(PointBonusLot::getId, Function.identity()));
+        Map<Integer, PointLedgerEntry> grants = ledgerRepository.findAllById(
+                        lots.values().stream().map(PointBonusLot::getLedgerId).distinct().toList()).stream()
+                .collect(Collectors.toMap(PointLedgerEntry::getId, Function.identity()));
+
+        List<Integer> rewardGrantIds = grants.values().stream()
+                .filter(e -> e.getEntryType() == PointLedgerEntryType.BONUS_GRANT && e.getRefId() != null)
+                .map(PointLedgerEntry::getRefId).distinct().toList();
+        Map<Integer, PointRewardGrant> rewardGrants = rewardGrantRepository.findAllById(rewardGrantIds).stream()
+                .collect(Collectors.toMap(PointRewardGrant::getId, Function.identity()));
+        Map<Integer, PointRewardRule> rules = rewardRuleRepository.findAllById(
+                        rewardGrants.values().stream().map(PointRewardGrant::getRuleId)
+                                .filter(Objects::nonNull).distinct().toList()).stream()
+                .collect(Collectors.toMap(PointRewardRule::getId, Function.identity()));
+
+        Map<Integer, LinkedHashMap<String, Integer>> byOrder = new LinkedHashMap<>();
+        for (PointLedgerLotUse use : uses) {
+            PointLedgerEntry spend = spendById.get(use.getLedgerId());
+            PointBonusLot lot = lots.get(use.getLotId());
+            PointLedgerEntry grant = lot != null ? grants.get(lot.getLedgerId()) : null;
+            if (spend == null || spend.getRefId() == null) continue;
+            String source = rewardSource(grant, rewardGrants, rules);
+            byOrder.computeIfAbsent(spend.getRefId(), ignored -> new LinkedHashMap<>())
+                    .merge(source, use.getPoints(), Integer::sum);
+        }
+        return byOrder.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                e -> e.getValue().entrySet().stream()
+                        .map(source -> source.getKey() + ":" + source.getValue())
+                        .collect(Collectors.joining("|"))));
+    }
+
+    private static String rewardSource(PointLedgerEntry grant, Map<Integer, PointRewardGrant> rewardGrants,
+                                       Map<Integer, PointRewardRule> rules) {
+        if (grant == null) return "UNKNOWN";
+        return switch (grant.getEntryType()) {
+            case TOPUP -> "TOPUP_BONUS";
+            case STAFF_GRANT -> "STAFF_GRANT";
+            case ADJUST -> "MANUAL_ADJUSTMENT";
+            case BONUS_GRANT -> {
+                PointRewardGrant reward = grant.getRefId() != null ? rewardGrants.get(grant.getRefId()) : null;
+                if (reward == null) yield "MANUAL_BONUS_GRANT";
+                if (reward.getGrantedByTeacherId() != null) yield "TEACHER_REWARD";
+                PointRewardRule rule = reward.getRuleId() != null ? rules.get(reward.getRuleId()) : null;
+                yield rule != null ? "LEARNING_" + rule.getRuleType().name() : "LEARNING_REWARD";
+            }
+            default -> grant.getEntryType().name();
+        };
     }
 
     // ═════════════════════════════ helpers ═════════════════════════════

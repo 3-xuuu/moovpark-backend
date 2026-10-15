@@ -156,6 +156,10 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
         assertThat(wallet.get("paidBalance").asInt()).isEqualTo(500);
         assertThat(wallet.get("bonusBalance").asInt()).isEqualTo(30);
 
+        String giftCsv = call(get("/api/partner/points/gifts/export"), ownerUserOf(s.complex()), 200)
+                .getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(giftCsv).contains("reward_sources").contains("TOPUP_BONUS:20").contains("Quà lưu niệm");
+
         assertThat(error(charge(reception, s.complex().getId(), token(parent, 100), "no-fallback-" + uid(),
                 s.gift(), 2, 400))).isEqualTo("POINT_INSUFFICIENT_BALANCE");
         JsonNode mixed = json(call(post("/api/partner/points/pos/orders").header("Idempotency-Key", "mixed-" + uid())
