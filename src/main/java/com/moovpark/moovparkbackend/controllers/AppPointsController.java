@@ -195,8 +195,9 @@ public class AppPointsController {
 
     @GetMapping("/orders/{orderId}/receipt.pdf")
     public ResponseEntity<byte[]> orderReceiptPdf(@PathVariable Integer orderId,
+                                                   @RequestParam(required = false) String lang,
                                                    @AuthenticationPrincipal User user) {
-        return pdf(receiptService.appOrder(owner(user), orderId));
+        return pdf(receiptService.appOrder(owner(user), orderId), lang);
     }
 
     @GetMapping("/topups/{topupId}/receipt")
@@ -207,8 +208,9 @@ public class AppPointsController {
 
     @GetMapping("/topups/{topupId}/receipt.pdf")
     public ResponseEntity<byte[]> topupReceiptPdf(@PathVariable Integer topupId,
+                                                   @RequestParam(required = false) String lang,
                                                    @AuthenticationPrincipal User user) {
-        return pdf(receiptService.appTopup(owner(user), topupId));
+        return pdf(receiptService.appTopup(owner(user), topupId), lang);
     }
 
     @PostMapping("/topups/{topupId}/company-invoice")
@@ -219,12 +221,13 @@ public class AppPointsController {
         return receiptService.requestCompanyInvoice(owner(user), topupId, request);
     }
 
-    private ResponseEntity<byte[]> pdf(PointReceiptService.ReceiptView receipt) {
+    /** {@code lang} = ngôn ngữ app của khách; không gửi thì tiếng Anh. */
+    private ResponseEntity<byte[]> pdf(PointReceiptService.ReceiptView receipt, String lang) {
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"" + receipt.receiptNo() + ".pdf\"")
-                .body(receiptPdfService.render(receipt));
+                .body(receiptPdfService.render(receipt, PointNameTranslations.lang(lang)));
     }
 
     private Owner owner(User user) {

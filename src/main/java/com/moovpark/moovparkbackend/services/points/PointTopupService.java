@@ -133,7 +133,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     public WalletView wallet(Owner owner, String lang) {
         PointProgram program = openProgram(owner.rootId());
         if (program == null) {
-            return new WalletView(false, null, owner.type(), null, null, null, 0, 0, BigDecimal.ZERO, null, false, false);
+            return new WalletView(false, null, owner.type(), null, null, null, 0, 0, BigDecimal.ZERO, null, false, false, null, null);
         }
         PointWallet w = walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(
                 owner.rootId(), owner.type(), owner.id()).orElse(null);
@@ -144,7 +144,9 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 program.getFaceValue(), program.getCurrencyCode(), paid, bonus,
                 program.getFaceValue().multiply(BigDecimal.valueOf(paid)),
                 w != null ? w.getStatus() : PointWalletStatus.ACTIVE,
-                program.isTopupGatewayEnabled(), program.isTopupTransferEnabled());
+                program.isTopupGatewayEnabled(), program.isTopupTransferEnabled(),
+                w != null && w.getStatus() == PointWalletStatus.LOCKED ? w.getLockReason() : null,
+                w != null && w.getStatus() == PointWalletStatus.LOCKED ? w.getLockedAt() : null);
     }
 
     @Transactional(readOnly = true)

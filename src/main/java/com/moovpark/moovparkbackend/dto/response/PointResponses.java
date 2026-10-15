@@ -106,7 +106,10 @@ public class PointResponses {
             PointWalletStatus status,
             /** W5b: app ẩn nút nạp qua cổng / chuyển khoản khi tổ hợp tắt kênh đó. */
             boolean topupGatewayEnabled,
-            boolean topupTransferEnabled
+            boolean topupTransferEnabled,
+            /** Lý do nhân viên ghi khi khoá ví (null khi ví không khoá) — app hiện ở banner "ví đang khoá". */
+            String lockReason,
+            LocalDateTime lockedAt
     ) {}
 
     /** Một lần nạp điểm (W2). {@code payerName} = phụ huynh hoặc giáo viên chủ ví. */
