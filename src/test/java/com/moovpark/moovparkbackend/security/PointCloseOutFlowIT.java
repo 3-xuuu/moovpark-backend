@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PointRewardRuleType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.PointRewardRuleRepository;
@@ -186,7 +187,10 @@ class PointCloseOutFlowIT extends RoleAuditTestSupport {
     }
 
     private int bonusOfParent(Student s) {
-        return walletRepository.findAll().stream().filter(w -> w.getOwnerId().equals(s.getParentId()))
+        return walletRepository.findAll().stream()
+                .filter(w -> w.getRootPartnerId().equals(s.getRootTenantId()))
+                .filter(w -> w.getOwnerType() == PointWalletOwnerType.PARENT)
+                .filter(w -> w.getOwnerId().equals(s.getParentId()))
                 .mapToInt(w -> w.getBonusBalance()).sum();
     }
 
