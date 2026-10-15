@@ -134,6 +134,9 @@ public class PointProgramService {
         if (req.staffAllowancePoints() != null) {
             program.setStaffAllowancePoints(req.staffAllowancePoints() > 0 ? req.staffAllowancePoints() : null);
         }
+        if (req.topupVatRate() != null) {
+            program.setTopupVatRate(req.topupVatRate().setScale(2, RoundingMode.HALF_UP));
+        }
         if (Boolean.TRUE.equals(req.clearNoPinLimitPoints())) {
             program.setNoPinLimitPoints(null);
         } else if (req.noPinLimitPoints() != null) {
@@ -196,13 +199,29 @@ public class PointProgramService {
         Integer maxBalance = vnd ? VND_MAX_BALANCE_MONEY.divide(faceValue, 0, RoundingMode.DOWN).intValueExact()
                 : foreign != null ? foreign.maxBalancePoints() : null;
         return new ProgramView(null, false, false, vnd ? "điểm" : "points", faceValue, currency,
-                DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false, defaultNoPinLimit(currency), true, true, true, null);
+                DEFAULT_BONUS_EXPIRY_DAYS, maxBalance, false, defaultNoPinLimit(currency), true, true, true, null, null);
     }
 
     private static Integer defaultNoPinLimit(String currency) {
         if ("VND".equals(currency)) return VND_NO_PIN_LIMIT_POINTS;
         ForeignDefaults foreign = FOREIGN_DEFAULTS.get(currency);
         return foreign != null ? foreign.noPinLimitPoints() : null;
+    }
+
+    @Transactional
+    public ProgramView updateTopupVatRate(CallerContext ctx, BigDecimal rate) {
+        Partner root = accessGuard.requirePointsRoot(ctx);
+        if (!ctx.isRootOwner() && ctx.role() != com.moovpark.moovparkbackend.models.enums.StaffRole.ACCOUNTANT) {
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException(
+                    "Only the root owner or accountant may change top-up VAT.");
+        }
+        if (rate != null && (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(100)) > 0)) {
+            throw new BusinessException("Top-up VAT rate must be between 0 and 100.");
+        }
+        PointProgram program = programRepository.findByRootPartnerId(root.getId())
+                .orElseThrow(() -> new BusinessException("POINT_PROGRAM_MISSING", "Set up the points program first."));
+        program.setTopupVatRate(rate != null ? rate.setScale(2, RoundingMode.HALF_UP) : null);
+        return toView(programRepository.save(program));
     }
 
     private static Integer defaultMaxBalance(String currency, BigDecimal faceValue) {
@@ -217,6 +236,6 @@ public class PointProgramService {
         return new ProgramView(p.getId(), true, p.isEnabled(), p.getUnitName(), p.getFaceValue(),
                 p.getCurrencyCode(), p.getBonusExpiryDays(), p.getMaxBalancePoints(), p.isFaceValueLocked(),
                 p.getNoPinLimitPoints(), p.isTopupGatewayEnabled(), p.isTopupTransferEnabled(),
-                p.isTopupCounterEnabled(), p.getStaffAllowancePoints());
+                p.isTopupCounterEnabled(), p.getStaffAllowancePoints(), p.getTopupVatRate());
     }
 }

@@ -95,6 +95,10 @@ public class PointProgram extends BaseEntity {
     @Column(name = "staff_allowance_points")
     private Integer staffAllowancePoints;
 
+    /** VAT included in paid top-up price. Null means tax is not configured. */
+    @Column(name = "topup_vat_rate", precision = 5, scale = 2)
+    private BigDecimal topupVatRate;
+
     @Column(name = "face_value_locked_at")
     private LocalDateTime faceValueLockedAt;
 

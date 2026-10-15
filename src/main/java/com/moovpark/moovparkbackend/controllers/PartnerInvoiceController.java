@@ -128,7 +128,8 @@ public class PartnerInvoiceController {
     public ResponseEntity<PartnerInvoiceItem> updateEinvoiceStatus(
             @AuthenticationPrincipal User user,
             @PathVariable Integer invoiceId,
-            @RequestParam String status) {
+            @RequestParam String status,
+            @RequestParam(required = false) String number) {
         String normalizedStatus = status == null ? "" : status.trim().toUpperCase();
         if (!ALLOWED_EINVOICE_STATUS.contains(normalizedStatus)) {
             throw new BusinessException("Invalid e-invoice status: " + status);
@@ -145,6 +146,13 @@ public class PartnerInvoiceController {
         }
 
         invoice.setEinvoiceStatus(normalizedStatus);
+        if ("ISSUED".equals(normalizedStatus)) {
+            if (number == null || number.isBlank()) {
+                throw new BusinessException("E-invoice number is required when status is ISSUED.");
+            }
+            invoice.setEinvoiceNumber(number.trim());
+            invoice.setEinvoiceIssuedAt(java.time.LocalDateTime.now());
+        }
         Invoice saved = invoiceRepository.save(invoice);
         return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
                 resolveConfirmerNames(List.of(saved)), resolvePointTopupOwnerNames(List.of(saved))));

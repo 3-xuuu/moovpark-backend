@@ -121,6 +121,9 @@ public class Invoice {
     @Builder.Default
     private Boolean invoiceRequested = false;
 
+    @Column(name = "invoice_requested_at")
+    private LocalDateTime invoiceRequestedAt;
+
     @Column(name = "company_name")
     private String companyName;
 
@@ -140,6 +143,18 @@ public class Invoice {
     @Column(name = "einvoice_status", nullable = false, length = 20)
     @Builder.Default
     private String einvoiceStatus = "NONE";
+
+    @Column(name = "vat_rate", precision = 5, scale = 2)
+    private BigDecimal vatRate;
+
+    @Column(name = "vat_amount", precision = 18, scale = 2)
+    private BigDecimal vatAmount;
+
+    @Column(name = "einvoice_number", length = 100)
+    private String einvoiceNumber;
+
+    @Column(name = "einvoice_issued_at")
+    private LocalDateTime einvoiceIssuedAt;
 
     @PrePersist
     private void initializeEinvoiceStatus() {

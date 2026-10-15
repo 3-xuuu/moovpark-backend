@@ -39,7 +39,8 @@ public class PointResponses {
             boolean topupTransferEnabled,
             boolean topupCounterEnabled,
             /** §7.17: điểm phúc lợi mỗi giáo viên mỗi tháng; {@code null} = tắt. */
-            Integer staffAllowancePoints
+            Integer staffAllowancePoints,
+            BigDecimal topupVatRate
     ) {}
 
     /** @param price {@code paidPoints × mệnh giá} — tính, không lưu (luật 6) */
@@ -104,6 +105,7 @@ public class PointResponses {
     /** Một lần nạp điểm (W2). {@code payerName} = phụ huynh hoặc giáo viên chủ ví. */
     public record TopupView(
             Integer id,
+            String receiptNo,
             Integer walletId,
             PointWalletOwnerType ownerType,
             Integer ownerId,
@@ -153,6 +155,7 @@ public class PointResponses {
     /** Đơn tiêu điểm. {@code moneyValue} = phần điểm nạp × mệnh giá (doanh thu của người bán). */
     public record OrderView(
             Integer id,
+            String receiptNo,
             Integer sellerNodeId,
             String sellerName,
             PointOrderStatus status,
@@ -257,6 +260,7 @@ public class PointResponses {
     public record LedgerEntryView(
             Integer id,
             PointLedgerEntryType type,
+            Integer refId,
             int paidDelta,
             int bonusDelta,
             int paidAfter,

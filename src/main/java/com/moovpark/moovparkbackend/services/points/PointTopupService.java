@@ -107,6 +107,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private final PointOwnerNotificationService ownerNotificationService;
     private final com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository ledgerRepository;
     private final com.moovpark.moovparkbackend.services.RevenueLedgerService revenueLedgerService;
+    private final PointReceiptNumberService receiptNumberService;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -562,7 +563,8 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 "topup-" + topup.getId(), note));
 
         LocalDateTime now = LocalDateTime.now();
-        invoiceRepository.save(receipt
+        PointProgram program = programRepository.findByRootPartnerId(topup.getRootPartnerId()).orElseThrow();
+        Invoice invoice = receipt
                 .pointTopupId(topup.getId())
                 .partnerId(topup.getRootPartnerId())
                 .amount(topup.getAmount())
@@ -573,10 +575,16 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 // §7.17: hoá đơn VAT của lần nạp do kế toán xuất ngoài hệ thống theo bảng kê lần nạp (tự chọn
                 // thuế suất) — không đi qua hàng chờ "yêu cầu xuất hoá đơn công ty".
                 .invoiceRequested(false)
-                .build());
+                .vatRate(program.getTopupVatRate())
+                .vatAmount(includedVat(topup.getAmount(), program.getTopupVatRate()))
+                .build();
+        invoiceRepository.save(invoice);
 
         topup.setStatus(PointTopupStatus.PAID);
         topup.setPaidAt(now);
+        topup.setReceiptNo(receiptNumberService.next(topup.getRootPartnerId(), 'T'));
+        topup.setPaymentMethod(invoice.getPaymentMethod());
+        topup.setVatRateSnapshot(program.getTopupVatRate());
         topupRepository.save(topup);
         revenueLedgerService.recordPointTopup(topup);
     }
@@ -666,6 +674,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 .rootPartnerId(wallet.getRootPartnerId())
                 .walletId(wallet.getId())
                 .packageId(pkg.getId())
+                .packageNameSnapshot(pkg.getName())
                 .channel(channel)
                 .status(PointTopupStatus.PENDING)
                 .amount(priceOf(pkg, program))
@@ -677,6 +686,12 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 .requestKey(requestKey)
                 .createdByUserId(createdBy)
                 .build());
+    }
+
+    private static BigDecimal includedVat(BigDecimal gross, BigDecimal rate) {
+        if (gross == null || rate == null || rate.signum() <= 0) return null;
+        return gross.multiply(rate)
+                .divide(BigDecimal.valueOf(100).add(rate), 2, java.math.RoundingMode.HALF_UP);
     }
 
     /** Chương trình đang mở cho khách, hoặc {@code null} — xem {@link PointProgramService#findOpen}. */
@@ -759,7 +774,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         ownerResolver.prefetchOwners(wallets.values());
         return topups.stream().map(t -> {
             PointWallet w = wallets.get(t.getWalletId());
-            return new TopupView(t.getId(), t.getWalletId(),
+            return new TopupView(t.getId(), t.getReceiptNo(), t.getWalletId(),
                     w != null ? w.getOwnerType() : null, w != null ? w.getOwnerId() : null,
                     w != null ? payerName(w.getOwnerType(), w.getOwnerId()) : null,
                     t.getPackageId(), t.getChannel(), t.getStatus(), t.getAmount(), t.getCurrencyCode(),

@@ -49,7 +49,8 @@ public class PointRequests {
             Boolean topupTransferEnabled,
             Boolean topupCounterEnabled,
             /** §7.17: điểm phúc lợi mỗi giáo viên mỗi tháng. {@code null} = giữ nguyên, 0 = tắt. */
-            @Min(0) Integer staffAllowancePoints
+            @Min(0) Integer staffAllowancePoints,
+            @DecimalMin("0") @DecimalMax("100") BigDecimal topupVatRate
     ) {
         /** Constructor cũ (W1–W2) — chưa gửi {@code noPinLimitPoints}. */
         public SaveProgramRequest(Boolean enabled, String unitName, BigDecimal faceValue, Integer bonusExpiryDays,
@@ -61,7 +62,7 @@ public class PointRequests {
         public SaveProgramRequest(Boolean enabled, String unitName, BigDecimal faceValue, Integer bonusExpiryDays,
                                   Integer maxBalancePoints, Integer noPinLimitPoints) {
             this(enabled, unitName, faceValue, bonusExpiryDays, maxBalancePoints, noPinLimitPoints,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
     }
 

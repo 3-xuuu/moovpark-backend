@@ -70,6 +70,7 @@ public class PointMoovPassPayService {
     private final PointsAccessGuard accessGuard;
     private final RevenueLedgerService revenueLedgerService;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
+    private final PointReceiptNumberService receiptNumberService;
 
     public record PayResult(Integer requestId, int sessions, int pointsSpent, int paidBalanceAfter) {}
 
@@ -128,6 +129,7 @@ public class PointMoovPassPayService {
                 owner.userId(), "order-" + order.getId(), "Đơn #%d: %s".formatted(order.getId(), label)));
         order.setPaidPoints(-entry.getPaidDelta());
         order.setMoneyValue(program.getFaceValue().multiply(BigDecimal.valueOf(order.getPaidPoints())));
+        order.setReceiptNo(receiptNumberService.next(root.getId(), 'S'));
         orderRepository.save(order);
         orderItemRepository.save(PointOrderItem.builder()
                 .orderId(order.getId())

@@ -25,7 +25,16 @@ import java.util.Set;
  *                     — vượt → chỉ chủ. Mức tạm 20, cùng cơ chế lưu như trên.
  */
 public record FinanceSettings(List<StaffRole> confirmRoles, Integer maxFreeSessionsPerStaff,
-                              Integer maxDiscountPercentForStaff) {
+                              Integer maxDiscountPercentForStaff, SellerProfile sellerProfile) {
+
+    public record SellerProfile(String legalName, String taxCode, String address, String phone,
+                                String email, String receiptFooter) {}
+
+    /** Keeps old JSON/tests source compatible. */
+    public FinanceSettings(List<StaffRole> confirmRoles, Integer maxFreeSessionsPerStaff,
+                           Integer maxDiscountPercentForStaff) {
+        this(confirmRoles, maxFreeSessionsPerStaff, maxDiscountPercentForStaff, null);
+    }
 
     public static final Set<StaffRole> CONFIGURABLE_ROLES = Set.of(StaffRole.RECEPTION, StaffRole.ACCOUNTANT);
 
@@ -46,7 +55,7 @@ public record FinanceSettings(List<StaffRole> confirmRoles, Integer maxFreeSessi
 
     public static FinanceSettings defaults() {
         return new FinanceSettings(DEFAULT_CONFIRM_ROLES, DEFAULT_MAX_FREE_SESSIONS_PER_STAFF,
-                DEFAULT_MAX_DISCOUNT_PERCENT_FOR_STAFF);
+                DEFAULT_MAX_DISCOUNT_PERCENT_FOR_STAFF, null);
     }
 
     /** List hiệu lực — null (chưa cấu hình) → mặc định; rỗng = chỉ chủ mới được xác nhận. */

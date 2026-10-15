@@ -131,6 +131,7 @@ public class PointRedemptionService {
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final TenantClock tenantClock;
+    private final PointReceiptNumberService receiptNumberService;
     private final PasswordEncoder passwordEncoder;
     private final EntityManager entityManager;
 
@@ -193,7 +194,7 @@ public class PointRedemptionService {
     public List<LedgerEntryView> ledger(Owner owner) {
         return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(owner.rootId(), owner.type(), owner.id())
                 .map(w -> ledgerRepository.findTop50ByWalletIdOrderByIdDesc(w.getId()).stream()
-                        .map(e -> new LedgerEntryView(e.getId(), e.getEntryType(), e.getPaidDelta(), e.getBonusDelta(),
+                        .map(e -> new LedgerEntryView(e.getId(), e.getEntryType(), e.getRefId(), e.getPaidDelta(), e.getBonusDelta(),
                                 e.getPaidAfter(), e.getBonusAfter(), e.getNote(), e.getCreatedAt()))
                         .toList())
                 .orElse(List.of());
@@ -334,6 +335,8 @@ public class PointRedemptionService {
         order.setBonusPoints(-entry.getBonusDelta());
         order.setMoneyValue(pointType == PointType.PAID
                 ? program.getFaceValue().multiply(BigDecimal.valueOf(order.getPaidPoints())) : BigDecimal.ZERO);
+        // Counter row is the final lock in the transaction.
+        order.setReceiptNo(receiptNumberService.next(root.getId(), pointType == PointType.REWARD ? 'G' : 'S'));
         orderRepository.save(order);
         lines.forEach(l -> l.setOrderId(order.getId()));
         orderItemRepository.saveAll(lines);
@@ -794,7 +797,7 @@ public class PointRedemptionService {
                         u -> u.getFullName() != null ? u.getFullName() : u.getUsername()));
         return orders.stream().map(o -> {
             PointWallet w = wallets.get(o.getWalletId());
-            return new OrderView(o.getId(), o.getSellerNodeId(), sellers.get(o.getSellerNodeId()), o.getStatus(),
+            return new OrderView(o.getId(), o.getReceiptNo(), o.getSellerNodeId(), sellers.get(o.getSellerNodeId()), o.getStatus(),
                     o.getTotalPoints(), o.getPaidPoints(), o.getBonusPoints(), o.getPointType(), o.getMoneyValue(), o.getCurrencyCode(),
                     w != null ? ownerResolver.nameOf(w.getOwnerType(), w.getOwnerId()) : null,
                     o.getStaffUserId(),

@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
+import com.moovpark.moovparkbackend.services.points.PointProgramService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -29,11 +30,36 @@ public class FinanceSettingsController {
 
     private final FinanceSettingsService financeSettingsService;
     private final CallerContextService callerContextService;
+    private final PointProgramService pointProgramService;
 
     public record FinanceSettingsResponse(List<StaffRole> confirmRoles, boolean callerCanConfirm,
                                           boolean callerCanEdit) {}
 
     public record UpdateFinanceSettingsRequest(List<StaffRole> confirmRoles) {}
+
+    @GetMapping("/seller-profile")
+    public FinanceSettings.SellerProfile sellerProfile(@AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        return financeSettingsService.getSellerProfile(ctx.partnerId());
+    }
+
+    @PutMapping("/seller-profile")
+    public FinanceSettings.SellerProfile updateSellerProfile(@RequestBody FinanceSettings.SellerProfile profile,
+                                                              @AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isRootOwner() && ctx.role() != StaffRole.ACCOUNTANT) {
+            throw new ForbiddenException("Only the root owner or accountant may change seller profile.");
+        }
+        return financeSettingsService.updateSellerProfile(ctx.rootId(), profile);
+    }
+
+    public record TopupVatRateRequest(java.math.BigDecimal vatRate) {}
+
+    @PutMapping("/topup-vat-rate")
+    public com.moovpark.moovparkbackend.dto.response.PointResponses.ProgramView updateTopupVatRate(
+            @RequestBody TopupVatRateRequest request, @AuthenticationPrincipal User user) {
+        return pointProgramService.updateTopupVatRate(callerContextService.resolve(user), request.vatRate());
+    }
 
     @Operation(summary = "Settings hiệu lực của cây + caller có được xác nhận tiền không")
     @GetMapping

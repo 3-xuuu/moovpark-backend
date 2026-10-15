@@ -67,14 +67,14 @@ public class PointAdminController {
     @PostMapping("/wallets/{walletId}/lock")
     public CustomerView lock(@PathVariable Integer walletId, @Valid @RequestBody WalletReasonRequest request,
                              @AuthenticationPrincipal User user) {
-        return adminService.setLocked(callerContextService.resolve(user), walletId, true, request.reason());
+        return adminService.setLocked(callerContextService.resolve(user), user.getId(), walletId, true, request.reason());
     }
 
     @Operation(summary = "Unlock a wallet")
     @PostMapping("/wallets/{walletId}/unlock")
     public CustomerView unlock(@PathVariable Integer walletId, @Valid @RequestBody WalletReasonRequest request,
                                @AuthenticationPrincipal User user) {
-        return adminService.setLocked(callerContextService.resolve(user), walletId, false, request.reason());
+        return adminService.setLocked(callerContextService.resolve(user), user.getId(), walletId, false, request.reason());
     }
 
     @Operation(summary = "Adjust paid points (±) or grant bonus points (owner only)")

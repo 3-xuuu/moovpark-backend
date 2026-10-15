@@ -43,6 +43,15 @@ public class PointWallet extends BaseEntity {
     @Column(name = "status", nullable = false, length = 10)
     private PointWalletStatus status;
 
+    @Column(name = "lock_reason", length = 300)
+    private String lockReason;
+
+    @Column(name = "locked_at")
+    private java.time.LocalDateTime lockedAt;
+
+    @Column(name = "locked_by_user_id")
+    private Integer lockedByUserId;
+
     /** BCrypt của PIN trả điểm (V24). {@code null} = chưa đặt PIN. */
     @Column(name = "pin_hash", length = 100)
     private String pinHash;

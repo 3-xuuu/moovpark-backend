@@ -22,6 +22,8 @@ public interface PointOrderRepository extends JpaRepository<PointOrder, Integer>
 
     Optional<PointOrder> findByRootPartnerIdAndRequestKey(Integer rootPartnerId, String requestKey);
 
+    Optional<PointOrder> findByRootPartnerIdAndReceiptNo(Integer rootPartnerId, String receiptNo);
+
     List<PointOrder> findByStaffUserIdAndRootPartnerIdAndCreatedAtBetweenOrderByCreatedAtDesc(
             Integer staffUserId, Integer rootPartnerId, LocalDateTime from, LocalDateTime to);
 

@@ -50,6 +50,9 @@ public class PointOrder extends BaseEntity {
     @Column(name = "point_type", nullable = false, length = 10)
     private PointType pointType = PointType.PAID;
 
+    @Column(name = "receipt_no", length = 20)
+    private String receiptNo;
+
     @Column(name = "money_value", nullable = false, precision = 18, scale = 2)
     private BigDecimal moneyValue;
 

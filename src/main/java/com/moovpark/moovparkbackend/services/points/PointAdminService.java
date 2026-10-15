@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Parent;
+import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PointLedgerEntry;
 import com.moovpark.moovparkbackend.models.PointLedgerLotUse;
@@ -39,6 +40,7 @@ import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.models.enums.PointWalletStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PointBonusLotRepository;
 import com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository;
@@ -110,6 +112,7 @@ public class PointAdminService {
     private final PointOrderRepository orderRepository;
     private final PointOrderItemRepository orderItemRepository;
     private final PointTopupRepository topupRepository;
+    private final InvoiceRepository invoiceRepository;
     private final PointBonusLotRepository lotRepository;
     private final PointLedgerLotUseRepository lotUseRepository;
     private final com.moovpark.moovparkbackend.repositories.PointRewardGrantRepository rewardGrantRepository;
@@ -168,7 +171,7 @@ public class PointAdminService {
         PointWallet wallet = ownedWallet(root, walletId);
         PointProgram program = programService.requireProgram(root.getId());
         List<LedgerEntryView> ledger = ledgerRepository.findTop100ByWalletIdOrderByIdDesc(walletId).stream()
-                .map(e -> new LedgerEntryView(e.getId(), e.getEntryType(), e.getPaidDelta(), e.getBonusDelta(),
+                .map(e -> new LedgerEntryView(e.getId(), e.getEntryType(), e.getRefId(), e.getPaidDelta(), e.getBonusDelta(),
                         e.getPaidAfter(), e.getBonusAfter(), e.getNote(), e.getCreatedAt()))
                 .toList();
         return new WalletDetailView(customerOf(wallet), program.getUnitName(), program.getFaceValue(),
@@ -181,11 +184,14 @@ public class PointAdminService {
      * điều chỉnh, huỷ đơn vẫn chạy — đó là lúc cần chúng.
      */
     @Transactional
-    public CustomerView setLocked(CallerContext ctx, Integer walletId, boolean locked, String reason) {
+    public CustomerView setLocked(CallerContext ctx, Integer actorUserId, Integer walletId, boolean locked, String reason) {
         Partner root = requireRootDesk(ctx);
         PointWallet wallet = ownedWallet(root, walletId);
         entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
         wallet.setStatus(locked ? PointWalletStatus.LOCKED : PointWalletStatus.ACTIVE);
+        wallet.setLockReason(locked ? reason.trim() : null);
+        wallet.setLockedAt(locked ? LocalDateTime.now() : null);
+        wallet.setLockedByUserId(locked ? actorUserId : null);
         walletRepository.save(wallet);
         ownerNotificationService.notify(wallet,
                 locked ? ParentNotificationI18n.Key.POINTS_WALLET_LOCKED_TITLE
@@ -417,22 +423,38 @@ public class PointAdminService {
     @Transactional(readOnly = true)
     public byte[] exportTopupsCsv(CallerContext ctx, LocalDate from, LocalDate to) {
         Partner root = requireFinance(ctx);
-        List<TopupView> rows = topupService.toViews(topupRepository
+        List<com.moovpark.moovparkbackend.models.PointTopup> topups = topupRepository
                 .findByRootPartnerIdAndStatusInAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), SOLD,
                         startOf(root, from), endOf(root, to), Pageable.unpaged())
-                .getContent());
+                .getContent();
+        List<TopupView> rows = topupService.toViews(topups);
+        Map<Integer, com.moovpark.moovparkbackend.models.PointTopup> topupById = topups.stream()
+                .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.PointTopup::getId, Function.identity()));
+        Map<Integer, Invoice> invoiceByTopup = invoiceRepository.findByPointTopupIdIn(
+                        topups.stream().map(com.moovpark.moovparkbackend.models.PointTopup::getId).toList()).stream()
+                .collect(Collectors.toMap(Invoice::getPointTopupId, Function.identity(), (a, b) -> a));
         DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
         StringBuilder csv = new StringBuilder("﻿");
-        csv.append("topup_id,invoice_id,paid_at,payer,payer_type,channel,amount,currency,paid_points,bonus_points,status,voided_at,void_reason\n");
+        csv.append("receipt_no,topup_id,invoice_id,paid_at,payer,payer_type,channel,payment_method,package_name,amount,currency,vat_rate,net,vat_amount,company_invoice,einvoice_status,paid_points,bonus_points,status,voided_at,void_reason\n");
         for (TopupView t : rows) {
-            csv.append(t.id()).append(',')
+            var raw = topupById.get(t.id());
+            var invoice = invoiceByTopup.get(t.id());
+            BigDecimal vat = invoice != null ? invoice.getVatAmount() : null;
+            csv.append(cell(t.receiptNo())).append(',').append(t.id()).append(',')
                     .append(t.invoiceId() != null ? t.invoiceId() : "").append(',')
                     .append(t.paidAt() != null ? tenantClock.toLocal(root.getId(), t.paidAt()).format(ts) : "").append(',')
                     .append(cell(t.payerName())).append(',')
                     .append(t.ownerType() != null ? t.ownerType().name() : "").append(',')
                     .append(t.channel().name()).append(',')
+                    .append(raw.getPaymentMethod() != null ? raw.getPaymentMethod().name() : "").append(',')
+                    .append(cell(raw.getPackageNameSnapshot())).append(',')
                     .append(t.amount().toPlainString()).append(',')
                     .append(t.currencyCode()).append(',')
+                    .append(raw.getVatRateSnapshot() != null ? raw.getVatRateSnapshot().toPlainString() : "").append(',')
+                    .append(vat != null ? t.amount().subtract(vat).toPlainString() : "").append(',')
+                    .append(vat != null ? vat.toPlainString() : "").append(',')
+                    .append(invoice != null && Boolean.TRUE.equals(invoice.getInvoiceRequested())).append(',')
+                    .append(invoice != null ? invoice.getEinvoiceStatus() : "").append(',')
                     .append(t.paidPoints()).append(',')
                     .append(t.bonusPoints()).append(',')
                     .append(t.status().name()).append(',')
@@ -464,12 +486,12 @@ public class PointAdminService {
 
         DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
         StringBuilder csv = new StringBuilder("﻿");
-        csv.append("order_id,created_at,seller,item,quantity,unit_points,line_points,point_type,vat_rate,money_value,currency\n");
+        csv.append("receipt_no,order_id,created_at,seller,item,quantity,unit_points,line_points,point_type,options,note,vat_rate,money_value,currency\n");
         for (PointOrder o : orders) {
             List<PointOrderItem> items = lines.getOrDefault(o.getId(), List.of());
             for (PointOrderItem l : items) {
                 int linePoints = l.getUnitPoints() * l.getQuantity();
-                csv.append(o.getId()).append(',')
+                csv.append(cell(o.getReceiptNo())).append(',').append(o.getId()).append(',')
                         .append(o.getCreatedAt() != null
                                 ? tenantClock.toLocal(scope.root().getId(), o.getCreatedAt()).format(ts) : "").append(',')
                         .append(cell(sellerNames.get(o.getSellerNodeId()))).append(',')
@@ -478,6 +500,7 @@ public class PointAdminService {
                         .append(l.getUnitPoints()).append(',')
                         .append(linePoints).append(',')
                         .append(PointType.PAID).append(',')
+                        .append(',').append(cell(o.getNote())).append(',')
                         .append(l.getVatRateSnapshot() != null ? l.getVatRateSnapshot().toPlainString() : "").append(',')
                         .append(program.getFaceValue().multiply(BigDecimal.valueOf(linePoints)).toPlainString()).append(',')
                         .append(o.getCurrencyCode()).append('\n');
@@ -505,10 +528,11 @@ public class PointAdminService {
         Map<Integer, String> rewardSources = rewardSourcesByOrder(orders);
         DateTimeFormatter ts = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
         StringBuilder csv = new StringBuilder("﻿");
-        csv.append("date,order_id,seller,gift,quantity,reward_points,reward_sources,staff\n");
+        csv.append("receipt_no,date,order_id,seller,gift,quantity,reward_points,reward_sources,staff\n");
         for (PointOrder order : orders) {
             for (PointOrderItem line : lines.getOrDefault(order.getId(), List.of())) {
-                csv.append(tenantClock.toLocal(scope.root().getId(), order.getCreatedAt()).format(ts)).append(',')
+                csv.append(cell(order.getReceiptNo())).append(',')
+                        .append(tenantClock.toLocal(scope.root().getId(), order.getCreatedAt()).format(ts)).append(',')
                         .append(order.getId()).append(',')
                         .append(cell(sellerNames.get(order.getSellerNodeId()))).append(',')
                         .append(cell(line.getNameSnapshot())).append(',')

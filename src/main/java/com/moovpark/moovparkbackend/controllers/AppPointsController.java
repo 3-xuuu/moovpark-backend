@@ -23,6 +23,8 @@ import com.moovpark.moovparkbackend.services.points.PointRewardService;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
 import com.moovpark.moovparkbackend.services.points.PointOwnerResolver;
 import com.moovpark.moovparkbackend.services.points.PointOwnerResolver.Owner;
+import com.moovpark.moovparkbackend.services.points.PointReceiptService;
+import com.moovpark.moovparkbackend.services.points.PointReceiptPdfService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -33,6 +35,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 /**
  * Ví điểm trên app phụ huynh / giáo viên (docs/WALLET_POINTS_PLAN.md W2: xem ví, gói, nạp).
@@ -56,6 +61,8 @@ public class AppPointsController {
     private final PointCardService cardService;
     private final PointMoovPassPayService moovPassPayService;
     private final PointRewardService rewardService;
+    private final PointReceiptService receiptService;
+    private final PointReceiptPdfService receiptPdfService;
 
     @Operation(summary = "Caller's points wallet; available=false when the complex has no points program")
     @GetMapping("/wallet")
@@ -178,6 +185,46 @@ public class AppPointsController {
     @GetMapping("/catalog")
     public List<AppCatalogItemView> catalog(@RequestParam(required = false) String lang, @AuthenticationPrincipal User user) {
         return redemptionService.catalog(owner(user), PointNameTranslations.lang(lang));
+    }
+
+    @GetMapping("/orders/{orderId}/receipt")
+    public PointReceiptService.ReceiptView orderReceipt(@PathVariable Integer orderId,
+                                                        @AuthenticationPrincipal User user) {
+        return receiptService.appOrder(owner(user), orderId);
+    }
+
+    @GetMapping("/orders/{orderId}/receipt.pdf")
+    public ResponseEntity<byte[]> orderReceiptPdf(@PathVariable Integer orderId,
+                                                   @AuthenticationPrincipal User user) {
+        return pdf(receiptService.appOrder(owner(user), orderId));
+    }
+
+    @GetMapping("/topups/{topupId}/receipt")
+    public PointReceiptService.ReceiptView topupReceipt(@PathVariable Integer topupId,
+                                                        @AuthenticationPrincipal User user) {
+        return receiptService.appTopup(owner(user), topupId);
+    }
+
+    @GetMapping("/topups/{topupId}/receipt.pdf")
+    public ResponseEntity<byte[]> topupReceiptPdf(@PathVariable Integer topupId,
+                                                   @AuthenticationPrincipal User user) {
+        return pdf(receiptService.appTopup(owner(user), topupId));
+    }
+
+    @PostMapping("/topups/{topupId}/company-invoice")
+    public PointReceiptService.ReceiptView requestCompanyInvoice(
+            @PathVariable Integer topupId,
+            @RequestBody PointReceiptService.CompanyInvoiceRequest request,
+            @AuthenticationPrincipal User user) {
+        return receiptService.requestCompanyInvoice(owner(user), topupId, request);
+    }
+
+    private ResponseEntity<byte[]> pdf(PointReceiptService.ReceiptView receipt) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + receipt.receiptNo() + ".pdf\"")
+                .body(receiptPdfService.render(receipt));
     }
 
     private Owner owner(User user) {

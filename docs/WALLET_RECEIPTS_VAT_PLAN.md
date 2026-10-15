@@ -1,8 +1,9 @@
 # W10 — Ví điểm: POS, kho, biên nhận, thuế, hai loại điểm
 
 **Liên kết:** bảng TIẾN ĐỘ (hàng W10) và §7.19 trong `docs/WALLET_POINTS_PLAN.md`; §2.5 ở đó đã cập nhật luật mới.
-**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A và lõi Đợt B đã code xong**;
-tiếp theo là đợt C (biên nhận và hoá đơn công ty). Phiếu đổi quà `G…` nằm ở C vì cần chung bộ đếm số biên nhận.
+**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B và backend Đợt C đã code xong**;
+migration **V79** thêm số biên nhận `S/T/G`, snapshot VAT, hồ sơ bên bán, receipt JSON/PDF, yêu cầu hoá đơn công ty và
+bảng kê mở rộng. Admin web đã hiển thị số biên nhận; UI in máy làm ở Đợt E, UI app làm ở Đợt F. Tiếp theo là Đợt D.
 
 **Lịch sử cập nhật (2026-10-14):**
 1. Soát code ví, tra luật, user chốt: in biên nhận (không tích hợp HĐĐT), máy in qua trình duyệt, làm thêm sửa lỗi /
@@ -194,7 +195,10 @@ bé đổi quà và hạn mức chung. Số phiếu `G…` và bản in làm ở
   quà + hạn, danh sách quà. App giáo viên: điểm phúc lợi / điểm thưởng chỉ đổi quà.
 - Test: giỏ trộn bị chặn; F&B không đụng điểm thưởng; quà không đụng điểm nạp; huỷ trả đúng loại; khu thuê không tạo quà.
 
-### Đợt C — Biên nhận, số biên nhận, hồ sơ bên bán, hoá đơn công ty, bảng kê (migration 2)
+### ✅ Đợt C — Biên nhận, số biên nhận, hồ sơ bên bán, hoá đơn công ty, bảng kê (V79)
+
+Code xong 2026-10-15: bộ đếm atomic theo tenant/năm, backfill, `receipt_no`, snapshot gói/cách trả/VAT, audit khoá ví,
+seller profile, receipt cho quầy và app, PDF 80mm, tìm theo số, yêu cầu hoá đơn công ty, số HĐĐT và CSV mở rộng.
 
 - **Số biên nhận:** `point_receipt_counters(root_partner_id, series 'S'|'T'|'G', year, next_value, PK(root, series, year))`;
   `S26-000123` đơn bán, `G26-000123` phiếu đổi quà, `T26-000045` lần nạp; năm theo giờ tenant. Cấp bằng

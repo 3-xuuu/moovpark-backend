@@ -34,7 +34,7 @@
 | W8 | Đổi mô hình tiền: doanh thu + hoá đơn lúc nạp, bỏ hoàn tiền lẻ, huỷ lần nạp nhầm, điểm phúc lợi giáo viên | ✅ Code xong 2026-10-08, commit trên máy, chưa push · migration **V41** · chi tiết §7.17 |
 | W9 | Vai trò **Thu ngân** (`CASHIER`) + màn quầy kiểu POS siêu thị | ✅ Code xong 2026-10-09, commit trên máy, full suite 1194 test xanh · migration **V42** · chi tiết §7.18 |
 | W7 | Tích hợp hoá đơn điện tử từ máy tính tiền cho Quầy thu điểm (Q7, §2.6) | ❌ **Bỏ (user chốt 2026-10-05):** kế toán xuất hoá đơn thủ công ở phần mềm riêng từ bảng kê CSV (Ví điểm → Giao dịch → Xuất CSV); hệ thống không kết nối nhà cung cấp HĐĐT |
-| W10 | POS + ví theo tài liệu sếp: 2 loại điểm tách hẳn (điểm thưởng chỉ đổi quà), kho + mã vạch + topping, màn POS mới, biên nhận in ở quầy (80/58mm) + số biên nhận, hồ sơ bên bán, hoá đơn công ty cho lần nạp, in lại, biên nhận trong app, sửa lỗi ví | 🚧 Đợt A + B code xong 2026-10-15; B dùng migration **V78**, tách `PAID` / `REWARD` trên BE, POS và app, có bảng kê nguồn điểm quà + test thẻ bé đổi quà; tiếp theo Đợt C (biên nhận) · chi tiết §7.19 và `docs/WALLET_RECEIPTS_VAT_PLAN.md` |
+| W10 | POS + ví theo tài liệu sếp: 2 loại điểm tách hẳn (điểm thưởng chỉ đổi quà), kho + mã vạch + topping, màn POS mới, biên nhận in ở quầy (80/58mm) + số biên nhận, hồ sơ bên bán, hoá đơn công ty cho lần nạp, in lại, biên nhận trong app, sửa lỗi ví | 🚧 Đợt A + B + backend C code xong 2026-10-15; V78 tách `PAID` / `REWARD`, **V79** thêm biên nhận `S/T/G`, VAT nạp, seller profile, PDF/API và bảng kê; tiếp theo Đợt D (kho, barcode, topping) · chi tiết §7.19 và `docs/WALLET_RECEIPTS_VAT_PLAN.md` |
 
 ## Làm tiếp — đọc trước khi bắt đầu session mới
 
@@ -1080,8 +1080,8 @@ nhu cầu, cần plan riêng), thu tiền mặt / thẻ trực tiếp ở quầy
 Plan đầy đủ: **`docs/WALLET_RECEIPTS_VAT_PLAN.md`**. Nguồn: tài liệu của sếp `d:\moovpark\Tài liệu kỹ thuật bổ sung_Moov
 Wallet..pdf` (POS & Ví điểm MoovOS, Global Edition). Tóm tắt điều sếp chốt:
 
-**Tiến độ 2026-10-15:** đợt A đã sửa đủ 16 lỗi backend. Đợt B dùng V78, đã tách `PAID` / `REWARD` trên BE,
-admin POS và app khách; thêm bảng kê nguồn điểm quà và test thẻ MoovPass của bé đổi quà. Tiếp theo làm đợt C.
+**Tiến độ 2026-10-15:** đợt A đã sửa đủ 16 lỗi backend. Đợt B dùng V78, đã tách `PAID` / `REWARD`. Backend đợt C
+dùng V79, đã thêm biên nhận `S/T/G`, VAT nạp, seller profile, PDF/API, hoá đơn công ty và bảng kê. Tiếp theo làm đợt D.
 
 - **Thuế + doanh thu 100% lúc nạp** trên tiền thực thu; tiêu điểm ở quầy không phát sinh VAT mới. Không làm chế độ
   "thuế lúc tiêu".

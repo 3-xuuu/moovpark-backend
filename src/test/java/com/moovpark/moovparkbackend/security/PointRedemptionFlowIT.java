@@ -141,14 +141,27 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
     void paidAndRewardStaySeparate() throws Exception {
         Shop s = shop("PtTypes");
         User parent = parentOf(s.complex());
-        topUp(s, parent);
+        int topupId = topUp(s, parent);
         User reception = staffOf(s.complex(), StaffRole.RECEPTION);
+
+        JsonNode topupReceipt = json(call(get("/api/app/points/topups/" + topupId + "/receipt"), parent, 200));
+        assertThat(topupReceipt.get("receiptNo").asText()).matches("T\\d{2}-\\d{6}");
+        assertThat(topupReceipt.get("vatRate").decimalValue()).isEqualByComparingTo("10.00");
+        assertThat(topupReceipt.get("vatAmount").decimalValue()).isEqualByComparingTo("45454.55");
+        call(get("/api/app/points/topups/" + topupId + "/receipt.pdf"), parent, 200);
+        call(post("/api/app/points/topups/" + topupId + "/company-invoice")
+                .content("{\"companyName\":\"ACME\",\"taxCode\":\"0123456789\","
+                        + "\"address\":\"HCM\",\"email\":\"tax@acme.test\"}"), parent, 200);
 
         JsonNode gift = charge(reception, s.complex().getId(), token(parent, 100), "gift-" + uid(), s.gift(), 1, 201);
         assertThat(gift.get("pointType").asText()).isEqualTo("REWARD");
         assertThat(gift.get("paidPoints").asInt()).isZero();
         assertThat(gift.get("bonusPoints").asInt()).isEqualTo(20);
         assertThat(gift.get("moneyValue").decimalValue()).isEqualByComparingTo("0");
+        assertThat(gift.get("receiptNo").asText()).matches("G\\d{2}-\\d{6}");
+        JsonNode giftReceipt = json(call(get("/api/app/points/orders/" + gift.get("id").asInt() + "/receipt"), parent, 200));
+        assertThat(giftReceipt.get("kind").asText()).isEqualTo("GIFT");
+        assertThat(giftReceipt.get("noteCode").asText()).isEqualTo("PROMOTION_GIFT");
         assertThat(revenueRepository.existsBySourceTypeAndSourceRefId(
                 RevenueSourceType.POINT_REDEMPTION, gift.get("id").asInt())).isFalse();
 
@@ -509,7 +522,7 @@ class PointRedemptionFlowIT extends RoleAuditTestSupport {
                 .name(name + "-" + uid()).type(PartnerType.COMPLEX).userId(owner.getId())
                 .status(PartnerStatus.ACTIVATE).planName("Hyper License").country("VN").build());
         call(put("/api/partner/points/program").content("{\"enabled\":true,\"unitName\":\"điểm\",\"faceValue\":1000,"
-                + "\"bonusExpiryDays\":90,\"noPinLimitPoints\":300}"), owner, 200);
+                + "\"bonusExpiryDays\":90,\"noPinLimitPoints\":300,\"topupVatRate\":10}"), owner, 200);
         int pkg = json(call(post("/api/partner/points/packages")
                 .content("{\"name\":\"Gói 500k\",\"paidPoints\":500,\"bonusPoints\":50}"), owner, 201)).get("id").asInt();
 

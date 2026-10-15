@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
 import com.moovpark.moovparkbackend.models.enums.PointTopupStatus;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -35,6 +36,9 @@ public class PointTopup extends BaseEntity {
     @Column(name = "package_id")
     private Integer packageId;
 
+    @Column(name = "package_name_snapshot", length = 160)
+    private String packageNameSnapshot;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "channel", nullable = false, length = 10)
     private PointTopupChannel channel;
@@ -48,6 +52,16 @@ public class PointTopup extends BaseEntity {
 
     @Column(name = "currency_code", nullable = false, length = 3)
     private String currencyCode;
+
+    @Column(name = "receipt_no", length = 20)
+    private String receiptNo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    private InvoicePaymentMethod paymentMethod;
+
+    @Column(name = "vat_rate_snapshot", precision = 5, scale = 2)
+    private BigDecimal vatRateSnapshot;
 
     @Column(name = "paid_points", nullable = false)
     private int paidPoints;

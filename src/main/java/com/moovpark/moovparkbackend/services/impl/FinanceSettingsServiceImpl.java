@@ -42,7 +42,7 @@ public class FinanceSettingsServiceImpl implements FinanceSettingsService {
         FinanceSettings s = root.getFinanceSettings();
         return s == null ? FinanceSettings.defaults()
                 : new FinanceSettings(s.effectiveConfirmRoles(), s.effectiveMaxFreeSessionsPerStaff(),
-                        s.effectiveMaxDiscountPercentForStaff());
+                        s.effectiveMaxDiscountPercentForStaff(), s.sellerProfile());
     }
 
     @Override
@@ -64,10 +64,47 @@ public class FinanceSettingsServiceImpl implements FinanceSettingsService {
         FinanceSettings current = root.getFinanceSettings();
         root.setFinanceSettings(new FinanceSettings(roles,
                 current != null ? current.maxFreeSessionsPerStaff() : null,
-                current != null ? current.maxDiscountPercentForStaff() : null));
+                current != null ? current.maxDiscountPercentForStaff() : null,
+                current != null ? current.sellerProfile() : null));
         partnerRepository.save(root);
         log.info("Finance settings updated: root={}, confirmRoles={}", rootPartnerId, roles);
         return root.getFinanceSettings();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FinanceSettings.SellerProfile getSellerProfile(Integer partnerId) {
+        Partner root = resolveRoot(partnerId);
+        FinanceSettings settings = root.getFinanceSettings();
+        FinanceSettings.SellerProfile saved = settings != null ? settings.sellerProfile() : null;
+        if (saved != null && saved.legalName() != null && !saved.legalName().isBlank()) return saved;
+        return new FinanceSettings.SellerProfile(root.getName(), null, root.getAddress(), root.getPhone(),
+                root.getEmail(), null);
+    }
+
+    @Override
+    @Transactional
+    public FinanceSettings.SellerProfile updateSellerProfile(Integer rootPartnerId, FinanceSettings.SellerProfile profile) {
+        Partner root = partnerRepository.findById(rootPartnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + rootPartnerId));
+        if (root.getParentId() != null) throw new ForbiddenException("Only the root centre may change seller profile.");
+        String taxCode = profile != null ? clean(profile.taxCode()) : null;
+        if (taxCode != null && "VN".equalsIgnoreCase(root.getCountry())
+                && !taxCode.matches("^[0-9]{10}(-[0-9]{3})?$")) {
+            throw new BusinessException("Invalid Vietnamese tax code.");
+        }
+        FinanceSettings.SellerProfile cleanProfile = profile == null ? null : new FinanceSettings.SellerProfile(
+                clean(profile.legalName()), taxCode, clean(profile.address()), clean(profile.phone()),
+                clean(profile.email()), clean(profile.receiptFooter()));
+        FinanceSettings current = root.getFinanceSettings() != null ? root.getFinanceSettings() : FinanceSettings.defaults();
+        root.setFinanceSettings(new FinanceSettings(current.confirmRoles(), current.maxFreeSessionsPerStaff(),
+                current.maxDiscountPercentForStaff(), cleanProfile));
+        partnerRepository.save(root);
+        return getSellerProfile(rootPartnerId);
+    }
+
+    private static String clean(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     @Override

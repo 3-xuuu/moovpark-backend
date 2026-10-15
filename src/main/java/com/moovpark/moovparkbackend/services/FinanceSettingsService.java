@@ -18,6 +18,10 @@ public interface FinanceSettingsService {
     /** Root cập nhật. Chỉ nhận role trong {@link FinanceSettings#CONFIGURABLE_ROLES}. */
     FinanceSettings updateConfirmRoles(Integer rootPartnerId, List<StaffRole> confirmRoles);
 
+    FinanceSettings.SellerProfile getSellerProfile(Integer partnerId);
+
+    FinanceSettings.SellerProfile updateSellerProfile(Integer rootPartnerId, FinanceSettings.SellerProfile profile);
+
     /** Caller này có được xác nhận tiền không (chủ luôn được; staff theo confirmRoles; SALES không). */
     boolean canConfirmPayments(User user);
 

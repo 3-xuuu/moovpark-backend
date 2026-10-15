@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.TenantClock;
 import com.moovpark.moovparkbackend.services.points.PointRedemptionService;
 import com.moovpark.moovparkbackend.services.points.PointTopupService;
+import com.moovpark.moovparkbackend.services.points.PointReceiptService;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
@@ -47,6 +48,7 @@ public class PointCounterController {
     private final PointTopupService topupService;
     private final PointRedemptionService redemptionService;
     private final TenantClock tenantClock;
+    private final PointReceiptService receiptService;
 
     @Operation(summary = "Top up a parent / teacher wallet at the counter after collecting cash or a transfer")
     @PostMapping("/topups")
@@ -99,5 +101,34 @@ public class PointCounterController {
     public List<ShiftDayRow> shiftHistory(@RequestParam(defaultValue = "30") int days,
                                           @AuthenticationPrincipal User user) {
         return redemptionService.shiftHistory(callerContextService.resolve(user), user.getId(), days);
+    }
+
+    @GetMapping("/orders/{orderId}/receipt")
+    public PointReceiptService.ReceiptView orderReceipt(@PathVariable Integer orderId,
+                                                        @RequestParam(defaultValue = "false") boolean copy,
+                                                        @AuthenticationPrincipal User user) {
+        return receiptService.staffOrder(callerContextService.resolve(user), user.getId(), orderId, copy);
+    }
+
+    @GetMapping("/topups/{topupId}/receipt")
+    public PointReceiptService.ReceiptView topupReceipt(@PathVariable Integer topupId,
+                                                        @RequestParam(defaultValue = "false") boolean copy,
+                                                        @AuthenticationPrincipal User user) {
+        return receiptService.staffTopup(callerContextService.resolve(user), user.getId(), topupId, copy);
+    }
+
+    @PostMapping("/topups/{topupId}/company-invoice")
+    public PointReceiptService.ReceiptView requestCompanyInvoice(
+            @PathVariable Integer topupId,
+            @RequestBody PointReceiptService.CompanyInvoiceRequest request,
+            @AuthenticationPrincipal User user) {
+        return receiptService.requestCompanyInvoice(callerContextService.resolve(user), user.getId(), topupId, request);
+    }
+
+    @GetMapping("/receipts/search")
+    public PointReceiptService.ReceiptView searchReceipt(@RequestParam String receiptNo,
+                                                         @RequestParam(defaultValue = "true") boolean copy,
+                                                         @AuthenticationPrincipal User user) {
+        return receiptService.search(callerContextService.resolve(user), user.getId(), receiptNo, copy);
     }
 }
