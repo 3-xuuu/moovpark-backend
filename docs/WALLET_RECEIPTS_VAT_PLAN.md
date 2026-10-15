@@ -1,9 +1,9 @@
 # W10 — Ví điểm: POS, kho, biên nhận, thuế, hai loại điểm
 
 **Liên kết:** bảng TIẾN ĐỘ (hàng W10) và §7.19 trong `docs/WALLET_POINTS_PLAN.md`; §2.5 ở đó đã cập nhật luật mới.
-**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B, C (backend) và D đã code xong**;
+**Trạng thái (2026-10-15):** mọi câu hỏi đã chốt (mục 4). **Đợt A, B, C (backend), D và E đã code xong**;
 migration **V79** thêm số biên nhận `S/T/G`, snapshot VAT, hồ sơ bên bán, receipt JSON/PDF, yêu cầu hoá đơn công ty và
-bảng kê mở rộng. Admin web đã hiển thị số biên nhận; UI in máy làm ở Đợt E, UI app làm ở Đợt F. Đợt D (V80): backend + test + UI web (form món, kho) xong. Tiếp theo là Đợt E.
+bảng kê mở rộng. Admin web đã hiển thị số biên nhận; Đợt D (V80): kho + mã vạch + size/topping xong. Đợt E (V81): POS mới, in 80/58mm, phiếu bếp, yêu cầu huỷ, mất mạng, hub kế toán xong (BE test + thử trình duyệt thật). Tiếp theo là Đợt F (app khách).
 
 **Lịch sử cập nhật (2026-10-14):**
 1. Soát code ví, tra luật, user chốt: in biên nhận (không tích hợp HĐĐT), máy in qua trình duyệt, làm thêm sửa lỗi /
@@ -259,40 +259,44 @@ seller profile, receipt cho quầy và app, PDF 80mm, tìm theo số, yêu cầu
 chưa thử bằng trình duyệt. Popup chọn tuỳ chọn, ghi chú bếp và quét barcode trên POS làm ở Đợt E (type `ChargeRequest`
 đã có sẵn `options` / `note`).
 
-### Đợt E — Màn POS theo thiết kế sếp, máy in, yêu cầu huỷ, mất mạng (migration 4)
+### ✅ Đợt E — Màn POS theo thiết kế sếp, máy in, yêu cầu huỷ, mất mạng (V81) — xong 2026-10-15
 
-- `WEB/app/admin/(dashboard)/points/pos/_components/points-pos-client.tsx` (tách component): top bar (quầy + "Đối tác",
-  Online / Offline, xem nhanh chốt ca); lọc nhóm + lưới ảnh (có sẵn), món hết kho mờ / khoá; máy quét barcode USB gõ
-  như bàn phím (bắt chuỗi + Enter), camera đọc barcode (mở rộng `camera-scan-modal.tsx`); popup tuỳ chọn + ghi chú
-  bếp; giỏ "TỔNG CỘNG: X ĐIỂM NẠP (100% Điểm nạp)" hoặc "X ĐIỂM THƯỞNG (Đổi quà)"; nút "QUÉT MÃ QR / THẺ"; chỉ hiện số dư
-  đúng loại; câu báo lỗi đúng tài liệu (thiếu điểm nạp, vượt hạn mức thẻ); khoá nút khi gửi, âm báo, in, xoá giỏ;
-  giao diện cảm ứng cho POS / tablet / điện thoại, PWA cho `/admin/points/pos` nếu kịp; đo < 3 giây.
-- **Mất mạng (chốt 4.1):** theo dõi `navigator.onLine` + gọi thử máy chủ định kỳ; mất mạng thì chấm đỏ "Offline", khoá
-  nút quét / trừ, báo "Mất mạng — chưa trừ được điểm", giữ giỏ; có mạng lại thì tự bật. Request trừ đang gửi mà mất mạng
-  thì gửi lại với cùng `Idempotency-Key` (nhờ sửa lỗi 1 đợt A, không trừ trùng).
-- **Huỷ đơn (chốt 4.4):**
-  - Trong 15 phút: thu ngân / lễ tân huỷ ngay trên POS (logic có sẵn).
-  - Quá 15 phút: thu ngân bấm "Yêu cầu huỷ" + lý do → bảng mới `point_void_requests` (order_id, requested_by, reason,
-    status PENDING / APPROVED / REJECTED, decided_by, decided_at, decision_note; một yêu cầu PENDING mỗi đơn).
-  - `POST /pos/orders/{id}/void-requests` (người tạo đơn: thu ngân / lễ tân); `GET /void-requests?status=` và
-    `POST /void-requests/{id}/approve` / `reject` (chủ, kế toán; chủ khu chỉ đơn khu mình). Duyệt thì gọi
-    `PointRedemptionService.voidOrder` có sẵn (hoàn điểm + hoàn kho), ghi người duyệt.
-  - Báo quản lý khi có yêu cầu mới; báo thu ngân khi được duyệt / từ chối. POS hiện trạng thái yêu cầu trên đơn.
-  - Web: hub Ví điểm thêm mục "Yêu cầu huỷ" (đếm số chờ) cho chủ / kế toán / chủ khu.
-- Máy in `WEB/components/admin/print/`: `receipt-print.ts` (escape, `@page` 80/58mm, iframe ẩn tránh `@page A4` của
-  `globals.css`); `printer-settings-popover.tsx` (khổ, tự in, in thử, hướng dẫn `--kiosk-printing`, localStorage
-  `moovpark.pos.printer` bọc try/catch) gắn vào `cashier-shell.tsx` + top bar POS. `CounterTopupPanel` ~432 bỏ popup
-  ~486-512, dùng biên nhận máy chủ + trường hoá đơn công ty. Tab "In lại" (`reprint-panel.tsx`).
-- Hub: `transactions-tab.tsx` (số biên nhận, In / PDF, nhãn CREDIT, trạng thái hoá đơn công ty); `settings-tab.tsx` (hồ
-  sơ bên bán, thuế suất nạp tuỳ chọn, chân phiếu); `partner-invoices-client.tsx` (số HĐĐT). Từ điển 8 ngôn ngữ +
-  `npm run verify:dictionaries`; ca mới trong `verify-role-permissions`.
-- **Phiếu bếp (chốt 4.9):** `renderKitchenTicketHtml(order)` cùng module in; in ngay sau biên nhận khi máy quầy bật "In
-  phiếu bếp" (lưu cùng `moovpark.pos.printer`). Nội dung: số đơn, giờ, quầy, món, size / topping, ghi chú; không giá,
-  không tên khách. In lại phiếu bếp từ tab "In lại".
-- **staff-web (chốt 4.12):** gỡ `src/components/scanner/PointsCharge.tsx` và lối vào nó; chỗ cũ hiện nút mở
-  `/admin/points/pos`. Dọn khoá dịch `points_*` không còn dùng trong `messages/*.json`.
-- Quầy Đổi Quà dùng cùng màn POS: giỏ toàn quà thì hiện "Số dư điểm thưởng", nút "Xác nhận đổi X điểm thưởng", in phiếu
-  đổi quà `G…` (không có dòng thuế, không có hoá đơn).
+**Backend (V81, test `PointVoidRequestFlowIT` 2 ca, `PointReceiptSettingsFlowIT` 2 ca; `*Point*` 71 ca xanh):**
+- `point_void_requests` (+ partial unique index: một yêu cầu PENDING mỗi đơn). `PointVoidRequestService` + controller:
+  `POST /pos/orders/{id}/void-requests` (người tạo đơn thu ngân / lễ tân, hoặc chủ khu cho đơn khu mình; chỉ khi đơn
+  quá 15 phút — còn trong hạn hoặc là chủ / kế toán thì báo `POINT_VOID_DIRECT_ALLOWED`), `GET /pos/void-requests/mine`,
+  `GET /void-requests?status=`, `POST /void-requests/{id}/approve|reject` (từ chối bắt buộc ghi chú). Duyệt gọi
+  `PointRedemptionService.voidOrderApproved` — cùng lõi huỷ đơn nên điểm, kho, doanh thu, thông báo khách đi một đường.
+  Chủ / kế toán duyệt mọi yêu cầu, chủ khu chỉ khu mình. Thông báo cho người duyệt và người xin (8 ngôn ngữ).
+- **Sửa lỗ hổng Đợt C:** `/finance-settings/seller-profile` và `/topup-vat-rate` bị chặn 403 ở tầng URL với kế toán dù
+  service cho phép → thêm `Endpoints.FINANCE_PROFILE_ROUTES`. Nếu không, kế toán không nhập được thuế suất / hồ sơ bên
+  bán như plan chốt.
+- `TopupView.companyInvoiceStatus` + `einvoiceNumber`, `PartnerInvoiceItem.einvoiceNumber`.
+
+**Web (moovpark-web):**
+- POS (`points/pos/_components`): một ô quét cho máy quét USB / dán / camera — trùng barcode hoặc SKU của món ở quầy thì
+  thêm món, còn lại là mã QR / thẻ khách; món hết kho mờ + khoá; popup size / topping / ghi chú bếp (`option-picker-modal`);
+  dòng giỏ theo món + lựa chọn + ghi chú; dòng tổng ghi "100% điểm nạp" hoặc "điểm thưởng (đổi quà)", chỉ hiện đúng một
+  số dư; thông báo lỗi theo `errorCode`; âm báo; xem nhanh chốt ca; tab "In lại" (tra theo số biên nhận).
+- **Mất mạng (chốt 4.1):** `use-pos-connectivity` (sự kiện online/offline + ping `/program`; chỉ lỗi KHÔNG có response mới
+  là mất mạng). Khoá quét / trừ, giữ giỏ; lệnh trừ đang gửi mà đứt mạng được gửi lại tự động khi có mạng với CHÍNH
+  `Idempotency-Key` cũ (có thể máy chủ đã trừ mà phản hồi bị mất → BE trả lại đúng đơn cũ). "Khách mới" bị khoá khi đang
+  chờ gửi lại để không bỏ rơi một đơn đã trừ.
+- Máy in (`components/admin/print`): HTML 80 / 58mm qua iframe ẩn (không đụng `@page A4`), mọi chuỗi qua `escapeHtml`,
+  dữ liệu tiền / thuế lấy nguyên từ biên nhận máy chủ; cài đặt theo máy ở localStorage `moovpark.pos.printer`; nút máy in ở
+  top bar POS và `cashier-shell`; phiếu bếp không có giá, không có tên khách; in lại ghi "BẢN SAO".
+- Nạp tại quầy: `counter-topup-panel` dùng biên nhận máy chủ, xin hoá đơn công ty (nạp xong mới xin; lỗi thì giữ thông tin
+  để gửi lại), cảnh báo khi chưa nhập thuế suất nạp.
+- Hub: tab "Yêu cầu huỷ" (huy hiệu số chờ, chủ / kế toán / chủ khu), nút In + trạng thái hoá đơn công ty ở Giao dịch, khối
+  "thông tin bên bán" và "thuế suất nạp" ở Cài đặt cho chủ + kế toán, đánh dấu hoá đơn công ty "đã xuất" phải nhập số HĐĐT
+  (trước đó BE đã bắt buộc nhưng web không gửi → bấm là lỗi 400).
+- staff-web: gỡ `PointsCharge`, `pointsRepo`, type và khoá `points_*` (8 ngôn ngữ); màn quét chỉ còn nút mở
+  `/admin/points/pos` (`NEXT_PUBLIC_ADMIN_WEB_URL`, mặc định `https://admin.moovpark.com`).
+- Kiểm: `tsc`, `verify:dictionaries`, `verify:role-permissions`, `verify:admin-edge-guard` xanh; thử Chromium thật (mock API)
+  POS 25 ca + hub 10 ca (quét barcode, popup tuỳ chọn, trừ + tự in, offline gửi lại cùng khoá, xin huỷ, duyệt / từ chối,
+  thuế suất, in lại). **Chưa thử:** máy in vật lý 80 / 58mm, `--kiosk-printing`, máy quét USB thật, Safari iOS, camera đọc
+  barcode món (modal camera dùng chung html5-qrcode, vốn giải mã nhiều định dạng nhưng khung ngắm vuông tối ưu cho QR — nếu quầy
+  quét món bằng camera, nên thử EAN thật và cân nhắc khung ngắm chữ nhật).
 
 ### Đợt F — App khách (family-web, teacher-web, mobile-rn)
 
