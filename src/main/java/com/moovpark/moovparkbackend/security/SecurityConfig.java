@@ -312,6 +312,9 @@ public class SecurityConfig {
                         .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT", "CASHIER")
                         .requestMatchers(Endpoints.POINTS_WALLET_ROUTES)
                         .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        // Yêu cầu huỷ đơn điểm (Đợt E): chủ / kế toán / chủ khu duyệt; service chặn lễ tân + thu ngân.
+                        .requestMatchers(Endpoints.POINTS_VOID_REQUEST_ROUTES)
+                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT", "CASHIER")
                         // Ví điểm (W1): đọc cho chủ + lễ tân + kế toán, ghi chỉ tài khoản chủ.
                         .requestMatchers(HttpMethod.GET, Endpoints.POINTS_ROUTES)
                         .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")

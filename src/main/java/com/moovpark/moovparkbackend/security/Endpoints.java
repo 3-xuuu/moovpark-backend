@@ -787,6 +787,15 @@ public class Endpoints {
             "/api/partner/points/topups/*/void",
     };
 
+    /**
+     * Ví điểm — duyệt yêu cầu huỷ đơn quá 15 phút (Đợt E). Kế toán duyệt được nên phải khai TRƯỚC
+     * {@link #POINTS_ROUTES} (ghi chỉ tài khoản chủ). Service chặn tiếp: chủ / kế toán gắn tổ hợp duyệt mọi yêu cầu,
+     * chủ khu chỉ yêu cầu của khu mình; lễ tân / thu ngân bị từ chối.
+     */
+    public static final String[] POINTS_VOID_REQUEST_ROUTES = {
+            "/api/partner/points/void-requests", "/api/partner/points/void-requests/**",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/certificate-templates", "/api/certificate-templates/**",

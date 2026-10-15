@@ -298,6 +298,27 @@ public class PointResponses {
     public record StockMovementView(Integer id, Integer itemId, String type, int quantityDelta, int quantityAfter,
                                     Integer orderId, Integer userId, String note, LocalDateTime createdAt) {}
 
+    /** Yêu cầu huỷ đơn quá 15 phút (Đợt E). */
+    public record VoidRequestView(
+            Integer id,
+            Integer orderId,
+            String receiptNo,
+            Integer sellerNodeId,
+            String sellerName,
+            int orderPoints,
+            PointType pointType,
+            PointOrderStatus orderStatus,
+            LocalDateTime orderCreatedAt,
+            Integer requestedByUserId,
+            String requestedByName,
+            String reason,
+            com.moovpark.moovparkbackend.models.enums.PointVoidRequestStatus status,
+            String decidedByName,
+            LocalDateTime decidedAt,
+            String decisionNote,
+            LocalDateTime createdAt
+    ) {}
+
     // ───────────────────────────── W4: quản lý ─────────────────────────────
 
     /** Kết quả tìm khách ở quầy / màn Ví khách. {@code walletId} null = chưa có ví (chưa nạp lần nào). */

@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Đợt D của docs/WALLET_RECEIPTS_VAT_PLAN.md: kho, mã vạch / SKU, size / topping, ghi chú món — qua HTTP thật,
  * JWT thật, Postgres nhúng chạy đúng migration V80.
  */
-class PointStockOptionsFlowIT extends RoleAuditTestSupport {
+class PointStockOptionsFlowIT extends PointFlowTestSupport {
 
     /** Size bắt buộc (M +0, L +10) và topping tối đa 2 (trân châu +5, thạch +5). */
     private static final String MILK_TEA_OPTIONS = "[{\"id\":\"size\",\"name\":\"Size\",\"required\":true,\"maxSelect\":1,"
@@ -46,13 +46,6 @@ class PointStockOptionsFlowIT extends RoleAuditTestSupport {
             + "{\"id\":\"topping\",\"name\":\"Topping\",\"required\":false,\"maxSelect\":2,"
             + "\"choices\":[{\"id\":\"pearl\",\"name\":\"Trân châu\",\"extraPoints\":5},"
             + "{\"id\":\"jelly\",\"name\":\"Thạch\",\"extraPoints\":5},{\"id\":\"foam\",\"name\":\"Kem\",\"extraPoints\":8}]}]";
-
-    @Autowired ObjectMapper objectMapper;
-
-    @BeforeEach
-    void planAllowsPoints() {
-        when(planQuotaValidator.isFeatureAllowed(any(), any())).thenReturn(true);
-    }
 
     @Test
     @DisplayName("Size / topping: máy chủ tự cộng điểm, lưu snapshot + ghi chú; thiếu nhóm bắt buộc, lựa chọn lạ, quá maxSelect bị chặn")
@@ -258,34 +251,7 @@ class PointStockOptionsFlowIT extends RoleAuditTestSupport {
         call(post("/api/partner/points/catalog/" + cake + "/stock").content("{\"quantityDelta\":1,\"note\":\" \"}"), owner, 400);
     }
 
-    // ─────────────────────────── helpers ───────────────────────────
-
-    private record Shop(Partner complex, Partner leased, int packageId) {}
-
-    private Shop shop(String name) throws Exception {
-        User owner = user("owner-" + name, UserRole.COMPLEX);
-        Partner complex = partnerRepository.save(Partner.builder()
-                .name(name + "-" + uid()).type(PartnerType.COMPLEX).userId(owner.getId())
-                .status(PartnerStatus.ACTIVATE).planName("Hyper License").country("VN").build());
-        call(put("/api/partner/points/program").content("{\"enabled\":true,\"unitName\":\"điểm\",\"faceValue\":1000,"
-                + "\"bonusExpiryDays\":90,\"noPinLimitPoints\":300}"), owner, 200);
-        int pkg = json(call(post("/api/partner/points/packages")
-                .content("{\"name\":\"Gói 500k\",\"paidPoints\":500,\"bonusPoints\":50}"), owner, 201)).get("id").asInt();
-        Partner leased = branchOf(complex, "RoboKids");
-        leased.setOperatedBy(OperatedBy.THIRD_PARTY);
-        leased.setCommissionPercent(new BigDecimal("15"));
-        leased = partnerRepository.save(leased);
-        return new Shop(complex, leased, pkg);
-    }
-
-    private static String itemJson(String name, int points, String extra) {
-        return "{\"name\":\"" + name + "\",\"category\":\"FOOD\",\"pricePoints\":" + points + ",\"pointType\":\"PAID\""
-                + (extra.isEmpty() ? "" : "," + extra) + "}";
-    }
-
-    private int item(User as, String name, int points, String extra) throws Exception {
-        return json(call(post("/api/partner/points/catalog").content(itemJson(name, points, extra)), as, 201)).get("id").asInt();
-    }
+    // ─────────────────────────── helpers (riêng của IT này) ───────────────────────────
 
     private JsonNode editOptions(User as, int itemId, String optionGroups) throws Exception {
         return json(call(put("/api/partner/points/catalog/" + itemId)
@@ -307,22 +273,6 @@ class PointStockOptionsFlowIT extends RoleAuditTestSupport {
         return "{\"itemId\":" + itemId + ",\"quantity\":" + qty
                 + (options != null ? ",\"options\":" + options : "")
                 + (note != null ? ",\"note\":\"" + note + "\"" : "") + "}";
-    }
-
-    private void topUp(Shop s, User customer) throws Exception {
-        Integer ownerId = parentRepository.findByUserId(customer.getId()).orElseThrow().getId();
-        call(post("/api/partner/points/pos/topups").content("{\"ownerType\":\"PARENT\",\"ownerId\":" + ownerId
-                + ",\"packageId\":" + s.packageId() + ",\"paymentMethod\":\"CASH\",\"requestKey\":\"t-" + uid() + "\"}"),
-                ownerUserOf(s.complex()), 201);
-    }
-
-    private String token(User customer, int maxPoints) throws Exception {
-        return json(call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":" + maxPoints + "}"), customer, 201))
-                .get("token").asText();
-    }
-
-    private int paidBalance(User customer) throws Exception {
-        return json(call(get("/api/app/points/wallet"), customer, 200)).get("paidBalance").asInt();
     }
 
     private long lowStockNotices(User recipient) {
@@ -350,27 +300,5 @@ class PointStockOptionsFlowIT extends RoleAuditTestSupport {
                     .andReturn();
             return r.getResponse().getStatus();
         };
-    }
-
-    private static String error(JsonNode body) {
-        return body.get("errorCode").asText();
-    }
-
-    private String error(MvcResult result) throws Exception {
-        return error(json(result));
-    }
-
-    private MvcResult call(MockHttpServletRequestBuilder request, User as, int expectedStatus) throws Exception {
-        MvcResult result = mockMvc.perform(request
-                        .header("Authorization", bearer(as))
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andReturn();
-        String content = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertEquals(expectedStatus, result.getResponse().getStatus(), () -> "Response body: " + content);
-        return result;
-    }
-
-    private JsonNode json(MvcResult result) throws Exception {
-        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 }

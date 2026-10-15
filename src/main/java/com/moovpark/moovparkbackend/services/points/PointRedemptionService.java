@@ -373,6 +373,20 @@ public class PointRedemptionService {
      */
     @Transactional
     public OrderView voidOrder(CallerContext ctx, Integer actorUserId, Integer orderId, String reason) {
+        return doVoid(ctx, actorUserId, orderId, reason, false);
+    }
+
+    /**
+     * Huỷ đơn do quản lý DUYỆT yêu cầu (đơn quá 15 phút). Bỏ qua {@link #assertMayVoid} vì quyền đã được
+     * {@code PointVoidRequestService} kiểm theo phạm vi người duyệt (chủ / kế toán: mọi đơn; chủ khu: đơn khu mình).
+     * Package-private: chỉ service yêu cầu huỷ được gọi, không lộ ra controller.
+     */
+    @Transactional
+    OrderView voidOrderApproved(CallerContext approver, Integer approverUserId, Integer orderId, String reason) {
+        return doVoid(approver, approverUserId, orderId, reason, true);
+    }
+
+    private OrderView doVoid(CallerContext ctx, Integer actorUserId, Integer orderId, String reason, boolean approved) {
         Partner root = accessGuard.requirePointsRoot(ctx);
         PointOrder order = orderRepository.findByIdForUpdate(orderId)
                 .filter(o -> o.getRootPartnerId().equals(root.getId()))
@@ -384,7 +398,7 @@ public class PointRedemptionService {
             throw new BusinessException("POINT_ORDER_NOT_VOIDABLE",
                     "This order paid for MoovPass sessions that are already on the card — it cannot be voided here.");
         }
-        assertMayVoid(ctx, actorUserId, order);
+        if (!approved) assertMayVoid(ctx, actorUserId, order);
 
         PointLedgerEntry redeem = ledgerRepository.findFirstByWalletIdAndEntryTypeAndRefId(
                         order.getWalletId(), PointLedgerEntryType.REDEEM, order.getId())

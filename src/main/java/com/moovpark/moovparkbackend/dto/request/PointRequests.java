@@ -169,6 +169,12 @@ public class PointRequests {
             @NotBlank @Size(max = 500) String reason
     ) {}
 
+    /** Thu ngân / lễ tân xin huỷ đơn quá 15 phút (Đợt E): bắt buộc lý do. */
+    public record VoidRequestCreate(@NotBlank @Size(max = 300) String reason) {}
+
+    /** Quản lý duyệt / từ chối yêu cầu huỷ; từ chối thì bắt buộc ghi chú (kiểm ở service). */
+    public record VoidRequestDecision(@Size(max = 300) String note) {}
+
     /** Khoá / mở ví (W4): khách báo mất điện thoại, nghi gian lận. Bắt buộc lý do. */
     public record WalletReasonRequest(
             @NotBlank @Size(max = 500) String reason

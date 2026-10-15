@@ -70,7 +70,16 @@ public enum StaffNotice {
     REPORT_RETURNED,
 
     /** Món bán bằng điểm chạm ngưỡng sắp hết (hoặc đã hết) hàng. subject = "tên món (số còn lại)". */
-    POINT_STOCK_LOW;
+    POINT_STOCK_LOW,
+
+    /** Thu ngân / lễ tân xin huỷ đơn điểm quá 15 phút, chờ quản lý duyệt. subject = "số biên nhận — lý do". */
+    POINT_VOID_REQUESTED,
+
+    /** Yêu cầu huỷ đơn điểm của bạn đã được duyệt (điểm + kho đã hoàn). subject = số biên nhận. */
+    POINT_VOID_APPROVED,
+
+    /** Yêu cầu huỷ đơn điểm của bạn bị từ chối. subject = "số biên nhận — ghi chú". */
+    POINT_VOID_REJECTED;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -248,6 +257,36 @@ public enum StaffNotice {
                 case "fr" -> "Un article du comptoir de points est presque épuisé";
                 case "es" -> "Un artículo del mostrador de puntos se está agotando";
                 default -> "A points-counter item is running low";
+            };
+            case POINT_VOID_REQUESTED -> switch (safe(lang)) {
+                case "vi" -> "Có yêu cầu huỷ đơn điểm chờ duyệt";
+                case "th" -> "มีคำขอยกเลิกออเดอร์แต้มรออนุมัติ";
+                case "id" -> "Ada permintaan pembatalan pesanan poin menunggu persetujuan";
+                case "ms" -> "Ada permintaan pembatalan pesanan mata menunggu kelulusan";
+                case "zh" -> "有积分订单作废申请待审批";
+                case "fr" -> "Une demande d'annulation de commande de points attend votre validation";
+                case "es" -> "Hay una solicitud de anulación de pedido de puntos pendiente";
+                default -> "A points order void request awaits approval";
+            };
+            case POINT_VOID_APPROVED -> switch (safe(lang)) {
+                case "vi" -> "Yêu cầu huỷ đơn điểm đã được duyệt";
+                case "th" -> "คำขอยกเลิกออเดอร์แต้มได้รับการอนุมัติ";
+                case "id" -> "Permintaan pembatalan pesanan poin disetujui";
+                case "ms" -> "Permintaan pembatalan pesanan mata diluluskan";
+                case "zh" -> "积分订单作废申请已通过";
+                case "fr" -> "Votre demande d'annulation de commande de points est approuvée";
+                case "es" -> "Tu solicitud de anulación de pedido de puntos fue aprobada";
+                default -> "Your points order void request was approved";
+            };
+            case POINT_VOID_REJECTED -> switch (safe(lang)) {
+                case "vi" -> "Yêu cầu huỷ đơn điểm bị từ chối";
+                case "th" -> "คำขอยกเลิกออเดอร์แต้มถูกปฏิเสธ";
+                case "id" -> "Permintaan pembatalan pesanan poin ditolak";
+                case "ms" -> "Permintaan pembatalan pesanan mata ditolak";
+                case "zh" -> "积分订单作废申请被拒绝";
+                case "fr" -> "Votre demande d'annulation de commande de points est refusée";
+                case "es" -> "Tu solicitud de anulación de pedido de puntos fue rechazada";
+                default -> "Your points order void request was rejected";
             };
             case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
                 case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";
