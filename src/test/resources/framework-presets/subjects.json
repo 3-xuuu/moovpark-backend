@@ -1,0 +1,207 @@
+{
+  "rounding": {
+    "mode": "HALF_UP",
+    "decimals": 1,
+    "stage": "FINAL_ONLY"
+  },
+  "tierLabels": {
+    "vi": "Môn",
+    "en": "Subject"
+  },
+  "scales": [
+    {
+      "code": "score",
+      "name": {
+        "vi": "Thang 10",
+        "en": "Scale of 10"
+      },
+      "kind": "NUMERIC",
+      "direction": "HIGHER_IS_BETTER",
+      "min": 0,
+      "max": 10,
+      "step": null,
+      "decimals": 1,
+      "passMark": 5
+    }
+  ],
+  "items": [
+    {
+      "code": "math",
+      "name": {
+        "vi": "Toán",
+        "en": "Math"
+      },
+      "type": "GRADED",
+      "scale": "score",
+      "inputMode": "SCORE",
+      "required": true,
+      "weight": 1,
+      "tags": [
+        "subject"
+      ],
+      "showInRadar": true
+    },
+    {
+      "code": "english",
+      "name": {
+        "vi": "Tiếng Anh",
+        "en": "English"
+      },
+      "type": "GRADED",
+      "scale": "score",
+      "inputMode": "SCORE",
+      "required": true,
+      "weight": 1,
+      "tags": [
+        "subject"
+      ],
+      "showInRadar": true
+    },
+    {
+      "code": "art",
+      "name": {
+        "vi": "Mỹ thuật",
+        "en": "Art"
+      },
+      "type": "GRADED",
+      "scale": "score",
+      "inputMode": "SCORE",
+      "required": true,
+      "weight": 1,
+      "tags": [
+        "subject"
+      ],
+      "showInRadar": true
+    },
+    {
+      "code": "total",
+      "name": {
+        "vi": "Điểm tổng",
+        "en": "Overall"
+      },
+      "type": "COMPUTED",
+      "scale": "score",
+      "expression": {
+        "op": "if",
+        "args": [
+          {
+            "op": "and",
+            "args": [
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "math",
+                    "field": "score"
+                  },
+                  0
+                ]
+              },
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "english",
+                    "field": "score"
+                  },
+                  0
+                ]
+              },
+              {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "art",
+                    "field": "score"
+                  },
+                  0
+                ]
+              }
+            ]
+          },
+          {
+            "op": "avg",
+            "args": [
+              {
+                "tag": "subject"
+              }
+            ]
+          },
+          null
+        ]
+      },
+      "showInRadar": false
+    }
+  ],
+  "classifications": [
+    {
+      "code": "standing",
+      "label": {
+        "vi": "Xếp loại",
+        "en": "Standing"
+      },
+      "rules": [
+        {
+          "level": "excellent",
+          "label": {
+            "vi": "Giỏi",
+            "en": "Excellent"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "total",
+                "field": "score"
+              },
+              8
+            ]
+          }
+        },
+        {
+          "level": "good",
+          "label": {
+            "vi": "Khá",
+            "en": "Good"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "total",
+                "field": "score"
+              },
+              6.5
+            ]
+          }
+        },
+        {
+          "level": "pass",
+          "label": {
+            "vi": "Đạt",
+            "en": "Pass"
+          },
+          "promote": true,
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "total",
+                "field": "score"
+              },
+              5
+            ]
+          }
+        },
+        {
+          "level": "fail",
+          "label": {
+            "vi": "Chưa đạt",
+            "en": "Not yet"
+          },
+          "when": true
+        }
+      ]
+    }
+  ]
+}

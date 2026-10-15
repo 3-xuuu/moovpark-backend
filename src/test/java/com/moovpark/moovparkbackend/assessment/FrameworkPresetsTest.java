@@ -73,6 +73,46 @@ class FrameworkPresetsTest {
     }
 
     @Test
+    @DisplayName("Khung do form đơn giản của web admin sinh ra (nhiều môn): hợp lệ, điểm tổng và xếp loại đúng")
+    void subjectsPresetFromTheSimpleForm() throws Exception {
+        Definition def = preset("subjects");
+        assertThat(FrameworkValidator.validate(def)).isEmpty();
+
+        Output out = engine.compute(def, Input.of(List.of(
+                Entry.score("math", n("8")), Entry.score("english", n("7")), Entry.score("art", n("9")))));
+        assertThat(out.items().get("total").score()).isEqualByComparingTo("8");
+        assertThat(out.classifications().get("standing").level()).isEqualTo("excellent");
+
+        Output missing = engine.compute(def, Input.of(List.of(Entry.score("math", n("8")))));
+        assertThat(missing.items().get("total").status()).as("thiếu môn bắt buộc thì chưa tính tổng")
+                .isEqualTo(AssessmentEngine.Status.INCOMPLETE);
+    }
+
+    @Test
+    @DisplayName("Khung form phức tạp: kỹ năng con, trọng số, môn chấm theo mức, xếp loại theo ngưỡng")
+    void complexFormFramework() throws Exception {
+        Definition def = preset("form-complex");
+        assertThat(FrameworkValidator.validate(def)).isEmpty();
+
+        Output out = engine.compute(def, Input.of(List.of(
+                Entry.score("math", n("9")),
+                Entry.score("english_listening", n("6")), Entry.score("english_speaking", n("8")),
+                Entry.level("attitude", "good"))));
+        // Toán 9 (trọng số 2) và Tiếng Anh trung bình 7 (trọng số 1): (9×2 + 7×1) / 3 = 8,33 → 8,3.
+        assertThat(out.items().get("english").score()).isEqualByComparingTo("7");
+        assertThat(out.items().get("total").score()).isEqualByComparingTo("8.3");
+        assertThat(out.classifications().get("standing").level()).isEqualTo("excellent");
+        assertThat(out.classifications().get("standing").promote()).isFalse();
+        assertThat(out.items().get("attitude").level()).isEqualTo("good");
+
+        Output weak = engine.compute(def, Input.of(List.of(
+                Entry.score("math", n("5")), Entry.score("english_listening", n("5")), Entry.score("english_speaking", n("5")))));
+        assertThat(weak.classifications().get("standing").level()).isEqualTo("pass");
+        assertThat(weak.classifications().get("standing").promote()).isTrue();
+        assertThat(weak.items().get("attitude").status()).as("không bắt buộc").isEqualTo(AssessmentEngine.Status.NOT_APPLICABLE);
+    }
+
+    @Test
     @DisplayName("Khung IELTS: điểm tổng làm tròn bước 0,5 (6,75 → 7,0)")
     void ieltsPreset() throws Exception {
         Output out = engine.compute(preset("ielts"), Input.of(List.of(

@@ -1,0 +1,243 @@
+{
+  "rounding": {
+    "mode": "HALF_UP",
+    "decimals": 1,
+    "stage": "FINAL_ONLY"
+  },
+  "tierLabels": {
+    "vi": "Môn",
+    "en": "Subject"
+  },
+  "scales": [
+    {
+      "code": "score",
+      "name": {
+        "vi": "Thang 10",
+        "en": "Scale of 10"
+      },
+      "kind": "NUMERIC",
+      "direction": "HIGHER_IS_BETTER",
+      "min": 0,
+      "max": 10,
+      "step": null,
+      "decimals": 1,
+      "passMark": 5
+    },
+    {
+      "code": "level",
+      "name": {
+        "vi": "Mức đánh giá",
+        "en": "Levels"
+      },
+      "kind": "ORDINAL",
+      "direction": "HIGHER_IS_BETTER",
+      "levels": [
+        {
+          "code": "good",
+          "label": {
+            "vi": "Tốt",
+            "en": "Good"
+          },
+          "color": "#16a34a",
+          "points": 3,
+          "passing": true
+        },
+        {
+          "code": "fair",
+          "label": {
+            "vi": "Khá",
+            "en": "Fair"
+          },
+          "color": "#ca8a04",
+          "points": 2,
+          "passing": true
+        },
+        {
+          "code": "improve",
+          "label": {
+            "vi": "Cần cố gắng",
+            "en": "Needs improvement"
+          },
+          "color": "#dc2626",
+          "points": 1,
+          "passing": false
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "code": "math",
+      "name": {
+        "vi": "Toán"
+      },
+      "type": "GRADED",
+      "scale": "score",
+      "inputMode": "SCORE",
+      "required": true,
+      "weight": 2,
+      "tags": [
+        "subject"
+      ],
+      "showInRadar": true
+    },
+    {
+      "code": "english",
+      "name": {
+        "vi": "Tiếng Anh"
+      },
+      "type": "GROUP",
+      "scale": "score",
+      "aggregation": "AVERAGE",
+      "required": true,
+      "weight": 1,
+      "tags": [
+        "subject"
+      ],
+      "showInRadar": true,
+      "children": [
+        {
+          "code": "english_listening",
+          "name": {
+            "vi": "Nghe"
+          },
+          "type": "GRADED",
+          "scale": "score",
+          "required": true
+        },
+        {
+          "code": "english_speaking",
+          "name": {
+            "vi": "Nói"
+          },
+          "type": "GRADED",
+          "scale": "score",
+          "required": true
+        }
+      ]
+    },
+    {
+      "code": "attitude",
+      "name": {
+        "vi": "Thái độ"
+      },
+      "type": "GRADED",
+      "scale": "level",
+      "inputMode": "LEVEL",
+      "required": false,
+      "weight": 1
+    },
+    {
+      "code": "total",
+      "name": {
+        "vi": "Điểm tổng",
+        "en": "Overall"
+      },
+      "type": "COMPUTED",
+      "scale": "score",
+      "expression": {
+        "op": "div",
+        "args": [
+          {
+            "op": "add",
+            "args": [
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "math",
+                    "field": "score"
+                  },
+                  2
+                ]
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "ref": "english",
+                    "field": "score"
+                  },
+                  1
+                ]
+              }
+            ]
+          },
+          3
+        ]
+      },
+      "showInRadar": false
+    }
+  ],
+  "classifications": [
+    {
+      "code": "standing",
+      "label": {
+        "vi": "Xếp loại",
+        "en": "Standing"
+      },
+      "rules": [
+        {
+          "level": "excellent",
+          "label": {
+            "vi": "Giỏi",
+            "en": "Excellent"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "total",
+                "field": "score"
+              },
+              8
+            ]
+          }
+        },
+        {
+          "level": "good",
+          "label": {
+            "vi": "Khá",
+            "en": "Good"
+          },
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "total",
+                "field": "score"
+              },
+              6.5
+            ]
+          }
+        },
+        {
+          "level": "pass",
+          "label": {
+            "vi": "Đạt",
+            "en": "Pass"
+          },
+          "promote": true,
+          "when": {
+            "op": "gte",
+            "args": [
+              {
+                "ref": "total",
+                "field": "score"
+              },
+              5
+            ]
+          }
+        },
+        {
+          "level": "fail",
+          "label": {
+            "vi": "Chưa đạt",
+            "en": "Not yet"
+          },
+          "when": true
+        }
+      ]
+    }
+  ]
+}
