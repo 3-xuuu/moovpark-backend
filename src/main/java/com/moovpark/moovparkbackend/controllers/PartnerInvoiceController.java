@@ -318,6 +318,7 @@ public class PartnerInvoiceController {
                 inv.getInvoiceAddress(),
                 inv.getInvoiceEmail(),
                 inv.getEinvoiceStatus(),
+                inv.getEinvoiceNumber(),
                 studentName,
                 className,
                 keyCode,

@@ -337,6 +337,16 @@ public class Endpoints {
             "/api/partner/finance-settings",
     };
 
+    /**
+     * Hồ sơ bên bán in trên biên nhận + thuế suất tiền nạp (Đợt C / E): kế toán tự nhập nên phải mở cho ACCOUNTANT
+     * ngoài chủ. Phải khai TRƯỚC rule mặc định của /api/partner. Controller / service chặn tiếp: chỉ chủ tổ hợp và
+     * kế toán gắn tổ hợp được sửa.
+     */
+    public static final String[] FINANCE_PROFILE_ROUTES = {
+            "/api/partner/finance-settings/seller-profile",
+            "/api/partner/finance-settings/topup-vat-rate",
+    };
+
     /** Hub Thu tiền (đợt C): khoản phải thu + giao dịch — cùng nhóm role với hàng chờ chuyển khoản. */
     public static final String[] COLLECTION_ROUTES = {
             "/api/partner/collection/**",

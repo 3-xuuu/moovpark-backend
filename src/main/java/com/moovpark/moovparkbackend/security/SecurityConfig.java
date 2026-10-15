@@ -242,6 +242,8 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         .requestMatchers(Endpoints.COLLECTION_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
+                        .requestMatchers(Endpoints.FINANCE_PROFILE_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         .requestMatchers(Endpoints.FINANCE_SETTINGS_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT", "SALES", "ACADEMIC", "HR")
                         // L9 — PHẢI đứng trước REGISTRATION_RECEPTION_ROUTES, xem Endpoints.

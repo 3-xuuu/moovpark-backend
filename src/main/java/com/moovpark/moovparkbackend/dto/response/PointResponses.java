@@ -130,7 +130,11 @@ public class PointResponses {
             LocalDateTime paidAt,
             /** §7.17: huỷ lần nạp nhầm (status VOIDED). */
             LocalDateTime voidedAt,
-            String voidReason
+            String voidReason,
+            /** Khách xin hoá đơn công ty cho lần nạp này: null = không xin; PENDING = chờ kế toán xuất; ISSUED = đã xuất. */
+            String companyInvoiceStatus,
+            /** Số hoá đơn điện tử kế toán nhập khi ISSUED. */
+            String einvoiceNumber
     ) {}
 
     /** QR trả điểm: app hiện {@code token} dạng QR tới {@code expiresAt}. Token chỉ trả về MỘT lần. */

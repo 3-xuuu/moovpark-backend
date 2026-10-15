@@ -34,6 +34,8 @@ public class PartnerInvoiceResponses {
             String invoiceEmail,
             /** NONE | PENDING | ISSUED | FAILED */
             String einvoiceStatus,
+            /** Số hoá đơn điện tử kế toán nhập khi đánh dấu ISSUED; null khi chưa xuất. */
+            String einvoiceNumber,
             /** Từ RegistrationRequest.student.fullName HOẶC MoovPassKey.student.fullName */
             String studentName,
             /** Từ RegistrationRequest.classEntity.className HOẶC MoovPassKey.classEntity.className */

@@ -765,23 +765,26 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     /** Package-private: PointAdminService dựng cùng view cho màn quản lý. */
     List<TopupView> toViews(List<PointTopup> topups) {
         if (topups.isEmpty()) return List.of();
-        Map<Integer, Integer> invoiceByTopup = invoiceRepository.findByPointTopupIdIn(
+        Map<Integer, Invoice> invoices = invoiceRepository.findByPointTopupIdIn(
                         topups.stream().map(PointTopup::getId).toList()).stream()
-                .collect(Collectors.toMap(Invoice::getPointTopupId, Invoice::getId, (a, b) -> a));
+                .collect(Collectors.toMap(Invoice::getPointTopupId, Function.identity(), (a, b) -> a));
         Map<Integer, PointWallet> wallets = walletRepository.findAllById(
                         topups.stream().map(PointTopup::getWalletId).distinct().toList()).stream()
                 .collect(Collectors.toMap(PointWallet::getId, Function.identity()));
         ownerResolver.prefetchOwners(wallets.values());
         return topups.stream().map(t -> {
             PointWallet w = wallets.get(t.getWalletId());
+            Invoice invoice = invoices.get(t.getId());
             return new TopupView(t.getId(), t.getReceiptNo(), t.getWalletId(),
                     w != null ? w.getOwnerType() : null, w != null ? w.getOwnerId() : null,
                     w != null ? payerName(w.getOwnerType(), w.getOwnerId()) : null,
                     t.getPackageId(), t.getChannel(), t.getStatus(), t.getAmount(), t.getCurrencyCode(),
                     t.getPaidPoints(), t.getBonusPoints(),
                     TuitionReferenceCode.forSource(TuitionPaymentSourceType.POINT_TOPUP, t.getId()),
-                    invoiceByTopup.get(t.getId()), t.getCreatedAt(), t.getPaidAt(), t.getVoidedAt(),
-                    t.getVoidReason());
+                    invoice != null ? invoice.getId() : null, t.getCreatedAt(), t.getPaidAt(), t.getVoidedAt(),
+                    t.getVoidReason(),
+                    invoice != null && Boolean.TRUE.equals(invoice.getInvoiceRequested()) ? invoice.getEinvoiceStatus() : null,
+                    invoice != null ? invoice.getEinvoiceNumber() : null);
         }).toList();
     }
 }
