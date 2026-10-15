@@ -38,7 +38,9 @@ import java.util.*;
  * và bảng theo dõi (đề nghị + khảo sát cuối khoá + kết quả nhân viên ghi) để biết ai đã học tiếp, ai đang cân nhắc, ai cần gọi lại.
  *
  * <p>Gợi ý tất định, không gọi AI: học viên hoàn thành → khoá tiếp theo của lộ trình ({@code Course.nextCourseIds}, không có thì
- * khoá có {@code levelOrder} kế tiếp trong cùng chương trình); chưa hoàn thành → học lại cùng khoá. Chỉ lấy lớp chưa đóng, còn
+ * khoá có {@code levelOrder} kế tiếp trong cùng chương trình); chưa hoàn thành → học lại cùng khoá. Khi khung đánh giá của phiếu
+ * kỳ cuối có mức xếp loại đặt cờ {@code promote}, cờ đó quyết định lên level hay học lại thay cho kết quả hoàn thành (học viên đủ
+ * chuyên cần nhưng xếp loại chưa đủ điều kiện lên level được gợi ý học lại). Chỉ lấy lớp chưa đóng, còn
  * chỗ (kể cả chỗ đang giữ), khai giảng sau khi lớp hiện tại sắp kết thúc, học viên chưa học và chưa có đề nghị còn sống.</p>
  */
 @Service
@@ -57,6 +59,7 @@ public class RenewalPlanningService {
     private final RenewalOutcomeRepository outcomeRepository;
     private final RenewalOfferService offerService;
     private final SeatWaitlistService seatWaitlistService;
+    private final ClassEndService classEndService;
     private final EntityManager entityManager;
 
     @Transactional(readOnly = true)
@@ -64,11 +67,13 @@ public class RenewalPlanningService {
         ClassEntity from = classInScope(classId, rootId, branchId);
         Course fromCourse = from.getCourseId() == null ? null : courseRepository.findById(from.getCourseId()).orElse(null);
         List<StudentSuggestion> out = new ArrayList<>();
+        Map<Integer, Boolean> promotions = classEndService.promotions(classId);
         for (StudentClass sc : studentClassRepository.findByClassId(classId)) {
             if (sc.getStatus() != EnrollmentStatus.ACTIVE) continue;
             Student student = studentRepository.findById(sc.getStudentId()).orElse(null);
+            Boolean promote = promotions.get(sc.getStudentId());
             out.add(new StudentSuggestion(sc.getStudentId(), student == null ? null : student.getFullName(),
-                    sc.getCompletionResult(), candidatesFor(from, fromCourse, sc, rootId)));
+                    sc.getCompletionResult(), promote, candidatesFor(from, fromCourse, sc, promote, rootId)));
         }
         out.sort(Comparator.comparing(StudentSuggestion::studentName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         return out;
@@ -161,9 +166,12 @@ public class RenewalPlanningService {
         return willing && ("NONE".equals(state) || "CONSIDERING".equals(state));
     }
 
-    private List<ClassCandidate> candidatesFor(ClassEntity from, Course fromCourse, StudentClass enrollment, Integer rootId) {
+    private List<ClassCandidate> candidatesFor(ClassEntity from, Course fromCourse, StudentClass enrollment, Boolean promote,
+                                               Integer rootId) {
         if (fromCourse == null) return List.of();
-        boolean retake = enrollment.getCompletionResult() == CompletionResult.NOT_COMPLETED;
+        boolean notCompleted = enrollment.getCompletionResult() == CompletionResult.NOT_COMPLETED;
+        boolean notPromoted = !notCompleted && Boolean.FALSE.equals(promote);
+        boolean retake = notCompleted || notPromoted;
         List<Integer> courseIds = retake ? List.of(fromCourse.getId()) : nextCourseIds(fromCourse, rootId);
         if (courseIds.isEmpty()) return List.of();
         Map<Integer, Course> courses = new HashMap<>();
@@ -183,7 +191,7 @@ public class RenewalPlanningService {
             if (already != null && already.getStatus() == EnrollmentStatus.ACTIVE) continue;
             Course course = courses.get(c.getCourseId());
             out.add(new ClassCandidate(c.getId(), c.getClassName(), course == null ? null : course.getTitle(), c.getStartDate(), free,
-                    retake ? "RETAKE" : "NEXT_COURSE"));
+                    notPromoted ? "RETAKE_NOT_PROMOTED" : retake ? "RETAKE" : "NEXT_COURSE"));
             if (out.size() >= MAX_CANDIDATES) break;
         }
         return out;

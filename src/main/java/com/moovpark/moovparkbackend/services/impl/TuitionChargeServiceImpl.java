@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
 import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.RenewalOffer;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
@@ -20,6 +21,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.RenewalOfferRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
@@ -49,6 +51,7 @@ import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 
 /**
  * TuitionChargeServiceImpl — Pha 2 (docs/TUITION_PLAN.md). Sinh charge từ
@@ -78,6 +81,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final TenantLanguageService tenantLanguageService;
     private final CallerContextService callerContextService;
     private final FinanceSettingsService financeSettingsService;
+    private final RenewalOfferRepository renewalOfferRepository;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -127,6 +131,17 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         if (discount.signum() > 0 && !callerContextService.resolve(caller).isOwner()) {
             assertDiscountWithinStaffCap(baseAmount, discount, discountReason, partnerId);
         }
+        // Ưu đãi đăng ký sớm của đề nghị tái tục do hệ thống áp theo số phần trăm đã chụp lúc phụ huynh nhận đề nghị; không tính
+        // vào trần giảm giá của nhân viên (nhân viên không tự cho ưu đãi này).
+        String reason = discountReason;
+        Integer earlyBirdPercent = renewalOfferRepository.findFirstByRegistrationRequestId(registration.getId())
+                .map(RenewalOffer::getEarlyBirdPercent).orElse(null);
+        if (earlyBirdPercent != null && earlyBirdPercent > 0) {
+            discount = discount.add(earlyBirdDiscount(baseAmount, earlyBirdPercent, plan.getCurrencyCode()));
+            String label = "Early-bird renewal " + earlyBirdPercent + "%";
+            reason = reason == null || reason.isBlank() ? label : reason + "; " + label;
+            if (reason.length() > 255) reason = reason.substring(0, 255);
+        }
         BigDecimal total = baseAmount.subtract(discount);
         if (total.signum() < 0) {
             total = BigDecimal.ZERO; // giảm giá không được vượt quá giá gốc
@@ -147,7 +162,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                 .sessions(sessions)
                 .baseAmount(baseAmount)
                 .discountAmount(discount)
-                .discountReason(discountReason)
+                .discountReason(reason)
                 .totalAmount(total)
                 .currencyCode(plan.getCurrencyCode())
                 .dueDate(dueDate)
@@ -281,6 +296,12 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
 
     private static String nz(String s) {
         return s == null ? "" : s;
+    }
+
+    /** {@code base × percent%}, làm tròn theo đồng tiền: VND không có phần lẻ, đồng tiền khác giữ 2 chữ số. */
+    static BigDecimal earlyBirdDiscount(BigDecimal base, int percent, String currencyCode) {
+        int scale = CurrencyResolver.minorUnitsPerMajor(currencyCode) == 1 ? 0 : 2;
+        return base.multiply(BigDecimal.valueOf(percent)).divide(BigDecimal.valueOf(100), scale, RoundingMode.HALF_UP);
     }
 
     /**

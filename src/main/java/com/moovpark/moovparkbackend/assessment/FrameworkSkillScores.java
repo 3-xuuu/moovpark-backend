@@ -53,7 +53,7 @@ public final class FrameworkSkillScores {
     }
 
     /** 0–1 (1 = tốt nhất) hoặc null nếu không chuẩn hoá được. */
-    static Double normalized(Definition definition, Item item, ItemResult result) {
+    public static Double normalized(Definition definition, Item item, ItemResult result) {
         Scale scale = item.scale() == null ? null : definition.scale(item.scale()).orElse(null);
         if (scale == null) return null;
         BigDecimal min;

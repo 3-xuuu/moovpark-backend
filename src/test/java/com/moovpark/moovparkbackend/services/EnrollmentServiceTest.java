@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.models.EnrollmentEvent;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.StudentClass;
+import com.moovpark.moovparkbackend.models.enums.CompletionResult;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.EnrollmentEventRepository;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -106,9 +108,10 @@ class EnrollmentServiceTest {
     }
 
     @Test
-    void withdraw_recordsTheReasonAndTheDates_butLeavesTheStudentStatusAlone() {
+    void withdraw_recordsTheReasonAndTheDates_andTheStudentWithNoClassLeftBecomesFormer() {
         var active = row(EnrollmentStatus.ACTIVE);
         when(studentClassRepository.findByStudentIdAndClassId(STUDENT, CLASS)).thenReturn(Optional.of(active));
+        when(studentClassRepository.findByStudentId(STUDENT)).thenReturn(List.of(active));
 
         boolean changed = service.withdraw(STUDENT, CLASS, "Moved abroad", 9);
 
@@ -119,10 +122,66 @@ class EnrollmentServiceTest {
         EnrollmentEvent event = lastEvent();
         assertThat(event.getEventType()).isEqualTo(EnrollmentEvent.WITHDRAWN);
         assertThat(event.getReason()).isEqualTo("Moved abroad");
-        // Rút lớp không tự đổi trạng thái học viên: đổi sang "đã nghỉ" sẽ khoá phụ huynh khỏi app (cổng đăng nhập chỉ mở
-        // cho con "đang học" / "chờ ghi danh") đúng lúc họ cần xem kết quả huỷ.
+        // Trạng thái học viên tự suy từ ghi danh (luật 7): không còn lớp nào đang học và chưa hoàn thành lớp nào → "đã nghỉ".
+        assertThat(student.getStatus()).isEqualTo(StudentStatus.NO_LONGER_STUDYING);
+        verify(studentRepository).save(student);
+    }
+
+    @Test
+    void withdraw_oneOfTwoClasses_keepsTheStudentStudying() {
+        var leaving = row(EnrollmentStatus.ACTIVE);
+        var staying = StudentClass.builder().studentId(STUDENT).classId(CLASS + 1)
+                .registrationDate(LocalDateTime.now().minusDays(10)).status(EnrollmentStatus.ACTIVE).build();
+        when(studentClassRepository.findByStudentIdAndClassId(STUDENT, CLASS)).thenReturn(Optional.of(leaving));
+        when(studentClassRepository.findByStudentId(STUDENT)).thenReturn(List.of(leaving, staying));
+
+        service.withdraw(STUDENT, CLASS, "x", null);
+
         assertThat(student.getStatus()).isEqualTo(StudentStatus.CURRENTLY_STUDYING);
         verify(studentRepository, never()).save(any());
+    }
+
+    @Test
+    void deriveStatus_followsTheLiveFrozenCompletedOrderOfPrecedence() {
+        var live = row(EnrollmentStatus.ACTIVE);
+        var frozen = row(EnrollmentStatus.FROZEN);
+        var withdrawn = row(EnrollmentStatus.WITHDRAWN);
+        var completed = row(EnrollmentStatus.ACTIVE);
+        completed.setCompletionResult(CompletionResult.COMPLETED);
+        var notCompleted = row(EnrollmentStatus.ACTIVE);
+        notCompleted.setCompletionResult(CompletionResult.NOT_COMPLETED);
+
+        assertThat(EnrollmentService.deriveStatus(List.of(live, completed))).isEqualTo(StudentStatus.CURRENTLY_STUDYING);
+        assertThat(EnrollmentService.deriveStatus(List.of(frozen, completed))).isEqualTo(StudentStatus.TEMPORARILY_SUSPENDED);
+        assertThat(EnrollmentService.deriveStatus(List.of(withdrawn, completed))).isEqualTo(StudentStatus.FINISH);
+        // Một lớp đã xong vẫn là ghi danh ACTIVE: chỉ riêng việc đó không giữ học viên ở "đang học".
+        assertThat(EnrollmentService.deriveStatus(List.of(completed))).isEqualTo(StudentStatus.FINISH);
+        assertThat(EnrollmentService.deriveStatus(List.of(notCompleted))).isEqualTo(StudentStatus.NO_LONGER_STUDYING);
+        assertThat(EnrollmentService.deriveStatus(List.of(withdrawn))).isEqualTo(StudentStatus.NO_LONGER_STUDYING);
+    }
+
+    @Test
+    void refreshStudentStatus_aStudentWithoutAnyEnrollmentIsLeftAlone() {
+        student.setStatus(StudentStatus.PENDING_ENROLLMENT);
+        when(studentClassRepository.findByStudentId(STUDENT)).thenReturn(List.of());
+
+        service.refreshStudentStatus(STUDENT);
+
+        assertThat(student.getStatus()).isEqualTo(StudentStatus.PENDING_ENROLLMENT);
+        verify(studentRepository, never()).save(any());
+    }
+
+    @Test
+    void freeze_theOnlyClass_suspendsTheStudent_andUnfreezeBringsThemBack() {
+        var active = row(EnrollmentStatus.ACTIVE);
+        when(studentClassRepository.findByStudentIdAndClassId(STUDENT, CLASS)).thenReturn(Optional.of(active));
+        when(studentClassRepository.findByStudentId(STUDENT)).thenReturn(List.of(active));
+
+        assertThat(service.freeze(STUDENT, CLASS, java.time.LocalDate.now().plusDays(30), "ill", 1)).isTrue();
+        assertThat(student.getStatus()).isEqualTo(StudentStatus.TEMPORARILY_SUSPENDED);
+
+        assertThat(service.unfreeze(STUDENT, CLASS, 1)).isTrue();
+        assertThat(student.getStatus()).isEqualTo(StudentStatus.CURRENTLY_STUDYING);
     }
 
     @Test

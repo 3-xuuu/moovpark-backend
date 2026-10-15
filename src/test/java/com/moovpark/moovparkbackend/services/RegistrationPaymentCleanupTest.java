@@ -29,7 +29,7 @@ class RegistrationPaymentCleanupTest {
     void setUp() {
         intentRepository = mock(TuitionPaymentIntentRepository.class);
         chargeRepository = mock(TuitionChargeRepository.class);
-        cleanup = new RegistrationPaymentCleanup(intentRepository, chargeRepository);
+        cleanup = new RegistrationPaymentCleanup(intentRepository, chargeRepository, mock(VendorLinkCanceller.class));
     }
 
     private TuitionPaymentIntent intent(long id, TuitionPaymentSourceType type, TuitionPaymentIntentStatus status) {

@@ -73,6 +73,9 @@ public class ReportLayoutPdfService {
             case "COMMENT" -> comment(sb, b, c);
             case "AI_HIGHLIGHTS" -> highlights(sb, b, c);
             case "SIGNATURES" -> signatures(sb, b, c);
+            case "RADAR" -> radar(sb, b, c);
+            case "ATTENDANCE" -> attendance(sb, b, c);
+            case "PROGRESS_CHART" -> progress(sb, b, c);
             case "RICH_TEXT" -> richText(sb, b, c);
             case "FOOTER" -> footer(sb, b, c);
             case "PAGE_BREAK" -> sb.append("<div style=\"page-break-after:always;\"></div>");
@@ -104,6 +107,8 @@ public class ReportLayoutPdfService {
         infoRow(sb, c, "PROGRAM", c.d.programName());
         infoRow(sb, c, "TEACHER", c.d.teacherName());
         infoRow(sb, c, "LEVEL", c.d.level());
+        // Hạng chỉ có khi quyền riêng tư cho phép và lớp đủ đông (ReportInsightsService); null thì không hiện gì.
+        if (c.d.rank() != null && c.d.classSize() != null) infoRow(sb, c, "RANK", c.d.rank() + " / " + c.d.classSize());
         sb.append("</table>");
     }
 
@@ -115,13 +120,106 @@ public class ReportLayoutPdfService {
     private void gradeTable(StringBuilder sb, Block b, Ctx c) {
         sectionTitle(sb, b, c, "GRADES");
         if (c.d.items().isEmpty()) return;
+        boolean average = b.columns().contains("classAverage") && c.d.items().stream().anyMatch(r -> r.average() != null);
         sb.append("<table class=\"grid\"><thead><tr><th>").append(system("ITEM", c)).append("</th><th class=\"val\">")
-                .append(system("RESULT", c)).append("</th></tr></thead><tbody>");
+                .append(system("RESULT", c)).append("</th>");
+        if (average) sb.append("<th class=\"val\">").append(system("CLASS_AVG", c)).append("</th>");
+        sb.append("</tr></thead><tbody>");
         for (Row r : c.d.items()) {
             sb.append("<tr><td style=\"padding-").append(c.rtl ? "right" : "left").append(":").append(6 + r.depth() * 14).append("px;\">")
-                    .append(bilingual(r.label(), "", c)).append("</td><td class=\"val\">").append(esc(r.value())).append("</td></tr>");
+                    .append(bilingual(r.label(), "", c)).append("</td><td class=\"val\">").append(esc(r.value())).append("</td>");
+            if (average) sb.append("<td class=\"val\">").append(r.average() == null ? "" : esc(r.average())).append("</td>");
+            sb.append("</tr>");
         }
         sb.append("</tbody></table>");
+    }
+
+    /** Radar các trục (ảnh, không có chữ) + bảng chú giải theo thứ tự trục; có kỳ trước / trung bình lớp thì vẽ thêm. */
+    private void radar(StringBuilder sb, Block b, Ctx c) {
+        List<ReportLayoutData.Axis> axes = c.d.radar();
+        if (axes.isEmpty()) return;
+        sectionTitle(sb, b, c, "RADAR");
+        boolean previous = axes.stream().anyMatch(a -> a.previous() != null);
+        boolean average = axes.stream().anyMatch(a -> a.classAverage() != null);
+        byte[] png = ChartImages.radarPng(axes.stream().map(ReportLayoutData.Axis::value).toList(),
+                previous ? axes.stream().map(ReportLayoutData.Axis::previous).toList() : null,
+                average ? axes.stream().map(ReportLayoutData.Axis::classAverage).toList() : null,
+                colorOf(c), 320);
+        String color = c.doc.theme().colorOrDefault();
+        sb.append("<table class=\"radar\"><tr>");
+        if (png != null) sb.append("<td class=\"radar-img\"><img src=\"").append(ChartImages.dataUri(png)).append("\" /></td>");
+        sb.append("<td><table class=\"grid\"><thead><tr><th>#</th><th>").append(system("ITEM", c)).append("</th>");
+        sb.append("<th class=\"val\">").append(swatch(color)).append(system("CURRENT", c)).append("</th>");
+        if (previous) sb.append("<th class=\"val\">").append(swatch("#9ca3af"))
+                .append(system("PLACEMENT".equals(c.d.radarPreviousKind()) ? "PLACEMENT" : "PREVIOUS", c)).append("</th>");
+        if (average) sb.append("<th class=\"val\">").append(swatch("#f59e0b")).append(system("CLASS_AVG", c)).append("</th>");
+        sb.append("</tr></thead><tbody>");
+        int index = 1;
+        for (ReportLayoutData.Axis a : axes) {
+            sb.append("<tr><td>").append(index++).append("</td><td>").append(bilingual(a.label(), "", c)).append("</td><td class=\"val\">")
+                    .append(percent(a.value())).append("</td>");
+            if (previous) sb.append("<td class=\"val\">").append(a.previous() == null ? "" : percent(a.previous())).append("</td>");
+            if (average) sb.append("<td class=\"val\">").append(a.classAverage() == null ? "" : percent(a.classAverage())).append("</td>");
+            sb.append("</tr>");
+        }
+        sb.append("</tbody></table></td></tr></table>");
+    }
+
+    /** Thanh xếp chồng có mặt / vắng / có phép và số buổi từng loại. */
+    private void attendance(StringBuilder sb, Block b, Ctx c) {
+        ReportLayoutData.Attendance a = c.d.attendance();
+        if (a == null || a.total() == 0) return;
+        sectionTitle(sb, b, c, "ATTENDANCE");
+        sb.append("<table class=\"stack\"><tr>");
+        stackCell(sb, a.present(), a.total(), "#16a34a");
+        stackCell(sb, a.excused(), a.total(), "#f59e0b");
+        stackCell(sb, a.absent(), a.total(), "#dc2626");
+        sb.append("</tr></table><table class=\"legend\"><tr>");
+        legendCell(sb, "#16a34a", system("PRESENT", c) + ": " + a.present());
+        legendCell(sb, "#f59e0b", system("EXCUSED", c) + ": " + a.excused());
+        legendCell(sb, "#dc2626", system("ABSENT", c) + ": " + a.absent());
+        sb.append("</tr></table>");
+    }
+
+    /** Điểm chung của học viên qua các kỳ (cần từ hai kỳ trở lên mới gọi là tiến bộ). */
+    private void progress(StringBuilder sb, Block b, Ctx c) {
+        List<ReportLayoutData.ProgressPoint> points = c.d.progress();
+        if (points.size() < 2) return;
+        sectionTitle(sb, b, c, "PROGRESS");
+        sb.append("<table class=\"bars\">");
+        for (ReportLayoutData.ProgressPoint p : points) {
+            int width = (int) Math.round(Math.max(0, Math.min(1, p.value())) * 100);
+            sb.append("<tr><td class=\"bar-label\">").append(bilingual(p.period(), "", c)).append("</td><td class=\"bar-cell\"><div class=\"bar\" style=\"width:")
+                    .append(width).append("%;\"></div></td><td class=\"bar-val\">").append(percent(p.value())).append("</td></tr>");
+        }
+        sb.append("</table>");
+    }
+
+    private static void stackCell(StringBuilder sb, int part, int total, String color) {
+        if (part <= 0) return;
+        sb.append("<td style=\"width:").append(Math.max(1, Math.round(part * 100.0 / total))).append("%;background:").append(color)
+                .append(";height:14px;\">&#160;</td>");
+    }
+
+    private static void legendCell(StringBuilder sb, String color, String text) {
+        sb.append("<td class=\"sw\" style=\"background:").append(color).append(";\">&#160;</td><td class=\"legend-text\">")
+                .append(text).append("</td>");
+    }
+
+    private static String swatch(String color) {
+        return "<span style=\"color:" + color + ";\">&#9632;</span> ";
+    }
+
+    private static String percent(double value) {
+        return Math.round(Math.max(0, Math.min(1, value)) * 100) + "%";
+    }
+
+    private static java.awt.Color colorOf(Ctx c) {
+        try {
+            return java.awt.Color.decode(c.doc.theme().colorOrDefault());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private void pairs(StringBuilder sb, Block b, Ctx c, List<Row> rows, String defaultTitleKey) {
@@ -156,7 +254,10 @@ public class ReportLayoutPdfService {
         if (b.signers().isEmpty()) return;
         sb.append("<table class=\"sigs\"><tr>");
         for (LayoutDocument.Signer s : b.signers()) {
-            sb.append("<td class=\"sig\"><div class=\"sig-space\"></div><div class=\"sig-line\"></div><div class=\"sig-title\">")
+            String image = s.imageUrl() == null ? null : pdf.resolveImageSrc(s.imageUrl());
+            sb.append("<td class=\"sig\"><div class=\"sig-space\">");
+            if (image != null) sb.append("<img class=\"sig-img\" src=\"").append(esc(image)).append("\" />");
+            sb.append("</div><div class=\"sig-line\"></div><div class=\"sig-title\">")
                     .append(bilingual(s.title(), "", c)).append("</div>");
             if (s.name() != null && !s.name().isBlank()) sb.append("<div class=\"sig-name\">").append(esc(s.name())).append("</div>");
             sb.append("</td>");
@@ -204,8 +305,8 @@ public class ReportLayoutPdfService {
     }
 
     private String system(String key, Ctx c) {
-        String primary = SYSTEM.getOrDefault(c.primary, SYSTEM.get("en")).getOrDefault(key, SYSTEM.get("en").getOrDefault(key, key));
-        String second = c.secondary == null ? null : SYSTEM.getOrDefault(c.secondary, SYSTEM.get("en")).get(key);
+        String primary = lookup(c.primary, key);
+        String second = c.secondary == null ? null : lookupOrNull(c.secondary, key);
         if (second == null || second.equals(primary)) return esc(primary);
         return c.inline ? esc(primary) + " / " + esc(second)
                 : esc(primary) + "<div class=\"sub\">" + esc(second) + "</div>";
@@ -262,19 +363,60 @@ public class ReportLayoutPdfService {
                 + "ul{margin:2px 0 6px 0;padding-" + start + ":18px;}li{margin-bottom:2px;}"
                 + ".rich{margin:10px 0;line-height:1.5;}"
                 + ".sigs{margin-top:26px;}.sig{text-align:center;vertical-align:bottom;width:" + 30 + "%;padding:0 8px;}"
+                + ".sig-img{max-height:46px;max-width:140px;}"
+                + ".radar td{vertical-align:top;}.radar-img{width:44%;}.radar-img img{width:100%;}"
+                + ".stack{margin:2px 0 4px 0;}.legend{margin-bottom:6px;}.legend td{border:none;padding:0 4px;}.sw{width:12px;height:12px;}"
+                + ".bars td{padding:3px 6px;}.bar-label{width:26%;}.bar-cell{width:60%;}.bar{height:10px;background:" + color + ";}.bar-val{width:14%;text-align:" + end + ";font-weight:bold;}"
                 + ".sig-space{height:48px;}.sig-line{border-top:1px solid #111827;}.sig-title{font-weight:bold;margin-top:3px;}.sig-name{margin-top:2px;}"
                 + ".footer{margin-top:18px;font-size:" + (base * 0.85) + "px;color:#9ca3af;text-align:" + end + ";}";
     }
 
     private record Ctx(LayoutDocument doc, ReportLayoutData d, String primary, String secondary, boolean inline, boolean rtl) {
         String fallback(String key) {
-            return SYSTEM.getOrDefault(primary, SYSTEM.get("en")).getOrDefault(key, SYSTEM.get("en").getOrDefault(key, key));
+            return lookup(primary, key);
         }
+    }
+
+    /** Nhãn hệ thống theo ngôn ngữ; thiếu thì rơi về tiếng Anh, rồi chính khoá. */
+    private static String lookup(String lang, String key) {
+        String value = lookupOrNull(lang, key);
+        return value != null ? value : lookupOrNull("en", key) != null ? lookupOrNull("en", key) : key;
+    }
+
+    private static String lookupOrNull(String lang, String key) {
+        String value = SYSTEM.getOrDefault(lang, SYSTEM.get("en")).get(key);
+        return value != null ? value : EXTRA.getOrDefault(lang, EXTRA.get("en")).get(key);
     }
 
     // ───────────────────────── chữ hệ thống ─────────────────────────
 
     /** Nhãn cố định của renderer (không thuộc dữ liệu trung tâm) theo ngôn ngữ; ngôn ngữ lạ → tiếng Anh. */
+    private static final Map<String, Map<String, String>> EXTRA = Map.of(
+            "en", Map.ofEntries(Map.entry("RADAR", "Skills radar"), Map.entry("CURRENT", "This period"), Map.entry("PREVIOUS", "Previous"),
+                    Map.entry("PLACEMENT", "Placement test"), Map.entry("CLASS_AVG", "Class average"), Map.entry("ATTENDANCE", "Attendance"), Map.entry("PRESENT", "Present"),
+                    Map.entry("ABSENT", "Absent"), Map.entry("EXCUSED", "Excused"), Map.entry("PROGRESS", "Progress over time"), Map.entry("RANK", "Rank")),
+            "vi", Map.ofEntries(Map.entry("RADAR", "Biểu đồ năng lực"), Map.entry("CURRENT", "Kỳ này"), Map.entry("PREVIOUS", "Kỳ trước"),
+                    Map.entry("PLACEMENT", "Đầu vào"), Map.entry("CLASS_AVG", "Trung bình lớp"), Map.entry("ATTENDANCE", "Chuyên cần"), Map.entry("PRESENT", "Có mặt"),
+                    Map.entry("ABSENT", "Vắng"), Map.entry("EXCUSED", "Có phép"), Map.entry("PROGRESS", "Tiến bộ qua các kỳ"), Map.entry("RANK", "Xếp hạng")),
+            "zh", Map.ofEntries(Map.entry("RADAR", "能力雷达"), Map.entry("CURRENT", "本期"), Map.entry("PREVIOUS", "上一期"),
+                    Map.entry("PLACEMENT", "入学测试"), Map.entry("CLASS_AVG", "班级平均"), Map.entry("ATTENDANCE", "出勤"), Map.entry("PRESENT", "出席"),
+                    Map.entry("ABSENT", "缺席"), Map.entry("EXCUSED", "请假"), Map.entry("PROGRESS", "各期进步"), Map.entry("RANK", "排名")),
+            "th", Map.ofEntries(Map.entry("RADAR", "เรดาร์ทักษะ"), Map.entry("CURRENT", "ช่วงนี้"), Map.entry("PREVIOUS", "ช่วงก่อน"),
+                    Map.entry("PLACEMENT", "ทดสอบก่อนเรียน"), Map.entry("CLASS_AVG", "ค่าเฉลี่ยของชั้น"), Map.entry("ATTENDANCE", "การเข้าเรียน"), Map.entry("PRESENT", "มาเรียน"),
+                    Map.entry("ABSENT", "ขาด"), Map.entry("EXCUSED", "ลา"), Map.entry("PROGRESS", "ความก้าวหน้าตามช่วง"), Map.entry("RANK", "อันดับ")),
+            "id", Map.ofEntries(Map.entry("RADAR", "Radar keterampilan"), Map.entry("CURRENT", "Periode ini"), Map.entry("PREVIOUS", "Sebelumnya"),
+                    Map.entry("PLACEMENT", "Tes penempatan"), Map.entry("CLASS_AVG", "Rata-rata kelas"), Map.entry("ATTENDANCE", "Kehadiran"), Map.entry("PRESENT", "Hadir"),
+                    Map.entry("ABSENT", "Absen"), Map.entry("EXCUSED", "Izin"), Map.entry("PROGRESS", "Kemajuan antarperiode"), Map.entry("RANK", "Peringkat")),
+            "ms", Map.ofEntries(Map.entry("RADAR", "Radar kemahiran"), Map.entry("CURRENT", "Tempoh ini"), Map.entry("PREVIOUS", "Sebelumnya"),
+                    Map.entry("PLACEMENT", "Ujian penempatan"), Map.entry("CLASS_AVG", "Purata kelas"), Map.entry("ATTENDANCE", "Kehadiran"), Map.entry("PRESENT", "Hadir"),
+                    Map.entry("ABSENT", "Tidak hadir"), Map.entry("EXCUSED", "Cuti"), Map.entry("PROGRESS", "Kemajuan antara tempoh"), Map.entry("RANK", "Kedudukan")),
+            "fr", Map.ofEntries(Map.entry("RADAR", "Radar de compétences"), Map.entry("CURRENT", "Cette période"), Map.entry("PREVIOUS", "Précédente"),
+                    Map.entry("PLACEMENT", "Test de niveau"), Map.entry("CLASS_AVG", "Moyenne de la classe"), Map.entry("ATTENDANCE", "Assiduité"), Map.entry("PRESENT", "Présent"),
+                    Map.entry("ABSENT", "Absent"), Map.entry("EXCUSED", "Excusé"), Map.entry("PROGRESS", "Progression par période"), Map.entry("RANK", "Rang")),
+            "ar", Map.ofEntries(Map.entry("RADAR", "مخطط المهارات"), Map.entry("CURRENT", "هذه الفترة"), Map.entry("PREVIOUS", "السابقة"),
+                    Map.entry("PLACEMENT", "اختبار تحديد المستوى"), Map.entry("CLASS_AVG", "متوسط الصف"), Map.entry("ATTENDANCE", "الحضور"), Map.entry("PRESENT", "حاضر"),
+                    Map.entry("ABSENT", "غائب"), Map.entry("EXCUSED", "بعذر"), Map.entry("PROGRESS", "التقدم عبر الفترات"), Map.entry("RANK", "الترتيب")));
+
     private static final Map<String, Map<String, String>> SYSTEM = Map.of(
             "en", sys("Report card", "Student", "Class", "Program", "Teacher", "Level", "Assessment", "Item", "Result", "Classification", "Teacher's comment", "Strengths", "Areas to improve", "Next steps"),
             "vi", sys("Học bạ", "Học viên", "Lớp", "Chương trình", "Giáo viên", "Trình độ", "Kết quả đánh giá", "Nội dung", "Kết quả", "Xếp loại", "Nhận xét của giáo viên", "Điểm mạnh", "Cần cải thiện", "Bước tiếp theo"),

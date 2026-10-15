@@ -108,6 +108,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
     private final AcademicPolicyService academicPolicyService;
     private final com.moovpark.moovparkbackend.repositories.RenewalOfferRepository renewalOfferRepository;
+    private final com.moovpark.moovparkbackend.services.WinbackService winbackService;
 
     /** Đơn đã duyệt giữ chỗ bao lâu để chờ tiền (giờ). Mặc định 72; chính sách học vụ theo trung tâm thay thế ở H3. */
     @Value("${app.registration.seat-hold-hours:72}")
@@ -686,6 +687,42 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         log.info("Seat hold extended: registration={}, until={}", requestId, request.getHoldExpiresAt());
     }
 
+    @Override
+    @Transactional
+    public Integer enrollWithoutPayment(Integer studentId, Integer classId, String reason, Integer actorUserId) {
+        Student student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        Integer classRootId = resolveRootTenantId(clazz.getPartnerId());
+        if (student.getRootTenantId() == null || !student.getRootTenantId().equals(classRootId)) {
+            throw new ResourceNotFoundException("Class not found.");
+        }
+        if (clazz.getClosedAt() != null) {
+            throw new BusinessException("This class is closed and no longer accepts new registrations.");
+        }
+        if (registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(studentId, classId, RegistrationStatus.WITHOUT_SEAT)) {
+            throw new BusinessException("Student has already registered for this class.");
+        }
+        Integer ownerNode = clazz.getPartnerId();
+        var request = RegistrationRequest.builder()
+                .studentId(studentId).classId(classId).parentId(student.getParentId()).partnerId(ownerNode)
+                .status(RegistrationStatus.PENDING).requestedAt(LocalDateTime.now())
+                .note(reason == null || reason.isBlank() ? null : reason.strip())
+                .build();
+        snapshotAcademicTerms(request, clazz);
+        request = registrationRepository.save(request);
+
+        // Cùng đường duyệt như mọi đơn: kiểm sĩ số (khoá dòng lớp) và quota; rồi xác nhận với hoá đơn 0 đồng.
+        approve(request.getId(), ownerNode);
+        var locked = findOwnedRequestForUpdate(request.getId(), ownerNode);
+        applyConfirmedPayment(locked, ownerNode,
+                new InvoiceContent(BigDecimal.ZERO, reason, null, false, null, null, null, null),
+                new PaymentEvidence(null, null, null, null, null, null, actorUserId, null), true);
+        log.info("Registration without payment: id={}, student={}, class={}", locked.getId(), studentId, classId);
+        return locked.getId();
+    }
+
     /**
      * Huỷ registration đã CONFIRMED (student nghỉ học giữa chừng).
      * <p>
@@ -1029,6 +1066,13 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             return false;
         }
 
+        // Phiếu thu còn DUE của đơn (nếu có) phải khoá TRƯỚC khi khoá registration — cùng thứ tự charge → registration với luồng
+        // tay (confirmInvoice) và luồng phiếu thu (TuitionChargeServiceImpl). Trả bằng link riêng của đơn mà phiếu thu vẫn DUE thì
+        // app phụ huynh còn hiện "khoản cần trả" cho khoản đã thu.
+        var dueCharge = tuitionChargeRepository
+                .findByRegistrationRequestIdAndStatusForUpdate(intent.getSourceRefId(), TuitionChargeStatus.DUE)
+                .orElse(null);
+
         // Khoá registration TRƯỚC khi confirm — chống race với luồng tay
         // (confirmInvoice) cùng transition PAID→CONFIRMED 1 đơn (xem
         // RegistrationRequestRepository.findByIdForUpdate javadoc).
@@ -1050,8 +1094,16 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         InvoiceContent content = new InvoiceContent(intent.getAmount(), intent.getNote(), intent.getSessions(),
                 intent.getInvoiceRequested(), intent.getCompanyName(), intent.getTaxCode(),
                 intent.getInvoiceAddress(), intent.getInvoiceEmail());
-        applyConfirmedPayment(registration, intent.getPartnerId(), content,
+        Invoice invoice = applyConfirmedPayment(registration, intent.getPartnerId(), content,
                 PaymentEvidence.online(provider, transactionId, intent.getGatewayPartnerId()), true);
+        if (dueCharge != null) {
+            dueCharge.setStatus(TuitionChargeStatus.PAID);
+            dueCharge.setPaidAt(LocalDateTime.now());
+            dueCharge.setInvoiceId(invoice.getId());
+            tuitionChargeRepository.save(dueCharge);
+            log.info("Tuition charge {} settled via the registration payment link (registration={})",
+                    dueCharge.getId(), registration.getId());
+        }
 
         // PHẢI đặt PAID SAU applyConfirmedPayment: nó huỷ mọi link PENDING của đơn, gồm cả link đang được áp này
         // (cùng một entity trong persistence context) — giá trị cuối cùng phải là PAID.
@@ -1275,6 +1327,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         registration.confirmPayment();
         registrationRepository.save(registration);
         leadFunnelService.markEnrolled(registration.getLeadId());
+        // Cựu học viên vào lớp lại sau một chiến dịch mời quay lại: ghi nhận để báo cáo hiệu quả chiến dịch.
+        winbackService.markReturned(registration.getStudentId(), registration.getId());
 
         // Đơn đã thu tiền → mọi link thanh toán còn chờ của đơn (và của phiếu thu) hết nghĩa. Không huỷ thì app
         // phụ huynh vẫn hiện "khoản cần trả", và trả thêm lần nữa là tiền vào cổng mà không có hoá đơn (B3).

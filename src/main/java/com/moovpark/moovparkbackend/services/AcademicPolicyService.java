@@ -164,7 +164,9 @@ public class AcademicPolicyService {
         checkNonNegative(policy, "attendance", "excusedNoticeHours");
         checkNonNegative(policy, "completion", "minAttendancePct", "autoCloseDays");
         checkPercent(policy, "completion", "minAttendancePct");
-        checkNonNegative(policy, "renewal", "windowDaysBeforeEnd", "priorityHoldDays", "lowBalanceThreshold");
+        checkNonNegative(policy, "renewal", "windowDaysBeforeEnd", "priorityHoldDays", "lowBalanceThreshold",
+                "earlyBirdPercent", "earlyBirdDaysBeforeEnd");
+        checkPercent(policy, "renewal", "earlyBirdPercent");
         JsonNode leftover = policy.path("completion").path("leftoverRule");
         if (!leftover.isMissingNode() && !List.of("KEEP", "FORFEIT", "CARRY_TO_NEXT").contains(leftover.asText())) {
             throw new BusinessException("POLICY_INVALID", "completion.leftoverRule must be KEEP, FORFEIT or CARRY_TO_NEXT.");
@@ -184,7 +186,34 @@ public class AcademicPolicyService {
                 }
             }
         }
+        validateGuarantee(policy.path("guarantee"));
         validateReportSettings(policy.path("reportSettings"));
+    }
+
+    /** Cam kết đầu ra của khoá (L4): bật / tắt, ngưỡng điều kiện, hạn nộp kết quả, hạn dùng quyền học lại. */
+    private static void validateGuarantee(JsonNode guarantee) {
+        if (guarantee.isMissingNode() || guarantee.isNull()) return;
+        if (!guarantee.isObject()) throw new BusinessException("POLICY_INVALID", "guarantee must be an object.");
+        if (guarantee.has("enabled") && !guarantee.get("enabled").isBoolean()) {
+            throw new BusinessException("POLICY_INVALID", "guarantee.enabled must be true or false.");
+        }
+        checkNonNegative(guarantee, "", "minAttendancePct", "minHomeworkPct", "resultDeadlineMonths", "retakeValidDays");
+        for (String key : new String[]{"minAttendancePct", "minHomeworkPct"}) {
+            if (guarantee.has(key) && guarantee.get(key).asInt() > 100) {
+                throw new BusinessException("POLICY_INVALID", "guarantee." + key + " must be between 0 and 100.");
+            }
+        }
+        JsonNode codes = guarantee.path("requiredClassificationCodes");
+        if (!codes.isMissingNode() && !codes.isNull()) {
+            if (!codes.isArray() || codes.size() > 20) {
+                throw new BusinessException("POLICY_INVALID", "guarantee.requiredClassificationCodes must be a list of at most 20 level codes.");
+            }
+            for (JsonNode code : codes) {
+                if (!code.isTextual() || code.asText().isBlank() || code.asText().length() > 40) {
+                    throw new BusinessException("POLICY_INVALID", "guarantee.requiredClassificationCodes must contain non-empty level codes.");
+                }
+            }
+        }
     }
 
     private static void validateReportSettings(JsonNode settings) {
@@ -216,9 +245,9 @@ public class AcademicPolicyService {
     }
 
     private static void checkNonNegative(JsonNode policy, String group, String... keys) {
-        JsonNode node = policy.path(group);
+        JsonNode node = group.isEmpty() ? policy : policy.path(group);
         for (String key : keys) if (node.has(key) && (!node.get(key).isIntegralNumber() || node.get(key).asInt() < 0)) {
-            throw new BusinessException("POLICY_INVALID", group + "." + key + " must be a non-negative integer.");
+            throw new BusinessException("POLICY_INVALID", (group.isEmpty() ? "guarantee" : group) + "." + key + " must be a non-negative integer.");
         }
     }
 

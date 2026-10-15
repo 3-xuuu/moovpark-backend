@@ -94,6 +94,17 @@ public interface PeriodReportRepository extends JpaRepository<PeriodReport, Inte
                                                @Param("rootTenantId") Integer rootTenantId,
                                                @Param("now") LocalDateTime now);
 
+    /** Phiếu đã phát hành của một lớp trong một kỳ — nguồn trung bình lớp và xếp hạng (luật 11). */
+    @Query("""
+            SELECT r FROM PeriodReport r
+            WHERE r.classId = :classId AND r.periodId = :periodId
+              AND r.deletedAt IS NULL AND r.notReleased = FALSE
+              AND r.publishedRevisionNo IS NOT NULL AND r.releasedAt IS NOT NULL AND r.releasedAt <= :now
+            """)
+    List<PeriodReport> findReleasedByClassAndPeriod(@Param("classId") Integer classId,
+                                                    @Param("periodId") Integer periodId,
+                                                    @Param("now") LocalDateTime now);
+
     /** Cùng điều kiện trên cho học viên có kỳ kết thúc trước {@code before} — nguồn "kỳ trước" (luật 7). */
     @Query("""
             SELECT r FROM PeriodReport r

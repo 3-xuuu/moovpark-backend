@@ -55,6 +55,7 @@ public class PeriodReportController {
     private final PeriodReportGridService gridService;
     private final com.moovpark.moovparkbackend.services.ReportLayoutService layoutService;
     private final com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService layoutPdfService;
+    private final com.moovpark.moovparkbackend.services.ReportInsightsService insightsService;
 
     // ─── Soạn ───
 
@@ -199,6 +200,15 @@ public class PeriodReportController {
     @GetMapping("/api/academic-periods/{periodId}/report-progress")
     public List<ProgressClass> progress(@PathVariable Integer periodId, @AuthenticationPrincipal User user) {
         return reportService.progress(periodId, actorOf(user));
+    }
+
+    @PreAuthorize(REVIEWERS)
+    @Operation(summary = "[WEB] Compare classes, teachers or branches in a period by released report cards (average result, promotion rate)")
+    @GetMapping("/api/academic-periods/{periodId}/report-compare")
+    public List<com.moovpark.moovparkbackend.services.ReportInsightsService.CompareRow> compare(
+            @PathVariable Integer periodId, @RequestParam(defaultValue = "class") String groupBy, @AuthenticationPrincipal User user) {
+        ReportActor actor = actorOf(user);
+        return insightsService.compare(periodId, groupBy, actor.rootTenantId(), actor.branchId());
     }
 
     @PreAuthorize(REVIEWERS)

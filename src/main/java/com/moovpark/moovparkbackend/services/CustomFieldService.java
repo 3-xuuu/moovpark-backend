@@ -33,11 +33,12 @@ public class CustomFieldService {
     private final CustomFieldDefRepository repository;
     private final StudentRepository studentRepository;
     private final AttendanceRepository attendanceRepository;
+    private final HomeworkStatsService homeworkStats;
 
     public static final Set<String> AUTO_SOURCES = Set.of(
             "student.full_name", "student.date_of_birth",
             "attendance.present_pct", "attendance.present_count", "attendance.absent_count",
-            "attendance.excused_count", "attendance.sessions_count");
+            "attendance.excused_count", "attendance.sessions_count", "homework.submitted_pct");
 
     @Transactional(readOnly = true)
     public List<FieldDto> list(Integer rootId, boolean includeInactive) {
@@ -151,6 +152,8 @@ public class CustomFieldService {
             }
         }
         long sessions = present + absent + excused;
+        java.math.BigDecimal homeworkPct = defs.stream().anyMatch(d -> "homework.submitted_pct".equals(d.getSource()))
+                ? homeworkStats.submittedPct(report.getClassId(), report.getStudentId(), period.getStartDate(), period.getEndDate()) : null;
         Map<String, Object> values = report.getCustomFields() == null
                 ? new LinkedHashMap<>() : new LinkedHashMap<>(report.getCustomFields());
         for (CustomFieldDef def : defs) {
@@ -164,6 +167,7 @@ public class CustomFieldService {
                 case "attendance.present_pct" -> present + absent == 0 ? null
                         : java.math.BigDecimal.valueOf(present * 100).divide(java.math.BigDecimal.valueOf(present + absent), 2,
                         java.math.RoundingMode.HALF_UP);
+                case "homework.submitted_pct" -> homeworkPct;
                 default -> null;
             };
             if (value == null) values.remove(def.getCode()); else values.put(def.getCode(), value);

@@ -25,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -39,6 +40,11 @@ import java.util.*;
 public class RenewalOfferService {
 
     static final int DEFAULT_PRIORITY_HOLD_DAYS = 14;
+    /** Nhận đề nghị chậm nhất ngần ấy ngày trước ngày bế giảng lớp cũ thì được ưu đãi đăng ký sớm. */
+    static final int DEFAULT_EARLY_BIRD_DAYS_BEFORE_END = 7;
+
+    /** Ưu đãi đăng ký sớm theo chính sách: giảm {@code percent}% nếu nhận đề nghị tới hết ngày {@code until}. */
+    public record EarlyBird(int percent, LocalDate until) {}
 
     private final RenewalOfferRepository offerRepository;
     private final ClassRepository classRepository;
@@ -162,6 +168,12 @@ public class RenewalOfferService {
             throw new BusinessException("OFFER_EXPIRED", "This offer is no longer open.");
         }
         ClassEntity to = classRepository.findById(offer.getToClassId()).orElseThrow();
+        // Chụp ưu đãi đăng ký sớm NGAY lúc nhận: chính sách đổi sau đó, hay hạn trôi qua trong lúc staff sinh phiếu thu,
+        // không được đổi cái phụ huynh đã thấy trên thẻ đề nghị.
+        classRepository.findById(offer.getFromClassId())
+                .flatMap(from -> earlyBirdFor(from, to, offer.getRootTenantId()))
+                .filter(eb -> !LocalDate.now().isAfter(eb.until()))
+                .ifPresent(eb -> offer.setEarlyBirdPercent(eb.percent()));
         offer.setStatus(RenewalOfferStatus.ACCEPTED);
         offer.setRespondedAt(LocalDateTime.now());
         offerRepository.saveAndFlush(offer);
@@ -199,6 +211,21 @@ public class RenewalOfferService {
     }
 
     // ───────────────────────── nội bộ ─────────────────────────
+
+    /**
+     * Ưu đãi đăng ký sớm của chính sách (gốc → chi nhánh → khoá của lớp đích): {@code renewal.earlyBirdPercent} (0 = tắt) và
+     * {@code renewal.earlyBirdDaysBeforeEnd}. Hạn tính từ ngày bế giảng của LỚP CŨ; lớp cũ không có ngày bế giảng (lớp liên tục)
+     * thì không có ưu đãi vì không có mốc để so.
+     */
+    public Optional<EarlyBird> earlyBirdFor(ClassEntity from, ClassEntity to, Integer rootId) {
+        if (from == null || to == null || from.getEndDate() == null) return Optional.empty();
+        Integer branch = branchOf(to, rootId);
+        int percent = academicPolicies.intValue(rootId, branch, to.getCourseId(), "renewal", "earlyBirdPercent", 0);
+        if (percent <= 0 || percent > 100) return Optional.empty();
+        int days = academicPolicies.intValue(rootId, branch, to.getCourseId(), "renewal", "earlyBirdDaysBeforeEnd",
+                DEFAULT_EARLY_BIRD_DAYS_BEFORE_END);
+        return Optional.of(new EarlyBird(percent, from.getEndDate().minusDays(Math.max(0, days))));
+    }
 
     /** Đóng đề nghị và nhả chỗ: mời người đầu hàng chờ nếu lớp đích có chỗ trống. */
     private void close(RenewalOffer offer, RenewalOfferStatus status, String declineReason) {
@@ -238,11 +265,20 @@ public class RenewalOfferService {
         ClassEntity to = classRepository.findById(o.getToClassId()).orElse(null);
         String courseTitle = to == null || to.getCourseId() == null ? null
                 : courseRepository.findById(to.getCourseId()).map(c -> c.getTitle()).orElse(null);
+        // Đề nghị còn mở: ưu đãi tính theo chính sách hiện hành (còn hạn mới hiện); đã nhận: số đã chụp lúc nhận.
+        Integer earlyPercent = o.getEarlyBirdPercent();
+        LocalDate earlyUntil = null;
+        if (o.getStatus() == RenewalOfferStatus.OFFERED) {
+            EarlyBird live = earlyBirdFor(from, to, o.getRootTenantId())
+                    .filter(eb -> !LocalDate.now().isAfter(eb.until())).orElse(null);
+            earlyPercent = live == null ? null : live.percent();
+            earlyUntil = live == null ? null : live.until();
+        }
         return new OfferDto(o.getId(), o.getStudentId(), student == null ? null : student.getFullName(),
                 o.getFromClassId(), from == null ? null : from.getClassName(),
                 o.getToClassId(), to == null ? null : to.getClassName(), courseTitle,
                 o.getStatus(), o.getOfferedAt(), o.getPriorityHoldUntil(), o.getRespondedAt(),
-                o.getRegistrationRequestId(), o.getNote());
+                o.getRegistrationRequestId(), o.getNote(), earlyPercent, earlyUntil);
     }
 
     private RenewalOffer ownedOffer(Integer offerId, Integer rootId, Integer branchId) {

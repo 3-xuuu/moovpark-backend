@@ -63,6 +63,8 @@ public class ClassEndService {
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
+    private final EnrollmentService enrollmentService;
+    private final OutputGuaranteeService guaranteeService;
 
     /** Mở đợt rà soát cho lớp theo khoá đã qua ngày kết thúc. Idempotent. @return số đợt mới mở */
     @Transactional
@@ -173,6 +175,11 @@ public class ClassEndService {
                         .actorUserId(actorUserId).registrationRequestId(sc.getRegistrationRequestId()).build());
             }
             if (previous != result) notifyParent(sc, clazz, rootId, result);
+            // Lớp đã xong vẫn là ghi danh ACTIVE; kết quả cuối khoá quyết định học viên là "đã học xong" hay "đã nghỉ".
+            enrollmentService.refreshStudentStatus(sc.getStudentId());
+            // Cam kết đầu ra (nếu khoá bật): học viên hoàn thành được theo dõi kết quả đầu ra; bị chốt lại thành chưa hoàn thành thì bỏ.
+            if (result == CompletionResult.COMPLETED) guaranteeService.track(clazz, rootId, row);
+            else guaranteeService.discardTracking(sc.getStudentId(), classId);
             if (forfeitLeftover) {
                 sessionLedgerService.forfeitRemaining(sc.getStudentId(), classId, "End of course: leftover sessions forfeited",
                         actorUserId, null);
@@ -245,7 +252,8 @@ public class ClassEndService {
             rows.add(new StudentEndRow(sc.getStudentId(), student == null ? null : student.getFullName(), attended, excused,
                     held, pct, meets, suggested, sc.getCompletionResult(), sc.getCompletedAt(), overridden,
                     report == null ? null : report.status(),
-                    report == null || report.levels().isEmpty() ? null : report.levels().get(0), meetsAssessment));
+                    report == null || report.levels().isEmpty() ? null : report.levels().get(0), meetsAssessment,
+                    report != null && "APPROVED".equals(report.status()) ? report.promote() : null));
         }
         rows.sort(Comparator.comparing(StudentEndRow::studentName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         ClassEndReview r = reviewRepository.findByClassId(clazz.getId()).orElse(null);
@@ -254,8 +262,24 @@ public class ClassEndService {
                 minPct, held, rows, checklist(clazz, r, rows), requireReport, requiredCodes);
     }
 
-    /** Phiếu kỳ ở kỳ cuối của lớp: trạng thái + các mức xếp loại engine đã tính (rỗng khi phiếu không theo khung). */
-    record FinalReport(String status, List<String> levels) {}
+    /**
+     * Phiếu kỳ ở kỳ cuối của lớp: trạng thái + các mức xếp loại engine đã tính (rỗng khi phiếu không theo khung). {@code promote}:
+     * xem {@link #promoteOf}; null khi khung không dùng cờ lên level.
+     */
+    record FinalReport(String status, List<String> levels, Boolean promote) {}
+
+    /**
+     * Đề xuất lên level theo xếp loại của phiếu kỳ cuối ĐÃ DUYỆT, mỗi học viên một giá trị: true = lên khoá tiếp, false = học lại.
+     * Học viên không có phiếu duyệt hoặc khung không dùng cờ {@code promote} không có mặt trong kết quả.
+     */
+    @Transactional(readOnly = true)
+    public Map<Integer, Boolean> promotions(Integer classId) {
+        Map<Integer, Boolean> out = new HashMap<>();
+        finalReports(classId).forEach((studentId, report) -> {
+            if ("APPROVED".equals(report.status()) && report.promote() != null) out.put(studentId, report.promote());
+        });
+        return out;
+    }
 
     /**
      * Yêu cầu theo phiếu kỳ cuối của policy: {@code requireFinalReport} hoặc có {@code requiredClassificationCodes} thì học viên
@@ -272,19 +296,45 @@ public class ClassEndService {
     private Map<Integer, FinalReport> finalReports(Integer classId) {
         @SuppressWarnings("unchecked")
         List<Object[]> rows = entityManager.createNativeQuery("""
-                SELECT DISTINCT ON (pr.student_id) pr.student_id, pr.status, pr.framework_results
+                SELECT DISTINCT ON (pr.student_id) pr.student_id, pr.status, pr.framework_results, af.definition
                 FROM period_reports pr JOIN academic_periods ap ON ap.id = pr.period_id
+                LEFT JOIN assessment_frameworks af ON af.id = pr.framework_id
                 WHERE pr.class_id = :classId AND pr.deleted_at IS NULL
                 ORDER BY pr.student_id, ap.end_date DESC, pr.id DESC
                 """).setParameter("classId", classId).getResultList();
         Map<Integer, FinalReport> out = new HashMap<>();
         for (Object[] r : rows) {
-            out.put(((Number) r[0]).intValue(), new FinalReport((String) r[1], levelsOf((String) r[2])));
+            out.put(((Number) r[0]).intValue(),
+                    new FinalReport((String) r[1], levelsOf((String) r[2]), promoteOf((String) r[2], (String) r[3])));
         }
         return out;
     }
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /**
+     * Đề xuất lên level: chỉ có nghĩa khi khung có ít nhất một mức xếp loại đặt {@code promote: true}. Khi đó true nếu học viên đạt
+     * một mức có cờ này, false nếu không. Khung không dùng cờ (hoặc phiếu không theo khung) → null để người gọi quay về xét hoàn
+     * thành / chưa hoàn thành.
+     */
+    static Boolean promoteOf(String frameworkResults, String frameworkDefinition) {
+        if (frameworkResults == null || frameworkResults.isBlank() || frameworkDefinition == null || frameworkDefinition.isBlank()) {
+            return null;
+        }
+        try {
+            boolean usesPromote = false;
+            for (var set : JSON.readTree(frameworkDefinition).path("classifications")) {
+                for (var rule : set.path("rules")) usesPromote |= rule.path("promote").asBoolean(false);
+            }
+            if (!usesPromote) return null;
+            for (var node : JSON.readTree(frameworkResults).path("classifications")) {
+                if (node.path("promote").asBoolean(false)) return true;
+            }
+            return false;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return null;
+        }
+    }
 
     /** Mức xếp loại trong {@code framework_results.classifications}; JSON hỏng hoặc thiếu → rỗng. */
     static List<String> levelsOf(String frameworkResults) {

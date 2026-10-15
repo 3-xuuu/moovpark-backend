@@ -44,6 +44,9 @@ public class AuthServiceImpl implements AuthService {
      * chặn, trừ khi con đã được chốt kết quả cuối khoá hoặc đang có đề nghị tái tục (L5, xem
      * {@code StudentRepository#existsFormerStudentWithAccess}).
      */
+    /** Phụ huynh có tín dụng rút lớp / huỷ lớp trong ngần này tháng vẫn đăng nhập được để dùng tín dụng. */
+    private static final int FORMER_PARENT_CREDIT_MONTHS = 12;
+
     private static final java.util.Set<String> PARENT_LOGIN_STATUSES = java.util.Set.of(
             com.moovpark.moovparkbackend.models.enums.StudentStatus.CURRENTLY_STUDYING,
             com.moovpark.moovparkbackend.models.enums.StudentStatus.PENDING_ENROLLMENT);
@@ -417,7 +420,8 @@ public class AuthServiceImpl implements AuthService {
 
         boolean hasStudying = studentRepository.existsByParentIdAndStatusIn(parent.getId(), PARENT_LOGIN_STATUSES)
                 // L5: phụ huynh cũ vẫn vào được để xem kết quả / chứng chỉ và nhận đề nghị học tiếp.
-                || studentRepository.existsFormerStudentWithAccess(parent.getId(), java.time.LocalDateTime.now());
+                || studentRepository.existsFormerStudentWithAccess(parent.getId(), java.time.LocalDateTime.now(),
+                        java.time.LocalDateTime.now().minusMonths(FORMER_PARENT_CREDIT_MONTHS));
         if (!hasStudying) {
             return LoginResult.fail("No students currently studying.", "NO_ACTIVE_STUDENTS");
         }

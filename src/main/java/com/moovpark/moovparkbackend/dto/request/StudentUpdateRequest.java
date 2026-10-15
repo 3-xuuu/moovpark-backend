@@ -29,5 +29,8 @@ public record StudentUpdateRequest(
          */
         Integer branchId,
 
-        List<StudentResponse.DescriptionItem> descriptions
+        List<StudentResponse.DescriptionItem> descriptions,
+
+        /** Đồng ý nhận ưu đãi của phụ huynh (nguồn STAFF). {@code null} = không đổi. */
+        Boolean parentMarketingConsent
 ) {}

@@ -57,6 +57,7 @@ public class StudentServiceImpl implements StudentService {
     private final DelegationGuard delegationGuard;
     private final com.moovpark.moovparkbackend.services.ParentProvisioningService parentProvisioningService;
     private final com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
+    private final com.moovpark.moovparkbackend.services.WinbackService winbackService;
 
     /** Chủ tài khoản zone cần uỷ quyền; staff vận hành tại zone dùng quyền theo role. */
     private void assertStudentDelegation(ScopeInfo scope, StudentAccessContext context) {
@@ -215,7 +216,8 @@ public class StudentServiceImpl implements StudentService {
                 student.getParent() != null ? student.getParent().getAddress() : null,
                 student.getStudentClasses().stream().map(StudentClass::getClassId).toList(),
                 student.getBranchId(),
-                descriptions
+                descriptions,
+                student.getParent() != null ? student.getParent().isMarketingConsent() : null
         );
     }
 
@@ -243,6 +245,10 @@ public class StudentServiceImpl implements StudentService {
         //   -> PARTNER (zone) tao HS thi rootTenantId phai la PARENT cua zone
         //      (= Complex/Center), KHONG phai zone id. Student luon vao pool root.
         int parentId = resolveParent(request, scope.rootTenantId());
+        // Đồng ý nhận ưu đãi ghi nhận tại quầy: chỉ "có" mới ghi, không bao giờ rút lại lựa chọn phụ huynh đã bật trong app.
+        if (Boolean.TRUE.equals(request.marketingConsent())) {
+            winbackService.setConsent(parentId, true, "STAFF");
+        }
         // Center nhà (P5): zone tạo -> nhà = chính zone; root tạo -> theo selector
         //   (validate là chi nhánh con của root), bỏ trống -> null (HS cấp chuỗi).
         Integer branchId = resolveHomeBranch(scope, request.branchId());
@@ -323,6 +329,9 @@ public class StudentServiceImpl implements StudentService {
         student.setBranchId(resolveHomeBranch(scope, request.branchId()));
 
         updateParentInfo(student.getParent(), request);
+        if (request.parentMarketingConsent() != null && student.getParent() != null) {
+            winbackService.setConsent(student.getParent().getId(), request.parentMarketingConsent(), "STAFF");
+        }
 
         log.info("Student updated: id={}, branchId={}", request.id(), student.getBranchId());
     }

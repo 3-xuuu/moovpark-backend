@@ -42,6 +42,32 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
      */
     List<Invoice> findByRegistrationRequestIdIn(List<Integer> registrationRequestIds);
 
+    /**
+     * Hoá đơn học phí (gắn đơn đăng ký) đã thu trong khoảng, kèm đơn để biết học viên và lớp. Nguồn cho hoa hồng tái tục
+     * của khoản thu không đi qua phiếu thu: xác nhận tay, link thanh toán cũ.
+     */
+    @Query("SELECT i FROM Invoice i JOIN FETCH i.registrationRequest r "
+            + "WHERE i.partnerId IN :partnerIds AND i.status = :status "
+            + "AND i.confirmedAt IS NOT NULL AND i.confirmedAt BETWEEN :from AND :to "
+            + "ORDER BY i.confirmedAt, i.id")
+    List<Invoice> findConfirmedRegistrationInvoicesInRange(
+            @org.springframework.data.repository.query.Param("partnerIds") java.util.Collection<Integer> partnerIds,
+            @org.springframework.data.repository.query.Param("status") InvoiceStatus status,
+            @org.springframework.data.repository.query.Param("from") java.time.LocalDateTime from,
+            @org.springframework.data.repository.query.Param("to") java.time.LocalDateTime to);
+
+    /** Hoá đơn học phí đã thu liền trước {@code before} của một học viên — cho biết khoản thu sau là tái tục và lớp cũ là lớp nào. */
+    @Query("SELECT i FROM Invoice i JOIN FETCH i.registrationRequest r "
+            + "WHERE r.studentId = :studentId AND i.partnerId IN :partnerIds AND i.status = :status "
+            + "AND i.confirmedAt IS NOT NULL AND i.confirmedAt < :before "
+            + "ORDER BY i.confirmedAt DESC, i.id DESC")
+    List<Invoice> findPreviousConfirmedRegistrationInvoices(
+            @org.springframework.data.repository.query.Param("studentId") Integer studentId,
+            @org.springframework.data.repository.query.Param("partnerIds") java.util.Collection<Integer> partnerIds,
+            @org.springframework.data.repository.query.Param("status") InvoiceStatus status,
+            @org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before,
+            org.springframework.data.domain.Pageable pageable);
+
     List<Invoice> findByPartnerIdAndStatus(Integer partnerId, InvoiceStatus status);
 
     @EntityGraph(attributePaths = {"registrationRequest"})

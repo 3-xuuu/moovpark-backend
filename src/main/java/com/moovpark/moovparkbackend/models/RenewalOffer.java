@@ -59,6 +59,10 @@ public class RenewalOffer {
     @Column(name = "decline_reason", length = 500)
     private String declineReason;
 
+    /** Phần trăm giảm học phí đã hứa lúc phụ huynh nhận đề nghị trước hạn đăng ký sớm; null = không có ưu đãi. */
+    @Column(name = "early_bird_percent")
+    private Integer earlyBirdPercent;
+
     public boolean isLive(LocalDateTime now) {
         return status == RenewalOfferStatus.OFFERED && priorityHoldUntil.isAfter(now);
     }

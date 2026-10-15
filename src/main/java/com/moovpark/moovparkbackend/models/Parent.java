@@ -23,6 +23,20 @@ public class Parent extends BaseEntity {
     @Column(name = "user_id")
     private Integer userId;
 
+    /**
+     * Phụ huynh đồng ý nhận tin ưu đãi / mời quay lại của trung tâm (V74). Mặc định CHƯA đồng ý; chỉ tin chiến dịch mời quay lại cần
+     * cờ này (thông báo vận hành về con mình không cần).
+     */
+    @Column(name = "marketing_consent", nullable = false)
+    private boolean marketingConsent;
+
+    @Column(name = "marketing_consent_at")
+    private java.time.LocalDateTime marketingConsentAt;
+
+    /** APP (phụ huynh tự bật) | STAFF (nhân viên ghi nhận khi phụ huynh đồng ý trực tiếp). */
+    @Column(name = "marketing_consent_source", length = 16)
+    private String marketingConsentSource;
+
     @Column(name = "partner_id", nullable = false)
     private int partnerId;
 

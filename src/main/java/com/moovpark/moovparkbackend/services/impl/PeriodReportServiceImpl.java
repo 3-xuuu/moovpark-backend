@@ -24,6 +24,7 @@ import com.moovpark.moovparkbackend.services.AssessmentFrameworkService;
 import com.moovpark.moovparkbackend.services.CustomFieldService;
 import com.moovpark.moovparkbackend.services.ReportLayoutData;
 import com.moovpark.moovparkbackend.services.PeriodReportService;
+import com.moovpark.moovparkbackend.services.ReportInsightsService;
 import com.moovpark.moovparkbackend.services.StudentScopeGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -55,6 +56,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private final AssessmentAutoValueService autoValueService;
     private final ReportAcknowledgementRepository acknowledgementRepository;
     private final CustomFieldService customFieldService;
+    private final ReportInsightsService insightsService;
+    private final AttendanceRepository attendanceRepository;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     // ═════════════════════════ Soạn ═════════════════════════
@@ -549,9 +552,12 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
         List<ReportLayoutData.Row> items = new ArrayList<>();
         List<ReportLayoutData.Row> classifications = new ArrayList<>();
+        ReportInsightsService.Batch batch = insightsService.batch();
+        ReportInsightsService.Insights insights = insightsService.insights(r, c,
+                c.getFrameworkId() == null ? null : comparisonFor(r, period, c.getFrameworkId(), batch), batch);
         if (c.getFrameworkId() != null && c.getFrameworkResults() != null) {
             FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), c.getFrameworkId());
-            layoutItems(definition, definition.items(), c.getFrameworkResults(), lang, 0, items);
+            layoutItems(definition, definition.items(), c.getFrameworkResults(), lang, 0, items, insights.classAverage());
             for (FrameworkDefinition.Classification set : definition.classifications()) {
                 AssessmentEngine.ClassificationResult result = c.getFrameworkResults().classifications().get(set.code());
                 if (result == null) continue;
@@ -572,18 +578,56 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         return new ReportLayoutData(center, student == null ? null : student.getFullName(), clazz == null ? null : clazz.getClassName(),
                 programName, teacher == null ? null : teacher.getFullName(), period.getNameI18n(), c.getLevel(), c.getComment(),
                 items, classifications, custom, c.getAiStrengths(), c.getAiImprovements(), c.getAiNextSteps(),
-                r.getReleasedAt() == null ? null : r.getReleasedAt().toLocalDate());
+                r.getReleasedAt() == null ? null : r.getReleasedAt().toLocalDate(),
+                insights.radar().stream().map(a -> new ReportLayoutData.Axis(a.label(), a.value(), a.previous(), a.classAverage())).toList(),
+                insights.progress().stream().map(p -> new ReportLayoutData.ProgressPoint(p.period(), p.value())).toList(),
+                attendanceOf(r, period), insights.classSize(), insights.rank(), insights.previousKind());
+    }
+
+    /** Số buổi có mặt / vắng / có phép của học viên trong lớp, trong ngày bắt đầu → kết thúc của kỳ; null khi chưa có buổi nào. */
+    private ReportLayoutData.Attendance attendanceOf(PeriodReport r, AcademicPeriod period) {
+        long present = 0, absent = 0, excused = 0;
+        for (var row : attendanceRepository.aggregateByStudentAndClassInRange(r.getStudentId(), r.getClassId(),
+                period.getStartDate(), period.getEndDate())) {
+            switch (row.getStatus()) {
+                case PRESENT, LATE -> present += row.getTotal();
+                case ABSENT -> absent += row.getTotal();
+                case LEAVE_APPROVED, LEAVE_REQUESTED -> excused += row.getTotal();
+            }
+        }
+        return present + absent + excused == 0 ? null : new ReportLayoutData.Attendance((int) present, (int) absent, (int) excused);
+    }
+
+    /**
+     * Mốc so sánh của radar: kết quả khung của bản đã phát hành kỳ trước (chỉ khi cùng dòng khung với phiếu đang xem); chưa có kỳ
+     * trước thì lấy kiểm tra đầu vào đã chấm theo khung cùng dòng; không có gì thì null.
+     */
+    private ReportInsightsService.Comparison comparisonFor(PeriodReport current, AcademicPeriod period, Integer frameworkId,
+                                                           ReportInsightsService.Batch batch) {
+        return findPrevious(current, period)
+                .filter(prev -> prev.content().getFrameworkResults() != null
+                        && insightsService.sameLineage(current.getRootTenantId(), frameworkId, prev.content().getFrameworkId(), batch))
+                .map(prev -> new ReportInsightsService.Comparison(prev.content().getFrameworkResults(), "PERIOD"))
+                .orElseGet(() -> insightsService.placementBaseline(current, frameworkId, batch));
     }
 
     private void layoutItems(FrameworkDefinition.Definition definition, List<FrameworkDefinition.Item> items, AssessmentEngine.Output out,
-                             String lang, int depth, List<ReportLayoutData.Row> rows) {
+                             String lang, int depth, List<ReportLayoutData.Row> rows, Map<String, java.math.BigDecimal> averages) {
         for (FrameworkDefinition.Item item : items) {
             if (item.type() == FrameworkDefinition.ItemType.COMMENT) continue;
             AssessmentEngine.ItemResult result = out.items().get(item.code());
             rows.add(new ReportLayoutData.Row(depth, item.name() == null || item.name().isEmpty() ? Map.of("en", item.code()) : item.name(),
-                    valueText(definition, item, result, lang)));
-            layoutItems(definition, item.children(), out, lang, depth + 1, rows);
+                    valueText(definition, item, result, lang), averageText(averages, item.code(), lang)));
+            layoutItems(definition, item.children(), out, lang, depth + 1, rows, averages);
         }
+    }
+
+    private static String averageText(Map<String, java.math.BigDecimal> averages, String code, String lang) {
+        if (averages == null || averages.get(code) == null) return null;
+        java.text.NumberFormat format = java.text.NumberFormat.getNumberInstance(
+                java.util.Locale.forLanguageTag(lang == null || lang.isBlank() ? "en" : lang));
+        format.setMaximumFractionDigits(2);
+        return format.format(averages.get(code));
     }
 
     /**
@@ -988,6 +1032,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         Map<Integer, AcademicPeriod> periods = byId(periodRepository.findAllById(ids(reports, PeriodReport::getPeriodId)), AcademicPeriod::getId);
         List<ReleasedPeriodReport> out = new ArrayList<>();
         Map<Integer, com.fasterxml.jackson.databind.JsonNode> frameworks = new HashMap<>();
+        ReportInsightsService.Batch batch = insightsService.batch();
         for (PeriodReport r : reports) {
             ReportRevision snapshot = snapshots.get(r.getId());
             if (snapshot == null) continue;   // không thể xảy ra khi published_revision_no có giá trị; bỏ qua cho an toàn
@@ -996,6 +1041,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
             Student s = students.get(r.getStudentId());
             ClassEntity cl = classes.get(r.getClassId());
             Teacher t = r.getTeacherId() == null ? null : teachers.get(r.getTeacherId());
+            ReportInsightsService.Insights insights = insightsService.insights(r, c,
+                    p == null || c.getFrameworkId() == null ? null : comparisonFor(r, p, c.getFrameworkId(), batch), batch);
             out.add(new ReleasedPeriodReport(r.getId(), r.getPeriodId(), p == null ? null : p.getNameI18n(),
                     r.getClassId(), cl == null ? null : cl.getClassName(),
                     r.getStudentId(), s == null ? null : s.getFullName(), t == null ? null : t.getFullName(),
@@ -1008,7 +1055,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                     c.getFrameworkId() == null ? null : frameworks.computeIfAbsent(c.getFrameworkId(),
                             id -> frameworkService.definitionTree(r.getRootTenantId(), id)),
                     c.getFrameworkResults(), ackedAt.get(r.getId()),
-                    customFieldService.describe(r.getRootTenantId(), c.getCustomFields())));
+                    customFieldService.describe(r.getRootTenantId(), c.getCustomFields()),
+                    insights.radar(), insights.classAverage(), insights.classSize(), insights.rank(), insights.progress(),
+                    insights.acknowledgementMode(), insights.previousKind()));
         }
         return out;
     }

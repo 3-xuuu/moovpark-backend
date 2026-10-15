@@ -98,6 +98,14 @@ public interface TuitionPaymentGateway {
     TuitionCheckoutResult createCheckout(TuitionCheckoutRequest request, Map<String, String> credentials);
 
     /**
+     * Huỷ link thanh toán phía vendor để phụ huynh không trả được nữa (docs/VONG_DOI_HOC_VIEN_PLAN.md B3). Best-effort: caller
+     * gọi SAU khi transaction nghiệp vụ đã commit và nuốt mọi lỗi, vì link phía ta đã CANCELLED — tiền vẫn trả vào link vendor chưa
+     * huỷ được rơi vào "tiền chưa áp được" chứ không biến mất. Mặc định không làm gì: VNPAY không có API huỷ, link tự hết hạn.
+     */
+    default void cancelCheckout(String orderCode, String paymentLinkId, Map<String, String> credentials) {
+    }
+
+    /**
      * Verify webhook từ vendor → PaymentVerification chuẩn (tái dùng type đã
      * có, cross-gateway, xem PaymentVerification javadoc — không cần type
      * riêng cho tuition vì shape outcome giống hệt).

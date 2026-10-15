@@ -133,6 +133,10 @@ public class PeriodReport extends BaseEntity {
     @Column(name = "released_at")
     private LocalDateTime releasedAt;
 
+    /** Số bản phát hành đã nhắc phụ huynh bấm "Đã xem" (V75); đính chính xong phát hành bản mới thì được nhắc lại. */
+    @Column(name = "ack_reminded_revision")
+    private Integer ackRemindedRevision;
+
     /** Kỳ khoá khi phiếu chưa được duyệt, người khoá chọn không phát hành phiếu này. */
     @Column(name = "not_released", nullable = false)
     @Builder.Default

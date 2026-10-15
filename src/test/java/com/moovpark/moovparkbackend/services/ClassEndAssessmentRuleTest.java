@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ClassEndAssessmentRuleTest {
 
     private static ClassEndService.FinalReport report(String status, String... levels) {
-        return new ClassEndService.FinalReport(status, List.of(levels));
+        return new ClassEndService.FinalReport(status, List.of(levels), null);
     }
 
     @Test
@@ -44,5 +44,39 @@ class ClassEndAssessmentRuleTest {
         assertThat(ClassEndService.levelsOf("")).isEmpty();
         assertThat(ClassEndService.levelsOf("{not json")).isEmpty();
         assertThat(ClassEndService.levelsOf("{\"items\":{}}")).isEmpty();
+    }
+
+    private static final String DEFINITION_WITH_PROMOTE = "{\"classifications\":[{\"code\":\"overall\",\"rules\":["
+            + "{\"level\":\"excellent\",\"promote\":true},{\"level\":\"good\",\"promote\":true},{\"level\":\"weak\"}]}]}";
+    private static final String DEFINITION_WITHOUT_PROMOTE = "{\"classifications\":[{\"code\":\"overall\",\"rules\":["
+            + "{\"level\":\"good\"},{\"level\":\"weak\"}]}]}";
+
+    @Test
+    void promotionFollowsThePromoteFlagOfTheMatchedLevel() {
+        String promoted = "{\"classifications\":{\"overall\":{\"level\":\"good\",\"promote\":true}}}";
+        String notPromoted = "{\"classifications\":{\"overall\":{\"level\":\"weak\",\"promote\":false}}}";
+
+        assertThat(ClassEndService.promoteOf(promoted, DEFINITION_WITH_PROMOTE)).isTrue();
+        assertThat(ClassEndService.promoteOf(notPromoted, DEFINITION_WITH_PROMOTE)).isFalse();
+    }
+
+    @Test
+    void aFrameworkThatNeverSetsPromoteGivesNoProposal() {
+        String result = "{\"classifications\":{\"overall\":{\"level\":\"good\",\"promote\":false}}}";
+
+        assertThat(ClassEndService.promoteOf(result, DEFINITION_WITHOUT_PROMOTE)).isNull();
+    }
+
+    @Test
+    void missingOrBrokenInputGivesNoProposal() {
+        assertThat(ClassEndService.promoteOf(null, DEFINITION_WITH_PROMOTE)).isNull();
+        assertThat(ClassEndService.promoteOf("{\"classifications\":{}}", null)).isNull();
+        assertThat(ClassEndService.promoteOf("{not json", DEFINITION_WITH_PROMOTE)).isNull();
+        assertThat(ClassEndService.promoteOf("{\"classifications\":{}}", "{not json")).isNull();
+    }
+
+    @Test
+    void aFrameworkResultWithNoClassificationAtAllIsNotPromotedWhenThePolicyUsesTheFlag() {
+        assertThat(ClassEndService.promoteOf("{\"classifications\":{}}", DEFINITION_WITH_PROMOTE)).isFalse();
     }
 }

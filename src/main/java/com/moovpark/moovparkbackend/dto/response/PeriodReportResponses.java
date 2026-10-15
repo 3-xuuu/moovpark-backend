@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
+import com.moovpark.moovparkbackend.assessment.FrameworkRadar;
+import com.moovpark.moovparkbackend.services.ReportInsightsService;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore;
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import com.moovpark.moovparkbackend.models.enums.ReportStatus;
@@ -96,7 +98,21 @@ public final class PeriodReportResponses {
             /** Lúc phụ huynh đang xem bấm "Đã xem" bản này; null = chưa. Bản mới sau đính chính cần xác nhận lại. */
             LocalDateTime acknowledgedAt,
             /** Trường tuỳ biến của BẢN CHỤP đã phát hành, kèm nhãn theo ngôn ngữ để phụ huynh đọc không cần gọi định nghĩa. */
-            List<CustomFieldValue> customFields
+            List<CustomFieldValue> customFields,
+            /** Radar theo khung: giá trị 0–1 (1 = tốt nhất) của kỳ này, kỳ trước và trung bình lớp; rỗng với phiếu theo mẫu cũ. */
+            List<FrameworkRadar.Axis> radar,
+            /** Điểm thô trung bình lớp theo mã mục; null khi quyền riêng tư không cho hoặc lớp chưa đủ {@code minClassSize} (luật 11). */
+            Map<String, BigDecimal> classAverage,
+            /** Sĩ số các phiếu đã phát hành làm nên trung bình / hạng; null khi cả hai bị ẩn. */
+            Integer classSize,
+            /** Hạng theo điểm chung (1 = cao nhất, đồng điểm đồng hạng); null khi bị ẩn. */
+            Integer rank,
+            /** Điểm chung 0–1 qua các kỳ (cùng dòng khung), kết thúc ở kỳ này. */
+            List<ReportInsightsService.ProgressPoint> progress,
+            /** OFF (ẩn nút "Đã xem") | OPTIONAL | REQUIRED (trung tâm nhắc nếu chưa xem), theo policy của lớp. */
+            String acknowledgementMode,
+            /** Cột "kỳ trước" của radar là gì: PERIOD (phiếu kỳ trước) | PLACEMENT (kiểm tra đầu vào, khi chưa có kỳ trước); null = không có. */
+            String previousKind
     ) {}
 
     public record CustomFieldValue(String code, Map<String, String> label, String type, Object value) {}

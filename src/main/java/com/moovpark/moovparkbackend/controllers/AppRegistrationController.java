@@ -29,6 +29,7 @@ public class AppRegistrationController {
 
     private final RegistrationService registrationService;
     private final AppIdentityGuard identityGuard;
+    private final com.moovpark.moovparkbackend.services.WinbackService winbackService;
 
     @Operation(summary = "Parent accepts a seat offered from the waitlist (WAITLISTED to approved, awaiting payment)")
     @PostMapping("/{id}/accept-offer")
@@ -57,6 +58,9 @@ public class AppRegistrationController {
             var registration = registrationService.registerClassAccepted(
                     request.studentId(), request.classId(), parent.getId(),
                     Boolean.TRUE.equals(request.termsAccepted()), request.termsVersion());
+            if (request.marketingConsent() != null) {
+                winbackService.setConsent(parent.getId(), request.marketingConsent(), "APP");
+            }
             return ResponseEntity.ok(Map.of("success", true, "data", registration));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));

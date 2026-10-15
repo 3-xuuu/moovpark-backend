@@ -21,6 +21,9 @@ class ParentLoginStudentStatusIT extends RoleAuditTestSupport {
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    com.moovpark.moovparkbackend.repositories.EnrollmentExitRepository enrollmentExitRepository;
+
     private String login(User parentUser) throws Exception {
         return body(mockMvc.perform(post("/api/auth/app/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"" + parentUser.getUsername() + "\",\"password\":\"x\",\"clientType\":\"Parent\"}"))
@@ -85,5 +88,47 @@ class ParentLoginStudentStatusIT extends RoleAuditTestSupport {
         enrollment.setCompletionResult(com.moovpark.moovparkbackend.models.enums.CompletionResult.COMPLETED);
         studentClassRepository.save(enrollment);
         assertThat(login(withResult)).contains("\"success\":true");
+    }
+
+    private Student childOf(User parentUser) {
+        Parent parent = parentRepository.findAll().stream()
+                .filter(p -> parentUser.getId().equals(p.getUserId())).findFirst().orElseThrow();
+        return studentRepository.findAll().stream().filter(st -> parent.getId().equals(st.getParentId())).findFirst().orElseThrow();
+    }
+
+    @Test
+    @DisplayName("Con đang bảo lưu → phụ huynh đăng nhập được để theo dõi và quay lại lớp")
+    void parentOfAFrozenStudentCanLogIn() throws Exception {
+        Partner root = rootCenter("LoginFrozen" + uid());
+        User parentUser = parentWithChild(root, StudentStatus.TEMPORARILY_SUSPENDED);
+        Student child = childOf(parentUser);
+        var clazz = classOf(root);
+        enrollStudent(child, clazz);
+        assertThat(login(parentUser)).as("enrolled but not frozen").contains("NO_ACTIVE_STUDENTS");
+
+        var enrollment = studentClassRepository.findByStudentIdAndClassId(child.getId(), clazz.getId()).orElseThrow();
+        enrollment.freeze(java.time.LocalDate.now().plusDays(30), "ill");
+        studentClassRepository.save(enrollment);
+
+        assertThat(login(parentUser)).contains("\"success\":true");
+    }
+
+    @Test
+    @DisplayName("Con rút lớp / bị huỷ lớp và được cộng tín dụng vào ví → phụ huynh đăng nhập được để dùng tín dụng")
+    void parentWhoReceivedWithdrawalCreditCanLogIn() throws Exception {
+        Partner root = rootCenter("LoginCredit" + uid());
+        User parentUser = parentWithChild(root, StudentStatus.NO_LONGER_STUDYING);
+        Student child = childOf(parentUser);
+        var clazz = classOf(root);
+        assertThat(login(parentUser)).as("no credit yet").contains("NO_ACTIVE_STUDENTS");
+
+        enrollmentExitRepository.save(com.moovpark.moovparkbackend.models.EnrollmentExit.builder()
+                .partnerId(root.getId()).studentId(child.getId()).classId(clazz.getId())
+                .exitType(com.moovpark.moovparkbackend.models.enums.EnrollmentExitType.CENTER_CANCELLED)
+                .outcome(com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT)
+                .paidAmount(java.math.BigDecimal.TEN).suggestedAmount(java.math.BigDecimal.TEN)
+                .amountReturned(java.math.BigDecimal.TEN).reason("Class cancelled").build());
+
+        assertThat(login(parentUser)).contains("\"success\":true");
     }
 }

@@ -61,7 +61,9 @@ public class StudentResponse {
             List<Integer> classIds,
             /** Branch delegation (P5): center nhà hiện tại (null = cấp chuỗi). Prefill selector khi root sửa. */
             Integer branchId,
-            List<DescriptionItem> descriptions
+            List<DescriptionItem> descriptions,
+            /** Phụ huynh đã đồng ý nhận ưu đãi của trung tâm chưa (null khi học viên không có phụ huynh). */
+            Boolean parentMarketingConsent
     ) {}
 
     public record DescriptionItem(

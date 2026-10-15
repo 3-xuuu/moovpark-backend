@@ -1,18 +1,22 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PayrollItem;
 import com.moovpark.moovparkbackend.models.PayrollPeriod;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -47,6 +51,7 @@ class RenewalCommissionServiceTest {
 
     private PartnerRepository partnerRepository;
     private TuitionChargeRepository tuitionChargeRepository;
+    private InvoiceRepository invoiceRepository;
     private MoovPassTopUpRequestRepository topUpRequestRepository;
     private MoovPassKeyRepository moovPassKeyRepository;
     private ClassRepository classRepository;
@@ -60,13 +65,14 @@ class RenewalCommissionServiceTest {
     void setUp() {
         partnerRepository = mock(PartnerRepository.class);
         tuitionChargeRepository = mock(TuitionChargeRepository.class);
+        invoiceRepository = mock(InvoiceRepository.class);
         topUpRequestRepository = mock(MoovPassTopUpRequestRepository.class);
         moovPassKeyRepository = mock(MoovPassKeyRepository.class);
         classRepository = mock(ClassRepository.class);
         teacherRepository = mock(TeacherRepository.class);
         payrollItemRepository = mock(PayrollItemRepository.class);
 
-        service = new RenewalCommissionService(partnerRepository, tuitionChargeRepository,
+        service = new RenewalCommissionService(partnerRepository, tuitionChargeRepository, invoiceRepository,
                 topUpRequestRepository, moovPassKeyRepository, classRepository,
                 teacherRepository, payrollItemRepository);
 
@@ -83,6 +89,8 @@ class RenewalCommissionServiceTest {
         when(tuitionChargeRepository.findByPartnerIdInAndStatusAndPaidAtBetween(anyList(), any(), any(), any()))
                 .thenReturn(List.of());
         when(topUpRequestRepository.findByPartnerIdInAndStatusAndPaidAtBetween(anyList(), any(), any(), any()))
+                .thenReturn(List.of());
+        when(invoiceRepository.findConfirmedRegistrationInvoicesInRange(anyList(), any(), any(), any()))
                 .thenReturn(List.of());
     }
 
@@ -142,7 +150,7 @@ class RenewalCommissionServiceTest {
 
         assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
         // Không đọc dữ liệu tiền khi tính năng tắt.
-        verifyNoInteractions(tuitionChargeRepository, topUpRequestRepository);
+        verifyNoInteractions(tuitionChargeRepository, invoiceRepository, topUpRequestRepository);
     }
 
     @Test
@@ -177,6 +185,59 @@ class RenewalCommissionServiceTest {
         PayrollItem saved = capturedItem();
         assertThat(saved.getSourceType()).isEqualTo(RenewalCommissionService.SOURCE_MOOVPASS_TOPUP);
         assertThat(saved.getAmount()).isEqualByComparingTo("50000");
+    }
+
+    @Test
+    void manuallyConfirmedRenewal_withoutAChargeIsPaidFromTheInvoice() {
+        Invoice current = invoice(31, 801, LocalDateTime.of(2026, 9, 15, 9, 0), new BigDecimal("3000000"));
+        givenInvoices(current);
+        givenPreviousInvoice(current, OLD_CLASS_ID);
+
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isEqualTo(1);
+        PayrollItem saved = capturedItem();
+        assertThat(saved.getStaffId()).isEqualTo(TEACHER_ID);
+        assertThat(saved.getSourceType()).isEqualTo(RenewalCommissionService.SOURCE_REGISTRATION_INVOICE);
+        assertThat(saved.getSourceRefId()).isEqualTo(31L);
+        assertThat(saved.getBaseAmount()).isEqualByComparingTo("3000000");
+        assertThat(saved.getAmount()).isEqualByComparingTo("300000");
+    }
+
+    @Test
+    void invoiceSettledByAChargeIsNotPaidTwice() {
+        Invoice current = invoice(32, 802, LocalDateTime.of(2026, 9, 15, 9, 0), new BigDecimal("3000000"));
+        givenInvoices(current);
+        givenPreviousInvoice(current, OLD_CLASS_ID);
+        TuitionCharge settling = charge(7, LocalDateTime.of(2026, 9, 15, 9, 0), new BigDecimal("3000000"));
+        settling.setInvoiceId(32);
+        when(tuitionChargeRepository.findByInvoiceIdIn(any())).thenReturn(List.of(settling));
+
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
+        verify(payrollItemRepository, never()).save(any());
+    }
+
+    @Test
+    void firstEverInvoice_isEnrolmentNotRenewal() {
+        Invoice first = invoice(33, 803, LocalDateTime.of(2026, 9, 15, 9, 0), new BigDecimal("3000000"));
+        givenInvoices(first);
+        when(invoiceRepository.findPreviousConfirmedRegistrationInvoices(
+                eq(300), anyList(), eq(InvoiceStatus.CONFIRMED), eq(first.getConfirmedAt()), any()))
+                .thenReturn(List.of());
+
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
+        verify(payrollItemRepository, never()).save(any());
+    }
+
+    @Test
+    void regeneratingThePeriod_doesNotPayAnInvoiceTwice() {
+        Invoice current = invoice(34, 804, LocalDateTime.of(2026, 9, 15, 9, 0), new BigDecimal("3000000"));
+        givenInvoices(current);
+        givenPreviousInvoice(current, OLD_CLASS_ID);
+        when(payrollItemRepository.existsByItemTypeAndSourceTypeAndSourceRefId(
+                PayrollItemType.COMMISSION, RenewalCommissionService.SOURCE_REGISTRATION_INVOICE, 34L))
+                .thenReturn(true);
+
+        assertThat(service.accrueFor(period, List.of(ROOT_ID))).isZero();
+        verify(payrollItemRepository, never()).save(any());
     }
 
     @Test
@@ -231,6 +292,37 @@ class RenewalCommissionServiceTest {
                 .findFirstByStudentIdAndPartnerIdInAndStatusAndPaidAtBeforeOrderByPaidAtDesc(
                         eq(300), anyList(), eq(TuitionChargeStatus.PAID), eq(current.getPaidAt())))
                 .thenReturn(Optional.of(previous));
+    }
+
+    private Invoice invoice(Integer id, Integer registrationId, LocalDateTime confirmedAt, BigDecimal amount) {
+        RegistrationRequest registration = new RegistrationRequest();
+        registration.setId(registrationId);
+        registration.setStudentId(300);
+        registration.setClassId(601);
+        Invoice invoice = new Invoice();
+        invoice.setId(id);
+        invoice.setPartnerId(ROOT_ID);
+        invoice.setStatus(InvoiceStatus.CONFIRMED);
+        invoice.setAmount(amount);
+        invoice.setConfirmedAt(confirmedAt);
+        invoice.setRegistrationRequestId(registrationId);
+        invoice.setRegistrationRequest(registration);
+        return invoice;
+    }
+
+    private void givenInvoices(Invoice... invoices) {
+        when(invoiceRepository.findConfirmedRegistrationInvoicesInRange(
+                anyList(), eq(InvoiceStatus.CONFIRMED), any(), any()))
+                .thenReturn(List.of(invoices));
+    }
+
+    /** Hoá đơn học phí trước đó, ở lớp cũ — thứ biến khoản thu này thành "tái tục". */
+    private void givenPreviousInvoice(Invoice current, Integer oldClassId) {
+        Invoice previous = invoice(998, 700, current.getConfirmedAt().minusMonths(3), new BigDecimal("1800000"));
+        previous.getRegistrationRequest().setClassId(oldClassId);
+        when(invoiceRepository.findPreviousConfirmedRegistrationInvoices(
+                eq(300), anyList(), eq(InvoiceStatus.CONFIRMED), eq(current.getConfirmedAt()), any()))
+                .thenReturn(List.of(previous));
     }
 
     private PayrollItem capturedItem() {

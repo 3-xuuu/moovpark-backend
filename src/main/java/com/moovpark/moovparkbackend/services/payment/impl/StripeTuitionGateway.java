@@ -295,6 +295,22 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
         }
     }
 
+    /** Cho Checkout Session hết hạn ngay nếu còn mở; session đã trả / đã hết hạn thì giữ nguyên. */
+    @Override
+    public void cancelCheckout(String orderCode, String paymentLinkId, Map<String, String> credentials) {
+        if (isBlank(paymentLinkId)) return;
+        try {
+            RequestOptions options = buildOptions(credentials);
+            Session session = Session.retrieve(paymentLinkId, options);
+            if ("open".equals(session.getStatus())) {
+                session.expire(options);
+                log.info("Stripe checkout session expired: orderCode={}, sessionId={}", orderCode, paymentLinkId);
+            }
+        } catch (com.stripe.exception.StripeException ex) {
+            throw new BusinessException("Could not expire the Stripe checkout session: " + ex.getMessage());
+        }
+    }
+
     /** Tách khỏi queryPaymentLink để test bằng Session dựng tay — không cần API thật. */
     PaymentVerification mapSessionStatus(String orderCode, Session session) {
         if ("paid".equals(session.getPaymentStatus())) {

@@ -26,6 +26,7 @@ import java.util.Map;
 public class AssessmentAutoValueService {
 
     private final AttendanceRepository attendanceRepository;
+    private final HomeworkStatsService homeworkStats;
 
     /** @return mã mục AUTO → giá trị; mục không tính được (chưa có buổi nào) vắng mặt trong map */
     @Transactional(readOnly = true)
@@ -45,6 +46,9 @@ public class AssessmentAutoValueService {
         }
         long sessions = present + absent + excused;
 
+        boolean needsHomework = autoItems.stream().anyMatch(i -> AutoSources.HOMEWORK_SUBMITTED_PCT.equals(i.source()));
+        BigDecimal homeworkPct = needsHomework ? homeworkStats.submittedPct(classId, studentId, from, to) : null;
+
         Map<String, BigDecimal> values = new HashMap<>();
         for (Item item : autoItems) {
             BigDecimal value = switch (item.source() == null ? "" : item.source()) {
@@ -54,6 +58,7 @@ public class AssessmentAutoValueService {
                 case AutoSources.ATTENDANCE_SESSIONS_COUNT -> sessions == 0 ? null : BigDecimal.valueOf(sessions);
                 case AutoSources.ATTENDANCE_PRESENT_PCT -> present + absent == 0 ? null
                         : BigDecimal.valueOf(present * 100).divide(BigDecimal.valueOf(present + absent), 2, RoundingMode.HALF_UP);
+                case AutoSources.HOMEWORK_SUBMITTED_PCT -> homeworkPct;
                 default -> null;
             };
             if (value != null) values.put(item.code(), value);

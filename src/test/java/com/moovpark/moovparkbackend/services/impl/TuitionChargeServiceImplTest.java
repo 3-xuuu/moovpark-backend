@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
 import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.RenewalOffer;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.TuitionPlan;
@@ -20,6 +21,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.RenewalOfferRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
@@ -63,6 +65,7 @@ class TuitionChargeServiceImplTest {
     private TuitionPaymentGatewayResolver tuitionGatewayResolver;
     private CallerContextService callerContextService;
     private FinanceSettingsService financeSettingsService;
+    private RenewalOfferRepository renewalOfferRepository;
 
     private TuitionChargeServiceImpl service;
 
@@ -83,6 +86,7 @@ class TuitionChargeServiceImplTest {
         tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
         callerContextService = mock(CallerContextService.class);
         financeSettingsService = mock(FinanceSettingsService.class);
+        renewalOfferRepository = mock(RenewalOfferRepository.class);
         // Mặc định caller = chủ trường (không giới hạn) — các test không liên quan tới
         // P0-11 không phải quan tâm CallerContext. Test riêng cho staff cap tự stub lại.
         when(callerContextService.resolve(OWNER)).thenReturn(ownerContext());
@@ -105,7 +109,8 @@ class TuitionChargeServiceImplTest {
                 mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class),
                 mock(com.moovpark.moovparkbackend.services.NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
-                callerContextService, financeSettingsService);
+                callerContextService, financeSettingsService,
+                renewalOfferRepository);
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -216,6 +221,45 @@ class TuitionChargeServiceImplTest {
 
         assertThat(charge.getTotalAmount()).isEqualByComparingTo("0"); // không âm
         assertThat(charge.getDiscountAmount()).isEqualByComparingTo("500000");
+    }
+
+    @Test
+    void generateForRegistration_renewalEarlyBird_isAppliedBySystemAndSkipsTheStaffCap() {
+        stubPlanAndClassWithBasePrice(BigDecimal.valueOf(2_000_000));
+        when(renewalOfferRepository.findFirstByRegistrationRequestId(1))
+                .thenReturn(Optional.of(RenewalOffer.builder().earlyBirdPercent(5).build()));
+
+        // Nhân viên (không phải chủ) không nhập giảm giá nào; ưu đãi 5% vẫn được trừ.
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null, STAFF);
+
+        assertThat(charge.getDiscountAmount()).isEqualByComparingTo("100000");
+        assertThat(charge.getTotalAmount()).isEqualByComparingTo("1900000");
+        assertThat(charge.getDiscountReason()).contains("Early-bird renewal 5%");
+    }
+
+    @Test
+    void generateForRegistration_renewalEarlyBird_addsToTheStaffDiscountAndKeepsItsReason() {
+        stubPlanAndClassWithBasePrice(BigDecimal.valueOf(2_000_000));
+        when(renewalOfferRepository.findFirstByRegistrationRequestId(1))
+                .thenReturn(Optional.of(RenewalOffer.builder().earlyBirdPercent(10).build()));
+
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, BigDecimal.valueOf(50_000), "Anh chị em", OWNER);
+
+        assertThat(charge.getDiscountAmount()).isEqualByComparingTo("250000");
+        assertThat(charge.getTotalAmount()).isEqualByComparingTo("1750000");
+        assertThat(charge.getDiscountReason()).startsWith("Anh chị em; Early-bird renewal 10%");
+    }
+
+    @Test
+    void generateForRegistration_offerWithoutEarlyBird_changesNothing() {
+        stubPlanAndClassWithBasePrice(BigDecimal.valueOf(2_000_000));
+        when(renewalOfferRepository.findFirstByRegistrationRequestId(1))
+                .thenReturn(Optional.of(RenewalOffer.builder().build()));
+
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER);
+
+        assertThat(charge.getDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(charge.getTotalAmount()).isEqualByComparingTo("2000000");
     }
 
     // ── generateForRegistration: P0-11 (Đợt D) trần giảm giá của nhân viên ──

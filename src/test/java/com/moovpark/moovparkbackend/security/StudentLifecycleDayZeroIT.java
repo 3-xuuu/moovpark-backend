@@ -105,6 +105,26 @@ class StudentLifecycleDayZeroIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("L1: trả bằng link riêng của đơn khi đơn còn phiếu thu DUE → đơn vào lớp và phiếu thu cũng được đóng (không còn là khoản cần trả)")
+    void payingThroughTheOrderLinkAlsoSettlesTheOpenCharge() throws Exception {
+        Partner root = rootCenter("L1link");
+        var reg = awaitingPaymentRegistration(root);
+        var charge = dueCharge(root, reg);
+        var link = pendingLink(root, TuitionPaymentSourceType.REGISTRATION, reg.getId());
+
+        boolean applied = applyDispatcher.apply(link.getId(), 1_500_000L, "txn-link-1", "PAYOS");
+
+        assertThat(applied).isTrue();
+        assertThat(registrationRequestRepository.findById(reg.getId()).orElseThrow().getStatus())
+                .isEqualTo(RegistrationStatus.CONFIRMED);
+        var settled = chargeRepository.findById(charge.getId()).orElseThrow();
+        assertThat(settled.getStatus()).isEqualTo(TuitionChargeStatus.PAID);
+        assertThat(settled.getPaidAt()).isNotNull();
+        assertThat(settled.getInvoiceId()).isNotNull();
+        assertThat(intentRepository.findById(link.getId()).orElseThrow().getStatus()).isEqualTo(TuitionPaymentIntentStatus.PAID);
+    }
+
+    @Test
     @DisplayName("Đợt 0 / B4: SALES không được huỷ đơn (tách vai: người chốt deal không tự xử lý tiền)")
     void salesCannotCancelAnUnpaidOrder() throws Exception {
         Partner root = rootCenter("D0sales");

@@ -11,12 +11,19 @@ import java.util.List;
 public final class RenewalPlanResponses {
     private RenewalPlanResponses() {}
 
-    /** reason: NEXT_COURSE (khoá tiếp theo của lộ trình) | RETAKE (học lại cùng khoá khi chưa hoàn thành). freeSeats null = không giới hạn. */
+    /**
+     * reason: NEXT_COURSE (khoá tiếp theo của lộ trình) | RETAKE (học lại cùng khoá khi chưa hoàn thành) | RETAKE_NOT_PROMOTED
+     * (đã hoàn thành nhưng xếp loại chưa đủ điều kiện lên level). freeSeats null = không giới hạn.
+     */
     public record ClassCandidate(Integer classId, String className, String courseTitle, LocalDate startDate,
                                  Long freeSeats, String reason) {}
 
+    /**
+     * {@code promote}: đề xuất lên level theo xếp loại phiếu kỳ cuối đã duyệt (true = lên khoá tiếp, false = học lại cùng khoá,
+     * null = khung không dùng cờ lên level nên chỉ xét hoàn thành / chưa hoàn thành).
+     */
     public record StudentSuggestion(Integer studentId, String studentName, CompletionResult completionResult,
-                                    List<ClassCandidate> candidates) {}
+                                    Boolean promote, List<ClassCandidate> candidates) {}
 
     public record OfferSummary(Integer id, RenewalOfferStatus status, Integer toClassId, String toClassName,
                                LocalDateTime priorityHoldUntil) {}

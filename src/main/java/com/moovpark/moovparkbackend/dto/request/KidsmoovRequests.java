@@ -127,7 +127,9 @@ public class KidsmoovRequests {
             @NotNull Integer classId,
             @NotNull Integer parentId,
             @NotNull Boolean termsAccepted,
-            @jakarta.validation.constraints.NotBlank String termsVersion
+            @jakarta.validation.constraints.NotBlank String termsVersion,
+            /** Tuỳ chọn: phụ huynh tick đồng ý nhận tin ưu đãi / mời quay lại lúc đăng ký (null = không đổi lựa chọn đã có). */
+            Boolean marketingConsent
     ) {}
 
     // ── Cập nhật thông tin Parent (mobile) ──

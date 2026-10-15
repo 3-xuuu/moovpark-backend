@@ -58,7 +58,10 @@ public enum StaffNotice {
     CLASS_END_REVIEW,
 
     /** Phụ huynh trả lời khảo sát cuối khoá là sẽ / có thể học tiếp — cần gọi lại để chốt. subject = "học viên — lớp". */
-    RENEWAL_FOLLOW_UP;
+    RENEWAL_FOLLOW_UP,
+
+    /** Cam kết đầu ra sắp hết hạn nộp kết quả mà chưa có kết quả. subject = "học viên — lớp". */
+    GUARANTEE_DUE;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -196,6 +199,16 @@ public enum StaffNotice {
                 case "fr" -> "Des parents veulent continuer, rappelez-les pour confirmer";
                 case "es" -> "Una familia quiere continuar, llámela para confirmar";
                 default -> "A parent wants to continue, call back to confirm";
+            };
+            case GUARANTEE_DUE -> switch (safe(lang)) {
+                case "vi" -> "Cam kết đầu ra sắp hết hạn nộp kết quả, cần ghi nhận";
+                case "th" -> "การรับประกันผลลัพธ์ใกล้ครบกำหนดส่งผล ต้องบันทึกผลลัพธ์";
+                case "id" -> "Jaminan hasil hampir melewati batas pengiriman hasil, perlu dicatat";
+                case "ms" -> "Jaminan hasil hampir tamat tempoh penghantaran keputusan, perlu direkodkan";
+                case "zh" -> "结果保障即将到提交期限，请登记成绩";
+                case "fr" -> "Une garantie de résultat approche de sa date limite, enregistrez le résultat";
+                case "es" -> "Una garantía de resultados se acerca a su plazo, registre el resultado";
+                default -> "An outcome guarantee is near its result deadline, record the result";
             };
             case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
                 case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";

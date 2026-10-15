@@ -713,7 +713,8 @@ public class LeadServiceImpl implements LeadService {
                 null,
                 null,
                 branchId,
-                List.of());
+                List.of(),
+                null);
 
         return studentService.createStudent(
                 req,

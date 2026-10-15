@@ -120,7 +120,8 @@ class RegistrationServiceImplPaymentIntentTest {
                 mock(com.moovpark.moovparkbackend.services.LeadFunnelService.class),
                 mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class),
                 mock(com.moovpark.moovparkbackend.services.AcademicPolicyService.class),
-                mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class));
+                mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class),
+                mock(com.moovpark.moovparkbackend.services.WinbackService.class));
 
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
     }

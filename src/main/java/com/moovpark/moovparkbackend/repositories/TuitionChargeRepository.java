@@ -62,6 +62,9 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     /** Mọi phiếu thu của 1 đơn (mọi trạng thái) — dọn link/phiếu khi đơn đổi trạng thái. */
     List<TuitionCharge> findByRegistrationRequestId(Integer registrationRequestId);
 
+    /** Phiếu thu đã được thanh toán bằng các hoá đơn này — để biết hoá đơn nào đã đi qua phiếu thu. */
+    List<TuitionCharge> findByInvoiceIdIn(java.util.Collection<Integer> invoiceIds);
+
     /** Đợt C hub Thu tiền: khoản phải thu của 1 scope (partner + zone con hoặc 1 zone). */
     List<TuitionCharge> findByPartnerIdInOrderByCreatedAtDesc(java.util.Collection<Integer> partnerIds);
 

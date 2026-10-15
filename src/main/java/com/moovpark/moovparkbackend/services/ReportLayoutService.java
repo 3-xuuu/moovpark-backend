@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
 public class ReportLayoutService {
 
     static final Set<String> BLOCK_TYPES = Set.of("HEADER", "STUDENT_INFO", "GRADE_TABLE", "CLASSIFICATION", "COMMENT", "AI_HIGHLIGHTS",
-            "CUSTOM_FIELDS", "SIGNATURES", "RICH_TEXT", "PAGE_BREAK", "FOOTER");
+            "CUSTOM_FIELDS", "SIGNATURES", "RICH_TEXT", "PAGE_BREAK", "FOOTER", "RADAR", "ATTENDANCE", "PROGRESS_CHART");
     static final int MAX_BLOCKS = 40;
     static final int MAX_TEXT = 4000;
     private static final Pattern COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
@@ -191,7 +191,13 @@ public class ReportLayoutService {
                 List.of(new ReportLayoutData.Row(0, listening, "8.5 · Good"), new ReportLayoutData.Row(0, speaking, "9 · Excellent")),
                 List.of(new ReportLayoutData.Row(0, Map.of("en", "Result", "vi", "Xếp loại"), "Excellent")),
                 List.of(new ReportLayoutData.Row(0, Map.of("en", "Homeroom teacher", "vi", "Giáo viên chủ nhiệm"), "Ms. Lan")),
-                List.of("Confident in class"), List.of("Practise writing"), List.of("Move to Starters 2"), LocalDate.now());
+                List.of("Confident in class"), List.of("Practise writing"), List.of("Move to Starters 2"), LocalDate.now(),
+                List.of(new ReportLayoutData.Axis(listening, 0.85, 0.7, 0.75), new ReportLayoutData.Axis(speaking, 0.9, 0.8, 0.7),
+                        new ReportLayoutData.Axis(Map.of("en", "Reading", "vi", "Đọc"), 0.75, 0.7, 0.8),
+                        new ReportLayoutData.Axis(Map.of("en", "Writing", "vi", "Viết"), 0.6, 0.5, 0.65)),
+                List.of(new ReportLayoutData.ProgressPoint(Map.of("en", "Term 1", "vi", "Học kỳ 1"), 0.62),
+                        new ReportLayoutData.ProgressPoint(Map.of("en", "Term 2", "vi", "Học kỳ 2"), 0.78)),
+                new ReportLayoutData.Attendance(18, 1, 1), 24, 3, "PLACEMENT");
     }
 
     // ───────────────────────── kiểm tra ─────────────────────────
@@ -218,8 +224,18 @@ public class ReportLayoutService {
             checkLabels(b.title(), "title");
             checkLabels(b.text(), "text");
             if (b.signers().size() > 4) throw invalid("A signatures block holds at most 4 signers");
-            for (LayoutDocument.Signer s : b.signers()) checkLabels(s.title(), "signer title");
-            for (String c : b.columns()) if (!List.of("score", "level").contains(c)) throw invalid("GRADE_TABLE columns must be score or level");
+            for (LayoutDocument.Signer s : b.signers()) {
+                checkLabels(s.title(), "signer title");
+                // Ảnh chữ ký là tệp đã tải lên: đường dẫn tương đối của kho tệp, hoặc https (kho ảnh trên mây). Không nhận file:, http:, data:
+                // hay đường dẫn đi ngược thư mục — renderer không được dùng để đọc tệp máy chủ.
+                String image = s.imageUrl();
+                if (image != null && (image.isBlank() || image.contains("..") || image.contains(":") && !image.startsWith("https://"))) {
+                    throw invalid("A signature image must be a file uploaded to the center");
+                }
+            }
+            for (String c : b.columns()) {
+                if (!List.of("score", "level", "classAverage").contains(c)) throw invalid("GRADE_TABLE columns must be score, level or classAverage");
+            }
         }
     }
 

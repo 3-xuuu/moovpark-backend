@@ -1,16 +1,19 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PayrollItem;
 import com.moovpark.moovparkbackend.models.PayrollPeriod;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -21,6 +24,7 @@ import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +35,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Hoa hồng tư vấn tái tục cho giáo viên — sinh dòng {@code COMMISSION} trong kỳ lương.
@@ -52,7 +58,12 @@ import java.util.Optional;
  *
  * <ul>
  *   <li><b>Học phí lớp:</b> chỉ tính khi học sinh ĐÃ TỪNG đóng tiền trước đó trong
- *       cùng cây tenant. Lần đầu là tuyển sinh, không phải tái tục.</li>
+ *       cùng cây tenant. Lần đầu là tuyển sinh, không phải tái tục.
+ *       Mọi khoản học phí đều ra một hoá đơn gắn đơn đăng ký, dù thu bằng phiếu thu, link
+ *       thanh toán cũ hay nhân viên xác nhận tay. Hoá đơn đã đi qua phiếu thu tính theo
+ *       phiếu thu (khoá {@link #SOURCE_TUITION}); hoá đơn còn lại tính theo chính hoá đơn
+ *       (khoá {@link #SOURCE_REGISTRATION_INVOICE}). Hai tập này không giao nhau nên
+ *       không bao giờ trả hai lần cho một khoản thu.</li>
  *   <li><b>Nạp buổi MoovPass:</b> tự thân đã là tái tục — thẻ phải tồn tại rồi mới
  *       nạp thêm được.</li>
  * </ul>
@@ -68,12 +79,15 @@ public class RenewalCommissionService {
 
     /** Khoá nguồn — cùng namespace với {@code ux_payroll_item_source}. */
     public static final String SOURCE_TUITION = "RENEWAL_TUITION";
+    /** Học phí không đi qua phiếu thu (xác nhận tay, link thanh toán cũ): khoá là id hoá đơn. */
+    public static final String SOURCE_REGISTRATION_INVOICE = "RENEWAL_REGISTRATION";
     public static final String SOURCE_MOOVPASS_TOPUP = "RENEWAL_MOOVPASS_TOPUP";
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     private final PartnerRepository partnerRepository;
     private final TuitionChargeRepository tuitionChargeRepository;
+    private final InvoiceRepository invoiceRepository;
     private final MoovPassTopUpRequestRepository topUpRequestRepository;
     private final MoovPassKeyRepository moovPassKeyRepository;
     private final ClassRepository classRepository;
@@ -114,6 +128,7 @@ public class RenewalCommissionService {
         Lookups lookups = new Lookups(new HashMap<>(), new HashMap<>());
         int created = 0;
         created += accrueTuition(period, root, partnerIds, percent, from, to, lookups);
+        created += accrueRegistrationInvoices(period, root, partnerIds, percent, from, to, lookups);
         created += accrueTopUps(period, root, partnerIds, percent, from, to, lookups);
         if (created > 0) {
             log.info("Renewal commission: ghi {} dòng cho kỳ {} của tenant {}",
@@ -144,6 +159,45 @@ public class RenewalCommissionService {
             if (writeCommission(period, root, teacherId, percent,
                     charge.getTotalAmount(), charge.getCurrencyCode(),
                     SOURCE_TUITION, charge.getId(), lookups)) {
+                created++;
+            }
+        }
+        return created;
+    }
+
+    /**
+     * Học phí đã thu mà không đi qua phiếu thu: nhân viên xác nhận tay đơn không có phiếu thu, hoặc phụ huynh trả
+     * bằng link thanh toán gắn thẳng đơn. Trước đây hai đường này không bao giờ sinh hoa hồng. Hoá đơn đã được
+     * một phiếu thu tham chiếu thì bỏ qua — {@link #accrueTuition} đã trả.
+     */
+    private int accrueRegistrationInvoices(PayrollPeriod period, Partner root, List<Integer> partnerIds,
+                                           BigDecimal percent, LocalDateTime from, LocalDateTime to, Lookups lookups) {
+        List<Invoice> invoices = invoiceRepository
+                .findConfirmedRegistrationInvoicesInRange(partnerIds, InvoiceStatus.CONFIRMED, from, to);
+        if (invoices.isEmpty()) return 0;
+
+        Set<Integer> settledByCharge = tuitionChargeRepository
+                .findByInvoiceIdIn(invoices.stream().map(Invoice::getId).toList()).stream()
+                .map(TuitionCharge::getInvoiceId)
+                .collect(Collectors.toSet());
+        String currency = root.getCountry() == null || root.getCountry().isBlank()
+                ? "VND" : CurrencyResolver.fromCountry(root.getCountry());
+
+        int created = 0;
+        for (Invoice invoice : invoices) {
+            if (settledByCharge.contains(invoice.getId())) continue;
+            if (invoice.getRegistrationRequest() == null) continue;
+
+            List<Invoice> previous = invoiceRepository.findPreviousConfirmedRegistrationInvoices(
+                    invoice.getRegistrationRequest().getStudentId(), partnerIds, InvoiceStatus.CONFIRMED,
+                    invoice.getConfirmedAt(), PageRequest.of(0, 1));
+            if (previous.isEmpty()) continue; // lần đầu đóng tiền = tuyển sinh mới
+
+            Integer teacherId = teacherOfClass(previous.get(0).getRegistrationRequest().getClassId(), lookups);
+            if (teacherId == null) continue;
+
+            if (writeCommission(period, root, teacherId, percent, invoice.getAmount(), currency,
+                    SOURCE_REGISTRATION_INVOICE, invoice.getId(), lookups)) {
                 created++;
             }
         }

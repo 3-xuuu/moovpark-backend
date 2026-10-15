@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.models.EnrollmentEvent;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.StudentClass;
+import com.moovpark.moovparkbackend.models.enums.CompletionResult;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.EnrollmentEventRepository;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Nơi DUY NHẤT ghi trạng thái ghi danh (docs/VONG_DOI_HOC_VIEN_PLAN.md N1b).
@@ -22,10 +24,11 @@ import java.time.LocalDateTime;
  * mỗi nơi một kiểu — một nơi quên khoá thẻ, một nơi bỏ rút cả lớp có đơn đã huỷ. Giờ mọi chuyển trạng thái đi qua
  * đây: đổi {@code student_classes.status}, ghi {@link EnrollmentEvent}, và giữ trạng thái học viên khớp.</p>
  *
- * <p>Trạng thái học viên chỉ được đụng ở MỘT hướng, cố ý hẹp: vào lớp → "đang học". Rút lớp KHÔNG tự đổi trạng
- * thái học viên: cổng đăng nhập app phụ huynh chỉ mở cho con "đang học" / "chờ ghi danh", nên tự chuyển sang "đã
- * nghỉ" khi huỷ đơn sẽ khoá phụ huynh khỏi app đúng lúc họ cần xem kết quả huỷ. "Đã nghỉ" / "đã học xong" tự suy
- * chờ quyết định về quyền vào app của phụ huynh cũ (đợt L5) và hoàn thành khoá (đợt L4).</p>
+ * <p>Trạng thái học viên TỰ SUY từ ghi danh (luật 7, {@link #refreshStudentStatus}) mỗi khi ghi danh đổi: còn lớp đang học
+ * → "đang học"; không còn nhưng có lớp bảo lưu → "bảo lưu"; không còn và có lớp hoàn thành → "đã học xong"; còn lại →
+ * "đã nghỉ". Trước đây chỉ tự đổi một hướng (vào lớp → đang học) vì cổng đăng nhập app phụ huynh chặn con "đã nghỉ"; từ khi
+ * cổng mở cho phụ huynh có kết quả, đề nghị tái tục, bảo lưu hoặc tín dụng ví (L5), việc tự suy không còn khoá phụ huynh
+ * đúng lúc họ cần xem kết quả huỷ. Nút sửa tay trạng thái ở màn học viên vẫn còn làm lối thoát cho dữ liệu nhập từ ngoài.</p>
  *
  * <p>Các method chạy trong transaction của caller (REQUIRED) để nhật ký, dòng ghi danh và việc của caller (hoá đơn,
  * huỷ thẻ, đảo doanh thu) cùng commit hoặc cùng rollback.</p>
@@ -80,11 +83,12 @@ public class EnrollmentService {
         sc.withdraw(reason);
         studentClassRepository.save(sc);
         record(sc, EnrollmentEvent.WITHDRAWN, from, reason, actorUserId);
+        refreshStudentStatus(studentId);
         return true;
     }
 
     /**
-     * Bảo lưu học viên đang học. Không đổi trạng thái học viên (vẫn còn lớp để quay lại).
+     * Bảo lưu học viên đang học. Học viên không còn lớp nào đang học thì thành "bảo lưu".
      *
      * @return true nếu vừa chuyển sang bảo lưu
      */
@@ -96,6 +100,7 @@ public class EnrollmentService {
         sc.freeze(until, reason);
         studentClassRepository.save(sc);
         record(sc, EnrollmentEvent.FROZEN, from, reason, actorUserId);
+        refreshStudentStatus(studentId);
         return true;
     }
 
@@ -112,6 +117,7 @@ public class EnrollmentService {
         sc.reactivate(null);
         studentClassRepository.save(sc);
         record(sc, EnrollmentEvent.UNFROZEN, from, null, actorUserId);
+        refreshStudentStatus(studentId);
         return true;
     }
 
@@ -127,6 +133,7 @@ public class EnrollmentService {
         sc.withdraw(reason);
         studentClassRepository.save(sc);
         record(sc, EnrollmentEvent.TRANSFERRED, from, reason, actorUserId);
+        refreshStudentStatus(studentId);
         return true;
     }
 
@@ -146,6 +153,38 @@ public class EnrollmentService {
         record(sc, EnrollmentEvent.RESTORED, from, null, actorUserId);
         markStudentStudying(studentId);
         return true;
+    }
+
+    /**
+     * Đặt lại trạng thái học viên theo các ghi danh của họ (luật 7). Học viên chưa có ghi danh nào ("chờ ghi danh", dữ liệu
+     * nhập từ ngoài) giữ nguyên. Gọi lại khi kết quả cuối khoá được chốt vì lớp đã xong vẫn là ghi danh {@code ACTIVE}.
+     */
+    @Transactional
+    public void refreshStudentStatus(int studentId) {
+        Student student = studentRepository.findById(studentId).orElse(null);
+        if (student == null) return;
+        List<StudentClass> enrollments = studentClassRepository.findByStudentId(studentId);
+        if (enrollments.isEmpty()) return;
+        String target = deriveStatus(enrollments);
+        if (target.equals(student.getStatus())) return;
+        student.setStatus(target);
+        studentRepository.save(student);
+    }
+
+    /**
+     * Ghi danh còn "sống" = đang học và chưa có kết quả cuối khoá. Có ghi danh sống → đang học; không có mà có bảo lưu → bảo lưu;
+     * không có mà có lớp hoàn thành → đã học xong; còn lại → đã nghỉ.
+     */
+    static String deriveStatus(List<StudentClass> enrollments) {
+        boolean live = false, frozen = false, completed = false;
+        for (StudentClass sc : enrollments) {
+            if (sc.getCompletionResult() == CompletionResult.COMPLETED) completed = true;
+            if (sc.getStatus() == EnrollmentStatus.FROZEN) frozen = true;
+            else if (sc.getStatus() == EnrollmentStatus.ACTIVE && sc.getCompletionResult() == null) live = true;
+        }
+        if (live) return StudentStatus.CURRENTLY_STUDYING;
+        if (frozen) return StudentStatus.TEMPORARILY_SUSPENDED;
+        return completed ? StudentStatus.FINISH : StudentStatus.NO_LONGER_STUDYING;
     }
 
     private void record(StudentClass sc, String type, EnrollmentStatus from, String reason, Integer actorUserId) {

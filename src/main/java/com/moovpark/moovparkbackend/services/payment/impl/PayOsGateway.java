@@ -105,6 +105,19 @@ public class PayOsGateway implements TuitionPaymentGateway {
         return ex instanceof APIException api ? api.getErrorCode().orElse(null) : null;
     }
 
+    /** Huỷ link qua {@code paymentRequests().cancel(orderCode)}; link đã trả / đã huỷ thì PayOS từ chối — bỏ qua. */
+    @Override
+    public void cancelCheckout(String orderCode, String paymentLinkId, Map<String, String> credentials) {
+        long code;
+        try {
+            code = Long.parseLong(orderCode);
+        } catch (NumberFormatException ex) {
+            return;
+        }
+        buildClient(credentials).paymentRequests().cancel(code, "Cancelled by the school");
+        log.info("PayOS payment link cancelled: orderCode={}", orderCode);
+    }
+
     /**
      * WHY nhận Object thay vì String/Map cụ thể?
      * -> Mirror đúng chữ ký {@code PayOS.webhooks().verify(Object)} của SDK

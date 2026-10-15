@@ -42,7 +42,8 @@ public record LayoutDocument(Page page, Theme theme, LocaleConfig locale, List<B
 
     /**
      * Một khối. Tham số theo loại: {@code title} (nhãn khối), {@code text} (RICH_TEXT, FOOTER), {@code signers} (SIGNATURES),
-     * {@code columns} (GRADE_TABLE: "score" | "level" — hiện cả hai mặc định).
+     * {@code columns} (GRADE_TABLE: "score" | "level" | "classAverage" — hiện điểm và mức mặc định; "classAverage" thêm cột trung bình
+     * lớp khi quyền riêng tư cho phép). Khối RADAR, ATTENDANCE, PROGRESS_CHART chỉ cần {@code title}.
      */
     @JsonIgnoreProperties(ignoreUnknown = false)
     public record Block(String type, Map<String, String> title, Map<String, String> text, List<Signer> signers,
@@ -53,6 +54,11 @@ public record LayoutDocument(Page page, Theme theme, LocaleConfig locale, List<B
         }
     }
 
+    /** {@code imageUrl}: ảnh chữ ký / con dấu đã tải lên (đường dẫn trong kho tệp của trung tâm), in trên đường ký. */
     @JsonIgnoreProperties(ignoreUnknown = false)
-    public record Signer(Map<String, String> title, String name) {}
+    public record Signer(Map<String, String> title, String name, String imageUrl) {
+        public Signer(Map<String, String> title, String name) {
+            this(title, name, null);
+        }
+    }
 }

@@ -34,5 +34,11 @@ public record StudentCreateRequest(
          */
         Integer branchId,
 
-        List<StudentResponse.DescriptionItem> descriptions
+        List<StudentResponse.DescriptionItem> descriptions,
+
+        /**
+         * Phụ huynh đã đồng ý nhận ưu đãi / lời mời quay lại của trung tâm (ghi nhận tại quầy, nguồn STAFF). Chỉ {@code true} có tác
+         * dụng: bỏ trống hoặc {@code false} không đổi lựa chọn phụ huynh đã có (vd. đã bật trong app).
+         */
+        Boolean marketingConsent
 ) {}

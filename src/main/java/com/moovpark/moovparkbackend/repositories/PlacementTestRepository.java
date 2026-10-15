@@ -14,6 +14,19 @@ public interface PlacementTestRepository extends JpaRepository<PlacementTest, In
 
     List<PlacementTest> findByLeadIdOrderByScheduledAtDescIdDesc(Integer leadId);
 
+    /**
+     * Kiểm tra đầu vào ĐÃ CHẤM THEO KHUNG của các lead đã thành đơn đăng ký của học viên này, mới nhất trước — mốc đầu vào ("kỳ 0")
+     * của học bạ (docs/VONG_DOI_HOC_VIEN_PLAN.md §4.4).
+     */
+    @Query("""
+            SELECT t FROM PlacementTest t
+            WHERE t.status = com.moovpark.moovparkbackend.models.enums.PlacementTestStatus.COMPLETED
+              AND t.frameworkId IS NOT NULL AND t.resultCalc IS NOT NULL
+              AND t.leadId IN (SELECT r.leadId FROM RegistrationRequest r WHERE r.studentId = :studentId AND r.leadId IS NOT NULL)
+            ORDER BY t.completedAt DESC
+            """)
+    List<PlacementTest> findScoredForStudent(@Param("studentId") Integer studentId);
+
     /** Test sắp diễn ra mà chưa nhắc (AdmissionReminderJob). Giờ so theo giờ máy chủ, cùng hệ với scheduled_at. */
     @Query("""
             SELECT t FROM PlacementTest t

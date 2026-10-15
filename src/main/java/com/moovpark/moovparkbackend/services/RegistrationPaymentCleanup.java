@@ -22,6 +22,8 @@ import java.util.List;
  * và chỉ để lại một dòng log. Huỷ link ở phía mình không huỷ được link ở phía vendor, nên nếu phụ huynh vẫn trả thì
  * khoản đó rơi vào {@link UnappliedPaymentService} — lưới an toàn, không phải thay thế cho việc dọn ở đây.</p>
  *
+ * <p>Link phía vendor cũng được huỷ (best-effort, sau commit) bởi {@link VendorLinkCanceller}.</p>
+ *
  * <p>Các method KHÔNG tự mở transaction: chạy trong transaction của caller để huỷ link nằm cùng một commit với việc
  * đổi trạng thái đơn.</p>
  */
@@ -32,6 +34,7 @@ public class RegistrationPaymentCleanup {
 
     private final TuitionPaymentIntentRepository intentRepository;
     private final TuitionChargeRepository chargeRepository;
+    private final VendorLinkCanceller vendorLinkCanceller;
 
     /**
      * Phụ huynh đang trong lúc trả tiền không (có link PENDING mới tạo sau {@code since})? Job hết hạn giữ chỗ dùng để
@@ -78,6 +81,9 @@ public class RegistrationPaymentCleanup {
         }
         if (cancelled > 0) {
             intentRepository.saveAll(pending);
+            // Huỷ nốt link ở phía vendor SAU khi giao dịch này commit (không giữ khoá dòng trong lúc gọi mạng).
+            vendorLinkCanceller.cancelAfterCommit(pending.stream()
+                    .filter(i -> i.getStatus() == TuitionPaymentIntentStatus.CANCELLED).map(TuitionPaymentIntent::getId).toList());
             log.info("Registration {}: cancelled {} pending payment link(s)", registrationId, cancelled);
         }
         return cancelled;

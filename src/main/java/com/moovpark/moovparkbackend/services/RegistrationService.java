@@ -78,6 +78,15 @@ public interface RegistrationService {
      */
     boolean expireAwaitingPayment(Integer requestId);
 
+    /**
+     * Xếp học viên vào lớp KHÔNG thu tiền (quyền học lại của cam kết đầu ra): tạo đơn, duyệt (kiểm sĩ số và quota như mọi đơn),
+     * ghi hoá đơn 0 đồng, vào lớp, cấp thẻ và báo phụ huynh. Không qua phiếu thu hay cổng thanh toán. Lỗi sĩ số / lớp đóng /
+     * đã đăng ký rồi → {@link com.moovpark.moovparkbackend.exceptions.BusinessException}, cả giao dịch rollback.
+     *
+     * @return id đơn đăng ký vừa tạo (đã CONFIRMED)
+     */
+    Integer enrollWithoutPayment(Integer studentId, Integer classId, String reason, Integer actorUserId);
+
     /** Phụ huynh nhận chỗ được mời từ hàng chờ (WAITLISTED → PAID). 404 nếu đơn không phải của phụ huynh này. */
     void acceptSeatOffer(Integer requestId, Integer parentId);
 

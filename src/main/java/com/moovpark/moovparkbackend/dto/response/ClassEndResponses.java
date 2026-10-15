@@ -14,11 +14,14 @@ public final class ClassEndResponses {
      * (null nếu chưa chốt). {@code attendancePct} null khi lớp chưa có buổi nào tính được. {@code finalReportStatus} là trạng thái
      * phiếu kỳ ở kỳ cuối của lớp (null = chưa có phiếu), {@code classificationLevel} là mức xếp loại đầu tiên trên phiếu đó;
      * {@code meetsAssessment} = đạt yêu cầu phiếu / xếp loại của policy (luôn true khi policy không đòi).
+     * {@code promote}: đề xuất lên level từ phiếu kỳ cuối ĐÃ DUYỆT — true khi mức xếp loại có cờ {@code promote}, false khi khung có
+     * cờ này mà học viên không đạt mức nào có cờ, null khi khung không dùng cờ {@code promote} hoặc chưa có phiếu duyệt.
      */
     public record StudentEndRow(Integer studentId, String studentName, int attended, int excused, int held,
                                 Double attendancePct, boolean meetsAttendance, CompletionResult suggested,
                                 CompletionResult result, LocalDateTime completedAt, boolean overridden,
-                                String finalReportStatus, String classificationLevel, boolean meetsAssessment) {}
+                                String finalReportStatus, String classificationLevel, boolean meetsAssessment,
+                                Boolean promote) {}
 
     /** {@code requireFinalReport} / {@code requiredClassificationCodes}: tiêu chí hoàn thành theo phiếu kỳ cuối của policy. */
     public record EndReview(Integer classId, String className, LocalDate endDate, boolean ended, boolean classClosed,
