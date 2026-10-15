@@ -251,6 +251,10 @@ class PeriodReportGraderIT extends RoleAuditTestSupport {
         MvcResult detail = send(get("/api/period-reports/" + reportId), f.owner, null);
         assertThat(json(detail).get("subjectComments").get("math").asText()).isEqualTo("Strong algebra");
         assertThat(json(detail).get("graders")).hasSize(2);
+        // PDF dựng được khi phiếu có giáo viên môn + nhận xét môn (dòng thụt dưới môn).
+        MvcResult pdf = send(get("/api/period-reports/" + reportId + "/report.pdf"), f.owner, null);
+        assertThat(status(pdf)).isEqualTo(200);
+        assertThat(pdf.getResponse().getContentAsByteArray()).startsWith("%PDF".getBytes());
     }
 
     @Test

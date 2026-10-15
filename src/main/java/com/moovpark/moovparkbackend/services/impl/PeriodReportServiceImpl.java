@@ -628,7 +628,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 c.getFrameworkId() == null ? null : comparisonFor(r, period, c.getFrameworkId(), batch), batch);
         if (c.getFrameworkId() != null && c.getFrameworkResults() != null) {
             FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), c.getFrameworkId());
-            layoutItems(definition, definition.items(), c.getFrameworkResults(), lang, 0, items, insights.classAverage());
+            layoutItems(definition, definition.items(), c.getFrameworkResults(), lang, 0, items, insights.classAverage(),
+                    subjectNotes(r, c));
             for (FrameworkDefinition.Classification set : definition.classifications()) {
                 AssessmentEngine.ClassificationResult result = c.getFrameworkResults().classifications().get(set.code());
                 if (result == null) continue;
@@ -683,14 +684,32 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     }
 
     private void layoutItems(FrameworkDefinition.Definition definition, List<FrameworkDefinition.Item> items, AssessmentEngine.Output out,
-                             String lang, int depth, List<ReportLayoutData.Row> rows, Map<String, java.math.BigDecimal> averages) {
+                             String lang, int depth, List<ReportLayoutData.Row> rows, Map<String, java.math.BigDecimal> averages,
+                             Map<String, String[]> notes) {
         for (FrameworkDefinition.Item item : items) {
             if (item.type() == FrameworkDefinition.ItemType.COMMENT) continue;
             AssessmentEngine.ItemResult result = out.items().get(item.code());
             rows.add(new ReportLayoutData.Row(depth, item.name() == null || item.name().isEmpty() ? Map.of("en", item.code()) : item.name(),
                     valueText(definition, item, result, lang), averageText(averages, item.code(), lang)));
-            layoutItems(definition, item.children(), out, lang, depth + 1, rows, averages);
+            String[] note = depth == 0 ? notes.get(item.code()) : null;
+            if (note != null) rows.add(new ReportLayoutData.Row(1, Map.of("en", note[0]), note[1]));
+            layoutItems(definition, item.children(), out, lang, depth + 1, rows, averages, notes);
         }
+    }
+
+    /**
+     * Môn (mục cấp 1) → [giáo viên môn hoặc rỗng, nhận xét môn] của bản chụp đang in; chỉ môn có giáo viên được gán hoặc có nhận xét.
+     * Bảng điểm in thêm một dòng thụt dưới môn đó (renderer cũ lẫn renderer theo layout dùng chung dạng dòng này).
+     */
+    private Map<String, String[]> subjectNotes(PeriodReport r, ReportRevision.Content c) {
+        Map<String, String> comments = c.getSubjectComments() == null ? Map.of() : c.getSubjectComments();
+        Map<String, String[]> out = new HashMap<>();
+        for (GraderInfo g : gradersOf(r.getClassId(), r.getPeriodId())) {
+            out.put(g.itemCode(), new String[] {g.teacherName() == null ? "" : g.teacherName(), comments.getOrDefault(g.itemCode(), "")});
+        }
+        comments.forEach((code, text) -> out.merge(code, new String[] {"", text}, (old, fresh) -> old));
+        out.values().removeIf(v -> v[0].isBlank() && v[1].isBlank());
+        return out;
     }
 
     private static String averageText(Map<String, java.math.BigDecimal> averages, String code, String lang) {
@@ -739,7 +758,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         if (c.getFrameworkId() == null || c.getFrameworkResults() == null) return c.getResults();
         FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), c.getFrameworkId());
         List<Report.ReportDetailInfo> rows = new ArrayList<>();
-        frameworkRows(definition, definition.items(), c.getFrameworkResults(), lang, 0, rows);
+        frameworkRows(definition, definition.items(), c.getFrameworkResults(), lang, 0, rows, subjectNotes(r, c));
         for (FrameworkDefinition.Classification set : definition.classifications()) {
             AssessmentEngine.ClassificationResult result = c.getFrameworkResults().classifications().get(set.code());
             if (result == null) continue;
@@ -750,13 +769,16 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     }
 
     private void frameworkRows(FrameworkDefinition.Definition definition, List<FrameworkDefinition.Item> items,
-                               AssessmentEngine.Output out, String lang, int depth, List<Report.ReportDetailInfo> rows) {
+                               AssessmentEngine.Output out, String lang, int depth, List<Report.ReportDetailInfo> rows,
+                               Map<String, String[]> notes) {
         for (FrameworkDefinition.Item item : items) {
             if (item.type() == FrameworkDefinition.ItemType.COMMENT) continue;
             AssessmentEngine.ItemResult result = out.items().get(item.code());
             String name = pick(item.name(), lang) == null ? item.code() : pick(item.name(), lang);
             rows.add(row("  ".repeat(depth) + name, valueText(definition, item, result, lang)));
-            frameworkRows(definition, item.children(), out, lang, depth + 1, rows);
+            String[] note = depth == 0 ? notes.get(item.code()) : null;
+            if (note != null) rows.add(row("    " + note[0], note[1]));
+            frameworkRows(definition, item.children(), out, lang, depth + 1, rows, notes);
         }
     }
 
