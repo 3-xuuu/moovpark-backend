@@ -30,6 +30,9 @@ public class ReportLayoutPdfService {
 
     private final PdfRenderSupport pdf;
 
+    /** Cạnh ảnh radar trong PDF (px CSS ≈ 79 mm). Ảnh nguồn 320 px nên vẫn nét khi in. */
+    private static final int RADAR_PX = 300;
+
     public byte[] render(LayoutDocument doc, ReportLayoutData data, String requestedLang) {
         return pdf.toPdf(html(doc, data, requestedLang), "report layout", null);
     }
@@ -147,7 +150,10 @@ public class ReportLayoutPdfService {
                 colorOf(c), 320);
         String color = c.doc.theme().colorOrDefault();
         sb.append("<table class=\"radar\"><tr>");
-        if (png != null) sb.append("<td class=\"radar-img\"><img src=\"").append(ChartImages.dataUri(png)).append("\" /></td>");
+        // KÍCH THƯỚC ẢNH PHẢI LÀ SỐ TUYỆT ĐỐI (px), không dùng %: OpenHTMLtoPDF bỏ hẳn ảnh (PDF vẫn sinh ra, chỉ còn bảng số và
+        // một khoảng trắng) khi ô bảng đặt width theo % còn ảnh đặt width:100%. Đã tái hiện — xem ReportLayoutRadarPdfTest.
+        if (png != null) sb.append("<td class=\"radar-img\"><img src=\"").append(ChartImages.dataUri(png))
+                .append("\" width=\"").append(RADAR_PX).append("\" height=\"").append(RADAR_PX).append("\" /></td>");
         sb.append("<td><table class=\"grid\"><thead><tr><th>#</th><th>").append(system("ITEM", c)).append("</th>");
         sb.append("<th class=\"val\">").append(swatch(color)).append(system("CURRENT", c)).append("</th>");
         if (previous) sb.append("<th class=\"val\">").append(swatch("#9ca3af"))
@@ -364,7 +370,7 @@ public class ReportLayoutPdfService {
                 + ".rich{margin:10px 0;line-height:1.5;}"
                 + ".sigs{margin-top:26px;}.sig{text-align:center;vertical-align:bottom;width:" + 30 + "%;padding:0 8px;}"
                 + ".sig-img{max-height:46px;max-width:140px;}"
-                + ".radar td{vertical-align:top;}.radar-img{width:44%;}.radar-img img{width:100%;}"
+                + ".radar td{vertical-align:top;}.radar-img{width:" + (RADAR_PX + 14) + "px;}"
                 + ".stack{margin:2px 0 4px 0;}.legend{margin-bottom:6px;}.legend td{border:none;padding:0 4px;}.sw{width:12px;height:12px;}"
                 + ".bars td{padding:3px 6px;}.bar-label{width:26%;}.bar-cell{width:60%;}.bar{height:10px;background:" + color + ";}.bar-val{width:14%;text-align:" + end + ";font-weight:bold;}"
                 + ".sig-space{height:48px;}.sig-line{border-top:1px solid #111827;}.sig-title{font-weight:bold;margin-top:3px;}.sig-name{margin-top:2px;}"

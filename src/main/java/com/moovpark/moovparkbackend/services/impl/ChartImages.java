@@ -10,9 +10,12 @@ import java.util.Base64;
 import java.util.List;
 
 /**
- * Biểu đồ radar dạng ảnh PNG cho PDF học bạ. Cố ý KHÔNG vẽ chữ nào trong ảnh: Java2D không có sẵn font Việt / Ả Rập / Hán / Thái
+ * Biểu đồ radar dạng ảnh PNG cho PDF học bạ. Cố ý KHÔNG vẽ nhãn chữ của trục: Java2D không có sẵn font Việt / Ả Rập / Hán / Thái
  * trong container, và ghép nét chữ là việc của bộ dựng PDF. Nhãn các trục nằm ở bảng chú giải bên cạnh, theo đúng thứ tự trục
- * (từ trên xuống theo chiều kim đồng hồ, trục 1 ở đỉnh có chấm đánh dấu).
+ * (theo chiều kim đồng hồ, trục 1 ở đỉnh).
+ *
+ * <p>Chỉ vẽ SỐ THỨ TỰ trục (1…n) quanh biểu đồ để đối chiếu với cột "#" của bảng — chữ số có trong mọi font nên không vướng vấn đề
+ * trên. Font dùng DejaVu nhúng trong ứng dụng (không phụ thuộc font hệ điều hành); nếu không nạp được thì bỏ số, biểu đồ vẫn vẽ.</p>
  */
 final class ChartImages {
 
@@ -25,6 +28,18 @@ final class ChartImages {
     static final Color AVERAGE = new Color(0xf59e0b);
 
     private ChartImages() {}
+
+    /** Font số thứ tự trục; null nếu không nạp được (khi đó biểu đồ không có số, vẫn dùng được với chấm đánh dấu ở đỉnh). */
+    private static final Font LABEL_FONT = loadLabelFont();
+
+    private static Font loadLabelFont() {
+        try (java.io.InputStream in = ChartImages.class.getResourceAsStream("/fonts/DejaVuSans-Bold.ttf")) {
+            if (in == null) return null;
+            return Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(Font.BOLD, 15f);
+        } catch (Exception | LinkageError ex) {
+            return null;
+        }
+    }
 
     /**
      * Radar các trục 0–1. Cần ít nhất 3 trục; ít hơn thì trả null (người gọi dùng thanh ngang thay thế).
@@ -42,7 +57,8 @@ final class ChartImages {
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             double cx = size / 2.0;
             double cy = size / 2.0;
-            double radius = size * 0.42;
+            // Chừa lề ngoài vòng lưới để đặt số thứ tự trục.
+            double radius = size * 0.36;
 
             g.setColor(Color.WHITE);
             g.fillRect(0, 0, size, size);
@@ -64,10 +80,12 @@ final class ChartImages {
             drawSeries(g, cx, cy, radius, previous, PREVIOUS, true);
             drawSeries(g, cx, cy, radius, current, primary == null ? CURRENT_FALLBACK : primary, false);
 
-            // Chấm đánh dấu trục 1 ở đỉnh.
-            double[] top = point(cx, cy, radius * 1.1, 0, n, 1.0);
-            g.setColor(primary == null ? CURRENT_FALLBACK : primary);
-            g.fill(new java.awt.geom.Ellipse2D.Double(top[0] - 4, top[1] - 4, 8, 8));
+            if (!drawAxisNumbers(g, cx, cy, radius, n)) {
+                // Không có số (font không nạp được): chấm đánh dấu trục 1 ở đỉnh để người đọc vẫn biết thứ tự.
+                double[] top = point(cx, cy, radius * 1.1, 0, n, 1.0);
+                g.setColor(primary == null ? CURRENT_FALLBACK : primary);
+                g.fill(new java.awt.geom.Ellipse2D.Double(top[0] - 4, top[1] - 4, 8, 8));
+            }
         } finally {
             g.dispose();
         }
@@ -76,6 +94,25 @@ final class ChartImages {
             return out.toByteArray();
         } catch (IOException ex) {
             throw new IllegalStateException("Could not encode the radar chart", ex);
+        }
+    }
+
+    /** Số 1…n ở đầu mỗi trục, căn giữa quanh điểm đặt. @return false nếu không vẽ được (thiếu font). */
+    private static boolean drawAxisNumbers(Graphics2D g, double cx, double cy, double radius, int n) {
+        if (LABEL_FONT == null) return false;
+        try {
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setFont(LABEL_FONT);
+            g.setColor(new Color(0x374151));
+            FontMetrics metrics = g.getFontMetrics();
+            for (int i = 0; i < n; i++) {
+                double[] p = point(cx, cy, radius, i, n, 1.2);
+                String text = String.valueOf(i + 1);
+                g.drawString(text, (float) (p[0] - metrics.stringWidth(text) / 2.0), (float) (p[1] + (metrics.getAscent() - metrics.getDescent()) / 2.0));
+            }
+            return true;
+        } catch (Exception | LinkageError ex) {
+            return false;
         }
     }
 
