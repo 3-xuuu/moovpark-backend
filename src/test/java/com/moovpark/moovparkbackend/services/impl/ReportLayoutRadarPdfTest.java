@@ -63,15 +63,46 @@ class ReportLayoutRadarPdfTest {
             }
             assertThat(images).as("ảnh radar phải nằm trong PDF").isGreaterThanOrEqualTo(1);
 
-            // Ảnh phải thật sự được VẼ: nửa trái của trang (nơi đặt ảnh, bảng chú giải nằm bên phải) có nhiều điểm không trắng.
+            // Ảnh phải thật sự được VẼ: vùng giữa phía trên trang (nơi đặt biểu đồ, bảng số nằm bên dưới) có nhiều điểm không trắng.
             var page = new PDFRenderer(document).renderImageWithDPI(0, 72);
             int ink = 0;
-            for (int y = 0; y < page.getHeight() / 2; y++) {
-                for (int x = 0; x < page.getWidth() / 3; x++) {
+            for (int y = (int) (page.getHeight() * 0.10); y < page.getHeight() * 0.38; y++) {
+                for (int x = (int) (page.getWidth() * 0.25); x < page.getWidth() * 0.75; x++) {
                     if ((page.getRGB(x, y) & 0xFFFFFF) != 0xFFFFFF) ink++;
                 }
             }
             assertThat(ink).as("vùng ảnh radar không được để trắng").isGreaterThan(400);
+        }
+    }
+
+    @Test
+    @DisplayName("Nhãn trục Việt / Thái / Hán / Ả Rập và nhãn quá dài đều không làm hỏng PDF; ảnh vẫn có")
+    void labelsInAnyScriptStillRenderTheChart() throws Exception {
+        List<Axis> axes = List.of(
+                new Axis(Map.of("vi", "Nghe hiểu và phản xạ nhanh trong giao tiếp hằng ngày"), 0.85, 0.70, null),
+                new Axis(Map.of("vi", "การพูด"), 0.90, 0.80, null),
+                new Axis(Map.of("vi", "口语表达能力"), 0.75, 0.70, null),
+                new Axis(Map.of("vi", "القراءة والفهم"), 0.60, 0.50, null),
+                new Axis(Map.of("vi", "SPORTS DEVELOPMENT (PICKLEBALL)"), 0.55, 0.50, null),
+                new Axis(Map.of("vi", "Viết"), 0.95, 0.50, null));
+        ReportLayoutData data = new ReportLayoutData("Trung tâm", "Nguyễn An", "Lớp A", "Chương trình", "Cô Hoa", Map.of("vi", "Kỳ 1"), null, "Tốt",
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), LocalDate.of(2026, 10, 1),
+                axes, List.of(), null, null, null, "PREVIOUS");
+        LayoutDocument doc = new LayoutDocument(null, null, new LayoutDocument.LocaleConfig("vi", null, null),
+                List.of(new Block("RADAR", Map.of("vi", "Biểu đồ năng lực"), null, null, null)));
+        byte[] pdf = service.render(doc, data, "vi");
+        String dir = System.getenv("RADAR_PROBE_DIR");
+        if (dir != null) {
+            try (PDDocument d = PDDocument.load(pdf)) {
+                ImageIO.write(new PDFRenderer(d).renderImageWithDPI(0, 110), "png", new File(dir, "radar-scripts.png"));
+            }
+        }
+        try (PDDocument document = PDDocument.load(pdf)) {
+            long images = 0;
+            for (COSName name : document.getPage(0).getResources().getXObjectNames()) {
+                if (document.getPage(0).getResources().getXObject(name) instanceof PDImageXObject) images++;
+            }
+            assertThat(images).isGreaterThanOrEqualTo(1);
         }
     }
 }
