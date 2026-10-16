@@ -30,8 +30,6 @@ public class ReportLayoutPdfService {
 
     private final PdfRenderSupport pdf;
 
-    /** Cạnh ảnh radar trong PDF (px CSS ≈ 79 mm). Ảnh nguồn 320 px nên vẫn nét khi in. */
-    private static final int RADAR_PX = 300;
 
     public byte[] render(LayoutDocument doc, ReportLayoutData data, String requestedLang) {
         return pdf.toPdf(html(doc, data, requestedLang), "report layout", null);
@@ -137,7 +135,7 @@ public class ReportLayoutPdfService {
         sb.append("</tbody></table>");
     }
 
-    /** Radar các trục (ảnh, không có chữ) + bảng chú giải theo thứ tự trục; có kỳ trước / trung bình lớp thì vẽ thêm. */
+    /** Radar mạng nhện (ảnh có tên trục) ở giữa, bảng số theo thứ tự trục bên dưới; có kỳ trước / trung bình lớp thì vẽ thêm. */
     private void radar(StringBuilder sb, Block b, Ctx c) {
         List<ReportLayoutData.Axis> axes = c.d.radar();
         if (axes.isEmpty()) return;
@@ -147,14 +145,13 @@ public class ReportLayoutPdfService {
         byte[] png = ChartImages.radarPng(axes.stream().map(ReportLayoutData.Axis::value).toList(),
                 previous ? axes.stream().map(ReportLayoutData.Axis::previous).toList() : null,
                 average ? axes.stream().map(ReportLayoutData.Axis::classAverage).toList() : null,
-                colorOf(c), 320);
+                colorOf(c), axes.stream().map(a -> pick(a.label(), c.primary)).toList());
         String color = c.doc.theme().colorOrDefault();
-        sb.append("<table class=\"radar\"><tr>");
         // KÍCH THƯỚC ẢNH PHẢI LÀ SỐ TUYỆT ĐỐI (px), không dùng %: OpenHTMLtoPDF bỏ hẳn ảnh (PDF vẫn sinh ra, chỉ còn bảng số và
         // một khoảng trắng) khi ô bảng đặt width theo % còn ảnh đặt width:100%. Đã tái hiện — xem ReportLayoutRadarPdfTest.
-        if (png != null) sb.append("<td class=\"radar-img\"><img src=\"").append(ChartImages.dataUri(png))
-                .append("\" width=\"").append(RADAR_PX).append("\" height=\"").append(RADAR_PX).append("\" /></td>");
-        sb.append("<td><table class=\"grid\"><thead><tr><th>#</th><th>").append(system("ITEM", c)).append("</th>");
+        if (png != null) sb.append("<div class=\"radar-chart\"><img src=\"").append(ChartImages.dataUri(png))
+                .append("\" width=\"").append(ChartImages.WIDTH).append("\" height=\"").append(ChartImages.HEIGHT).append("\" /></div>");
+        sb.append("<table class=\"grid radar-grid\"><thead><tr><th>#</th><th>").append(system("ITEM", c)).append("</th>");
         sb.append("<th class=\"val\">").append(swatch(color)).append(system("CURRENT", c)).append("</th>");
         if (previous) sb.append("<th class=\"val\">").append(swatch("#9ca3af"))
                 .append(system("PLACEMENT".equals(c.d.radarPreviousKind()) ? "PLACEMENT" : "PREVIOUS", c)).append("</th>");
@@ -168,7 +165,7 @@ public class ReportLayoutPdfService {
             if (average) sb.append("<td class=\"val\">").append(a.classAverage() == null ? "" : percent(a.classAverage())).append("</td>");
             sb.append("</tr>");
         }
-        sb.append("</tbody></table></td></tr></table>");
+        sb.append("</tbody></table>");
     }
 
     /** Thanh xếp chồng có mặt / vắng / có phép và số buổi từng loại. */
@@ -370,7 +367,8 @@ public class ReportLayoutPdfService {
                 + ".rich{margin:10px 0;line-height:1.5;}"
                 + ".sigs{margin-top:26px;}.sig{text-align:center;vertical-align:bottom;width:" + 30 + "%;padding:0 8px;}"
                 + ".sig-img{max-height:46px;max-width:140px;}"
-                + ".radar td{vertical-align:top;}.radar-img{width:" + (RADAR_PX + 14) + "px;}"
+                + ".radar-chart{text-align:center;margin:4px 0 8px 0;}"
+                + ".radar-grid th:first-child,.radar-grid td:first-child{width:7%;text-align:center;}.radar-grid .val{width:20%;}"
                 + ".stack{margin:2px 0 4px 0;}.legend{margin-bottom:6px;}.legend td{border:none;padding:0 4px;}.sw{width:12px;height:12px;}"
                 + ".bars td{padding:3px 6px;}.bar-label{width:26%;}.bar-cell{width:60%;}.bar{height:10px;background:" + color + ";}.bar-val{width:14%;text-align:" + end + ";font-weight:bold;}"
                 + ".sig-space{height:48px;}.sig-line{border-top:1px solid #111827;}.sig-title{font-weight:bold;margin-top:3px;}.sig-name{margin-top:2px;}"
