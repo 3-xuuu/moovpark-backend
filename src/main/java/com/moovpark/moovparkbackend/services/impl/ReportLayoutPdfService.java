@@ -183,7 +183,10 @@ public class ReportLayoutPdfService {
         return "<td class=\"" + cssClass + "\"" + style + ">" + esc(r.value()) + "</td>";
     }
 
-    /** Bảng chú giải mức của từng thang đang dùng (ví dụ A: vượt chuẩn, 90 → 100); không có thang xếp mức thì bỏ qua. */
+    /**
+     * Bảng chú giải mức của từng thang đang dùng: mỗi mức là ô mã tô màu + nhãn, khoảng điểm in nhỏ bên dưới; hai mức một hàng cho
+     * gọn (thang 4–6 mức chỉ chiếm 2–3 dòng). Không có thang xếp mức thì bỏ qua.
+     */
     private void legend(StringBuilder sb, Ctx c) {
         List<ReportLayoutData.Legend> legends = c.d.legend();
         for (ReportLayoutData.Legend legend : legends) {
@@ -191,14 +194,25 @@ public class ReportLayoutPdfService {
             String name = legends.size() > 1 ? bilingualOrNull(legend.name(), c) : null;
             sb.append("<div class=\"sec\">").append(system("LEGEND", c)).append(name == null ? "" : " &#8211; " + name).append("</div>");
             sb.append("<table class=\"lg\">");
-            for (ReportLayoutData.LegendLevel level : legend.levels()) {
-                sb.append("<tr><td class=\"lg-code\">").append(esc(level.code())).append("</td><td class=\"lg-sw\"");
-                if (safeColor(level.color()) != null) sb.append(" style=\"background:").append(level.color()).append(";\"");
-                sb.append(">&#160;</td><td class=\"lg-range\">").append(level.range() == null ? "" : esc(level.range()))
-                        .append("</td><td class=\"lg-label\">").append(bilingual(level.label(), "", c)).append("</td></tr>");
+            List<ReportLayoutData.LegendLevel> levels = legend.levels();
+            for (int i = 0; i < levels.size(); i += 2) {
+                sb.append("<tr>");
+                legendLevel(sb, levels.get(i), c);
+                if (i + 1 < levels.size()) legendLevel(sb, levels.get(i + 1), c);
+                else sb.append("<td class=\"lg-chip lg-empty\"></td><td class=\"lg-text\"></td>");
+                sb.append("</tr>");
             }
             sb.append("</table>");
         }
+    }
+
+    private void legendLevel(StringBuilder sb, ReportLayoutData.LegendLevel level, Ctx c) {
+        String color = safeColor(level.color());
+        sb.append("<td class=\"lg-chip\"");
+        if (color != null) sb.append(" style=\"background:").append(color).append(";color:").append(textOn(color)).append(";\"");
+        sb.append(">").append(esc(level.code())).append("</td><td class=\"lg-text\">").append(bilingual(level.label(), "", c));
+        if (level.range() != null) sb.append("<div class=\"lg-range\">").append(esc(level.range())).append("</div>");
+        sb.append("</td>");
     }
 
     /** Màu chỉ được chèn vào CSS khi đúng dạng {@code #rrggbb}; sai dạng thì coi như không có màu (không làm hỏng cả PDF). */
@@ -255,11 +269,11 @@ public class ReportLayoutPdfService {
         stackCell(sb, a.present(), a.total(), "#16a34a");
         stackCell(sb, a.excused(), a.total(), "#f59e0b");
         stackCell(sb, a.absent(), a.total(), "#dc2626");
-        sb.append("</tr></table><table class=\"legend\"><tr>");
-        legendCell(sb, "#16a34a", system("PRESENT", c) + ": " + a.present());
-        legendCell(sb, "#f59e0b", system("EXCUSED", c) + ": " + a.excused());
-        legendCell(sb, "#dc2626", system("ABSENT", c) + ": " + a.absent());
-        sb.append("</tr></table>");
+        sb.append("</tr></table><div class=\"att-legend\">");
+        legendItem(sb, "#16a34a", system("PRESENT", c) + ": <b>" + a.present() + "</b>");
+        legendItem(sb, "#f59e0b", system("EXCUSED", c) + ": <b>" + a.excused() + "</b>");
+        legendItem(sb, "#dc2626", system("ABSENT", c) + ": <b>" + a.absent() + "</b>");
+        sb.append("</div>");
     }
 
     /** Điểm chung của học viên qua các kỳ (cần từ hai kỳ trở lên mới gọi là tiến bộ). */
@@ -270,8 +284,8 @@ public class ReportLayoutPdfService {
         sb.append("<table class=\"bars\">");
         for (ReportLayoutData.ProgressPoint p : points) {
             int width = (int) Math.round(Math.max(0, Math.min(1, p.value())) * 100);
-            sb.append("<tr><td class=\"bar-label\">").append(bilingual(p.period(), "", c)).append("</td><td class=\"bar-cell\"><div class=\"bar\" style=\"width:")
-                    .append(width).append("%;\"></div></td><td class=\"bar-val\">").append(percent(p.value())).append("</td></tr>");
+            sb.append("<tr><td class=\"bar-label\">").append(bilingual(p.period(), "", c)).append("</td><td class=\"bar-cell\"><div class=\"track\"><div class=\"bar\" style=\"width:")
+                    .append(width).append("%;\"></div></div></td><td class=\"bar-val\">").append(percent(p.value())).append("</td></tr>");
         }
         sb.append("</table>");
     }
@@ -279,12 +293,11 @@ public class ReportLayoutPdfService {
     private static void stackCell(StringBuilder sb, int part, int total, String color) {
         if (part <= 0) return;
         sb.append("<td style=\"width:").append(Math.max(1, Math.round(part * 100.0 / total))).append("%;background:").append(color)
-                .append(";height:14px;\">&#160;</td>");
+                .append(";height:10px;font-size:1px;\">&#160;</td>");
     }
 
-    private static void legendCell(StringBuilder sb, String color, String text) {
-        sb.append("<td class=\"sw\" style=\"background:").append(color).append(";\">&#160;</td><td class=\"legend-text\">")
-                .append(text).append("</td>");
+    private static void legendItem(StringBuilder sb, String color, String text) {
+        sb.append("<span class=\"att-item\">").append(swatch(color)).append(text).append("</span>");
     }
 
     private static String swatch(String color) {
@@ -319,17 +332,32 @@ public class ReportLayoutPdfService {
         sb.append("<div class=\"box appr\">").append(esc(c.d.comment() == null ? "" : c.d.comment()).replace("\n", "<br/>")).append("</div>");
     }
 
+    /**
+     * Điểm mạnh / cần cải thiện / bước tiếp theo: các thẻ nền nhạt đặt cạnh nhau (xanh lá / vàng / xanh dương), mỗi ý một dòng có
+     * chấm màu. Không dùng {@code <ul>}: chấm đầu dòng mặc định của renderer lệch dòng và to bất thường với DejaVu.
+     */
     private void highlights(StringBuilder sb, Block b, Ctx c) {
-        bullets(sb, c, "STRENGTHS", c.d.strengths());
-        bullets(sb, c, "IMPROVEMENTS", c.d.improvements());
-        bullets(sb, c, "NEXT_STEPS", c.d.nextSteps());
-    }
-
-    private void bullets(StringBuilder sb, Ctx c, String key, List<String> items) {
-        if (items == null || items.isEmpty()) return;
-        sb.append("<div class=\"sec\">").append(system(key, c)).append("</div><ul>");
-        for (String item : items) sb.append("<li>").append(esc(item)).append("</li>");
-        sb.append("</ul>");
+        List<String[]> cards = new java.util.ArrayList<>();
+        for (String[] spec : new String[][] {{"STRENGTHS", "hl-good"}, {"IMPROVEMENTS", "hl-work"}, {"NEXT_STEPS", "hl-next"}}) {
+            List<String> items = switch (spec[0]) {
+                case "STRENGTHS" -> c.d.strengths();
+                case "IMPROVEMENTS" -> c.d.improvements();
+                default -> c.d.nextSteps();
+            };
+            if (items == null || items.isEmpty()) continue;
+            StringBuilder card = new StringBuilder();
+            card.append("<div class=\"hl-title\">").append(system(spec[0], c)).append("</div>");
+            for (String item : items) card.append("<div class=\"hl-item\"><span class=\"hl-dot\">&#9679;</span> ").append(esc(item)).append("</div>");
+            cards.add(new String[] {spec[1], card.toString()});
+        }
+        if (cards.isEmpty()) return;
+        sectionTitle(sb, b, c, null);
+        sb.append("<table class=\"hl\"><tr>");
+        for (String[] card : cards) {
+            sb.append("<td class=\"").append(card[0]).append("\" style=\"width:").append(100 / cards.size()).append("%;\">")
+                    .append(card[1]).append("</td>");
+        }
+        sb.append("</tr></table>");
     }
 
     /**
@@ -343,7 +371,7 @@ public class ReportLayoutPdfService {
         sb.append("<table class=\"sigs\"><tr>");
         for (LayoutDocument.Signer s : b.signers()) {
             String image = s.imageUrl() == null ? null : pdf.resolveImageSrc(s.imageUrl());
-            sb.append("<td class=\"sig\"><div class=\"sig-title\">").append(bilingual(s.title(), "", c)).append("</div><div class=\"sig-space\">");
+            sb.append("<td class=\"sig\" style=\"width:").append(100 / b.signers().size()).append("%;\"><div class=\"sig-title\">").append(bilingual(s.title(), "", c)).append("</div><div class=\"sig-space\">");
             if (image != null) sb.append("<img class=\"sig-img\" src=\"").append(esc(image)).append("\" />");
             sb.append("</div>");
             if (s.name() != null && !s.name().isBlank()) sb.append("<div class=\"sig-name\">").append(esc(s.name())).append("</div>");
@@ -439,44 +467,61 @@ public class ReportLayoutPdfService {
         double base = 11 * doc.theme().scaleOrDefault();
         String start = rtl ? "right" : "left";
         String end = rtl ? "left" : "right";
+        // line-height cố định: chuỗi font dự phòng có Noto Sans SC (ascent / descent lớn) nên "normal" làm mọi dòng cao gần gấp đôi.
         return "@page{size:" + size + orient + ";margin:" + p.marginOrDefault() + "mm;}"
-                + "body{font-family:'DejaVu Sans',sans-serif;font-size:" + base + "px;color:#1f2937;margin:0;}"
+                + "body{font-family:'DejaVu Sans',sans-serif;font-size:" + base + "px;line-height:1.35;color:#1f2937;margin:0;}"
                 + "table{width:100%;border-collapse:collapse;}"
-                + ".title-bar{background:" + color + ";color:#fff;text-align:center;font-size:" + (base * 1.35) + "px;font-weight:bold;padding:6px 10px;border-radius:3px;margin-bottom:8px;}"
+                // tiêu đề + trung tâm
+                + ".title-bar{background:" + color + ";color:#fff;text-align:center;font-size:" + (base * 1.45) + "px;font-weight:bold;padding:7px 10px;border-radius:4px;margin-bottom:6px;letter-spacing:0.3px;}"
                 + ".title-bar .sub{color:#dbe4ff;}"
-                + ".school{border:1px solid #d1d5db;margin-bottom:8px;}.school td{padding:6px 10px;vertical-align:middle;}"
-                + ".school-logo{width:70px;}.logo{max-height:56px;max-width:64px;}.school-name{font-size:" + (base * 1.1) + "px;font-weight:bold;color:#374151;}"
+                + ".school{border:1px solid #d1d5db;border-radius:4px;margin-bottom:6px;}.school td{padding:5px 10px;vertical-align:middle;}"
+                + ".school-logo{width:70px;}.logo{max-height:52px;max-width:64px;}.school-name{font-size:" + (base * 1.1) + "px;font-weight:bold;color:#374151;}"
                 + ".sub{font-size:" + (base * 0.82) + "px;color:#6b7280;font-weight:normal;}"
-                + ".student-box{background:#e5e7eb;text-align:center;padding:8px 10px;margin:0 0 10px 0;border-radius:3px;}"
-                + ".stu-name{font-size:" + (base * 1.3) + "px;font-weight:bold;margin-bottom:3px;}"
-                + ".info th{width:50%;text-align:" + end + ";color:#4b5563;font-weight:normal;padding:2px 6px;vertical-align:top;}.info td{text-align:" + start + ";padding:2px 6px;font-weight:bold;}"
-                + ".sec{page-break-after:avoid;background:" + color + ";color:#fff;font-size:" + (base * 1.05) + "px;font-weight:bold;border-radius:3px;margin:14px 0 6px 0;padding:4px 10px;}"
+                // học viên
+                + ".student-box{background:#e8eaed;text-align:center;padding:8px 10px 6px 10px;margin:0 0 4px 0;border-radius:4px;}"
+                + ".stu-name{font-size:" + (base * 1.45) + "px;font-weight:bold;color:" + color + ";margin-bottom:2px;}"
+                + ".info th{width:50%;text-align:" + end + ";color:#4b5563;font-weight:normal;padding:1px 6px;vertical-align:top;}.info td{text-align:" + start + ";padding:1px 6px;font-weight:bold;}"
+                // thanh tiêu đề khối
+                + ".sec{page-break-after:avoid;background:" + color + ";color:#fff;font-size:" + (base * 1.02) + "px;font-weight:bold;border-radius:4px;margin:12px 0 5px 0;padding:4px 10px;}"
                 + ".sec .sub{color:#e5e7eb;}.sec-appr{background:#e0806a;}.sec-family{background:#f0b04a;}"
-                + ".lg{border:1px solid #d1d5db;margin-bottom:4px;}.lg td{border-bottom:1px solid #e5e7eb;padding:3px 8px;}"
-                + ".lg-code{width:10%;font-weight:bold;}.lg-sw{width:8%;}.lg-range{width:28%;color:#4b5563;}.lg-label{color:#1f2937;}"
-                + ".cols{table-layout:fixed;}.col-h{font-size:" + (base * 0.8) + "px;color:#6b7280;text-align:center;padding:0 0 2px 0;}"
-                + ".subj{table-layout:fixed;margin-top:8px;page-break-after:avoid;}.subj td{background:" + color + ";color:#fff;font-weight:bold;padding:4px 10px;}"
-                + ".subj .s-val{width:18%;text-align:center;border-" + start + ":2px solid #fff;}.subj .s-avg{width:18%;text-align:center;border-" + start + ":2px solid #fff;}"
+                // chú giải mức
+                + ".lg{border-collapse:separate;border-spacing:0 3px;}.lg td{vertical-align:middle;}"
+                + ".lg-chip{width:9%;text-align:center;font-weight:bold;background:#e5e7eb;padding:4px 2px;border-radius:3px;}.lg-empty{background:#ffffff;}"
+                + ".lg-text{width:41%;padding:2px 10px;}.lg-range{font-size:" + (base * 0.82) + "px;color:#6b7280;}"
+                // bảng điểm
+                + ".cols{table-layout:fixed;}.cols .c-val{width:18%;}.col-h{font-size:" + (base * 0.8) + "px;color:#6b7280;text-align:center;padding:0 0 1px 0;}"
+                + ".subj{table-layout:fixed;margin-top:7px;page-break-after:avoid;}.subj td{background:" + color + ";color:#fff;font-weight:bold;padding:4px 10px;}"
+                + ".subj .s-val{width:18%;text-align:center;border-" + start + ":2px solid #fff;}.subj .s-avg{width:18%;text-align:center;border-" + start + ":2px solid #fff;font-weight:normal;}"
                 + ".subj .sub{color:#dbe4ff;}"
-                + ".crit{border:1px solid #d1d5db;}.crit tr{page-break-inside:avoid;}.crit td{border-top:1px solid #e5e7eb;padding:4px 8px;vertical-align:middle;}"
-                + ".crit .c-val{width:18%;text-align:center;font-weight:bold;}.crit .c-avg{color:#4b5563;}"
-                + ".crit .c-text{text-align:" + start + ";color:#4b5563;line-height:1.4;}"
-                + ".cols .c-val{width:18%;}"
-                + ".grid{margin-bottom:6px;}.grid th,.grid td{border:1px solid #d1d5db;padding:4px 6px;text-align:" + start + ";vertical-align:top;}"
-                + ".grid thead th{background:" + color + ";color:#fff;}.grid thead .sub{color:#dbe4ff;}.grid tbody th{background:#f3f4f6;width:40%;font-weight:bold;}"
-                + ".grid .val{width:28%;text-align:center;font-weight:bold;}"
-                + ".box{border:1px solid #d1d5db;border-radius:4px;padding:8px;min-height:50px;line-height:1.5;}.appr{background:#fbe3df;border-color:#e9b8ae;min-height:60px;}"
-                + "ul{margin:2px 0 6px 0;padding-" + start + ":18px;}li{margin-bottom:2px;}"
+                + ".crit{border:1px solid #d1d5db;border-top:none;}.crit tr{page-break-inside:avoid;}.crit td{border-top:1px solid #e5e7eb;padding:3px 8px;vertical-align:middle;}"
+                + ".crit .c-val{width:18%;text-align:center;font-weight:bold;}.crit .c-avg{color:#4b5563;font-weight:normal;}"
+                + ".crit .c-text{text-align:" + start + ";color:#4b5563;background:#f9fafb;font-size:" + (base * 0.92) + "px;}"
+                // bảng cặp nhãn – giá trị (xếp loại, trường tuỳ biến) và bảng radar
+                + ".grid{margin-bottom:4px;}.grid th,.grid td{border:1px solid #e5e7eb;padding:3px 8px;text-align:" + start + ";vertical-align:top;}"
+                + ".grid thead th{background:#f3f4f6;color:#374151;font-size:" + (base * 0.9) + "px;}.grid tbody th{background:#f9fafb;width:40%;font-weight:normal;color:#4b5563;}"
+                + ".grid td{font-weight:bold;}.grid .val{width:20%;text-align:center;}"
+                + ".radar-chart{text-align:center;margin:2px 0 4px 0;}"
+                + ".radar-grid td{font-weight:normal;}.radar-grid .val{font-weight:bold;}.radar-grid th:first-child,.radar-grid td:first-child{width:6%;text-align:center;color:#9ca3af;}"
+                // nhận xét chung
+                + ".box{border:1px solid #d1d5db;border-radius:4px;padding:8px 10px;min-height:44px;line-height:1.5;}.appr{background:#fbe3df;border-color:#efc3ba;}"
+                // điểm mạnh / cần cải thiện / bước tiếp theo
+                + ".hl{border-collapse:separate;border-spacing:6px 0;margin:8px 0 2px 0;}.hl td{vertical-align:top;padding:7px 9px;border-radius:4px;}"
+                + ".hl-title{font-weight:bold;margin-bottom:3px;}.hl-item{margin-bottom:2px;}.hl-dot{font-size:" + (base * 0.7) + "px;}"
+                + ".hl-good{background:#ecfdf5;border:1px solid #a7f3d0;}.hl-good .hl-title,.hl-good .hl-dot{color:#047857;}"
+                + ".hl-work{background:#fffbeb;border:1px solid #fde68a;}.hl-work .hl-title,.hl-work .hl-dot{color:#b45309;}"
+                + ".hl-next{background:#eff6ff;border:1px solid #bfdbfe;}.hl-next .hl-title,.hl-next .hl-dot{color:" + color + ";}"
                 + ".rich{margin:10px 0;line-height:1.5;}"
-                + ".sigs{border-collapse:separate;border-spacing:8px 0;margin-top:2px;page-break-inside:avoid;}"
-                + ".sig{background:#fdebd3;border:1px solid #f0d3a5;border-radius:3px;text-align:" + start + ";vertical-align:top;padding:6px 8px;}"
-                + ".sig-img{max-height:56px;max-width:140px;}"
-                + ".radar-chart{text-align:center;margin:4px 0 8px 0;}"
-                + ".radar-grid th:first-child,.radar-grid td:first-child{width:7%;text-align:center;}.radar-grid .val{width:20%;}"
-                + ".stack{margin:2px 0 4px 0;}.legend{margin-bottom:6px;}.legend td{border:none;padding:0 4px;}.sw{width:12px;height:12px;}"
-                + ".bars td{padding:3px 6px;}.bar-label{width:26%;}.bar-cell{width:60%;}.bar{height:10px;background:" + color + ";}.bar-val{width:14%;text-align:" + end + ";font-weight:bold;}"
-                + ".sig-space{height:64px;}.sig-title{font-size:" + (base * 0.9) + "px;font-weight:bold;color:#374151;}.sig-name{margin-top:2px;font-weight:bold;text-align:center;}"
-                + ".footer{margin-top:18px;font-size:" + (base * 0.85) + "px;color:#9ca3af;text-align:" + end + ";}";
+                // chuyên cần + tiến bộ
+                + ".stack{margin:4px 0 4px 0;}.att-legend{color:#374151;}.att-item{margin-" + end + ":18px;}"
+                + ".bars td{padding:3px 6px;vertical-align:middle;}.bar-label{width:26%;}.bar-cell{width:60%;}"
+                + ".track{background:#e5e7eb;height:9px;border-radius:5px;}.bar{height:9px;border-radius:5px;background:" + color + ";}"
+                + ".bar-val{width:14%;text-align:" + end + ";font-weight:bold;}"
+                // trao đổi với gia đình
+                + ".sigs{border-collapse:separate;border-spacing:6px 0;margin-top:2px;page-break-inside:avoid;}"
+                + ".sig{background:#fdebd3;border:1px solid #f0d3a5;border-radius:4px;text-align:" + start + ";vertical-align:top;padding:6px 8px;}"
+                + ".sig-title{font-size:" + (base * 0.9) + "px;font-weight:bold;color:#92400e;}.sig-space{height:58px;text-align:center;}"
+                + ".sig-img{max-height:54px;max-width:140px;}.sig-name{font-weight:bold;text-align:center;border-top:1px dotted #d6a96a;padding-top:2px;}"
+                + ".footer{margin-top:14px;font-size:" + (base * 0.85) + "px;color:#9ca3af;text-align:" + end + ";}";
     }
 
     private record Ctx(LayoutDocument doc, ReportLayoutData d, String primary, String secondary, boolean inline, boolean rtl) {
