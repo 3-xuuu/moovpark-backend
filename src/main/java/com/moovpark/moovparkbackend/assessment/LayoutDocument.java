@@ -54,11 +54,21 @@ public record LayoutDocument(Page page, Theme theme, LocaleConfig locale, List<B
         }
     }
 
-    /** {@code imageUrl}: ảnh chữ ký / con dấu đã tải lên (đường dẫn trong kho tệp của trung tâm), in trên đường ký. */
+    /**
+     * {@code imageUrl}: ảnh chữ ký / con dấu đã tải lên (đường dẫn trong kho tệp của trung tâm), in trên đường ký.
+     *
+     * <p>{@code role}: ô này nhận chữ ký điện tử nào — {@code TEACHER} (giáo viên nộp phiếu), {@code APPROVER}
+     * (học vụ / giám đốc duyệt) hoặc {@code NONE} (không điền, vd ô phụ huynh). Để trống thì suy từ tiêu đề ô
+     * ({@link com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService}) để layout cũ vẫn tự có chữ ký.</p>
+     */
     @JsonIgnoreProperties(ignoreUnknown = false)
-    public record Signer(Map<String, String> title, String name, String imageUrl) {
+    public record Signer(Map<String, String> title, String name, String imageUrl, String role) {
         public Signer(Map<String, String> title, String name) {
-            this(title, name, null);
+            this(title, name, null, null);
+        }
+
+        public Signer(Map<String, String> title, String name, String imageUrl) {
+            this(title, name, imageUrl, null);
         }
     }
 }

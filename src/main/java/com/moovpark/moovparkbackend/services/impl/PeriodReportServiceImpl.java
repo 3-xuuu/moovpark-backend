@@ -1445,7 +1445,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 r.getSubjectComments() == null ? Map.of() : r.getSubjectComments(),
                 gradersOf(r.getClassId(), r.getPeriodId()),
                 partsOf(r),
-                actor == null ? null : editableCodes(scopeOf(r, actor)));
+                actor == null ? null : editableCodes(scopeOf(r, actor)),
+                verifiedSignatures(r.getSignatureChain()));
     }
 
     /** Danh sách → summary cho cả lô: học viên, lớp, giáo viên, kỳ mỗi thứ 1 câu truy vấn. */

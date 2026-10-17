@@ -192,8 +192,9 @@ public class ReportLayoutService {
                 List.of(block("HEADER"), block("STUDENT_INFO"), block("GRADE_TABLE"), block("CLASSIFICATION"), block("AI_HIGHLIGHTS"),
                         block("COMMENT"), block("CUSTOM_FIELDS"),
                         new Block("SIGNATURES", Map.of("en", "Communication with the family", "vi", "Trao đổi với gia đình"), null, List.of(
-                                new LayoutDocument.Signer(Map.of("en", "Teacher", "vi", "Giáo viên"), null),
-                                new LayoutDocument.Signer(Map.of("en", "Parent", "vi", "Phụ huynh"), null)), null)));
+                                new LayoutDocument.Signer(Map.of("en", "Teacher", "vi", "Giáo viên"), null, null, "TEACHER"),
+                                new LayoutDocument.Signer(Map.of("en", "Academic / Director", "vi", "Học vụ / Giám đốc"), null, null, "APPROVER"),
+                                new LayoutDocument.Signer(Map.of("en", "Parent", "vi", "Phụ huynh"), null, null, "NONE")), null)));
         return mapper.valueToTree(doc);
     }
 
@@ -250,6 +251,9 @@ public class ReportLayoutService {
             if (b.signers().size() > 4) throw invalid("A signatures block holds at most 4 signers");
             for (LayoutDocument.Signer s : b.signers()) {
                 checkLabels(s.title(), "signer title");
+                if (s.role() != null && !List.of("TEACHER", "APPROVER", "NONE").contains(s.role())) {
+                    throw invalid("Signer role must be TEACHER, APPROVER or NONE");
+                }
                 // Ảnh chữ ký là tệp đã tải lên: đường dẫn tương đối của kho tệp, hoặc https (kho ảnh trên mây). Không nhận file:, http:, data:
                 // hay đường dẫn đi ngược thư mục — renderer không được dùng để đọc tệp máy chủ.
                 String image = s.imageUrl();
