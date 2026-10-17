@@ -65,6 +65,12 @@ class ReportLayoutCardPdfTest {
                         List.of(new Signer(vi("Giáo viên"), "Cô Hoa"), new Signer(vi("Phụ huynh"), null)), null)));
     }
 
+    private static int countNear(List<BufferedImage> pages, int rgb) {
+        int hits = 0;
+        for (BufferedImage page : pages) hits += countNear(page, rgb);
+        return hits;
+    }
+
     private static int countNear(BufferedImage page, int rgb) {
         int hits = 0;
         for (int y = 0; y < page.getHeight(); y++) {
@@ -83,7 +89,10 @@ class ReportLayoutCardPdfTest {
         byte[] pdf = service.render(document(), data("#9fd3f5"), "vi");
         String dir = System.getenv("REPORT_PROBE_DIR");   // tuỳ chọn: ghi PDF / ảnh trang ra để xem bằng mắt
         try (PDDocument document = PDDocument.load(pdf)) {
-            BufferedImage page = new PDFRenderer(document).renderImageWithDPI(0, 72);
+            PDFRenderer renderer = new PDFRenderer(document);
+            // Khối nào vừa trang thì ở lại, khối không vừa (không ngắt giữa) sang trang sau: đếm màu trên MỌI trang.
+            List<BufferedImage> pages = new java.util.ArrayList<>();
+            for (int i = 0; i < document.getNumberOfPages(); i++) pages.add(renderer.renderImageWithDPI(i, 72));
             if (dir != null) {
                 java.nio.file.Files.write(java.nio.file.Path.of(dir, "card.pdf"), pdf);
                 ImageIO.write(new PDFRenderer(document).renderImageWithDPI(0, 100), "png", new File(dir, "card-page.png"));
@@ -93,10 +102,10 @@ class ReportLayoutCardPdfTest {
                     "Hiểu hội thoại ngắn", "Con tập trung tốt trong giờ nghe.", "Trao đổi với gia đình", "Phụ huynh");
 
             // Mỗi màu phải được VẼ: ô chú giải + thanh môn + ô tiêu chí (A), ô B, thanh san hô, thanh vàng cam.
-            assertThat(countNear(page, EXCELLENT)).as("màu mức A").isGreaterThan(300);
-            assertThat(countNear(page, GOOD)).as("màu mức B").isGreaterThan(300);
-            assertThat(countNear(page, APPRECIATION_BAR)).as("thanh nhận xét chung").isGreaterThan(500);
-            assertThat(countNear(page, FAMILY_BAR)).as("thanh trao đổi với gia đình").isGreaterThan(500);
+            assertThat(countNear(pages, EXCELLENT)).as("màu mức A").isGreaterThan(300);
+            assertThat(countNear(pages, GOOD)).as("màu mức B").isGreaterThan(300);
+            assertThat(countNear(pages, APPRECIATION_BAR)).as("thanh nhận xét chung").isGreaterThan(500);
+            assertThat(countNear(pages, FAMILY_BAR)).as("thanh trao đổi với gia đình").isGreaterThan(500);
         }
     }
 

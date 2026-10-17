@@ -106,7 +106,8 @@ class ReportLayoutIT extends RoleAuditTestSupport {
         MvcResult bilingual = call(post("/api/report-layouts/preview"), owner, "{\"layout\":" + JSON.writeValueAsString(starter) + "}");
         assertThat(bilingual.getResponse().getStatus()).isEqualTo(200);
         String vi = text(bilingual.getResponse().getContentAsByteArray());
-        assertThat(vi).contains("Học viên").contains("Student").contains("Nguyen Van A");
+        // Tên học viên là tiêu đề của khung định danh (không còn dòng nhãn "Học viên"); nhãn song ngữ kiểm qua dòng ngày sinh.
+        assertThat(vi).contains("Ngày sinh").contains("Date of birth").contains("Nguyen Van A");
 
         for (String lang : new String[]{"zh", "th", "ar"}) {
             ((com.fasterxml.jackson.databind.node.ObjectNode) starter).set("locale",
