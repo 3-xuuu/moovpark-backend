@@ -176,7 +176,7 @@ public class ReportLayoutService {
                 new LayoutDocument.LocaleConfig(null, null, "STACKED"),
                 List.of(block("HEADER"), block("STUDENT_INFO"), block("GRADE_TABLE"), block("CLASSIFICATION"), block("AI_HIGHLIGHTS"),
                         block("COMMENT"), block("CUSTOM_FIELDS"),
-                        new Block("SIGNATURES", null, null, List.of(
+                        new Block("SIGNATURES", Map.of("en", "Communication with the family", "vi", "Trao đổi với gia đình"), null, List.of(
                                 new LayoutDocument.Signer(Map.of("en", "Teacher", "vi", "Giáo viên"), null),
                                 new LayoutDocument.Signer(Map.of("en", "Parent", "vi", "Phụ huynh"), null)), null)));
         return mapper.valueToTree(doc);
@@ -188,7 +188,10 @@ public class ReportLayoutService {
         Map<String, String> listening = Map.of("en", "Listening", "vi", "Nghe");
         return new ReportLayoutData(centerName, "Nguyen Van A", "Starters 1", "English", "Ms. Lan", Map.of("en", "Term 1", "vi", "Học kỳ 1"),
                 "Starters", "Participates actively and improves steadily.",
-                List.of(new ReportLayoutData.Row(0, listening, "8.5 · Good"), new ReportLayoutData.Row(0, speaking, "9 · Excellent")),
+                List.of(new ReportLayoutData.Row(0, listening, "8.5 · Good", null, "#a8d5a2", false),
+                        new ReportLayoutData.Row(1, Map.of("en", "Understands short spoken texts", "vi", "Hiểu đoạn hội thoại ngắn"), "Good", null, "#a8d5a2", false),
+                        new ReportLayoutData.Row(0, speaking, "9 · Excellent", null, "#9fd3f5", false),
+                        new ReportLayoutData.Row(1, Map.of("en", "Takes part in short dialogues", "vi", "Tham gia hội thoại ngắn"), "Excellent", null, "#9fd3f5", false)),
                 List.of(new ReportLayoutData.Row(0, Map.of("en", "Result", "vi", "Xếp loại"), "Excellent")),
                 List.of(new ReportLayoutData.Row(0, Map.of("en", "Homeroom teacher", "vi", "Giáo viên chủ nhiệm"), "Ms. Lan")),
                 List.of("Confident in class"), List.of("Practise writing"), List.of("Move to Starters 2"), LocalDate.now(),
@@ -197,7 +200,12 @@ public class ReportLayoutService {
                         new ReportLayoutData.Axis(Map.of("en", "Writing", "vi", "Viết"), 0.6, 0.5, 0.65)),
                 List.of(new ReportLayoutData.ProgressPoint(Map.of("en", "Term 1", "vi", "Học kỳ 1"), 0.62),
                         new ReportLayoutData.ProgressPoint(Map.of("en", "Term 2", "vi", "Học kỳ 2"), 0.78)),
-                new ReportLayoutData.Attendance(18, 1, 1), 24, 3, "PLACEMENT");
+                new ReportLayoutData.Attendance(18, 1, 1), 24, 3, "PLACEMENT", LocalDate.of(2014, 6, 7),
+                List.of(new ReportLayoutData.Legend(Map.of("en", "Level", "vi", "Mức đạt"), List.of(
+                        new ReportLayoutData.LegendLevel("A", Map.of("en", "Excellent", "vi", "Xuất sắc"), "#9fd3f5", "90 → 100"),
+                        new ReportLayoutData.LegendLevel("B", Map.of("en", "Good", "vi", "Tốt"), "#a8d5a2", "70 → 90"),
+                        new ReportLayoutData.LegendLevel("C", Map.of("en", "Partially achieved", "vi", "Đạt một phần"), "#fbc66b", "40 → 70"),
+                        new ReportLayoutData.LegendLevel("D", Map.of("en", "Not achieved", "vi", "Chưa đạt"), "#f2a0a0", "0 → 40")))));
     }
 
     // ───────────────────────── kiểm tra ─────────────────────────
