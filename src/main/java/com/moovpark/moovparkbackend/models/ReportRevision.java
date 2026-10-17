@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
+import com.moovpark.moovparkbackend.assessment.ReportSignature;
 import com.moovpark.moovparkbackend.models.enums.RevisionAction;
 import jakarta.persistence.*;
 import lombok.*;
@@ -51,6 +52,24 @@ public class ReportRevision {
 
     @Column(name = "actor_user_id")
     private Integer actorUserId;
+
+    /** Chuỗi chữ ký đã chụp tại revision này. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "signature_chain", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private List<ReportSignature> signatureChain = new ArrayList<>();
+
+    /** JSON layout đang công bố lúc duyệt cuối; chỉ revision APPROVE có giá trị. */
+    @Column(name = "layout_snapshot", columnDefinition = "TEXT")
+    private String layoutSnapshot;
+
+    /** SHA-256 của nội dung, chữ ký, layout và danh tính revision. */
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
+    /** Mã ngẫu nhiên không đoán được dùng cho QR tra cứu công khai. */
+    @Column(name = "verification_code", length = 36, unique = true)
+    private String verificationCode;
 
     @Column(name = "created_at", nullable = false)
     @Builder.Default

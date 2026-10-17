@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
+import com.moovpark.moovparkbackend.assessment.ReportSignature;
 import com.moovpark.moovparkbackend.models.enums.ReportStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -115,6 +116,12 @@ public class PeriodReport extends BaseEntity {
     @Column(name = "ai_next_steps", columnDefinition = "TEXT")
     @Builder.Default
     private List<String> aiNextSteps = new ArrayList<>();
+
+    /** Chuỗi chữ ký của bản đang xử lý; mỗi revision chụp riêng để bản phát hành không đổi. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "signature_chain", nullable = false, columnDefinition = "TEXT")
+    @Builder.Default
+    private List<ReportSignature> signatureChain = new ArrayList<>();
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)

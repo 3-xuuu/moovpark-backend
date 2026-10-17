@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.assessment.ReportSignature;
+
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +34,15 @@ public record ReportLayoutData(
         Attendance attendance,
         Integer classSize,
         Integer rank,
-        String radarPreviousKind) {
+        String radarPreviousKind,
+        List<ReportSignature> signatures,
+        Integer revisionNo,
+        String contentHash,
+        String verificationCode) {
+
+    public ReportLayoutData {
+        signatures = signatures == null ? List.of() : List.copyOf(signatures);
+    }
 
     /** Dữ liệu chưa có biểu đồ (phiếu theo mẫu cũ, bản xem thử không có khung). */
     public ReportLayoutData(String centerName, String studentName, String className, String programName, String teacherName,
@@ -40,7 +50,8 @@ public record ReportLayoutData(
                             List<Row> classifications, List<Row> customFields, List<String> strengths, List<String> improvements,
                             List<String> nextSteps, LocalDate releasedOn) {
         this(centerName, studentName, className, programName, teacherName, periodName, level, comment, items, classifications,
-                customFields, strengths, improvements, nextSteps, releasedOn, List.of(), List.of(), null, null, null, null);
+                customFields, strengths, improvements, nextSteps, releasedOn, List.of(), List.of(), null, null, null, null,
+                List.of(), null, null, null);
     }
 
     /**

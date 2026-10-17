@@ -1,9 +1,13 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
 import com.moovpark.moovparkbackend.assessment.EntryValidator;
 import com.moovpark.moovparkbackend.assessment.FrameworkDefinition;
 import com.moovpark.moovparkbackend.assessment.FrameworkValidator;
+import com.moovpark.moovparkbackend.assessment.LayoutDocument;
+import com.moovpark.moovparkbackend.assessment.ReportSignature;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.CreatePeriodReportRequest;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.EntryRequest;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.UpdatePeriodReportRequest;
@@ -25,6 +29,7 @@ import com.moovpark.moovparkbackend.services.CustomFieldService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.ReportLayoutData;
+import com.moovpark.moovparkbackend.services.ReportLayoutService;
 import com.moovpark.moovparkbackend.services.PeriodReportService;
 import com.moovpark.moovparkbackend.services.ReportInsightsService;
 import com.moovpark.moovparkbackend.services.StudentScopeGuard;
@@ -32,6 +37,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.function.Function;
@@ -51,6 +59,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private final TeacherRepository teacherRepository;
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
+    private final UserRepository userRepository;
     private final ReportTemplateRepository reportTemplateRepository;
     private final AcademicProgramRepository programRepository;
     private final StudentScopeGuard studentScopeGuard;
@@ -62,6 +71,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     private final AttendanceRepository attendanceRepository;
     private final ClassPeriodGraderRepository graderRepository;
     private final NotificationService notificationService;
+    private final ReportLayoutService reportLayoutService;
+    private final ObjectMapper objectMapper;
     private final AssessmentEngine engine = new AssessmentEngine();
 
     // ═════════════════════════ Soạn ═════════════════════════
@@ -181,6 +192,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         report.setApprovalStep(0);
         report.setSubmittedAt(LocalDateTime.now());
         report.setReturnedReason(null);
+        // Nộp là hành vi ký bằng tài khoản đang xác thực. Nộp lại tạo chuỗi ký mới;
+        // revision đã phát hành trước đó vẫn giữ chuỗi cũ của nó.
+        report.setSignatureChain(new ArrayList<>(List.of(signature(actor, "SUBMIT", 0))));
         record(report, RevisionAction.SUBMIT, 0, null, actor);
         // Kỳ không có bước duyệt: nộp là duyệt luôn.
         if (period.getApprovalSteps() == 0) {
@@ -199,6 +213,9 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         assertCanApproveStep(step, actor);
 
         report.setApprovalStep(step);
+        List<ReportSignature> signatures = new ArrayList<>(report.getSignatureChain() == null ? List.of() : report.getSignatureChain());
+        signatures.add(signature(actor, "APPROVE", step));
+        report.setSignatureChain(signatures);
         if (step < period.getApprovalSteps()) {
             record(report, RevisionAction.APPROVE_STEP, step, null, actor);
         } else {
@@ -219,6 +236,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         report.setReturnedReason(reason.trim());
         record(report, RevisionAction.RETURN, report.getApprovalStep(), reason.trim(), actor);
         report.setApprovalStep(0);
+        report.setSignatureChain(new ArrayList<>());
         PeriodReport saved = reportRepository.save(report);
         notifyReturned(saved);
         return detailOf(saved);
@@ -241,6 +259,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         report.setReturnedReason(reason.trim());
         report.setApprovalStep(0);
         record(report, RevisionAction.REOPEN, 0, reason.trim(), actor);
+        report.setSignatureChain(new ArrayList<>());
         return detailOf(reportRepository.save(report));
     }
 
@@ -318,7 +337,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         return revisionRepository.findByReportIdOrderByRevisionNoDesc(report.getId()).stream()
                 .map(rev -> new RevisionResponse(rev.getRevisionNo(), rev.getAction(), rev.getApprovalStep(),
                         rev.getReason(), rev.getActorUserId(), rev.getCreatedAt(),
-                        rev.getContent().getComment(), rev.getContent().getResults(), rev.getContent().getFrameworkResults()))
+                        rev.getContent().getComment(), rev.getContent().getResults(), rev.getContent().getFrameworkResults(),
+                        rev.getSignatureChain(), rev.getContentHash(), rev.getVerificationCode()))
                 .toList();
     }
 
@@ -594,7 +614,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     @Transactional(readOnly = true)
     public ReportLayoutData layoutView(Integer id, ReportActor actor, String lang) {
         PeriodReport r = loadForRead(id, actor);
-        return layoutData(r, liveContent(r), lang);
+        return layoutData(r, liveContent(r), lang, r.getSignatureChain(), null, null, null);
     }
 
     @Override
@@ -603,16 +623,44 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         PeriodReport r = reportRepository.findLiveById(id)
                 .filter(rep -> rep.isReleasedAt(LocalDateTime.now()))
                 .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+        return publishedLayoutData(r, lang);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportLayoutData layoutViewPublished(Integer id, ReportActor actor, String lang) {
+        return publishedLayoutData(loadForRead(id, actor), lang);
+    }
+
+    private ReportLayoutData publishedLayoutData(PeriodReport r, String lang) {
+        if (r.getPublishedRevisionNo() == null) {
+            throw new ResourceNotFoundException("Published report card not found: " + r.getId());
+        }
+        ReportRevision snapshot = revisionRepository.findByReportIdAndRevisionNo(r.getId(), r.getPublishedRevisionNo())
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + r.getId()));
+        return layoutData(r, snapshot.getContent(), lang, snapshot.getSignatureChain(),
+                snapshot.getRevisionNo(), snapshot.getContentHash(), snapshot.getVerificationCode());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<LayoutDocument> publishedLayout(Integer id) {
+        PeriodReport r = reportRepository.findLiveById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
+        if (r.getPublishedRevisionNo() == null) return Optional.empty();
         ReportRevision snapshot = revisionRepository.findByReportIdAndRevisionNo(r.getId(), r.getPublishedRevisionNo())
                 .orElseThrow(() -> new ResourceNotFoundException("Report card not found: " + id));
-        return layoutData(r, snapshot.getContent(), lang);
+        return snapshot.getLayoutSnapshot() == null || snapshot.getLayoutSnapshot().isBlank()
+                ? Optional.empty() : Optional.of(reportLayoutService.readSnapshot(snapshot.getLayoutSnapshot()));
     }
 
     /**
      * Dữ liệu phiếu cho renderer layout. Nhãn giữ bản đồ đa ngôn ngữ (để in song ngữ); giá trị định dạng theo {@code lang} (ngôn ngữ
      * chính). Phiếu theo mẫu cũ (không khung) đưa các dòng kết quả cũ vào bảng điểm.
      */
-    private ReportLayoutData layoutData(PeriodReport r, ReportRevision.Content c, String lang) {
+    private ReportLayoutData layoutData(PeriodReport r, ReportRevision.Content c, String lang,
+                                        List<ReportSignature> signatures, Integer revisionNo,
+                                        String contentHash, String verificationCode) {
         AcademicPeriod period = periodOf(r);
         ClassEntity clazz = classRepository.findById(r.getClassId()).orElse(null);
         Student student = studentRepository.findById(r.getStudentId()).orElse(null);
@@ -653,7 +701,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 r.getReleasedAt() == null ? null : r.getReleasedAt().toLocalDate(),
                 insights.radar().stream().map(a -> new ReportLayoutData.Axis(a.label(), a.value(), a.previous(), a.classAverage())).toList(),
                 insights.progress().stream().map(p -> new ReportLayoutData.ProgressPoint(p.period(), p.value())).toList(),
-                attendanceOf(r, period), insights.classSize(), insights.rank(), insights.previousKind());
+                attendanceOf(r, period), insights.classSize(), insights.rank(), insights.previousKind(),
+                signatures, revisionNo, contentHash, verificationCode);
     }
 
     /** Số buổi có mặt / vắng / có phép của học viên trong lớp, trong ngày bắt đầu → kết thúc của kỳ; null khi chưa có buổi nào. */
@@ -839,17 +888,91 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                                   ReportActor actor) {
         int revisionNo = report.getCurrentRevision() + 1;
         report.setCurrentRevision(revisionNo);
-        // Bảo đảm phiếu đã có id trước khi ghi revision tham chiếu nó.
         if (report.getId() == null) reportRepository.saveAndFlush(report);
-        return revisionRepository.save(ReportRevision.builder()
+        ReportRevision.Content content = liveContent(report);
+        List<ReportSignature> signatures = List.copyOf(report.getSignatureChain() == null ? List.of() : report.getSignatureChain());
+        String layoutSnapshot = action == RevisionAction.APPROVE
+                ? reportLayoutService.activeSnapshot(report.getRootTenantId(), report.getClassId())
+                        .orElseGet(() -> reportLayoutService.defaultLayout().toString())
+                : null;
+        String verificationCode = action == RevisionAction.APPROVE ? UUID.randomUUID().toString() : null;
+        ReportRevision revision = ReportRevision.builder()
                 .reportId(report.getId())
                 .revisionNo(revisionNo)
                 .action(action)
                 .approvalStep(step)
-                .content(liveContent(report))
+                .content(content)
                 .reason(reason)
                 .actorUserId(actor.userId())
-                .build());
+                .signatureChain(signatures)
+                .layoutSnapshot(layoutSnapshot)
+                .verificationCode(verificationCode)
+                .build();
+        revision.setContentHash(revisionHash(revision));
+        return revisionRepository.save(revision);
+    }
+
+    /** Chữ ký dựa trên phiên đăng nhập; client không được gửi tên hay vai trò người ký. */
+    private ReportSignature signature(ReportActor actor, String action, int step) {
+        String name = actor.userId() == null ? null : userRepository.findById(actor.userId()).map(User::getFullName).orElse(null);
+        if ((name == null || name.isBlank()) && actor.teacherId() != null) {
+            name = teacherRepository.findById(actor.teacherId()).map(Teacher::getFullName).orElse(null);
+        }
+        if (name == null || name.isBlank()) name = "System user";
+        String role = actor.isTeacher() ? "TEACHER" : actor.owner() ? "OWNER" : actor.academic() ? "ACADEMIC" : "STAFF";
+        return new ReportSignature(actor.userId(), name, role, action, step, LocalDateTime.now(), null);
+    }
+
+    private String revisionHash(ReportRevision revision) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("reportId", revision.getReportId());
+        payload.put("revisionNo", revision.getRevisionNo());
+        payload.put("action", revision.getAction());
+        payload.put("approvalStep", revision.getApprovalStep());
+        payload.put("content", revision.getContent());
+        payload.put("signatures", revision.getSignatureChain());
+        payload.put("layout", revision.getLayoutSnapshot());
+        payload.put("verificationCode", revision.getVerificationCode());
+        try {
+            byte[] serialized = objectMapper.writeValueAsBytes(payload);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(serialized));
+        } catch (JsonProcessingException | NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("Cannot fingerprint the report card revision.", ex);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportVerification verify(String verificationCode) {
+        if (verificationCode == null || verificationCode.isBlank() || verificationCode.length() > 36) {
+            return ReportVerification.invalid();
+        }
+        ReportRevision revision = revisionRepository.findByVerificationCode(verificationCode.trim()).orElse(null);
+        if (revision == null || revision.getAction() != RevisionAction.APPROVE || revision.getContentHash() == null) {
+            return ReportVerification.invalid();
+        }
+        byte[] stored = revision.getContentHash().getBytes(StandardCharsets.US_ASCII);
+        byte[] calculated = revisionHash(revision).getBytes(StandardCharsets.US_ASCII);
+        if (!MessageDigest.isEqual(stored, calculated)) return ReportVerification.invalid();
+
+        PeriodReport report = reportRepository.findLiveById(revision.getReportId()).orElse(null);
+        if (report == null) return ReportVerification.invalid();
+        AcademicPeriod period = periodRepository.findById(report.getPeriodId()).orElse(null);
+        Student student = studentRepository.findById(report.getStudentId()).orElse(null);
+        ClassEntity clazz = classRepository.findById(report.getClassId()).orElse(null);
+        String center = partnerRepository.findById(report.getRootTenantId()).map(Partner::getName).orElse(null);
+        return new ReportVerification(true, center,
+                student == null ? null : student.getFullName(),
+                period == null ? Map.of() : period.getNameI18n(),
+                clazz == null ? null : clazz.getClassName(), revision.getRevisionNo(), revision.getCreatedAt(),
+                verifiedSignatures(revision.getSignatureChain()),
+                revision.getContentHash());
+    }
+
+    private static List<VerifiedSignature> verifiedSignatures(List<ReportSignature> signatures) {
+        return (signatures == null ? List.<ReportSignature>of() : signatures).stream()
+                .map(s -> new VerifiedSignature(s.name(), s.role(), s.action(), s.approvalStep(), s.signedAt()))
+                .toList();
     }
 
     // ═════════════════════════ Luật và quyền ═════════════════════════
@@ -1353,7 +1476,8 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                     r.getStudentId(), s == null ? null : s.getFullName(), t == null ? null : t.getFullName(),
                     c.getReportTemplateId(), c.getLevel(), c.getComment(), c.getResults(),
                     c.getAiStrengths(), c.getAiImprovements(), c.getAiNextSteps(),
-                    snapshot.getRevisionNo(), r.getReleasedAt(),
+                    snapshot.getRevisionNo(), r.getReleasedAt(), verifiedSignatures(snapshot.getSignatureChain()),
+                    snapshot.getContentHash(), snapshot.getVerificationCode(),
                     scoresOf(c.getReportTemplateId(), r.getRootTenantId(), c.getResults()),
                     p == null ? List.of() : previousScores(r, p),
                     c.getFrameworkId(),

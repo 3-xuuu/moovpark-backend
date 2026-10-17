@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.assessment.AssessmentEngine;
+import com.moovpark.moovparkbackend.assessment.ReportSignature;
 import com.moovpark.moovparkbackend.assessment.FrameworkRadar;
 import com.moovpark.moovparkbackend.services.ReportInsightsService;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore;
@@ -107,6 +108,11 @@ public final class PeriodReportResponses {
             List<String> aiNextSteps,
             Integer revisionNo,
             LocalDateTime releasedAt,
+            /** Chữ ký tài khoản đã xác thực của đúng revision đang phát hành. */
+            List<VerifiedSignature> signatures,
+            /** Dấu vân tay SHA-256 và mã QR tra cứu của revision đang phát hành. */
+            String contentHash,
+            String verificationCode,
             List<SectionScore> sectionScores,
             List<SectionScore> sectionScoresPrevious,
             /** Khung (nhãn, thang, cây mục) và kết quả tính của BẢN CHỤP đã phát hành; null với phiếu theo mẫu cũ. */
@@ -164,7 +170,36 @@ public final class PeriodReportResponses {
             LocalDateTime createdAt,
             String comment,
             List<ReportDetailInfo> results,
-            AssessmentEngine.Output calc
+            AssessmentEngine.Output calc,
+            List<ReportSignature> signatures,
+            String contentHash,
+            String verificationCode
+    ) {}
+
+    /** Kết quả tra cứu công khai từ QR. Không trả điểm hay nhận xét của học viên. */
+    public record ReportVerification(
+            boolean valid,
+            String centerName,
+            String studentName,
+            Map<String, String> periodName,
+            String className,
+            Integer revisionNo,
+            LocalDateTime issuedAt,
+            List<VerifiedSignature> signatures,
+            String contentHash
+    ) {
+        public static ReportVerification invalid() {
+            return new ReportVerification(false, null, null, null, null, null, null, List.of(), null);
+        }
+    }
+
+    /** Public view omits internal user IDs and signature images. */
+    public record VerifiedSignature(
+            String name,
+            String role,
+            String action,
+            int approvalStep,
+            LocalDateTime signedAt
     ) {}
 
     /** Một dòng của lưới chấm cả lớp: một học viên, phiếu của em (nếu đã có) cùng điểm đã nhập và kết quả BE tính. */

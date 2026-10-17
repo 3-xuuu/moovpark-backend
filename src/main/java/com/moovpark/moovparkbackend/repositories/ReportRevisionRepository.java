@@ -22,6 +22,8 @@ public interface ReportRevisionRepository extends JpaRepository<ReportRevision, 
 
     Optional<ReportRevision> findByReportIdAndRevisionNo(Integer reportId, Integer revisionNo);
 
+    Optional<ReportRevision> findByVerificationCode(String verificationCode);
+
     /**
      * Bản chụp đã phát hành của cả lô phiếu trong 1 câu (không N+1): ghép {@code report_id} với
      * {@code published_revision_no} của phiếu.

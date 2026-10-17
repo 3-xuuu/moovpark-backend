@@ -357,6 +357,14 @@ public class PeriodReportController {
      * dùng bộ dựng cũ theo mẫu {@code ReportTemplate}.
      */
     private byte[] renderWorking(Integer id, ReportActor actor, Integer rootTenantId, String lang) {
+        var detail = reportService.get(id, actor);
+        if (detail.summary().status() == com.moovpark.moovparkbackend.models.enums.ReportStatus.APPROVED) {
+            var published = reportService.publishedLayout(id);
+            if (published.isPresent()) {
+                String primary = com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService.primaryOf(published.get(), lang);
+                return layoutPdfService.render(published.get(), reportService.layoutViewPublished(id, actor, primary), lang);
+            }
+        }
         var layout = layoutService.active(rootTenantId, reportService.classIdOf(id));
         if (layout.isPresent()) {
             String primary = com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService.primaryOf(layout.get(), lang);
@@ -366,7 +374,7 @@ public class PeriodReportController {
     }
 
     private byte[] renderReleased(Integer id, ReportDetail legacy, Integer rootTenantId, String lang) {
-        var layout = layoutService.active(rootTenantId, reportService.classIdOf(id));
+        var layout = reportService.publishedLayout(id);
         if (layout.isPresent()) {
             String primary = com.moovpark.moovparkbackend.services.impl.ReportLayoutPdfService.primaryOf(layout.get(), lang);
             return layoutPdfService.render(layout.get(), reportService.layoutViewReleased(id, primary), lang);

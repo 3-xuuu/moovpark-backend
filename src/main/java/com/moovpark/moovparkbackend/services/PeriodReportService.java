@@ -1,11 +1,13 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.assessment.LayoutDocument;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.PeriodReportResponses.*;
 
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Vòng đời phiếu kỳ — học bạ (docs/HOC_BA_DIEN_TU_PLAN.md H1, §3.2–3.3).
@@ -111,8 +113,17 @@ public interface PeriodReportService {
     /** Dữ liệu cho renderer layout: nội dung ĐANG SỬA (nhân sự / giáo viên xem trước khi duyệt). */
     ReportLayoutData layoutView(Integer id, ReportActor actor, String lang);
 
+    /** Frozen published revision for staff exports; it may be approved but not released yet. */
+    ReportLayoutData layoutViewPublished(Integer id, ReportActor actor, String lang);
+
     /** Dữ liệu cho renderer layout: bản đã phát hành (phụ huynh). 404 nếu chưa phát hành. */
     ReportLayoutData layoutViewReleased(Integer id, String lang);
+
+    /** Layout đã chụp tại lần duyệt của revision đang phát hành. Rỗng khi học bạ dùng renderer cũ. */
+    Optional<LayoutDocument> publishedLayout(Integer id);
+
+    /** Tra cứu QR công khai; không trả nội dung điểm/nhận xét. */
+    ReportVerification verify(String verificationCode);
 
     /** Mã học viên của phiếu — controller dùng để kiểm phụ huynh có phải cha mẹ của học viên đó không. */
     Integer studentIdOf(Integer id);

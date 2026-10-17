@@ -22,6 +22,7 @@ public class Endpoints {
             //   Whitelist trỏ vào path không còn handler → chỉ gây nhiễu.
             "/api/public/tenants/**",
             "/api/public/certificates/**", // tra cứu chứng chỉ theo mã (L4) — chỉ tên, khoá, ngày, trung tâm
+            "/api/public/report-cards/**", // tra cứu chữ ký và dấu vân tay; không trả điểm/nhận xét
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
             "/api/public/job-categories/**", // taxonomy nganh nghe — dung chung talent site + form Staff/Teacher trong /admin
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)

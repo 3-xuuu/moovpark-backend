@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.assessment.LayoutDocument;
 import com.moovpark.moovparkbackend.assessment.LayoutDocument.Block;
+import com.moovpark.moovparkbackend.assessment.ReportSignature;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
 import com.moovpark.moovparkbackend.services.ReportLayoutData;
 import com.moovpark.moovparkbackend.services.ReportLayoutData.Axis;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import javax.imageio.ImageIO;
 import java.io.File;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -26,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ReportLayoutRadarPdfTest {
 
-    private final ReportLayoutPdfService service = new ReportLayoutPdfService(new PdfRenderSupport());
+    private final ReportLayoutPdfService service = new ReportLayoutPdfService(new PdfRenderSupport(), new QRCodeServiceImpl());
 
     private static ReportLayoutData data() {
         List<Axis> axes = List.of(
@@ -36,7 +38,7 @@ class ReportLayoutRadarPdfTest {
                 new Axis(Map.of("vi", "Viết"), 0.60, 0.50, 0.65));
         return new ReportLayoutData("Trung tâm", "Nguyễn An", "Lớp A", "Chương trình", "Cô Hoa", Map.of("vi", "Kỳ 1"), null, "Tốt",
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), LocalDate.of(2026, 10, 1),
-                axes, List.of(), null, null, null, "PLACEMENT");
+                axes, List.of(), null, null, null, "PLACEMENT", List.of(), null, null, null);
     }
 
     @Test
@@ -87,7 +89,7 @@ class ReportLayoutRadarPdfTest {
                 new Axis(Map.of("vi", "Viết"), 0.95, 0.50, null));
         ReportLayoutData data = new ReportLayoutData("Trung tâm", "Nguyễn An", "Lớp A", "Chương trình", "Cô Hoa", Map.of("vi", "Kỳ 1"), null, "Tốt",
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), LocalDate.of(2026, 10, 1),
-                axes, List.of(), null, null, null, "PREVIOUS");
+                axes, List.of(), null, null, null, "PREVIOUS", List.of(), null, null, null);
         LayoutDocument doc = new LayoutDocument(null, null, new LayoutDocument.LocaleConfig("vi", null, null),
                 List.of(new Block("RADAR", Map.of("vi", "Biểu đồ năng lực"), null, null, null)));
         byte[] pdf = service.render(doc, data, "vi");
@@ -104,5 +106,25 @@ class ReportLayoutRadarPdfTest {
             }
             assertThat(images).isGreaterThanOrEqualTo(1);
         }
+    }
+
+    @Test
+    @DisplayName("Bản phát hành in chuỗi xác nhận điện tử, revision, hash và QR")
+    void publishedRevisionIncludesElectronicApprovalProof() {
+        ReportLayoutData base = data();
+        String hash = "a".repeat(64);
+        ReportLayoutData signed = new ReportLayoutData(base.centerName(), base.studentName(), base.className(),
+                base.programName(), base.teacherName(), base.periodName(), base.level(), base.comment(), base.items(),
+                base.classifications(), base.customFields(), base.strengths(), base.improvements(), base.nextSteps(),
+                base.releasedOn(), base.radar(), base.progress(), base.attendance(), base.classSize(), base.rank(),
+                base.radarPreviousKind(),
+                List.of(new ReportSignature(7, "Cô Hoa", "TEACHER", "SUBMIT", 0,
+                        LocalDateTime.of(2026, 10, 1, 9, 30), null)),
+                4, hash, "12345678-1234-1234-1234-123456789012");
+        LayoutDocument doc = new LayoutDocument(null, null, new LayoutDocument.LocaleConfig("vi", null, null), List.of());
+
+        String html = service.html(doc, signed, "vi");
+
+        assertThat(html).contains("Cô Hoa", "Phiên bản", " 4<br/>", hash, "Quét để xác minh", "data:image/png;base64,");
     }
 }

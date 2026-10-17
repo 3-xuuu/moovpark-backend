@@ -27,6 +27,8 @@ public class LeadIntakeRateLimiter {
 
     /** Form công khai: một con người, một tay. Số request tối đa mỗi (IP, tenant). */
     private static final int MAX_FORM_PER_WINDOW = 5;
+    /** UUID verification links are unguessable and may be opened repeatedly by a school NAT. */
+    private static final int MAX_VERIFICATION_PER_WINDOW = 60;
 
     /**
      * Webhook: bên gọi là server đã tự xác thực bằng chữ ký HMAC, và nó đẩy theo cụm.
@@ -47,6 +49,11 @@ public class LeadIntakeRateLimiter {
     public boolean tryAcquireForm(String clientIp, String tenantSlug) {
         return tryAcquire("form|" + clientIp + "|" + tenantSlug, MAX_FORM_PER_WINDOW,
                 () -> log.warn("Lead form rate limit hit: ip={} tenant={}", clientIp, tenantSlug));
+    }
+
+    public boolean tryAcquireVerification(String clientIp, String documentType) {
+        return tryAcquire("verify|" + clientIp + "|" + documentType, MAX_VERIFICATION_PER_WINDOW,
+                () -> log.warn("Document verification rate limit hit: ip={} type={}", clientIp, documentType));
     }
 
     /**

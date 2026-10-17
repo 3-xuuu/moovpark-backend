@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PeriodReport;
 import com.moovpark.moovparkbackend.models.ReportTemplate;
+import com.moovpark.moovparkbackend.models.ReportRevision;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
@@ -218,6 +219,19 @@ class PeriodReportIT extends RoleAuditTestSupport {
         String visible = body(f.parentList());
         assertThat(visible).contains("\"id\":" + id).contains("Bản đã sửa")
                 .doesNotContain("returnedReason").doesNotContain("Thêm ví dụ cụ thể");
+        JsonNode published = JSON.readTree(visible).get(0);
+        assertThat(published.at("/signatures/0/action").asText()).isEqualTo("SUBMIT");
+        assertThat(published.at("/signatures/1/action").asText()).isEqualTo("APPROVE");
+        assertThat(published.get("contentHash").asText()).hasSize(64);
+        String verificationCode = published.get("verificationCode").asText();
+        assertThat(verificationCode).hasSize(36);
+
+        MvcResult verification = mockMvc.perform(get("/api/public/report-cards/verify/" + verificationCode)).andReturn();
+        assertThat(status(verification)).isEqualTo(200);
+        assertThat(body(verification)).contains("\"valid\":true", "\"action\":\"SUBMIT\"", "\"action\":\"APPROVE\"")
+                .doesNotContain("results", "comment");
+        ReportRevision publishedRevision = revisionRepository.findByVerificationCode(verificationCode).orElseThrow();
+        assertThat(publishedRevision.getLayoutSnapshot()).isNotBlank();
         assertThat(status(send(get("/api/app/period-reports/" + id), f.parentUser, null))).isEqualTo(200);
     }
 

@@ -130,6 +130,21 @@ public class ReportLayoutService {
         return published(rootId, ReportLayoutScope.ROOT, rootId);
     }
 
+    /** JSON chính xác của layout đang áp dụng, dùng để đóng băng PDF tại lần duyệt cuối. */
+    @Transactional(readOnly = true)
+    public Optional<String> activeSnapshot(Integer rootId, Integer classId) {
+        return active(rootId, classId).map(this::write);
+    }
+
+    /** Đọc layout đã đóng băng trong revision; không resolve lại layout đang công bố. */
+    public LayoutDocument readSnapshot(String snapshot) {
+        try {
+            return mapper.readValue(snapshot, LayoutDocument.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessException("LAYOUT_CORRUPT", "The report card layout snapshot cannot be read: " + ex.getOriginalMessage());
+        }
+    }
+
     private Optional<LayoutDocument> published(Integer rootId, ReportLayoutScope scope, Integer scopeId) {
         return repository.findFirstByRootTenantIdAndScopeAndScopeIdAndStatus(rootId, scope, scopeId, FrameworkStatus.PUBLISHED).map(this::read);
     }
@@ -197,7 +212,7 @@ public class ReportLayoutService {
                         new ReportLayoutData.Axis(Map.of("en", "Writing", "vi", "Viết"), 0.6, 0.5, 0.65)),
                 List.of(new ReportLayoutData.ProgressPoint(Map.of("en", "Term 1", "vi", "Học kỳ 1"), 0.62),
                         new ReportLayoutData.ProgressPoint(Map.of("en", "Term 2", "vi", "Học kỳ 2"), 0.78)),
-                new ReportLayoutData.Attendance(18, 1, 1), 24, 3, "PLACEMENT");
+                new ReportLayoutData.Attendance(18, 1, 1), 24, 3, "PLACEMENT", List.of(), null, null, null);
     }
 
     // ───────────────────────── kiểm tra ─────────────────────────
