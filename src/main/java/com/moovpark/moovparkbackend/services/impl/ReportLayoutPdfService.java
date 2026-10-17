@@ -7,7 +7,7 @@ import com.moovpark.moovparkbackend.services.PdfRenderSupport;
 import com.moovpark.moovparkbackend.services.QRCodeService;
 import com.moovpark.moovparkbackend.services.ReportLayoutData;
 import com.moovpark.moovparkbackend.services.ReportLayoutData.Row;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -25,7 +25,6 @@ import static com.moovpark.moovparkbackend.services.PdfRenderSupport.esc;
  * nhiều cột dùng {@code <table>}. Font Việt / Ả Rập / Hán / Thái do {@link PdfRenderSupport} lo.
  */
 @Service
-@RequiredArgsConstructor
 public class ReportLayoutPdfService {
 
     /** Ngôn ngữ viết phải sang trái: layout {@code direction = AUTO} tự bật RTL khi ngôn ngữ chính thuộc nhóm này. */
@@ -39,6 +38,12 @@ public class ReportLayoutPdfService {
 
     @Value("${app.backend.public-base-url}")
     private String publicBaseUrl;
+
+    @Autowired
+    public ReportLayoutPdfService(PdfRenderSupport pdf, QRCodeService qrCodeService) {
+        this.pdf = pdf;
+        this.qrCodeService = qrCodeService;
+    }
 
     ReportLayoutPdfService(PdfRenderSupport pdf) {
         this(pdf, new QRCodeServiceImpl());
