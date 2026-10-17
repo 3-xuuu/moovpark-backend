@@ -127,4 +127,32 @@ class ReportLayoutRadarPdfTest {
 
         assertThat(html).contains("Cô Hoa", "Phiên bản", " 4<br/>", hash, "Quét để xác minh", "data:image/png;base64,");
     }
+
+    @Test
+    @DisplayName("Ô ký nhận nét ký tay + dấu ký điện tử; ô không tiêu đề là ô người duyệt; phụ huynh để trống")
+    void signatureBoxesShowHandwrittenInkAndStamp() throws Exception {
+        ReportLayoutData base = data();
+        String ink = new com.moovpark.moovparkbackend.assessment.SignatureInk(300, 120,
+                List.of(List.of(new double[]{10, 90}, new double[]{80, 20}, new double[]{150, 100}))).toPngDataUri();
+        var at = LocalDateTime.of(2026, 10, 17, 9, 33);
+        ReportLayoutData signed = new ReportLayoutData(base.centerName(), base.studentName(), base.className(),
+                base.programName(), base.teacherName(), base.periodName(), base.level(), base.comment(), base.items(),
+                base.classifications(), base.customFields(), base.strengths(), base.improvements(), base.nextSteps(),
+                base.releasedOn(), base.radar(), base.progress(), base.attendance(), base.classSize(), base.rank(),
+                base.radarPreviousKind(),
+                List.of(new ReportSignature(7, "Cô Hoa", "TEACHER", "SUBMIT", 0, at, ink),
+                        new ReportSignature(8, "Thầy Giám Đốc", "OWNER", "APPROVE", 1, at.plusHours(1), ink)),
+                1, null, null, null, List.of());
+        var teacher = new LayoutDocument.Signer(java.util.Map.of("vi", "Giáo viên"), null);
+        var untitled = new LayoutDocument.Signer(null, null);
+        var parent = new LayoutDocument.Signer(java.util.Map.of("vi", "Phụ huynh"), null);
+        LayoutDocument doc = new LayoutDocument(null, null, new LayoutDocument.LocaleConfig("vi", null, null),
+                List.of(new LayoutDocument.Block("SIGNATURES", null, null, List.of(teacher, untitled, parent), null)));
+
+        String html = service.html(doc, signed, "vi");
+
+        assertThat(html).contains("Cô Hoa", "Thầy Giám Đốc", "Học vụ / Giám đốc", "Đã ký điện tử", "sig-ink");
+        assertThat(html.split("sig-ink\" src").length - 1).as("teacher + approver boxes carry ink, parent does not").isEqualTo(2);
+        assertThat(service.render(doc, signed, "vi")).isNotEmpty();
+    }
 }

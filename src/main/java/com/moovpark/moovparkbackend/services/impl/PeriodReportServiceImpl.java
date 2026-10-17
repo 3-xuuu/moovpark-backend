@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.assessment.FrameworkDefinition;
 import com.moovpark.moovparkbackend.assessment.FrameworkValidator;
 import com.moovpark.moovparkbackend.assessment.LayoutDocument;
 import com.moovpark.moovparkbackend.assessment.ReportSignature;
+import com.moovpark.moovparkbackend.assessment.SignatureInk;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.CreatePeriodReportRequest;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.EntryRequest;
 import com.moovpark.moovparkbackend.dto.request.PeriodReportRequests.UpdatePeriodReportRequest;
@@ -169,7 +170,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
     @Override
     @Transactional
-    public PeriodReportDetail submit(Integer id, ReportActor actor) {
+    public PeriodReportDetail submit(Integer id, ReportActor actor, SignatureInk ink) {
         PeriodReport report = loadForWrite(id, actor);
         AcademicPeriod period = gradingPeriodOf(report);
         assertEditable(report);
@@ -194,7 +195,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         report.setReturnedReason(null);
         // Nộp là hành vi ký bằng tài khoản đang xác thực. Nộp lại tạo chuỗi ký mới;
         // revision đã phát hành trước đó vẫn giữ chuỗi cũ của nó.
-        report.setSignatureChain(new ArrayList<>(List.of(signature(actor, "SUBMIT", 0))));
+        report.setSignatureChain(new ArrayList<>(List.of(signature(actor, "SUBMIT", 0, ink))));
         record(report, RevisionAction.SUBMIT, 0, null, actor);
         // Kỳ không có bước duyệt: nộp là duyệt luôn.
         if (period.getApprovalSteps() == 0) {
@@ -205,7 +206,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
     @Override
     @Transactional
-    public PeriodReportDetail approve(Integer id, ReportActor actor) {
+    public PeriodReportDetail approve(Integer id, ReportActor actor, SignatureInk ink) {
         PeriodReport report = loadForReview(id, actor);
         AcademicPeriod period = gradingPeriodOf(report);
         assertSubmitted(report);
@@ -214,7 +215,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
         report.setApprovalStep(step);
         List<ReportSignature> signatures = new ArrayList<>(report.getSignatureChain() == null ? List.of() : report.getSignatureChain());
-        signatures.add(signature(actor, "APPROVE", step));
+        signatures.add(signature(actor, "APPROVE", step, ink));
         report.setSignatureChain(signatures);
         if (step < period.getApprovalSteps()) {
             record(report, RevisionAction.APPROVE_STEP, step, null, actor);
@@ -949,14 +950,15 @@ public class PeriodReportServiceImpl implements PeriodReportService {
     }
 
     /** Chữ ký dựa trên phiên đăng nhập; client không được gửi tên hay vai trò người ký. */
-    private ReportSignature signature(ReportActor actor, String action, int step) {
+    private ReportSignature signature(ReportActor actor, String action, int step, SignatureInk ink) {
         String name = actor.userId() == null ? null : userRepository.findById(actor.userId()).map(User::getFullName).orElse(null);
         if ((name == null || name.isBlank()) && actor.teacherId() != null) {
             name = teacherRepository.findById(actor.teacherId()).map(Teacher::getFullName).orElse(null);
         }
         if (name == null || name.isBlank()) name = "System user";
         String role = actor.isTeacher() ? "TEACHER" : actor.owner() ? "OWNER" : actor.academic() ? "ACADEMIC" : "STAFF";
-        return new ReportSignature(actor.userId(), name, role, action, step, LocalDateTime.now(), null);
+        // Nét ký tay (nếu có) được máy chủ dựng thành ảnh; sai dữ liệu → INVALID_SIGNATURE, không ký.
+        return new ReportSignature(actor.userId(), name, role, action, step, LocalDateTime.now(), ink == null ? null : ink.toPngDataUri());
     }
 
     private String revisionHash(ReportRevision revision) {
@@ -1446,7 +1448,7 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 gradersOf(r.getClassId(), r.getPeriodId()),
                 partsOf(r),
                 actor == null ? null : editableCodes(scopeOf(r, actor)),
-                verifiedSignatures(r.getSignatureChain()));
+                r.getSignatureChain() == null ? List.of() : List.copyOf(r.getSignatureChain()));
     }
 
     /** Danh sách → summary cho cả lô: học viên, lớp, giáo viên, kỳ mỗi thứ 1 câu truy vấn. */

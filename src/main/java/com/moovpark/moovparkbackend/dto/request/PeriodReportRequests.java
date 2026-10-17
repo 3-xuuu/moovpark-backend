@@ -86,7 +86,12 @@ public final class PeriodReportRequests {
     public record GridSaveRequest(@NotEmpty List<GridRowInput> rows) {}
 
     /** Nộp cả lớp: {@code studentIds} null = mọi phiếu đang sửa được của lớp. */
-    public record GridSubmitRequest(List<Integer> studentIds) {}
+    public record GridSubmitRequest(List<Integer> studentIds,
+                                    /** Chữ ký tay dùng chung cho mọi phiếu nộp trong lượt này (tuỳ chọn). */
+                                    com.moovpark.moovparkbackend.assessment.SignatureInk signature) {}
+
+    /** Nộp / duyệt một phiếu: nét ký tay của người ký (tuỳ chọn, client mới luôn gửi). */
+    public record SignRequest(com.moovpark.moovparkbackend.assessment.SignatureInk signature) {}
 
     /** Trả lại / mở đính chính: bắt buộc lý do để giáo viên biết sửa gì và để lại dấu vết. */
     public record ReasonRequest(@NotBlank @Size(max = 500) String reason) {}

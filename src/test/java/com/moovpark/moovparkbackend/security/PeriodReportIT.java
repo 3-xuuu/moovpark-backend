@@ -265,6 +265,29 @@ class PeriodReportIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Chữ ký tay: nét ký của giáo viên và người duyệt được lưu vào chuỗi chữ ký; nét sai bị từ chối")
+    void handwrittenSignaturesAreStoredInTheSignatureChain() throws Exception {
+        Fixture f = new Fixture(1, "ON_APPROVE");
+        int id = idOf(send(post("/api/period-reports"), f.teacher, f.createJson("Ký tay")));
+        String stroke = "{\"signature\":{\"width\":400,\"height\":150,\"strokes\":[[[10,100],[120,30],[230,110]]]}}";
+
+        // Nét ngoài khung bị từ chối và không ký.
+        String outside = "{\"signature\":{\"width\":400,\"height\":150,\"strokes\":[[[9999,1]]]}}";
+        assertThat(status(send(post("/api/period-reports/" + id + "/submit"), f.teacher, outside))).isEqualTo(400);
+        assertThat(statusOf(send(get("/api/period-reports/" + id), f.teacher, null))).isEqualTo("DRAFT");
+
+        assertThat(status(send(post("/api/period-reports/" + id + "/submit"), f.teacher, stroke))).isEqualTo(200);
+        assertThat(status(send(post("/api/period-reports/" + id + "/approve"), f.owner, stroke))).isEqualTo(200);
+
+        String history = body(send(get("/api/period-reports/" + id + "/revisions"), f.owner, null));
+        // Cả chữ ký nộp lẫn chữ ký duyệt mang ảnh PNG do máy chủ dựng.
+        assertThat(history.split("data:image/png;base64,").length - 1).isGreaterThanOrEqualTo(2);
+
+        // Phụ huynh chỉ thấy tên + giờ ký, không thấy ảnh chữ ký.
+        assertThat(body(f.parentList())).doesNotContain("data:image/png");
+    }
+
+    @Test
     @DisplayName("H1b: duyệt 2 bước — học vụ chỉ bước 1, bước 2 chỉ chủ; trả lại ở bước 2 về RETURNED")
     void twoStepApproval() throws Exception {
         Fixture f = new Fixture(2, "ON_APPROVE");

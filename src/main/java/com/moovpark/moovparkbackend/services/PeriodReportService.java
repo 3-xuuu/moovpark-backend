@@ -36,9 +36,18 @@ public interface PeriodReportService {
 
     PeriodReportDetail update(Integer id, UpdatePeriodReportRequest request, ReportActor actor);
 
-    PeriodReportDetail submit(Integer id, ReportActor actor);
+    default PeriodReportDetail submit(Integer id, ReportActor actor) {
+        return submit(id, actor, null);
+    }
 
-    PeriodReportDetail approve(Integer id, ReportActor actor);
+    default PeriodReportDetail approve(Integer id, ReportActor actor) {
+        return approve(id, actor, null);
+    }
+
+    /** {@code ink}: nét ký tay của người nộp, in vào ô ký trên PDF; null = chỉ ký điện tử bằng tài khoản. */
+    PeriodReportDetail submit(Integer id, ReportActor actor, com.moovpark.moovparkbackend.assessment.SignatureInk ink);
+
+    PeriodReportDetail approve(Integer id, ReportActor actor, com.moovpark.moovparkbackend.assessment.SignatureInk ink);
 
     PeriodReportDetail returnReport(Integer id, String reason, ReportActor actor);
 

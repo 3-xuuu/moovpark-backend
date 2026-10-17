@@ -74,8 +74,8 @@ public final class PeriodReportResponses {
             List<PartStatus> parts,
             /** Mã môn người gọi được sửa; null = sửa được tất cả (nhân sự, hoặc lớp không chia môn). */
             List<String> editableItemCodes,
-            /** Chuỗi chữ ký của bản đang sửa (nộp → duyệt từng bước). FE hiện trước khi người kế tiếp ký. */
-            List<VerifiedSignature> signatures
+            /** Chuỗi chữ ký của bản đang sửa (nộp → duyệt từng bước), gồm ảnh ký tay. Chỉ nhân sự / giáo viên xem được. */
+            List<ReportSignature> signatures
     ) {}
 
     /** Lớp + kỳ đang chấm mà giáo viên tham gia: MAIN (chủ nhiệm) hoặc SUBJECT (giáo viên môn, kèm các môn được giao). */

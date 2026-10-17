@@ -384,16 +384,28 @@ public class ReportLayoutPdfService {
         if (b.signers().isEmpty()) return;
         String title = bilingualOrNull(b.title(), c);
         if (title != null) sb.append("<div class=\"sec sec-family\">").append(title).append("</div>");
+        List<LayoutDocument.Signer> boxes = new java.util.ArrayList<>(b.signers());
+        // Layout không có ô nào cho học vụ / giám đốc mà phiếu đã được duyệt: thêm ô ở khối ký cuối để chữ ký duyệt không bị mất.
+        if (isLastSignaturesBlock(c, b) && !layoutHasApproverBox(c) && c.d.signatures().stream().anyMatch(x -> "APPROVE".equals(x.action()))) {
+            boxes.add(new LayoutDocument.Signer(Map.of("en", "Academic / Director", "vi", "Học vụ / Giám đốc"), null, null, "APPROVER"));
+        }
         sb.append("<table class=\"sigs\"><tr>");
-        for (LayoutDocument.Signer s : b.signers()) {
+        for (LayoutDocument.Signer s : boxes) {
             String image = s.imageUrl() == null ? null : pdf.resolveImageSrc(s.imageUrl());
             // Chữ ký điện tử do server điền theo vai trò của ô; người soạn layout chỉ chọn ô nào nhận, không sửa được danh tính.
             ReportSignature e = electronicSignatureFor(s, c.d.signatures());
-            sb.append("<td class=\"sig\" style=\"width:").append(100 / b.signers().size()).append("%;\"><div class=\"sig-title\">").append(bilingual(s.title(), "", c)).append("</div><div class=\"sig-space\">");
+            // Ô không đặt tiêu đề mà là ô duyệt (vd ô thứ ba trong layout cũ): hiện tiêu đề mặc định thay vì để trống.
+            String boxTitle = hasTitle(s) ? bilingual(s.title(), "", c)
+                    : "APPROVER".equals(signerRole(s)) ? esc("vi".equals(c.primary) ? "Học vụ / Giám đốc" : "Academic / Director") : "";
+            sb.append("<td class=\"sig\" style=\"width:").append(100 / boxes.size()).append("%;\"><div class=\"sig-title\">").append(boxTitle).append("</div><div class=\"sig-space\">");
             if (image != null) sb.append("<img class=\"sig-img\" src=\"").append(esc(image)).append("\" />");
             if (e != null) {
-                sb.append("<div class=\"sig-e\"><span class=\"sig-e-mark\">&#10003; ").append(esc(audit(c.primary, "signed"))).append("</span><br/>")
-                        .append("<span class=\"sig-e-time\">")
+                // Nét ký tay do chính máy chủ dựng (SignatureInk) nên chỉ nhận đúng data URI PNG, không nhận URL ngoài.
+                if (e.imageUrl() != null && e.imageUrl().startsWith("data:image/png;base64,")) {
+                    sb.append("<img class=\"sig-img sig-ink\" src=\"").append(esc(e.imageUrl())).append("\" />");
+                }
+                sb.append("<div class=\"sig-e\"><span class=\"sig-e-mark\">&#10003; ").append(esc(audit(c.primary, "signed"))).append("</span>")
+                        .append(" <span class=\"sig-e-time\">")
                         .append(esc(e.signedAt() == null ? "" : e.signedAt().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))))
                         .append("</span></div>");
             }
@@ -404,6 +416,21 @@ public class ReportLayoutPdfService {
             sb.append("</td>");
         }
         sb.append("</tr></table>");
+    }
+
+    private static boolean hasTitle(LayoutDocument.Signer s) {
+        return s.title() != null && s.title().values().stream().anyMatch(v -> v != null && !v.isBlank());
+    }
+
+    private static boolean layoutHasApproverBox(Ctx c) {
+        return c.doc().blocks().stream().filter(x -> "SIGNATURES".equals(x.type()))
+                .anyMatch(x -> x.signers().stream().anyMatch(s -> "APPROVER".equals(signerRole(s))));
+    }
+
+    private static boolean isLastSignaturesBlock(Ctx c, Block b) {
+        Block last = null;
+        for (Block x : c.doc().blocks()) if ("SIGNATURES".equals(x.type())) last = x;
+        return last == b;
     }
 
     /**
@@ -427,7 +454,8 @@ public class ReportLayoutPdfService {
     static String signerRole(LayoutDocument.Signer signer) {
         String explicit = signer.role() == null ? "" : signer.role().trim().toUpperCase(Locale.ROOT);
         if (explicit.equals("TEACHER") || explicit.equals("APPROVER") || explicit.equals("NONE")) return explicit;
-        if (signer.title() == null) return "NONE";
+        // Ô không có tiêu đề (vd ô thứ ba của layout cũ) là ô dành cho người duyệt.
+        if (!hasTitle(signer)) return "APPROVER";
         String text = String.join(" ", signer.title().values()).toLowerCase(Locale.ROOT);
         if (text.contains("phụ huynh") || text.contains("parent") || text.contains("guardian")) return "NONE";
         if (text.contains("giáo viên") || text.contains("teacher")) return "TEACHER";
@@ -640,8 +668,8 @@ public class ReportLayoutPdfService {
                 // trao đổi với gia đình
                 + ".sigs{border-collapse:separate;border-spacing:6px 0;margin-top:2px;page-break-inside:avoid;}"
                 + ".sig{background:#fdebd3;border:1px solid #f0d3a5;border-radius:4px;text-align:" + start + ";vertical-align:top;padding:6px 8px;}"
-                + ".sig-title{font-size:" + (base * 0.9) + "px;font-weight:bold;color:#92400e;}.sig-space{height:58px;text-align:center;}"
-                + ".sig-img{max-height:54px;max-width:140px;}.sig-e{padding-top:14px;color:#15803d;font-weight:bold;}.sig-e-time{font-weight:normal;font-size:" + (base * 0.8) + "px;color:#475569;}.sig-name{font-weight:bold;text-align:center;border-top:1px dotted #d6a96a;padding-top:2px;}"
+                + ".sig-title{font-size:" + (base * 0.9) + "px;font-weight:bold;color:#92400e;}.sig-space{height:66px;text-align:center;}"
+                + ".sig-img{max-height:46px;max-width:140px;}.sig-ink{display:block;margin:0 auto;}.sig-e{padding-top:2px;color:#15803d;font-weight:bold;font-size:" + (base * 0.8) + "px;}.sig-e-time{font-weight:normal;font-size:" + (base * 0.8) + "px;color:#475569;}.sig-name{font-weight:bold;text-align:center;border-top:1px dotted #d6a96a;padding-top:2px;}"
                 + ".e-sign{margin-top:18px;border:1px solid #94a3b8;border-radius:5px;padding:8px;background:#f8fafc;page-break-inside:avoid;}"
                 + ".e-sign-title{font-weight:bold;color:" + color + ";margin-bottom:5px;}.e-signers td{padding:3px 4px;vertical-align:top;}"
                 + ".e-check{width:18px;color:#15803d;font-size:" + (base * 1.25) + "px;font-weight:bold;}.e-signers span{font-size:" + (base * 0.82) + "px;color:#475569;}"

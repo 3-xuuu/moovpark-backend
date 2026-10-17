@@ -38,6 +38,12 @@ class ReportLayoutSignerRoleTest {
     }
 
     @Test
+    void untitledBoxIsTheApproverBox() {
+        assertThat(ReportLayoutPdfService.electronicSignatureFor(new Signer(null, null), CHAIN)).isEqualTo(STEP2);
+        assertThat(ReportLayoutPdfService.electronicSignatureFor(new Signer(Map.of("vi", " "), null), CHAIN)).isEqualTo(STEP2);
+    }
+
+    @Test
     void unsignedStepLeavesTheBoxEmpty() {
         assertThat(ReportLayoutPdfService.electronicSignatureFor(signer("Giáo viên", null), List.of())).isNull();
         assertThat(ReportLayoutPdfService.electronicSignatureFor(signer("Giám đốc", null), List.of(TEACHER))).isNull();

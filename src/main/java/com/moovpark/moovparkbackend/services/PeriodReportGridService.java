@@ -71,13 +71,19 @@ public class PeriodReportGridService {
 
     /** Nộp những phiếu đang sửa được; phiếu còn thiếu điểm bắt buộc bị từ chối riêng (REPORT_INCOMPLETE), phiếu khác vẫn nộp. */
     public GridResult submit(Integer periodId, Integer classId, List<Integer> studentIds, ReportActor actor) {
+        return submit(periodId, classId, studentIds, actor, null);
+    }
+
+    /** {@code ink}: một nét ký tay dùng chung cho mọi phiếu được nộp trong lượt này. */
+    public GridResult submit(Integer periodId, Integer classId, List<Integer> studentIds, ReportActor actor,
+                             com.moovpark.moovparkbackend.assessment.SignatureInk ink) {
         Set<Integer> wanted = studentIds == null ? null : Set.copyOf(studentIds);
         List<GridRowResult> results = new ArrayList<>();
         for (GridRow row : reportService.grid(periodId, classId, actor).rows()) {
             if (row.reportId() == null || !row.editable()) continue;
             if (wanted != null && !wanted.contains(row.studentId())) continue;
             try {
-                PeriodReportDetail submitted = reportService.submit(row.reportId(), actor);
+                PeriodReportDetail submitted = reportService.submit(row.reportId(), actor, ink);
                 results.add(new GridRowResult(row.studentId(), row.reportId(), submitted.summary().status(), submitted.calc(), null, null));
             } catch (RuntimeException ex) {
                 results.add(failureOf(row, ex));

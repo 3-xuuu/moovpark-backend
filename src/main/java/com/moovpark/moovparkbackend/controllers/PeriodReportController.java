@@ -84,8 +84,9 @@ public class PeriodReportController {
     @PreAuthorize(AUTHORS)
     @Operation(summary = "[WEB] Submit a draft or returned report card for review")
     @PostMapping("/api/period-reports/{id}/submit")
-    public PeriodReportDetail submit(@PathVariable Integer id, @AuthenticationPrincipal User user) {
-        return reportService.submit(id, actorOf(user));
+    public PeriodReportDetail submit(@PathVariable Integer id, @RequestBody(required = false) SignRequest body,
+                                     @AuthenticationPrincipal User user) {
+        return reportService.submit(id, actorOf(user), body == null ? null : body.signature());
     }
 
     @PreAuthorize(AUTHORS)
@@ -101,8 +102,9 @@ public class PeriodReportController {
     @PreAuthorize(REVIEWERS)
     @Operation(summary = "[WEB] Approve the current review step")
     @PostMapping("/api/period-reports/{id}/approve")
-    public PeriodReportDetail approve(@PathVariable Integer id, @AuthenticationPrincipal User user) {
-        return reportService.approve(id, actorOf(user));
+    public PeriodReportDetail approve(@PathVariable Integer id, @RequestBody(required = false) SignRequest body,
+                                      @AuthenticationPrincipal User user) {
+        return reportService.approve(id, actorOf(user), body == null ? null : body.signature());
     }
 
     @PreAuthorize(REVIEWERS)
@@ -197,7 +199,8 @@ public class PeriodReportController {
     @PostMapping("/api/academic-periods/{periodId}/classes/{classId}/report-grid/submit")
     public GridResult submitGrid(@PathVariable Integer periodId, @PathVariable Integer classId,
                                  @RequestBody(required = false) GridSubmitRequest request, @AuthenticationPrincipal User user) {
-        return gridService.submit(periodId, classId, request == null ? null : request.studentIds(), actorOf(user));
+        return gridService.submit(periodId, classId, request == null ? null : request.studentIds(), actorOf(user),
+                request == null ? null : request.signature());
     }
 
     @PreAuthorize(REVIEWERS)
