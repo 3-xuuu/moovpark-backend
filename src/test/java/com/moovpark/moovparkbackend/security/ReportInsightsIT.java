@@ -190,15 +190,16 @@ class ReportInsightsIT extends RoleAuditTestSupport {
     void layoutPdfShowsTheChartBlocks() throws Exception {
         Fixture f = new Fixture();
         f.showClassFigures(3);
-        Kid top = f.releaseWith(10);
-        f.releaseWith(6);
-        f.releaseWith(6);
 
         String layout = "{\"locale\":{\"primary\":\"en\"},\"blocks\":[{\"type\":\"HEADER\"},{\"type\":\"STUDENT_INFO\"},"
                 + "{\"type\":\"GRADE_TABLE\",\"columns\":[\"score\",\"classAverage\"]},{\"type\":\"RADAR\"},{\"type\":\"ATTENDANCE\"},"
                 + "{\"type\":\"PROGRESS_CHART\"}]}";
         int layoutId = idOf(send(post("/api/report-layouts"), f.owner, "{\"name\":\"Charts\",\"layout\":" + layout + "}"));
         assertThat(status(send(post("/api/report-layouts/" + layoutId + "/publish"), f.owner, null))).isEqualTo(200);
+
+        Kid top = f.releaseWith(10);
+        f.releaseWith(6);
+        f.releaseWith(6);
 
         int reportId = f.releasedFor(top).get("id").asInt();
         MvcResult pdf = mockMvc.perform(get("/api/app/period-reports/" + reportId + "/report.pdf")
