@@ -38,7 +38,7 @@ class ReportLayoutRadarPdfTest {
                 new Axis(Map.of("vi", "Viết"), 0.60, 0.50, 0.65));
         return new ReportLayoutData("Trung tâm", "Nguyễn An", "Lớp A", "Chương trình", "Cô Hoa", Map.of("vi", "Kỳ 1"), null, "Tốt",
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), LocalDate.of(2026, 10, 1),
-                axes, List.of(), null, null, null, "PLACEMENT", List.of(), null, null, null);
+                axes, List.of(), null, null, null, "PLACEMENT", List.of(), null, null, null, null, List.of());
     }
 
     @Test
@@ -89,7 +89,7 @@ class ReportLayoutRadarPdfTest {
                 new Axis(Map.of("vi", "Viết"), 0.95, 0.50, null));
         ReportLayoutData data = new ReportLayoutData("Trung tâm", "Nguyễn An", "Lớp A", "Chương trình", "Cô Hoa", Map.of("vi", "Kỳ 1"), null, "Tốt",
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), LocalDate.of(2026, 10, 1),
-                axes, List.of(), null, null, null, "PREVIOUS", List.of(), null, null, null);
+                axes, List.of(), null, null, null, "PREVIOUS", List.of(), null, null, null, null, List.of());
         LayoutDocument doc = new LayoutDocument(null, null, new LayoutDocument.LocaleConfig("vi", null, null),
                 List.of(new Block("RADAR", Map.of("vi", "Biểu đồ năng lực"), null, null, null)));
         byte[] pdf = service.render(doc, data, "vi");
@@ -120,7 +120,7 @@ class ReportLayoutRadarPdfTest {
                 base.radarPreviousKind(),
                 List.of(new ReportSignature(7, "Cô Hoa", "TEACHER", "SUBMIT", 0,
                         LocalDateTime.of(2026, 10, 1, 9, 30), null)),
-                4, hash, "12345678-1234-1234-1234-123456789012");
+                4, hash, "12345678-1234-1234-1234-123456789012", null, List.of());
         LayoutDocument doc = new LayoutDocument(null, null, new LayoutDocument.LocaleConfig("vi", null, null), List.of());
 
         String html = service.html(doc, signed, "vi");

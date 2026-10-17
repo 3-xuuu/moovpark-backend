@@ -671,13 +671,15 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
         List<ReportLayoutData.Row> items = new ArrayList<>();
         List<ReportLayoutData.Row> classifications = new ArrayList<>();
+        // Thang xếp mức có mặt trong phiếu, theo thứ tự xuất hiện → bảng chú giải mức (mã, màu, khoảng điểm) in đầu bảng điểm.
+        Map<String, FrameworkDefinition.Scale> usedScales = new java.util.LinkedHashMap<>();
         ReportInsightsService.Batch batch = insightsService.batch();
         ReportInsightsService.Insights insights = insightsService.insights(r, c,
                 c.getFrameworkId() == null ? null : comparisonFor(r, period, c.getFrameworkId(), batch), batch);
         if (c.getFrameworkId() != null && c.getFrameworkResults() != null) {
             FrameworkDefinition.Definition definition = frameworkService.usableDefinition(r.getRootTenantId(), c.getFrameworkId());
             layoutItems(definition, definition.items(), c.getFrameworkResults(), lang, 0, items, insights.classAverage(),
-                    subjectNotes(r, c));
+                    subjectNotes(r, c), usedScales);
             for (FrameworkDefinition.Classification set : definition.classifications()) {
                 AssessmentEngine.ClassificationResult result = c.getFrameworkResults().classifications().get(set.code());
                 if (result == null) continue;
@@ -702,7 +704,35 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 insights.radar().stream().map(a -> new ReportLayoutData.Axis(a.label(), a.value(), a.previous(), a.classAverage())).toList(),
                 insights.progress().stream().map(p -> new ReportLayoutData.ProgressPoint(p.period(), p.value())).toList(),
                 attendanceOf(r, period), insights.classSize(), insights.rank(), insights.previousKind(),
-                signatures, revisionNo, contentHash, verificationCode);
+                signatures, revisionNo, contentHash, verificationCode,
+                student == null ? null : student.getDateOfBirth(), legendOf(usedScales.values(), lang));
+    }
+
+    /** Bảng chú giải: mỗi thang xếp mức đã dùng một bảng; thang số thuần (không có mức) không cần chú giải. */
+    private static List<ReportLayoutData.Legend> legendOf(java.util.Collection<FrameworkDefinition.Scale> scales, String lang) {
+        List<ReportLayoutData.Legend> legend = new ArrayList<>();
+        for (FrameworkDefinition.Scale scale : scales) {
+            if (scale.levels().isEmpty()) continue;
+            List<ReportLayoutData.LegendLevel> levels = scale.levels().stream()
+                    .map(l -> new ReportLayoutData.LegendLevel(l.code(),
+                            l.label() != null && !l.label().isEmpty() ? l.label() : l.shortLabel() == null ? Map.of() : l.shortLabel(),
+                            safeColor(l.color()), rangeText(l.rangeMin(), l.rangeMax())))
+                    .toList();
+            legend.add(new ReportLayoutData.Legend(scale.name() == null ? Map.of() : scale.name(), levels));
+        }
+        return legend;
+    }
+
+    private static String rangeText(java.math.BigDecimal min, java.math.BigDecimal max) {
+        if (min == null && max == null) return null;
+        String low = min == null ? "" : min.stripTrailingZeros().toPlainString();
+        String high = max == null ? "" : max.stripTrailingZeros().toPlainString();
+        return low + " → " + high;
+    }
+
+    /** Màu mức do người dùng nhập vào khung; chỉ nhận {@code #rrggbb} vì màu được chèn thẳng vào CSS của PDF. */
+    private static String safeColor(String color) {
+        return color != null && color.matches("#[0-9a-fA-F]{6}") ? color : null;
     }
 
     /** Số buổi có mặt / vắng / có phép của học viên trong lớp, trong ngày bắt đầu → kết thúc của kỳ; null khi chưa có buổi nào. */
@@ -734,15 +764,21 @@ public class PeriodReportServiceImpl implements PeriodReportService {
 
     private void layoutItems(FrameworkDefinition.Definition definition, List<FrameworkDefinition.Item> items, AssessmentEngine.Output out,
                              String lang, int depth, List<ReportLayoutData.Row> rows, Map<String, java.math.BigDecimal> averages,
-                             Map<String, String[]> notes) {
+                             Map<String, String[]> notes, Map<String, FrameworkDefinition.Scale> usedScales) {
         for (FrameworkDefinition.Item item : items) {
             if (item.type() == FrameworkDefinition.ItemType.COMMENT) continue;
             AssessmentEngine.ItemResult result = out.items().get(item.code());
+            FrameworkDefinition.Scale scale = item.scale() == null ? null : definition.scale(item.scale()).orElse(null);
+            FrameworkDefinition.Level level = scale == null || result == null || result.level() == null ? null
+                    : scale.level(result.level()).orElse(null);
+            if (scale != null && !scale.levels().isEmpty()) usedScales.putIfAbsent(scale.code(), scale);
+            boolean complete = result != null && result.status() == AssessmentEngine.Status.COMPLETE;
             rows.add(new ReportLayoutData.Row(depth, item.name() == null || item.name().isEmpty() ? Map.of("en", item.code()) : item.name(),
-                    valueText(definition, item, result, lang), averageText(averages, item.code(), lang)));
+                    valueText(definition, item, result, lang), averageText(averages, item.code(), lang),
+                    complete && level != null ? safeColor(level.color()) : null, false));
             String[] note = depth == 0 ? notes.get(item.code()) : null;
-            if (note != null) rows.add(new ReportLayoutData.Row(1, Map.of("en", note[0]), note[1]));
-            layoutItems(definition, item.children(), out, lang, depth + 1, rows, averages, notes);
+            if (note != null) rows.add(new ReportLayoutData.Row(1, Map.of("en", note[0]), note[1], null, null, true));
+            layoutItems(definition, item.children(), out, lang, depth + 1, rows, averages, notes, usedScales);
         }
     }
 

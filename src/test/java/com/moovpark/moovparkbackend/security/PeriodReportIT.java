@@ -528,7 +528,7 @@ class PeriodReportIT extends RoleAuditTestSupport {
         assertThat(status(styled)).isEqualTo(200);
         try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.pdmodel.PDDocument.load(styled.getResponse().getContentAsByteArray())) {
             String text = new org.apache.pdfbox.text.PDFTextStripper().getText(pdf);
-            assertThat(text).contains("Học viên").contains("Student").contains("Good term");
+            assertThat(text).contains("Lớp").contains("Class").contains("Good term");
         }
     }
 
