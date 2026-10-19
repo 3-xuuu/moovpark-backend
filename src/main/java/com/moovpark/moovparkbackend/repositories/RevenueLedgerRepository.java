@@ -124,6 +124,9 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
     List<RevenueLedger> findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(
             RevenueSourceType sourceType, Integer sourceRefId);
 
+    List<RevenueLedger> findBySourceTypeAndSourceRefIdInOrderByOccurredAtAsc(
+            RevenueSourceType sourceType, java.util.Collection<Integer> sourceRefIds);
+
     /**
      * Breakdown chi tiet theo source_type cho 1 Complex trong time range.
      * <p>

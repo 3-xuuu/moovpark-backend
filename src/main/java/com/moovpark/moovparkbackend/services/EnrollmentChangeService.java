@@ -35,7 +35,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Thay đổi ghi danh do nhân viên thực hiện: bảo lưu, quay lại, chuyển lớp và xem trước nghỉ học
@@ -245,7 +247,16 @@ public class EnrollmentChangeService {
      */
     record ExitFacts(ClassEntity clazz, StudentClass enrollment, RegistrationRequest registration,
                      int total, int used, int remaining, BigDecimal paid, BigDecimal perSession,
-                     EnrollmentExitPolicy.Suggestion suggestion) {}
+                     EnrollmentExitPolicy.Suggestion suggestion, int paidSessions, int paidRemaining,
+                     List<Integer> keyIds) {}
+
+    /**
+     * Nguồn mua buổi có tiền đứng sau (A5-01). Buổi chuyển từ khoá trước (TRANSFER_IN), buổi tặng
+     * ({@code TOPUP_STAFF_FREE}) và chỉnh tay không phải buổi đã trả tiền trong lớp này nên không chia tiền cho chúng.
+     * {@code STANDALONE} không có hoá đơn gắn thẻ để biết giá nên không tính.
+     */
+    private static final List<String> PAID_PURCHASE_REFS = List.of(
+            "REGISTRATION", "TOPUP_ONLINE", "TOPUP_MANUAL", "TOPUP_STAFF_PAID", "TOPUP_POINTS");
 
     @Transactional(readOnly = true)
     ExitFacts exitFacts(Integer studentId, Integer classId, Integer rootTenantId, Integer branchId) {
@@ -264,20 +275,37 @@ public class EnrollmentChangeService {
                 .filter(r -> clazz.getId().equals(r.getClassId()) && r.getStatus() == RegistrationStatus.CONFIRMED)
                 .max(java.util.Comparator.comparing(RegistrationRequest::getId))
                 .orElse(null);
-        BigDecimal paid = BigDecimal.ZERO;
+        // "Đã thu" = hoá đơn đăng ký + mọi hoá đơn nạp thêm buổi gắn với thẻ của lần ghi danh này (A5-01). Trước đây chỉ
+        // cộng hoá đơn đăng ký trong khi mẫu số là TỔNG buổi trên thẻ (gồm buổi nạp thêm) → giá mỗi buổi bị chia đôi.
+        Map<Integer, Invoice> collected = new LinkedHashMap<>();
         if (registration != null) {
-            for (Invoice invoice : invoiceRepository.findByRegistrationRequestIdIn(List.of(registration.getId()))) {
-                if (invoice.getStatus() == InvoiceStatus.CONFIRMED && invoice.getAmount() != null) {
-                    paid = paid.add(invoice.getAmount());
-                }
+            invoiceRepository.findByRegistrationRequestIdIn(List.of(registration.getId()))
+                    .forEach(i -> collected.put(i.getId(), i));
+        }
+        List<Integer> keyIds = keys.stream().map(MoovPassKey::getId).toList();
+        if (!keyIds.isEmpty()) {
+            invoiceRepository.findByMoovPassKeyIdIn(keyIds).forEach(i -> collected.put(i.getId(), i));
+        }
+        BigDecimal paid = BigDecimal.ZERO;
+        for (Invoice invoice : collected.values()) {
+            if (invoice.getStatus() == InvoiceStatus.CONFIRMED && invoice.getAmount() != null) {
+                paid = paid.add(invoice.getAmount());
             }
         }
+        // Chỉ chia tiền cho buổi có trả tiền; buổi chuyển / tặng không làm giảm giá trị buổi đã mua. Buổi đã dùng coi như
+        // lấy từ phần đã trả trước (có lợi cho phụ huynh). Thẻ cũ chưa có bút toán mua → quay về tổng buổi như trước.
+        int paidSessions = keyIds.isEmpty() ? 0 : (int) ledgerRepository.purchasedSessions(keyIds, PAID_PURCHASE_REFS);
+        if (paidSessions <= 0) paidSessions = total;
+        int paidUsed = Math.min(used, paidSessions);
+        int paidRemaining = Math.min(remaining, paidSessions - paidUsed);
         return new ExitFacts(clazz, sc, registration, total, used, remaining, paid,
-                exitPolicy.valuePerSession(paid, total), exitPolicy.suggest(paid, total, used, remaining,
+                exitPolicy.valuePerSession(paid, paidSessions),
+                exitPolicy.suggest(paid, paidSessions, paidUsed, paidRemaining,
                         academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
                                 "withdrawal", "creditMinRemainingPercent", exitPolicy.defaultCreditMinRemainingPercent()),
                         academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
-                                "withdrawal", "adminFeePercent", exitPolicy.defaultAdminFeePercent())));
+                                "withdrawal", "adminFeePercent", exitPolicy.defaultAdminFeePercent())),
+                paidSessions, paidRemaining, keyIds);
     }
 
     /**

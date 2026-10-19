@@ -21,6 +21,16 @@ public interface SessionLedgerRepository extends JpaRepository<SessionLedgerEntr
     @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e WHERE e.studentId = :studentId AND e.classId = :classId")
     long balanceOfEnrollment(@Param("studentId") Integer studentId, @Param("classId") Integer classId);
 
+    /** Tổng buổi mua / nạp (PURCHASE) trên các thẻ, chỉ tính những nguồn có tiền đứng sau ({@code refType}). */
+    @Query("""
+            SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e
+            WHERE e.moovPassKeyId IN :keyIds
+              AND e.entryType = com.moovpark.moovparkbackend.models.enums.LedgerEntryType.PURCHASE
+              AND e.refType IN :refTypes
+            """)
+    long purchasedSessions(@Param("keyIds") java.util.Collection<Integer> keyIds,
+                           @Param("refTypes") java.util.Collection<String> refTypes);
+
     /** Số buổi học viên đã tiêu ở một lớp (dương). Dùng để biết "đã bắt đầu học chưa" khi rút lớp. */
     @Query("""
             SELECT COALESCE(-SUM(e.quantity), 0) FROM SessionLedgerEntry e

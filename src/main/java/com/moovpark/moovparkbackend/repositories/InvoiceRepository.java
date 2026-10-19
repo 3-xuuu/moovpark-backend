@@ -29,6 +29,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
 
     List<Invoice> findByRegistrationRequestId(Integer registrationRequestId);
 
+    /** Hoá đơn nạp thêm buổi của các thẻ MoovPass (A5-01). */
+    List<Invoice> findByMoovPassKeyIdIn(java.util.Collection<Integer> moovPassKeyIds);
+
     Optional<Invoice> findByGuestOrderId(Integer guestOrderId);
 
     Optional<Invoice> findByEventRegistrationId(Integer eventRegistrationId);

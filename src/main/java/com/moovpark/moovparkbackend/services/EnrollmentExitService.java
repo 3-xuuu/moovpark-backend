@@ -146,7 +146,7 @@ public class EnrollmentExitService {
         makeupService.cancelLiveRights(studentId, classId);
 
         if (amount.signum() > 0) {
-            revenueLedgerService.recordEnrollmentRefund(facts.registration(), amount, exit.getId(), reason);
+            revenueLedgerService.recordEnrollmentRefund(facts.registration(), facts.keyIds(), amount, exit.getId(), reason);
         }
         exitRepository.save(exit);
         seatWaitlistService.offerFreeSeats(classId);
@@ -159,13 +159,13 @@ public class EnrollmentExitService {
 
     /** 100% phần chưa học: nguyên số đã thu nếu chưa học buổi nào, ngược lại giá trị mỗi buổi × số buổi còn lại. */
     private BigDecimal centerCancelAmount(ExitFacts facts) {
-        if (facts.registration() == null || facts.paid().signum() <= 0 || facts.remaining() <= 0) {
+        if (facts.registration() == null || facts.paid().signum() <= 0 || facts.paidRemaining() <= 0) {
             return BigDecimal.ZERO;
         }
         if (facts.used() <= 0) {
             return facts.paid().setScale(2, RoundingMode.DOWN);
         }
-        return facts.perSession().multiply(BigDecimal.valueOf(facts.remaining()))
+        return facts.perSession().multiply(BigDecimal.valueOf(facts.paidRemaining()))
                 .min(facts.paid()).setScale(2, RoundingMode.DOWN);
     }
 

@@ -335,6 +335,45 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("A5-01: trung tâm huỷ lớp sau khi phụ huynh nạp thêm buổi → tín dụng theo giá thật mỗi buổi, không bị chia đôi")
+    void centerCancellationValuesTopUpSessionsAtTheirRealPrice() throws Exception {
+        Partner root = rootCenter("CancelTopUp");
+        Integer parentId = parentIdOf(root);
+        enableProgram(root);
+        ClassEntity clazz = classOf(root);
+        Student student = studentOf(root, parentId);
+        enrollStudent(student, clazz);
+        // 10 buổi đăng ký (2.000.000đ) + 10 buổi nạp thêm (2.000.000đ); đã học 6 → còn 14.
+        MoovPassKey key = keyRepository.save(MoovPassKey.builder()
+                .partnerId(root.getId()).classId(clazz.getId()).studentId(student.getId())
+                .passCategory(2).passType(3).durationDays(0).totalSessions(20).remainingSessions(14)
+                .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
+        ledger.recordPurchase(key, 10, "REGISTRATION", null, null);
+        ledger.recordPurchase(key, 10, "TOPUP_MANUAL", null, null);
+        ledgerRepository.save(SessionLedgerEntry.builder().studentId(student.getId()).classId(clazz.getId())
+                .moovPassKeyId(key.getId()).entryType(LedgerEntryType.CONSUME).quantity(-6).reason("test").build());
+        RegistrationRequest registration = registrationRequestRepository.save(RegistrationRequest.builder()
+                .studentId(student.getId()).classId(clazz.getId()).partnerId(root.getId())
+                .status(RegistrationStatus.CONFIRMED).build());
+        Invoice invoice = invoiceRepository.save(Invoice.builder().registrationRequestId(registration.getId())
+                .partnerId(root.getId()).amount(new BigDecimal("2000000")).status(InvoiceStatus.CONFIRMED).build());
+        revenueLedgerService.recordRegistrationRevenue(registration, invoice);
+        invoiceRepository.save(Invoice.builder().moovPassKeyId(key.getId())
+                .partnerId(root.getId()).amount(new BigDecimal("2000000")).status(InvoiceStatus.CONFIRMED).build());
+        revenueLedgerService.recordMoovPassTopUp(key, new BigDecimal("2000000"), "test top-up", root.getId());
+
+        MvcResult result = cancelClass(clazz, ownerUserOf(root));
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        JsonNode json = JSON.readTree(body(result));
+        assertThat(json.get("failures")).isEmpty();
+        assertThat(json.get("totalCredited").decimalValue()).as("14 buổi còn lại × 200.000, trước đây 1.400.000")
+                .isEqualByComparingTo("2800000");
+        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).as("đảo doanh thu trên cả dòng đăng ký lẫn dòng nạp thêm")
+                .isEqualByComparingTo("-2800000");
+    }
+
+    @Test
     @DisplayName("§12.6: chỉ chủ trung tâm huỷ được lớp; lễ tân / học vụ bị 403 và không đổi gì")
     void onlyTheOwnerCanCancelAClass() throws Exception {
         Enrolled e = enrolled("CancelAuthz", 10, 0, "1000000", null);

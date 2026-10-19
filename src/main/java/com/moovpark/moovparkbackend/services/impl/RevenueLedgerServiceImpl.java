@@ -198,22 +198,46 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
     @Override
     @Transactional
-    public void recordEnrollmentRefund(RegistrationRequest registration, BigDecimal amount, Integer exitId, String reason) {
+    public void recordEnrollmentRefund(RegistrationRequest registration, java.util.Collection<Integer> moovPassKeyIds,
+                                       BigDecimal amount, Integer exitId, String reason) {
         if (amount == null || amount.signum() <= 0
                 || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_REFUND, exitId)) {
             return;
         }
-        var originals = ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(
-                RevenueSourceType.REGISTRATION_FEE, registration.getId());
+        // Khoản đã thu của lần ghi danh = dòng đăng ký + các dòng nạp thêm buổi của thẻ (A5-01): số tiền trả lại có thể
+        // vượt dòng đăng ký khi phụ huynh đã nạp thêm, nên phải đảo được trên cả hai nguồn.
+        var originals = new java.util.ArrayList<RevenueLedger>();
+        ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(
+                RevenueSourceType.REGISTRATION_FEE, registration.getId()).stream().findFirst().ifPresent(originals::add);
+        if (moovPassKeyIds != null && !moovPassKeyIds.isEmpty()) {
+            originals.addAll(ledgerRepository.findBySourceTypeAndSourceRefIdInOrderByOccurredAtAsc(
+                    RevenueSourceType.MOOVPASS_TOPUP, moovPassKeyIds));
+        }
         if (originals.isEmpty()) {
             log.warn("No REGISTRATION_FEE entry for registration={}, skip enrollment refund {}.", registration.getId(), exitId);
             return;
         }
-        var original = originals.get(0);
-        if (amount.compareTo(original.getGrossAmount()) > 0) {
+        BigDecimal total = originals.stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (amount.compareTo(total) > 0) {
             throw new BusinessException("The amount returned cannot exceed the tuition recorded as revenue.");
         }
-        // Chia theo tỉ lệ của dòng gốc: số dư cuối cùng làm tròn về phần zone để tổng khớp đúng amount.
+        // Chia theo tỉ lệ doanh thu của từng dòng gốc; dòng cuối nhận phần dư để tổng khớp đúng amount.
+        BigDecimal allocated = BigDecimal.ZERO;
+        for (int i = 0; i < originals.size(); i++) {
+            var original = originals.get(i);
+            BigDecimal share = i == originals.size() - 1
+                    ? amount.subtract(allocated)
+                    : amount.multiply(original.getGrossAmount()).divide(total, 2, RoundingMode.HALF_UP);
+            share = share.min(original.getGrossAmount());
+            allocated = allocated.add(share);
+            if (share.signum() > 0) saveRefundLine(original, share, exitId, reason);
+        }
+        log.info("Ledger ENROLLMENT_REFUND recorded: exit={}, registration={}, amount=-{}, lines={}",
+                exitId, registration.getId(), amount, originals.size());
+    }
+
+    private void saveRefundLine(RevenueLedger original, BigDecimal amount, Integer exitId, String reason) {
+        // Số dư cuối cùng làm tròn về phần zone để tổng khớp đúng amount.
         BigDecimal ratio = amount.divide(original.getGrossAmount(), 10, RoundingMode.HALF_UP);
         BigDecimal complexNet = original.getComplexNet().multiply(ratio).setScale(2, RoundingMode.HALF_UP);
         BigDecimal zoneNet = amount.subtract(complexNet).min(original.getZoneNet()).max(BigDecimal.ZERO);
@@ -231,7 +255,6 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .complexNet(complexNet.negate())
                 .note("Enrollment exit #%d returned part of ledger #%d. Reason: %s".formatted(exitId, original.getId(), reason))
                 .build());
-        log.info("Ledger ENROLLMENT_REFUND recorded: exit={}, registration={}, amount=-{}", exitId, registration.getId(), amount);
     }
 
     // ──────────────────── GUEST ORDER + EVENT TICKET (L3) ────────────────────

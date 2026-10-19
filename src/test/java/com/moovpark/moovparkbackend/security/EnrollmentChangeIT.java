@@ -229,6 +229,41 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("A5-01: buổi nạp thêm tính cả tiền nạp, buổi tặng không chia tiền — giá trị mỗi buổi không bị giảm")
+    void withdrawPreviewCountsTopUpInvoicesAndIgnoresGiftedSessions() throws Exception {
+        Partner root = rootCenter("A501");
+        ClassEntity clazz = classWith(root, 5);
+        Student student = studentOf(root, null);
+        enrollStudent(student, clazz);
+        // 10 buổi đăng ký (2.000.000) + 10 buổi nạp (2.000.000) + 5 buổi tặng = 25 buổi; đã học 6 → còn 19.
+        MoovPassKey key = keyRepository.save(MoovPassKey.builder()
+                .partnerId(root.getId()).classId(clazz.getId()).studentId(student.getId())
+                .passCategory(2).passType(3).durationDays(0).totalSessions(25).remainingSessions(19)
+                .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
+        ledger.recordPurchase(key, 10, "REGISTRATION", null, null);
+        ledger.recordPurchase(key, 10, "TOPUP_MANUAL", null, null);
+        ledger.recordPurchase(key, 5, "TOPUP_STAFF_FREE", key.getId(), null);
+        RegistrationRequest reg = registrationRequestRepository.save(RegistrationRequest.builder()
+                .studentId(student.getId()).classId(clazz.getId()).partnerId(root.getId())
+                .status(RegistrationStatus.CONFIRMED).build());
+        invoiceRepository.save(Invoice.builder().registrationRequestId(reg.getId()).partnerId(root.getId())
+                .amount(new BigDecimal("2000000")).status(InvoiceStatus.CONFIRMED).build());
+        invoiceRepository.save(Invoice.builder().moovPassKeyId(key.getId()).partnerId(root.getId())
+                .amount(new BigDecimal("2000000")).status(InvoiceStatus.CONFIRMED).build());
+
+        MvcResult result = mockMvc.perform(get("/api/partner/enrollments/withdraw-preview")
+                .param("studentId", String.valueOf(student.getId())).param("classId", String.valueOf(clazz.getId()))
+                .header("Authorization", bearer(staffOf(root, StaffRole.RECEPTION)))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        var json = JSON.readTree(body(result));
+        assertThat(json.get("paidAmount").decimalValue()).isEqualByComparingTo("4000000");
+        assertThat(json.get("valuePerSession").decimalValue()).isEqualByComparingTo("200000");
+        // 20 buổi trả tiền − 6 đã học = 14 buổi trả tiền còn lại (không phải 19) → 14 × 200.000.
+        assertThat(json.get("suggestedCredit").decimalValue()).isEqualByComparingTo("2800000");
+    }
+
+    @Test
     @DisplayName("L2: lễ tân đọc / ghi được; kinh doanh, kế toán, phụ huynh không; trung tâm khác không thấy học viên")
     void whoMayChangeAnEnrollment() throws Exception {
         Partner root = rootCenter("L2authz");
