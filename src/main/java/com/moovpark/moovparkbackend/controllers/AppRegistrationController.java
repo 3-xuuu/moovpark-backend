@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.*;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.ConsentPurpose;
 import com.moovpark.moovparkbackend.services.AppIdentityGuard;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,6 +31,7 @@ public class AppRegistrationController {
     private final RegistrationService registrationService;
     private final AppIdentityGuard identityGuard;
     private final com.moovpark.moovparkbackend.services.WinbackService winbackService;
+    private final com.moovpark.moovparkbackend.services.ParentConsentService consentService;
 
     @Operation(summary = "Parent accepts a seat offered from the waitlist (WAITLISTED to approved, awaiting payment)")
     @PostMapping("/{id}/accept-offer")
@@ -58,6 +60,14 @@ public class AppRegistrationController {
             var registration = registrationService.registerClassAccepted(
                     request.studentId(), request.classId(), parent.getId(),
                     Boolean.TRUE.equals(request.termsAccepted()), request.termsVersion());
+            // Chấp nhận điều khoản học vụ cũng là đồng ý xử lý dữ liệu để vận hành việc học (A13-01); hai mục đích còn lại tuỳ chọn.
+            consentService.record(parent.getId(), ConsentPurpose.LEARNING_OPERATIONS, true, "APP", null, null);
+            if (request.aiProcessingConsent() != null) {
+                consentService.record(parent.getId(), ConsentPurpose.AI_PROCESSING, request.aiProcessingConsent(), "APP", null, null);
+            }
+            if (request.imagePublicationConsent() != null) {
+                consentService.record(parent.getId(), ConsentPurpose.IMAGE_NAME_PUBLICATION, request.imagePublicationConsent(), "APP", null, null);
+            }
             if (request.marketingConsent() != null) {
                 winbackService.setConsent(parent.getId(), request.marketingConsent(), "APP");
             }

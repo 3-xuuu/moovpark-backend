@@ -18,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,6 +51,7 @@ import static org.mockito.Mockito.when;
  */
 @SpringBootTest
 @ActiveProfiles("test")
+@TestPropertySource(properties = "app.ai.report-draft-enabled=true")
 @Transactional // rollback sau mỗi test — không cần dọn tay
 class ReportServiceImplAiDraftDataTest {
 
@@ -83,6 +85,10 @@ class ReportServiceImplAiDraftDataTest {
     private CourseRepository courseRepository;
     @Autowired
     private LessonRepository lessonRepository;
+    @Autowired
+    private ParentRepository parentRepository;
+    @Autowired
+    private com.moovpark.moovparkbackend.services.ParentConsentService parentConsentService;
     @Autowired
     private ClassScheduleLessonRepository classScheduleLessonRepository;
 
@@ -140,6 +146,23 @@ class ReportServiceImplAiDraftDataTest {
     }
 
     @Test
+    void generateAiDraft_refusesWhenParentHasNotConsentedToAi() {
+        Partner partner = partnerRepository.saveAndFlush(Partner.builder().name("No consent center").build());
+        int rootId = partner.getId();
+        ClassEntity clazz = classRepository.saveAndFlush(
+                ClassEntity.builder().partnerId(rootId).className("Class").build());
+        Parent parent = parentRepository.saveAndFlush(Parent.builder().partnerId(rootId).fullName("PH").build());
+        Student student = studentRepository.saveAndFlush(Student.builder()
+                .rootTenantId(rootId).parentId(parent.getId()).fullName("Bé").build());
+        var request = new AiDraftRequest(student.getId(), clazz.getId(), null, null, null, null, null, null,
+                null, null, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> reportService.generateAiDraft(request, rootId, null))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class)
+                .hasMessageContaining("has not consented to AI");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void generateAiDraft_scopesAttendanceHomeworkLessonsAndNotesToClassAndPeriod() throws Exception {
         // ── Tenant + lớp (2 lớp — để chứng minh scope ĐÚNG LỚP loại được lớp kia) ──
@@ -153,8 +176,11 @@ class ReportServiceImplAiDraftDataTest {
 
         // ── Học sinh + ghi danh (ngày ghi danh CỐ Ý xa để chứng minh periodFrom lấy từ report
         //    trước đó, không lấy ngày ghi danh, khi cả 2 đều tồn tại). ──
+        Parent parent = parentRepository.saveAndFlush(Parent.builder().partnerId(rootId).fullName("PH A").build());
+        parentConsentService.record(parent.getId(), com.moovpark.moovparkbackend.models.enums.ConsentPurpose.AI_PROCESSING, true, "APP", null, null);
         Student student = studentRepository.saveAndFlush(Student.builder()
                 .rootTenantId(rootId)
+                .parentId(parent.getId())
                 .fullName("Nguyễn Văn A")
                 .dateOfBirth(LocalDate.now().minusYears(7))
                 .gender(Gender.MALE)

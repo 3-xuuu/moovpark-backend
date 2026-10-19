@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.WinbackCampaign;
 import com.moovpark.moovparkbackend.models.WinbackRecipient;
+import com.moovpark.moovparkbackend.models.enums.ConsentPurpose;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.WinbackCampaignRepository;
 import com.moovpark.moovparkbackend.repositories.WinbackRecipientRepository;
@@ -48,6 +49,7 @@ public class WinbackService {
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final EntityManager entityManager;
+    private final ParentConsentService consentService;
 
     // ───────────────────────── đồng ý nhận tin ─────────────────────────
 
@@ -56,13 +58,9 @@ public class WinbackService {
     public ConsentDto setConsent(Integer parentId, boolean consent, String source) {
         Parent parent = parentRepository.findById(parentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Parent not found: " + parentId));
-        if (parent.isMarketingConsent() != consent) {
-            parent.setMarketingConsent(consent);
-            parent.setMarketingConsentAt(LocalDateTime.now());
-            parent.setMarketingConsentSource(source);
-            parentRepository.save(parent);
-        }
-        return consentOf(parent);
+        // Sổ đồng ý (A13-01) là nơi ghi chính; nó đồng bộ cờ marketing_consent trên parents cho chiến dịch đọc.
+        consentService.record(parentId, ConsentPurpose.MARKETING, consent, source, null, null);
+        return consentOf(parentRepository.findById(parentId).orElse(parent));
     }
 
     /** Nhân viên ghi nhận đồng ý cho phụ huynh của trung tâm mình; phụ huynh của trung tâm khác → 404. */

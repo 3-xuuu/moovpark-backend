@@ -59,6 +59,7 @@ public class ReportServiceImpl implements ReportService {
     private final com.moovpark.moovparkbackend.repositories.AcademicPeriodRepository academicPeriodRepository;
     private final com.moovpark.moovparkbackend.services.PeriodReportService periodReportService;
     private final com.moovpark.moovparkbackend.services.AcademicPolicyService academicPolicies;
+    private final com.moovpark.moovparkbackend.services.ParentConsentService parentConsentService;
 
     /**
      * Audit A13-02 / Q27: AI nháp nhận xét gửi dữ liệu học tập của bé ra ai-service (có thể ở nước ngoài).
@@ -289,6 +290,12 @@ public class ReportServiceImpl implements ReportService {
         studentScopeGuard.assertInScope(request.studentId(), rootTenantId, branchId);
         var student = studentRepository.findById(request.studentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + request.studentId()));
+        // Q27/Q37: trung tâm bật AI chưa đủ — phụ huynh của bé cũng phải đồng ý riêng cho mục đích AI.
+        if (student.getParentId() == null
+                || !parentConsentService.hasGranted(student.getParentId(), com.moovpark.moovparkbackend.models.enums.ConsentPurpose.AI_PROCESSING)) {
+            throw new BusinessException("AI_CONSENT_MISSING",
+                    "The parent has not consented to AI processing of this child's data.");
+        }
         var clazz = classRepository.findById(request.classId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
         var template = request.reportTemplateId() == null ? null

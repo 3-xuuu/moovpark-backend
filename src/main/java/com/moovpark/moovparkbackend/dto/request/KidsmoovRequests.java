@@ -129,7 +129,11 @@ public class KidsmoovRequests {
             @NotNull Boolean termsAccepted,
             @jakarta.validation.constraints.NotBlank String termsVersion,
             /** Tuỳ chọn: phụ huynh tick đồng ý nhận tin ưu đãi / mời quay lại lúc đăng ký (null = không đổi lựa chọn đã có). */
-            Boolean marketingConsent
+            Boolean marketingConsent,
+            /** Tuỳ chọn (A13-01): đồng ý cho AI đọc dữ liệu học tập của bé; null = không đổi lựa chọn đã có. */
+            Boolean aiProcessingConsent,
+            /** Tuỳ chọn (A13-01): đồng ý công bố hình ảnh / tên bé; null = không đổi lựa chọn đã có. */
+            Boolean imagePublicationConsent
     ) {}
 
     // ── Cập nhật thông tin Parent (mobile) ──
