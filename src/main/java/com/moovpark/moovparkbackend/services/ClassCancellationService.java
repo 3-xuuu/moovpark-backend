@@ -19,7 +19,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,13 +43,15 @@ public class ClassCancellationService {
     private final StudentClassRepository studentClassRepository;
     private final RegistrationRequestRepository registrationRepository;
     private final TransactionTemplate tx;
+    private final TenantClock clock;
 
     public ClassCancellationService(EnrollmentChangeService changeService, EnrollmentExitService exitService,
                                     RegistrationService registrationService, ClassRepository classRepository,
                                     ClassScheduleRepository scheduleRepository,
                                     StudentClassRepository studentClassRepository,
                                     RegistrationRequestRepository registrationRepository,
-                                    PlatformTransactionManager transactionManager) {
+                                    PlatformTransactionManager transactionManager, TenantClock clock) {
+        this.clock = clock;
         this.changeService = changeService;
         this.exitService = exitService;
         this.registrationService = registrationService;
@@ -109,15 +111,25 @@ public class ClassCancellationService {
                 ordersCancelled, prepared.sessionsCancelled(), failures);
     }
 
+    private static boolean notStarted(ClassSchedule s, LocalDateTime now) {
+        if (s.getDate() == null) return false;
+        if (s.getDate().isAfter(now.toLocalDate())) return true;
+        if (s.getDate().isBefore(now.toLocalDate()) || s.getStartTime() == null) return false;
+        return s.getDate().atTime(s.getStartTime()).isAfter(now);
+    }
+
     /** Đóng lớp + huỷ buổi sắp tới + liệt kê việc còn lại, trong một transaction để lớp không đóng dở. */
     private Prepared prepare(Integer classId, Integer rootTenantId, Integer branchId) {
         ClassEntity clazz = changeService.classInScope(classId, rootTenantId, branchId);
         clazz.close();
         classRepository.save(clazz);
 
-        LocalDate today = LocalDate.now();
+        // A5-03: "bây giờ" theo giờ của trung tâm, không theo máy chủ; chỉ huỷ buổi CHƯA bắt đầu. Trước đây huỷ cả buổi
+        // hôm nay (kể cả buổi đã dạy) và máy chủ UTC coi 6:30 sáng giờ VN là hôm qua → buổi đã dạy bị đổi thành CANCELLED,
+        // giáo viên mất lương buổi đó. Buổi hôm nay không rõ giờ bắt đầu thì giữ nguyên (không đoán).
+        LocalDateTime now = clock.now(clazz.getPartnerId());
         List<ClassSchedule> upcoming = scheduleRepository.findByClassId(classId).stream()
-                .filter(s -> s.getDate() != null && !s.getDate().isBefore(today) && s.getStatus() != ScheduleStatus.CANCELLED)
+                .filter(s -> s.getStatus() != ScheduleStatus.CANCELLED && notStarted(s, now))
                 .toList();
         upcoming.forEach(s -> s.setStatus(ScheduleStatus.CANCELLED));
         scheduleRepository.saveAll(upcoming);

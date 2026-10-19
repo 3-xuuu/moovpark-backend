@@ -335,6 +335,33 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("A5-03: huỷ lớp chỉ huỷ buổi chưa bắt đầu; buổi đã qua, buổi hôm nay không rõ giờ giữ nguyên")
+    void centerCancellationOnlyCancelsSessionsThatHaveNotStarted() throws Exception {
+        Partner root = rootCenter("CancelWindow");
+        ClassEntity clazz = classOf(root);
+        Integer teacherId = teacherIdOf(teacherOf(root));
+        var past = scheduleOf(clazz, teacherId, root.getId());
+        past.setDate(java.time.LocalDate.now().minusDays(2));
+        classScheduleRepository.save(past);
+        var todayNoTime = scheduleOf(clazz, teacherId, root.getId());
+        todayNoTime.setDate(java.time.LocalDate.now());
+        todayNoTime.setStartTime(null);
+        classScheduleRepository.save(todayNoTime);
+        var future = scheduleOf(clazz, teacherId, root.getId());
+        future.setDate(java.time.LocalDate.now().plusDays(2));
+        classScheduleRepository.save(future);
+
+        MvcResult result = cancelClass(clazz, ownerUserOf(root));
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        assertThat(JSON.readTree(body(result)).get("sessionsCancelled").asInt()).isEqualTo(1);
+        var cancelled = com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED;
+        assertThat(classScheduleRepository.findById(past.getId()).orElseThrow().getStatus()).isNotEqualTo(cancelled);
+        assertThat(classScheduleRepository.findById(todayNoTime.getId()).orElseThrow().getStatus()).isNotEqualTo(cancelled);
+        assertThat(classScheduleRepository.findById(future.getId()).orElseThrow().getStatus()).isEqualTo(cancelled);
+    }
+
+    @Test
     @DisplayName("A5-01: trung tâm huỷ lớp sau khi phụ huynh nạp thêm buổi → tín dụng theo giá thật mỗi buổi, không bị chia đôi")
     void centerCancellationValuesTopUpSessionsAtTheirRealPrice() throws Exception {
         Partner root = rootCenter("CancelTopUp");

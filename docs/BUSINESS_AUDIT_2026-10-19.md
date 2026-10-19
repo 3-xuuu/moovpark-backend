@@ -458,7 +458,7 @@ Effort: S ≤ 3 ngày công, M ≤ 2 tuần, L > 2 tuần (ước lượng thô 
 
 | Nhóm | Việc | Phụ thuộc | Effort |
 |---|---|---|---|
-| Sửa nhanh | A5-03 (huỷ lớp theo giờ trung tâm), A2-01 (hạn đóng ↔ giữ chỗ), A1-02 (webhook lead), A3-02 (giá nạp theo lớp), A4-01, A4-02 (đồng bộ đơn nghỉ ↔ điểm danh), A7-01 (chụp số liệu học bạ), A13-04 (CCCD, hạn lưu ảnh đơn nghỉ) | Q4, Q9 | S mỗi việc |
+| Sửa nhanh | **[A5-03 đã code 2026-10-19, nhánh `audit/sprint1-p0`: `ClassCancellationService` chỉ huỷ buổi chưa bắt đầu theo `TenantClock` của chi nhánh lớp; buổi hôm nay không rõ giờ bắt đầu giữ nguyên; test `EnrollmentExitIT`]** A5-03 (huỷ lớp theo giờ trung tâm), A2-01 (hạn đóng ↔ giữ chỗ), A1-02 (webhook lead), A3-02 (giá nạp theo lớp), A4-01, A4-02 (đồng bộ đơn nghỉ ↔ điểm danh), A7-01 (chụp số liệu học bạ), A13-04 (CCCD, hạn lưu ảnh đơn nghỉ) | Q4, Q9 | S mỗi việc |
 | Đơn nghỉ & điểm danh | A4-03 (người duyệt, gửi lại), A4-04 (cửa sổ sửa) → C7 | Q8, Q10 | S + M |
 | Hợp đồng ghi danh | C3 → A11-02, A7-02 | — | M |
 | Tiền | A3-01 (nợ buổi), A2-02 (vào giữa khoá), A5-04 (chuyển lớp), A5-02 + A12-02 (sổ tín dụng học phí, C8) | Q2, Q3, Q13, Q14, Q26; A5-04 cần C2 | M mỗi việc |
