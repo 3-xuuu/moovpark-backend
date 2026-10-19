@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.ReportTemplateRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -57,6 +58,15 @@ public class ReportServiceImpl implements ReportService {
     // Phiếu kỳ (V47): "kỳ trước" của nháp AI cho phiếu kỳ đọc bản đã phát hành của kỳ trước, không đọc phiếu theo buổi.
     private final com.moovpark.moovparkbackend.repositories.AcademicPeriodRepository academicPeriodRepository;
     private final com.moovpark.moovparkbackend.services.PeriodReportService periodReportService;
+    private final com.moovpark.moovparkbackend.services.AcademicPolicyService academicPolicies;
+
+    /**
+     * Audit A13-02 / Q27: AI nháp nhận xét gửi dữ liệu học tập của bé ra ai-service (có thể ở nước ngoài).
+     * Tắt mặc định — trung tâm tự bật qua {@code academic_policies.ai.reportDraftEnabled} sau khi xác nhận có hồ sơ
+     * chuyển dữ liệu ra nước ngoài và đồng ý của phụ huynh (Q37). Giá trị này chỉ là fallback khi chưa có policy.
+     */
+    @Value("${app.ai.report-draft-enabled:false}")
+    private boolean aiReportDraftEnabledFallback;
 
     // WHY giu ten bien `partnerId` trong signature:
     //   Controller (web + mobile) van gui param "partnerId" — value sau V20260514
@@ -272,6 +282,10 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public AiDraftResponse generateAiDraft(AiDraftRequest request, Integer rootTenantId, Integer branchId) {
+        if (!academicPolicies.boolValue(rootTenantId, branchId, null, "ai", "reportDraftEnabled", aiReportDraftEnabledFallback)) {
+            throw new BusinessException("AI_DRAFT_DISABLED",
+                    "AI report draft is off. Center must confirm a cross-border data transfer record and parent consent before enabling it.");
+        }
         studentScopeGuard.assertInScope(request.studentId(), rootTenantId, branchId);
         var student = studentRepository.findById(request.studentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + request.studentId()));
