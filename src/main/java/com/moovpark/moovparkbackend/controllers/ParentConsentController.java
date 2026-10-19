@@ -53,7 +53,7 @@ public class ParentConsentController {
 
     @Operation(summary = "Staff records consent the parent gave on a paper form or in person")
     @PutMapping("/api/partner/enrollments/parents/{parentId}/consents")
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
     public List<ConsentState> staffRecord(@PathVariable Integer parentId, @Valid @RequestBody StaffRecord request,
                                           @AuthenticationPrincipal User user) {
         String source = request.source() == null ? "PAPER" : request.source();
@@ -63,7 +63,7 @@ public class ParentConsentController {
 
     @Operation(summary = "Staff reads the consent state of a parent of the school")
     @GetMapping("/api/partner/enrollments/parents/{parentId}/consents")
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')")
     public List<ConsentState> staffRead(@PathVariable Integer parentId, @AuthenticationPrincipal User user) {
         return service.statusByStaff(parentId, callerContextService.resolve(user).rootId());
     }

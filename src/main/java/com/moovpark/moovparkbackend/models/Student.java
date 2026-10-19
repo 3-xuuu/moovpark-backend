@@ -26,6 +26,10 @@ public class Student extends BaseEntity {
     @Column(name = "parent_id")
     private Integer parentId;
 
+    /** Hạn chế đón trẻ (vd. quyết định của toà: ai không được đón). Nhân viên đọc trước khi cho bé về (A9-01). */
+    @Column(name = "pickup_restriction_note", columnDefinition = "TEXT")
+    private String pickupRestrictionNote;
+
     /**
      * Root tenant cua student = id cua Complex/Center cha.
      *

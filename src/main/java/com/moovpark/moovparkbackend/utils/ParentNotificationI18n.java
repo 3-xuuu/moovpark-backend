@@ -92,6 +92,8 @@ public final class ParentNotificationI18n {
         ENROLLMENT_FROZEN_TITLE, ENROLLMENT_FROZEN_BODY,
         /** Chuyển lớp. {0}=lớp cũ, {1}=lớp mới, {2}=số buổi chuyển sang. */
         ENROLLMENT_TRANSFERRED_TITLE, ENROLLMENT_TRANSFERRED_BODY,
+        /** Bé được đón về (A9-01). {0}=tên bé, {1}=người đón, {2}=quan hệ, {3}=giờ. _UNLISTED: người đón ngoài danh sách. */
+        PICKUP_RECORDED_TITLE, PICKUP_RECORDED_BODY, PICKUP_UNLISTED_TITLE, PICKUP_UNLISTED_BODY,
         /** Rút lớp. {0}=lớp, {1}=số buổi đã học, {2}=tổng số buổi; _CREDIT thêm {3}=số tiền. */
         ENROLLMENT_EXIT_TITLE, ENROLLMENT_EXIT_NO_REFUND_BODY, ENROLLMENT_EXIT_CREDIT_BODY, ENROLLMENT_EXIT_REFUNDED_BODY,
         /** Quyền học bù. {0}=lớp, {1}=ngày buổi nghỉ / bị huỷ, {2}=hạn dùng. */
@@ -369,6 +371,42 @@ public final class ParentNotificationI18n {
                 "Anak anda telah berpindah dari kelas %s ke kelas %s bersama baki %s sesi.",
                 "Votre enfant est passé de la classe %s à la classe %s avec %s séances restantes.",
                 "Su hijo/a ha pasado de la clase %s a la clase %s con %s sesiones restantes.");
+        reg(Key.PICKUP_RECORDED_TITLE,
+                "Bé đã được đón về",
+                "Your child was picked up",
+                "孩子已被接走",
+                "รับลูกของคุณกลับแล้ว",
+                "Anak Anda sudah dijemput",
+                "Anak anda telah diambil",
+                "Votre enfant a été récupéré",
+                "Su hijo/a ha sido recogido/a");
+        reg(Key.PICKUP_RECORDED_BODY,
+                "%1$s đã được %2$s (%3$s) đón về lúc %4$s.",
+                "%1$s was picked up by %2$s (%3$s) at %4$s.",
+                "%1$s 于 %4$s 被 %2$s（%3$s）接走。",
+                "%2$s (%3$s) รับ %1$s กลับเมื่อเวลา %4$s",
+                "%1$s dijemput oleh %2$s (%3$s) pukul %4$s.",
+                "%1$s diambil oleh %2$s (%3$s) pada %4$s.",
+                "%1$s a été récupéré(e) par %2$s (%3$s) à %4$s.",
+                "%1$s fue recogido/a por %2$s (%3$s) a las %4$s.");
+        reg(Key.PICKUP_UNLISTED_TITLE,
+                "Cảnh báo: người đón không có trong danh sách",
+                "Alert: pickup by someone not on your list",
+                "提醒：接送人不在名单中",
+                "แจ้งเตือน: ผู้รับไม่อยู่ในรายชื่อที่อนุญาต",
+                "Peringatan: penjemput tidak ada dalam daftar",
+                "Amaran: pengambil tiada dalam senarai",
+                "Alerte : personne absente de la liste",
+                "Alerta: recogida por alguien que no está en la lista");
+        reg(Key.PICKUP_UNLISTED_BODY,
+                "%1$s được %2$s (%3$s) đón về lúc %4$s. Người này KHÔNG có trong danh sách người được đón. Hãy liên hệ trung tâm nếu bạn không biết người này.",
+                "%1$s was picked up by %2$s (%3$s) at %4$s. This person is NOT on the approved pickup list. Contact the school if you do not know them.",
+                "%1$s 于 %4$s 被 %2$s（%3$s）接走。此人不在授权接送名单中。如不认识，请联系学校。",
+                "%2$s (%3$s) รับ %1$s กลับเมื่อเวลา %4$s บุคคลนี้ไม่อยู่ในรายชื่อผู้ได้รับอนุญาต โปรดติดต่อศูนย์หากไม่รู้จัก",
+                "%1$s dijemput oleh %2$s (%3$s) pukul %4$s. Orang ini TIDAK ada dalam daftar penjemput. Hubungi pusat jika Anda tidak mengenalnya.",
+                "%1$s diambil oleh %2$s (%3$s) pada %4$s. Individu ini TIDAK ada dalam senarai pengambil. Sila hubungi pusat jika anda tidak mengenalinya.",
+                "%1$s a été récupéré(e) par %2$s (%3$s) à %4$s. Cette personne n'est PAS sur la liste autorisée. Contactez l'école si vous ne la connaissez pas.",
+                "%1$s fue recogido/a por %2$s (%3$s) a las %4$s. Esta persona NO está en la lista autorizada. Contacte con el centro si no la conoce.");
         reg(Key.ENROLLMENT_EXIT_TITLE,
                 "Đã rút khỏi lớp",
                 "Left the class",
