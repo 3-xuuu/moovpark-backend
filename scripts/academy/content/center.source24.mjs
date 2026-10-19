@@ -4895,5 +4895,5 @@ export default {
       }
     }
   ],
-  "coverImageUrl": "/images/academy-banners/center-operations.png"
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/center-operations.webp"
 };

@@ -3273,5 +3273,5 @@ export default {
       }
     }
   ],
-  "coverImageUrl": "/images/academy-banners/branch-management.png"
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/branch-management.webp"
 };

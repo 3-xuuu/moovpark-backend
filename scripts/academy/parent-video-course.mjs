@@ -228,7 +228,7 @@ export function buildParentVideoCourse(source) {
   return {
     role: "PARENT",
     slug: "moovpark-for-parent",
-    coverImageUrl: source?.coverImageUrl ?? "/images/academy-banners/parent-learning-portal.png",
+    coverImageUrl: source?.coverImageUrl ?? "https://storage.googleapis.com/moovpark-media/web/academy-banners/parent-learning-portal.webp",
     accessMode: "OPEN",
     level: "BEGINNER",
     sortOrder: 90,

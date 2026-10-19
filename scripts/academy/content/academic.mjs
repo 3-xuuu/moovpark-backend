@@ -4122,5 +4122,5 @@ export default {
       }
     }
   ],
-  "coverImageUrl": "/images/academy-banners/academic-programs.png"
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/academic-programs.webp"
 };

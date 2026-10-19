@@ -1,7 +1,7 @@
 export default {
   "role": "HR",
   "slug": "moovpark-for-hr",
-  "coverImageUrl": "/images/academy-banners/hr-people-operations.png",
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/hr-people-operations.webp",
   "accessMode": "ROLE_LOCKED",
   "level": "BEGINNER",
   "sortOrder": 80,

@@ -195,7 +195,7 @@ export function buildPartnerFriendlyCourse(source = {}) {
   return {
     role: "PARTNER",
     slug: "moovpark-partner-branch-operations",
-    coverImageUrl: source.coverImageUrl ?? "/images/academy-banners/partner-branch-operations.png",
+    coverImageUrl: source.coverImageUrl ?? "https://storage.googleapis.com/moovpark-media/web/academy-banners/branch-management.webp",
     accessMode: "ROLE_LOCKED",
     level: "BEGINNER",
     sortOrder: 20,

@@ -1,7 +1,7 @@
 export default {
   "role": "ACCOUNTANT",
   "slug": "moovpark-for-accountant",
-  "coverImageUrl": "/images/academy-banners/accounting-finance.png",
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/accounting-finance.webp",
   "accessMode": "ROLE_LOCKED",
   "level": "BEGINNER",
   "sortOrder": 70,

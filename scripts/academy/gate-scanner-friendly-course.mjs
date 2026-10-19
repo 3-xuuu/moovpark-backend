@@ -397,7 +397,7 @@ export function buildGateScannerFriendlyCourse(source = {}) {
   return {
     role: "GATE_SCANNER",
     slug: source.slug ?? "moovpark-for-gate-scanner",
-    coverImageUrl: source.coverImageUrl ?? "/images/academy-banners/gate-scanning-checkin.png",
+    coverImageUrl: source.coverImageUrl ?? "https://storage.googleapis.com/moovpark-media/web/academy-banners/gate-scanning-checkin.webp",
     accessMode: "ROLE_LOCKED",
     level: "BEGINNER",
     sortOrder: 100,

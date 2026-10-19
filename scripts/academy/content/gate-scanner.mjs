@@ -1,7 +1,7 @@
 export default {
   "role": "GATE_SCANNER",
   "slug": "moovpark-for-gate-scanner",
-  "coverImageUrl": "/images/academy-banners/gate-scanning-checkin.png",
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/gate-scanning-checkin.webp",
   "accessMode": "ROLE_LOCKED",
   "level": "BEGINNER",
   "sortOrder": 100,

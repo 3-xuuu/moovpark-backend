@@ -920,7 +920,7 @@ export function buildComplexFriendlyCourse(source = {}) {
   return {
     role: "COMPLEX",
     slug: source.slug ?? "moovpark-for-complex-owner",
-    coverImageUrl: source.coverImageUrl ?? "/images/academy-banners/complex-network-operations.png",
+    coverImageUrl: source.coverImageUrl ?? "https://storage.googleapis.com/moovpark-media/web/academy-banners/complex-network-operations.webp",
     accessMode: "ROLE_LOCKED",
     level: "BEGINNER",
     sortOrder: 15,

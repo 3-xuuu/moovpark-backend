@@ -1,7 +1,7 @@
 export default {
   "role": "COMPLEX",
   "slug": "moovpark-for-complex-owner",
-  "coverImageUrl": "/images/academy-banners/complex-network-operations.png",
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/complex-network-operations.webp",
   "accessMode": "ROLE_LOCKED",
   "level": "BEGINNER",
   "sortOrder": 15,

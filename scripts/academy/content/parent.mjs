@@ -4,7 +4,7 @@ import { upgradeParentCourse } from "../parent-current-course.mjs";
 const source = {
   "role": "PARENT",
   "slug": "moovpark-for-parent",
-  "coverImageUrl": "/images/academy-banners/parent-learning-portal.png",
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/parent-learning-portal.webp",
   "accessMode": "OPEN",
   "level": "BEGINNER",
   "sortOrder": 90,

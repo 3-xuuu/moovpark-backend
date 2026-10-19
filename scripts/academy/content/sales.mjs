@@ -1,7 +1,7 @@
 export default {
   "role": "SALES",
   "slug": "moovpark-for-sales",
-  "coverImageUrl": "/images/academy-banners/sales-admissions.png",
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/sales-admissions.webp",
   "accessMode": "ROLE_LOCKED",
   "level": "BEGINNER",
   "sortOrder": 60,

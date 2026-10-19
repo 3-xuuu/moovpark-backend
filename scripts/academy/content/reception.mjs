@@ -3667,5 +3667,5 @@ export default {
       }
     }
   ],
-  "coverImageUrl": "/images/academy-banners/reception-front-desk.png"
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/reception-front-desk.webp"
 };

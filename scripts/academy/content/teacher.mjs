@@ -3212,5 +3212,5 @@ export default {
       }
     }
   ],
-  "coverImageUrl": "/images/academy-banners/teacher-classroom.png"
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/teacher-classroom.webp"
 };

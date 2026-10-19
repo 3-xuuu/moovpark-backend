@@ -1,7 +1,7 @@
 export default {
   "role": "PARTNER",
   "slug": "moovpark-partner-branch-operations",
-  "coverImageUrl": "/images/academy-banners/branch-management.png",
+  "coverImageUrl": "https://storage.googleapis.com/moovpark-media/web/academy-banners/branch-management.webp",
   "accessMode": "ROLE_LOCKED",
   "level": "BEGINNER",
   "sortOrder": 20,
