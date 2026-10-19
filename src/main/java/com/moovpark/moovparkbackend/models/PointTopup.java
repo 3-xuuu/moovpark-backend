@@ -63,6 +63,10 @@ public class PointTopup extends BaseEntity {
     @Column(name = "vat_rate_snapshot", precision = 5, scale = 2)
     private BigDecimal vatRateSnapshot;
 
+    /** Phiên bản điều khoản ví đang áp dụng lúc tạo lần nạp (A12-01); {@code null} = lần nạp cũ. */
+    @Column(name = "terms_version", length = 32)
+    private String termsVersion;
+
     @Column(name = "paid_points", nullable = false)
     private int paidPoints;
 

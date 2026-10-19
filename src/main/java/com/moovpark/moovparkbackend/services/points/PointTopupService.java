@@ -108,6 +108,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     private final com.moovpark.moovparkbackend.repositories.PointLedgerEntryRepository ledgerRepository;
     private final com.moovpark.moovparkbackend.services.RevenueLedgerService revenueLedgerService;
     private final PointReceiptNumberService receiptNumberService;
+    private final PointWalletLegalGate legalGate;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -416,6 +417,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
     @Transactional
     public PointTopup creditFromWithdrawal(Integer rootId, Integer parentId, BigDecimal amount, Integer actorUserId,
                                            String note) {
+        legalGate.assertCustomerFundsAllowed();
         PointProgram program = requireOpenProgram(rootId);
         int points = amount.divide(program.getFaceValue(), 0, java.math.RoundingMode.DOWN).intValueExact();
         if (points < 1) {
@@ -432,6 +434,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 .currencyCode(program.getCurrencyCode())
                 .paidPoints(points)
                 .bonusPoints(0)
+                .termsVersion(legalGate.currentTermsVersion())
                 .createdByUserId(actorUserId)
                 .build());
         walletService.creditPaidTopUp(new Credit(wallet.getId(), PointLedgerEntryType.TOPUP, points, 0, null,
@@ -657,6 +660,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
 
     private PointTopup newTopup(PointWallet wallet, PointProgram program, Integer packageId, PointTopupChannel channel,
                                 String requestKey, Integer createdBy) {
+        legalGate.assertCustomerFundsAllowed();
         if (wallet.getStatus() == PointWalletStatus.LOCKED) {
             throw new BusinessException("POINT_WALLET_LOCKED", "This points wallet is locked.");
         }
@@ -685,6 +689,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
                 .bonusPoints(pkg.getBonusPoints() + extra)
                 .campaignId(campaign != null ? campaign.campaign().getId() : null)
                 .campaignBonusPoints(extra)
+                .termsVersion(legalGate.currentTermsVersion())
                 .requestKey(requestKey)
                 .createdByUserId(createdBy)
                 .build());

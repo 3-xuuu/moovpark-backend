@@ -147,6 +147,12 @@ app:
     # Khach bam Reply tren mail tu dong → ve hop thu van hanh (co nguoi doc).
     reply-to: ${APP_MAIL_REPLY_TO:contact@moovpark.com}
 
+  # Vi diem (audit A12-01): CHUA nhan tien cua khach vao vi cho den khi co y kien luat su ve mo hinh vi
+  # (ND 52/2024, Luat BVQLNTD 2023). Chi bat (true) sau ket luan; xem PointWalletLegalGate.
+  points:
+    customer-funds-enabled: ${APP_POINTS_CUSTOMER_FUNDS_ENABLED:false}
+    terms-version: ${APP_POINTS_TERMS_VERSION:2026-10-19}
+
   # Web chinh — dung dung link trong mail affiliate (link gioi thieu /r/CODE +
   # trang dang nhap /affiliate). Default prod vi mail chi gui that o prod;
   # dev override qua env neu can test link localhost.

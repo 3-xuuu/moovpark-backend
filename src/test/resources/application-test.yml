@@ -54,3 +54,8 @@ PROGUIDEPASS_JWT_MINUTES: 5
 # docs/ROLE-FIX-LOG.md mục "vấn đề email/username trùng").
 APP_CRYPTO_PII_KEY: t5EyLmyiXS8JepkyJ6X5oaE19rcWGTVATtgIzRd/58g=
 APP_CRYPTO_PII_INDEX_KEY: 7H6CUfQGgQ40iTxaFAyh5zkXmTsHvWx2SfREpbDJ6nE=
+
+# Cau chi phap ly vi diem (A12-01) tat o production; test van nap diem de kiem hanh vi vi.
+app:
+  points:
+    customer-funds-enabled: true

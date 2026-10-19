@@ -131,6 +131,27 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
         assertThat(history.get(0).get("invoiceId").asInt()).isEqualTo(receipt.getId());
     }
 
+    @Autowired com.moovpark.moovparkbackend.services.points.PointWalletLegalGate legalGate;
+
+    @Test
+    @DisplayName("A12-01: mỗi lần nạp chụp phiên bản điều khoản ví; cầu chì pháp lý tắt thì không nhận tiền khách")
+    void topUpSnapshotsTermsVersionAndLegalHoldBlocksCustomerFunds() throws Exception {
+        Setup s = setup("PtLegal", null);
+        User parent = parentOf(s.complex());
+
+        JsonNode topup = json(call(post("/api/app/points/topups").content(pkgBody(s)), parent, 201));
+        assertThat(topupRepository.findById(topup.get("id").asInt()).orElseThrow().getTermsVersion())
+                .isEqualTo(legalGate.currentTermsVersion()).isNotBlank();
+
+        org.springframework.test.util.ReflectionTestUtils.setField(legalGate, "customerFundsEnabled", false);
+        try {
+            JsonNode blocked = json(call(post("/api/app/points/topups").content(pkgBody(s)), parent, 400));
+            assertThat(blocked.toString()).contains("POINT_LEGAL_HOLD");
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(legalGate, "customerFundsEnabled", true);
+        }
+    }
+
     @Test
     @DisplayName("Webhook sai số tiền: không cộng điểm, lần nạp vẫn PENDING")
     void wrongAmountCreditsNothing() throws Exception {
