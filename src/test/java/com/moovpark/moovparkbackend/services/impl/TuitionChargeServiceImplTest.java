@@ -66,6 +66,7 @@ class TuitionChargeServiceImplTest {
     private CallerContextService callerContextService;
     private FinanceSettingsService financeSettingsService;
     private RenewalOfferRepository renewalOfferRepository;
+    private com.moovpark.moovparkbackend.services.TenantClock clock;
 
     private TuitionChargeServiceImpl service;
 
@@ -87,6 +88,9 @@ class TuitionChargeServiceImplTest {
         callerContextService = mock(CallerContextService.class);
         financeSettingsService = mock(FinanceSettingsService.class);
         renewalOfferRepository = mock(RenewalOfferRepository.class);
+        clock = mock(com.moovpark.moovparkbackend.services.TenantClock.class);
+        when(clock.today(any())).thenAnswer(inv -> java.time.LocalDate.now());
+        when(clock.toServer(any(), any())).thenAnswer(inv -> inv.getArgument(1));
         // Mặc định caller = chủ trường (không giới hạn) — các test không liên quan tới
         // P0-11 không phải quan tâm CallerContext. Test riêng cho staff cap tự stub lại.
         when(callerContextService.resolve(OWNER)).thenReturn(ownerContext());
@@ -110,7 +114,7 @@ class TuitionChargeServiceImplTest {
                 mock(com.moovpark.moovparkbackend.services.NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 callerContextService, financeSettingsService,
-                renewalOfferRepository);
+                renewalOfferRepository, clock);
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -186,6 +190,46 @@ class TuitionChargeServiceImplTest {
         assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.DUE);
         assertThat(charge.getDueDate()).isEqualTo(java.time.LocalDate.now().plusDays(7));
         assertThat(charge.getCurrencyCode()).isEqualTo("VND");
+    }
+
+    @Test
+    void generateForRegistration_extendsTheSeatHoldToTheEndOfTheDueDate() {
+        var registration = paidRegistration();
+        registration.setHoldExpiresAt(java.time.LocalDateTime.now().plusHours(72));
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(registration);
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID).name("Gói A")
+                .chargeType(TuitionChargeType.ONE_TIME).price(BigDecimal.valueOf(2_400_000))
+                .currencyCode("VND").dueDays(7).build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+        when(classRepository.findById(20)).thenReturn(Optional.of(
+                ClassEntity.builder().id(20).partnerId(PARTNER_ID).className("Lớp A").numberOfSessions(8).build()));
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
+
+        service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER);
+
+        assertThat(registration.getHoldExpiresAt())
+                .isEqualTo(java.time.LocalDate.now().plusDays(7).atTime(23, 59, 59));
+    }
+
+    @Test
+    void generateForRegistration_keepsALongerSeatHold() {
+        var registration = paidRegistration();
+        var longHold = java.time.LocalDate.now().plusDays(30).atStartOfDay();
+        registration.setHoldExpiresAt(longHold);
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(registration);
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID).name("Gói A")
+                .chargeType(TuitionChargeType.ONE_TIME).price(BigDecimal.valueOf(2_400_000))
+                .currencyCode("VND").dueDays(7).build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+        when(classRepository.findById(20)).thenReturn(Optional.of(
+                ClassEntity.builder().id(20).partnerId(PARTNER_ID).className("Lớp A").numberOfSessions(8).build()));
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
+
+        service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER);
+
+        assertThat(registration.getHoldExpiresAt()).isEqualTo(longHold);
     }
 
     @Test

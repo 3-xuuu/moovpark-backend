@@ -82,6 +82,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final CallerContextService callerContextService;
     private final FinanceSettingsService financeSettingsService;
     private final RenewalOfferRepository renewalOfferRepository;
+    private final com.moovpark.moovparkbackend.services.TenantClock clock;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -147,7 +148,18 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             total = BigDecimal.ZERO; // giảm giá không được vượt quá giá gốc
         }
 
-        LocalDate dueDate = plan.getDueDays() != null ? LocalDate.now().plusDays(plan.getDueDays()) : null;
+        // Hạn đóng tính theo ngày của trung tâm, không theo ngày máy chủ (A14-01).
+        LocalDate dueDate = plan.getDueDays() != null
+                ? clock.today(registration.getPartnerId()).plusDays(plan.getDueDays()) : null;
+        // A2-01 / Q4: hạn giữ chỗ kéo dài tới hết ngày hạn đóng. Trước đây job nhả chỗ (mặc định 72 giờ) huỷ luôn phiếu thu
+        // còn trong hạn đóng 7 ngày mà app đang báo cho phụ huynh.
+        if (dueDate != null && registration.getHoldExpiresAt() != null) {
+            LocalDateTime dueEnd = clock.toServer(registration.getPartnerId(), dueDate.atTime(23, 59, 59));
+            if (registration.getHoldExpiresAt().isBefore(dueEnd)) {
+                registration.extendHold(dueEnd);
+                log.info("Seat hold of registration {} extended to the tuition due date {}", registration.getId(), dueDate);
+            }
+        }
         Integer sessions = plan.getSessions() != null ? plan.getSessions() : classEntity.getNumberOfSessions();
 
         TuitionCharge charge = TuitionCharge.builder()
