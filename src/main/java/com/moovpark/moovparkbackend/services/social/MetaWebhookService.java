@@ -110,7 +110,7 @@ public class MetaWebhookService {
         }
     }
 
-    /** Map field_data của Meta → PublicLeadRequest và đẩy vào phễu (tái dùng submitPublic). */
+    /** Map field_data của Meta → PublicLeadRequest và đẩy vào phễu (tái dùng submitFromWebhook). */
     private void createLead(SocialConnection conn, JsonNode lead) {
         String name = null, phone = null, email = null, interests = null;
         // Câu hỏi tuỳ biến của form KHÔNG được bỏ: đó thường là thứ sale cần nhất
@@ -140,7 +140,7 @@ public class MetaWebhookService {
             name = "Lead từ Facebook"; // parentName là NOT NULL; form thiếu tên vẫn phải vào phễu
         }
 
-        // conn.partnerId là node nhận lead. submitPublic cần slug root + branchId.
+        // conn.partnerId là node nhận lead. submitFromWebhook cần slug root + branchId.
         Partner target = partnerRepository.findById(conn.getPartnerId()).orElse(null);
         if (target == null) {
             log.warn("Meta webhook: partner {} của connection {} không còn.", conn.getPartnerId(), conn.getId());
@@ -156,7 +156,7 @@ public class MetaWebhookService {
         // và mọi lead IG bị đếm thành FANPAGE.
         LeadSource source = isIgLead(lead) ? LeadSource.INSTAGRAM : LeadSource.FANPAGE;
 
-        // Webhook gọi submitPublic TRỰC TIẾP nên KHÔNG đi qua @Valid của controller: trần
+        // Webhook gọi submitFromWebhook TRỰC TIẾP nên KHÔNG đi qua @Valid của controller: trần
         // độ dài phải tự áp ở đây, kẻo value dài từ form Meta thành DataIntegrityViolation.
         PublicLeadRequest req = PublicLeadRequest.builder()
                 .parentName(cap(name, MAX_NAME))
@@ -170,7 +170,7 @@ public class MetaWebhookService {
                 .branchId(isBranch ? target.getId() : null)
                 .build();
 
-        leadService.submitPublic(root.getSlug(), req);
+        leadService.submitFromWebhook(root.getSlug(), req);
         log.info("Meta webhook: tạo lead từ page {} → partner {}", conn.getPageId(), target.getId());
     }
 

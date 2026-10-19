@@ -123,7 +123,7 @@ public class PublicLeadController {
                     violations.iterator().next().getMessage());
         }
 
-        service.submitPublic(slug, request);
+        service.submitFromWebhook(slug, request);
         return ResponseEntity.ok(Map.of("success", true));
     }
 

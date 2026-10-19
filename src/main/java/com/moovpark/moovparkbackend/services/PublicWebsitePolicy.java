@@ -99,6 +99,21 @@ public class PublicWebsitePolicy {
     }
 
     /**
+     * Resolve slug thành root tenant mà KHÔNG xét website có đang mở hay không. Chỉ dành cho đường vào không nằm trên
+     * website của tenant (webhook fanpage / Zalo, đã xác thực bằng chữ ký riêng): add-on Website hết hạn hay đang Trial
+     * không được làm mất lead đã trả tiền quảng cáo (A1-02).
+     */
+    @Transactional(readOnly = true)
+    public Partner requireTenantRoot(String slug) {
+        Partner partner = partnerRepository.findBySlug(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + slug));
+        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+            throw new ResourceNotFoundException("Tenant not found: " + slug);
+        }
+        return partner;
+    }
+
+    /**
      * Resolve slug cho một endpoint public và **từ chối khi website đang tạm ngưng**.
      *
      * <p>Mọi flow public khởi đầu bằng slug đi qua đây: trang tenant, khoá học, giáo viên,

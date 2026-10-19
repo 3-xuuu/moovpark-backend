@@ -84,6 +84,12 @@ public interface LeadService {
     /** Intake public (form/fanpage/Zalo) theo slug tenant — không auth. */
     void submitPublic(String slug, PublicLeadRequest request);
 
+    /**
+     * Intake từ webhook fanpage / Zalo / Meta Lead Ads. Khác {@link #submitPublic}: KHÔNG yêu cầu website của tenant đang mở,
+     * vì webhook không nằm trên website và đã xác thực bằng chữ ký riêng — website tạm ngưng không được làm mất lead (A1-02).
+     */
+    void submitFromWebhook(String slug, PublicLeadRequest request);
+
     /** Như {@link #submitPublic} nhưng trả id lead vừa tạo (đặt lịch học thử công khai cần gắn lượt học thử vào lead đó). */
     Integer submitPublicLead(String slug, PublicLeadRequest request);
 

@@ -788,8 +788,16 @@ public class LeadServiceImpl implements LeadService {
         // nhận nữa. Webhook fanpage/Zalo (submitFromWebhook) CỐ Ý không đi qua luật này:
         // nó không nằm trên website, xác thực bằng intake_token riêng của tenant, và là
         // đường vào CRM của chính họ — chặn nó là làm mất lead không liên quan add-on.
-        Partner partner = publicWebsitePolicy.requireOpenPublicSite(slug);
+        return createWebLead(publicWebsitePolicy.requireOpenPublicSite(slug), request);
+    }
 
+    @Override
+    @Transactional
+    public void submitFromWebhook(String slug, PublicLeadRequest request) {
+        createWebLead(publicWebsitePolicy.requireTenantRoot(slug), request);
+    }
+
+    private Integer createWebLead(Partner partner, PublicLeadRequest request) {
         Integer ownerPartnerId = partner.getId();
         if (request.branchId() != null && !request.branchId().equals(partner.getId())) {
             Partner branch = partnerRepository.findById(request.branchId())

@@ -212,7 +212,7 @@ class MetaWebhookServiceTest {
 
         service.handleEvent(leadgenBody(PAGE_ID, "L1"), SIG);
 
-        // Webhook goi submitPublic truc tiep nen KHONG co @Valid do lung — tran phai tu ap.
+        // Webhook goi submitFromWebhook truc tiep nen KHONG co @Valid do lung — tran phai tu ap.
         assertThat(captureRequest().interests()).hasSize(255);
     }
 
@@ -270,8 +270,8 @@ class MetaWebhookServiceTest {
 
         ArgumentCaptor<String> slug = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<PublicLeadRequest> req = ArgumentCaptor.forClass(PublicLeadRequest.class);
-        verify(leadService).submitPublic(slug.capture(), req.capture());
-        // submitPublic nhan slug ROOT + branchId; dua slug chi nhanh vao la lead ve sai node.
+        verify(leadService).submitFromWebhook(slug.capture(), req.capture());
+        // submitFromWebhook nhan slug ROOT + branchId; dua slug chi nhanh vao la lead ve sai node.
         assertThat(slug.getValue()).isEqualTo(ROOT_SLUG);
         assertThat(req.getValue().branchId()).isEqualTo(9);
     }
@@ -353,7 +353,7 @@ class MetaWebhookServiceTest {
 
     private PublicLeadRequest captureRequest() {
         ArgumentCaptor<PublicLeadRequest> captor = ArgumentCaptor.forClass(PublicLeadRequest.class);
-        verify(leadService).submitPublic(eq(ROOT_SLUG), captor.capture());
+        verify(leadService).submitFromWebhook(eq(ROOT_SLUG), captor.capture());
         return captor.getValue();
     }
 }
