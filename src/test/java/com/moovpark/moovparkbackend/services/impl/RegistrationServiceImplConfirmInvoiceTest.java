@@ -100,6 +100,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
         // Mặc định: lần vào lớp nào cũng là mới (EnrollmentService trả true) → nhánh gán chi nhánh nhà chạy như thật.
         when(enrollmentService.enroll(anyInt(), anyInt(), any(), any())).thenReturn(true);
 
+        var renewalOfferRepository = mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class);
+
         service = new RegistrationServiceImpl(
                 registrationRepository,
                 studentRepository,
@@ -126,8 +128,12 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 mock(com.moovpark.moovparkbackend.services.LeadFunnelService.class),
                 mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class),
                 mock(com.moovpark.moovparkbackend.services.AcademicPolicyService.class),
-                mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class),
-                mock(com.moovpark.moovparkbackend.services.WinbackService.class));
+                renewalOfferRepository,
+                mock(com.moovpark.moovparkbackend.services.WinbackService.class),
+                new com.moovpark.moovparkbackend.services.ClassOccupancyService(studentClassRepository,
+                        registrationRepository, renewalOfferRepository,
+                        mock(com.moovpark.moovparkbackend.repositories.TrialBookingRepository.class),
+                        mock(com.moovpark.moovparkbackend.repositories.MakeupRightRepository.class)));
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));

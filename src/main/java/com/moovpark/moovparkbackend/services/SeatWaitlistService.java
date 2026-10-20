@@ -42,6 +42,7 @@ public class SeatWaitlistService {
     private final PartnerRepository partnerRepository;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
+    private final ClassOccupancyService occupancy;
 
     /** Người được mời có bao lâu để nhận chỗ (giờ). Chính sách học vụ theo trung tâm thay thế ở H3. */
     @Value("${app.registration.waitlist-offer-hours:48}")
@@ -50,11 +51,7 @@ public class SeatWaitlistService {
     /** Số chỗ đang bị chiếm của lớp: đang học + đã duyệt chờ tiền + lời mời còn hạn. */
     @Transactional(readOnly = true)
     public long seatsTaken(Integer classId) {
-        return studentClassRepository.countActiveByClassId(classId)
-                + registrationRepository.countByClassIdAndStatus(classId, RegistrationStatus.PAID)
-                + registrationRepository.countLiveOffersByClassId(classId, LocalDateTime.now())
-                // Chỗ đang giữ ưu tiên cho học viên cũ được đề nghị tái tục (L5, V65).
-                + renewalOfferRepository.countLiveByToClassId(classId, LocalDateTime.now());
+        return occupancy.permanentSeatsTaken(classId);
     }
 
     /** Lớp đã đủ sĩ số chưa (không giới hạn sĩ số → không bao giờ đầy). */

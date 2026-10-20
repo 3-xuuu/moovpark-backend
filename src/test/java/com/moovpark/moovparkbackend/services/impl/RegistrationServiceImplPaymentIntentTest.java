@@ -94,6 +94,8 @@ class RegistrationServiceImplPaymentIntentTest {
                 new CallerContext(42, 42, true, 55, StaffRole.RECEPTION, false, "Center", "Center"));
         when(financeSettingsService.getForTree(any())).thenReturn(FinanceSettings.defaults());
 
+        var renewalOfferRepository = mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class);
+
         service = new RegistrationServiceImpl(
                 registrationRepository,
                 mock(StudentRepository.class),
@@ -120,8 +122,12 @@ class RegistrationServiceImplPaymentIntentTest {
                 mock(com.moovpark.moovparkbackend.services.LeadFunnelService.class),
                 mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class),
                 mock(com.moovpark.moovparkbackend.services.AcademicPolicyService.class),
-                mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class),
-                mock(com.moovpark.moovparkbackend.services.WinbackService.class));
+                renewalOfferRepository,
+                mock(com.moovpark.moovparkbackend.services.WinbackService.class),
+                new com.moovpark.moovparkbackend.services.ClassOccupancyService(studentClassRepository,
+                        registrationRepository, renewalOfferRepository,
+                        mock(com.moovpark.moovparkbackend.repositories.TrialBookingRepository.class),
+                        mock(com.moovpark.moovparkbackend.repositories.MakeupRightRepository.class)));
 
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
     }

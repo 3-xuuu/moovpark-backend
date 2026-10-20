@@ -59,6 +59,7 @@ public class MakeupService {
     private final EnrollmentNotifier notifier;
     private final TenantClock clock;
     private final AcademicPolicyService academicPolicies;
+    private final ClassOccupancyService classOccupancy;
 
     @Value("${app.makeup.enabled:true}")
     private boolean enabled;
@@ -298,10 +299,9 @@ public class MakeupService {
                 .map(e -> e.getStatus() == EnrollmentStatus.ACTIVE).orElse(false)) {
             return 0;
         }
-        if (clazz.getCapacity() == null || clazz.getCapacity() <= 0) return Integer.MAX_VALUE;
-        long taken = studentClassRepository.countActiveByClassId(clazz.getId())
-                + rightRepository.countBookedForSchedule(schedule.getId());
-        return (int) (clazz.getCapacity() - taken);
+        // C1/A1-06: cùng công thức với học thử — chỗ cố định (kể cả đơn giữ chỗ, lời mời, đề nghị tái tục) + học bù + học thử của buổi.
+        Integer left = classOccupancy.sessionSeatsLeft(schedule, clazz, trialCountsCapacity(clazz));
+        return left == null ? Integer.MAX_VALUE : left;
     }
 
     // ───────────────────────────── điểm danh ─────────────────────────────
@@ -400,6 +400,13 @@ public class MakeupService {
 
     private static LocalDateTime startOf(ClassSchedule schedule) {
         return LocalDateTime.of(schedule.getDate(), schedule.getStartTime() == null ? LocalTime.MIDNIGHT : schedule.getStartTime());
+    }
+
+    /** Học thử có tính vào sĩ số của buổi không (cùng chính sách với {@code TrialService}). */
+    private boolean trialCountsCapacity(ClassEntity clazz) {
+        Integer rootId = rootOf(clazz);
+        Integer branchId = rootId != null && rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
+        return academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(), "admissions", "trialCountsCapacity", true);
     }
 
     private Integer rootOf(ClassEntity clazz) {

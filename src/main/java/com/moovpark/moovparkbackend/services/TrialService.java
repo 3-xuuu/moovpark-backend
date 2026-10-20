@@ -64,6 +64,7 @@ public class TrialService {
     private final LeadService leadService;
     private final LeadFunnelService funnel;
     private final SeatWaitlistService seatWaitlistService;
+    private final ClassOccupancyService classOccupancy;
     private final AdmissionAccess access;
     private final PublicWebsitePolicy publicWebsitePolicy;
     private final TenantClock clock;
@@ -350,9 +351,7 @@ public class TrialService {
         Integer branchId = clazz.getPartnerId() == rootId ? null : clazz.getPartnerId();
         boolean effectiveCountsCapacity = academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(),
                 "admissions", "trialCountsCapacity", countsCapacity);
-        long taken = seatWaitlistService.seatsTaken(clazz.getId())
-                + (effectiveCountsCapacity ? bookingRepository.countHeldBySchedule(schedule.getId()) : 0);
-        return (int) (clazz.getCapacity() - taken);
+        return classOccupancy.sessionSeatsLeft(schedule, clazz, effectiveCountsCapacity);
     }
 
     private TrialSlot slotOf(ClassSchedule s, ClassEntity c, Integer left) {

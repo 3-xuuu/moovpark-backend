@@ -81,6 +81,8 @@ class RegistrationServiceImplLifecycleTest {
         moovPassKeyService = mock(MoovPassKeyService.class);
         invoiceRepository = mock(InvoiceRepository.class);
 
+        var renewalOfferRepository = mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class);
+
         service = new RegistrationServiceImpl(
                 registrationRepository, studentRepository, classRepository, parentRepository,
                 studentClassRepository, invoiceRepository, partnerRepository,
@@ -93,8 +95,12 @@ class RegistrationServiceImplLifecycleTest {
                 mock(com.moovpark.moovparkbackend.services.LeadFunnelService.class),
                 mock(com.moovpark.moovparkbackend.services.SeatWaitlistService.class),
                 mock(com.moovpark.moovparkbackend.services.AcademicPolicyService.class),
-                mock(com.moovpark.moovparkbackend.repositories.RenewalOfferRepository.class),
-                mock(com.moovpark.moovparkbackend.services.WinbackService.class));
+                renewalOfferRepository,
+                mock(com.moovpark.moovparkbackend.services.WinbackService.class),
+                new com.moovpark.moovparkbackend.services.ClassOccupancyService(studentClassRepository,
+                        registrationRepository, renewalOfferRepository,
+                        mock(com.moovpark.moovparkbackend.repositories.TrialBookingRepository.class),
+                        mock(com.moovpark.moovparkbackend.repositories.MakeupRightRepository.class)));
 
         student = new Student();
         student.setId(STUDENT_ID);
