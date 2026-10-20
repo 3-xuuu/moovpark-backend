@@ -83,8 +83,16 @@ public class KidsmoovRequests {
             LocalTime startTime,
             LocalTime endTime,
             String status,
-            List<Integer> lessonIds
-    ) {}
+            List<Integer> lessonIds,
+            /** Dời buổi sang ngày khác (A6-02); null = giữ ngày. */
+            LocalDate date
+    ) {
+        /** Bản cũ không đổi ngày — giữ cho mã gọi hiện có. */
+        public UpdateScheduleRequest(Integer teacherId, LocalTime startTime, LocalTime endTime, String status,
+                                     List<Integer> lessonIds) {
+            this(teacherId, startTime, endTime, status, lessonIds, null);
+        }
+    }
 
     // ── Notification gửi OneSignal ──
     public record SendNotificationRequest(

@@ -183,6 +183,18 @@ class MakeupIT extends RoleAuditTestSupport {
         }
         assertThat(rightsOf(s.student)).as("quyền thứ 3 bị chặn").hasSize(2);
 
+        // Mặc định trung tâm huỷ buổi thì thêm buổi bù cả lớp (A6-02); test này kiểm đường quyền học bù cá nhân.
+        String policy = "{\"scope\":\"ROOT\",\"scopeId\":" + s.root.getId()
+                + ",\"policy\":{\"makeup\":{\"centerCancelRule\":\"MAKEUP_RIGHT\"}}}";
+        int policyId = 0;
+        try {
+            policyId = JSON.readTree(body(call(MockMvcRequestBuilders.post("/api/academic-policies").content(policy),
+                    ownerUserOf(s.root)))).get("id").asInt();
+            call(MockMvcRequestBuilders.post("/api/academic-policies/" + policyId + "/publish"), ownerUserOf(s.root));
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+
         ClassSchedule cancelled = scheduleAt(s.home, s.teacherId, s.root, LocalDateTime.now().plusDays(10));
         scheduleService.updateSchedule(cancelled.getId(),
                 new KidsmoovRequests.UpdateScheduleRequest(null, null, null, "CANCELLED", null));

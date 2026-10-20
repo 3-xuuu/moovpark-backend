@@ -102,6 +102,12 @@ public final class ParentNotificationI18n {
         MAKEUP_BOOKED_TITLE, MAKEUP_BOOKED_BODY,
         /** Quyền học bù sắp hết hạn mà chưa đặt. {0}=lớp, {1}=hạn dùng. */
         MAKEUP_EXPIRING_TITLE, MAKEUP_EXPIRING_BODY,
+        /** Thay đổi buổi học do trung tâm (A6-02). CHANGED: {0}=lớp, {1}=ngày cũ, {2}=ngày mới, {3}=giờ bắt đầu, {4}=giờ kết thúc. */
+        SCHEDULE_CHANGED_TITLE, SCHEDULE_CHANGED_BODY,
+        /** Huỷ buổi. {0}=lớp, {1}=ngày; _MAKEUP thêm {2}=ngày buổi bù cả lớp, {3}=giờ. */
+        SCHEDULE_CANCELLED_TITLE, SCHEDULE_CANCELLED_BODY, SCHEDULE_CANCELLED_MAKEUP_BODY,
+        /** Giáo viên được giao / không còn phụ trách buổi. {0}=lớp, {1}=ngày, {2}=giờ. */
+        SCHEDULE_TEACHER_ASSIGNED_BODY, SCHEDULE_TEACHER_REMOVED_BODY,
         /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
         LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
         /** Học nợ buổi (A3-01). Phụ huynh: {0}=số buổi nợ, {1}=lớp, {2}=nợ tối đa. Lễ tân: {0}=tên bé, {1}=lớp, {2}=số buổi nợ. */
@@ -553,6 +559,69 @@ public final class ParentNotificationI18n {
                 "%1$s menunggak %3$s sesi di kelas %2$s (sesi berbayar telah habis). Hubungi ibu bapa untuk menambah sesi.",
                 "%1$s doit %3$s séance(s) dans la classe %2$s (séances payées épuisées). Contactez le parent pour recharger.",
                 "%1$s debe %3$s sesión(es) en la clase %2$s (sesiones pagadas agotadas). Contacte a la familia para recargar.");
+        reg(Key.SCHEDULE_CHANGED_TITLE,
+                "Lịch học thay đổi",
+                "Class schedule changed",
+                "课程时间有变动",
+                "ตารางเรียนเปลี่ยนแปลง",
+                "Jadwal kelas berubah",
+                "Jadual kelas berubah",
+                "Horaire modifié",
+                "Horario modificado");
+        reg(Key.SCHEDULE_CHANGED_BODY,
+                "Buổi học lớp %1$s ngày %2$s nay diễn ra ngày %3$s lúc %4$s–%5$s. Vui lòng sắp xếp theo giờ mới.",
+                "The session of class %1$s on %2$s now takes place on %3$s at %4$s–%5$s. Please adjust your plans.",
+                "%1$s 班 %2$s 的课程改在 %3$s %4$s–%5$s 进行，请按新时间安排。",
+                "คาบเรียนชั้น %1$s วันที่ %2$s เปลี่ยนเป็นวันที่ %3$s เวลา %4$s–%5$s กรุณาจัดเวลาตามนี้",
+                "Sesi kelas %1$s tanggal %2$s kini berlangsung pada %3$s pukul %4$s–%5$s. Mohon sesuaikan jadwal Anda.",
+                "Sesi kelas %1$s pada %2$s kini berlangsung pada %3$s jam %4$s–%5$s. Sila sesuaikan jadual anda.",
+                "La séance de la classe %1$s du %2$s a désormais lieu le %3$s de %4$s à %5$s. Merci de vous organiser en conséquence.",
+                "La sesión de la clase %1$s del %2$s ahora es el %3$s de %4$s a %5$s. Ajuste su organización.");
+        reg(Key.SCHEDULE_CANCELLED_TITLE,
+                "Buổi học bị huỷ",
+                "Class session cancelled",
+                "课程已取消",
+                "ยกเลิกคาบเรียน",
+                "Sesi kelas dibatalkan",
+                "Sesi kelas dibatalkan",
+                "Séance annulée",
+                "Sesión cancelada");
+        reg(Key.SCHEDULE_CANCELLED_BODY,
+                "Buổi học lớp %1$s ngày %2$s đã bị huỷ. Trung tâm sẽ báo lịch học bù.",
+                "The session of class %1$s on %2$s has been cancelled. The center will announce a makeup.",
+                "%1$s 班 %2$s 的课程已取消，中心将通知补课安排。",
+                "คาบเรียนชั้น %1$s วันที่ %2$s ถูกยกเลิก ศูนย์จะแจ้งตารางเรียนชดเชย",
+                "Sesi kelas %1$s tanggal %2$s dibatalkan. Pusat akan mengumumkan sesi pengganti.",
+                "Sesi kelas %1$s pada %2$s dibatalkan. Pusat akan mengumumkan sesi ganti.",
+                "La séance de la classe %1$s du %2$s est annulée. Le centre annoncera un rattrapage.",
+                "La sesión de la clase %1$s del %2$s ha sido cancelada. El centro anunciará una recuperación.");
+        reg(Key.SCHEDULE_CANCELLED_MAKEUP_BODY,
+                "Buổi học lớp %1$s ngày %2$s đã bị huỷ. Cả lớp học bù vào ngày %3$s lúc %4$s.",
+                "The session of class %1$s on %2$s has been cancelled. The whole class makes it up on %3$s at %4$s.",
+                "%1$s 班 %2$s 的课程已取消，全班将于 %3$s %4$s 补课。",
+                "คาบเรียนชั้น %1$s วันที่ %2$s ถูกยกเลิก ทั้งชั้นเรียนชดเชยวันที่ %3$s เวลา %4$s",
+                "Sesi kelas %1$s tanggal %2$s dibatalkan. Seluruh kelas mengganti pada %3$s pukul %4$s.",
+                "Sesi kelas %1$s pada %2$s dibatalkan. Seluruh kelas akan menggantikannya pada %3$s jam %4$s.",
+                "La séance de la classe %1$s du %2$s est annulée. Toute la classe la rattrape le %3$s à %4$s.",
+                "La sesión de la clase %1$s del %2$s ha sido cancelada. Toda la clase la recupera el %3$s a las %4$s.");
+        reg(Key.SCHEDULE_TEACHER_ASSIGNED_BODY,
+                "Bạn được phân công dạy lớp %1$s ngày %2$s lúc %3$s.",
+                "You have been assigned to teach class %1$s on %2$s at %3$s.",
+                "您被安排于 %2$s %3$s 教授 %1$s 班。",
+                "คุณได้รับมอบหมายให้สอนชั้น %1$s วันที่ %2$s เวลา %3$s",
+                "Anda ditugaskan mengajar kelas %1$s pada %2$s pukul %3$s.",
+                "Anda ditugaskan mengajar kelas %1$s pada %2$s jam %3$s.",
+                "Vous êtes affecté(e) à la classe %1$s le %2$s à %3$s.",
+                "Se le ha asignado la clase %1$s el %2$s a las %3$s.");
+        reg(Key.SCHEDULE_TEACHER_REMOVED_BODY,
+                "Bạn không còn phụ trách buổi lớp %1$s ngày %2$s lúc %3$s.",
+                "You are no longer in charge of the session of class %1$s on %2$s at %3$s.",
+                "您不再负责 %1$s 班 %2$s %3$s 的课程。",
+                "คุณไม่ได้รับผิดชอบคาบเรียนชั้น %1$s วันที่ %2$s เวลา %3$s อีกต่อไป",
+                "Anda tidak lagi bertugas pada sesi kelas %1$s tanggal %2$s pukul %3$s.",
+                "Anda tidak lagi bertanggungjawab ke atas sesi kelas %1$s pada %2$s jam %3$s.",
+                "Vous n'êtes plus responsable de la séance de la classe %1$s du %2$s à %3$s.",
+                "Ya no está a cargo de la sesión de la clase %1$s del %2$s a las %3$s.");
         reg(Key.ADMISSION_TRIAL_BOOKED_TITLE,
                 "Đã đặt học thử",
                 "Trial class booked",

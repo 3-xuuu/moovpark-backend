@@ -34,6 +34,8 @@ public interface ClassScheduleLessonRepository
      * Data suy ra query từ tên method trên composite key, đồng thời chạy 1 câu DELETE
      * duy nhất (không load entity rồi xoá từng cái).</p>
      */
+    List<ClassScheduleLesson> findByClassScheduleId(int classScheduleId);
+
     @Modifying
     @Query("DELETE FROM ClassScheduleLesson csl WHERE csl.classScheduleId = :scheduleId")
     void deleteByScheduleId(@Param("scheduleId") int scheduleId);

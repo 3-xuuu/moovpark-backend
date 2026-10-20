@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
+import com.moovpark.moovparkbackend.services.ScheduleChangeService;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.utils.ResolveDateRange;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +47,8 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final TeacherRepository teacherRepository;
     private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
     private final com.moovpark.moovparkbackend.services.HolidayCalendarService holidayCalendar;
+    private final com.moovpark.moovparkbackend.services.ScheduleChangeService scheduleChanges;
+    private final com.moovpark.moovparkbackend.services.TenantClock clock;
 
     /**
      * Resolve GV cho 1 buổi học của lớp {@code classId}.
@@ -206,25 +209,39 @@ public class ScheduleServiceImpl implements ScheduleService {
         Integer newTeacherId = request.teacherId() != null ? request.teacherId() : schedule.getTeacherId();
         LocalTime newStartTime = request.startTime() != null ? request.startTime() : schedule.getStartTime();
         LocalTime newEndTime = request.endTime() != null ? request.endTime() : schedule.getEndTime();
+        LocalDate newDate = request.date() != null ? request.date() : schedule.getDate();
+        // A6-02: dời buổi sang ngày khác (cùng lớp). Không dời về quá khứ, không dời buổi đã huỷ.
+        if (request.date() != null && !request.date().equals(schedule.getDate())) {
+            if (schedule.getStatus() == ScheduleStatus.CANCELLED) {
+                throw new IllegalStateException("A cancelled session cannot be moved.");
+            }
+            if (request.date().isBefore(clock.today(schedule.getPartnerId()))) {
+                throw new IllegalStateException("A session cannot be moved into the past.");
+            }
+        }
 
         // Check conflicts excluding self
         if (scheduleRepository.existsConflictExclude(
-                schedule.getId(), newTeacherId, schedule.getClassId(), schedule.getDate(), newStartTime, newEndTime, ScheduleStatus.SCHEDULED)) {
+                schedule.getId(), newTeacherId, schedule.getClassId(), newDate, newStartTime, newEndTime, ScheduleStatus.SCHEDULED)) {
             throw new IllegalStateException("Schedule conflict detected for the updated time/teacher!");
         }
 
+        ScheduleChangeService.Before before = ScheduleChangeService.Before.of(schedule);
         schedule.setTeacherId(newTeacherId);
         schedule.setStartTime(newStartTime);
         schedule.setEndTime(newEndTime);
+        schedule.setDate(newDate);
         ScheduleStatus previousStatus = schedule.getStatus();
         if (request.status() != null) {
             schedule.setStatus(ScheduleStatus.valueOf(request.status()));
         }
 
         ClassSchedule saved = scheduleRepository.save(schedule);
-        // Trung tâm huỷ buổi → học viên đang học của lớp nhận quyền học bù.
+        // Trung tâm huỷ buổi → thêm buổi bù cả lớp (mặc định) hoặc cấp quyền học bù cá nhân, và báo phụ huynh + giáo viên.
         if (saved.getStatus() == ScheduleStatus.CANCELLED && previousStatus != ScheduleStatus.CANCELLED) {
-            makeupService.grantForCancelledSchedule(saved);
+            scheduleChanges.onCancelled(saved);
+        } else if (saved.getStatus() != ScheduleStatus.CANCELLED) {
+            scheduleChanges.onChanged(saved, before);
         }
 
         // Replace lessons khi client gửi lessonIds (null = giữ nguyên — xem doc DTO).
