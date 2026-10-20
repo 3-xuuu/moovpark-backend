@@ -45,6 +45,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final PartnerRepository partnerRepository;
     private final TeacherRepository teacherRepository;
     private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
+    private final com.moovpark.moovparkbackend.services.HolidayCalendarService holidayCalendar;
 
     /**
      * Resolve GV cho 1 buổi học của lớp {@code classId}.
@@ -272,23 +273,53 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<List<Integer>> lessonIdsPerSchedule = new ArrayList<>();
         List<Integer> courseIdPerSchedule = new ArrayList<>();
 
-        for (var item : request.items()) {
-            DayOfWeek itemDay = item.dayOfWeek();
+        // A6-01/A6-05: bỏ ngày nghỉ của trung tâm; với untilSessionsComplete thì kéo dài qua toDate tới khi lớp đủ
+        // numberOfSessions (tính cả buổi đã có, trừ buổi huỷ) thay vì cắt theo khoảng ngày.
+        Integer rootId = partnerRepository.findById(request.partnerId())
+                .map(Partner::resolveTenantRootId).orElse(request.partnerId());
+        boolean untilComplete = Boolean.TRUE.equals(request.untilSessionsComplete());
+        LocalDate hardTo = untilComplete ? from.plusYears(2) : to;
+        Set<LocalDate> holidays = holidayCalendar.datesBetween(rootId, from, hardTo);
+        Map<Integer, Integer> needed = new java.util.HashMap<>();
+        if (untilComplete) {
+            for (Integer classId : request.items().stream().map(KidsmoovRequests.CreateWeeklyScheduleRequest.WeeklyItem::classId)
+                    .collect(Collectors.toCollection(LinkedHashSet::new))) {
+                Integer total = classRepository.findById(classId).map(ClassEntity::getNumberOfSessions).orElse(null);
+                if (total != null && total > 0) {
+                    needed.put(classId, (int) (total - scheduleRepository.countActiveByClassId(classId)));
+                }
+            }
+        }
 
+        record Slot(KidsmoovRequests.CreateWeeklyScheduleRequest.WeeklyItem item, Integer teacherId,
+                    List<ClassSchedule> existing) {}
+        List<Slot> slots = new ArrayList<>();
+        for (var item : request.items()) {
             // GV của mọi buổi sinh ra từ item này: ưu tiên teacherId admin chỉ định
             // riêng cho slot (1 lớp nhiều GV dạy); null → fallback chủ nhiệm của lớp.
             // Resolve 1 lần / item (không trong vòng lặp ngày) để tránh N query thừa.
             final Integer itemTeacherId = resolveTeacherForClass(item.classId(), item.teacherId());
             // Buổi đã có của GV/lớp trong cả khoảng: 1 câu cho khung này (trước: 1 câu mỗi buổi sinh ra).
-            List<ClassSchedule> existing = scheduleRepository.findConflictCandidates(
-                    itemTeacherId, item.classId(), from, to, ScheduleStatus.SCHEDULED);
+            slots.add(new Slot(item, itemTeacherId, scheduleRepository.findConflictCandidates(
+                    itemTeacherId, item.classId(), from, hardTo, ScheduleStatus.SCHEDULED)));
+        }
 
-            for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
-                if (date.getDayOfWeek() != itemDay) continue;
+        // Duyệt theo ngày (không theo khung) để "đủ số buổi" cắt đúng buổi cuối cùng theo thời gian.
+        for (LocalDate date = from; !date.isAfter(hardTo); date = date.plusDays(1)) {
+            if (holidays.contains(date)) continue;
+            LocalDate currentDate = date;
+            for (Slot slot : slots) {
+                var item = slot.item();
+                if (date.getDayOfWeek() != item.dayOfWeek()) continue;
+                Integer need = needed.get(item.classId());
+                if (untilComplete && need != null) {
+                    if (need <= 0) continue;
+                } else if (date.isAfter(to)) {
+                    continue;
+                }
+                final Integer itemTeacherId = slot.teacherId();
 
-                LocalDate currentDate = date;
-
-                if (overlapsExisting(existing, currentDate, item.startTime(), item.endTime())) {
+                if (overlapsExisting(slot.existing(), currentDate, item.startTime(), item.endTime())) {
                     throw new IllegalStateException("Schedule conflict detected on %s at %s - %s. It seems the teacher or class is already busy at this time."
                             .formatted(currentDate, item.startTime(), item.endTime()));
                 }
@@ -320,6 +351,11 @@ public class ScheduleServiceImpl implements ScheduleService {
                 batch.add(schedule);
                 lessonIdsPerSchedule.add(item.lessonIds());
                 courseIdPerSchedule.add(item.courseId());
+                if (need != null) needed.put(item.classId(), need - 1);
+            }
+            if (untilComplete && request.items().stream()
+                    .allMatch(i -> needed.containsKey(i.classId()) && needed.get(i.classId()) <= 0)) {
+                break;
             }
         }
 

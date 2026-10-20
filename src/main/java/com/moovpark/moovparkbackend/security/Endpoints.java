@@ -728,6 +728,11 @@ public class Endpoints {
             "/api/partner/enrollments", "/api/partner/enrollments/**",
     };
 
+    /** Lịch ngày nghỉ của trung tâm (A6-01): ghi chốt thêm trong controller (chủ, học vụ cấp gốc). */
+    public static final String[] HOLIDAY_ROUTES = {
+            "/api/partner/holidays", "/api/partner/holidays/**",
+    };
+
     /** Duyệt đơn nghỉ và sửa điểm danh của nhân viên (A4-03/A4-04): chủ, lễ tân, học vụ; sửa điểm danh chốt thêm trong controller. */
     public static final String[] STAFF_ATTENDANCE_ROUTES = {
             "/api/partner/attendance", "/api/partner/attendance/**",

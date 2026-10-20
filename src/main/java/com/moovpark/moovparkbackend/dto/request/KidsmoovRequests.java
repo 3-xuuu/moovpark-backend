@@ -53,7 +53,9 @@ public class KidsmoovRequests {
             @NotNull Integer partnerId,
             @NotNull LocalDate fromDate,
             @NotNull LocalDate toDate,
-            @NotNull List<WeeklyItem> items
+            @NotNull List<WeeklyItem> items,
+            /** true: tạo tới khi mỗi lớp đủ {@code numberOfSessions} (kể cả sau toDate), bỏ ngày nghỉ (A6-05). */
+            Boolean untilSessionsComplete
     ) {
         // WHY lessonIds ở cấp item (không phải request): mỗi khung giờ (slot) có thể
         //   dạy course/lesson khác nhau → giáo án phải gắn theo từng item, không gắn chung.

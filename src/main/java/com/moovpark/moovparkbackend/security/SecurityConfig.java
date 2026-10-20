@@ -352,6 +352,8 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "TEACHER")
                         .requestMatchers(Endpoints.ENROLLMENT_CHANGE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACADEMIC")
+                        .requestMatchers(Endpoints.HOLIDAY_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACADEMIC")
                         .requestMatchers(Endpoints.STAFF_ATTENDANCE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACADEMIC")
                         .requestMatchers(Endpoints.PERIOD_REPORT_ROUTES)
