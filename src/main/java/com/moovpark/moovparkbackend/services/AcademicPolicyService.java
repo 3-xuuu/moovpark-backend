@@ -56,11 +56,49 @@ public class AcademicPolicyService {
         return dto(repository.save(policy));
     }
 
+    /**
+     * Các khoá chính sách quyết định tiền hoặc quyền lợi dính tiền của phụ huynh (A11-03 / Q19): tín dụng và phí rút lớp, hạn
+     * giữ chỗ, giới hạn học thử, học phí theo buổi còn lại, ưu đãi đăng ký sớm, cam kết đầu ra, vắng có trừ buổi, số buổi được nợ.
+     * Đổi các khoá này cần chủ trung tâm hoặc kế toán; học vụ chỉ tạo bản nháp đề xuất.
+     */
+    static final List<String> MONEY_POLICY_PATHS = List.of(
+            "/withdrawal", "/tuition", "/guarantee",
+            "/registration/seatHoldHours", "/admissions/trialMaxPerLead",
+            "/renewal/earlyBirdPercent", "/renewal/earlyBirdDaysBeforeEnd",
+            "/attendance/absenceConsumesSession", "/attendance/maxDebtSessions");
+
+    /** Bản công bố của {@code policy} có đổi khoá dính tiền so với bản đang hiệu lực cùng phạm vi không. */
+    private boolean changesMoneyKeys(Integer rootId, AcademicPolicy policy) {
+        JsonNode before = repository.findFirstByRootTenantIdAndScopeAndScopeIdAndStatusOrderByVersionDesc(
+                        rootId, policy.getScope(), policy.getScopeId(), FrameworkStatus.PUBLISHED)
+                .map(AcademicPolicy::getPolicy).orElse(null);
+        return changesMoneyKeys(before, policy.getPolicy());
+    }
+
+    static boolean changesMoneyKeys(JsonNode before, JsonNode after) {
+        JsonNode b = before == null ? com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode() : before;
+        JsonNode a = after == null ? com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode() : after;
+        return MONEY_POLICY_PATHS.stream().anyMatch(path -> !b.at(path).equals(a.at(path)));
+    }
+
+    /** Công bố không kiểm quyền dính tiền — dùng cho hệ thống và test; đường API dùng bản có {@code moneyAuthorized}. */
     @Transactional
     public PolicyDto publish(Integer rootId, Integer userId, Integer id) {
+        return publish(rootId, userId, id, true);
+    }
+
+    /**
+     * @param moneyAuthorized người gọi là chủ trung tâm hoặc kế toán; false thì không được công bố bản đổi khoá dính tiền
+     */
+    @Transactional
+    public PolicyDto publish(Integer rootId, Integer userId, Integer id, boolean moneyAuthorized) {
         AcademicPolicy policy = owned(rootId, id);
         if (policy.getStatus() != FrameworkStatus.DRAFT) throw new BusinessException("POLICY_NOT_DRAFT", "Only a draft policy can be published.");
         validatePolicy(policy.getPolicy());
+        if (!moneyAuthorized && changesMoneyKeys(rootId, policy)) {
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException(
+                    "Only the center owner or the accountant can publish a change to money-related policy keys; keep it as a proposal.");
+        }
         repository.findFirstByRootTenantIdAndScopeAndScopeIdAndStatusOrderByVersionDesc(rootId, policy.getScope(), policy.getScopeId(), FrameworkStatus.PUBLISHED)
                 .ifPresent(old -> { old.setStatus(FrameworkStatus.ARCHIVED); repository.save(old); });
         policy.setStatus(FrameworkStatus.PUBLISHED);
@@ -80,6 +118,11 @@ public class AcademicPolicyService {
 
     @Transactional
     public PolicyDto applyPack(Integer rootId, Integer userId, String key) {
+        return applyPack(rootId, userId, key, true);
+    }
+
+    @Transactional
+    public PolicyDto applyPack(Integer rootId, Integer userId, String key, boolean moneyAuthorized) {
         JsonNode pack = packs.get(key);
         JsonNode policy = pack.path("academicPolicy").deepCopy();
         // Cài đặt học bạ của gói (quy trình phát hành, quyền riêng tư) nằm cùng policy để kế thừa gốc → chi nhánh → khoá.
@@ -87,7 +130,7 @@ public class AcademicPolicyService {
             object.set("reportSettings", pack.path("reportSettings").deepCopy());
         }
         PolicyDto draft = create(rootId, userId, new PolicyRequest(AcademicPolicyScope.ROOT, rootId, key, policy));
-        return publish(rootId, userId, draft.id());
+        return publish(rootId, userId, draft.id(), moneyAuthorized);
     }
 
     @Transactional(readOnly = true)

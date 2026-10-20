@@ -20,8 +20,10 @@ import java.util.List;
 @RestController
 @RequiredArgsConstructor
 public class AcademicPolicyController {
-    private static final String READERS = "hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')";
+    private static final String READERS = "hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC','ACCOUNTANT')";
     private static final String WRITERS = "hasAnyRole('CENTER','COMPLEX','ACADEMIC')";
+    /** Công bố: thêm kế toán (A11-03/Q19) — khoá dính tiền chỉ chủ và kế toán công bố được, học vụ chỉ đề xuất. */
+    private static final String PUBLISHERS = "hasAnyRole('CENTER','COMPLEX','ACADEMIC','ACCOUNTANT')";
     private final AcademicPolicyService policies;
     private final ReportPackRegistry packs;
     private final CallerContextService contexts;
@@ -29,10 +31,10 @@ public class AcademicPolicyController {
     @GetMapping("/api/report-packs") @PreAuthorize(READERS)
     public List<ReportPackSummary> packs() { return packs.list(); }
 
-    @PostMapping("/api/report-packs/{key}/apply") @ResponseStatus(HttpStatus.CREATED) @PreAuthorize(WRITERS)
+    @PostMapping("/api/report-packs/{key}/apply") @ResponseStatus(HttpStatus.CREATED) @PreAuthorize(PUBLISHERS)
     public PolicyDto apply(@PathVariable String key, @AuthenticationPrincipal User user) {
         CallerContext ctx = rootWriter(user);
-        return policies.applyPack(ctx.rootId(), user.getId(), key);
+        return policies.applyPack(ctx.rootId(), user.getId(), key, moneyAuthorized(ctx));
     }
 
     @GetMapping("/api/academic-policies") @PreAuthorize(READERS)
@@ -49,9 +51,10 @@ public class AcademicPolicyController {
         return policies.update(rootWriter(user).rootId(), id, request);
     }
 
-    @PostMapping("/api/academic-policies/{id}/publish") @PreAuthorize(WRITERS)
+    @PostMapping("/api/academic-policies/{id}/publish") @PreAuthorize(PUBLISHERS)
     public PolicyDto publish(@PathVariable Integer id, @AuthenticationPrincipal User user) {
-        return policies.publish(rootWriter(user).rootId(), user.getId(), id);
+        CallerContext ctx = rootWriter(user);
+        return policies.publish(ctx.rootId(), user.getId(), id, moneyAuthorized(ctx));
     }
 
     @PostMapping("/api/academic-policies/{id}/new-version") @ResponseStatus(HttpStatus.CREATED) @PreAuthorize(WRITERS)
@@ -66,6 +69,11 @@ public class AcademicPolicyController {
         CallerContext ctx = contexts.resolve(user);
         Integer branch = branchId == null ? (ctx.isRootNode() ? null : ctx.partnerId()) : contexts.requireNodeInScope(ctx, branchId);
         return policies.resolve(ctx.rootId(), branch, courseId);
+    }
+
+    /** Chủ trung tâm hoặc kế toán cấp gốc. */
+    private static boolean moneyAuthorized(CallerContext ctx) {
+        return ctx.isOwner() || ctx.role() == com.moovpark.moovparkbackend.models.enums.StaffRole.ACCOUNTANT;
     }
 
     private CallerContext rootWriter(User user) {

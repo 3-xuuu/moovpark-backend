@@ -102,6 +102,48 @@ class AcademicPolicyIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("A11-03/Q19: hoc vu de xuat khoa dinh tien thi chi chu hoac ke toan cong bo duoc; khoa khac hoc vu cong bo duoc")
+    void moneyKeysNeedTheOwnerOrTheAccountant() throws Exception {
+        Partner root = rootCenter("PolicyMoney");
+        User owner = ownerUserOf(root);
+        User academic = staffOf(root, com.moovpark.moovparkbackend.models.enums.StaffRole.ACADEMIC);
+        User accountant = staffOf(root, com.moovpark.moovparkbackend.models.enums.StaffRole.ACCOUNTANT);
+        String money = """
+                {"scope":"ROOT","scopeId":%d,"policy":{"withdrawal":{"adminFeePercent":30}}}
+                """.formatted(root.getId());
+        String harmless = """
+                {"scope":"ROOT","scopeId":%d,"policy":{"makeup":{"expiryDays":45}}}
+                """.formatted(root.getId());
+
+        // Học vụ tạo bản nháp đề xuất — được.
+        int proposal = json(call(post("/api/academic-policies"), academic, money)).get("id").asInt();
+        // ... nhưng không công bố được khoá dính tiền; chủ và kế toán thì được.
+        assertThat(call(post("/api/academic-policies/" + proposal + "/publish"), academic, null)
+                .getResponse().getStatus()).isEqualTo(403);
+        assertThat(call(post("/api/academic-policies/" + proposal + "/publish"), accountant, null)
+                .getResponse().getStatus()).isEqualTo(200);
+
+        // Khoá không dính tiền: học vụ công bố được (lần công bố đổi, không phải khoá tiền).
+        int harmlessId = json(call(post("/api/academic-policies"), owner, harmless)).get("id").asInt();
+        assertThat(call(post("/api/academic-policies/" + harmlessId + "/publish"), academic, null)
+                .getResponse().getStatus()).isEqualTo(403); // bản này thay bản trước và làm mất withdrawal -> cũng là đổi khoá tiền
+
+        // Kế toán không tạo/sửa bản nháp, chỉ công bố.
+        assertThat(call(post("/api/academic-policies"), accountant, harmless).getResponse().getStatus()).isEqualTo(403);
+        assertThat(call(get("/api/academic-policies"), accountant, null).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("A11-03: ap goi chinh sach co khoa tien thi hoc vu bi chan, chu thi duoc")
+    void packWithMoneyKeysIsOwnerOnly() throws Exception {
+        Partner root = rootCenter("PolicyPackMoney");
+        User academic = staffOf(root, com.moovpark.moovparkbackend.models.enums.StaffRole.ACADEMIC);
+
+        assertThat(call(post("/api/report-packs/vn/apply"), academic, null).getResponse().getStatus()).isEqualTo(403);
+        assertThat(call(post("/api/report-packs/vn/apply"), ownerUserOf(root), null).getResponse().getStatus()).isEqualTo(201);
+    }
+
+    @Test
     @DisplayName("H3/L1: don dang ky dong bang policy va terms, khong tu ghi nhan da dong y")
     void registrationSnapshotsPublishedPolicy() throws Exception {
         Partner root = rootCenter("PolicySnapshot");
