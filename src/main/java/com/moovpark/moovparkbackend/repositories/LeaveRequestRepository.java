@@ -65,6 +65,19 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Inte
             @org.springframework.data.repository.query.Param("rootId") Integer rootId,
             @org.springframework.data.repository.query.Param("before") LocalDate before);
 
+    /** Đơn đang chờ duyệt của buổi chưa kết thúc trở đi trong cây một trung tâm — hàng đợi của học vụ/lễ tân (A4-03). */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT lr FROM LeaveRequest lr
+            JOIN FETCH lr.classSchedule cs
+            JOIN FETCH lr.student
+            WHERE lr.status = com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING
+              AND (cs.partnerId = :rootId
+                   OR cs.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+            ORDER BY cs.date, lr.id
+            """)
+    List<LeaveRequest> findPendingInRootScope(
+            @org.springframework.data.repository.query.Param("rootId") Integer rootId);
+
     List<LeaveRequest> findByClassScheduleId(Integer classScheduleId);
 
     List<LeaveRequest> findByStudentIdAndStatus(Integer studentId, LeaveRequestStatus status);

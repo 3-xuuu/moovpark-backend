@@ -728,6 +728,11 @@ public class Endpoints {
             "/api/partner/enrollments", "/api/partner/enrollments/**",
     };
 
+    /** Duyệt đơn nghỉ và sửa điểm danh của nhân viên (A4-03/A4-04): chủ, lễ tân, học vụ; sửa điểm danh chốt thêm trong controller. */
+    public static final String[] STAFF_ATTENDANCE_ROUTES = {
+            "/api/partner/attendance", "/api/partner/attendance/**",
+    };
+
     /** End-of-course renewal suggestions (AI Insights §3). Deterministic, internal staff only. */
     public static final String[] COURSE_RENEWAL_ROUTES = {
             "/api/course-renewals", "/api/course-renewals/**",

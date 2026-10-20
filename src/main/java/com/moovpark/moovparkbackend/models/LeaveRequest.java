@@ -52,6 +52,23 @@ public class LeaveRequest extends BaseEntity {
     @Column(name = "responded_at")
     private LocalDateTime respondedAt;
 
+    /** Nhân viên (học vụ, lễ tân, chủ) duyệt/từ chối; null khi giáo viên xử lý hoặc đơn tự duyệt (A4-03). */
+    @Column(name = "responded_by_user_id")
+    private Integer respondedByUserId;
+
+    /** Lần gửi gần nhất của phụ huynh (khác createdAt khi gửi lại sau khi bị từ chối). */
+    @Column(name = "submitted_at")
+    private LocalDateTime submittedAt;
+
+    /** Thời điểm tính hạn báo trước: lần gửi gần nhất, hoặc lúc tạo với đơn cũ chưa có giá trị. */
+    public LocalDateTime effectiveSubmittedAt() {
+        return submittedAt != null ? submittedAt : getCreatedAt();
+    }
+
+    /** Đơn báo trước đủ hạn của chính sách {@code leave.autoApproveNoticeHours} nên hệ thống duyệt luôn. */
+    @Column(name = "auto_approved", nullable = false)
+    private boolean autoApproved;
+
     // --- Relationships ---
 
     @JsonIgnore

@@ -64,8 +64,8 @@ class ClassEndIT extends RoleAuditTestSupport {
             }
             // diligent: 5/5. absent: 2 có mặt + 3 vắng = 40%.
             for (int i = 0; i < 5; i++) {
-                attendanceService.recordAttendance(sessions.get(i).getId(), diligent.getId(), teacherId, "PRESENT", null);
-                attendanceService.recordAttendance(sessions.get(i).getId(), absent.getId(), teacherId, i < 2 ? "PRESENT" : "ABSENT", null);
+                attendanceService.correctAttendance(root.getId(), null, sessions.get(i).getId(), diligent.getId(), "PRESENT", null, "test seed: historical session", 0);
+                attendanceService.correctAttendance(root.getId(), null, sessions.get(i).getId(), absent.getId(), i < 2 ? "PRESENT" : "ABSENT", null, "test seed: historical session", 0);
             }
         }
     }
@@ -152,7 +152,7 @@ class ClassEndIT extends RoleAuditTestSupport {
         for (Student st : List.of(wrongLevel, unapproved, noReport)) {
             enrollStudent(st, s.clazz);
             for (ClassSchedule session : s.sessions) {
-                attendanceService.recordAttendance(session.getId(), st.getId(), s.teacherId, "PRESENT", null);
+                attendanceService.correctAttendance(s.root.getId(), null, session.getId(), st.getId(), "PRESENT", null, "test seed: historical session", 0);
             }
         }
         int typeId = JSON.readTree(body(call(post("/api/period-types"), s.owner,

@@ -89,7 +89,7 @@ public class MakeupService {
         if (!policy.enabled()) return Optional.empty();
         // createdAt do máy chủ ghi (UTC); giờ học là giờ treo tường của trung tâm → đổi cùng một hệ trước khi so.
         Integer node = schedule.getPartnerId();
-        LocalDateTime requestedAt = leave.getCreatedAt() != null ? clock.toLocal(node, leave.getCreatedAt()) : clock.now(node);
+        LocalDateTime requestedAt = leave.effectiveSubmittedAt() != null ? clock.toLocal(node, leave.effectiveSubmittedAt()) : clock.now(node);
         if (requestedAt.plusHours(policy.noticeHours()).isAfter(startOf(schedule))) {
             log.info("Makeup: leave {} sent too late (needs {}h notice)", leave.getId(), policy.noticeHours());
             return Optional.empty();

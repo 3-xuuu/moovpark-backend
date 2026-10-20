@@ -64,8 +64,8 @@ class OutputGuaranteeIT extends RoleAuditTestSupport {
                 ClassSchedule session = scheduleOf(clazz, teacherId, root.getId());
                 session.setDate(LocalDate.now().minusDays(10 - i));
                 classScheduleRepository.save(session);
-                attendanceService.recordAttendance(session.getId(), diligent.getId(), teacherId, "PRESENT", null);
-                attendanceService.recordAttendance(session.getId(), absent.getId(), teacherId, i < 4 ? "PRESENT" : "ABSENT", null);
+                attendanceService.correctAttendance(root.getId(), null, session.getId(), diligent.getId(), "PRESENT", null, "test seed: historical session", 0);
+                attendanceService.correctAttendance(root.getId(), null, session.getId(), absent.getId(), i < 4 ? "PRESENT" : "ABSENT", null, "test seed: historical session", 0);
             }
         }
 
@@ -234,7 +234,7 @@ class OutputGuaranteeIT extends RoleAuditTestSupport {
         enrollStudent(child, s.clazz);
         for (ClassSchedule session : classScheduleRepository.findAll().stream()
                 .filter(c -> c.getClassId().equals(s.clazz.getId())).toList()) {
-            attendanceService.recordAttendance(session.getId(), child.getId(), s.teacherId, "PRESENT", null);
+            attendanceService.correctAttendance(s.root.getId(), null, session.getId(), child.getId(), "PRESENT", null, "test seed: historical session", 0);
         }
         complete(s, "{}");
 

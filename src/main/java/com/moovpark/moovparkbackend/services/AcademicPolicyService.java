@@ -161,7 +161,8 @@ public class AcademicPolicyService {
         checkNonNegative(policy, "makeup", "noticeHours", "expiryDays", "maxPerTerm");
         checkNonNegative(policy, "withdrawal", "noticeDays", "creditMinRemainingPercent", "adminFeePercent");
         checkPercent(policy, "withdrawal", "creditMinRemainingPercent", "adminFeePercent");
-        checkNonNegative(policy, "attendance", "excusedNoticeHours");
+        checkNonNegative(policy, "attendance", "excusedNoticeHours", "editWindowHours");
+        checkNonNegative(policy, "leave", "autoApproveNoticeHours");
         checkNonNegative(policy, "safety", "pickupListRequiredUnderAge");
         checkNonNegative(policy, "privacy", "leaveAttachmentRetentionDays");
         checkNonNegative(policy, "completion", "minAttendancePct", "autoCloseDays");

@@ -313,6 +313,9 @@ class MakeupIT extends RoleAuditTestSupport {
                 () -> attendanceService.recordAttendance(schedule.getId(), s.student.getId(), s.teacherId, "PRESENT", null));
 
         makeupService.book(right.getId(), schedule.getId(), false);
+        // Booking needs a future session, but attendance is only taken on the day: move the booked session to today.
+        schedule.setDate(tenantClock.today(s.root.getId()));
+        classScheduleRepository.save(schedule);
         attendanceService.recordAttendance(schedule.getId(), s.student.getId(), s.teacherId, "PRESENT", null);
 
         assertThat(s.remaining()).as("thẻ lớp gốc −1").isEqualTo(9);

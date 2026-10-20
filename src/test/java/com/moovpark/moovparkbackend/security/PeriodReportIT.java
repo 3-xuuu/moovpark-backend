@@ -241,7 +241,7 @@ class PeriodReportIT extends RoleAuditTestSupport {
     void attendanceIsFrozenAtApproval() throws Exception {
         Fixture f = new Fixture(1, "ON_APPROVE");
         var schedule = scheduleOf(f.clazz, f.teacherId, f.root.getId());
-        schedule.setDate(java.time.LocalDate.of(2026, 10, 5));
+        schedule.setDate(java.time.LocalDate.now());
         classScheduleRepository.save(schedule);
         attendanceService.recordAttendance(schedule.getId(), f.student.getId(), f.teacherId, "PRESENT", null);
         int id = f.draftAndSubmit("Chốt chuyên cần");

@@ -3,22 +3,34 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.CheckIn;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.AttendanceCorrection;
+import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.dto.response.AttendanceResponse;
 import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.enums.AttendanceSource;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
+import com.moovpark.moovparkbackend.repositories.AcademicPeriodRepository;
+import com.moovpark.moovparkbackend.repositories.AttendanceCorrectionRepository;
 import com.moovpark.moovparkbackend.repositories.AttendanceRepository;
+import com.moovpark.moovparkbackend.repositories.ClassPeriodRepository;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.CheckInRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.LeaveRequestRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.services.AcademicPolicyService;
 import com.moovpark.moovparkbackend.services.AttendanceService;
+import com.moovpark.moovparkbackend.services.TenantClock;
 import com.moovpark.moovparkbackend.services.FileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +40,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -54,6 +67,18 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final FileService fileService;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
     private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
+    private final TenantClock clock;
+    private final AcademicPolicyService academicPolicies;
+    private final PartnerRepository partnerRepository;
+    private final ClassRepository classRepository;
+    private final ClassPeriodRepository classPeriodRepository;
+    private final AcademicPeriodRepository academicPeriodRepository;
+    private final AttendanceCorrectionRepository correctionRepository;
+
+    /** Q10: giáo viên sửa điểm danh tự do trong ngần này giờ kể từ giờ bắt đầu buổi; 0 = không giới hạn. */
+    static final int DEFAULT_EDIT_WINDOW_HOURS = 48;
+    /** Q8: đơn nghỉ báo trước ngần này giờ thì tự duyệt; 0 = tắt tự duyệt. */
+    static final int DEFAULT_AUTO_APPROVE_NOTICE_HOURS = 24;
 
     /**
      * Teacher điểm danh — KidsmoovController.SubmitAttendance().
@@ -71,6 +96,40 @@ public class AttendanceServiceImpl implements AttendanceService {
         ClassSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
         assertAssignedTeacher(schedule, teacherId);
+        assertSessionOpen(schedule, false);
+        return writeAttendance(schedule, studentId, status, note);
+    }
+
+    /**
+     * Học vụ / chủ sửa điểm danh ngoài cửa sổ sửa tự do của giáo viên (A4-04/Q10). Bắt buộc có lý do và để lại nhật ký;
+     * buổi đã huỷ, buổi chưa diễn ra và kỳ học bạ đã khoá vẫn bị chặn như với giáo viên.
+     *
+     * @param rootId   gốc cây trung tâm của người gọi
+     * @param branchId chi nhánh của người gọi; null = cả cây
+     */
+    @Transactional
+    public Attendance correctAttendance(Integer rootId, Integer branchId, Integer scheduleId, Integer studentId,
+                                        String status, String note, String reason, Integer actorUserId) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("ATTENDANCE_REASON_REQUIRED", "A reason is required to correct attendance.");
+        }
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertScheduleInScope(schedule, rootId, branchId);
+        assertSessionOpen(schedule, true);
+        String before = attendanceRepository.findByClassScheduleIdAndStudentId(scheduleId, studentId)
+                .map(a -> a.getStatus() == null ? null : a.getStatus().name()).orElse(null);
+        Attendance saved = writeAttendance(schedule, studentId, status, note);
+        correctionRepository.save(AttendanceCorrection.builder()
+                .classScheduleId(scheduleId).studentId(studentId)
+                .oldStatus(before).newStatus(saved.getStatus().name())
+                .reason(reason.trim().length() > 500 ? reason.trim().substring(0, 500) : reason.trim())
+                .correctedByUserId(actorUserId).build());
+        return saved;
+    }
+
+    private Attendance writeAttendance(ClassSchedule schedule, Integer studentId, String status, String note) {
+        Integer scheduleId = schedule.getId();
         // Học viên lớp khác đã đặt học bù vào buổi này được điểm danh dù không có ghi danh ở lớp này.
         var makeup = makeupService.findBooking(studentId, scheduleId).orElse(null);
         if (makeup == null) {
@@ -223,8 +282,21 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
         assertStudentEnrolled(schedule, studentId);
 
-        // Không cho gửi 2 đơn cho cùng buổi học
-        if (leaveRequestRepository.findByClassScheduleIdAndStudentId(classScheduleId, studentId).isPresent()) {
+        // A4-03: không xin nghỉ buổi đã huỷ hoặc đã kết thúc (giờ của trung tâm).
+        if (schedule.getStatus() == ScheduleStatus.CANCELLED) {
+            throw new BusinessException("LEAVE_SESSION_CANCELLED", "This session has been cancelled.");
+        }
+        LocalDateTime nowLocal = clock.now(schedule.getPartnerId());
+        LocalDateTime sessionEnd = LocalDateTime.of(schedule.getDate(),
+                schedule.getEndTime() != null ? schedule.getEndTime() : LocalTime.MAX);
+        if (!sessionEnd.isAfter(nowLocal)) {
+            throw new BusinessException("LEAVE_SESSION_ENDED", "This session has already ended.");
+        }
+
+        // Không cho gửi 2 đơn cho cùng buổi học; đơn đã bị từ chối thì được gửi lại (dùng lại dòng cũ: một dòng/buổi/bé).
+        LeaveRequest existing = leaveRequestRepository.findByClassScheduleIdAndStudentId(classScheduleId, studentId)
+                .orElse(null);
+        if (existing != null && existing.getStatus() != LeaveRequestStatus.REJECTED) {
             throw new IllegalStateException("Leave request already submitted for this session.");
         }
 
@@ -235,17 +307,32 @@ public class AttendanceServiceImpl implements AttendanceService {
             attachmentUrl = fileService.saveFile(imageFile, "leave-requests");
         }
 
-        LeaveRequest request = LeaveRequest.builder()
-                .classScheduleId(classScheduleId)
-                .studentId(studentId)
-                .parentId(parentId)
-                .reasonType(reasonType != null ? reasonType : LeaveReasonType.OTHER)
-                .customReason(customReason)
-                .attachmentUrl(attachmentUrl)
-                .status(LeaveRequestStatus.PENDING)
-                .build();
+        LeaveRequest request = existing != null ? existing : LeaveRequest.builder()
+                .classScheduleId(classScheduleId).studentId(studentId).build();
+        request.setParentId(parentId);
+        request.setReasonType(reasonType != null ? reasonType : LeaveReasonType.OTHER);
+        request.setCustomReason(customReason);
+        request.setAttachmentUrl(attachmentUrl);
+        request.setStatus(LeaveRequestStatus.PENDING);
+        request.setApprovedByTeacherId(null);
+        request.setRespondedByUserId(null);
+        request.setRespondedAt(null);
+        request.setAutoApproved(false);
+        request.setSubmittedAt(LocalDateTime.now());
 
         LeaveRequest saved = leaveRequestRepository.save(request);
+        // Q8: báo trước đủ số giờ của chính sách thì tự duyệt, không chờ giáo viên/học vụ.
+        int autoHours = academicPolicies.intValue(scopeRoot(schedule), scopeBranch(schedule), courseOf(schedule),
+                "leave", "autoApproveNoticeHours", DEFAULT_AUTO_APPROVE_NOTICE_HOURS);
+        LocalDateTime sessionStart = LocalDateTime.of(schedule.getDate(),
+                schedule.getStartTime() == null ? LocalTime.MIDNIGHT : schedule.getStartTime());
+        if (autoHours > 0 && !sessionStart.isBefore(nowLocal.plusHours(autoHours))) {
+            saved.setStatus(LeaveRequestStatus.APPROVED);
+            saved.setAutoApproved(true);
+            saved.setRespondedAt(LocalDateTime.now());
+            saved = leaveRequestRepository.save(saved);
+            makeupService.grantForExcusedLeave(saved);
+        }
         return leaveRequestRepository.findWithDetailsById(saved.getId())
                 .map(LeaveRequestResponse::fromEntity)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found after saving."));
@@ -268,24 +355,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
         assertAssignedTeacher(request.getClassSchedule(), teacherId);
-
-        if (request.getStatus() != LeaveRequestStatus.PENDING) {
-            throw new IllegalStateException("Only PENDING requests can be approved.");
-        }
-
-        request.setStatus(LeaveRequestStatus.APPROVED);
-        request.setApprovedByTeacherId(teacherId);
-        request.setRespondedAt(LocalDateTime.now());
-
-        LeaveRequest saved = leaveRequestRepository.save(request);
-        // Nghỉ có phép báo trước đủ hạn → quyền học bù (không đủ hạn thì không sinh, nghỉ vẫn được duyệt).
-        makeupService.grantForExcusedLeave(saved);
-        // WHY đồng bộ điểm danh đã có (A4-01): giáo viên chấm vắng lúc 17:30, phụ huynh gửi đơn 20:00. Nếu chỉ đổi
-        //   trạng thái đơn thì dòng điểm danh vẫn ABSENT và buổi đã trừ (khi bật absenceConsumesSession) không được
-        //   hoàn. Bé đã PRESENT/LATE thì giữ nguyên: giáo viên thấy bé có mặt thì đơn không đổi được sự thật đó.
-        reconcileAttendanceWithLeave(saved, AttendanceStatus.LEAVE_APPROVED,
-                "Leave request approved");
-        return LeaveRequestResponse.fromEntity(saved);
+        return decide(request, true, teacherId, null);
     }
 
     /**
@@ -296,19 +366,61 @@ public class AttendanceServiceImpl implements AttendanceService {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
         assertAssignedTeacher(request.getClassSchedule(), teacherId);
+        return decide(request, false, teacherId, null);
+    }
 
-        if (request.getStatus() != com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING) {
-            throw new IllegalStateException("Only PENDING requests can be rejected.");
+    /** Học vụ / lễ tân / chủ duyệt đơn nghỉ (A4-03/Q8): không cần là giáo viên của buổi, chỉ cần đúng trung tâm. */
+    @Transactional
+    public LeaveRequestResponse.LeaveRequestDto approveLeaveRequestByStaff(Integer rootId, Integer branchId,
+                                                                          Integer leaveRequestId, Integer actorUserId) {
+        LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
+        assertScheduleInScope(request.getClassSchedule(), rootId, branchId);
+        return decide(request, true, null, actorUserId);
+    }
+
+    @Transactional
+    public LeaveRequestResponse.LeaveRequestDto rejectLeaveRequestByStaff(Integer rootId, Integer branchId,
+                                                                         Integer leaveRequestId, Integer actorUserId) {
+        LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
+        assertScheduleInScope(request.getClassSchedule(), rootId, branchId);
+        return decide(request, false, null, actorUserId);
+    }
+
+    /** Đơn đang chờ duyệt trong phạm vi của người gọi — hàng đợi của học vụ/lễ tân. */
+    @Transactional(readOnly = true)
+    public List<LeaveRequestResponse.LeaveRequestDto> pendingLeaveRequests(Integer rootId, Integer branchId) {
+        return leaveRequestRepository.findPendingInRootScope(rootId).stream()
+                .filter(lr -> branchId == null || branchId.equals(lr.getClassSchedule().getPartnerId()))
+                .map(LeaveRequestResponse::fromEntity)
+                .toList();
+    }
+
+    private LeaveRequestResponse.LeaveRequestDto decide(LeaveRequest request, boolean approve, Integer teacherId,
+                                                        Integer staffUserId) {
+        if (request.getStatus() != LeaveRequestStatus.PENDING) {
+            throw new IllegalStateException(approve ? "Only PENDING requests can be approved."
+                    : "Only PENDING requests can be rejected.");
         }
-
-        request.setStatus(com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.REJECTED);
+        request.setStatus(approve ? LeaveRequestStatus.APPROVED : LeaveRequestStatus.REJECTED);
         request.setApprovedByTeacherId(teacherId);
+        request.setRespondedByUserId(staffUserId);
         request.setRespondedAt(LocalDateTime.now());
 
         LeaveRequest saved = leaveRequestRepository.save(request);
-        // WHY (A4-02): dòng LEAVE_REQUESTED ghi lúc điểm danh phải thành vắng không phép để chính sách vắng
-        //   (trừ buổi nếu trung tâm bật) áp dụng; không đổi thì học bạ đếm bé "xin nghỉ" mãi mãi.
-        reconcileAttendanceWithLeave(saved, AttendanceStatus.ABSENT, "Leave request rejected");
+        if (approve) {
+            // Nghỉ có phép báo trước đủ hạn → quyền học bù (không đủ hạn thì không sinh, nghỉ vẫn được duyệt).
+            makeupService.grantForExcusedLeave(saved);
+            // WHY đồng bộ điểm danh đã có (A4-01): giáo viên chấm vắng lúc 17:30, phụ huynh gửi đơn 20:00. Nếu chỉ đổi
+            //   trạng thái đơn thì dòng điểm danh vẫn ABSENT và buổi đã trừ (khi bật absenceConsumesSession) không được
+            //   hoàn. Bé đã PRESENT/LATE thì giữ nguyên: giáo viên thấy bé có mặt thì đơn không đổi được sự thật đó.
+            reconcileAttendanceWithLeave(saved, AttendanceStatus.LEAVE_APPROVED, "Leave request approved");
+        } else {
+            // WHY (A4-02): dòng LEAVE_REQUESTED ghi lúc điểm danh phải thành vắng không phép để chính sách vắng
+            //   (trừ buổi nếu trung tâm bật) áp dụng; không đổi thì học bạ đếm bé "xin nghỉ" mãi mãi.
+            reconcileAttendanceWithLeave(saved, AttendanceStatus.ABSENT, "Leave request rejected");
+        }
         return LeaveRequestResponse.fromEntity(saved);
     }
 
@@ -347,6 +459,60 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional(readOnly = true)
     public List<Attendance> getBySchedule(Integer scheduleId) {
         return attendanceRepository.findWithDetailsByClassScheduleId(scheduleId);
+    }
+
+    private Integer scopeRoot(ClassSchedule schedule) {
+        return partnerRepository.findById(schedule.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+    }
+
+    private Integer scopeBranch(ClassSchedule schedule) {
+        Integer root = scopeRoot(schedule);
+        return root == null || root.equals(schedule.getPartnerId()) ? null : schedule.getPartnerId();
+    }
+
+    private Integer courseOf(ClassSchedule schedule) {
+        return classRepository.findById(schedule.getClassId()).map(ClassEntity::getCourseId).orElse(null);
+    }
+
+    /** Buổi phải nằm trong cây của người gọi; chi nhánh chỉ thấy buổi của chính nó. */
+    private void assertScheduleInScope(ClassSchedule schedule, Integer rootId, Integer branchId) {
+        if (schedule == null || rootId == null || !rootId.equals(scopeRoot(schedule))
+                || (branchId != null && !branchId.equals(schedule.getPartnerId()))) {
+            throw new ForbiddenException("This session is outside your center.");
+        }
+    }
+
+    /**
+     * Vòng đời điểm danh (A4-04/Q10): không điểm danh buổi đã huỷ hay buổi ở ngày chưa tới, không sửa khi kỳ học bạ chứa
+     * buổi đã khoá; giáo viên chỉ được ghi trong {@code attendance.editWindowHours} giờ (mặc định 48) kể từ giờ bắt đầu,
+     * sau đó phải qua {@link #correctAttendance} của nhân viên. Buổi của hôm nay luôn mở để giáo viên chuẩn bị từ sáng.
+     *
+     * @param staffOverride true với đường sửa của nhân viên có thẩm quyền (bỏ qua cửa sổ, vẫn chặn các điều kiện còn lại)
+     */
+    private void assertSessionOpen(ClassSchedule schedule, boolean staffOverride) {
+        if (schedule.getStatus() == ScheduleStatus.CANCELLED) {
+            throw new BusinessException("ATTENDANCE_SESSION_CANCELLED", "This session has been cancelled.");
+        }
+        Integer node = schedule.getPartnerId();
+        if (schedule.getDate() != null && schedule.getDate().isAfter(clock.today(node))) {
+            throw new BusinessException("ATTENDANCE_SESSION_IN_FUTURE", "This session has not taken place yet.");
+        }
+        for (var link : classPeriodRepository.findByClassId(schedule.getClassId())) {
+            var period = academicPeriodRepository.findById(link.getPeriodId()).orElse(null);
+            if (period != null && period.isLocked() && schedule.getDate() != null
+                    && !schedule.getDate().isBefore(period.getStartDate()) && !schedule.getDate().isAfter(period.getEndDate())) {
+                throw new BusinessException("ATTENDANCE_PERIOD_LOCKED", "The report period of this session is locked.");
+            }
+        }
+        if (staffOverride || schedule.getDate() == null) return;
+        int windowHours = academicPolicies.intValue(scopeRoot(schedule), scopeBranch(schedule), courseOf(schedule),
+                "attendance", "editWindowHours", DEFAULT_EDIT_WINDOW_HOURS);
+        LocalDateTime start = LocalDateTime.of(schedule.getDate(),
+                schedule.getStartTime() == null ? LocalTime.MIDNIGHT : schedule.getStartTime());
+        if (windowHours > 0 && clock.now(node).isAfter(start.plusHours(windowHours))) {
+            throw new BusinessException("ATTENDANCE_WINDOW_CLOSED",
+                    "The attendance of this session can no longer be edited by the teacher; ask the academic office.");
+        }
     }
 
     private void assertAssignedTeacher(ClassSchedule schedule, Integer teacherId) {
