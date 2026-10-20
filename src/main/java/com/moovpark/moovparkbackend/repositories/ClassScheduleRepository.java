@@ -103,6 +103,14 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
 
         List<ClassSchedule> findByClassId(Integer classId);
 
+    /** Số buổi chưa diễn ra (từ ngày {@code from}, trừ buổi đã huỷ) của một lớp — nền cho học phí theo buổi còn lại (A2-02). */
+    @Query("""
+            SELECT COUNT(s) FROM ClassSchedule s
+            WHERE s.classId = :classId AND s.date >= :from
+              AND (s.status IS NULL OR s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED)
+            """)
+    long countUpcoming(@Param("classId") Integer classId, @Param("from") LocalDate from);
+
         List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);
 
     /**

@@ -67,6 +67,7 @@ class TuitionChargeServiceImplTest {
     private FinanceSettingsService financeSettingsService;
     private RenewalOfferRepository renewalOfferRepository;
     private com.moovpark.moovparkbackend.services.TenantClock clock;
+    private com.moovpark.moovparkbackend.services.CohortProration cohortProration;
 
     private TuitionChargeServiceImpl service;
 
@@ -89,6 +90,7 @@ class TuitionChargeServiceImplTest {
         financeSettingsService = mock(FinanceSettingsService.class);
         renewalOfferRepository = mock(RenewalOfferRepository.class);
         clock = mock(com.moovpark.moovparkbackend.services.TenantClock.class);
+        cohortProration = mock(com.moovpark.moovparkbackend.services.CohortProration.class); // null = không theo buổi còn lại
         when(clock.today(any())).thenAnswer(inv -> java.time.LocalDate.now());
         when(clock.toServer(any(), any())).thenAnswer(inv -> inv.getArgument(1));
         // Mặc định caller = chủ trường (không giới hạn) — các test không liên quan tới
@@ -114,7 +116,7 @@ class TuitionChargeServiceImplTest {
                 mock(com.moovpark.moovparkbackend.services.NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 callerContextService, financeSettingsService,
-                renewalOfferRepository, clock);
+                renewalOfferRepository, clock, cohortProration);
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -190,6 +192,28 @@ class TuitionChargeServiceImplTest {
         assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.DUE);
         assertThat(charge.getDueDate()).isEqualTo(java.time.LocalDate.now().plusDays(7));
         assertThat(charge.getCurrencyCode()).isEqualTo("VND");
+    }
+
+    @Test
+    void generateForRegistration_midCohortEnrolment_chargesTheRemainingSessionsAndIssuesThatMany() {
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(paidRegistration());
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID).name("Gói A")
+                .chargeType(TuitionChargeType.ONE_TIME).price(BigDecimal.valueOf(3_600_000))
+                .currencyCode("VND").build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+        var classEntity = ClassEntity.builder().id(20).partnerId(PARTNER_ID).className("Lớp A").numberOfSessions(12).build();
+        when(classRepository.findById(20)).thenReturn(Optional.of(classEntity));
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
+        when(cohortProration.prorate(eq(classEntity), eq(PARTNER_ID), eq(BigDecimal.valueOf(3_600_000)), eq(12), eq("VND")))
+                .thenReturn(new com.moovpark.moovparkbackend.services.CohortProration.Result(BigDecimal.valueOf(2_400_000), 8, 12));
+
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER);
+
+        assertThat(charge.getBaseAmount()).isEqualByComparingTo("2400000");
+        assertThat(charge.getTotalAmount()).isEqualByComparingTo("2400000");
+        assertThat(charge.getSessions()).isEqualTo(8);
+        assertThat(charge.getNote()).contains("8 of 12");
     }
 
     @Test

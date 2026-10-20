@@ -83,6 +83,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final FinanceSettingsService financeSettingsService;
     private final RenewalOfferRepository renewalOfferRepository;
     private final com.moovpark.moovparkbackend.services.TenantClock clock;
+    private final com.moovpark.moovparkbackend.services.CohortProration cohortProration;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -127,6 +128,18 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             throw new BusinessException("The tuition plan is missing information to calculate the amount (number of sessions is missing).");
         }
 
+        // A2-02: vào giữa khoá COHORT thì thu theo buổi còn lại và phát đúng số buổi còn lại; chụp ghi chú để phụ huynh
+        // và kế toán thấy vì sao khác giá gói.
+        Integer sessions = plan.getSessions() != null ? plan.getSessions() : classEntity.getNumberOfSessions();
+        String note = null;
+        var prorated = cohortProration.prorate(classEntity, registration.getPartnerId(), baseAmount, sessions,
+                plan.getCurrencyCode());
+        if (prorated != null) {
+            baseAmount = prorated.baseAmount();
+            sessions = prorated.sessions();
+            note = "Prorated: %d of %d sessions remaining at enrolment.".formatted(prorated.sessions(), prorated.packageSessions());
+        }
+
         BigDecimal discount = (discountAmount != null && discountAmount.signum() > 0)
                 ? discountAmount : BigDecimal.ZERO;
         if (discount.signum() > 0 && !callerContextService.resolve(caller).isOwner()) {
@@ -160,7 +173,6 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                 log.info("Seat hold of registration {} extended to the tuition due date {}", registration.getId(), dueDate);
             }
         }
-        Integer sessions = plan.getSessions() != null ? plan.getSessions() : classEntity.getNumberOfSessions();
 
         TuitionCharge charge = TuitionCharge.builder()
                 .partnerId(registration.getPartnerId())
@@ -178,6 +190,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                 .totalAmount(total)
                 .currencyCode(plan.getCurrencyCode())
                 .dueDate(dueDate)
+                .note(note)
                 .status(TuitionChargeStatus.DUE)
                 .build();
         charge = tuitionChargeRepository.save(charge);
