@@ -149,7 +149,7 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
             SELECT COUNT(s) FROM ClassSchedule s
             WHERE s.teacherId = :teacherId
               AND s.date >= :from AND s.date <= :to
-              AND s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED
+              AND (s.status IS NULL OR s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED)
               AND s.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId IN :partnerIds)
             """)
     long countTaughtSessions(@Param("teacherId") Integer teacherId,
@@ -161,7 +161,7 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
             SELECT s.teacherId, COUNT(s) FROM ClassSchedule s
             WHERE s.teacherId IN :teacherIds
               AND s.date >= :from AND s.date <= :to
-              AND s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED
+              AND (s.status IS NULL OR s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED)
               AND s.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId IN :partnerIds)
             GROUP BY s.teacherId
             """)

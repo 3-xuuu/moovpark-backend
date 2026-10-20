@@ -179,7 +179,7 @@ class PayrollGenerateSnapshotIT extends RoleAuditTestSupport {
     }
 
     private void taught(ClassEntity clazz, Integer teacherId, Partner node, ScheduleStatus status) {
-        ClassSchedule schedule = scheduleOf(clazz, teacherId, node.getId());
+        ClassSchedule schedule = taughtSession(clazz, teacherId, node);
         schedule.setStatus(status);
         classScheduleRepository.save(schedule);
     }

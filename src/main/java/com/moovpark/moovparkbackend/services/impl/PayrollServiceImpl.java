@@ -126,6 +126,7 @@ public class PayrollServiceImpl implements PayrollService {
     private final PayrollDeductionRuleRepository ruleRepository;
     private final PayrollAuditRepository auditRepository;
     private final ClassScheduleRepository classScheduleRepository;
+    private final com.moovpark.moovparkbackend.services.PayrollSessionService payrollSessionService;
     private final TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
     private final com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator quotaValidator;
 
@@ -542,12 +543,9 @@ public class PayrollServiceImpl implements PayrollService {
                         .collect(Collectors.groupingBy(CompensationAllowance::getCompensationId));
         List<Integer> teacherIds = subjects.stream().filter(sub -> sub.type() == PayrollSubjectType.TEACHER)
                 .map(Subject::id).distinct().toList();
-        Map<Integer, Long> taughtByTeacher = new HashMap<>();
-        if (!teacherIds.isEmpty() && !coveredNodeIds.isEmpty()) {
-            for (Object[] row : classScheduleRepository.countTaughtSessionsGroupedByTeacher(teacherIds, coveredNodeIds, period, asOf)) {
-                taughtByTeacher.put((Integer) row[0], ((Number) row[1]).longValue());
-            }
-        }
+        // A10-01/Q16: chỉ trả buổi đã kết thúc và có check-in (hoặc được học vụ xác nhận), không trả theo lịch.
+        Map<Integer, Long> taughtByTeacher = payrollSessionService.paidSessions(
+                unit.rootId(), unit.nodeId(), teacherIds, coveredNodeIds, period, asOf);
         for (Subject subject : subjects) {
             SubjectKey subjectKey = new SubjectKey(subject.type(), subject.id());
             Optional<PayrollItem> existingBase = single(basesBySubject.get(subjectKey));

@@ -102,7 +102,7 @@ class P410BranchPayrollIT extends RoleAuditTestSupport {
     }
 
     private void taught(ClassEntity clazz, Integer teacherId, Partner node) {
-        ClassSchedule schedule = scheduleOf(clazz, teacherId, node.getId());
+        ClassSchedule schedule = taughtSession(clazz, teacherId, node);
         schedule.setStatus(ScheduleStatus.COMPLETED);
         classScheduleRepository.save(schedule);
     }

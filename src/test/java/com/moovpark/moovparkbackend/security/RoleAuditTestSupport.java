@@ -97,6 +97,8 @@ abstract class RoleAuditTestSupport {
     @Autowired ReportRepository reportRepository;
     @Autowired JobCategoryRepository jobCategoryRepository;
     @Autowired ClassScheduleRepository classScheduleRepository;
+    @Autowired com.moovpark.moovparkbackend.repositories.CheckInRepository checkInRepository;
+    @Autowired com.moovpark.moovparkbackend.services.TenantClock supportClock;
     @Autowired AssignmentRepository assignmentRepository;
     @Autowired LeaveRequestRepository leaveRequestRepository;
     @Autowired StudentClassRepository studentClassRepository;
@@ -217,6 +219,21 @@ abstract class RoleAuditTestSupport {
         cs.setStartTime(java.time.LocalTime.of(9, 0));
         cs.setEndTime(java.time.LocalTime.of(10, 0));
         return classScheduleRepository.save(cs);
+    }
+
+    /**
+     * Buổi đã dạy xong hôm nay (theo giờ trung tâm) kèm check-in của giáo viên — buổi đủ điều kiện trả lương theo buổi
+     * (A10-01: chỉ trả buổi đã kết thúc và có check-in).
+     */
+    protected ClassSchedule taughtSession(ClassEntity clazz, Integer teacherId, Partner node) {
+        ClassSchedule cs = scheduleOf(clazz, teacherId, node.getId());
+        cs.setDate(supportClock.today(node.getId()));
+        cs.setStartTime(java.time.LocalTime.MIDNIGHT);
+        cs.setEndTime(java.time.LocalTime.of(0, 1));
+        classScheduleRepository.save(cs);
+        checkInRepository.save(com.moovpark.moovparkbackend.models.CheckIn.builder()
+                .scheduleId(cs.getId()).teacherId(teacherId).build());
+        return cs;
     }
 
     protected ClassEntity classOf(Partner node) {
