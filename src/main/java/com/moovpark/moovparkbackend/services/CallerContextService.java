@@ -51,6 +51,10 @@ public class CallerContextService {
     private final StudentRepository studentRepository;
     private final StudentClassRepository studentClassRepository;
 
+    /** Người giám hộ phụ (A9-02); null trong test dựng tay — khi đó chỉ có người giám hộ chính. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GuardianAccessService guardianAccess;
+
     // ═════════════════════════════ resolve ═════════════════════════════
 
     /**
@@ -121,9 +125,9 @@ public class CallerContextService {
 
     private CallerContext parentContext(Parent parent) {
         // PARENT không có tenant (quyết định 21/09/2026): chỉ parentId + studentIds.
-        List<Integer> studentIds = studentRepository.findByParentId(parent.getId()).stream()
-                .map(Student::getId)
-                .toList();
+        List<Integer> studentIds = guardianAccess != null
+                ? guardianAccess.viewableStudentIds(parent.getId())
+                : studentRepository.findByParentId(parent.getId()).stream().map(Student::getId).toList();
         return new CallerContext(Persona.PARENT, null, null, false, null, null, false,
                 null, null, List.of(), null, parent.getId(), studentIds);
     }
@@ -242,7 +246,10 @@ public class CallerContextService {
         return switch (ctx.persona()) {
             case PARENT -> {
                 Student s = studentRepository.findById(studentId).orElse(null);
-                if (s == null || s.getParentId() == null || !s.getParentId().equals(ctx.parentId())) {
+                boolean primary = s != null && s.getParentId() != null && s.getParentId().equals(ctx.parentId());
+                boolean guardian = s != null && !primary && guardianAccess != null
+                        && guardianAccess.has(ctx.parentId(), s, GuardianAccessService.Right.VIEW);
+                if (!primary && !guardian) {
                     throw new ForbiddenException("Parents can only view their own children's data.");
                 }
                 yield s;

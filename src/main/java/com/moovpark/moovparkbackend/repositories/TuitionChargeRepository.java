@@ -94,6 +94,9 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     /** Khoản DUE của các con thuộc 1 phụ huynh — màn "Học phí" trên app. */
     List<TuitionCharge> findByParentIdAndStatusOrderByCreatedAtDesc(Integer parentId, TuitionChargeStatus status);
 
+    /** Khoản thu của một nhóm học viên — dùng khi người giám hộ phụ có quyền đóng tiền (A9-02). */
+    List<TuitionCharge> findByStudentIdInAndStatusOrderByCreatedAtDesc(java.util.Collection<Integer> studentIds, TuitionChargeStatus status);
+
     /** Khoan hoc phi DA THU trong mot khoang — nguon tinh hoa hong tai tuc theo ky luong. */
     List<TuitionCharge> findByPartnerIdInAndStatusAndPaidAtBetween(
             List<Integer> partnerIds, TuitionChargeStatus status,

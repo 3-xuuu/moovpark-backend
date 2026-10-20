@@ -17,6 +17,8 @@ public interface ParentRepository extends JpaRepository<Parent, Integer> {
     // WHY: Đồng bộ hóa kiểu dữ liệu Integer cho userId (JWT Identity).
     Optional<Parent> findByUserId(Integer userId);
 
+    List<Parent> findByPhoneHash(String phoneHash);
+
     /** Bản batch của {@link #findByUserId} — tra tên nhiều người gửi chat trong 1 câu. */
     List<Parent> findByUserIdInOrderByIdAsc(java.util.Collection<Integer> userIds);
 

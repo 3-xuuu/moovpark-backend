@@ -69,7 +69,7 @@ public class StudentPickupController {
     @PreAuthorize("hasRole('PARENT')")
     public PersonDto parentAdd(@PathVariable Integer studentId, @Valid @RequestBody PersonRequest request,
                                @AuthenticationPrincipal User user) {
-        requireOwnChild(user, studentId);
+        requirePickupRights(user, studentId);
         return service.addPerson(studentId, request, user.getId());
     }
 
@@ -78,7 +78,7 @@ public class StudentPickupController {
     @PreAuthorize("hasRole('PARENT')")
     public PersonDto parentUpdate(@PathVariable Integer studentId, @PathVariable Integer personId,
                                   @Valid @RequestBody PersonRequest request, @AuthenticationPrincipal User user) {
-        requireOwnChild(user, studentId);
+        requirePickupRights(user, studentId);
         return service.updatePerson(studentId, personId, request);
     }
 
@@ -88,7 +88,7 @@ public class StudentPickupController {
     @PreAuthorize("hasRole('PARENT')")
     public void parentRemove(@PathVariable Integer studentId, @PathVariable Integer personId,
                              @AuthenticationPrincipal User user) {
-        requireOwnChild(user, studentId);
+        requirePickupRights(user, studentId);
         service.removePerson(studentId, personId);
     }
 
@@ -97,7 +97,7 @@ public class StudentPickupController {
     @PreAuthorize("hasRole('PARENT')")
     public StatusDto parentRestriction(@PathVariable Integer studentId, @Valid @RequestBody RestrictionRequest request,
                                        @AuthenticationPrincipal User user) {
-        requireOwnChild(user, studentId);
+        requirePickupRights(user, studentId);
         return service.setRestriction(studentId, request.note());
     }
 
@@ -196,6 +196,12 @@ public class StudentPickupController {
     }
 
     // ───────────────────────────── guards ─────────────────────────────
+
+    /** Sửa danh sách người đón cần quyền đón của người giám hộ (người chính luôn có). */
+    private void requirePickupRights(User user, Integer studentId) {
+        identityGuard.requireChildWith(identityGuard.requireParent(user, null), studentId,
+                com.moovpark.moovparkbackend.services.GuardianAccessService.Right.PICKUP);
+    }
 
     private void requireOwnChild(User user, Integer studentId) {
         identityGuard.requireChild(identityGuard.requireParent(user, null), studentId);

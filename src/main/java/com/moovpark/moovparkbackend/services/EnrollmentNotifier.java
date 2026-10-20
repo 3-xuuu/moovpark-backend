@@ -26,6 +26,7 @@ public class EnrollmentNotifier {
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final NotificationRepository notificationRepository;
+    private final GuardianAccessService guardianAccess;
 
     public String languageOf(Integer rootTenantId) {
         return tenantLanguageService.uiLangFor(rootTenantId);
@@ -36,12 +37,15 @@ public class EnrollmentNotifier {
                            ParentNotificationI18n.Key bodyKey, Object... bodyArgs) {
         try {
             Student student = studentRepository.findById(studentId).orElse(null);
-            if (student == null || student.getParentId() == null) return;
-            Parent parent = parentRepository.findById(student.getParentId()).orElse(null);
-            if (parent == null || parent.getUserId() == null) return;
+            if (student == null) return;
             String lang = languageOf(rootTenantId);
-            notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
-                    ParentNotificationI18n.t(lang, titleKey), ParentNotificationI18n.t(lang, bodyKey, bodyArgs), null);
+            // A9-02: người giám hộ chính và các người giám hộ phụ được nhận tin (trừ bên bị hạn chế pháp lý).
+            for (Integer parentId : guardianAccess.noticeRecipientParentIds(student)) {
+                Parent parent = parentRepository.findById(parentId).orElse(null);
+                if (parent == null || parent.getUserId() == null) continue;
+                notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                        ParentNotificationI18n.t(lang, titleKey), ParentNotificationI18n.t(lang, bodyKey, bodyArgs), null);
+            }
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo ghi danh cho phụ huynh của học viên {}: {}", studentId, ex.getMessage());
         }

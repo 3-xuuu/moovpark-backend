@@ -85,6 +85,10 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final com.moovpark.moovparkbackend.services.TenantClock clock;
     private final com.moovpark.moovparkbackend.services.CohortProration cohortProration;
 
+    /** Người giám hộ phụ (A9-02); null trong unit test dựng tay. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.moovpark.moovparkbackend.services.GuardianAccessService guardians;
+
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
 
@@ -205,8 +209,18 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     @Override
     @Transactional(readOnly = true)
     public List<TuitionChargeForParentResponse> listDueForParent(Integer parentId) {
-        return tuitionChargeRepository.findByParentIdAndStatusOrderByCreatedAtDesc(parentId, TuitionChargeStatus.DUE)
-                .stream().map(this::toResponse).toList();
+        // A9-02: người giám hộ phụ có quyền đóng tiền thấy cả khoản thu của các con mình được phép đóng.
+        List<TuitionCharge> charges = new java.util.ArrayList<>(
+                tuitionChargeRepository.findByParentIdAndStatusOrderByCreatedAtDesc(parentId, TuitionChargeStatus.DUE));
+        if (guardians != null) {
+            List<Integer> payable = guardians.payableStudentIds(parentId);
+            if (!payable.isEmpty()) {
+                var seen = charges.stream().map(TuitionCharge::getId).collect(java.util.stream.Collectors.toSet());
+                tuitionChargeRepository.findByStudentIdInAndStatusOrderByCreatedAtDesc(payable, TuitionChargeStatus.DUE).stream()
+                        .filter(c -> !seen.contains(c.getId())).forEach(charges::add);
+            }
+        }
+        return charges.stream().map(this::toResponse).toList();
     }
 
     @Override
@@ -471,7 +485,9 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private TuitionCharge findOwnedCharge(Integer chargeId, Integer parentId) {
         TuitionCharge charge = tuitionChargeRepository.findById(chargeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tuition charge not found: #" + chargeId));
-        if (!parentId.equals(charge.getParentId())) {
+        boolean guardianMayPay = guardians != null && guardians.has(parentId, charge.getStudentId(),
+                com.moovpark.moovparkbackend.services.GuardianAccessService.Right.PAY);
+        if (!parentId.equals(charge.getParentId()) && !guardianMayPay) {
             throw new ForbiddenException("Charge is outside the caller's scope.");
         }
         return charge;

@@ -22,6 +22,10 @@ public class AppIdentityGuard {
     private final CallerContextService callerContextService;
     private final ParentRepository parentRepository;
 
+    /** Người giám hộ phụ; null trong test dựng tay. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GuardianAccessService guardianAccess;
+
     public Parent requireParent(User user, Integer requestedParentId) {
         if (user == null) {
             throw new ForbiddenException("Authenticated parent is required.");
@@ -30,6 +34,15 @@ public class AppIdentityGuard {
         Integer parentId = callerContextService.requireParent(ctx, requestedParentId);
         return parentRepository.findById(parentId)
                 .orElseThrow(() -> new ForbiddenException("Only parents may access this resource."));
+    }
+
+    /** Như {@link #requireChild} nhưng đòi thêm một quyền cụ thể (đón, đóng tiền…) — người giám hộ chính luôn đủ quyền. */
+    public Student requireChildWith(Parent parent, Integer studentId, GuardianAccessService.Right right) {
+        Student student = requireChild(parent, studentId);
+        if (guardianAccess != null && !guardianAccess.has(parent.getId(), student, right)) {
+            throw new ForbiddenException("You do not have the " + right + " permission for this child.");
+        }
+        return student;
     }
 
     public Student requireChild(Parent parent, Integer studentId) {

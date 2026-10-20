@@ -28,7 +28,12 @@ public class AppDataExportController {
     @GetMapping("/api/app/students/{studentId}/data-export")
     @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<Map<String, Object>> export(@PathVariable Integer studentId, @AuthenticationPrincipal User user) {
-        identityGuard.requireChild(identityGuard.requireParent(user, null), studentId);
+        var parent = identityGuard.requireParent(user, null);
+        var student = identityGuard.requireChild(parent, studentId);
+        // Xuất toàn bộ dữ liệu của con là quyền của người giám hộ chính, không phải người giám hộ phụ.
+        if (!parent.getId().equals(student.getParentId())) {
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException("Only the primary guardian can export the child's data.");
+        }
         return ResponseEntity.ok()
                 .header("Content-Disposition", "attachment; filename=student-" + studentId + "-data.json")
                 .body(exportService.export(studentId));
