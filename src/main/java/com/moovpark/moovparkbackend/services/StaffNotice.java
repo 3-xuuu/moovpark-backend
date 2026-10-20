@@ -21,6 +21,9 @@ public enum StaffNotice {
     /** Lead từ form/fanpage rơi vào phễu, chưa ai nhận. */
     LEAD_UNCLAIMED,
 
+    /** Phụ huynh đã có lead quay lại qua một kênh khác (A1-01); subject = tên phụ huynh. */
+    LEAD_RETURNED,
+
     /** Khách chat AI cần người thật tư vấn (đòi gặp nhân viên / AI không trả lời được). subject = lý do. */
     AI_HANDOFF,
 
@@ -99,6 +102,16 @@ public enum StaffNotice {
                 case "ms" -> "Prospek baharu belum ada penyelia";
                 case "zh" -> "有新的意向客户尚未分配";
                 default -> "New lead waiting to be claimed";
+            };
+            case LEAD_RETURNED -> switch (safe(lang)) {
+                case "vi" -> "Phụ huynh đã có lead vừa liên hệ lại";
+                case "th" -> "ผู้ปกครองที่มีอยู่ในระบบติดต่อกลับมาอีกครั้ง";
+                case "id" -> "Orang tua yang sudah ada kembali menghubungi";
+                case "ms" -> "Ibu bapa sedia ada menghubungi semula";
+                case "zh" -> "已有意向客户再次联系";
+                case "fr" -> "Un parent déjà en contact vous a recontacté";
+                case "es" -> "Una familia ya registrada ha vuelto a contactar";
+                default -> "An existing lead got in touch again";
             };
             case AI_HANDOFF -> switch (safe(lang)) {
                 case "vi" -> "Khách chat AI cần tư vấn trực tiếp";

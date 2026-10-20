@@ -249,6 +249,12 @@ public class LeadServiceImpl implements LeadService {
         if (assignee == null && ctx.isSales()) {
             assignee = ctx.staffId();
         }
+        // A1-01/Q20: phụ huynh đã có lead mở (hoặc LOST) trong chuỗi thì không tạo lead thứ hai — ghi nhận lần liên hệ
+        // này vào lead cũ và trả lead cũ.
+        Lead returning = reuseExistingLead(ownerPartnerId, request.parentEmail(), request.parentPhone(),
+                "MANUAL", leadContactSummary(request.note(), request.interests()), ctx.staffId());
+        if (returning != null) return toResponse(returning);
+
         Staff assigneeStaff = assignee != null ? requireSalesInScope(ctx, assignee) : null;
         Integer assignedPartnerId = assigneeStaff != null ? assigneeStaff.getPartnerId() : ownerPartnerId;
 
@@ -808,6 +814,17 @@ public class LeadServiceImpl implements LeadService {
             ownerPartnerId = branch.getId();
         }
 
+        LeadSource webSource = parseSource(request.source(), LeadSource.WEB_FORM);
+        Lead returning = reuseExistingLead(ownerPartnerId, request.parentEmail(), request.parentPhone(),
+                webSource.name(), leadContactSummary(request.note(), request.interests()), null);
+        if (returning != null) {
+            if (returning.getChildName() == null || returning.getChildName().isBlank()) {
+                returning.setChildName(request.childName());
+                leadRepository.save(returning);
+            }
+            return returning.getId();
+        }
+
         Lead lead = Lead.builder()
                 .partnerId(ownerPartnerId)
                 .sourcePartnerId(ownerPartnerId)
@@ -837,6 +854,9 @@ public class LeadServiceImpl implements LeadService {
         if (!partnerRepository.existsById(ownerPartnerId)) {
             throw new ResourceNotFoundException("Partner not found: " + ownerPartnerId);
         }
+        Lead returning = reuseExistingLead(ownerPartnerId, parentEmail, parentPhone, LeadSource.WEB_FORM.name(),
+                "[GROWTH_PROFILE] Approved profile #" + profileId + " · Course consultation: " + courseTitle, null);
+        if (returning != null) return returning.getId();
         Lead lead = Lead.builder()
                 .partnerId(ownerPartnerId)
                 .sourcePartnerId(ownerPartnerId)
@@ -1210,6 +1230,62 @@ public class LeadServiceImpl implements LeadService {
                 .map(Partner::getParentId)
                 .map(ctx.partnerId()::equals)
                 .orElse(false);
+    }
+
+    private static String leadContactSummary(String note, String interests) {
+        String n = note == null ? "" : note.trim();
+        String i = interests == null || interests.isBlank() ? "" : "Interests: " + interests.trim();
+        return (n + (n.isEmpty() || i.isEmpty() ? "" : "\n") + i).trim();
+    }
+
+    /**
+     * Chống trùng lead trong cả chuỗi (A1-01/Q20). Tìm lead của cùng phụ huynh (SĐT hoặc email) ở bất kỳ chi nhánh nào của
+     * trung tâm: ưu tiên lead còn mở, sau đó lead LOST (mở lại); lead đã WON bỏ qua vì đã thành học viên, lần hỏi này là nhu
+     * cầu mới. Có thì ghi hoạt động "quay lại qua kênh X", giữ người phụ trách nếu còn làm việc, báo họ.
+     *
+     * @return lead đã dùng lại, hoặc null nếu cần tạo lead mới
+     */
+    private Lead reuseExistingLead(Integer nodeId, String rawEmail, String rawPhone, String via, String detail,
+                                   Integer actorStaffId) {
+        String email = rawEmail == null || rawEmail.isBlank() ? null : rawEmail.trim().toLowerCase();
+        String phone = rawPhone == null || rawPhone.isBlank() ? null : rawPhone.trim();
+        if (email == null && phone == null) return null;
+        Integer rootId = rootOf(nodeId);
+        List<Lead> candidates = leadRepository.findSiblingLeads(rootId, -1, email, phone).stream()
+                .filter(l -> l.getStage() != LeadStage.WON).toList();
+        Lead existing = candidates.stream().filter(l -> l.getStage() != LeadStage.LOST).findFirst()
+                .or(() -> candidates.stream().findFirst()).orElse(null);
+        if (existing == null) return null;
+
+        LocalDateTime now = LocalDateTime.now();
+        activityRepository.save(LeadActivity.builder()
+                .leadId(existing.getId())
+                .actorStaffId(actorStaffId)
+                .type(LeadActivityType.NOTE)
+                .content("Returned via " + via + (detail == null || detail.isBlank() ? "" : ": " + detail))
+                .occurredAt(now)
+                .build());
+        existing.setLastActivityAt(now);
+        if (existing.getStage() == LeadStage.LOST) {
+            // Mở lại; giữ người phụ trách nếu còn làm việc, nếu không trả về hàng chờ chưa gán.
+            LeadStage from = existing.getStage();
+            existing.setStage(LeadStage.NEW);
+            boolean ownerStillActive = existing.getAssignedStaffId() != null
+                    && staffRepository.findById(existing.getAssignedStaffId()).map(Staff::isActive).orElse(false);
+            if (!ownerStillActive) existing.setAssignedStaffId(null);
+            recordEvent(existing, from, LeadStage.NEW, actorStaffId);
+        }
+        leadRepository.save(existing);
+
+        Integer assignee = existing.getAssignedStaffId();
+        if (assignee != null) {
+            staffRepository.findById(assignee).map(Staff::getUserId).filter(Objects::nonNull)
+                    .ifPresent(userId -> notificationService.notifyStaffUser(rootId, userId, StaffNotice.LEAD_RETURNED,
+                            existing.getParentName(), "/pipeline"));
+        } else {
+            notifyUnassignedAtNode(existing);
+        }
+        return existing;
     }
 
     private void recordEvent(Lead lead, LeadStage from, LeadStage to, Integer actorStaffId) {
