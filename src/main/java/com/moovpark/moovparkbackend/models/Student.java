@@ -74,6 +74,22 @@ public class Student extends BaseEntity {
     @Column(name = "date_of_birth")
     private LocalDate dateOfBirth;
 
+    /** Dưới tuổi này không hiển thị CCCD (A13-04/Q38). Chưa biết ngày sinh coi như dưới tuổi: ẩn cho an toàn. */
+    public static final int CCCD_VISIBLE_FROM_AGE = 14;
+
+    /**
+     * CCCD để đưa ra màn hình/API; null với học viên dưới {@value #CCCD_VISIBLE_FROM_AGE} tuổi. Giáo viên và lễ tân
+     * không cần số này để dạy hay điểm danh, và trẻ nhỏ thường chưa có CCCD hợp lệ — dữ liệu dư là rủi ro pháp lý.
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getCccdForDisplay() {
+        if (cccd == null || dateOfBirth == null
+                || java.time.Period.between(dateOfBirth, LocalDate.now()).getYears() < CCCD_VISIBLE_FROM_AGE) {
+            return null;
+        }
+        return cccd;
+    }
+
     @Nationalized
     private String status;
 

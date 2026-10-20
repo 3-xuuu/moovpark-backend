@@ -50,6 +50,21 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Inte
         long getTotal();
     }
 
+    /**
+     * Đơn nghỉ còn ảnh đính kèm của buổi học trước {@code before} trong cây một trung tâm gốc — nguồn cho
+     * {@code LeaveAttachmentRetentionJob} (A13-04). Đơn đã dọn có attachmentUrl null nên không bị quét lại.
+     */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT lr FROM LeaveRequest lr JOIN lr.classSchedule cs
+            WHERE lr.attachmentUrl IS NOT NULL
+              AND (cs.partnerId = :rootId
+                   OR cs.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+              AND cs.date < :before
+            """)
+    List<LeaveRequest> findExpiredAttachmentsInRootScope(
+            @org.springframework.data.repository.query.Param("rootId") Integer rootId,
+            @org.springframework.data.repository.query.Param("before") LocalDate before);
+
     List<LeaveRequest> findByClassScheduleId(Integer classScheduleId);
 
     List<LeaveRequest> findByStudentIdAndStatus(Integer studentId, LeaveRequestStatus status);

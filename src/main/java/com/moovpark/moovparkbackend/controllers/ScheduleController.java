@@ -440,7 +440,7 @@ public class ScheduleController {
                 if (s == null || (effectivePartnerId != null && !effectivePartnerId.equals(s.getRootTenantId()))) continue;
                 students.add(new com.moovpark.moovparkbackend.dto.response.KidsmoovResponses.StudentDto(
                         s.getId(), s.getParentId(), s.getRootTenantId(), s.getFullName(),
-                        s.getGender() == null ? null : s.getGender().name(), s.getCccd(), s.getDateOfBirth(),
+                        s.getGender() == null ? null : s.getGender().name(), s.getCccdForDisplay(), s.getDateOfBirth(),
                         s.getStatus(), s.getDescriptionJson(), java.util.List.of()));
             }
         }
