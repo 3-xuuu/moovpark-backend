@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
@@ -23,6 +25,7 @@ public class EnrollmentNotifier {
     private final ParentRepository parentRepository;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
+    private final NotificationRepository notificationRepository;
 
     public String languageOf(Integer rootTenantId) {
         return tenantLanguageService.uiLangFor(rootTenantId);
@@ -41,6 +44,30 @@ public class EnrollmentNotifier {
                     ParentNotificationI18n.t(lang, titleKey), ParentNotificationI18n.t(lang, bodyKey, bodyArgs), null);
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo ghi danh cho phụ huynh của học viên {}: {}", studentId, ex.getMessage());
+        }
+    }
+
+    /**
+     * Báo lễ tân/nhân viên của chi nhánh một việc cần xử lý về học viên (chuông trong trang quản trị, theo ngôn ngữ của
+     * trung tâm). {@code bodyArgs} đứng sau tên học viên: {0}=tên bé, rồi các tham số truyền vào.
+     */
+    public void toStaffAbout(Integer studentId, Integer partnerId, Integer rootTenantId, String type,
+                             ParentNotificationI18n.Key titleKey, ParentNotificationI18n.Key bodyKey, Object... bodyArgs) {
+        try {
+            Student student = studentRepository.findById(studentId).orElse(null);
+            String lang = languageOf(rootTenantId);
+            Object[] args = new Object[bodyArgs.length + 1];
+            args[0] = student == null || student.getFullName() == null ? "#" + studentId : student.getFullName();
+            System.arraycopy(bodyArgs, 0, args, 1, bodyArgs.length);
+            notificationRepository.save(Notification.builder()
+                    .partnerId(partnerId)
+                    .title(ParentNotificationI18n.t(lang, titleKey))
+                    .message(ParentNotificationI18n.t(lang, bodyKey, args))
+                    .type(type)
+                    .createdAt(java.time.LocalDateTime.now())
+                    .build());
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo cho nhân viên về học viên {}: {}", studentId, ex.getMessage());
         }
     }
 }

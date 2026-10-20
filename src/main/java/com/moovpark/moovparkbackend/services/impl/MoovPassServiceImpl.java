@@ -571,7 +571,7 @@ public class MoovPassServiceImpl implements MoovPassService {
             return failure(msg);
         }
 
-        if (key.isUsageExpired()) {
+        if (key.isUsageExpired() && !withinDebtAllowance(key)) {
             return failure("No remaining sessions for this class pass.");
         }
 
@@ -732,6 +732,15 @@ public class MoovPassServiceImpl implements MoovPassService {
                 key.getFirstScanAt(),
                 key.getExpirationAtByTime()
         );
+    }
+
+    /**
+     * A3-01/Q2: thẻ buổi học hết buổi vẫn quét được khi số nợ chưa quá {@code attendance.maxDebtSessions} — cùng giới hạn
+     * với điểm danh của giáo viên, để cổng và lớp không lệch nhau (trước đây giáo viên cho vào còn cổng chặn).
+     */
+    private boolean withinDebtAllowance(MoovPassKey key) {
+        return key.getPassType() == 3 && key.getStudentId() != null && key.getClassId() != null
+                && key.getRemainingSessions() > -sessionLedgerService.maxDebtSessions(key.getClassId());
     }
 
     private MoovPassResponses.CheckInResult failure(String message) {

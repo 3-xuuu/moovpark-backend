@@ -17,6 +17,10 @@ public interface SessionLedgerRepository extends JpaRepository<SessionLedgerEntr
     @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e WHERE e.moovPassKeyId = :keyId")
     long balanceOfKey(@Param("keyId") Integer keyId);
 
+    /** Học viên có được cấp buổi (mua / nhận chuyển) ở lớp này không — chỉ khi có mới áp giới hạn nợ buổi. */
+    boolean existsByStudentIdAndClassIdAndEntryTypeIn(Integer studentId, Integer classId,
+                                                      java.util.Collection<com.moovpark.moovparkbackend.models.enums.LedgerEntryType> types);
+
     /** Số dư của học viên ở một lớp, mọi thẻ cộng lại (kể cả bút toán không gắn thẻ). */
     @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e WHERE e.studentId = :studentId AND e.classId = :classId")
     long balanceOfEnrollment(@Param("studentId") Integer studentId, @Param("classId") Integer classId);

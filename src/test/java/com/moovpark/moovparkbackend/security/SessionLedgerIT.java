@@ -194,6 +194,93 @@ class SessionLedgerIT extends RoleAuditTestSupport {
         assertThat(s.remaining()).isEqualTo(10);
     }
 
+    @Autowired com.moovpark.moovparkbackend.repositories.NotificationRepository notificationRepository;
+
+    private ClassSchedule extraSession(Setup s) {
+        return scheduleOf(s.clazz, s.teacherId, s.root.getId());
+    }
+
+    private String errorCode(Runnable action) {
+        try {
+            action.run();
+        } catch (com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            return ex.getErrorCode();
+        }
+        return null;
+    }
+
+    @Test
+    @DisplayName("A3-01: hết buổi đã đóng vẫn học nợ tối đa 2 buổi, mỗi buổi nợ báo lễ tân; buổi thứ 3 bị chặn; nạp thêm trừ nợ trước")
+    void studentMayOweUpToTwoSessions() {
+        Setup s = new Setup(1);
+        ClassSchedule second = extraSession(s);
+        ClassSchedule third = extraSession(s);
+        ClassSchedule fourth = extraSession(s);
+
+        s.teacherMarks("PRESENT");
+        assertThat(s.remaining()).isZero();
+        attendanceService.recordAttendance(second.getId(), s.student.getId(), s.teacherId, "PRESENT", null);
+        attendanceService.recordAttendance(third.getId(), s.student.getId(), s.teacherId, "PRESENT", null);
+        assertThat(s.remaining()).isEqualTo(-2);
+
+        assertThat(errorCode(() -> attendanceService.recordAttendance(fourth.getId(), s.student.getId(), s.teacherId,
+                "PRESENT", null))).isEqualTo("SESSION_DEBT_LIMIT");
+        assertThat(s.remaining()).as("buổi bị chặn không được ghi").isEqualTo(-2);
+        assertThat(notificationRepository.findAll().stream()
+                .filter(n -> "session_debt".equals(n.getType()) && s.root.getId().equals(n.getPartnerId())).count())
+                .as("một thông báo cho mỗi buổi nợ").isEqualTo(2);
+
+        var key = keyRepository.findById(s.key.getId()).orElseThrow();
+        key.addSessions(5);
+        keyRepository.save(key);
+        ledger.recordPurchase(key, 5, "TEST_TOPUP", null, null);
+        assertThat(s.remaining()).as("nạp 5 buổi trừ 2 buổi nợ trước").isEqualTo(3);
+        attendanceService.recordAttendance(fourth.getId(), s.student.getId(), s.teacherId, "PRESENT", null);
+        assertThat(s.remaining()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("A3-01: học viên chưa từng có buổi được cấp (không dùng thẻ) không bị giới hạn nợ")
+    void untrackedStudentIsNotLimited() {
+        Partner root = rootCenter("L2free");
+        User teacherUser = teacherOf(root);
+        Integer teacherId = teacherIdOf(teacherUser);
+        ClassEntity clazz = classOf(root);
+        clazz.setTeacherId(teacherId);
+        classRepository.save(clazz);
+        Student student = studentOf(root, null);
+        enrollStudent(student, clazz);
+        for (int i = 0; i < 4; i++) {
+            ClassSchedule cs = scheduleOf(clazz, teacherId, root.getId());
+            attendanceService.recordAttendance(cs.getId(), student.getId(), teacherId, "PRESENT", null);
+        }
+
+        assertThat(ledger.balanceOfEnrollment(student.getId(), clazz.getId())).isEqualTo(-4);
+    }
+
+    @Test
+    @DisplayName("A3-01: cổng vẫn cho quét khi hết buổi nhưng còn trong hạn nợ; chặn khi nợ đã đủ 2 buổi")
+    void gateAllowsDebtUntilTheLimit() {
+        Setup s = new Setup(1);
+        User gateStaff = staffOf(s.root, StaffRole.RECEPTION);
+        Integer staffId = staffRepository.findAll().stream()
+                .filter(st -> gateStaff.getId().equals(st.getUserId())).findFirst().orElseThrow().getId();
+        s.teacherMarks("PRESENT");
+        assertThat(s.remaining()).isZero();
+
+        // Buổi thứ hai trong ngày: quét cổng ghi nợ 1 buổi thay vì bị chặn như trước.
+        ClassSchedule second = extraSession(s);
+        var scan = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
+        assertThat(scan.success()).as(scan.message()).isTrue();
+        assertThat(s.remaining()).isEqualTo(-1);
+
+        ClassSchedule third = extraSession(s);
+        attendanceService.recordAttendance(third.getId(), s.student.getId(), s.teacherId, "PRESENT", null);
+        assertThat(s.remaining()).isEqualTo(-2);
+        var blocked = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
+        assertThat(blocked.success()).isFalse();
+    }
+
     @Test
     @DisplayName("H3: chưa có policy thì vắng không tiêu buổi (fallback cấu hình app)")
     void absenceDoesNotConsumeWithoutPolicy() {

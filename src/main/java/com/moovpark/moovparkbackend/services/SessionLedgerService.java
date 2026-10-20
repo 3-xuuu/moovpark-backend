@@ -5,7 +5,9 @@ import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -38,6 +40,7 @@ public class SessionLedgerService {
     private final AcademicPolicyService academicPolicies;
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
+    private final EnrollmentNotifier notifier;
 
     /**
      * Vắng không phép có tính một buổi không. Plan Q3 đề xuất mặc định "có tính", nhưng đó là đổi hành vi với phụ huynh
@@ -46,6 +49,10 @@ public class SessionLedgerService {
      */
     @Value("${app.attendance.absence-consumes-session:false}")
     private boolean absenceConsumesSession;
+
+    /** Q2: số buổi tối đa được học nợ khi đã dùng hết buổi đã đóng; vượt thì chặn điểm danh và quét cổng. Chính sách {@code attendance.maxDebtSessions} ghi đè. */
+    @Value("${app.attendance.max-debt-sessions:2}")
+    private int defaultMaxDebtSessions;
 
     /**
      * Ghi bút toán mua / nạp buổi cho một thẻ mà caller đã tự cộng vào {@code remaining_sessions} (thẻ mới phát hành
@@ -86,6 +93,16 @@ public class SessionLedgerService {
         int delta = (int) (desired - current);
         if (delta == 0) return 0;
 
+        // A3-01: học viên đã được cấp buổi (có mua/nhận chuyển) chỉ được nợ tối đa N buổi; học viên chưa từng có thẻ
+        // (trung tâm không dùng thẻ cho lớp này) giữ cách cũ: không giới hạn.
+        long balanceBefore = ledgerRepository.balanceOfEnrollment(studentId, classId);
+        boolean tracked = delta < 0 && ledgerRepository.existsByStudentIdAndClassIdAndEntryTypeIn(
+                studentId, classId, List.of(LedgerEntryType.PURCHASE, LedgerEntryType.TRANSFER_IN));
+        if (tracked && balanceBefore + delta < -maxDebtSessions(classId)) {
+            throw new BusinessException("SESSION_DEBT_LIMIT",
+                    "The student has used all paid sessions and reached the debt limit; top up before attending.");
+        }
+
         // Thẻ theo buổi còn hiệu lực mới nhất của (học viên, lớp). Học viên chỉ có một thẻ sống tại một thời điểm
         // (đăng ký lại sau khi nghỉ khoá thẻ cũ), nên hoàn buổi cũng rơi đúng thẻ đã bị trừ trong thực tế.
         List<MoovPassKey> keys = keyRepository.findLiveSessionKeysForUpdate(studentId, classId);
@@ -112,7 +129,35 @@ public class SessionLedgerService {
             key.setRemainingSessions(key.getRemainingSessions() + delta);
             keyRepository.save(key);
         }
+        if (tracked && balanceBefore + delta < 0) {
+            notifyDebt(studentId, classId, (int) -(balanceBefore + delta));
+        }
         return delta;
+    }
+
+    /** Số buổi tối đa được nợ ở một lớp (Q2): chính sách trung tâm → chi nhánh → khoá, mặc định 2. */
+    @Transactional(readOnly = true)
+    public int maxDebtSessions(Integer classId) {
+        ClassEntity clazz = classId == null ? null : classRepository.findById(classId).orElse(null);
+        if (clazz == null) return Math.max(0, defaultMaxDebtSessions);
+        Integer rootId = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+        if (rootId == null) return Math.max(0, defaultMaxDebtSessions);
+        Integer branchId = rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
+        return Math.max(0, academicPolicies.intValue(rootId, branchId, clazz.getCourseId(), "attendance",
+                "maxDebtSessions", defaultMaxDebtSessions));
+    }
+
+    /** Mỗi buổi học nợ báo phụ huynh và lễ tân của chi nhánh (Q2). Thông báo hỏng không làm hỏng điểm danh. */
+    private void notifyDebt(Integer studentId, Integer classId, int debt) {
+        ClassEntity clazz = classRepository.findById(classId).orElse(null);
+        if (clazz == null) return;
+        Integer rootId = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+        if (rootId == null) return;
+        notifier.toParentOf(studentId, rootId, ParentNotificationI18n.Key.SESSION_DEBT_TITLE,
+                ParentNotificationI18n.Key.SESSION_DEBT_BODY, debt, clazz.getClassName(), maxDebtSessions(classId));
+        notifier.toStaffAbout(studentId, clazz.getPartnerId(), rootId, "session_debt",
+                ParentNotificationI18n.Key.SESSION_DEBT_STAFF_TITLE, ParentNotificationI18n.Key.SESSION_DEBT_STAFF_BODY,
+                clazz.getClassName(), debt);
     }
 
     /**

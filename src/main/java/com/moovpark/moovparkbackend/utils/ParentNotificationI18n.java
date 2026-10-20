@@ -104,6 +104,8 @@ public final class ParentNotificationI18n {
         MAKEUP_EXPIRING_TITLE, MAKEUP_EXPIRING_BODY,
         /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
         LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
+        /** Học nợ buổi (A3-01). Phụ huynh: {0}=số buổi nợ, {1}=lớp, {2}=nợ tối đa. Lễ tân: {0}=tên bé, {1}=lớp, {2}=số buổi nợ. */
+        SESSION_DEBT_TITLE, SESSION_DEBT_BODY, SESSION_DEBT_STAFF_TITLE, SESSION_DEBT_STAFF_BODY,
         /** Chốt kết quả cuối khoá. {0}=lớp. */
         COURSE_RESULT_TITLE, COURSE_COMPLETED_BODY, COURSE_NOT_COMPLETED_BODY,
         /** Đề nghị tái tục. {0}=lớp mới, {1}=hạn giữ chỗ; _EXPIRED: {0}=lớp mới. */
@@ -515,6 +517,42 @@ public final class ParentNotificationI18n {
                 "Kelas %s anak anda tinggal %s sesi. Sila tambah sesi supaya pembelajaran tidak terhenti.",
                 "Il ne reste que %2$s séance(s) à votre enfant dans la classe %1$s. Rechargez pour continuer sans interruption.",
                 "A su hijo/a solo le quedan %2$s sesión(es) en la clase %1$s. Recargue para seguir sin interrupciones.");
+        reg(Key.SESSION_DEBT_TITLE,
+                "Bé đang học nợ buổi",
+                "Your child is attending on credit",
+                "孩子正在欠课学习",
+                "ลูกของคุณเรียนติดค้างคาบ",
+                "Anak Anda belajar dengan sesi tertunggak",
+                "Anak anda belajar dengan sesi tertunggak",
+                "Votre enfant suit des cours à crédit",
+                "Su hijo/a asiste a clase con sesiones pendientes");
+        reg(Key.SESSION_DEBT_BODY,
+                "Bé đang nợ %s buổi của lớp %s (tối đa %s buổi). Hãy nạp thêm buổi để bé tiếp tục học; số buổi nạp sẽ trừ vào phần nợ trước.",
+                "Your child owes %1$s session(s) in class %2$s (limit %3$s). Please top up so lessons can continue; the sessions you add settle the debt first.",
+                "孩子在 %2$s 班欠 %1$s 节课（上限 %3$s 节）。请续费以继续上课，新增课时将先抵扣欠课。",
+                "ลูกของคุณติดค้าง %1$s คาบในชั้นเรียน %2$s (สูงสุด %3$s คาบ) กรุณาเติมคาบเพื่อเรียนต่อ คาบที่เติมจะหักยอดค้างก่อน",
+                "Anak Anda menunggak %1$s sesi di kelas %2$s (batas %3$s). Silakan isi ulang agar belajar berlanjut; sesi yang ditambahkan melunasi tunggakan terlebih dahulu.",
+                "Anak anda menunggak %1$s sesi di kelas %2$s (had %3$s). Sila tambah sesi supaya pembelajaran diteruskan; sesi tambahan akan menyelesaikan tunggakan dahulu.",
+                "Votre enfant doit %1$s séance(s) dans la classe %2$s (limite %3$s). Rechargez pour continuer ; les séances ajoutées règlent d'abord la dette.",
+                "Su hijo/a debe %1$s sesión(es) en la clase %2$s (límite %3$s). Recargue para continuar; las sesiones añadidas saldan primero la deuda.");
+        reg(Key.SESSION_DEBT_STAFF_TITLE,
+                "Học viên học nợ buổi",
+                "Student attending on credit",
+                "学员欠课学习",
+                "นักเรียนเรียนติดค้างคาบ",
+                "Siswa belajar dengan sesi tertunggak",
+                "Pelajar belajar dengan sesi tertunggak",
+                "Élève en cours à crédit",
+                "Alumno con sesiones pendientes");
+        reg(Key.SESSION_DEBT_STAFF_BODY,
+                "%1$s đang nợ %3$s buổi lớp %2$s (đã dùng hết buổi đã đóng). Liên hệ phụ huynh để nạp thêm.",
+                "%1$s owes %3$s session(s) in class %2$s (paid sessions used up). Contact the parent to top up.",
+                "%1$s 在 %2$s 班欠 %3$s 节课（已付课时用完）。请联系家长续费。",
+                "%1$s ติดค้าง %3$s คาบในชั้นเรียน %2$s (ใช้คาบที่ชำระครบแล้ว) กรุณาติดต่อผู้ปกครองเพื่อเติมคาบ",
+                "%1$s menunggak %3$s sesi di kelas %2$s (sesi yang dibayar sudah habis). Hubungi orang tua untuk mengisi ulang.",
+                "%1$s menunggak %3$s sesi di kelas %2$s (sesi berbayar telah habis). Hubungi ibu bapa untuk menambah sesi.",
+                "%1$s doit %3$s séance(s) dans la classe %2$s (séances payées épuisées). Contactez le parent pour recharger.",
+                "%1$s debe %3$s sesión(es) en la clase %2$s (sesiones pagadas agotadas). Contacte a la familia para recargar.");
         reg(Key.ADMISSION_TRIAL_BOOKED_TITLE,
                 "Đã đặt học thử",
                 "Trial class booked",
