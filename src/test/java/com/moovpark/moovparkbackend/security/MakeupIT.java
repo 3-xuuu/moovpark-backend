@@ -175,6 +175,39 @@ class MakeupIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("A4-05: hạn học bù = ngày muộn hơn giữa bế giảng và ngày nghỉ + 30 ngày")
+    void expiryIsTheLaterOfClassEndAndThirtyDays() {
+        Setup nearEnd = new Setup();
+        ClassSchedule leaveDay = scheduleAt(nearEnd.home, nearEnd.teacherId, nearEnd.root, LocalDateTime.now().plusDays(3));
+        nearEnd.home.setEndDate(leaveDay.getDate().plusDays(2)); // lớp kết thúc 2 ngày sau buổi nghỉ
+        classRepository.save(nearEnd.home);
+        approvedLeave(nearEnd, leaveDay);
+        assertThat(rightsOf(nearEnd.student).get(0).getExpiresOn()).isEqualTo(leaveDay.getDate().plusDays(30));
+
+        Setup longCourse = new Setup();
+        ClassSchedule other = scheduleAt(longCourse.home, longCourse.teacherId, longCourse.root, LocalDateTime.now().plusDays(3));
+        longCourse.home.setEndDate(other.getDate().plusDays(90));
+        classRepository.save(longCourse.home);
+        approvedLeave(longCourse, other);
+        assertThat(rightsOf(longCourse.student).get(0).getExpiresOn()).isEqualTo(other.getDate().plusDays(90));
+    }
+
+    @Test
+    @DisplayName("A4-05: bảo lưu dừng đồng hồ hạn học bù — quyền chưa đặt được dời đúng số ngày bảo lưu")
+    void freezePausesTheMakeupClock() {
+        Setup s = new Setup();
+        approvedLeave(s, scheduleAt(s.home, s.teacherId, s.root, LocalDateTime.now().plusDays(3)));
+        LocalDate before = rightsOf(s.student).get(0).getExpiresOn();
+        LocalDate today = tenantClock.today(s.root.getId());
+
+        int extended = makeupService.extendForFreeze(s.student.getId(), s.home.getId(), today.minusDays(10), today);
+
+        assertThat(extended).isEqualTo(1);
+        assertThat(rightsOf(s.student).get(0).getExpiresOn()).isEqualTo(before.plusDays(10));
+        assertThat(makeupService.extendForFreeze(s.student.getId(), s.home.getId(), today, today)).isZero();
+    }
+
+    @Test
     @DisplayName("L2: tối đa 2 quyền học bù do nghỉ có phép mỗi ghi danh; buổi trung tâm huỷ không bị giới hạn")
     void excusedGrantsAreCappedButCentreCancellationsAreNot() {
         Setup s = new Setup();

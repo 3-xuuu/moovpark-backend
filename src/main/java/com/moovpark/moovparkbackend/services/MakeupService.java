@@ -129,8 +129,10 @@ public class MakeupService {
         if (enrollment == null || enrollment.getStatus() != EnrollmentStatus.ACTIVE) return Optional.empty();
         if (rightRepository.existsByStudentIdAndSourceScheduleId(studentId, schedule.getId())) return Optional.empty();
         LocalDate date = schedule.getDate();
-        LocalDate expiresOn = clazz.getEndDate() != null && clazz.getEndDate().isAfter(date)
-                ? clazz.getEndDate() : date.plusDays(policyExpiryDays);
+        // A4-05/Q11: hạn = ngày muộn hơn giữa ngày bế giảng và ngày nghỉ + N ngày. Trước đây nghỉ sát cuối khoá chỉ còn 1–2 ngày.
+        LocalDate byPolicy = date.plusDays(policyExpiryDays);
+        LocalDate expiresOn = clazz.getEndDate() != null && clazz.getEndDate().isAfter(byPolicy)
+                ? clazz.getEndDate() : byPolicy;
         MakeupRight right = rightRepository.save(MakeupRight.builder()
                 .studentId(studentId).homeClassId(clazz.getId()).partnerId(clazz.getPartnerId())
                 .source(source).sourceScheduleId(schedule.getId()).expiresOn(expiresOn).build());
@@ -330,6 +332,32 @@ public class MakeupService {
 
     // ───────────────────────────── dọn dẹp ─────────────────────────────
 
+    /**
+     * Bảo lưu xong (A4-05/Q11): dừng đồng hồ hạn học bù trong thời gian bảo lưu, tức dời hạn các quyền chưa đặt thêm đúng số
+     * ngày đã bảo lưu. Tắt bằng chính sách {@code makeup.pauseOnFreeze=false}.
+     *
+     * @return số quyền được dời hạn
+     */
+    @Transactional
+    public int extendForFreeze(Integer studentId, Integer classId, LocalDate frozenFrom, LocalDate resumedOn) {
+        if (frozenFrom == null || resumedOn == null || !resumedOn.isAfter(frozenFrom)) return 0;
+        ClassEntity home = classRepository.findById(classId).orElse(null);
+        if (home == null) return 0;
+        Integer rootId = rootOf(home);
+        Integer branchId = rootId != null && rootId.equals(home.getPartnerId()) ? null : home.getPartnerId();
+        if (!academicPolicies.boolValue(rootId, branchId, home.getCourseId(), "makeup", "pauseOnFreeze", true)) return 0;
+        long days = java.time.temporal.ChronoUnit.DAYS.between(frozenFrom, resumedOn);
+        int extended = 0;
+        for (MakeupRight right : rightRepository.findLiveByEnrollment(studentId, classId)) {
+            if (right.getStatus() != MakeupRightStatus.AVAILABLE) continue;
+            right.setExpiresOn(right.getExpiresOn().plusDays(days));
+            right.setExpiryRemindedAt(null);
+            rightRepository.save(right);
+            extended++;
+        }
+        return extended;
+    }
+
     /** Học viên rời lớp gốc (nghỉ / chuyển lớp): các quyền còn sống không còn nghĩa. */
     @Transactional
     public int cancelLiveRights(Integer studentId, Integer classId) {
@@ -343,7 +371,8 @@ public class MakeupService {
     @Transactional
     public boolean expire(Integer rightId) {
         MakeupRight right = rightRepository.findByIdForUpdate(rightId).orElse(null);
-        if (right == null || !right.isLive() || !right.getExpiresOn().isBefore(LocalDate.now())) return false;
+        // Ngày hết hạn là ngày của trung tâm (trung tâm ở múi giờ âm không bị hết hạn trước nửa đêm ngày cuối).
+        if (right == null || !right.isLive() || !right.getExpiresOn().isBefore(clock.today(right.getPartnerId()))) return false;
         right.setStatus(MakeupRightStatus.EXPIRED);
         rightRepository.save(right);
         return true;

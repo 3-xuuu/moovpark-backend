@@ -70,6 +70,7 @@ public class EnrollmentChangeService {
     private final EnrollmentNotifier notifier;
     private final MakeupService makeupService;
     private final AcademicPolicyService academicPolicies;
+    private final TenantClock clock;
 
     /** Hạn bảo lưu tối đa (ngày); 0 = không giới hạn. Tham số theo code cho tới khi có chính sách học vụ theo trung tâm. */
     @Value("${app.enrollment.freeze-max-days:90}")
@@ -179,8 +180,12 @@ public class EnrollmentChangeService {
             throw new IllegalStateException("This student is not on hold in this class.");
         }
         assertSeat(clazz, request.capacityOverrideReason(), owner);
+        // Mốc bảo lưu phải đọc trước khi mở lại: reactivate() ghi đè statusChangedAt.
+        java.time.LocalDate frozenFrom = sc.getStatusChangedAt() == null ? null
+                : clock.toLocal(clazz.getPartnerId(), sc.getStatusChangedAt()).toLocalDate();
         enrollmentService.unfreeze(request.studentId(), clazz.getId(), actorUserId);
         restoreKeys(request.studentId(), clazz.getId(), MoovPassKey.REVOKE_REASON_FROZEN);
+        makeupService.extendForFreeze(request.studentId(), clazz.getId(), frozenFrom, clock.today(clazz.getPartnerId()));
         return result(request.studentId(), clazz.getId(), null);
     }
 
