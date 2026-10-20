@@ -52,7 +52,7 @@ class ClassOccupancyServiceTest {
 
     @Test
     void permanentSeatsAreActiveStudentsPaidOrdersOffersAndRenewalHolds() {
-        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10L);
+        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10);
         when(registrations.countByClassIdAndStatus(CLASS_ID, RegistrationStatus.PAID)).thenReturn(1L);
         when(registrations.countLiveOffersByClassId(any(), any())).thenReturn(2L);
         when(renewals.countLiveByToClassId(any(), any())).thenReturn(3L);
@@ -63,7 +63,7 @@ class ClassOccupancyServiceTest {
     @Test
     void aSessionAddsMakeupsAndTrialsOnTopOfThePermanentSeats() {
         // Lớp 12 chỗ, 10 bé đang học, 2 học thử và 2 học bù vào buổi 7 → 14 bé: buổi đã vượt sĩ số 2 chỗ.
-        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10L);
+        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10);
         when(trials.countHeldBySchedule(SCHEDULE_ID)).thenReturn(2L);
         when(makeups.countBookedForSchedule(SCHEDULE_ID)).thenReturn(2L);
 
@@ -73,7 +73,7 @@ class ClassOccupancyServiceTest {
 
     @Test
     void trialsAreIgnoredWhenThePolicyDoesNotCountThem() {
-        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10L);
+        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10);
         when(trials.countHeldBySchedule(SCHEDULE_ID)).thenReturn(2L);
         when(makeups.countBookedForSchedule(SCHEDULE_ID)).thenReturn(1L);
 
@@ -83,7 +83,7 @@ class ClassOccupancyServiceTest {
     @Test
     void aMakeupSeesTheSeatsHeldForPendingPayments() {
         // Trước đây học bù không đếm đơn giữ chỗ nên lấp vào chỗ đang giữ cho phụ huynh chưa trả tiền.
-        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10L);
+        when(students.countActiveByClassId(CLASS_ID)).thenReturn(10);
         when(registrations.countByClassIdAndStatus(CLASS_ID, RegistrationStatus.PAID)).thenReturn(2L);
 
         assertThat(occupancy.sessionSeatsLeft(schedule(), classOf(12), true)).isZero();
