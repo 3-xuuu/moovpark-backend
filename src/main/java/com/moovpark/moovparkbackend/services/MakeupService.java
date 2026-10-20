@@ -60,6 +60,7 @@ public class MakeupService {
     private final TenantClock clock;
     private final AcademicPolicyService academicPolicies;
     private final ClassOccupancyService classOccupancy;
+    private final EnrollmentTerms enrollmentTerms;
 
     @Value("${app.makeup.enabled:true}")
     private boolean enabled;
@@ -86,7 +87,7 @@ public class MakeupService {
         if (schedule == null || schedule.getClassId() == null) return Optional.empty();
         ClassEntity clazz = classRepository.findById(schedule.getClassId()).orElse(null);
         if (clazz == null) return Optional.empty();
-        MakeupPolicy policy = policyFor(clazz);
+        MakeupPolicy policy = policyFor(clazz, leave.getStudentId());
         if (!policy.enabled()) return Optional.empty();
         // createdAt do máy chủ ghi (UTC); giờ học là giờ treo tường của trung tâm → đổi cùng một hệ trước khi so.
         Integer node = schedule.getPartnerId();
@@ -112,11 +113,12 @@ public class MakeupService {
         if (schedule == null || schedule.getClassId() == null) return 0;
         ClassEntity clazz = classRepository.findById(schedule.getClassId()).orElse(null);
         if (clazz == null) return 0;
-        MakeupPolicy policy = policyFor(clazz);
-        if (!policy.enabled()) return 0;
         int granted = 0;
         for (StudentClass sc : studentClassRepository.findByClassId(schedule.getClassId())) {
-            if (sc.getStatus() == EnrollmentStatus.ACTIVE
+            if (sc.getStatus() != EnrollmentStatus.ACTIVE) continue;
+            // C3: mỗi học viên theo điều khoản lúc đăng ký của chính mình.
+            MakeupPolicy policy = policyFor(clazz, sc.getStudentId());
+            if (policy.enabled()
                     && grant(sc.getStudentId(), schedule, clazz, policy.expiryDays(), MakeupRightSource.CENTER_CANCELLED).isPresent()) {
                 granted++;
             }
@@ -413,14 +415,15 @@ public class MakeupService {
         return partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
     }
 
-    private MakeupPolicy policyFor(ClassEntity clazz) {
+    private MakeupPolicy policyFor(ClassEntity clazz, Integer studentId) {
         Integer rootId = rootOf(clazz);
         Integer branchId = rootId != null && rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
+        var terms = enrollmentTerms.of(studentId, clazz.getId(), rootId, branchId, clazz.getCourseId());
         return new MakeupPolicy(
-                academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(), "makeup", "enabled", enabled),
-                academicPolicies.intValue(rootId, branchId, clazz.getCourseId(), "makeup", "noticeHours", excusedNoticeHours),
-                academicPolicies.intValue(rootId, branchId, clazz.getCourseId(), "makeup", "expiryDays", expiryDays),
-                academicPolicies.intValue(rootId, branchId, clazz.getCourseId(), "makeup", "maxPerTerm", maxPerEnrollment));
+                terms.boolValue("makeup", "enabled", enabled),
+                terms.intValue("makeup", "noticeHours", excusedNoticeHours),
+                terms.intValue("makeup", "expiryDays", expiryDays),
+                terms.intValue("makeup", "maxPerTerm", maxPerEnrollment));
     }
 
     private record MakeupPolicy(boolean enabled, int noticeHours, int expiryDays, int maxPerEnrollment) {}

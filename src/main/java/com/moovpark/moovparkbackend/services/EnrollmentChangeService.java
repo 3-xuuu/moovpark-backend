@@ -71,6 +71,7 @@ public class EnrollmentChangeService {
     private final MakeupService makeupService;
     private final AcademicPolicyService academicPolicies;
     private final TenantClock clock;
+    private final EnrollmentTerms enrollmentTerms;
 
     /** Hạn bảo lưu tối đa (ngày); 0 = không giới hạn. Tham số theo code cho tới khi có chính sách học vụ theo trung tâm. */
     @Value("${app.enrollment.freeze-max-days:90}")
@@ -114,10 +115,10 @@ public class EnrollmentChangeService {
      */
     private LocalDate freezeEnd(FreezeRequest request, ClassEntity clazz, Integer rootTenantId, Integer branchId,
                                 boolean owner, LocalDate today) {
-        int policyMaxDays = academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
-                "freeze", "maxDays", freezeMaxDays);
-        int policyMaxTimes = academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
-                "freeze", "maxTimes", freezeMaxTimes);
+        // A11-02/C3: giới hạn bảo lưu theo điều khoản lúc đăng ký của ghi danh này, không theo chính sách hiện hành.
+        EnrollmentTerms.View terms = enrollmentTerms.of(request.studentId(), clazz.getId(), rootTenantId, branchId, clazz.getCourseId());
+        int policyMaxDays = terms.intValue("freeze", "maxDays", freezeMaxDays);
+        int policyMaxTimes = terms.intValue("freeze", "maxTimes", freezeMaxTimes);
         LocalDate until = request.frozenUntil();
         LocalDate latest = policyMaxDays > 0 ? today.plusDays(policyMaxDays) : null;
         if (until == null) until = latest;
@@ -303,13 +304,13 @@ public class EnrollmentChangeService {
         if (paidSessions <= 0) paidSessions = total;
         int paidUsed = Math.min(used, paidSessions);
         int paidRemaining = Math.min(remaining, paidSessions - paidUsed);
+        // A11-02/C3: tín dụng rút lớp theo điều khoản phụ huynh đã chấp nhận lúc đăng ký (bản chụp của đơn).
+        EnrollmentTerms.View terms = enrollmentTerms.of(studentId, clazz.getId(), rootTenantId, branchId, clazz.getCourseId());
         return new ExitFacts(clazz, sc, registration, total, used, remaining, paid,
                 exitPolicy.valuePerSession(paid, paidSessions),
                 exitPolicy.suggest(paid, paidSessions, paidUsed, paidRemaining,
-                        academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
-                                "withdrawal", "creditMinRemainingPercent", exitPolicy.defaultCreditMinRemainingPercent()),
-                        academicPolicies.intValue(rootTenantId, branchId, clazz.getCourseId(),
-                                "withdrawal", "adminFeePercent", exitPolicy.defaultAdminFeePercent())),
+                        terms.intValue("withdrawal", "creditMinRemainingPercent", exitPolicy.defaultCreditMinRemainingPercent()),
+                        terms.intValue("withdrawal", "adminFeePercent", exitPolicy.defaultAdminFeePercent())),
                 paidSessions, paidRemaining, keyIds);
     }
 

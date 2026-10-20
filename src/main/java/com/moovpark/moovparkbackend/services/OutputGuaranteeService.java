@@ -61,23 +61,28 @@ public class OutputGuaranteeService {
     private final TenantLanguageService tenantLanguageService;
     private final TenantClock clock;
     private final HomeworkStatsService homeworkStats;
+    private final EnrollmentTerms enrollmentTerms;
 
     /** Điều kiện của cam kết theo policy của lớp; {@code enabled=false} khi khoá không bật cam kết. */
     record Terms(boolean enabled, int minAttendancePct, int minHomeworkPct, List<String> requiredCodes,
                  int deadlineMonths, int retakeValidDays) {}
 
     Terms termsFor(ClassEntity clazz, Integer rootId) {
+        return termsFor(clazz, rootId, null);
+    }
+
+    /** Điều kiện cam kết của MỘT học viên: theo điều khoản lúc đăng ký của ghi danh, không theo chính sách hiện hành (A7-02). */
+    Terms termsFor(ClassEntity clazz, Integer rootId, Integer studentId) {
         Integer branch = branchOf(clazz, rootId);
-        Integer course = clazz.getCourseId();
-        boolean enabled = academicPolicies.boolValue(rootId, branch, course, "guarantee", "enabled", false);
-        int completionMin = academicPolicies.intValue(rootId, branch, course, "completion", "minAttendancePct",
-                ClassEndService.DEFAULT_MIN_ATTENDANCE_PCT);
+        var terms = enrollmentTerms.of(studentId, clazz.getId(), rootId, branch, clazz.getCourseId());
+        boolean enabled = terms.boolValue("guarantee", "enabled", false);
+        int completionMin = terms.intValue("completion", "minAttendancePct", ClassEndService.DEFAULT_MIN_ATTENDANCE_PCT);
         return new Terms(enabled,
-                academicPolicies.intValue(rootId, branch, course, "guarantee", "minAttendancePct", completionMin),
-                academicPolicies.intValue(rootId, branch, course, "guarantee", "minHomeworkPct", 0),
-                academicPolicies.stringList(rootId, branch, course, "guarantee", "requiredClassificationCodes"),
-                academicPolicies.intValue(rootId, branch, course, "guarantee", "resultDeadlineMonths", DEFAULT_RESULT_DEADLINE_MONTHS),
-                academicPolicies.intValue(rootId, branch, course, "guarantee", "retakeValidDays", DEFAULT_RETAKE_VALID_DAYS));
+                terms.intValue("guarantee", "minAttendancePct", completionMin),
+                terms.intValue("guarantee", "minHomeworkPct", 0),
+                terms.stringList("guarantee", "requiredClassificationCodes"),
+                terms.intValue("guarantee", "resultDeadlineMonths", DEFAULT_RESULT_DEADLINE_MONTHS),
+                terms.intValue("guarantee", "retakeValidDays", DEFAULT_RETAKE_VALID_DAYS));
     }
 
     // ───────────────────────── mở / dọn khi chốt kết quả ─────────────────────────
@@ -88,7 +93,7 @@ public class OutputGuaranteeService {
      */
     @Transactional
     public void track(ClassEntity clazz, Integer rootId, StudentEndRow row) {
-        Terms terms = termsFor(clazz, rootId);
+        Terms terms = termsFor(clazz, rootId, row.studentId());
         if (!terms.enabled()) return;
         Double homeworkPct = homeworkPct(clazz.getId(), row.studentId());
         JsonNode conditions = evaluate(terms, row, homeworkPct);

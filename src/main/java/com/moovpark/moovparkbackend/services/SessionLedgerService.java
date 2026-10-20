@@ -41,6 +41,7 @@ public class SessionLedgerService {
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
     private final EnrollmentNotifier notifier;
+    private final EnrollmentTerms enrollmentTerms;
 
     /**
      * Vắng không phép có tính một buổi không. Plan Q3 đề xuất mặc định "có tính", nhưng đó là đổi hành vi với phụ huynh
@@ -88,7 +89,7 @@ public class SessionLedgerService {
                                Integer attendanceId, Integer actorUserId, String reason) {
         if (studentId == null || classId == null || scheduleId == null) return 0;
 
-        int desired = consumes(status, classId) ? -1 : 0;
+        int desired = consumes(status, classId, studentId) ? -1 : 0;
         long current = ledgerRepository.consumedForSchedule(studentId, scheduleId);
         int delta = (int) (desired - current);
         if (delta == 0) return 0;
@@ -166,22 +167,28 @@ public class SessionLedgerService {
      */
     @Transactional(readOnly = true)
     public boolean consumes(AttendanceStatus status, Integer classId) {
+        return consumes(status, classId, null);
+    }
+
+    /** Như {@link #consumes(AttendanceStatus, Integer)}, nhưng "vắng có trừ buổi không" theo điều khoản lúc đăng ký của học viên (C3). */
+    @Transactional(readOnly = true)
+    public boolean consumes(AttendanceStatus status, Integer classId, Integer studentId) {
         if (status == null) return false;
         return switch (status) {
             case PRESENT, LATE -> true;
-            case ABSENT -> absenceConsumes(classId);
+            case ABSENT -> absenceConsumes(classId, studentId);
             case LEAVE_REQUESTED, LEAVE_APPROVED -> false;
         };
     }
 
-    private boolean absenceConsumes(Integer classId) {
+    private boolean absenceConsumes(Integer classId, Integer studentId) {
         ClassEntity clazz = classId == null ? null : classRepository.findById(classId).orElse(null);
         if (clazz == null) return absenceConsumesSession;
         Integer rootId = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
         if (rootId == null) return absenceConsumesSession;
         Integer branchId = rootId.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
-        return academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(), "attendance",
-                "absenceConsumesSession", absenceConsumesSession);
+        return enrollmentTerms.of(studentId, classId, rootId, branchId, clazz.getCourseId())
+                .boolValue("attendance", "absenceConsumesSession", absenceConsumesSession);
     }
 
     /** Số buổi học viên đã tiêu ở một lớp (điểm danh có mặt / đi muộn / vắng bị tính, đã trừ phần hoàn). */
