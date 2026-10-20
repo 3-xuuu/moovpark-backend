@@ -45,6 +45,7 @@ class PeriodReportIT extends RoleAuditTestSupport {
     @Autowired PeriodReportRepository periodReportRepository;
     @Autowired ReportRevisionRepository revisionRepository;
     @Autowired ReportTemplateRepository templateRepository;
+    @Autowired com.moovpark.moovparkbackend.services.impl.AttendanceServiceImpl attendanceService;
 
     /** Một trung tâm có đủ: chủ, học vụ, giáo viên, lớp có khoá, học viên của một phụ huynh, kỳ đang GRADING. */
     private final class Fixture {
@@ -233,6 +234,31 @@ class PeriodReportIT extends RoleAuditTestSupport {
         ReportRevision publishedRevision = revisionRepository.findByVerificationCode(verificationCode).orElseThrow();
         assertThat(publishedRevision.getLayoutSnapshot()).isNotBlank();
         assertThat(status(send(get("/api/app/period-reports/" + id), f.parentUser, null))).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("A7-01: chuyên cần được chụp lúc duyệt; sửa điểm danh sau đó không đổi học bạ đã duyệt và mã xác minh vẫn hợp lệ")
+    void attendanceIsFrozenAtApproval() throws Exception {
+        Fixture f = new Fixture(1, "ON_APPROVE");
+        var schedule = scheduleOf(f.clazz, f.teacherId, f.root.getId());
+        schedule.setDate(java.time.LocalDate.of(2026, 10, 5));
+        classScheduleRepository.save(schedule);
+        attendanceService.recordAttendance(schedule.getId(), f.student.getId(), f.teacherId, "PRESENT", null);
+        int id = f.draftAndSubmit("Chốt chuyên cần");
+        send(post("/api/period-reports/" + id + "/approve"), f.owner, null);
+
+        var before = periodReportService.layoutViewReleased(id, "vi").attendance();
+        assertThat(before.present()).isEqualTo(1);
+
+        // Tháng sau giáo viên sửa điểm danh buổi cũ thành vắng.
+        attendanceService.recordAttendance(schedule.getId(), f.student.getId(), f.teacherId, "ABSENT", null);
+
+        var after = periodReportService.layoutViewReleased(id, "vi").attendance();
+        assertThat(after.present()).isEqualTo(1);
+        assertThat(after.absent()).isZero();
+        String code = revisionRepository.findByReportIdOrderByRevisionNoDesc(id).stream()
+                .filter(r -> r.getVerificationCode() != null).findFirst().orElseThrow().getVerificationCode();
+        assertThat(periodReportService.verify(code).valid()).isTrue();
     }
 
     @Test

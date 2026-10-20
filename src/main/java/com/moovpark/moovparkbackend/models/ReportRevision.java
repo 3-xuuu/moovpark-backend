@@ -104,5 +104,21 @@ public class ReportRevision {
         /** Nhận xét theo môn (mã mục cấp 1 → chữ) tại thời điểm này (V77). */
         @Builder.Default
         private java.util.Map<String, String> subjectComments = new java.util.LinkedHashMap<>();
+        /**
+         * Chuyên cần chụp lúc duyệt cuối (A7-01); chỉ revision APPROVE có giá trị. NON_NULL để revision cũ và các
+         * revision khác không có khoá này trong JSON — nếu không, mã băm của bản đã ký trước đây sẽ đổi khi dựng lại.
+         */
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        private AttendanceSnapshot attendance;
+    }
+
+    /** Số buổi có mặt / vắng / có phép của học viên trong kỳ tại thời điểm duyệt. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class AttendanceSnapshot {
+        private int present;
+        private int absent;
+        private int excused;
     }
 }

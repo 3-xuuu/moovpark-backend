@@ -704,7 +704,11 @@ public class PeriodReportServiceImpl implements PeriodReportService {
                 r.getReleasedAt() == null ? null : r.getReleasedAt().toLocalDate(),
                 insights.radar().stream().map(a -> new ReportLayoutData.Axis(a.label(), a.value(), a.previous(), a.classAverage())).toList(),
                 insights.progress().stream().map(p -> new ReportLayoutData.ProgressPoint(p.period(), p.value())).toList(),
-                attendanceOf(r, period), insights.classSize(), insights.rank(), insights.previousKind(),
+                c.getAttendance() != null
+                        ? new ReportLayoutData.Attendance(c.getAttendance().getPresent(), c.getAttendance().getAbsent(),
+                                c.getAttendance().getExcused())
+                        : attendanceOf(r, period),
+                insights.classSize(), insights.rank(), insights.previousKind(),
                 signatures, revisionNo, contentHash, verificationCode,
                 student == null ? null : student.getDateOfBirth(), legendOf(usedScales.values(), lang));
     }
@@ -927,6 +931,15 @@ public class PeriodReportServiceImpl implements PeriodReportService {
         report.setCurrentRevision(revisionNo);
         if (report.getId() == null) reportRepository.saveAndFlush(report);
         ReportRevision.Content content = liveContent(report);
+        if (action == RevisionAction.APPROVE) {
+            // A7-01: chuyên cần chụp vào nội dung đã duyệt (và vào mã băm). Đọc lại từ điểm danh lúc xem thì sửa điểm
+            // danh sau khi ký làm học bạ đã phát hành tự đổi số mà trang xác minh vẫn báo hợp lệ.
+            var attendance = attendanceOf(report, periodOf(report));
+            if (attendance != null) {
+                content.setAttendance(new ReportRevision.AttendanceSnapshot(
+                        attendance.present(), attendance.absent(), attendance.excused()));
+            }
+        }
         List<ReportSignature> signatures = List.copyOf(report.getSignatureChain() == null ? List.of() : report.getSignatureChain());
         String layoutSnapshot = action == RevisionAction.APPROVE
                 ? reportLayoutService.activeSnapshot(report.getRootTenantId(), report.getClassId())
