@@ -46,6 +46,13 @@ public class DataDeletionRequest extends BaseEntity {
     @Column(name = "resolution_note", columnDefinition = "TEXT")
     private String resolutionNote;
 
+    /** Hạn xử lý (A13-03): ngày gửi + {@code app.privacy.request-sla-days}. Quá hạn mà còn PENDING thì nhắc chủ trung tâm. */
+    @Column(name = "due_at")
+    private LocalDateTime dueAt;
+
+    @Column(name = "sla_reminded_at")
+    private LocalDateTime slaRemindedAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
     private Student student;

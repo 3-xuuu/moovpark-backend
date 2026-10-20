@@ -24,6 +24,9 @@ public enum StaffNotice {
     /** Phụ huynh đã có lead quay lại qua một kênh khác (A1-01); subject = tên phụ huynh. */
     LEAD_RETURNED,
 
+    /** Yêu cầu quyền dữ liệu của phụ huynh sắp hoặc đã quá hạn xử lý (A13-03); subject = số yêu cầu. */
+    DATA_REQUEST_DUE,
+
     /** Khách chat AI cần người thật tư vấn (đòi gặp nhân viên / AI không trả lời được). subject = lý do. */
     AI_HANDOFF,
 
@@ -112,6 +115,16 @@ public enum StaffNotice {
                 case "fr" -> "Un parent déjà en contact vous a recontacté";
                 case "es" -> "Una familia ya registrada ha vuelto a contactar";
                 default -> "An existing lead got in touch again";
+            };
+            case DATA_REQUEST_DUE -> switch (safe(lang)) {
+                case "vi" -> "Có yêu cầu xoá dữ liệu của phụ huynh sắp hoặc đã quá hạn xử lý";
+                case "th" -> "มีคำขอลบข้อมูลของผู้ปกครองที่ใกล้ครบหรือเกินกำหนดดำเนินการ";
+                case "id" -> "Ada permintaan penghapusan data orang tua yang hampir atau sudah lewat batas waktu";
+                case "ms" -> "Ada permintaan pemadaman data ibu bapa yang hampir atau telah melepasi tarikh akhir";
+                case "zh" -> "有家长的数据删除请求即将或已经超过处理期限";
+                case "fr" -> "Une demande de suppression de données d'un parent approche ou dépasse son délai";
+                case "es" -> "Una solicitud de eliminación de datos de una familia está por vencer o ya venció";
+                default -> "A parent's data deletion request is due or overdue";
             };
             case AI_HANDOFF -> switch (safe(lang)) {
                 case "vi" -> "Khách chat AI cần tư vấn trực tiếp";

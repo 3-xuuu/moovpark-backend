@@ -10,6 +10,10 @@ import java.util.List;
 
 public interface DataDeletionRequestRepository extends JpaRepository<DataDeletionRequest, Integer> {
 
+    /** Yêu cầu còn PENDING đến hạn (hoặc sắp đến hạn) và chưa nhắc chủ trung tâm (A13-03). */
+    List<DataDeletionRequest> findByStatusAndDueAtBeforeAndSlaRemindedAtIsNull(
+            DataDeletionRequestStatus status, java.time.LocalDateTime dueBefore);
+
     /** CENTER xem hàng đợi của tenant mình, lọc theo trạng thái nếu có. */
     Page<DataDeletionRequest> findByRootTenantIdAndStatusOrderByCreatedAtDesc(
             Integer rootTenantId, DataDeletionRequestStatus status, Pageable pageable);

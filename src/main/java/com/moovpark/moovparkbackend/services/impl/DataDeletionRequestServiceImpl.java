@@ -33,6 +33,11 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
     private final StudentRepository studentRepository;
     /** B7 (plan AI_SERVICE): xoá luôn lịch sử chat Moov AI của phụ huynh (customer_id = parent.id). */
     private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
+    private final com.moovpark.moovparkbackend.services.FileService fileService;
+
+    /** Số ngày tối đa để xử lý một yêu cầu quyền dữ liệu. CẦN đối chiếu thời hạn luật định (Luật 91/2025/QH15, NĐ 356/2025). */
+    @org.springframework.beans.factory.annotation.Value("${app.privacy.request-sla-days:30}")
+    private int requestSlaDays;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -60,6 +65,7 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
                 .requestedByParentId(parent.getId())
                 .reason(reason)
                 .status(DataDeletionRequestStatus.PENDING)
+                .dueAt(LocalDateTime.now().plusDays(Math.max(1, requestSlaDays)))
                 .build();
 
         return requestRepository.save(request);
@@ -109,8 +115,12 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         student.setFullName("Học viên đã xoá #" + student.getId());
         student.setCccd(null);
         student.setDescriptionJson(null);
+        // A13-03: ngày sinh đầy đủ cùng dữ liệu khác vẫn định danh được; giữ năm sinh cho thống kê độ tuổi.
+        if (student.getDateOfBirth() != null) student.setDateOfBirth(student.getDateOfBirth().withDayOfYear(1));
+        student.setPickupRestrictionNote(null);
         studentRepository.save(student);
         purgeAiDerivedData(student.getId());
+        purgeLearningRecords(student.getId());
 
         request.setStatus(DataDeletionRequestStatus.COMPLETED);
         request.setResolvedAt(LocalDateTime.now());
@@ -149,6 +159,43 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
             throw new BusinessException("The request has already been processed (status: " + request.getStatus() + ").");
         }
         return request;
+    }
+
+    /**
+     * A13-03 / C9 — bản đồ xoá theo loại dữ liệu của MỘT học viên (ngoài tên/CCCD/mô tả và dữ liệu AI ở trên):
+     * <ul>
+     *   <li>Ghi chú tự do của giáo viên ở điểm danh (nhận xét "bé hay khóc…"): xoá chữ, giữ trạng thái có mặt/vắng.</li>
+     *   <li>Đơn nghỉ: xoá lý do tự do và ảnh đính kèm (thường là giấy khám bệnh) kể cả file; giữ trạng thái đơn.</li>
+     *   <li>Người đón: xoá danh sách (tên, SĐT, ảnh của bên thứ ba); sổ đón về giữ dòng nhưng bỏ tên và ghi chú.</li>
+     * </ul>
+     * GIỮ vì có nghĩa vụ lưu: chứng từ kế toán (hoá đơn, phiếu thu), sổ buổi học, điểm danh dạng trạng thái, sổ đồng ý. CHƯA xử lý:
+     * học bạ đã ký/phát hành (bản bất biến có mã băm — cần quyết định pháp lý về lưu hồ sơ học tập), tin nhắn và ảnh chat, bài nộp.
+     */
+    private void purgeLearningRecords(Integer studentId) {
+        @SuppressWarnings("unchecked")
+        List<String> attachments = entityManager.createNativeQuery(
+                        "SELECT attachment_url FROM leave_requests WHERE student_id = :id AND attachment_url IS NOT NULL")
+                .setParameter("id", studentId).getResultList();
+        for (String url : attachments) {
+            try {
+                fileService.deleteFile(url);
+            } catch (Exception ex) {
+                log.warn("Could not delete leave attachment of student {}: {}", studentId, ex.getMessage());
+            }
+        }
+        int attendance = entityManager.createNativeQuery(
+                        "UPDATE attendances SET note = NULL, teacher_comment = NULL WHERE student_id = :id")
+                .setParameter("id", studentId).executeUpdate();
+        int leaves = entityManager.createNativeQuery(
+                        "UPDATE leave_requests SET custom_reason = NULL, attachment_url = NULL WHERE student_id = :id")
+                .setParameter("id", studentId).executeUpdate();
+        int pickups = entityManager.createNativeQuery(
+                        "UPDATE student_pickups SET picked_up_by_name = 'Deleted', note = NULL WHERE student_id = :id")
+                .setParameter("id", studentId).executeUpdate();
+        int persons = entityManager.createNativeQuery("DELETE FROM student_pickup_persons WHERE student_id = :id")
+                .setParameter("id", studentId).executeUpdate();
+        log.info("Purged learning records for student {}: attendanceNotes={}, leaveRequests={}, pickupLog={}, pickupPersons={}",
+                studentId, attendance, leaves, pickups, persons);
     }
 
     /**
