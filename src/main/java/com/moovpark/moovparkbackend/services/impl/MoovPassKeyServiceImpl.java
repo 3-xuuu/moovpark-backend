@@ -73,6 +73,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final com.moovpark.moovparkbackend.services.PassTypePolicy passTypePolicy;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
     private final com.moovpark.moovparkbackend.services.RenewalCarryService renewalCarryService;
+    private final com.moovpark.moovparkbackend.services.SessionPriceResolver sessionPriceResolver;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -558,7 +559,9 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         var cfg = keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3).orElse(null);
         if (cfg == null || cfg.getPricePerSession() == null || cfg.getPricePerSession().signum() <= 0) return;
 
-        BigDecimal baseAmount = cfg.getPricePerSession().multiply(BigDecimal.valueOf(request.additionalSessions()));
+        // A3-02: giá niêm yết theo gói học phí của lớp, cùng nguồn với báo giá của phụ huynh.
+        BigDecimal baseAmount = sessionPriceResolver.unitPriceFor(key, cfg.getPricePerSession())
+                .multiply(BigDecimal.valueOf(request.additionalSessions()));
         BigDecimal discount = baseAmount.subtract(request.amount());
         if (discount.signum() <= 0) return; // amount >= giá niêm yết — không phải giảm giá.
 

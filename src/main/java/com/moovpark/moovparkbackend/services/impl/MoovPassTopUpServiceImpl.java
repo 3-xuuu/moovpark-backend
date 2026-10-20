@@ -105,6 +105,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     private final FinanceSettingsService financeSettingsService;
     private final DelegationGuard delegationGuard;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
+    private final com.moovpark.moovparkbackend.services.SessionPriceResolver sessionPriceResolver;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -143,7 +144,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                     null, null, key.getRemainingSessions());
         }
 
-        return new TopUpQuote(true, null, cfg.getPricePerSession(),
+        return new TopUpQuote(true, null, sessionPriceResolver.unitPriceFor(key, cfg.getPricePerSession()),
                 cfg.getCurrencyCode(), key.getRemainingSessions());
     }
 
@@ -302,7 +303,8 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
             throw new BusinessException("The center has not listed a per-session price — cannot approve.");
         }
 
-        BigDecimal unitPrice = cfg.getPricePerSession();
+        // A3-02: giá/buổi của gói học phí gắn với lớp; giá thẻ chung của trung tâm chỉ là dự phòng.
+        BigDecimal unitPrice = sessionPriceResolver.unitPriceFor(key, cfg.getPricePerSession());
         BigDecimal baseAmount = unitPrice.multiply(BigDecimal.valueOf(req.approvedSessions()));
         BigDecimal discount = req.discountAmount() != null ? req.discountAmount() : BigDecimal.ZERO;
         if (discount.compareTo(baseAmount) > 0) {

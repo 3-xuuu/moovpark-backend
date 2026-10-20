@@ -110,6 +110,10 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
             Integer studentId, List<Integer> partnerIds, TuitionChargeStatus status,
             java.time.LocalDateTime before);
 
+    /** Phiếu thu đã trả gần nhất của học viên ở một lớp có gắn gói học phí — để nạp thêm buổi theo đúng gói đã mua. */
+    Optional<TuitionCharge> findFirstByStudentIdAndClassIdAndStatusAndTuitionPlanIdIsNotNullOrderByPaidAtDesc(
+            Integer studentId, Integer classId, TuitionChargeStatus status);
+
     // ──────────────────── Executive Dashboard (docs/EXECUTIVE_DASHBOARD_PLAN.md) ────────────────────
 
     /**

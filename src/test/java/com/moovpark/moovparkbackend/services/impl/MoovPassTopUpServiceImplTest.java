@@ -71,6 +71,7 @@ class MoovPassTopUpServiceImplTest {
     private NotificationService notificationService;
     private CallerContextService callerContextService;
     private FinanceSettingsService financeSettingsService;
+    private com.moovpark.moovparkbackend.services.SessionPriceResolver sessionPriceResolver;
 
     private MoovPassTopUpServiceImpl service;
 
@@ -100,6 +101,9 @@ class MoovPassTopUpServiceImplTest {
         when(callerContextService.resolve(OWNER)).thenReturn(
                 new CallerContext(PARTNER_ID, PARTNER_ID, true, null, null, true, "Center", "Center"));
         when(financeSettingsService.getForTree(any())).thenReturn(FinanceSettings.defaults());
+        // Mặc định lớp không có gói học phí → giá/buổi rơi về giá thẻ chung của trung tâm (hành vi cũ).
+        sessionPriceResolver = mock(com.moovpark.moovparkbackend.services.SessionPriceResolver.class);
+        when(sessionPriceResolver.unitPriceFor(any(), any())).thenAnswer(inv -> inv.getArgument(1));
 
         TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
         when(gateway.toVendorAmount(any(), any())).thenCallRealMethod();
@@ -112,7 +116,8 @@ class MoovPassTopUpServiceImplTest {
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 callerContextService, financeSettingsService,
                 mock(com.moovpark.moovparkbackend.services.DelegationGuard.class),
-                mock(com.moovpark.moovparkbackend.services.SessionLedgerService.class));
+                mock(com.moovpark.moovparkbackend.services.SessionLedgerService.class),
+                sessionPriceResolver);
 
         when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(keyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -180,6 +185,24 @@ class MoovPassTopUpServiceImplTest {
         // Duyệt chỉ CHỐT giá — cộng buổi chỉ xảy ra sau khi cổng xác nhận đã thu tiền.
         assertThat(key.getRemainingSessions()).isEqualTo(4);
         verify(keyRepository, never()).save(any());
+    }
+
+    @Test
+    void approve_usesTheClassTuitionPlanPriceInsteadOfTheCenterWidePrice() {
+        var request = pendingRequest(10);
+        var key = sessionPassKey(4);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.of(sessionConfig("150000")));
+        // A3-02: lớp IELTS có gói 300.000đ/buổi, giá thẻ chung của trung tâm chỉ 150.000đ.
+        when(sessionPriceResolver.unitPriceFor(eq(key), any())).thenReturn(new BigDecimal("300000"));
+
+        var summary = service.approve(REQUEST_ID, PARTNER_ID, STAFF, new ApproveRequest(10, null, null));
+
+        assertThat(summary.unitPrice()).isEqualByComparingTo("300000");
+        assertThat(summary.totalAmount()).isEqualByComparingTo("3000000"); // 10 × 300.000, không phải 1.500.000
     }
 
     @Test
