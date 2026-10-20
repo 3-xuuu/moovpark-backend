@@ -78,14 +78,20 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         // Kiểm tra có đơn nghỉ phép được duyệt không → tự động set status EXCUSED
-        Optional<LeaveRequest> approvedLeave = leaveRequestRepository
-                .findByClassScheduleIdAndStudentId(scheduleId, studentId)
-                .filter(lr -> "APPROVED".equals(lr.getStatus().name()));
+        Optional<LeaveRequest> leave = leaveRequestRepository
+                .findByClassScheduleIdAndStudentId(scheduleId, studentId);
 
         AttendanceStatus finalStatus = parseStatus(status);
 
-        if (approvedLeave.isPresent() && finalStatus != AttendanceStatus.PRESENT) {
+        // WHY chỉ đổi khi giáo viên chấm vắng (A4-02): bé có đơn nghỉ mà vẫn đến lớp thì PRESENT/LATE giữ nguyên.
+        //   Đơn đang chờ → LEAVE_REQUESTED để buổi không "mất dòng điểm danh"; khi đơn bị từ chối
+        //   rejectLeaveRequest đổi dòng này thành ABSENT theo chính sách vắng.
+        if (leave.filter(lr -> lr.getStatus() == LeaveRequestStatus.APPROVED).isPresent()
+                && finalStatus != AttendanceStatus.PRESENT) {
             finalStatus = AttendanceStatus.LEAVE_APPROVED;
+        } else if (finalStatus == AttendanceStatus.ABSENT
+                && leave.filter(lr -> lr.getStatus() == LeaveRequestStatus.PENDING).isPresent()) {
+            finalStatus = AttendanceStatus.LEAVE_REQUESTED;
         }
 
         // Upsert: update nếu đã có, tạo mới nếu chưa
@@ -274,6 +280,11 @@ public class AttendanceServiceImpl implements AttendanceService {
         LeaveRequest saved = leaveRequestRepository.save(request);
         // Nghỉ có phép báo trước đủ hạn → quyền học bù (không đủ hạn thì không sinh, nghỉ vẫn được duyệt).
         makeupService.grantForExcusedLeave(saved);
+        // WHY đồng bộ điểm danh đã có (A4-01): giáo viên chấm vắng lúc 17:30, phụ huynh gửi đơn 20:00. Nếu chỉ đổi
+        //   trạng thái đơn thì dòng điểm danh vẫn ABSENT và buổi đã trừ (khi bật absenceConsumesSession) không được
+        //   hoàn. Bé đã PRESENT/LATE thì giữ nguyên: giáo viên thấy bé có mặt thì đơn không đổi được sự thật đó.
+        reconcileAttendanceWithLeave(saved, AttendanceStatus.LEAVE_APPROVED,
+                "Leave request approved");
         return LeaveRequestResponse.fromEntity(saved);
     }
 
@@ -295,7 +306,39 @@ public class AttendanceServiceImpl implements AttendanceService {
         request.setRespondedAt(LocalDateTime.now());
 
         LeaveRequest saved = leaveRequestRepository.save(request);
+        // WHY (A4-02): dòng LEAVE_REQUESTED ghi lúc điểm danh phải thành vắng không phép để chính sách vắng
+        //   (trừ buổi nếu trung tâm bật) áp dụng; không đổi thì học bạ đếm bé "xin nghỉ" mãi mãi.
+        reconcileAttendanceWithLeave(saved, AttendanceStatus.ABSENT, "Leave request rejected");
         return LeaveRequestResponse.fromEntity(saved);
+    }
+
+    /**
+     * Đưa dòng điểm danh đã có của buổi về khớp kết quả đơn nghỉ và áp lại sổ buổi (idempotent theo buổi).
+     * Duyệt: ABSENT/LEAVE_REQUESTED → LEAVE_APPROVED. Từ chối: chỉ LEAVE_REQUESTED → ABSENT. Chưa có dòng
+     * điểm danh thì không làm gì — lần điểm danh sau sẽ đọc trạng thái đơn.
+     */
+    private void reconcileAttendanceWithLeave(LeaveRequest request, AttendanceStatus target, String reason) {
+        Integer scheduleId = request.getClassScheduleId();
+        Integer studentId = request.getStudentId();
+        Attendance attendance = attendanceRepository
+                .findByClassScheduleIdAndStudentId(scheduleId, studentId).orElse(null);
+        if (attendance == null) return;
+
+        AttendanceStatus current = attendance.getStatus();
+        boolean change = target == AttendanceStatus.LEAVE_APPROVED
+                ? current == AttendanceStatus.ABSENT || current == AttendanceStatus.LEAVE_REQUESTED
+                : current == AttendanceStatus.LEAVE_REQUESTED;
+        if (!change) return;
+
+        attendance.setStatus(target);
+        attendanceRepository.save(attendance);
+        ClassSchedule schedule = request.getClassSchedule() != null
+                ? request.getClassSchedule()
+                : scheduleRepository.findById(scheduleId).orElse(null);
+        if (schedule != null) {
+            sessionLedgerService.applyAttendance(studentId, schedule.getClassId(), scheduleId, target,
+                    attendance.getId(), null, reason);
+        }
     }
 
     /**

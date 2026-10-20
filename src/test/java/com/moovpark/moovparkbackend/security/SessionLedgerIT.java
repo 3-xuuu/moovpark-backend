@@ -118,6 +118,82 @@ class SessionLedgerIT extends RoleAuditTestSupport {
         assertThat(s.remaining()).isEqualTo(10);
     }
 
+    private void enableAbsenceConsumes(Setup s) throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var p = policies.create(s.root.getId(), null, new com.moovpark.moovparkbackend.dto.request.AcademicPolicyRequests.PolicyRequest(
+                com.moovpark.moovparkbackend.models.enums.AcademicPolicyScope.ROOT, s.root.getId(), null,
+                mapper.readTree("{\"attendance\":{\"absenceConsumesSession\":true}}")));
+        policies.publish(s.root.getId(), null, p.id());
+    }
+
+    private com.moovpark.moovparkbackend.models.LeaveRequest leaveFor(Setup s) {
+        return leaveRequestRepository.save(com.moovpark.moovparkbackend.models.LeaveRequest.builder()
+                .classScheduleId(s.schedule.getId()).studentId(s.student.getId()).build());
+    }
+
+    private AttendanceStatus statusOf(Setup s) {
+        return attendanceService.getBySchedule(s.schedule.getId()).stream()
+                .filter(a -> a.getStudentId() == s.student.getId()).findFirst().orElseThrow().getStatus();
+    }
+
+    @Test
+    @DisplayName("A4-01: giáo viên chấm vắng (trừ buổi), sau đó duyệt đơn nghỉ → điểm danh thành LEAVE_APPROVED và buổi được hoàn")
+    void approvingALeaveAfterAbsentRefundsTheSession() throws Exception {
+        Setup s = new Setup(10);
+        enableAbsenceConsumes(s);
+        s.teacherMarks("ABSENT");
+        assertThat(s.remaining()).isEqualTo(9);
+        var lr = leaveFor(s);
+
+        attendanceService.approveLeaveRequest(lr.getId(), s.teacherId);
+
+        assertThat(statusOf(s)).isEqualTo(AttendanceStatus.LEAVE_APPROVED);
+        assertThat(s.remaining()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("A4-01: bé đã được chấm có mặt thì duyệt đơn nghỉ không đổi điểm danh và không hoàn buổi")
+    void approvingALeaveKeepsAPresentStudent() {
+        Setup s = new Setup(10);
+        s.teacherMarks("PRESENT");
+        var lr = leaveFor(s);
+
+        attendanceService.approveLeaveRequest(lr.getId(), s.teacherId);
+
+        assertThat(statusOf(s)).isEqualTo(AttendanceStatus.PRESENT);
+        assertThat(s.remaining()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("A4-02: có đơn đang chờ → chấm vắng ghi LEAVE_REQUESTED (không trừ); đơn bị từ chối → ABSENT và áp chính sách vắng")
+    void pendingLeaveIsRecordedAndRejectionAppliesTheAbsencePolicy() throws Exception {
+        Setup s = new Setup(10);
+        enableAbsenceConsumes(s);
+        var lr = leaveFor(s);
+
+        s.teacherMarks("ABSENT");
+        assertThat(statusOf(s)).isEqualTo(AttendanceStatus.LEAVE_REQUESTED);
+        assertThat(s.remaining()).isEqualTo(10);
+
+        attendanceService.rejectLeaveRequest(lr.getId(), s.teacherId);
+
+        assertThat(statusOf(s)).isEqualTo(AttendanceStatus.ABSENT);
+        assertThat(s.remaining()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("A4-02: có đơn đang chờ → duyệt đơn đổi LEAVE_REQUESTED thành LEAVE_APPROVED")
+    void approvingAPendingLeaveUpgradesTheRequestedRow() {
+        Setup s = new Setup(10);
+        var lr = leaveFor(s);
+        s.teacherMarks("ABSENT");
+
+        attendanceService.approveLeaveRequest(lr.getId(), s.teacherId);
+
+        assertThat(statusOf(s)).isEqualTo(AttendanceStatus.LEAVE_APPROVED);
+        assertThat(s.remaining()).isEqualTo(10);
+    }
+
     @Test
     @DisplayName("H3: chưa có policy thì vắng không tiêu buổi (fallback cấu hình app)")
     void absenceDoesNotConsumeWithoutPolicy() {
