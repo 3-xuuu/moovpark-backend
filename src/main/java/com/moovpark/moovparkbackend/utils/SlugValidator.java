@@ -39,6 +39,7 @@ public final class SlugValidator {
             "dashboard", "settings", "account", "profile",
             "billing", "payment", "subscription", "checkout", "invoice",
             "support", "help", "docs", "doc", "blog", "news",
+            "cms", // cms.moovpark.com = WordPress headless cua blog marketing (DNS A rieng, khong qua Vercel)
             // Email/comm
             "mail", "email", "smtp", "imap", "pop", "webmail",
             // Marketing/site
