@@ -45,15 +45,36 @@ class EnrollmentExitCreditTest {
         verify(revenues,never()).recordSessionLotRefund(anyList(),any(),anyInt(),anyString());
         verify(enrollments).withdraw(5,20,"Move",99);
     }
-    @Test void centerCancellationIssuesFullUnusedCredit() {
-        var result=service.exitForCenterCancellation(5,20,1,99,"Move");
-        assertThat(result.outcome()).isEqualTo("TUITION_CREDIT");assertThat(result.amountReturned()).isEqualByComparingTo(money);
-        verify(credits).issueExit(eq(1),eq(5),eq(90),eq("USD"),eq(money),anyList(),eq(99));
+    @Test void oldAutomaticCancellationWriterFailsWithoutFinancialEffects() {
+        assertThatThrownBy(() -> service.exitForCenterCancellation(5,20,1,99,"Move"))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("guardian");
+        verifyNoInteractions(exits,credits,revenues,sessions);
     }
-    @Test void unpricedExitCannotIssueCredit() {
-        when(change.lockedExitFacts(5,20,1,null)).thenReturn(facts(false));
-        assertThatThrownBy(() -> service.exitForCenterCancellation(5,20,1,99,"Move")).isInstanceOf(BusinessException.class);
+    @Test void chosenRefundReturnsFullUnusedMoneyWithoutCredit() {
+        var facts=facts(true);facts.clazz().beginCancellation("Move",99);
+        when(change.lockedExitFacts(5,20,1,null)).thenReturn(facts);
+        var result=service.refundForCenterCancellation(5,20,1,99,"receipt-1",12,money,7);
+        assertThat(result.outcome()).isEqualTo("REFUNDED_OUTSIDE");assertThat(result.amountReturned()).isEqualByComparingTo(money);
+        verify(revenues).recordSessionLotRefund(lots,money,90,"Move");verifyNoInteractions(credits);
+        var row=ArgumentCaptor.forClass(EnrollmentExit.class);verify(exits,times(2)).save(row.capture());
+        assertThat(row.getValue().getCancellationChoiceId()).isEqualTo(12);
+        assertThat(row.getValue().getExternalRef()).isEqualTo("receipt-1");
+    }
+    @Test void refundRejectsMissingEvidenceChangedBalanceAndUnpricedLots() {
+        var facts=facts(true);facts.clazz().beginCancellation("Move",99);
+        when(change.lockedExitFacts(5,20,1,null)).thenReturn(facts);
+        assertThatThrownBy(() -> service.refundForCenterCancellation(5,20,1,99," ",12,money,7)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.refundForCenterCancellation(5,20,1,99,"proof",12,money,8)).hasMessageContaining("changed");
+        var unpriced=facts(false);unpriced.clazz().beginCancellation("Move",99);
+        when(change.lockedExitFacts(5,20,1,null)).thenReturn(unpriced);
+        assertThatThrownBy(() -> service.refundForCenterCancellation(5,20,1,99,"proof",12,money,7)).hasMessageContaining("pricing evidence");
         verifyNoInteractions(exits,credits,revenues);
+    }
+    @Test void ordinaryWithdrawalCannotBypassCancellationConsent() {
+        var facts=facts(true);facts.clazz().beginCancellation("Move",99);
+        when(change.lockedExitFacts(5,20,1,null)).thenReturn(facts);
+        assertThatThrownBy(() -> service.exit(new ExitRequest(5,20,ExitOutcome.NO_REFUND,null,"Move",null),1,null,99,true))
+                .hasMessageContaining("guardian");verifyNoInteractions(exits,credits,revenues);
     }
     @Test void nonOwnerCannotCreditMoreThanSignedSuggestion() {
         assertThatThrownBy(() -> service.exit(new ExitRequest(5,20,ExitOutcome.TUITION_CREDIT,new BigDecimal("11"),"Move",null),1,null,99,false))

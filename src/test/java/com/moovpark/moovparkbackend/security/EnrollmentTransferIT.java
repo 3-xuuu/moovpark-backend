@@ -29,6 +29,9 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
     @Autowired TuitionCreditEntryRepository credits;
     @Autowired EnrollmentTransferRepository transfers;
     @Autowired TuitionChargeRepository charges;
+    @Autowired CourseRepository courseRepository;
+    @Autowired AcademicProgramRepository programRepository;
+    @Autowired ClassCancellationService cancellations;
 
     private final class Setup {
         final Partner root=rootCenter("A504"+uid());
@@ -121,7 +124,8 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
         assertThat(credits.findByChargeIdOrderByIdAsc(charge.getId())).hasSize(1);
         assertThat(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(s.root.getId(),s.child.getId()).stream()
                 .map(TuitionCreditEntry::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("300000");
-        exits.exitForCenterCancellation(s.child.getId(),next.getId(),s.root.getId(),s.owner.getId(),"Cancel new class");
+        exits.exit(new com.moovpark.moovparkbackend.dto.request.EnrollmentChangeRequests.ExitRequest(s.child.getId(),next.getId(),
+                ExitOutcome.TUITION_CREDIT,new BigDecimal("100000"),"Withdraw new class",null),s.root.getId(),null,s.owner.getId(),true);
         assertThat(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(s.root.getId(),s.child.getId()).stream()
                 .map(TuitionCreditEntry::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("400000");
     }
@@ -144,4 +148,37 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
         assertThat(body(response)).contains("TRANSFER_QUOTE_CHANGED");
         assertThat(keys.findById(s.key.getId()).orElseThrow().getClassId()).isEqualTo(s.from.getId());
     }
+    @Test void guardianEquivalentTransferRestoresFrozenCardAndPreservesValueDespiteHigherPrice() throws Exception {
+        Setup s=new Setup("200000");
+        var program=programRepository.save(AcademicProgram.builder().partnerId(s.root.getId()).name("Equivalent").build());
+        var course=courseRepository.save(Course.builder().partnerId(s.root.getId()).programId(program.getId()).title("Level 1").build());
+        s.from.setCourseId(course.getId());s.to.setCourseId(course.getId());classRepository.save(s.from);classRepository.save(s.to);
+        var source=studentClassRepository.findByStudentIdAndClassId(s.child.getId(),s.from.getId()).orElseThrow();
+        source.setStatus(EnrollmentStatus.FROZEN);studentClassRepository.save(source);s.key.revoke(MoovPassKey.REVOKE_REASON_FROZEN);keys.save(s.key);
+        cancellations.cancel(s.from.getId(),"Class unavailable",s.root.getId(),null,s.owner.getId());
+        String path="/api/app/students/"+s.child.getId()+"/class-cancellations/"+s.from.getId();
+        var denied=mockMvc.perform(get(path+"/preview").param("choice","TRANSFER").param("destinationClassId",s.to.getId().toString())
+                .header("Authorization",bearer(parentOf(s.root)))).andReturn();
+        assertThat(denied.getResponse().getStatus()).as(body(denied)).isEqualTo(403);
+        var preview=mockMvc.perform(get(path+"/preview").param("choice","TRANSFER").param("destinationClassId",s.to.getId().toString())
+                .header("Authorization",bearer(s.parent))).andReturn();
+        assertThat(preview.getResponse().getStatus()).as(body(preview)).isEqualTo(200);
+        var quote=JSON.readTree(body(preview));assertThat(quote.get("amount").decimalValue()).isEqualByComparingTo("800000");
+        String request="{\"choice\":\"TRANSFER\",\"destinationClassId\":"+s.to.getId()+",\"quoteHash\":\""+quote.get("quoteHash").asText()+"\"}";
+        var result=mockMvc.perform(post(path+"/choice").contentType(MediaType.APPLICATION_JSON).content(request)
+                .header("Authorization",bearer(s.parent))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        var decision=JSON.readTree(body(result));assertThat(decision.get("resolved").asBoolean()).isTrue();
+        var moved=keys.findById(s.key.getId()).orElseThrow();assertThat(moved.isRevoked()).isFalse();assertThat(moved.getClassId()).isEqualTo(s.to.getId());
+        assertThat(moved.getRemainingSessions()).isEqualTo(8);
+        assertThat(sessions.lotValue(s.child.getId(),s.to.getId(),List.of(s.key.getId())).remainingValue()).isEqualByComparingTo("800000");
+        assertThat(transfers.findById(decision.get("transferId").asInt()).orElseThrow().getInvoiceId()).isNull();
+        assertThat(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(s.root.getId(),s.child.getId())).isEmpty();
+        assertThat(classRepository.findById(s.from.getId()).orElseThrow().getClosedAt()).isNotNull();
+        var replay=mockMvc.perform(post(path+"/choice").contentType(MediaType.APPLICATION_JSON).content(request)
+                .header("Authorization",bearer(s.parent))).andReturn();
+        assertThat(replay.getResponse().getStatus()).as(body(replay)).isEqualTo(200);
+        assertThat(JSON.readTree(body(replay)).get("transferId").asInt()).isEqualTo(decision.get("transferId").asInt());
+    }
+
 }

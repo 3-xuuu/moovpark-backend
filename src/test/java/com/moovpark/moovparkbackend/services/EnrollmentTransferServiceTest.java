@@ -48,7 +48,7 @@ class EnrollmentTransferServiceTest {
             when(enrollments.findEnrollmentForUpdate(5,10)).thenReturn(Optional.of(source));
             when(enrollments.findByStudentIdAndClassId(5,20)).thenReturn(Optional.empty());
             var key=MoovPassKey.builder().id(1).studentId(5).classId(10).passType(3).totalSessions(10).remainingSessions(8).build();
-            when(keys.findByStudentId(5)).thenReturn(List.of(key));when(keys.findLiveSessionKeysForUpdate(5,10)).thenReturn(List.of(key));
+            when(keys.findByStudentId(5)).thenReturn(List.of(key));when(keys.findCancellationSessionKeysForUpdate(5,10)).thenReturn(List.of(key));when(keys.findLiveSessionKeysForUpdate(5,10)).thenReturn(List.of(key));
             var bought=SessionLedgerEntry.builder().id(100).moovPassKeyId(1).entryType(LedgerEntryType.PURCHASE)
                     .quantity(10).lotAmount(new BigDecimal("1000000")).lotCurrency("VND").build();
             var used=SessionLedgerEntry.builder().id(101).moovPassKeyId(1).entryType(LedgerEntryType.CONSUME).quantity(-2).classScheduleId(9).build();
@@ -117,4 +117,52 @@ class EnrollmentTransferServiceTest {
         assertThat(service.execute(s.request("done"),1,null,99,true).transferId()).isEqualTo(90);
         verifyNoInteractions(invoices,revenues,sessions,finance);
     }
+    @Test void equivalentCancellationTransferKeepsValueWithoutPlanPaymentOrCredit() throws Exception {
+        Setup s=new Setup();s.from.setCourseId(7);s.to.setCourseId(7);s.from.beginCancellation("Closed",99);
+        when(terms.of(5,10,1,null,7)).thenReturn(new EnrollmentTerms.View(new ObjectMapper().readTree("{}"),false,"signed-v1",100));
+        var quote=service.cancellationPreview(5,10,20,1);
+        assertThat(quote.destinationValue()).isEqualByComparingTo("800000");assertThat(quote.difference()).isZero();
+        var result=service.executeCancellation(s.request(quote.quoteHash()),1,99,12);
+        assertThat(result.difference()).isZero();assertThat(result.movedSessions()).isEqualTo(8);
+        verifyNoInteractions(invoices,credits,finance,plans);
+        var row=ArgumentCaptor.forClass(EnrollmentTransfer.class);verify(transfers,times(2)).save(row.capture());
+        assertThat(row.getValue().getCancellationChoiceId()).isEqualTo(12);
+        assertThat(row.getValue().getDestinationValue()).isEqualByComparingTo("800000");
+    }
+    @Test void equivalentTransferRestoresFrozenCardsAtDestination() throws Exception {
+        Setup s=new Setup();s.from.setCourseId(7);s.to.setCourseId(7);s.from.beginCancellation("Closed",99);
+        when(terms.of(5,10,1,null,7)).thenReturn(new EnrollmentTerms.View(new ObjectMapper().readTree("{}"),false,"signed-v1",100));
+        var source=enrollments.findByStudentIdAndClassId(5,10).orElseThrow();source.setStatus(EnrollmentStatus.FROZEN);
+        var card=keys.findByStudentId(5).get(0);card.revoke(MoovPassKey.REVOKE_REASON_FROZEN);
+        var quote=service.cancellationPreview(5,10,20,1);
+        service.executeCancellation(s.request(quote.quoteHash()),1,99,12);
+        assertThat(card.isRevoked()).isFalse();verify(entityManager).refresh(card,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+    }
+    @Test void cancellationTransferRejectsDifferentCourseFullDestinationAndOrdinaryBypass() throws Exception {
+        Setup s=new Setup();s.from.setCourseId(7);s.to.setCourseId(8);s.from.beginCancellation("Closed",99);
+        assertThatThrownBy(() -> service.cancellationPreview(5,10,20,1)).hasMessageContaining("equivalent");
+        assertThatThrownBy(s::quote).hasMessageContaining("guardian");
+        s.to.setCourseId(7);s.to.setCapacity(1);when(seats.seatsTaken(20)).thenReturn(1L);
+        when(terms.of(5,10,1,null,7)).thenReturn(new EnrollmentTerms.View(new ObjectMapper().readTree("{}"),false,"signed-v1",100));
+        var quote=service.cancellationPreview(5,10,20,1);
+        assertThatThrownBy(() -> service.executeCancellation(s.request(quote.quoteHash()),1,99,12)).hasMessageContaining("full");
+        verifyNoInteractions(revenues,invoices,credits);
+    }
+
+    @Test void cancellationKeepsGiftSessionsFreeAlongsideOriginalPaidValue() throws Exception {
+        Setup s=new Setup();s.from.setCourseId(7);s.to.setCourseId(7);s.from.beginCancellation("Closed",99);
+        when(terms.of(5,10,1,null,7)).thenReturn(new EnrollmentTerms.View(new ObjectMapper().readTree("{}"),false,"signed-v1",100));
+        var card=keys.findByStudentId(5).get(0);card.setTotalSessions(12);card.setRemainingSessions(10);
+        var rows=new ArrayList<>(sessions.lotRows(5,10));
+        rows.add(SessionLedgerEntry.builder().id(102).moovPassKeyId(1).entryType(LedgerEntryType.PURCHASE)
+                .quantity(2).lotAmount(BigDecimal.ZERO).lotCurrency("VND").paidLot(false).build());
+        when(sessions.lotRows(5,10)).thenReturn(rows);
+        var quote=service.cancellationPreview(5,10,20,1);
+        assertThat(quote.sessions()).isEqualTo(10);assertThat(quote.paidSessions()).isEqualTo(8);
+        assertThat(quote.destinationValue()).isEqualByComparingTo("800000");
+        service.executeCancellation(s.request(quote.quoteHash()),1,99,12);
+        verify(sessions).transferPriced(anyList(),eq(20),eq(90),argThat(v -> v.compareTo(new BigDecimal("800000"))==0),eq("VND"),anyString(),eq(99));
+        verifyNoInteractions(credits,invoices,finance,plans);
+    }
+
 }

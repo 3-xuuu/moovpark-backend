@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 @AllArgsConstructor
 public class EnrollmentExit extends BaseEntity {
+    @Column(name="cancellation_choice_id") private Integer cancellationChoiceId;
 
     /** Node sở hữu lớp (trung tâm hoặc chi nhánh) — nơi doanh thu được ghi. */
     @Column(name = "partner_id", nullable = false)

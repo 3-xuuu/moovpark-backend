@@ -273,8 +273,8 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("§12.6: trung tâm huỷ lớp → mỗi học viên tín dụng 100% phần chưa học, đơn mở bị huỷ, buổi sắp tới huỷ, lớp đóng")
-    void centerCancellationCreditsEveryStudentInFull() throws Exception {
+    @DisplayName("Q13: cancellation waits for guardian transfer or refund; no automatic credit")
+    void centerCancellationWaitsForGuardianChoices() throws Exception {
         Partner root = rootCenter("CancelAll");
         Integer parentId = parentIdOf(root);
         enableProgram(root);
@@ -295,38 +295,31 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
 
         assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
         JsonNode json = JSON.readTree(body(result));
-        assertThat(json.get("studentsExited").asInt()).isEqualTo(3);
-        assertThat(json.get("studentsCredited").asInt()).isEqualTo(2);
-        assertThat(json.get("totalCredited").decimalValue()).as("600.000 + 500.000").isEqualByComparingTo("1100000");
+        assertThat(json.get("studentsExited").asInt()).isZero();
+        assertThat(json.get("totalCredited").decimalValue()).isZero();
         assertThat(json.get("openOrdersCancelled").asInt()).isEqualTo(1);
         assertThat(json.get("sessionsCancelled").asInt()).isEqualTo(1);
-        assertThat(json.get("failures")).isEmpty();
-        assertThat(json.get("completed").asBoolean()).isTrue();
-        assertThat(json.get("studentsPending").asLong()).isZero();
-
-        assertThat(classRepository.findById(clazz.getId()).orElseThrow().getClosedAt()).isNotNull();
-        assertThat(classScheduleRepository.findById(schedule.getId()).orElseThrow().getStatus())
-                .isEqualTo(com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED);
-        assertThat(registrationRequestRepository.findById(openOrder.getId()).orElseThrow().getStatus())
-                .isEqualTo(RegistrationStatus.CANCELLED);
+        assertThat(json.get("completed").asBoolean()).isFalse();
+        assertThat(json.get("studentsPending").asLong()).isEqualTo(3);
+        assertThat(classRepository.findById(clazz.getId()).orElseThrow().getClosedAt()).isNull();
+        assertThat(statusOf(partway)).isEqualTo(EnrollmentStatus.ACTIVE);
+        assertThat(statusOf(fresh)).isEqualTo(EnrollmentStatus.ACTIVE);
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),partway.student().getId())).isEmpty();
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isZero();
+        var guardian=userRepository.findById(parentRepository.findById(parentId).orElseThrow().getUserId()).orElseThrow();
+        var quote=refundQuote(partway.student().getId(),clazz.getId(),guardian);
+        assertThat(quote.get("amount").decimalValue()).isEqualByComparingTo("600000");
+        chooseRefund(partway.student().getId(),clazz.getId(),guardian,quote.get("quoteHash").asText());
+        assertThat(statusOf(partway)).isEqualTo(EnrollmentStatus.ACTIVE);
+        var refund=recordRefund(partway.student().getId(),clazz.getId(),"600000",ownerUserOf(root));
+        assertThat(refund.getResponse().getStatus()).as(body(refund)).isEqualTo(200);
         assertThat(statusOf(partway)).isEqualTo(EnrollmentStatus.WITHDRAWN);
-        assertThat(statusOf(fresh)).isEqualTo(EnrollmentStatus.WITHDRAWN);
-        assertThat(studentClassRepository.findByStudentIdAndClassId(placed.getId(), clazz.getId()).orElseThrow().getStatus())
-                .isEqualTo(EnrollmentStatus.WITHDRAWN);
-
-        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),partway.student().getId()))
-                .singleElement().satisfies(c -> assertThat(c.getAmount()).isEqualByComparingTo("600000"));
-        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),fresh.student().getId()))
-                .singleElement().satisfies(c -> assertThat(c.getAmount()).isEqualByComparingTo("500000"));
-        assertThat(ledgerSum(root,"POINT_TOPUP")).isZero();
-        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).isEqualByComparingTo("-1100000");
-        assertThat(ledgerRepository.balanceOfKey(partway.key().getId())).as("thẻ ↔ sổ buổi khớp").isZero();
-
-        var exits = exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(partway.student().getId(), clazz.getId());
-        assertThat(exits).hasSize(1);
-        assertThat(exits.get(0).getExitType()).isEqualTo(com.moovpark.moovparkbackend.models.enums.EnrollmentExitType.CENTER_CANCELLED);
-        assertThat(exits.get(0).getAmountReturned()).isEqualByComparingTo("600000");
-        assertThat(exits.get(0).getForfeitedSessions()).isEqualTo(6);
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-600000");
+        assertThat(ledgerRepository.balanceOfKey(partway.key().getId())).isZero();
+        assertThat(classRepository.findById(clazz.getId()).orElseThrow().getClosedAt()).isNull();
+        var replay=recordRefund(partway.student().getId(),clazz.getId(),"600000",ownerUserOf(root));
+        assertThat(replay.getResponse().getStatus()).as(body(replay)).isEqualTo(200);
+        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(partway.student().getId(),clazz.getId())).hasSize(1);
     }
 
     @Test
@@ -357,7 +350,7 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("A5-01: trung tâm huỷ lớp sau khi phụ huynh nạp thêm buổi → tín dụng theo giá thật mỗi buổi, không bị chia đôi")
+    @DisplayName("Q13: refund quote values registration and top-up lots at their original prices")
     void centerCancellationValuesTopUpSessionsAtTheirRealPrice() throws Exception {
         Partner root = rootCenter("CancelTopUp");
         Integer parentId = parentIdOf(root);
@@ -390,10 +383,15 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
         JsonNode json = JSON.readTree(body(result));
         assertThat(json.get("failures")).isEmpty();
-        assertThat(json.get("totalCredited").decimalValue()).as("14 buổi còn lại × 200.000, trước đây 1.400.000")
-                .isEqualByComparingTo("2800000");
-        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).as("đảo doanh thu trên cả dòng đăng ký lẫn dòng nạp thêm")
-                .isEqualByComparingTo("-2800000");
+        assertThat(json.get("totalCredited").decimalValue()).isZero();
+        var guardian=userRepository.findById(parentRepository.findById(parentId).orElseThrow().getUserId()).orElseThrow();
+        var quote=refundQuote(student.getId(),clazz.getId(),guardian);
+        assertThat(quote.get("amount").decimalValue()).isEqualByComparingTo("2800000");
+        chooseRefund(student.getId(),clazz.getId(),guardian,quote.get("quoteHash").asText());
+        var refund=recordRefund(student.getId(),clazz.getId(),"2800000",ownerUserOf(root));
+        assertThat(refund.getResponse().getStatus()).as(body(refund)).isEqualTo(200);
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-2800000");
+        assertThat(classRepository.findById(clazz.getId()).orElseThrow().getClosedAt()).isNotNull();
     }
 
     @Test
@@ -408,34 +406,21 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(statusOf(e)).isEqualTo(EnrollmentStatus.ACTIVE);
     }
 
-    @Test void failedPricingKeepsCancellationPendingAndRetryDoesNotCreditSuccessfulStudentAgain() throws Exception {
+    @Test void unpricedLotsBlockChoiceButStartingCancellationStillStopsAdmissions() throws Exception {
         var root=rootCenter("CancelRetry");var parent=parentIdOf(root);
-        var good=enrolledFor(root,10,0,"1000000",parent);
-        var bad=enrolledIn(root,good.clazz(),10,0,"500000",parent);
+        var bad=enrolledFor(root,10,0,"500000",parent);
         jdbc.update("UPDATE session_ledger SET lot_amount=NULL WHERE ref_type='REGISTRATION' AND ref_id=?",bad.registration().getId());
-        var first=cancelClass(good.clazz(),ownerUserOf(root));
+        var first=cancelClass(bad.clazz(),ownerUserOf(root));
         assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
-        var result=JSON.readTree(body(first));assertThat(result.get("completed").asBoolean()).isFalse();
-        assertThat(result.get("studentsPending").asLong()).isEqualTo(1);
-        var pending=classRepository.findById(good.clazz().getId()).orElseThrow();
-        assertThat(pending.getClosedAt()).isNull();assertThat(pending.isCancellationPending()).isTrue();
-        assertThat(statusOf(good)).isEqualTo(EnrollmentStatus.WITHDRAWN);assertThat(statusOf(bad)).isEqualTo(EnrollmentStatus.ACTIVE);
-        assertThat(waitlist.offerFreeSeats(pending.getId())).isZero();
-        var newcomer=studentOf(root,parent);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> enrollmentService.enroll(newcomer.getId(),pending.getId(),null,root.getUserId()))
-                .hasMessageContaining("being cancelled");
-        var status=mockMvc.perform(MockMvcRequestBuilders.get("/api/partner/enrollments/class-cancellations/"+pending.getId())
-                .header("Authorization",bearer(ownerUserOf(root)))).andReturn();
-        assertThat(status.getResponse().getStatus()).as(body(status)).isEqualTo(200);
-        assertThat(JSON.readTree(body(status)).get("studentsPending").asLong()).isEqualTo(1);
+        assertThat(JSON.readTree(body(first)).get("studentsPending").asLong()).isEqualTo(1);
+        var guardian=userRepository.findById(parentRepository.findById(parent).orElseThrow().getUserId()).orElseThrow();
+        var path="/api/app/students/"+bad.student().getId()+"/class-cancellations/"+bad.clazz().getId()+"/preview";
+        var blocked=mockMvc.perform(MockMvcRequestBuilders.get(path).param("choice","REFUND").header("Authorization",bearer(guardian))).andReturn();
+        assertThat(blocked.getResponse().getStatus()).as(body(blocked)).isBetween(400,499);
+        assertThat(statusOf(bad)).isEqualTo(EnrollmentStatus.ACTIVE);
+        assertThat(waitlist.offerFreeSeats(bad.clazz().getId())).isZero();
         jdbc.update("UPDATE session_ledger SET lot_amount=500000 WHERE ref_type='REGISTRATION' AND ref_id=?",bad.registration().getId());
-        var retried=cancelClass(good.clazz(),ownerUserOf(root));
-        assertThat(retried.getResponse().getStatus()).as(body(retried)).isEqualTo(200);
-        assertThat(JSON.readTree(body(retried)).get("completed").asBoolean()).isTrue();
-        assertThat(classRepository.findById(pending.getId()).orElseThrow().getClosedAt()).isNotNull();
-        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(good.student().getId(),pending.getId())).hasSize(1);
-        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(bad.student().getId(),pending.getId())).hasSize(1);
-        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),good.student().getId())).hasSize(1);
+        assertThat(refundQuote(bad.student().getId(),bad.clazz().getId(),guardian).get("amount").decimalValue()).isEqualByComparingTo("500000");
     }
 
     @Test void cancellationStatusDoesNotExposeAnotherTenant() throws Exception {
@@ -445,20 +430,20 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(result.getResponse().getStatus()).isEqualTo(404);
     }
 
-    @Test void concurrentClassCancellationCannotDuplicateTuitionCredit() throws Exception {
+    @Test void concurrentClassCancellationCannotDecideForParents() throws Exception {
         var root=rootCenter("CancelRace");var e=enrolledFor(root,10,0,"1000000",parentIdOf(root));
         var start=new java.util.concurrent.CountDownLatch(1);
         try(var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
             java.util.concurrent.Callable<Boolean> task=() -> {start.await();return cancellations.cancel(e.clazz().getId(),"reason",root.getId(),null,root.getUserId()).completed();};
             var a=executor.submit(task);var b=executor.submit(task);start.countDown();
-            assertThat(a.get(20,java.util.concurrent.TimeUnit.SECONDS)).isTrue();assertThat(b.get(20,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(a.get(20,java.util.concurrent.TimeUnit.SECONDS)).isFalse();assertThat(b.get(20,java.util.concurrent.TimeUnit.SECONDS)).isFalse();
         }
-        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(e.student().getId(),e.clazz().getId())).hasSize(1);
-        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),e.student().getId())).hasSize(1);
+        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(e.student().getId(),e.clazz().getId())).isEmpty();
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),e.student().getId())).isEmpty();
     }
 
     @Test
-    @DisplayName("C8: cancelling without points settles once; retry does not duplicate credit")
+    @DisplayName("Q13: retry cancellation never credits or withdraws without parent consent")
     void cancellationWithoutPointsIsIdempotent() throws Exception {
         Partner root=rootCenter("CancelRetry");
         Enrolled paying=enrolledFor(root,10,0,"1000000",parentIdOf(root));
@@ -466,14 +451,31 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         var first=cancelClass(paying.clazz(),ownerUserOf(root));
         assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
         var json=JSON.readTree(body(first));
-        assertThat(json.get("studentsExited").asInt()).isEqualTo(2);
+        assertThat(json.get("studentsExited").asInt()).isZero();
         assertThat(json.get("failures")).isEmpty();
         var second=cancelClass(paying.clazz(),ownerUserOf(root));
         assertThat(second.getResponse().getStatus()).as(body(second)).isEqualTo(200);
         assertThat(JSON.readTree(body(second)).get("studentsExited").asInt()).isZero();
-        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),paying.student().getId())).hasSize(1);
-        assertThat(statusOf(paying)).isEqualTo(EnrollmentStatus.WITHDRAWN);
-        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-1000000");
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),paying.student().getId())).isEmpty();
+        assertThat(statusOf(paying)).isEqualTo(EnrollmentStatus.ACTIVE);
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isZero();
+    }
+
+    private JsonNode refundQuote(Integer student,Integer clazz,User guardian) throws Exception {
+        var result=mockMvc.perform(MockMvcRequestBuilders.get("/api/app/students/"+student+"/class-cancellations/"+clazz+"/preview")
+                .param("choice","REFUND").header("Authorization",bearer(guardian))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);return JSON.readTree(body(result));
+    }
+    private MvcResult chooseRefund(Integer student,Integer clazz,User guardian,String hash) throws Exception {
+        var result=mockMvc.perform(MockMvcRequestBuilders.post("/api/app/students/"+student+"/class-cancellations/"+clazz+"/choice")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"choice\":\"REFUND\",\"quoteHash\":\""+hash+"\"}")
+                .header("Authorization",bearer(guardian))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);return result;
+    }
+    private MvcResult recordRefund(Integer student,Integer clazz,String amount,User owner) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.post("/api/partner/enrollments/class-cancellations/"+clazz+"/students/"+student+"/refund")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"externalRef\":\"receipt-"+uid()+"\",\"amount\":"+amount+"}")
+                .header("Authorization",bearer(owner))).andReturn();
     }
 
     /** Như {@link #enrolled} nhưng trên một tổ hợp đã tạo sẵn (để học viên thuộc phụ huynh của tổ hợp đó). */

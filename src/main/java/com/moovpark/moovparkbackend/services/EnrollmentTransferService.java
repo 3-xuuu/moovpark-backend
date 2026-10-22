@@ -52,11 +52,39 @@ public class EnrollmentTransferService {
         var live=keys.findByStudentId(studentId).stream()
                 .filter(k -> fromClassId.equals(k.getClassId()) && k.getPassType()==3 && !k.isRevoked())
                 .sorted(Comparator.comparing(MoovPassKey::getId)).toList();
-        return quote(studentId,from,to,planId,rootId,live).view();
+        return quote(studentId,from,to,planId,rootId,live,false).view();
+    }
+
+    @Transactional(readOnly=true)
+    public TransferPreview cancellationPreview(Integer student,Integer fromId,Integer toId,Integer root) {
+        var from=scopedClass(fromId,root,null);
+        var to=scopedClass(toId,root,null);
+        return quote(student,from,to,null,root,cancellationKeys(student,fromId,false),true).view();
+    }
+
+    @Transactional
+    public EnrollmentChangeResult executeCancellation(TransferRequest request,Integer root,Integer actor,Integer choiceId) {
+        var result=execute(request,root,null,actor,false,choiceId);
+        transfers.flush();
+        return result;
+    }
+
+    private List<MoovPassKey> cancellationKeys(Integer student,Integer clazz,boolean lock) {
+        var cards=(lock?keys.findCancellationSessionKeysForUpdate(student,clazz):keys.findByStudentId(student)).stream()
+                .filter(k -> clazz.equals(k.getClassId()) && k.getPassType()==3
+                        && (!k.isRevoked() || MoovPassKey.REVOKE_REASON_FROZEN.equals(k.getRevokedReason())))
+                .toList();
+        if (lock) cards.forEach(k -> entityManager.refresh(k,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE));
+        return cards.stream().sorted(Comparator.comparing(MoovPassKey::getId)).toList();
     }
 
     @Transactional
     public EnrollmentChangeResult execute(TransferRequest request,Integer rootId,Integer branchId,Integer actorUserId,boolean owner) {
+        return execute(request,rootId,branchId,actorUserId,owner,null);
+    }
+
+    private EnrollmentChangeResult execute(TransferRequest request,Integer rootId,Integer branchId,Integer actorUserId,
+                                            boolean owner,Integer choiceId) {
         ClassEntity from=scopedClass(request.fromClassId(),rootId,branchId);
         ClassEntity to=scopedClass(request.toClassId(),rootId,null);
         if (from.getId().equals(to.getId())) throw new BusinessException("TRANSFER_SAME_CLASS","Choose a different destination class.");
@@ -67,13 +95,13 @@ public class EnrollmentTransferService {
         }
         var replay=prior(request,rootId);
         if (replay!=null) return result(replay);
-        List<MoovPassKey> live=keys.findLiveSessionKeysForUpdate(request.studentId(),from.getId()).stream()
-                .sorted(Comparator.comparing(MoovPassKey::getId)).toList();
+        List<MoovPassKey> live=choiceId==null ? keys.findLiveSessionKeysForUpdate(request.studentId(),from.getId()).stream()
+                .sorted(Comparator.comparing(MoovPassKey::getId)).toList() : cancellationKeys(request.studentId(),from.getId(),true);
         enrollments.findEnrollmentForUpdate(request.studentId(),from.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in the source class."));
         replay=prior(request,rootId);
         if (replay!=null) return result(replay);
-        Quote quote=quote(request.studentId(),from,to,request.tuitionPlanId(),rootId,live);
+        Quote quote=quote(request.studentId(),from,to,request.tuitionPlanId(),rootId,live,choiceId!=null);
         var view=quote.view();
         if (view.paidSessions()>0 || request.quoteHash()!=null) {
             if (!Objects.equals(view.quoteHash(),request.quoteHash())) {
@@ -83,7 +111,7 @@ public class EnrollmentTransferService {
         assertSeat(to,request.capacityOverrideReason(),owner);
         var transfer=transfers.save(EnrollmentTransfer.builder().rootTenantId(rootId).studentId(request.studentId())
                 .fromClassId(from.getId()).toClassId(to.getId()).tuitionPlanId(view.tuitionPlanId())
-                .quoteHash(view.quoteHash()).currencyCode(view.currencyCode()).sessions(view.sessions()).paidSessions(view.paidSessions())
+                .cancellationChoiceId(choiceId).quoteHash(view.quoteHash()).currencyCode(view.currencyCode()).sessions(view.sessions()).paidSessions(view.paidSessions())
                 .sourceValue(view.sourceValue()).targetUnitPrice(view.targetUnitPrice()).catalogValue(view.catalogValue()).destinationValue(view.destinationValue())
                 .difference(view.difference()).actorUserId(actorUserId).reason(request.reason()).capacityOverrideReason(request.capacityOverrideReason()).build());
         Integer custodian=null;
@@ -106,6 +134,7 @@ public class EnrollmentTransferService {
         if (credited.compareTo(view.difference().min(BigDecimal.ZERO).negate())!=0) {
             throw new BusinessException("TRANSFER_CREDIT_MISMATCH","The tuition credit does not match the confirmed quote.");
         }
+        if (choiceId!=null) live.forEach(k -> { if (MoovPassKey.REVOKE_REASON_FROZEN.equals(k.getRevokedReason())) k.restore(); });
         sessions.transferPriced(live,to.getId(),transfer.getId(),view.destinationValue(),view.currencyCode(),request.reason(),actorUserId);
         enrollmentService.transferOut(request.studentId(),from.getId(),"Transferred to "+to.getClassName(),actorUserId);
         makeup.cancelLiveRights(request.studentId(),from.getId());
@@ -125,12 +154,20 @@ public class EnrollmentTransferService {
         return result(transfer);
     }
 
-    private Quote quote(Integer studentId,ClassEntity from,ClassEntity to,Integer planId,Integer root,List<MoovPassKey> live) {
+    private Quote quote(Integer studentId,ClassEntity from,ClassEntity to,Integer planId,Integer root,List<MoovPassKey> live,boolean cancellation) {
         if (from.getId().equals(to.getId())) throw new BusinessException("TRANSFER_SAME_CLASS","Choose a different destination class.");
         students.findByIdAndRootTenantId(studentId,root).orElseThrow(() -> new ResourceNotFoundException("Student not found in this center."));
         StudentClass source=enrollments.findByStudentIdAndClassId(studentId,from.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in the source class."));
-        if (source.getStatus()!=EnrollmentStatus.ACTIVE) throw new BusinessException("TRANSFER_SOURCE_INACTIVE","Only active enrollments can transfer.");
+        if (cancellation) {
+            if (!from.isCancellationPending()) throw new BusinessException("CLASS_NOT_CANCELLING","The source class is not awaiting cancellation.");
+            if (from.getCourseId()==null || !Objects.equals(from.getCourseId(),to.getCourseId())) {
+                throw new BusinessException("CANCELLATION_COURSE_MISMATCH","Choose an equivalent class of the same course.");
+            }
+        } else if (from.getCancellationStartedAt()!=null) {
+            throw new BusinessException("CANCELLATION_CHOICE_REQUIRED","The guardian must choose transfer or refund through class cancellation.");
+        }
+        if (source.getStatus()!=EnrollmentStatus.ACTIVE && !(cancellation && source.getStatus()==EnrollmentStatus.FROZEN)) throw new BusinessException("TRANSFER_SOURCE_INACTIVE","Only active enrollments can transfer.");
         if (!to.isAcceptingEnrollments()) throw new BusinessException("TRANSFER_DESTINATION_CLOSED","The destination class is closed.");
         if (enrollments.findByStudentIdAndClassId(studentId,to.getId())
                 .map(e -> e.getStatus()==EnrollmentStatus.ACTIVE || e.getStatus()==EnrollmentStatus.FROZEN).orElse(false)) {
@@ -150,7 +187,7 @@ public class EnrollmentTransferService {
         String currency=value.currency();
         BigDecimal unit=BigDecimal.ZERO;
         Integer selected=null;
-        if (value.paidRemaining()>0) {
+        if (value.paidRemaining()>0 && !cancellation) {
             var offered=plans.findActiveByClassId(to.getId());
             ClassTuitionPlan chosen;
             if (planId==null && offered.size()==1) chosen=offered.get(0);
@@ -163,14 +200,16 @@ public class EnrollmentTransferService {
             unit=ClassTransferPricing.unitPrice(chosen,to); selected=chosen.getTuitionPlanId();
         }
         var amounts=ClassTransferPricing.calculate(value.remainingValue(),value.paidRemaining(),unit,currency);
-        String signature=studentId+"|"+from.getId()+"|"+to.getId()+"|"+selected+"|"+count+"|"+value.paidRemaining()
+        if (cancellation && value.paidRemaining()>0) unit=value.remainingValue().divide(BigDecimal.valueOf(value.paidRemaining()),8,java.math.RoundingMode.HALF_UP);
+        String signature=(cancellation?"CENTER_CANCEL|":"")+studentId+"|"+from.getId()+"|"+to.getId()+"|"+selected+"|"+count+"|"+value.paidRemaining()
                 +"|"+value.remainingValue().toPlainString()+"|"+unit.toPlainString()+"|"+currency+"|"+ids;
         for (var e:rows) if (ids.contains(e.getMoovPassKeyId())) signature+="|"+e.getId()+":"+e.getQuantity()+":"+e.getLotAmount()+":"+e.getLotCurrency();
         var agreed=terms.of(studentId,from.getId(),root,root.equals(from.getPartnerId())?null:from.getPartnerId(),from.getCourseId());
         signature+="|"+agreed.policy().toString()+"|"+agreed.termsVersion();
         String hash=hash(signature);
         return new Quote(new TransferPreview(studentId,from.getId(),to.getId(),selected,count,value.paidRemaining(),
-                value.remainingValue(),unit,amounts.catalogValue(),amounts.destinationValue(),amounts.difference(),currency,hash),
+                value.remainingValue(),unit,cancellation?value.remainingValue():amounts.catalogValue(),
+                cancellation?value.remainingValue():amounts.destinationValue(),cancellation?BigDecimal.ZERO:amounts.difference(),currency,hash),
                 from,to,List.copyOf(live),value,agreed);
     }
 

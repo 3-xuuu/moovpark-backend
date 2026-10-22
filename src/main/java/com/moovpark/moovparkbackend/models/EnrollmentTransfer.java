@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 @Table(name = "enrollment_transfers")
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
 public class EnrollmentTransfer {
+    @Column(name="cancellation_choice_id") private Integer cancellationChoiceId;
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Integer id;
     @Column(name="root_tenant_id", nullable=false) private Integer rootTenantId;
     @Column(name="student_id", nullable=false) private Integer studentId;

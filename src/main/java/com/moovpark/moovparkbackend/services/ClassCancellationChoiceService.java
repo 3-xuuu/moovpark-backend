@@ -1,0 +1,189 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.dto.request.EnrollmentChangeRequests.TransferRequest;
+import com.moovpark.moovparkbackend.exceptions.*;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.ClassCancellationChoice.Option;
+import com.moovpark.moovparkbackend.repositories.*;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.util.*;
+
+/** Q13: a guardian chooses; equivalent transfers execute atomically, outside refunds await owner evidence. */
+@Service @RequiredArgsConstructor
+public class ClassCancellationChoiceService {
+    private final ClassCancellationChoiceRepository choices;
+    private final StudentClassRepository enrollments;
+    private final MoovPassKeyRepository keys;
+    private final CallerContextService callers;
+    private final GuardianAccessService guardians;
+    private final EnrollmentChangeService changes;
+    private final EnrollmentTransferService transfers;
+    private final EnrollmentExitService exits;
+    private final ClassCancellationService cancellations;
+    private final FinanceSettingsService finance;
+    private final DelegationGuard delegation;
+    private final PlatformTransactionManager transactions;
+    private final EntityManager entityManager;
+
+    public record Quote(Integer studentId,Integer classId,Option choice,Integer destinationClassId,
+                        int sessions,BigDecimal amount,String currencyCode,String quoteHash) {}
+    public record Decision(Integer id,Integer studentId,Integer classId,Option choice,Integer destinationClassId,
+                           int sessions,BigDecimal amount,String currencyCode,LocalDateTime chosenAt,
+                           boolean resolved,Integer transferId,Integer exitId) {}
+
+    @Transactional(readOnly=true)
+    public List<Decision> list(Integer student,User user) {
+        var child=parentStudent(student,user);
+        List<Decision> result=new ArrayList<>();
+        for (var enrollment:enrollments.findByStudentId(student)) {
+            var clazz=changes.classInScope(enrollment.getClassId(),child.getRootTenantId(),null);
+            if (clazz.getCancellationStartedAt()==null) continue;
+            var decision=choices.findByStudentIdAndClassId(student,clazz.getId()).orElse(null);
+            if (decision!=null) result.add(view(decision));
+            else if (clazz.isCancellationPending() && live(enrollment)) result.add(new Decision(null,student,clazz.getId(),null,null,
+                    0,null,null,null,false,null,null));
+        }
+        return result;
+    }
+
+    @Transactional(readOnly=true)
+    public List<Decision> staffList(Integer clazz,User user) {
+        var ctx=callers.resolve(user);
+        if (ctx.branchId()!=null) delegation.assertDelegated(ctx.branchId(),com.moovpark.moovparkbackend.models.enums.DelegatedCapability.MANAGE_STUDENTS);
+        var source=changes.classInScope(clazz,ctx.rootId(),ctx.branchId());
+        if (source.getCancellationStartedAt()==null) return List.of();
+        List<Decision> result=new ArrayList<>();
+        for (var enrollment:enrollments.findByClassId(clazz)) {
+            var row=choices.findByStudentIdAndClassId(enrollment.getStudentId(),clazz).orElse(null);
+            if (row!=null) result.add(view(row));
+            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null));
+        }
+        return result;
+    }
+
+    @Transactional(readOnly=true)
+    public Quote preview(Integer student,Integer clazz,Option option,Integer destination,User user) {
+        var child=parentStudent(student,user);
+        requirePending(clazz,child.getRootTenantId());
+        return quote(student,clazz,option,destination,child.getRootTenantId(),false);
+    }
+
+    public Decision choose(Integer student,Integer clazz,Option option,Integer destination,String hash,User user) {
+        Decision decision=new TransactionTemplate(transactions).execute(status -> {
+            var child=parentStudent(student,user);
+            // Serialize the first decision on class rows; use the same ordering as transfer execution.
+            Set<Integer> ids=new TreeSet<>(List.of(clazz));
+            if (option==Option.TRANSFER && destination!=null) ids.add(destination);
+            for (var id:ids) {
+                var row=changes.classInScope(id,child.getRootTenantId(),null);
+                entityManager.refresh(row,LockModeType.PESSIMISTIC_WRITE);
+                changes.classInScope(id,child.getRootTenantId(),null);
+            }
+            var prior=choices.findByStudentIdAndClassId(student,clazz).orElse(null);
+            if (prior!=null) {
+                if (prior.getChoice()!=option || !Objects.equals(prior.getDestinationClassId(),destination)
+                        || !Objects.equals(prior.getQuoteHash(),hash)) {
+                    throw new BusinessException("CANCELLATION_CHOICE_EXISTS","A different guardian choice is already recorded.");
+                }
+                return view(prior);
+            }
+            requirePending(clazz,child.getRootTenantId());
+            var quote=quote(student,clazz,option,destination,child.getRootTenantId(),true);
+            if (!Objects.equals(hash,quote.quoteHash())) throw new BusinessException("CANCELLATION_QUOTE_CHANGED","Review a fresh cancellation quote.");
+            var row=choices.saveAndFlush(ClassCancellationChoice.builder().rootTenantId(child.getRootTenantId())
+                    .studentId(student).classId(clazz).choice(option).destinationClassId(destination).quoteHash(hash)
+                    .sessions(quote.sessions()).amount(quote.amount()).currencyCode(quote.currencyCode()).guardianUserId(user.getId()).build());
+            if (option==Option.TRANSFER) {
+                var moved=transfers.executeCancellation(new TransferRequest(student,clazz,destination,
+                        "Guardian selected equivalent class after center cancellation",null,null,hash,null,null,null),
+                        child.getRootTenantId(),user.getId(),row.getId());
+                row.setTransferId(moved.transferId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
+            }
+            return view(row);
+        });
+        finalizeAfterSettlement(decision);
+        return decision;
+    }
+
+    public Decision recordRefund(Integer student,Integer clazz,String reference,BigDecimal amount,User user) {
+        Decision decision=new TransactionTemplate(transactions).execute(status -> {
+            var ctx=callers.resolve(user);
+            if (!ctx.isOwner()) throw new ForbiddenException("Only the school owner can record an outside refund.");
+            if (ctx.branchId()!=null) delegation.assertDelegated(ctx.branchId(),com.moovpark.moovparkbackend.models.enums.DelegatedCapability.MANAGE_STUDENTS);
+            var source=changes.classInScope(clazz,ctx.rootId(),ctx.branchId());
+            entityManager.refresh(source,LockModeType.PESSIMISTIC_WRITE);
+            changes.classInScope(clazz,ctx.rootId(),ctx.branchId());
+            var row=choices.findByStudentIdAndClassId(student,clazz)
+                    .orElseThrow(() -> new BusinessException("CANCELLATION_CHOICE_REQUIRED","The guardian must first choose refund."));
+            if (!ctx.rootId().equals(row.getRootTenantId())) throw new ResourceNotFoundException("Cancellation choice not found.");
+            if (row.getChoice()!=Option.REFUND) throw new BusinessException("CANCELLATION_NOT_REFUND","The guardian chose transfer.");
+            if (amount==null || amount.compareTo(row.getAmount())!=0) throw new BusinessException("REFUND_AMOUNT_MISMATCH","Confirm the exact agreed refund amount.");
+            // No second refund is performed or recorded on replay, including after final class closure.
+            if (row.getResolvedAt()!=null) return view(row);
+            finance.assertCanConfirmPayments(user);
+            var quote=quote(student,clazz,Option.REFUND,null,ctx.rootId(),true);
+            if (!Objects.equals(row.getQuoteHash(),quote.quoteHash())) throw new BusinessException("CANCELLATION_QUOTE_CHANGED","Reconcile session changes before recording the agreed refund.");
+            var refund=exits.refundForCenterCancellation(student,clazz,ctx.rootId(),user.getId(),reference,row.getId(),row.getAmount(),row.getSessions());
+            row.setExitId(refund.exitId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
+            return view(row);
+        });
+        finalizeAfterSettlement(decision);
+        return decision;
+    }
+
+    private void finalizeAfterSettlement(Decision decision) {
+        if (decision.resolved()) {
+            var row=choices.findById(decision.id()).orElseThrow();
+            cancellations.finishIfSettled(row.getClassId(),row.getRootTenantId());
+        }
+    }
+
+    private Student parentStudent(Integer student,User user) {
+        var ctx=callers.resolve(user);
+        if (!ctx.isParent()) throw new ForbiddenException("A guardian account is required.");
+        var child=callers.requireStudent(ctx,student);
+        if (!guardians.has(ctx.parentId(),child,GuardianAccessService.Right.PAY)) throw new ForbiddenException("Cancellation choices require the guardian's payment permission.");
+        return child;
+    }
+    private void requirePending(Integer clazz,Integer root) {
+        if (!changes.classInScope(clazz,root,null).isCancellationPending()) throw new BusinessException("CLASS_NOT_CANCELLING","The class is not awaiting cancellation.");
+    }
+    private Quote quote(Integer student,Integer clazz,Option option,Integer destination,Integer root,boolean lock) {
+        if (option==null || option==Option.REFUND && destination!=null || option==Option.TRANSFER && destination==null) {
+            throw new BusinessException("CANCELLATION_OPTION_INVALID","Choose refund or an equivalent destination class.");
+        }
+        if (option==Option.TRANSFER) {
+            var transfer=transfers.cancellationPreview(student,clazz,destination,root);
+            return new Quote(student,clazz,option,destination,transfer.sessions(),transfer.sourceValue(),transfer.currencyCode(),transfer.quoteHash());
+        }
+        if (lock) keys.findCancellationSessionKeysForUpdate(student,clazz)
+                .forEach(k -> entityManager.refresh(k,LockModeType.PESSIMISTIC_WRITE));
+        var facts=lock?changes.lockedExitFacts(student,clazz,root,null):changes.exitFacts(student,clazz,root,null);
+        if (!live(facts.enrollment())) throw new BusinessException("CANCELLATION_ENROLLMENT_INACTIVE","Only active or frozen enrollments can choose cancellation compensation.");
+        if (!facts.lotPricingComplete() || facts.remaining()<0) throw new BusinessException("SESSION_LOTS_UNPRICED","Reconcile historical session prices and balances first.");
+        var amount=EnrollmentExitPolicy.roundMoney(facts.remainingValue(),facts.currency());
+        String signature="REFUND|"+root+"|"+student+"|"+clazz+"|"+facts.remaining()+"|"+amount+"|"+facts.currency()+"|"+facts.remainingLots();
+        try {
+            String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signature.getBytes(StandardCharsets.UTF_8)));
+            return new Quote(student,clazz,option,null,facts.remaining(),amount,facts.currency(),hash);
+        } catch (java.security.NoSuchAlgorithmException impossible) {throw new IllegalStateException(impossible);}
+    }
+    private static boolean live(StudentClass enrollment) {
+        return enrollment.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.ACTIVE
+                || enrollment.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.FROZEN;
+    }
+    private static Decision view(ClassCancellationChoice row) {
+        return new Decision(row.getId(),row.getStudentId(),row.getClassId(),row.getChoice(),row.getDestinationClassId(),
+                row.getSessions(),row.getAmount(),row.getCurrencyCode(),row.getChosenAt(),row.getResolvedAt()!=null,row.getTransferId(),row.getExitId());
+    }
+}

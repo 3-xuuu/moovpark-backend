@@ -30,8 +30,8 @@ import java.math.BigDecimal;
  * <p>Quyền: ai cũng chọn được "không hoàn". Lễ tân / học vụ cho tín dụng tới mức gợi ý của {@link EnrollmentExitPolicy};
  * vượt mức gợi ý và "đã hoàn ngoài hệ thống" chỉ chủ trung tâm. Mọi lần rút để lại một dòng {@code enrollment_exits}.</p>
  *
- * <p>Trung tâm huỷ lớp là ca riêng ({@link #exitForCenterCancellation}): không phải lỗi của học viên nên tín dụng 100% phần
- * chưa học, tự động.</p>
+ * <p>Trung tâm huỷ lớp là ca riêng: phụ huynh chọn chuyển lớp hoặc hoàn phần chưa học qua
+ * {@link ClassCancellationChoiceService}. Không tự cấp tín dụng học phí thay cho quyết định đó.</p>
  *
  * <p>Đường {@code RegistrationService.cancelConfirmed} (đảo toàn bộ doanh thu) chỉ còn dùng cho đơn nhập nhầm chưa học buổi
  * nào — {@link #assertFullReversalAllowed} chặn dùng nó để lách luật khi học viên đã học.</p>
@@ -56,6 +56,7 @@ public class EnrollmentExitService {
     @Transactional
     public ExitResult exit(ExitRequest request, Integer rootTenantId, Integer branchId, Integer actorUserId, boolean owner) {
         ExitFacts facts = changeService.lockedExitFacts(request.studentId(), request.classId(), rootTenantId, branchId);
+        if (facts.clazz().getCancellationStartedAt()!=null) throw new BusinessException("CANCELLATION_CHOICE_REQUIRED","Use the guardian's class cancellation choice.");
         BigDecimal amount = validatedAmount(request, facts, owner);
         Executed done = execute(facts, EnrollmentExitType.WITHDRAWN, request.outcome(), amount, request.reason().strip(),
                 blankToNull(request.externalRef()), rootTenantId, actorUserId);
@@ -63,20 +64,28 @@ public class EnrollmentExitService {
         return done.result();
     }
 
-    /**
-     * Một học viên rời lớp vì TRUNG TÂM huỷ lớp: tín dụng 100% phần chưa học (cả số đã thu nếu chưa học buổi nào), tự động,
-     * không cần nhân viên chọn. Không có khoản thu (xếp lớp trực tiếp) hoặc không còn buổi thì chỉ rời lớp.
-     * {@link ClassCancellationService} gọi từng học viên ngoài transaction để một người lỗi không kéo cả lớp.
-     */
+    /** Compatibility entry point for old callers; automatic compensation fails closed after Q13. */
     @Transactional
     public ExitResult exitForCenterCancellation(Integer studentId, Integer classId, Integer rootTenantId,
                                                 Integer actorUserId, String reason) {
-        ExitFacts facts = changeService.lockedExitFacts(studentId, classId, rootTenantId, null);
-        BigDecimal amount = centerCancelAmount(facts);
-        ExitOutcome outcome = amount.signum() > 0 ? ExitOutcome.TUITION_CREDIT : ExitOutcome.NO_REFUND;
-        Executed done = execute(facts, EnrollmentExitType.CENTER_CANCELLED, outcome, amount, reason, null,
-                rootTenantId, actorUserId);
-        notifyClassCancelled(facts, reason, done, rootTenantId);
+        throw new BusinessException("CANCELLATION_CHOICE_REQUIRED","Automatic cancellation credit is disabled; the guardian must choose transfer or refund.");
+    }
+
+    @Transactional
+    public ExitResult refundForCenterCancellation(Integer student,Integer clazz,Integer root,Integer actor,
+            String reference,Integer choiceId,BigDecimal expectedAmount,int expectedSessions) {
+        if (reference==null || reference.isBlank() || reference.length()>200) {
+            throw new BusinessException("REFUND_EVIDENCE_REQUIRED","Enter the outside refund receipt reference (maximum 200 characters).");
+        }
+        var facts=changeService.lockedExitFacts(student,clazz,root,null);
+        if (!facts.clazz().isCancellationPending()) throw new BusinessException("CLASS_NOT_CANCELLING","The class is not awaiting cancellation.");
+        BigDecimal amount=centerCancelAmount(facts);
+        if (amount.compareTo(expectedAmount)!=0 || facts.remaining()!=expectedSessions) {
+            throw new BusinessException("CANCELLATION_QUOTE_CHANGED","Reconcile changed session balances before recording the agreed refund.");
+        }
+        var done=execute(facts,EnrollmentExitType.CENTER_CANCELLED,ExitOutcome.REFUNDED_OUTSIDE,amount,
+                facts.clazz().getCancellationReason(),reference.strip(),root,actor,choiceId);
+        notifyWithdrawn(facts,ExitOutcome.REFUNDED_OUTSIDE,done,root);
         return done.result();
     }
 
@@ -85,13 +94,18 @@ public class EnrollmentExitService {
 
     private Executed execute(ExitFacts facts, EnrollmentExitType type, ExitOutcome outcome, BigDecimal requested,
                              String reason, String externalRef, Integer rootTenantId, Integer actorUserId) {
+        return execute(facts,type,outcome,requested,reason,externalRef,rootTenantId,actorUserId,null);
+    }
+
+    private Executed execute(ExitFacts facts,EnrollmentExitType type,ExitOutcome outcome,BigDecimal requested,
+            String reason,String externalRef,Integer rootTenantId,Integer actorUserId,Integer choiceId) {
         Integer studentId = facts.enrollment().getStudentId();
         Integer classId = facts.clazz().getId();
         BigDecimal amount = requested;
         if (outcome==ExitOutcome.WALLET_CREDIT) outcome=ExitOutcome.TUITION_CREDIT;
 
         EnrollmentExit exit = exitRepository.save(EnrollmentExit.builder()
-                .partnerId(facts.clazz().getPartnerId())
+                .cancellationChoiceId(choiceId).partnerId(facts.clazz().getPartnerId())
                 .studentId(studentId)
                 .classId(classId)
                 .registrationRequestId(facts.registration() == null ? null : facts.registration().getId())
@@ -133,6 +147,8 @@ public class EnrollmentExitService {
             }
         }
         exitRepository.save(exit);
+        // Flush settlement snapshots before the caller marks immutable guardian consent resolved.
+        if (choiceId!=null) exitRepository.flush();
         seatWaitlistService.offerFreeSeats(classId);
 
         log.info("Enrollment exit: id={}, type={}, student={}, class={}, outcome={}, returned={}, forfeitedSessions={}",
@@ -151,21 +167,6 @@ public class EnrollmentExitService {
         if (!facts.lotPricingComplete()) {
             throw new BusinessException("SESSION_LOTS_UNPRICED",
                     "Historical session lots need pricing evidence or the card balance needs reconciliation before returning money.");
-        }
-    }
-
-    /** Báo phụ huynh lớp bị huỷ, kèm tín dụng học phí nếu có. */
-    private void notifyClassCancelled(ExitFacts facts, String reason, Executed done, Integer rootTenantId) {
-        String lang = notifier.languageOf(rootTenantId);
-        String className = facts.clazz().getClassName() == null ? "" : facts.clazz().getClassName();
-        Integer studentId = facts.enrollment().getStudentId();
-        if (done.creditCurrency() == null) {
-            notifier.toParentOf(studentId, rootTenantId, ParentNotificationI18n.Key.CLASS_CANCELLED_TITLE,
-                    ParentNotificationI18n.Key.CLASS_CANCELLED_BODY, className, reason);
-        } else {
-            notifier.toParentOf(studentId, rootTenantId, ParentNotificationI18n.Key.CLASS_CANCELLED_TITLE,
-                    ParentNotificationI18n.Key.CLASS_CANCELLED_CREDIT_BODY, className, reason,
-                    ParentNotificationI18n.formatMoney(done.result().amountReturned(), done.creditCurrency(), lang));
         }
     }
 
@@ -203,6 +204,9 @@ public class EnrollmentExitService {
             return;
         }
         var current=changeService.enrollment(registration.getStudentId(),registration.getClassId());
+        if (current.getClassEntity()!=null && current.getClassEntity().getCancellationStartedAt()!=null) {
+            throw new BusinessException("CANCELLATION_CHOICE_REQUIRED","Use the guardian's class cancellation choice.");
+        }
         if (current.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.WITHDRAWN
                 || current.getEnrollmentTransferId()!=null
                 || current.getRegistrationRequestId()!=null && !current.getRegistrationRequestId().equals(registrationId)) {

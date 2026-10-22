@@ -32,6 +32,15 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
     List<MoovPassKey> findLiveSessionKeysForUpdate(@Param("studentId") Integer studentId,
                                                    @Param("classId") Integer classId);
 
+    /** Cancellation includes frozen cards and locks them in the ordinary attendance lock order. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT k FROM MoovPassKey k WHERE k.studentId=:studentId AND k.classId=:classId AND k.passType=3
+              AND (k.revokedAt IS NULL OR k.revokedReason='ENROLLMENT_FROZEN')
+            ORDER BY k.generatedAt DESC, k.id DESC
+            """)
+    List<MoovPassKey> findCancellationSessionKeysForUpdate(@Param("studentId") Integer studentId,@Param("classId") Integer classId);
+
     // ════════════════════════ SERVER-SIDE LIST (paginated) ════════════════════════
     //
     // WHY native + repeat "isExpired": status (unused/used/expired/revoked) la GIA TRI

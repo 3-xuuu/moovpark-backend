@@ -1,11 +1,121 @@
-# A5-02 / Q13 — vòng đời huỷ lớp, giai đoạn 1
+# A5-02 / Q13 — lựa chọn khi trung tâm huỷ lớp
 
-Bản backend ngày 2026-10-22, nhánh `audit/sprint1-p0`, migration V99.
-Chưa triển khai. Đây là phần sửa trạng thái và khả năng chạy lại; **chưa hoàn tất
-Q13 cho phụ huynh chọn chuyển lớp hoặc hoàn tiền**. Kế hoạch gốc ở
-[BUSINESS_AUDIT_2026-10-19.md](BUSINESS_AUDIT_2026-10-19.md).
+Bản backend ngày 2026-10-22 trên `audit/sprint1-p0` thêm V100, nối tiếp V99.
+Chưa triển khai. Q13 đã có luồng backend chọn và quyết toán; còn UI, kiểm chứng
+integration và đối soát dữ liệu thật trước khi chốt.
 
-## Hành vi
+## V100: phụ huynh chọn, hệ thống quyết toán
+
+`cancel-class` ngừng nhận mới, huỷ lịch chưa bắt đầu và dọn đơn mở như V99.
+**Không tự rút học viên hoặc cấp tín dụng học phí.** Các trường response cũ
+`studentsExited`, `studentsCredited`, `totalCredited` bằng 0 ở bước bắt đầu/thử lại.
+Học viên ACTIVE/FROZEN tiếp tục là nghĩa vụ chưa xử lý; lớp chưa đóng.
+Thông báo huỷ lớp gửi một lần khi bắt đầu, theo nhóm người giám hộ nhận thông báo.
+
+Phụ huynh có quyền `PAY` của học viên đọc báo giá, xác nhận một trong hai lựa chọn:
+
+- `TRANSFER`: lớp đích cùng khoá học (`courseId` khác NULL), cùng cây tenant,
+  đang nhận mới, còn chỗ và học viên chưa ACTIVE/FROZEN ở đó. Giữ toàn bộ buổi
+  còn lại, cả buổi tặng, và giá trị lô đã trả. Không áp giá bán mới, thu chênh lệch
+  hoặc cấp tín dụng thay thế. Thẻ bảo lưu được chuyển và mở lại ở lớp đích.
+  Chuyển lớp và lưu quyết định nằm trong cùng transaction. Không vượt sức chứa.
+- `REFUND`: ghi lựa chọn và số tiền theo giá trị các phần lô chưa học. Không áp
+  phí nghỉ học hoặc ngưỡng tỷ lệ buổi còn lại. Chưa rút học viên, chưa đảo doanh
+  thu, chưa coi là tiền đã hoàn. Chủ trung tâm/chi nhánh đúng phạm vi và có quyền
+  xác nhận thanh toán ghi nhận khoản đã hoàn ngoài hệ thống, kèm tham chiếu chứng
+  từ và đúng số tiền phụ huynh đã xác nhận. Lúc này mới rút, mất quyền sử dụng buổi
+  còn lại và đảo đúng doanh thu về nguồn/người giữ tiền ban đầu. Không gọi gateway
+  để chuyển tiền. Số tiền làm tròn xuống theo đơn vị nhỏ nhất của tiền tệ như C2.
+
+Báo giá gắn snapshot lô, số buổi và giá trị bằng SHA-256. Báo giá thay đổi thì
+không ghi quyết định hoặc quyết toán âm thầm. Lựa chọn đã ghi là bất biến; gửi
+lại đúng lựa chọn và hash trả kết quả cũ, kể cả khi lớp đã đóng. Mỗi lựa chọn chỉ
+có tối đa một exit hoặc transfer; không cấp lại tiền khi caller mất response.
+
+Sau quyết toán, hệ thống khoá lớp trong transaction khác rồi đếm lại ghi danh và
+đơn mở. Chỉ đóng khi cả hai bằng 0. Nếu bước đóng cuối lỗi sau khi quyết toán đã
+commit, gửi lại cùng lựa chọn hoặc gọi lại `cancel-class` để thử đóng tiếp.
+
+### API V100
+
+Tiền tố phụ huynh: `/api/app/students/{studentId}/class-cancellations`.
+Mọi endpoint dưới tiền tố này yêu cầu role PARENT, quyền nhìn học viên và `PAY`.
+
+| Method và đuôi URL | Nội dung |
+|---|---|
+| GET tiền tố | Danh sách đang chờ chọn và quyết định đã ghi của học viên |
+| GET `/{classId}/preview?choice=REFUND` | Số buổi, tiền, tiền tệ và `quoteHash` |
+| GET `/{classId}/preview?choice=TRANSFER&destinationClassId=...` | Báo giá chuyển tương đương, không đổi giá trị |
+| POST `/{classId}/choice` | `{ "choice": "REFUND", "quoteHash": "..." }` hoặc TRANSFER kèm `destinationClassId` |
+
+Nhân viên đọc `GET /api/partner/enrollments/class-cancellations/{classId}/choices`
+để biết ai chưa chọn, ai chọn hoàn và ai đã xử lý. Phạm vi tenant/chi nhánh áp
+như endpoint tiến độ. Chi nhánh cần uỷ quyền `MANAGE_STUDENTS`.
+
+Chủ sở hữu ghi nhận hoàn ngoài bằng
+`POST /api/partner/enrollments/class-cancellations/{classId}/students/{studentId}/refund`:
+
+```json
+{"externalRef":"bank-receipt-123","amount":600000}
+```
+
+`externalRef` bắt buộc, tối đa 200 ký tự; số tiền phải đúng lựa chọn. Đây là xác
+nhận của người vận hành rằng khoản hoàn đã xảy ra, không phải xác minh chứng từ
+ngân hàng tự động. Ngay cả số tiền 0 cũng cần tham chiếu xác nhận xử lý.
+Response quyết định có `resolved`, `transferId`, `exitId`; chưa có lựa chọn thì
+`id`, `choice`, tiền và thời điểm là NULL. Không suy tiền bằng 0 từ số buổi hiển
+thị mặc định của dòng chưa chọn; luôn lấy báo giá trước khi xác nhận.
+
+### Schema, tương thích và rollback
+
+V100 thêm `class_cancellation_choices`, liên kết duy nhất từ exit/transfer và
+trigger giữ nguyên quyết định, buộc quyết toán đúng lựa chọn. Writer cũ không
+được tự cấp tín dụng khi huỷ, chuyển thông thường hoặc rút/xoá ghi danh để lách
+đồng ý của phụ huynh. Đường auto-credit cũ trong service cũng bị vô hiệu hoá.
+
+Không backfill sự đồng ý. Tín dụng đã hoàn tất trước V100 giữ nguyên; học viên còn
+ACTIVE/FROZEN trong lớp đang huỷ V99 đi vào luồng chọn mới. Không hoàn/chuyển lại
+cho người đã được quyết toán. Không xoá bảng, cột hoặc trigger khi rollback.
+Writer V99 không hiểu lựa chọn mới và sẽ bị DB chặn tự quyết toán. Giữ writer V100
+cho nghĩa vụ đang mở hoặc triển khai bản sửa tương thích; không quay lại luồng
+cấp tín dụng tự động. Không tự đảo các bút toán đã commit.
+
+### Phần còn lại
+
+- UI phụ huynh chọn lớp/hoàn và UI chủ trung tâm ghi chứng từ chưa nối.
+- Dữ liệu lịch sử thiếu giá lô, nợ buổi hoặc thiếu courseId cần đối soát trước.
+  Học viên chưa có tài khoản người giám hộ được cấp PAY cần hoàn tất hồ sơ trước
+  khi chọn; nhân viên không được giả lập sự đồng ý của phụ huynh.
+- Chưa có quy trình sửa một lựa chọn đã xác nhận. Nếu có chỉnh điểm danh/lô sau
+  khi chọn hoàn, quyết toán dừng với `CANCELLATION_QUOTE_CHANGED`; cần đối soát
+  chênh lệch trước, không tự thay số tiền đã được đồng ý.
+- Chưa tự xác minh tham chiếu ngân hàng, xử lý tiền về muộn từ gateway hoặc trả
+  tiền tự động. Những phần C8/báo cáo còn lại đi theo kế hoạch riêng.
+- SQL offline và unit test không thay thế Flyway/JPA/HTTP, kiểm quyền thực tế và
+  tranh chấp transaction trên môi trường có socket.
+
+## Kiểm chứng V100
+
+Main/test Java biên dịch bằng dependency cache; bộ chọn **300 unit test qua**.
+**100 migration trên audit (V0–V100, không có V95 của nhánh Talent)** chạy trong
+PostgreSQL 16.15 single-user ở database mới. Chỉ mục CONCURRENTLY cũ dựng thường
+trong DB scratch; V99/V100 chạy nguyên văn. Fixture V99 và V100 qua; V100 kiểm
+consent, tenant, tính bất biến, gửi lặp, liên kết chứng từ, chuyển đúng course và
+chỉ đóng sau khi mọi lựa chọn đã quyết toán. Lịch sử tín dụng cũ được giữ nguyên.
+
+Gradle wrapper không chạy vì cache read-only (`gradle-8.14-bin.zip.lck`). Chạy
+JUnit từ cache chọn `EnrollmentExitIT`, `EnrollmentTransferIT`, `SessionLotsIT`,
+`ClassCancellationMigrationIT`, `ClassEndIT`: **35 test không khởi động được
+context**, cùng nguyên nhân `java.net.SocketException: Operation not permitted`
+khi EmbeddedPostgres mở socket. Chưa có bằng chứng Flyway/JPA/HTTP thành công;
+phải chạy lại integration và tranh chấp giao dịch trên môi trường cho phép socket.
+
+## V99: nền vòng đời huỷ lớp
+
+Phần dưới ghi lại hành vi và bằng chứng kiểm chứng của bản V99. Hành vi tự cấp
+tín dụng trong V99 đã được V100 thay bằng hai lựa chọn nêu trên.
+
+### Hành vi
 
 Trước V99, `cancel-class` đóng lớp trước rồi xử lý từng học viên. Một lô buổi thiếu
 giá có thể làm học viên còn ACTIVE trên lớp đã đóng. V99 giữ lớp đang huỷ khi còn
@@ -24,7 +134,7 @@ trên từng bút toán tiền vẫn là người thực hiện lần xử lý �
 đã đóng trước V99 thành lớp đang huỷ; lớp cũ thiếu trạng thái cần đối soát riêng,
 không tự mở lại hoặc tự cấp thêm tín dụng.
 
-## API
+### API
 
 Giữ `POST /api/partner/enrollments/cancel-class`, chỉ chủ trung tâm/chi nhánh đúng
 phạm vi như trước. Request vẫn gồm `classId`, `reason`.
@@ -49,7 +159,7 @@ quyền quản lý học viên trong phạm vi lớp. Response gồm `classId`, 
 `reason`, `completed`, `studentsPending`, `openOrdersPending`. Dùng endpoint này
 để đọc lại tiến độ sau khi tải lại trang hoặc mất response.
 
-## Transaction và chạy lại
+### Transaction và chạy lại
 
 1. Khoá và đọc mới dòng lớp, kiểm lại tenant/chi nhánh. Ghi trạng thái đang huỷ,
    huỷ buổi chưa bắt đầu theo `TenantClock`, đọc các đơn và ghi danh cần xử lý.
@@ -67,7 +177,7 @@ không báo lại lỗi “đã rời lớp” như một việc còn tồn. Ph�
 Buổi đã bắt đầu, buổi đã qua và buổi hôm nay thiếu giờ bắt đầu được giữ nguyên như
 bản sửa A5-03. Lịch tương lai đã huỷ không được khôi phục bằng cách sửa lịch.
 
-## Chặn phát sinh mới
+### Chặn phát sinh mới
 
 `isClosed()` tiếp tục chỉ phản ánh `closed_at`. `isAcceptingEnrollments()` tách
 quyền nhận mới: cả lớp đã đóng và lớp đang huỷ đều không nhận mới.
@@ -83,7 +193,7 @@ ghi đăng ký, ghi danh, lịch và lượt đặt mới; từ chối nhận/kh
 lớp có lịch sử huỷ và ghi kết quả hoàn thành học vụ để lách bước xử lý học viên.
 Rút lớp, huỷ đơn và đánh dấu buổi CANCELLED vẫn được ghi để hoàn tất công việc.
 
-## Giới hạn của giai đoạn này
+### Giới hạn của giai đoạn này
 
 - Luồng tiền vẫn là luồng trước V99: học viên rời lớp nhận tín dụng học phí cho
   100% giá trị buổi chưa học qua C2/C8. Không thay cách tính giá lô hoặc sổ tiền.
@@ -99,7 +209,7 @@ Rút lớp, huỷ đơn và đánh dấu buổi CANCELLED vẫn được ghi đ�
 Bước tiếp theo của Q13 là lưu và thực thi lựa chọn chuyển lớp tương đương hoặc
 hoàn phần chưa học của phụ huynh; giữ các điều kiện đóng cuối cùng của V99.
 
-## Tương thích và rollback
+### Tương thích và rollback
 
 Schema thêm cột nullable và trigger, không sửa dữ liệu lịch sử. Lớp cũ không có
 metadata huỷ giữ cách đóng/mở thông thường. Các trường response mới là bổ sung;
@@ -112,7 +222,7 @@ writer V99 xử lý hết các lượt đang huỷ trước khi rollback về b�
 để vận hành các lớp đó. Không drop cột/trigger, xoá trạng thái huỷ hoặc mở lại lớp
 để ép writer cũ chạy. Các khoản tiền đã ghi không được đảo tự động.
 
-## Kiểm chứng
+### Kiểm chứng
 
 Main/test Java biên dịch bằng dependency cache. Bộ chọn **283 unit test qua**,
 gồm 13 ca mới về vòng đời huỷ/ghi danh và 270 ca hồi quy. **99 migration hiện có

@@ -103,14 +103,15 @@ class SessionLotsIT extends RoleAuditTestSupport {
         assertThat(ledger.findKeysOutOfBalance()).noneMatch(row -> row[0].equals(s.key.getId()));
     }
 
-    @Test void unpricedHistoryIsVisibleAndCannotProduceAnAutomaticRefund() {
+    @Test void unpricedHistoryIsVisibleAndCannotProduceARefund() {
         Setup s = new Setup();
         s.key.addSessions(1); keys.save(s.key);
         ledger.recordPurchase(s.key, 1, "LEGACY_KEY", null, null);
         var preview = changes.withdrawPreview(s.student.getId(), s.clazz.getId(), s.root.getId(), null);
         assertThat(preview.lotPricingComplete()).isFalse();
         assertThat(preview.suggestedRule()).isEqualTo("PRICING_REVIEW_REQUIRED");
-        assertThatThrownBy(() -> exits.exitForCenterCancellation(s.student.getId(), s.clazz.getId(), s.root.getId(), null, "cancelled"))
+        assertThatThrownBy(() -> exits.exit(new ExitRequest(s.student.getId(),s.clazz.getId(),ExitOutcome.REFUNDED_OUTSIDE,
+                new BigDecimal("100000"),"withdraw","receipt"),s.root.getId(),null,null,true))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("pricing evidence");
         assertThat(keys.findById(s.key.getId()).orElseThrow().isRevoked()).isFalse();
     }

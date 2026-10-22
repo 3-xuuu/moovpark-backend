@@ -22,4 +22,17 @@ class ClassCancellationMigrationIT extends RoleAuditTestSupport {
             } finally {connection.rollback();}
         }
     }
+    @Test void guardianChoicesProtectSettlementAndPreserveOldCredits() throws Exception {
+        String schema="cancellation_v100_"+java.util.UUID.randomUUID().toString().replace("-","");
+        try(var connection=dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try(var statement=connection.createStatement()) {
+                statement.execute(sql("class-cancellation/v100-fixture.sql").replace("cancellation_v100_fixture",schema));
+                statement.execute(sql("db/migration/V99__class_cancellation_lifecycle.sql"));
+                statement.execute(sql("db/migration/V100__class_cancellation_guardian_choices.sql"));
+                statement.execute(sql("class-cancellation/v100-assert.sql"));
+            } finally {connection.rollback();}
+        }
+    }
+
 }

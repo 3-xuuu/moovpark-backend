@@ -2,7 +2,6 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.ClassCancelFailure;
 import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.ClassCancelResult;
-import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.ExitResult;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
@@ -26,18 +25,19 @@ import java.util.List;
 
 /**
  * Trung tâm huỷ lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6): ngừng nhận mới, huỷ các buổi sắp tới, dọn đơn chưa ngã ngũ, rồi cho
- * từng học viên rời lớp với tín dụng 100% phần chưa học ({@link EnrollmentExitService#exitForCenterCancellation}).
+ * phụ huynh chọn chuyển lớp tương đương hoặc hoàn phần chưa học qua {@link ClassCancellationChoiceService}.
  * Chỉ đóng lớp sau khi không còn học viên ACTIVE/FROZEN hoặc đơn mở; lỗi riêng lẻ giữ lớp ở trạng thái đang huỷ.
  *
- * <p>Cố ý KHÔNG {@code @Transactional}: mỗi học viên và mỗi đơn chạy trong transaction riêng, nên một người lỗi chỉ làm người đó nằm lại trong danh sách {@code failures}, không
- * kéo cả lớp. Gọi lại sau khi sửa nguyên nhân sẽ chỉ xử lý những học viên còn đang học.</p>
+ * <p>Cố ý KHÔNG {@code @Transactional}: mỗi đơn chạy trong transaction riêng để lỗi một đơn không kéo cả lớp.
+ * Gọi lại chỉ dọn đơn còn mở; không tự quyết định hình thức bù cho học viên. Lựa chọn và quyết toán của từng gia đình
+ * chạy trong transaction riêng qua {@link ClassCancellationChoiceService}.</p>
  */
 @Service
 @Slf4j
 public class ClassCancellationService {
 
     private final EnrollmentChangeService changeService;
-    private final EnrollmentExitService exitService;
+    private final EnrollmentNotifier notifier;
     private final RegistrationService registrationService;
     private final ClassRepository classRepository;
     private final ClassScheduleRepository scheduleRepository;
@@ -49,7 +49,7 @@ public class ClassCancellationService {
     private static final List<EnrollmentStatus> LIVE = List.of(EnrollmentStatus.ACTIVE,EnrollmentStatus.FROZEN);
     private static final List<RegistrationStatus> OPEN = List.of(RegistrationStatus.PENDING,RegistrationStatus.PAID,RegistrationStatus.WAITLISTED);
 
-    public ClassCancellationService(EnrollmentChangeService changeService, EnrollmentExitService exitService,
+    public ClassCancellationService(EnrollmentChangeService changeService, EnrollmentNotifier notifier,
                                     RegistrationService registrationService, ClassRepository classRepository,
                                     ClassScheduleRepository scheduleRepository,
                                     StudentClassRepository studentClassRepository,
@@ -58,7 +58,7 @@ public class ClassCancellationService {
         this.entityManager = entityManager;
         this.clock = clock;
         this.changeService = changeService;
-        this.exitService = exitService;
+        this.notifier = notifier;
         this.registrationService = registrationService;
         this.classRepository = classRepository;
         this.scheduleRepository = scheduleRepository;
@@ -69,7 +69,7 @@ public class ClassCancellationService {
 
     private record OpenOrder(Integer id, Integer studentId, Integer partnerId, RegistrationStatus status) {}
 
-    private record Prepared(ClassEntity clazz, int sessionsCancelled, List<OpenOrder> openOrders, List<Integer> studentIds,String reason) {}
+    private record Prepared(ClassEntity clazz, int sessionsCancelled, List<OpenOrder> openOrders,String reason) {}
     private record Progress(boolean completed,long studentsPending,long openOrdersPending) {}
 
     @org.springframework.transaction.annotation.Transactional(readOnly=true)
@@ -107,28 +107,10 @@ public class ClassCancellationService {
             }
         }
 
-        int exited = 0;
-        int credited = 0;
-        BigDecimal totalCredited = BigDecimal.ZERO;
-        for (Integer studentId : prepared.studentIds()) {
-            try {
-                ExitResult result = exitService.exitForCenterCancellation(studentId, classId, rootTenantId, actorUserId, why);
-                exited++;
-                if (result.amountReturned().signum() > 0) {
-                    credited++;
-                    totalCredited = totalCredited.add(result.amountReturned());
-                }
-            } catch (Exception ex) {
-                if(!studentClassRepository.existsByStudentIdAndClassIdAndStatusIn(studentId,classId,LIVE)) continue;
-                log.warn("Không xử lý được học viên {} khi huỷ lớp {}: {}", studentId, classId, ex.getMessage());
-                failures.add(new ClassCancelFailure(studentId, ex.getMessage()));
-            }
-        }
-
         Progress progress=tx.execute(status -> finish(classId,rootTenantId,branchId));
-        log.info("Class cancellation processed: class={}, exited={}, credited={} ({}), openOrders={}, sessions={}, failures={}",
-                classId, exited, credited, totalCredited, ordersCancelled, prepared.sessionsCancelled(), failures.size());
-        return new ClassCancelResult(classId, prepared.clazz().getClassName(), exited, credited, totalCredited,
+        log.info("Class cancellation awaiting choices: class={}, studentsPending={}, openOrders={}, sessions={}, failures={}",
+                classId,progress.studentsPending(),ordersCancelled,prepared.sessionsCancelled(),failures.size());
+        return new ClassCancelResult(classId, prepared.clazz().getClassName(), 0, 0, BigDecimal.ZERO,
                 ordersCancelled, prepared.sessionsCancelled(), failures,progress.completed(),progress.studentsPending(),
                 progress.openOrdersPending(),prepared.clazz().getCancellationStartedAt());
     }
@@ -147,6 +129,7 @@ public class ClassCancellationService {
             throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CLASS_ALREADY_CLOSED",
                     "Reconcile a previously closed class separately before starting cancellation.");
         }
+        boolean started=clazz.getCancellationStartedAt()==null;
         clazz.beginCancellation(reason,actor);
         classRepository.save(clazz);
 
@@ -164,7 +147,14 @@ public class ClassCancellationService {
                 .map(r -> new OpenOrder(r.getId(), r.getStudentId(), r.getPartnerId(), r.getStatus()))
                 .toList();
         List<Integer> studentIds = studentClassRepository.findStudentIdsByClassIdAndStatusIn(classId,LIVE);
-        return new Prepared(clazz, upcoming.size(), openOrders, studentIds,clazz.getCancellationReason());
+        if (started) for (var student:studentIds) notifier.toParentOf(student,rootTenantId,
+                com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.CLASS_CANCELLED_TITLE,
+                com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.CLASS_CANCELLED_BODY,clazz.getClassName(),reason);
+        return new Prepared(clazz, upcoming.size(), openOrders,clazz.getCancellationReason());
+    }
+
+    public void finishIfSettled(Integer classId,Integer root) {
+        tx.executeWithoutResult(status -> finish(classId,root,null));
     }
 
     private Progress finish(Integer classId,Integer root,Integer branch) {
