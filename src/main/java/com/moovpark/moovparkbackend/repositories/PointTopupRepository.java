@@ -14,6 +14,10 @@ import java.util.Optional;
 @Repository
 public interface PointTopupRepository extends JpaRepository<PointTopup, Integer> {
 
+    org.springframework.data.domain.Page<PointTopup> findByRootPartnerIdAndChannelOrderByIdAsc(
+            Integer rootPartnerId, com.moovpark.moovparkbackend.models.enums.PointTopupChannel channel,
+            org.springframework.data.domain.Pageable pageable);
+
     /**
      * Khoá dòng nạp trước khi áp tiền — mirror {@code MoovPassTopUpRequestRepository.findByIdForUpdate}.
      * Phải là lần chạm DB đầu tiên tới dòng này trong transaction, nếu không L1 cache trả bản cũ.

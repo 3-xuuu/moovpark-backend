@@ -119,7 +119,9 @@ public enum RevenueSourceType {
     /** Remaining value released from the old seller, including school credit liability. */
     ENROLLMENT_TRANSFER_OUT,
     /** Remaining sessions sold by the destination, funded by old tuition and any additional cash. */
-    ENROLLMENT_TRANSFER_IN;
+    ENROLLMENT_TRANSFER_IN,
+    /** Release legacy POINT_TOPUP revenue into tuition credit liability; ref = topup id. */
+    POINT_CREDIT_MIGRATION;
 
     /**
      * Dòng đảo dấu khi huỷ. Các view "tiền thu vào" (breakdown theo chi nhánh,

@@ -25,5 +25,7 @@ public enum PointLedgerEntryType {
     BONUS_EXPIRE,
     ADJUST,
     TOPUP_VOID,
-    STAFF_GRANT
+    STAFF_GRANT,
+    /** Legacy withdrawal points moved into the student's tuition credit account. ref = topup id. */
+    CREDIT_MIGRATION
 }

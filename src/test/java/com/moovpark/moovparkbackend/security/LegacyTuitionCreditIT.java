@@ -1,0 +1,155 @@
+package com.moovpark.moovparkbackend.security;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.*;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.LegacyTuitionCreditService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.math.BigDecimal;
+import java.util.concurrent.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+
+class LegacyTuitionCreditIT extends RoleAuditTestSupport {
+    @Autowired LegacyTuitionCreditService service;
+    @Autowired PointWalletRepository wallets;
+    @Autowired PointTopupRepository topups;
+    @Autowired PointLedgerEntryRepository points;
+    @Autowired EnrollmentExitRepository exits;
+    @Autowired RevenueLedgerRepository revenue;
+    @Autowired LegacyTuitionCreditMigrationRepository migrations;
+    @Autowired LegacyTuitionCreditConversionRepository conversions;
+    @Autowired com.moovpark.moovparkbackend.services.points.PointWalletService walletService;
+    @Autowired JdbcTemplate jdbc;
+    private record Fixture(Partner root, PointWallet wallet, PointTopup topup) {}
+
+    private Fixture fixture() {
+        var root=rootCenter("LegacyCredit");
+        var parent=parentOf(root);
+        int parentId=parentRepository.findByUserId(parent.getId()).orElseThrow().getId();
+        var student=studentOf(root,parentId);var clazz=classOf(root);
+        BigDecimal amount=new BigDecimal("10.01");
+        var wallet=wallets.save(PointWallet.builder().rootPartnerId(root.getId()).ownerType(PointWalletOwnerType.PARENT)
+                .ownerId(parentId).paidBalance(100).status(PointWalletStatus.LOCKED).build());
+        var topup=topups.save(PointTopup.builder().rootPartnerId(root.getId()).walletId(wallet.getId())
+                .channel(PointTopupChannel.CREDIT).status(PointTopupStatus.PAID).paidPoints(100).amount(amount).currencyCode("USD").build());
+        points.save(PointLedgerEntry.builder().walletId(wallet.getId()).entryType(PointLedgerEntryType.TOPUP)
+                .paidDelta(100).paidAfter(100).refId(topup.getId()).build());
+        var exit=exits.save(EnrollmentExit.builder().partnerId(root.getId()).studentId(student.getId()).classId(clazz.getId())
+                .exitType(EnrollmentExitType.WITHDRAWN).outcome(ExitOutcome.WALLET_CREDIT).paidAmount(amount)
+                .suggestedAmount(amount).amountReturned(amount).pointTopupId(topup.getId()).reason("Legacy fixture").build());
+        revenue.save(RevenueLedger.builder().complexId(root.getId()).custodianNodeId(root.getId())
+                .sourceType(RevenueSourceType.POINT_TOPUP).sourceRefId(topup.getId()).occurredAt(java.time.LocalDateTime.now())
+                .grossAmount(amount).complexNet(amount).zoneNet(BigDecimal.ZERO).build());
+        revenue.save(RevenueLedger.builder().complexId(root.getId()).custodianNodeId(root.getId())
+                .sourceType(RevenueSourceType.ENROLLMENT_REFUND).sourceRefId(exit.getId()).occurredAt(java.time.LocalDateTime.now())
+                .grossAmount(amount.negate()).complexNet(amount.negate()).zoneNet(BigDecimal.ZERO).build());
+        return new Fixture(root,wallet,topup);
+    }
+    private String path(Fixture f) {return "/api/admin/tenants/"+f.root().getId()+"/legacy-tuition-credits/"+f.topup().getId();}
+
+    @Test void adminConvertsThroughHttpAndReplayCannotDebitTwice() throws Exception {
+        var f=fixture();var admin=user("migration-admin",UserRole.SYSTEM_ADMIN);
+        var preview=mockMvc.perform(get(path(f)).header("Authorization",bearer(admin))).andReturn();
+        assertThat(preview.getResponse().getStatus()).as(body(preview)).isEqualTo(200);
+        String hash=new ObjectMapper().readTree(body(preview)).get("quoteHash").asText();
+        for(int i=0;i<2;i++) {
+            var result=mockMvc.perform(post(path(f)+"/migrate").header("Authorization",bearer(admin))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"quoteHash\":\""+hash+"\"}")).andReturn();
+            assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        }
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isZero();
+        assertThat(points.findByWalletIdOrderByIdAsc(f.wallet().getId())).hasSize(2);
+        assertThat(migrations.findById(f.topup().getId())).isPresent();
+    }
+    @Test void ownerCannotReadOrExecuteOperationsMigration() throws Exception {
+        var f=fixture();var owner=ownerUserOf(f.root());
+        assertThat(mockMvc.perform(get(path(f)).header("Authorization",bearer(owner))).andReturn().getResponse().getStatus()).isEqualTo(403);
+        assertThat(mockMvc.perform(post(path(f)+"/migrate").header("Authorization",bearer(owner))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"quoteHash\":\""+"a".repeat(64)+"\"}"))
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
+    }
+    @Test void invalidActorRollsBackPointDebitRevenueAndAccountCreation() {
+        var f=fixture();var quote=service.preview(f.root().getId(),f.topup().getId());
+        assertThatThrownBy(() -> service.migrate(f.root().getId(),f.topup().getId(),quote.quoteHash(),-12345)).isInstanceOf(RuntimeException.class);
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(100);
+        assertThat(points.findByWalletIdOrderByIdAsc(f.wallet().getId())).hasSize(1);
+        assertThat(migrations.findById(f.topup().getId())).isEmpty();
+        assertThat(revenue.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.POINT_CREDIT_MIGRATION,f.topup().getId())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tuition_credit_ledger WHERE exit_id IN "
+                + "(SELECT id FROM enrollment_exits WHERE point_topup_id=?)",Integer.class,f.topup().getId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tuition_credit_accounts WHERE student_id IN "
+                + "(SELECT student_id FROM enrollment_exits WHERE point_topup_id=?)",Integer.class,f.topup().getId())).isZero();
+    }
+    @Test void concurrentConversionsShareOneCommittedReceipt() throws Exception {
+        var f=fixture();var quote=service.preview(f.root().getId(),f.topup().getId());
+        var admin=user("migration-race",UserRole.SYSTEM_ADMIN);var start=new CountDownLatch(1);
+        try(var executor=Executors.newFixedThreadPool(2)) {
+            Callable<String> task=() -> {start.await();return service.migrate(f.root().getId(),f.topup().getId(),quote.quoteHash(),admin.getId()).status();};
+            var a=executor.submit(task);var b=executor.submit(task);start.countDown();
+            assertThat(a.get(20,TimeUnit.SECONDS)).isEqualTo("MIGRATED");assertThat(b.get(20,TimeUnit.SECONDS)).isEqualTo("MIGRATED");
+        }
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isZero();
+        assertThat(points.findByWalletIdOrderByIdAsc(f.wallet().getId())).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tuition_credit_ledger WHERE exit_id=?",Integer.class,
+                migrations.findById(f.topup().getId()).orElseThrow().getExitId())).isEqualTo(1);
+    }
+
+    private PointLedgerEntry spendForty(Fixture f) {
+        f.wallet().setPaidBalance(60);wallets.save(f.wallet());
+        return points.save(PointLedgerEntry.builder().walletId(f.wallet().getId()).entryType(PointLedgerEntryType.REDEEM)
+                .paidDelta(-40).paidAfter(60).refId(12345).build());
+    }
+    @Test void partialConversionThenOrderReturnGetsOnlyOutstandingValueIncludingLastCent() {
+        var f=fixture();var spent=spendForty(f);var admin=user("partial-admin",UserRole.SYSTEM_ADMIN);
+        var first=service.preview(f.root().getId(),f.topup().getId());
+        assertThat(first.points()).isEqualTo(60);assertThat(first.amount()).isEqualByComparingTo("6.00");
+        service.migrate(f.root().getId(),f.topup().getId(),first.quoteHash(),admin.getId());
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isZero();
+        walletService.voidRedeem(spent.getId(),admin.getId(),"return-historical-order","Order cancelled");
+        // Retrying the first request returns its receipt and leaves the newly returned points alone.
+        assertThat(service.migrate(f.root().getId(),f.topup().getId(),first.quoteHash(),admin.getId()).amount()).isEqualByComparingTo("6.00");
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(40);
+        var second=service.preview(f.root().getId(),f.topup().getId());
+        assertThat(second.points()).isEqualTo(40);assertThat(second.amount()).isEqualByComparingTo("4.01");
+        service.migrate(f.root().getId(),f.topup().getId(),second.quoteHash(),admin.getId());
+        var receipts=conversions.findByTopupIdOrderByPointLedgerIdAsc(f.topup().getId());
+        assertThat(receipts).hasSize(2);
+        assertThat(receipts.stream().map(LegacyTuitionCreditConversion::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add))
+                .isEqualByComparingTo("10.01");
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isZero();
+        assertThat(migrations.findById(f.topup().getId())).isEmpty();
+    }
+    @Test void partialConversionFailureRollsBackAllThreeLedgers() {
+        var f=fixture();spendForty(f);var quote=service.preview(f.root().getId(),f.topup().getId());
+        assertThatThrownBy(() -> service.migrate(f.root().getId(),f.topup().getId(),quote.quoteHash(),-12345)).isInstanceOf(RuntimeException.class);
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(60);
+        assertThat(points.findByWalletIdOrderByIdAsc(f.wallet().getId())).hasSize(2);
+        assertThat(conversions.findByTopupIdOrderByPointLedgerIdAsc(f.topup().getId())).isEmpty();
+        assertThat(revenue.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.POINT_CREDIT_MIGRATION,f.topup().getId())).isEmpty();
+    }
+    @Test void concurrentPartialConversionsCannotDuplicateCredit() throws Exception {
+        var f=fixture();spendForty(f);var quote=service.preview(f.root().getId(),f.topup().getId());
+        var admin=user("partial-race",UserRole.SYSTEM_ADMIN);var start=new CountDownLatch(1);
+        try(var executor=Executors.newFixedThreadPool(2)) {
+            Callable<String> task=() -> {start.await();return service.migrate(f.root().getId(),f.topup().getId(),quote.quoteHash(),admin.getId()).status();};
+            var a=executor.submit(task);var b=executor.submit(task);start.countDown();
+            assertThat(a.get(20,TimeUnit.SECONDS)).isEqualTo("MIGRATED");assertThat(b.get(20,TimeUnit.SECONDS)).isEqualTo("MIGRATED");
+        }
+        assertThat(conversions.findByTopupIdOrderByPointLedgerIdAsc(f.topup().getId())).hasSize(1);
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isZero();
+    }
+    @Test void historyEndpointIsAdminOnlyAndShowsExactRemainingPaidPoints() throws Exception {
+        var f=fixture();spendForty(f);var admin=user("history-admin",UserRole.SYSTEM_ADMIN);
+        var result=mockMvc.perform(get(path(f)+"/point-history").header("Authorization",bearer(admin))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        assertThat(new ObjectMapper().readTree(body(result)).get("accounting").get("remainingByTopup")
+                .get(f.topup().getId().toString()).asInt()).isEqualTo(60);
+        assertThat(mockMvc.perform(get(path(f)+"/point-history").header("Authorization",bearer(ownerUserOf(f.root()))))
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
+    }
+}

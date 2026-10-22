@@ -1,0 +1,43 @@
+package com.moovpark.moovparkbackend.controllers.admin;
+
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.LegacyTuitionCreditService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/** Explicit operations tooling: no startup job or bulk mutation of customer balances. */
+@RestController @RequiredArgsConstructor
+@RequestMapping("/api/admin/tenants/{rootId}/legacy-tuition-credits")
+@PreAuthorize("hasRole('SYSTEM_ADMIN')")
+public class AdminLegacyTuitionCreditController {
+    private final LegacyTuitionCreditService service;
+    public record Confirmation(@NotBlank @Pattern(regexp = "[a-f0-9]{64}") String quoteHash) {}
+
+    @GetMapping
+    public Page<LegacyTuitionCreditService.Review> report(@PathVariable Integer rootId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return service.report(rootId, page, size);
+    }
+
+    @GetMapping("/{topupId}")
+    public LegacyTuitionCreditService.Review preview(@PathVariable Integer rootId, @PathVariable Integer topupId) {
+        return service.preview(rootId, topupId);
+    }
+
+    @PostMapping("/{topupId}/migrate")
+    public LegacyTuitionCreditService.Review migrate(@PathVariable Integer rootId, @PathVariable Integer topupId,
+            @Valid @RequestBody Confirmation request, @AuthenticationPrincipal User user) {
+        return service.migrate(rootId, topupId, request.quoteHash(), user.getId());
+    }
+
+    @GetMapping("/{topupId}/point-history")
+    public LegacyTuitionCreditService.PointHistory pointHistory(@PathVariable Integer rootId,@PathVariable Integer topupId) {
+        return service.pointHistory(rootId,topupId);
+    }
+}

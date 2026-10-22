@@ -16,6 +16,7 @@ public class TuitionCreditEntry {
     @Column(name="exit_id") private Integer exitId;
     @Column(name="charge_id") private Integer chargeId;
     @Column(name="credit_entry_id") private Integer creditEntryId;
+    @Column(name="point_migration_ledger_id") private Integer pointMigrationLedgerId;
     @Column(name="source_revenue_id", nullable=false) private Integer sourceRevenueId;
     @Column(name="custodian_node_id") private Integer custodianNodeId;
     @Column(name="currency_code", nullable=false, length=3) private String currencyCode;

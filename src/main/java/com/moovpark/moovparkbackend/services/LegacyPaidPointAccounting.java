@@ -1,0 +1,78 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.models.PointLedgerEntry;
+import com.moovpark.moovparkbackend.models.PointWallet;
+import com.moovpark.moovparkbackend.models.enums.PointLedgerEntryType;
+import java.util.*;
+
+/** Reconstruct only provable paid lots. Historical paid spending has no FIFO contract. */
+public final class LegacyPaidPointAccounting {
+    private LegacyPaidPointAccounting() {}
+    public record Result(Map<Integer,Integer> remainingByTopup, String reason, Integer entryId,
+                         Map<Integer,Integer> availableAtEntry) {
+        public boolean complete() { return reason == null; }
+    }
+    private record Spend(Map<Integer,Integer> lots, int points) {}
+
+    public static Result replay(PointWallet wallet, List<PointLedgerEntry> ledger) {
+        Map<Integer,Integer> lots = new LinkedHashMap<>();
+        Map<Integer,Spend> spent = new HashMap<>();
+        Set<Integer> returned = new HashSet<>();
+        long paid=0, bonus=0;
+        int last=0;
+        for (var row:ledger) {
+            if (row.getId()==null || row.getId()<=last || !Objects.equals(row.getWalletId(),wallet.getId())) {
+                return failure("POINT_LEDGER_INCONSISTENT",row,lots);
+            }
+            last=row.getId();paid+=row.getPaidDelta();bonus+=row.getBonusDelta();
+            if (paid<0 || bonus<0 || paid!=row.getPaidAfter() || bonus!=row.getBonusAfter()) {
+                return failure("POINT_LEDGER_INCONSISTENT",row,lots);
+            }
+            int delta=row.getPaidDelta();
+            if (delta==0) continue;
+            var type=row.getEntryType();
+            if (type==PointLedgerEntryType.TOPUP && delta>0) {
+                if (row.getRefId()==null || lots.containsKey(row.getRefId())) return failure("TOPUP_LEDGER_MISMATCH",row,lots);
+                lots.put(row.getRefId(),delta);
+            } else if (type==PointLedgerEntryType.REDEEM_VOID && delta>0) {
+                Spend original=spent.get(row.getRefId());
+                if (original==null || original.points()!=delta || !returned.add(row.getRefId())) {
+                    return failure("POINT_RETURN_SOURCE_MISMATCH",row,lots);
+                }
+                original.lots().forEach((lot,quantity) -> lots.merge(lot,quantity,Math::addExact));
+            } else if ((type==PointLedgerEntryType.TOPUP_VOID || type==PointLedgerEntryType.CREDIT_MIGRATION) && delta<0) {
+                int available=lots.getOrDefault(row.getRefId(),0);
+                long quantity=-(long)delta;
+                if (quantity>available) return failure("POINT_SOURCE_OVERDRAWN",row,lots);
+                lots.put(row.getRefId(),available-(int)quantity);
+            } else if ((type==PointLedgerEntryType.REDEEM || type==PointLedgerEntryType.REFUND) && delta<0) {
+                long quantity=-(long)delta;
+                var available=new LinkedHashMap<Integer,Integer>();
+                lots.forEach((lot,balance) -> {if(balance>0) available.put(lot,balance);});
+                long total=available.values().stream().mapToLong(Integer::longValue).sum();
+                if (quantity>total) return failure("POINT_SOURCE_OVERDRAWN",row,lots);
+                // With one source, or when emptying every source, attribution is exact.
+                if (available.size()>1 && quantity!=total) return failure("POINT_LOT_ALLOCATION_REQUIRED",row,lots);
+                Map<Integer,Integer> uses=new LinkedHashMap<>();
+                if (quantity==total) uses.putAll(available);
+                else if (available.size()==1) uses.put(available.keySet().iterator().next(),(int)quantity);
+                else return failure("POINT_SOURCE_OVERDRAWN",row,lots);
+                uses.forEach((lot,used) -> lots.put(lot,lots.get(lot)-used));
+                if (type==PointLedgerEntryType.REDEEM) {
+                    if (row.getRefId()==null || spent.putIfAbsent(row.getRefId(),new Spend(Map.copyOf(uses),(int)quantity))!=null) {
+                        return failure("POINT_RETURN_SOURCE_MISMATCH",row,lots);
+                    }
+                }
+            } else return failure("PAID_ADJUSTMENT_REQUIRES_EVIDENCE",row,lots);
+        }
+        long total=lots.values().stream().mapToLong(Integer::longValue).sum();
+        if (paid!=wallet.getPaidBalance() || bonus!=wallet.getBonusBalance() || total!=paid) {
+            return new Result(Map.of(),"POINT_LEDGER_INCONSISTENT",last,Map.copyOf(lots));
+        }
+        return new Result(Map.copyOf(lots),null,null,Map.of());
+    }
+
+    private static Result failure(String reason, PointLedgerEntry row, Map<Integer,Integer> lots) {
+        return new Result(Map.of(),reason,row.getId(),Map.copyOf(lots));
+    }
+}

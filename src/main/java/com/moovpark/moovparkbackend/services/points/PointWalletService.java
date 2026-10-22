@@ -444,6 +444,27 @@ public class PointWalletService {
 
     // ───────────────────────────── helpers ─────────────────────────────
 
+    /** Internal reconciliation, independent of program status and current point face value. */
+    @Transactional
+    public PointLedgerEntry migrateTuitionCredit(Integer walletId, int points, Integer topupId, Integer actor) {
+        return migrateTuitionCredit(walletId,points,topupId,actor,"tuition-credit-" + topupId);
+    }
+
+    /** Separate receipt keys allow a cancelled historical order's returned points to move later. */
+    @Transactional
+    public PointLedgerEntry migrateTuitionCredit(Integer walletId, int points, Integer topupId, Integer actor, String key) {
+        PointWallet wallet = lockWallet(walletId);
+        PointLedgerEntry replay = replayed(key, wallet);
+        if (replay != null) return replay;
+        if (points <= 0 || wallet.getPaidBalance() < points) {
+            throw new BusinessException("LEGACY_CREDIT_REVIEW_REQUIRED", "The historical credit needs reconciliation.");
+        }
+        wallet.setPaidBalance(wallet.getPaidBalance() - points);
+        walletRepository.save(wallet);
+        return record(wallet, PointLedgerEntryType.CREDIT_MIGRATION, -points, 0, topupId, actor, key,
+                "Legacy withdrawal credit moved to tuition credit");
+    }
+
     private PointWallet lockWallet(Integer walletId) {
         PointWallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new ResourceNotFoundException("Points wallet not found: #" + walletId));

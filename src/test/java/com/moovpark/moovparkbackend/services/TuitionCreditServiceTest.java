@@ -35,6 +35,12 @@ class TuitionCreditServiceTest {
         var result=TuitionCreditService.allocate(List.of(row(1,"USD","10.01",null)),"USD",new BigDecimal("10.01"));
         assertThat(result.get(0).amount()).isEqualByComparingTo("10.01");
     }
+    @Test void existingAllocatorAcceptsPartialLegacyCreditWithoutChangingChargeApplications() {
+        var credit=row(1,"USD","6.00",null);credit.setEntryType("LEGACY_POINT_CREDIT");credit.setPointMigrationLedgerId(50);
+        var used=row(2,"USD","-4.00",1);used.setEntryType("CHARGE_APPLICATION");
+        var result=TuitionCreditService.allocate(List.of(credit,used),"USD",new BigDecimal("2.00"));
+        assertThat(result).hasSize(1);assertThat(result.getFirst().amount()).isEqualByComparingTo("2.00");
+    }
     @Test void rejectsFractionalMinorUnitAndZero() {
         assertThatThrownBy(() -> TuitionCreditService.allocate(List.of(row(1,"VND","10",null)),"VND",new BigDecimal("1.01")))
                 .isInstanceOf(BusinessException.class);

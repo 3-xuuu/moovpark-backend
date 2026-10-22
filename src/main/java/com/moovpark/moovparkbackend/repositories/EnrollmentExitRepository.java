@@ -9,5 +9,7 @@ import java.util.List;
 @Repository
 public interface EnrollmentExitRepository extends JpaRepository<EnrollmentExit, Integer> {
 
+    List<EnrollmentExit> findByPointTopupId(Integer pointTopupId);
+
     List<EnrollmentExit> findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(Integer studentId, Integer classId);
 }
