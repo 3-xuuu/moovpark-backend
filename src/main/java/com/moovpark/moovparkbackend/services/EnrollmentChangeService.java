@@ -10,12 +10,10 @@ import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
-import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
 import com.moovpark.moovparkbackend.models.EnrollmentEvent;
 import com.moovpark.moovparkbackend.models.StudentClass;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
-import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.EnrollmentEventRepository;
@@ -72,6 +70,7 @@ public class EnrollmentChangeService {
     private final AcademicPolicyService academicPolicies;
     private final TenantClock clock;
     private final EnrollmentTerms enrollmentTerms;
+    private final SessionLedgerService sessionLedgerService;
 
     /** Hạn bảo lưu tối đa (ngày); 0 = không giới hạn. Tham số theo code cho tới khi có chính sách học vụ theo trung tâm. */
     @Value("${app.enrollment.freeze-max-days:90}")
@@ -254,15 +253,18 @@ public class EnrollmentChangeService {
     record ExitFacts(ClassEntity clazz, StudentClass enrollment, RegistrationRequest registration,
                      int total, int used, int remaining, BigDecimal paid, BigDecimal perSession,
                      EnrollmentExitPolicy.Suggestion suggestion, int paidSessions, int paidRemaining,
-                     List<Integer> keyIds) {}
+                     List<Integer> keyIds, BigDecimal remainingValue, String currency, boolean lotPricingComplete,
+                     List<SessionLotAccounting.Slice> remainingLots, List<SessionLotAccounting.Slice> acquiredLots) {}
 
-    /**
-     * Nguồn mua buổi có tiền đứng sau (A5-01). Buổi chuyển từ khoá trước (TRANSFER_IN), buổi tặng
-     * ({@code TOPUP_STAFF_FREE}) và chỉnh tay không phải buổi đã trả tiền trong lớp này nên không chia tiền cho chúng.
-     * {@code STANDALONE} không có hoá đơn gắn thẻ để biết giá nên không tính.
-     */
-    private static final List<String> PAID_PURCHASE_REFS = List.of(
-            "REGISTRATION", "TOPUP_ONLINE", "TOPUP_MANUAL", "TOPUP_STAFF_PAID", "TOPUP_POINTS");
+    @Transactional
+    ExitFacts lockedExitFacts(Integer studentId, Integer classId, Integer rootTenantId, Integer branchId) {
+        classInScope(classId, rootTenantId, branchId);
+        // Same card-before-enrollment order as transfer; serialize against top-ups and attendance consumption too.
+        keyRepository.findLiveSessionKeysForUpdate(studentId, classId);
+        studentClassRepository.findEnrollmentForUpdate(studentId, classId)
+                .orElseThrow(() -> new ResourceNotFoundException("This student is not enrolled in the class."));
+        return exitFacts(studentId, classId, rootTenantId, branchId);
+    }
 
     @Transactional(readOnly = true)
     ExitFacts exitFacts(Integer studentId, Integer classId, Integer rootTenantId, Integer branchId) {
@@ -298,20 +300,26 @@ public class EnrollmentChangeService {
                 paid = paid.add(invoice.getAmount());
             }
         }
-        // Chỉ chia tiền cho buổi có trả tiền; buổi chuyển / tặng không làm giảm giá trị buổi đã mua. Buổi đã dùng coi như
-        // lấy từ phần đã trả trước (có lợi cho phụ huynh). Thẻ cũ chưa có bút toán mua → quay về tổng buổi như trước.
-        int paidSessions = keyIds.isEmpty() ? 0 : (int) ledgerRepository.purchasedSessions(keyIds, PAID_PURCHASE_REFS);
-        if (paidSessions <= 0) paidSessions = total;
-        int paidUsed = Math.min(used, paidSessions);
-        int paidRemaining = Math.min(remaining, paidSessions - paidUsed);
-        // A11-02/C3: tín dụng rút lớp theo điều khoản phụ huynh đã chấp nhận lúc đăng ký (bản chụp của đơn).
+        var lots = sessionLedgerService.lotValue(studentId, classId, keyIds);
+        boolean consistent = lots.balance() == remaining;
+        boolean priced = lots.complete() && consistent && (!keyIds.isEmpty() || paid.signum() == 0)
+                && (paid.signum() == 0 || lots.acquiredValue().signum() > 0);
+        if (priced) {
+            total = lots.acquiredSessions();
+            used = Math.max(0, total - remaining);
+        }
+        // Unknown historic prices and card/ledger drift are explicit in the preview; positive refunds must wait for review.
+        BigDecimal valuedPaid = lots.mixedCurrencies() ? BigDecimal.ZERO : priced ? lots.acquiredValue() : paid;
         EnrollmentTerms.View terms = enrollmentTerms.of(studentId, clazz.getId(), rootTenantId, branchId, clazz.getCourseId());
-        return new ExitFacts(clazz, sc, registration, total, used, remaining, paid,
-                exitPolicy.valuePerSession(paid, paidSessions),
-                exitPolicy.suggest(paid, paidSessions, paidUsed, paidRemaining,
-                        terms.intValue("withdrawal", "creditMinRemainingPercent", exitPolicy.defaultCreditMinRemainingPercent()),
-                        terms.intValue("withdrawal", "adminFeePercent", exitPolicy.defaultAdminFeePercent())),
-                paidSessions, paidRemaining, keyIds);
+        var suggestion = priced
+                ? exitPolicy.suggestLots(valuedPaid, lots.remainingValue(), lots.paidSessions(), used, lots.paidRemaining(), lots.currency(),
+                    terms.intValue("withdrawal", "creditMinRemainingPercent", exitPolicy.defaultCreditMinRemainingPercent()),
+                    terms.intValue("withdrawal", "adminFeePercent", exitPolicy.defaultAdminFeePercent()))
+                : new EnrollmentExitPolicy.Suggestion(BigDecimal.ZERO, EnrollmentExitPolicy.Rule.PRICING_REVIEW_REQUIRED);
+        return new ExitFacts(clazz, sc, registration, total, used, remaining, valuedPaid,
+                exitPolicy.valuePerSession(lots.remainingValue(), lots.paidRemaining()), suggestion,
+                lots.paidSessions(), lots.paidRemaining(), keyIds, lots.remainingValue(), lots.currency(), priced,
+                lots.remainingLots(), lots.acquiredLots());
     }
 
     /**
@@ -323,7 +331,7 @@ public class EnrollmentChangeService {
         ExitFacts f = exitFacts(studentId, classId, rootTenantId, branchId);
         return new WithdrawPreview(studentId, f.clazz().getId(), f.clazz().getClassName(), f.total(), f.used(),
                 f.remaining(), f.paid(), f.perSession(), f.suggestion().amount(), f.suggestion().rule().name(),
-                f.enrollment().getStatus());
+                f.enrollment().getStatus(), f.remainingValue(), f.currency(), f.lotPricingComplete());
     }
 
     // ═════════════════════════ helpers ═════════════════════════
@@ -362,18 +370,9 @@ public class EnrollmentChangeService {
         int moved = 0;
         for (MoovPassKey key : keys) {
             int remaining = key.getRemainingSessions();
-            if (remaining > 0) {
-                ledgerRepository.save(SessionLedgerEntry.builder()
-                        .studentId(studentId).classId(fromClassId).moovPassKeyId(key.getId())
-                        .entryType(LedgerEntryType.TRANSFER_OUT).quantity(-remaining)
-                        .refType("TRANSFER").refId(toClassId).reason(reason).actorUserId(actorUserId).build());
-                ledgerRepository.save(SessionLedgerEntry.builder()
-                        .studentId(studentId).classId(toClassId).moovPassKeyId(key.getId())
-                        .entryType(LedgerEntryType.TRANSFER_IN).quantity(remaining)
-                        .refType("TRANSFER").refId(fromClassId).reason(reason).actorUserId(actorUserId).build());
-                moved += remaining;
-            }
-            key.setClassId(toClassId);
+            if (remaining < 0) throw new BusinessException("SESSION_DEBT_TRANSFER", "Settle owed sessions before transferring this enrollment.");
+            sessionLedgerService.transferClass(key, toClassId, reason, actorUserId);
+            moved += remaining;
         }
         keyRepository.saveAll(keys);
         return moved;

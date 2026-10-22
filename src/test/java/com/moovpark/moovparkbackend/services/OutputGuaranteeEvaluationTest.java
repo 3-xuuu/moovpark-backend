@@ -14,7 +14,7 @@ class OutputGuaranteeEvaluationTest {
 
     private static StudentEndRow row(Double attendancePct, String reportStatus, String level) {
         return new StudentEndRow(1, "Student", 8, 0, 10, attendancePct, true, CompletionResult.COMPLETED,
-                CompletionResult.COMPLETED, null, false, reportStatus, level, true, null);
+                CompletionResult.COMPLETED, null, false, reportStatus, level, true, null, 80, false, List.of());
     }
 
     private static OutputGuaranteeService.Terms terms(int attendance, int homework, List<String> codes) {

@@ -13,6 +13,8 @@ public interface SessionLedgerRepository extends JpaRepository<SessionLedgerEntr
 
     List<SessionLedgerEntry> findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(Integer studentId, Integer classId);
 
+    List<SessionLedgerEntry> findByStudentIdOrderByCreatedAtAscIdAsc(Integer studentId);
+
     /** Số dư của một thẻ. */
     @Query("SELECT COALESCE(SUM(e.quantity), 0) FROM SessionLedgerEntry e WHERE e.moovPassKeyId = :keyId")
     long balanceOfKey(@Param("keyId") Integer keyId);

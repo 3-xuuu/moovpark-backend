@@ -19,12 +19,16 @@ public final class EnrollmentChangeResponses {
     /**
      * Xem trước nghỉ học. {@code suggestedCredit} chỉ là GỢI Ý theo chính sách (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6):
      * chưa học buổi nào → toàn bộ số đã thu trừ phí xử lý; còn đủ buổi → phần buổi chưa dùng; còn quá ít → 0.
+     * {@code remainingValue}: tổng giá trị buổi dư theo FIFO. Khi {@code lotPricingComplete=false}, giá lịch sử
+     * chưa đủ bằng chứng hoặc sổ lệch thẻ: số gợi ý bằng 0, không được dùng để hoàn tiền.
+     * {@code valuePerSession} là giá bình quân phần trả tiền còn lại, chỉ để hiển thị.
      * {@code suggestedRule} cho biết luật nào đang áp (BEFORE_START, UNUSED_SESSIONS, TOO_LATE, NOTHING_PAID).
      */
     public record WithdrawPreview(Integer studentId, Integer classId, String className,
                                   int totalSessions, int usedSessions, int remainingSessions,
                                   BigDecimal paidAmount, BigDecimal valuePerSession, BigDecimal suggestedCredit,
-                                  String suggestedRule, EnrollmentStatus enrollmentStatus) {}
+                                  String suggestedRule, EnrollmentStatus enrollmentStatus, BigDecimal remainingValue,
+                                  String currencyCode, boolean lotPricingComplete) {}
 
     /**
      * Kết quả trung tâm huỷ lớp. {@code failures} là học viên chưa xử lý được (vẫn đang học, chưa bị đụng tới) — sửa nguyên

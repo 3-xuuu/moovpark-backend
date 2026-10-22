@@ -42,6 +42,7 @@ public class SessionLedgerService {
     private final PartnerRepository partnerRepository;
     private final EnrollmentNotifier notifier;
     private final EnrollmentTerms enrollmentTerms;
+    private final SessionPurchasePricing purchasePricing;
 
     /**
      * Vắng không phép có tính một buổi không. Plan Q3 đề xuất mặc định "có tính", nhưng đó là đổi hành vi với phụ huynh
@@ -62,20 +63,75 @@ public class SessionLedgerService {
      */
     @Transactional
     public void recordPurchase(MoovPassKey key, int sessions, String refType, Integer refId, Integer actorUserId) {
-        if (key == null || key.getId() == null || sessions <= 0 || key.getPassType() != 3
-                || key.getStudentId() == null || key.getClassId() == null) {
-            return;
+        if (!tracks(key, sessions)) return;
+        var price = purchasePricing.atPurchase(key, refType, refId);
+        recordPurchase(key, sessions, refType, refId, actorUserId, price.amount(), price.currency());
+    }
+
+    /** C2: amount is the ACTUAL amount paid for this lot, after discount; zero is an explicit gift. */
+    @Transactional
+    public void recordPurchase(MoovPassKey key, int sessions, String refType, Integer refId, Integer actorUserId,
+                               java.math.BigDecimal amount, String currency) {
+        if (!tracks(key, sessions)) return;
+        if (amount != null && (amount.signum() < 0 || amount.signum() > 0 && (currency == null || currency.isBlank()))) {
+            throw new BusinessException("SESSION_LOT_PRICE_INVALID", "A paid session lot needs a non-negative amount and currency.");
         }
         ledgerRepository.save(SessionLedgerEntry.builder()
-                .studentId(key.getStudentId())
-                .classId(key.getClassId())
-                .moovPassKeyId(key.getId())
-                .entryType(LedgerEntryType.PURCHASE)
-                .quantity(sessions)
-                .refType(refType)
-                .refId(refId)
-                .actorUserId(actorUserId)
-                .build());
+                .studentId(key.getStudentId()).classId(key.getClassId()).moovPassKeyId(key.getId())
+                .entryType(LedgerEntryType.PURCHASE).quantity(sessions)
+                .refType(refType).refId(refId).actorUserId(actorUserId)
+                .lotAmount(amount).lotCurrency(currency).unitPrice(unitPrice(amount, sessions)).build());
+    }
+
+    private boolean tracks(MoovPassKey key, int sessions) {
+        return key != null && key.getId() != null && sessions > 0 && key.getPassType() == 3
+                && key.getStudentId() != null && key.getClassId() != null;
+    }
+
+    private java.math.BigDecimal unitPrice(java.math.BigDecimal amount, int sessions) {
+        return amount == null ? null : amount.divide(java.math.BigDecimal.valueOf(sessions), 8, java.math.RoundingMode.HALF_UP);
+    }
+
+    @Transactional(readOnly = true)
+    public SessionLotAccounting.Valuation lotValue(Integer studentId, Integer classId, java.util.Collection<Integer> keyIds) {
+        return SessionLotAccounting.value(ledgerRepository.findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(studentId, classId), keyIds);
+    }
+
+    /** Snapshot each FIFO portion on the destination, including its original purchase, even across multiple transfers. */
+    private void recordTransfer(MoovPassKey from, MoovPassKey to, int quantity, String reason,
+                                String refType, Integer outgoingRef, Integer incomingRef, Integer actorUserId) {
+        var entries = ledgerRepository.findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(from.getStudentId(), from.getClassId());
+        java.util.List<SessionLotAccounting.Slice> slices;
+        try {
+            slices = SessionLotAccounting.transferLots(entries, from.getId(), quantity);
+        } catch (IllegalStateException ex) {
+            throw new BusinessException("SESSION_LEDGER_MISMATCH", "Reconcile the card balance with its session ledger before transferring.");
+        }
+        ledgerRepository.save(SessionLedgerEntry.builder()
+                .studentId(from.getStudentId()).classId(from.getClassId()).moovPassKeyId(from.getId())
+                .entryType(LedgerEntryType.TRANSFER_OUT).quantity(-quantity)
+                .refType(refType).refId(outgoingRef).reason(reason).actorUserId(actorUserId).build());
+        for (var slice : slices) {
+            ledgerRepository.save(SessionLedgerEntry.builder()
+                    .studentId(to.getStudentId()).classId(to.getClassId()).moovPassKeyId(to.getId())
+                    .entryType(LedgerEntryType.TRANSFER_IN).quantity(slice.quantity())
+                    .lotAmount(slice.amount()).unitPrice(unitPrice(slice.amount(), slice.quantity()))
+                    .lotCurrency(slice.currency()).sourceLotId(slice.sourceLotId())
+                    .refType(refType).refId(incomingRef).reason(reason).actorUserId(actorUserId).build());
+        }
+    }
+
+    /** Transfer the existing card to another class without revaluing its unused units. Caller holds its row lock. */
+    @Transactional
+    public void transferClass(MoovPassKey key, Integer toClassId, String reason, Integer actorUserId) {
+        Integer fromClassId = key.getClassId();
+        int remaining = key.getRemainingSessions();
+        if (remaining > 0) {
+            MoovPassKey destination = MoovPassKey.builder().id(key.getId()).studentId(key.getStudentId()).classId(toClassId).build();
+            recordTransfer(key, destination, remaining, reason, "TRANSFER", toClassId, fromClassId, actorUserId);
+        }
+        key.setClassId(toClassId);
+        keyRepository.save(key);
     }
 
     /**
@@ -234,14 +290,7 @@ public class SessionLedgerService {
     @Transactional
     public void carryOver(MoovPassKey from, MoovPassKey to, int quantity, String reason, Integer refId) {
         if (quantity <= 0) return;
-        ledgerRepository.save(SessionLedgerEntry.builder()
-                .studentId(from.getStudentId()).classId(from.getClassId()).moovPassKeyId(from.getId())
-                .entryType(LedgerEntryType.TRANSFER_OUT).quantity(-quantity)
-                .refType("RENEWAL_CARRY").refId(refId).reason(reason).build());
-        ledgerRepository.save(SessionLedgerEntry.builder()
-                .studentId(to.getStudentId()).classId(to.getClassId()).moovPassKeyId(to.getId())
-                .entryType(LedgerEntryType.TRANSFER_IN).quantity(quantity)
-                .refType("RENEWAL_CARRY").refId(refId).reason(reason).build());
+        recordTransfer(from, to, quantity, reason, "RENEWAL_CARRY", refId, refId, null);
         from.setRemainingSessions(from.getRemainingSessions() - quantity);
         to.setRemainingSessions(to.getRemainingSessions() + quantity);
         to.setTotalSessions(to.getTotalSessions() + quantity);

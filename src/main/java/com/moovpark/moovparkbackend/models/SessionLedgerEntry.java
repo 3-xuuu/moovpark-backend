@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 /**
  * Một bút toán của sổ buổi học (V50). Bất biến: chỉ thêm, không sửa, không xoá — sửa sai bằng bút toán đảo.
@@ -40,6 +41,21 @@ public class SessionLedgerEntry {
     /** Có dấu: dương = cộng buổi, âm = trừ buổi. Không bao giờ 0. */
     @Column(nullable = false)
     private Integer quantity;
+
+    /** Giá trị THỰC THU của lô PURCHASE / TRANSFER_IN, không chia bình quân với lô khác. Null = chưa định giá. */
+    @Column(name = "lot_amount", precision = 18, scale = 2)
+    private BigDecimal lotAmount;
+
+    /** Đơn giá tham khảo; lotAmount giữ nguyên phần dư làm tròn. */
+    @Column(name = "unit_price", precision = 24, scale = 8)
+    private BigDecimal unitPrice;
+
+    @Column(name = "lot_currency", length = 3)
+    private String lotCurrency;
+
+    /** PURCHASE gốc khi chuyển / tái tục; giữ nguồn tiền qua nhiều lần chuyển lớp. */
+    @Column(name = "source_lot_id")
+    private Integer sourceLotId;
 
     @Column(name = "class_schedule_id")
     private Integer classScheduleId;

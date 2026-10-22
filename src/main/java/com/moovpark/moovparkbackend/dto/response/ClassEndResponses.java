@@ -16,14 +16,16 @@ public final class ClassEndResponses {
      * {@code meetsAssessment} = đạt yêu cầu phiếu / xếp loại của policy (luôn true khi policy không đòi).
      * {@code promote}: đề xuất lên level từ phiếu kỳ cuối ĐÃ DUYỆT — true khi mức xếp loại có cờ {@code promote}, false khi khung có
      * cờ này mà học viên không đạt mức nào có cờ, null khi khung không dùng cờ {@code promote} hoặc chưa có phiếu duyệt.
+     * Các tiêu chí completion trên từng dòng lấy từ điều khoản đã ký của học viên.
      */
     public record StudentEndRow(Integer studentId, String studentName, int attended, int excused, int held,
                                 Double attendancePct, boolean meetsAttendance, CompletionResult suggested,
                                 CompletionResult result, LocalDateTime completedAt, boolean overridden,
                                 String finalReportStatus, String classificationLevel, boolean meetsAssessment,
-                                Boolean promote) {}
+                                Boolean promote, int minAttendancePct, boolean requireFinalReport,
+                                List<String> requiredClassificationCodes) {}
 
-    /** {@code requireFinalReport} / {@code requiredClassificationCodes}: tiêu chí hoàn thành theo phiếu kỳ cuối của policy. */
+    /** Tiêu chí cấp lớp là chính sách hiện hành để tham khảo; tiêu chí thực tế nằm trên từng {@link StudentEndRow}. */
     public record EndReview(Integer classId, String className, LocalDate endDate, boolean ended, boolean classClosed,
                             String status, LocalDateTime openedAt, LocalDateTime completedAt, int minAttendancePct,
                             int heldSessions, List<StudentEndRow> students, List<ChecklistItem> checklist,

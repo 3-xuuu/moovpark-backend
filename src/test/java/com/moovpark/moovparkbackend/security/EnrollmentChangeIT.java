@@ -203,7 +203,10 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
         ClassEntity clazz = classWith(root, 5);
         Student student = studentOf(root, null);
         enrollStudent(student, clazz);
-        MoovPassKey key = keyFor(root, student, clazz, 10);
+        MoovPassKey key = keyRepository.save(MoovPassKey.builder()
+                .partnerId(root.getId()).classId(clazz.getId()).studentId(student.getId())
+                .passCategory(2).passType(3).durationDays(0).totalSessions(10).remainingSessions(10)
+                .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
         var live = keyRepository.findById(key.getId()).orElseThrow();
         live.setRemainingSessions(6);
         keyRepository.save(live);
@@ -212,6 +215,10 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
                 .status(RegistrationStatus.CONFIRMED).build());
         invoiceRepository.save(Invoice.builder().registrationRequestId(reg.getId()).partnerId(root.getId())
                 .amount(new BigDecimal("1000000")).status(InvoiceStatus.CONFIRMED).build());
+        ledger.recordPurchase(key, 10, "REGISTRATION", reg.getId(), null, new BigDecimal("1000000"), "SGD");
+        ledgerRepository.save(com.moovpark.moovparkbackend.models.SessionLedgerEntry.builder()
+                .studentId(student.getId()).classId(clazz.getId()).moovPassKeyId(key.getId())
+                .entryType(com.moovpark.moovparkbackend.models.enums.LedgerEntryType.CONSUME).quantity(-4).build());
 
         MvcResult result = mockMvc.perform(get("/api/partner/enrollments/withdraw-preview")
                 .param("studentId", String.valueOf(student.getId())).param("classId", String.valueOf(clazz.getId()))
@@ -240,9 +247,6 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
                 .partnerId(root.getId()).classId(clazz.getId()).studentId(student.getId())
                 .passCategory(2).passType(3).durationDays(0).totalSessions(25).remainingSessions(19)
                 .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
-        ledger.recordPurchase(key, 10, "REGISTRATION", null, null);
-        ledger.recordPurchase(key, 10, "TOPUP_MANUAL", null, null);
-        ledger.recordPurchase(key, 5, "TOPUP_STAFF_FREE", key.getId(), null);
         RegistrationRequest reg = registrationRequestRepository.save(RegistrationRequest.builder()
                 .studentId(student.getId()).classId(clazz.getId()).partnerId(root.getId())
                 .status(RegistrationStatus.CONFIRMED).build());
@@ -250,6 +254,13 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
                 .amount(new BigDecimal("2000000")).status(InvoiceStatus.CONFIRMED).build());
         invoiceRepository.save(Invoice.builder().moovPassKeyId(key.getId()).partnerId(root.getId())
                 .amount(new BigDecimal("2000000")).status(InvoiceStatus.CONFIRMED).build());
+        ledger.recordPurchase(key, 10, "REGISTRATION", reg.getId(), null, new BigDecimal("2000000"), "SGD");
+        ledger.recordPurchase(key, 10, "TOPUP_MANUAL", null, null, new BigDecimal("2000000"), "SGD");
+        ledger.recordPurchase(key, 5, "TOPUP_STAFF_FREE", key.getId(), null);
+        ledgerRepository.save(com.moovpark.moovparkbackend.models.SessionLedgerEntry.builder()
+                .studentId(student.getId()).classId(clazz.getId()).moovPassKeyId(key.getId())
+                .entryType(com.moovpark.moovparkbackend.models.enums.LedgerEntryType.CONSUME).quantity(-6).build());
+
 
         MvcResult result = mockMvc.perform(get("/api/partner/enrollments/withdraw-preview")
                 .param("studentId", String.valueOf(student.getId())).param("classId", String.valueOf(clazz.getId()))

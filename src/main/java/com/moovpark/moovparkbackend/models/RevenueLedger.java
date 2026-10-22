@@ -93,6 +93,10 @@ public class RevenueLedger extends BaseEntity {
      *  - GUEST_ORDER → guest_order_id.
      *  - EVENT_TICKET / EVENT_TICKET_REVERSAL → event_registration_id.
      */
+    /** Original monetary entry reversed by this refund; cumulative cap across exits/transfers. */
+    @Column(name = "reverses_entry_id")
+    private Integer reversesEntryId;
+
     @Column(name = "source_ref_id", nullable = false)
     private Integer sourceRefId;
 

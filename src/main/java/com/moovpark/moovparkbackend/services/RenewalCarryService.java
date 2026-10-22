@@ -36,16 +36,17 @@ public class RenewalCarryService {
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
     private final MoovPassKeyRepository keyRepository;
-    private final AcademicPolicyService academicPolicies;
+    private final EnrollmentTerms enrollmentTerms;
     private final SessionLedgerService ledgerService;
 
-    /** Luật buổi dư của một lớp theo academic policy; mặc định KEEP (giữ nguyên, không tự chuyển hay xoá). */
+    /** Luật buổi dư theo điều khoản của từng ghi danh; mặc định KEEP (giữ nguyên, không tự chuyển hay xoá). */
     @Transactional(readOnly = true)
-    public String leftoverRule(ClassEntity clazz) {
+    public String leftoverRule(ClassEntity clazz, Integer studentId) {
         Integer root = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
         if (root == null) return KEEP;
         Integer branch = root.equals(clazz.getPartnerId()) ? null : clazz.getPartnerId();
-        return academicPolicies.textValue(root, branch, clazz.getCourseId(), KEEP, "completion", "leftoverRule");
+        return enrollmentTerms.of(studentId, clazz.getId(), root, branch, clazz.getCourseId())
+                .textValue(KEEP, "completion", "leftoverRule");
     }
 
     /**
@@ -59,7 +60,7 @@ public class RenewalCarryService {
         RenewalOffer offer = offerRepository.findFirstByRegistrationRequestId(registration.getId()).orElse(null);
         if (offer == null || offer.getStatus() != RenewalOfferStatus.ACCEPTED) return 0;
         ClassEntity from = classRepository.findById(offer.getFromClassId()).orElse(null);
-        if (from == null || !CARRY_TO_NEXT.equals(leftoverRule(from))) return 0;
+        if (from == null || !CARRY_TO_NEXT.equals(leftoverRule(from, offer.getStudentId()))) return 0;
 
         List<MoovPassKey> oldKeys = keyRepository.findLiveSessionKeysForUpdate(offer.getStudentId(), offer.getFromClassId());
         int carried = 0;

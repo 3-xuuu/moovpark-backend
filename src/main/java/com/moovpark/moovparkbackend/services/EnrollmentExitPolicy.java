@@ -21,7 +21,7 @@ import java.math.RoundingMode;
 @Component
 public class EnrollmentExitPolicy {
 
-    public enum Rule { BEFORE_START, UNUSED_SESSIONS, TOO_LATE, NOTHING_PAID }
+    public enum Rule { BEFORE_START, UNUSED_SESSIONS, TOO_LATE, NOTHING_PAID, PRICING_REVIEW_REQUIRED }
 
     public record Suggestion(BigDecimal amount, Rule rule) {}
 
@@ -62,6 +62,26 @@ public class EnrollmentExitPolicy {
         BigDecimal unused = valuePerSession(paid, totalSessions).multiply(BigDecimal.valueOf(remainingSessions))
                 .setScale(2, RoundingMode.DOWN);
         return new Suggestion(unused.min(paid), Rule.UNUSED_SESSIONS);
+    }
+
+    /** C2: use the exact sum of remaining FIFO lots; unit-price averages are display-only. */
+    public Suggestion suggestLots(BigDecimal paid, BigDecimal unused, int paidSessions, int usedSessions,
+                                  int paidRemaining, String currency, int minPercent, int feePercent) {
+        if (paid.signum() <= 0) return new Suggestion(BigDecimal.ZERO, Rule.NOTHING_PAID);
+        if (usedSessions <= 0) {
+            BigDecimal afterFee = unused.multiply(BigDecimal.valueOf(100L - feePercent))
+                    .divide(BigDecimal.valueOf(100), 8, RoundingMode.HALF_UP);
+            return new Suggestion(roundMoney(afterFee, currency), Rule.BEFORE_START);
+        }
+        if (paidSessions <= 0 || paidRemaining <= 0 || (long) paidRemaining * 100 < (long) minPercent * paidSessions) {
+            return new Suggestion(BigDecimal.ZERO, Rule.TOO_LATE);
+        }
+        return new Suggestion(roundMoney(unused.min(paid), currency), Rule.UNUSED_SESSIONS);
+    }
+
+    static BigDecimal roundMoney(BigDecimal amount, String currency) {
+        int scale = com.moovpark.moovparkbackend.utils.CurrencyResolver.minorUnitsPerMajor(currency) == 1 ? 0 : 2;
+        return amount.setScale(scale, RoundingMode.DOWN);
     }
 
     int defaultCreditMinRemainingPercent() { return creditMinRemainingPercent; }

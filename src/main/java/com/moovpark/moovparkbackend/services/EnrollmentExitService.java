@@ -24,7 +24,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 
 /**
  * Rút lớp giữa chừng với kết quả tiền rõ ràng (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6).
@@ -62,7 +61,7 @@ public class EnrollmentExitService {
 
     @Transactional
     public ExitResult exit(ExitRequest request, Integer rootTenantId, Integer branchId, Integer actorUserId, boolean owner) {
-        ExitFacts facts = changeService.exitFacts(request.studentId(), request.classId(), rootTenantId, branchId);
+        ExitFacts facts = changeService.lockedExitFacts(request.studentId(), request.classId(), rootTenantId, branchId);
         BigDecimal amount = validatedAmount(request, facts, owner);
         Executed done = execute(facts, EnrollmentExitType.WITHDRAWN, request.outcome(), amount, request.reason().strip(),
                 blankToNull(request.externalRef()), rootTenantId, actorUserId);
@@ -79,7 +78,7 @@ public class EnrollmentExitService {
     @Transactional
     public ExitResult exitForCenterCancellation(Integer studentId, Integer classId, Integer rootTenantId,
                                                 Integer actorUserId, String reason) {
-        ExitFacts facts = changeService.exitFacts(studentId, classId, rootTenantId, null);
+        ExitFacts facts = changeService.lockedExitFacts(studentId, classId, rootTenantId, null);
         BigDecimal amount = centerCancelAmount(facts);
         ExitOutcome outcome = amount.signum() > 0 ? ExitOutcome.WALLET_CREDIT : ExitOutcome.NO_REFUND;
         Executed done = execute(facts, EnrollmentExitType.CENTER_CANCELLED, outcome, amount, reason, null,
@@ -126,6 +125,9 @@ public class EnrollmentExitService {
             }
             PointTopup topup = pointTopupService.creditFromWithdrawal(rootTenantId, student.getParentId(), amount,
                     actorUserId, "Tín dụng rút lớp " + facts.clazz().getClassName() + ": " + reason);
+            if (!java.util.Objects.equals(facts.currency(), topup.getCurrencyCode())) {
+                throw new BusinessException("REFUND_CURRENCY_MISMATCH", "The tuition currency differs from the credit wallet currency.");
+            }
             amount = topup.getAmount();
             currency = topup.getCurrencyCode();
             exit.setPointTopupId(topup.getId());
@@ -146,7 +148,8 @@ public class EnrollmentExitService {
         makeupService.cancelLiveRights(studentId, classId);
 
         if (amount.signum() > 0) {
-            revenueLedgerService.recordEnrollmentRefund(facts.registration(), facts.keyIds(), amount, exit.getId(), reason);
+            var sources = amount.compareTo(facts.remainingValue()) <= 0 ? facts.remainingLots() : facts.acquiredLots();
+            revenueLedgerService.recordSessionLotRefund(sources, amount, exit.getId(), reason);
         }
         exitRepository.save(exit);
         seatWaitlistService.offerFreeSeats(classId);
@@ -157,16 +160,17 @@ public class EnrollmentExitService {
                 amount, exit.getForfeitedSessions()), currency);
     }
 
-    /** 100% phần chưa học: nguyên số đã thu nếu chưa học buổi nào, ngược lại giá trị mỗi buổi × số buổi còn lại. */
+    /** 100% giá trị các phần lô chưa học; không lấy giá bình quân và không yêu cầu đơn của lớp đích. */
     private BigDecimal centerCancelAmount(ExitFacts facts) {
-        if (facts.registration() == null || facts.paid().signum() <= 0 || facts.paidRemaining() <= 0) {
-            return BigDecimal.ZERO;
+        assertPriced(facts);
+        return EnrollmentExitPolicy.roundMoney(facts.remainingValue(), facts.currency());
+    }
+
+    private void assertPriced(ExitFacts facts) {
+        if (!facts.lotPricingComplete()) {
+            throw new BusinessException("SESSION_LOTS_UNPRICED",
+                    "Historical session lots need pricing evidence or the card balance needs reconciliation before returning money.");
         }
-        if (facts.used() <= 0) {
-            return facts.paid().setScale(2, RoundingMode.DOWN);
-        }
-        return facts.perSession().multiply(BigDecimal.valueOf(facts.paidRemaining()))
-                .min(facts.paid()).setScale(2, RoundingMode.DOWN);
     }
 
     /** Báo phụ huynh lớp bị huỷ, kèm số tiền đã cộng vào ví nếu có. */
@@ -230,11 +234,12 @@ public class EnrollmentExitService {
         if (request.outcome() == ExitOutcome.NO_REFUND) {
             return BigDecimal.ZERO;
         }
+        assertPriced(facts);
         BigDecimal amount = request.amount();
         if (amount == null || amount.signum() <= 0) {
             throw new BusinessException("Enter the amount to give back.");
         }
-        if (facts.paid().signum() <= 0 || facts.registration() == null) {
+        if (facts.paid().signum() <= 0) {
             throw new BusinessException("Nothing was collected for this class, so there is nothing to give back.");
         }
         if (amount.compareTo(facts.paid()) > 0) {
@@ -249,7 +254,9 @@ public class EnrollmentExitService {
                     "Only the school owner can credit more than the suggested amount (%s).".formatted(
                             facts.suggestion().amount().toPlainString()));
         }
-        return amount.setScale(2, RoundingMode.DOWN);
+        BigDecimal rounded = EnrollmentExitPolicy.roundMoney(amount, facts.currency());
+        if (rounded.compareTo(amount) != 0) throw new BusinessException("REFUND_AMOUNT_PRECISION", "Use the currency's smallest monetary unit.");
+        return rounded;
     }
 
     private static String blankToNull(String value) {

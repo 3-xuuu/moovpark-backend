@@ -375,10 +375,6 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
                 .partnerId(root.getId()).classId(clazz.getId()).studentId(student.getId())
                 .passCategory(2).passType(3).durationDays(0).totalSessions(20).remainingSessions(14)
                 .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
-        ledger.recordPurchase(key, 10, "REGISTRATION", null, null);
-        ledger.recordPurchase(key, 10, "TOPUP_MANUAL", null, null);
-        ledgerRepository.save(SessionLedgerEntry.builder().studentId(student.getId()).classId(clazz.getId())
-                .moovPassKeyId(key.getId()).entryType(LedgerEntryType.CONSUME).quantity(-6).reason("test").build());
         RegistrationRequest registration = registrationRequestRepository.save(RegistrationRequest.builder()
                 .studentId(student.getId()).classId(clazz.getId()).partnerId(root.getId())
                 .status(RegistrationStatus.CONFIRMED).build());
@@ -388,6 +384,11 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         invoiceRepository.save(Invoice.builder().moovPassKeyId(key.getId())
                 .partnerId(root.getId()).amount(new BigDecimal("2000000")).status(InvoiceStatus.CONFIRMED).build());
         revenueLedgerService.recordMoovPassTopUp(key, new BigDecimal("2000000"), "test top-up", root.getId());
+        String currency = com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(root.getCountry());
+        ledger.recordPurchase(key, 10, "REGISTRATION", registration.getId(), null, new BigDecimal("2000000"), currency);
+        ledger.recordPurchase(key, 10, "TOPUP_MANUAL", null, null, new BigDecimal("2000000"), currency);
+        ledgerRepository.save(SessionLedgerEntry.builder().studentId(student.getId()).classId(clazz.getId())
+                .moovPassKeyId(key.getId()).entryType(LedgerEntryType.CONSUME).quantity(-6).reason("test").build());
 
         MvcResult result = cancelClass(clazz, ownerUserOf(root));
 
@@ -457,19 +458,20 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
                 .partnerId(root.getId()).classId(clazz.getId()).studentId(student.getId())
                 .passCategory(2).passType(3).durationDays(0).totalSessions(total).remainingSessions(total)
                 .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
-        ledger.recordPurchase(key, total, "TEST", null, null);
-        if (used > 0) {
-            ledgerRepository.save(SessionLedgerEntry.builder().studentId(student.getId()).classId(clazz.getId())
-                    .moovPassKeyId(key.getId()).entryType(LedgerEntryType.CONSUME).quantity(-used).reason("test").build());
-            key.setRemainingSessions(total - used);
-            key = keyRepository.save(key);
-        }
         RegistrationRequest registration = registrationRequestRepository.save(RegistrationRequest.builder()
                 .studentId(student.getId()).classId(clazz.getId()).partnerId(root.getId())
                 .status(RegistrationStatus.CONFIRMED).build());
         Invoice invoice = invoiceRepository.save(Invoice.builder().registrationRequestId(registration.getId())
                 .partnerId(root.getId()).amount(new BigDecimal(paid)).status(InvoiceStatus.CONFIRMED).build());
         revenueLedgerService.recordRegistrationRevenue(registration, invoice);
+        ledger.recordPurchase(key, total, "REGISTRATION", registration.getId(), null, new BigDecimal(paid),
+                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(root.getCountry()));
+        if (used > 0) {
+            ledgerRepository.save(SessionLedgerEntry.builder().studentId(student.getId()).classId(clazz.getId())
+                    .moovPassKeyId(key.getId()).entryType(LedgerEntryType.CONSUME).quantity(-used).reason("test").build());
+            key.setRemainingSessions(total - used);
+            key = keyRepository.save(key);
+        }
         return new Enrolled(root, student, clazz, key, registration);
     }
 

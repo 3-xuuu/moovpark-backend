@@ -14,6 +14,16 @@ import java.util.List;
 @Repository
 public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, Integer> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM RevenueLedger r WHERE r.id = :id")
+    java.util.Optional<RevenueLedger> findByIdForUpdate(@Param("id") Integer id);
+
+    @Query("SELECT COALESCE(-SUM(r.grossAmount), 0) FROM RevenueLedger r WHERE r.reversesEntryId = :id")
+    BigDecimal refundedForOriginal(@Param("id") Integer id);
+
+    @Query("SELECT COALESCE(-SUM(r.complexNet), 0) FROM RevenueLedger r WHERE r.reversesEntryId = :id")
+    BigDecimal refundedComplexForOriginal(@Param("id") Integer id);
+
     interface BranchTrendRow {
         Integer getBranchId();
         java.time.LocalDate getBucket();

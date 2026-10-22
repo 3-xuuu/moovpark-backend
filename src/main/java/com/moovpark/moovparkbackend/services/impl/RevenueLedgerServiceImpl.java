@@ -71,6 +71,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     private final RoyaltyService royaltyService;
 
     private final RevenueLedgerRepository ledgerRepository;
+    private final com.moovpark.moovparkbackend.repositories.SessionLedgerRepository sessionLedgerRepository;
     private final PartnerRepository partnerRepository;
 
     // ──────────────────── REGISTRATION FEE ────────────────────
@@ -196,52 +197,74 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 registration.getId(), reason);
     }
 
+    private record LotRevenueSource(RevenueSourceType type, Integer refId) {}
+
     @Override
     @Transactional
-    public void recordEnrollmentRefund(RegistrationRequest registration, java.util.Collection<Integer> moovPassKeyIds,
+    public void recordSessionLotRefund(java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
                                        BigDecimal amount, Integer exitId, String reason) {
         if (amount == null || amount.signum() <= 0
-                || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_REFUND, exitId)) {
-            return;
+                || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_REFUND, exitId)) return;
+        var origins = sessionLedgerRepository.findAllById(sources.stream().map(s -> s.sourceLotId())
+                .filter(java.util.Objects::nonNull).distinct().toList()).stream()
+                .collect(java.util.stream.Collectors.toMap(e -> e.getId(), e -> e));
+        var weights = new java.util.LinkedHashMap<LotRevenueSource, BigDecimal>();
+        for (var slice : sources) {
+            if (slice.amount() == null || slice.amount().signum() <= 0) continue;
+            var origin = origins.get(slice.sourceLotId());
+            if (origin == null) throw new BusinessException("SESSION_LOT_SOURCE_MISSING", "The original purchase cannot be found.");
+            LotRevenueSource source;
+            if ("REGISTRATION".equals(origin.getRefType())) {
+                source = new LotRevenueSource(RevenueSourceType.REGISTRATION_FEE, origin.getRefId());
+            } else if ("STANDALONE".equals(origin.getRefType())) {
+                source = new LotRevenueSource(RevenueSourceType.MOOVPASS_STANDALONE, origin.getMoovPassKeyId());
+            } else if (origin.getRefType() != null && origin.getRefType().startsWith("TOPUP_")) {
+                source = new LotRevenueSource(RevenueSourceType.MOOVPASS_TOPUP, origin.getMoovPassKeyId());
+            } else throw new BusinessException("SESSION_LOT_SOURCE_MISSING", "This historic purchase needs its revenue source reconciled.");
+            if (source.refId() == null) throw new BusinessException("SESSION_LOT_SOURCE_MISSING", "The purchase reference is missing.");
+            weights.merge(source, slice.amount(), BigDecimal::add);
         }
-        // Khoản đã thu của lần ghi danh = dòng đăng ký + các dòng nạp thêm buổi của thẻ (A5-01): số tiền trả lại có thể
-        // vượt dòng đăng ký khi phụ huynh đã nạp thêm, nên phải đảo được trên cả hai nguồn.
-        var originals = new java.util.ArrayList<RevenueLedger>();
-        ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(
-                RevenueSourceType.REGISTRATION_FEE, registration.getId()).stream().findFirst().ifPresent(originals::add);
-        if (moovPassKeyIds != null && !moovPassKeyIds.isEmpty()) {
-            originals.addAll(ledgerRepository.findBySourceTypeAndSourceRefIdInOrderByOccurredAtAsc(
-                    RevenueSourceType.MOOVPASS_TOPUP, moovPassKeyIds));
+        var groups = new java.util.LinkedHashMap<LotRevenueSource, java.util.List<RevenueLedger>>();
+        var ids = new java.util.TreeSet<Integer>();
+        for (var source : weights.keySet()) {
+            var originals = ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(source.type(), source.refId());
+            groups.put(source, originals);
+            originals.forEach(r -> ids.add(r.getId()));
         }
-        if (originals.isEmpty()) {
-            log.warn("No REGISTRATION_FEE entry for registration={}, skip enrollment refund {}.", registration.getId(), exitId);
-            return;
-        }
-        BigDecimal total = originals.stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (amount.compareTo(total) > 0) {
-            throw new BusinessException("The amount returned cannot exceed the tuition recorded as revenue.");
-        }
-        // Chia theo tỉ lệ doanh thu của từng dòng gốc; dòng cuối nhận phần dư để tổng khớp đúng amount.
+        // Stable lock order and cumulative cap prevent refunding the same money twice after carry/transfer.
+        for (Integer id : ids) ledgerRepository.findByIdForUpdate(id).orElseThrow();
+        if (ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_REFUND, exitId)) return;
+        BigDecimal totalWeight = weights.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (totalWeight.signum() <= 0) throw new BusinessException("SESSION_LOT_SOURCE_MISSING", "No paid purchase source was found.");
         BigDecimal allocated = BigDecimal.ZERO;
-        for (int i = 0; i < originals.size(); i++) {
-            var original = originals.get(i);
-            BigDecimal share = i == originals.size() - 1
-                    ? amount.subtract(allocated)
-                    : amount.multiply(original.getGrossAmount()).divide(total, 2, RoundingMode.HALF_UP);
-            share = share.min(original.getGrossAmount());
+        int groupIndex = 0;
+        for (var group : groups.entrySet()) {
+            BigDecimal share = ++groupIndex == groups.size() ? amount.subtract(allocated)
+                    : amount.multiply(weights.get(group.getKey())).divide(totalWeight, 2, RoundingMode.DOWN);
             allocated = allocated.add(share);
-            if (share.signum() > 0) saveRefundLine(original, share, exitId, reason);
+            for (RevenueLedger original : group.getValue()) {
+                BigDecimal reversed = ledgerRepository.refundedForOriginal(original.getId());
+                if (group.getKey().type() == RevenueSourceType.REGISTRATION_FEE
+                        && ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.REGISTRATION_REVERSAL, group.getKey().refId())) {
+                    continue;
+                }
+                BigDecimal available = original.getGrossAmount().subtract(reversed).max(BigDecimal.ZERO);
+                BigDecimal part = share.min(available);
+                if (part.signum() > 0) { saveRefundLine(original, part, exitId, reason); share = share.subtract(part); }
+                if (share.signum() == 0) break;
+            }
+            if (share.signum() > 0) throw new BusinessException("REFUND_EXCEEDS_SOURCE_BALANCE", "Part of this purchase has already been refunded or has no revenue evidence.");
         }
-        log.info("Ledger ENROLLMENT_REFUND recorded: exit={}, registration={}, amount=-{}, lines={}",
-                exitId, registration.getId(), amount, originals.size());
     }
 
     private void saveRefundLine(RevenueLedger original, BigDecimal amount, Integer exitId, String reason) {
-        // Số dư cuối cùng làm tròn về phần zone để tổng khớp đúng amount.
-        BigDecimal ratio = amount.divide(original.getGrossAmount(), 10, RoundingMode.HALF_UP);
-        BigDecimal complexNet = original.getComplexNet().multiply(ratio).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal zoneNet = amount.subtract(complexNet).min(original.getZoneNet()).max(BigDecimal.ZERO);
-        complexNet = amount.subtract(zoneNet);
+        // Round the CUMULATIVE split, then subtract prior refunds. Repeated small refunds must not overdraw either node.
+        BigDecimal priorGross = ledgerRepository.refundedForOriginal(original.getId());
+        BigDecimal priorComplex = ledgerRepository.refundedComplexForOriginal(original.getId());
+        BigDecimal targetComplex = original.getComplexNet().multiply(priorGross.add(amount))
+                .divide(original.getGrossAmount(), 2, RoundingMode.HALF_UP);
+        BigDecimal complexNet = targetComplex.subtract(priorComplex).max(BigDecimal.ZERO).min(amount);
+        BigDecimal zoneNet = amount.subtract(complexNet);
         ledgerRepository.save(RevenueLedger.builder()
                 .occurredAt(LocalDateTime.now())
                 .complexId(original.getComplexId())
@@ -249,6 +272,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .sourceType(RevenueSourceType.ENROLLMENT_REFUND)
                 .sourceRefId(exitId)
                 .custodianNodeId(original.getCustodianNodeId())
+                .reversesEntryId(original.getId())
                 .grossAmount(amount.negate())
                 .commissionRate(original.getCommissionRate())
                 .zoneNet(zoneNet.negate())

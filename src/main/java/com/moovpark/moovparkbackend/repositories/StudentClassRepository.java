@@ -12,6 +12,10 @@ import java.util.Optional;
 @Repository
 public interface StudentClassRepository extends JpaRepository<StudentClass, StudentClass.StudentClassId> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT sc FROM StudentClass sc WHERE sc.studentId = :studentId AND sc.classId = :classId")
+    Optional<StudentClass> findEnrollmentForUpdate(@Param("studentId") Integer studentId, @Param("classId") Integer classId);
+
     List<StudentClass> findByStudentId(int studentId);
 
     List<StudentClass> findByClassId(int classId);

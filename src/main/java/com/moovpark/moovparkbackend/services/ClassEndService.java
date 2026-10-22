@@ -56,6 +56,7 @@ public class ClassEndService {
     private final ClassEndReviewRepository reviewRepository;
     private final EnrollmentEventRepository eventRepository;
     private final AcademicPolicyService academicPolicies;
+    private final EnrollmentTerms enrollmentTerms;
     private final TenantClock clock;
     private final EntityManager entityManager;
     private final RenewalCarryService renewalCarryService;
@@ -155,7 +156,6 @@ public class ClassEndService {
         }
 
         // FORFEIT: buổi còn lại của khoá đã kết thúc mất hết khi chốt kết quả (KEEP giữ nguyên, CARRY_TO_NEXT chờ đề nghị tái tục).
-        boolean forfeitLeftover = RenewalCarryService.FORFEIT.equals(renewalCarryService.leftoverRule(clazz));
         int completed = 0, notCompleted = 0, overridden = 0;
         for (StudentEndRow row : view.students()) {
             CompletionResult override = overrides.get(row.studentId());
@@ -165,7 +165,7 @@ public class ClassEndService {
             CompletionResult previous = sc.getCompletionResult();
             sc.setCompletionResult(result);
             sc.setCompletedAt(LocalDateTime.now());
-            sc.setCompletionDetail(detail(row, view.minAttendancePct(), manual, request == null ? null : request.note()));
+            sc.setCompletionDetail(detail(row, row.minAttendancePct(), manual, request == null ? null : request.note()));
             studentClassRepository.save(sc);
             if (previous != result) {
                 eventRepository.save(EnrollmentEvent.builder().studentId(sc.getStudentId()).classId(classId)
@@ -180,7 +180,7 @@ public class ClassEndService {
             // Cam kết đầu ra (nếu khoá bật): học viên hoàn thành được theo dõi kết quả đầu ra; bị chốt lại thành chưa hoàn thành thì bỏ.
             if (result == CompletionResult.COMPLETED) guaranteeService.track(clazz, rootId, row);
             else guaranteeService.discardTracking(sc.getStudentId(), classId);
-            if (forfeitLeftover) {
+            if (RenewalCarryService.FORFEIT.equals(renewalCarryService.leftoverRule(clazz, sc.getStudentId()))) {
                 sessionLedgerService.forfeitRemaining(sc.getStudentId(), classId, "End of course: leftover sessions forfeited",
                         actorUserId, null);
             }
@@ -238,14 +238,19 @@ public class ClassEndService {
         List<StudentEndRow> rows = new ArrayList<>();
         for (StudentClass sc : studentClassRepository.findByClassId(clazz.getId())) {
             if (sc.getStatus() != EnrollmentStatus.ACTIVE) continue;
+            EnrollmentTerms.View terms = enrollmentTerms.of(sc.getStudentId(), clazz.getId(), rootId,
+                    branchOf(clazz, rootId), clazz.getCourseId());
+            int studentMinPct = terms.intValue("completion", "minAttendancePct", DEFAULT_MIN_ATTENDANCE_PCT);
+            boolean studentRequireReport = terms.boolValue("completion", "requireFinalReport", false);
+            List<String> studentRequiredCodes = terms.stringList("completion", "requiredClassificationCodes");
             Student student = studentRepository.findById(sc.getStudentId()).orElse(null);
             int[] s = stats.getOrDefault(sc.getStudentId(), new int[]{0, 0});
             int attended = s[0], excused = s[1];
             int due = held - excused;
             Double pct = due > 0 ? Math.round(attended * 1000.0 / due) / 10.0 : null;
-            boolean meets = pct == null || pct >= minPct;
+            boolean meets = pct == null || pct >= studentMinPct;
             FinalReport report = finalReports.get(sc.getStudentId());
-            boolean meetsAssessment = meetsAssessment(report, requireReport, requiredCodes);
+            boolean meetsAssessment = meetsAssessment(report, studentRequireReport, studentRequiredCodes);
             CompletionResult suggested = meets && meetsAssessment ? CompletionResult.COMPLETED : CompletionResult.NOT_COMPLETED;
             boolean overridden = sc.getCompletionResult() != null && sc.getCompletionDetail() != null
                     && sc.getCompletionDetail().path("overridden").asBoolean(false);
@@ -253,7 +258,8 @@ public class ClassEndService {
                     held, pct, meets, suggested, sc.getCompletionResult(), sc.getCompletedAt(), overridden,
                     report == null ? null : report.status(),
                     report == null || report.levels().isEmpty() ? null : report.levels().get(0), meetsAssessment,
-                    report != null && "APPROVED".equals(report.status()) ? report.promote() : null));
+                    report != null && "APPROVED".equals(report.status()) ? report.promote() : null,
+                    studentMinPct, studentRequireReport, studentRequiredCodes));
         }
         rows.sort(Comparator.comparing(StudentEndRow::studentName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         ClassEndReview r = reviewRepository.findByClassId(clazz.getId()).orElse(null);
@@ -383,6 +389,9 @@ public class ClassEndService {
         if (row.attendancePct() != null) node.put("attendancePct", row.attendancePct());
         node.put("suggested", row.suggested().name());
         node.put("meetsAssessment", row.meetsAssessment());
+        node.put("requireFinalReport", row.requireFinalReport());
+        var codes = node.putArray("requiredClassificationCodes");
+        row.requiredClassificationCodes().forEach(codes::add);
         if (row.finalReportStatus() != null) node.put("finalReportStatus", row.finalReportStatus());
         if (row.classificationLevel() != null) node.put("classificationLevel", row.classificationLevel());
         if (note != null && !note.isBlank()) node.put("note", note);

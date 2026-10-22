@@ -141,7 +141,7 @@ public class PointMoovPassPayService {
 
         key.addSessions(sessions);
         keyRepository.save(key);
-        sessionLedgerService.recordPurchase(key, sessions, "TOPUP_POINTS", request.getId(), null);
+        sessionLedgerService.recordPurchase(key, sessions, "TOPUP_POINTS", request.getId(), null, request.getTotalAmount(), request.getCurrencyCode());
         String note = "Phụ huynh trả %d buổi bằng %d điểm (đơn điểm #%d, yêu cầu #%d)"
                 .formatted(sessions, points, order.getId(), request.getId());
         // L5: tiền nạp điểm nằm ở root → người giữ tiền của khoản này là root.

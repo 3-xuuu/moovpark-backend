@@ -61,21 +61,14 @@ public interface RevenueLedgerService {
     void recordRegistrationReversal(RegistrationRequest registration, String reason);
 
     /**
-     * Rút lớp có trả lại tiền (§12.6): ghi dòng ÂM {@code ENROLLMENT_REFUND} đúng {@code amount}, chia zone / complex theo
-     * tỉ lệ của dòng REGISTRATION_FEE gốc và các dòng MOOVPASS_TOPUP của thẻ (nạp thêm buổi). Idempotent theo
-     * {@code exitId}. Không có dòng gốc thì bỏ qua (xếp lớp trực tiếp, không có khoản thu để đảo).
-     *
-     * @param moovPassKeyIds thẻ của lần ghi danh, để đảo cả doanh thu nạp thêm buổi; có thể rỗng
-     * @param amount số tiền thực trả lại, dương và không vượt tổng các dòng gốc
-     */
-    void recordEnrollmentRefund(RegistrationRequest registration, java.util.Collection<Integer> moovPassKeyIds,
-                                BigDecimal amount, Integer exitId, String reason);
-
-    /**
      * Ghi nhan ve ban qua website (L3). Goi ngay sau khi tao invoice CONFIRMED cua
      * guest order, cung transaction. Idempotent theo guest_order_id; bo qua invoice 0d.
      */
     void recordGuestOrderRevenue(Invoice invoice);
+
+    /** C2: refund original purchases even when their sessions moved to another card/class. */
+    void recordSessionLotRefund(java.util.List<SessionLotAccounting.Slice> sources, BigDecimal amount,
+                                Integer exitId, String reason);
 
     /**
      * Ghi nhan dang ky su kien co phi (L3). Goi ngay sau khi tao invoice CONFIRMED

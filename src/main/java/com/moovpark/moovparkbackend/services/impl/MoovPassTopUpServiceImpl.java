@@ -462,7 +462,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
 
         key.addSessions(sessions);
         keyRepository.save(key);
-        sessionLedgerService.recordPurchase(key, sessions, "TOPUP_ONLINE", request.getId(), null);
+        sessionLedgerService.recordPurchase(key, sessions, "TOPUP_ONLINE", request.getId(), null, intent.getAmount(), request.getCurrencyCode());
 
         String note = "Phụ huynh nạp %d buổi qua %s (mã GD: %s) — yêu cầu #%d"
                 .formatted(sessions, provider, transactionId, request.getId());
@@ -547,7 +547,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
 
         key.addSessions(sessions);
         keyRepository.save(key);
-        sessionLedgerService.recordPurchase(key, sessions, "TOPUP_MANUAL", request.getId(), null);
+        sessionLedgerService.recordPurchase(key, sessions, "TOPUP_MANUAL", request.getId(), null, request.getTotalAmount(), request.getCurrencyCode());
 
         String note = "Phụ huynh chuyển khoản tay nạp %d buổi (yêu cầu #%d, staff xác nhận ảnh chứng từ)"
                 .formatted(sessions, request.getId());

@@ -65,6 +65,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final PlanQuotaValidator quotaValidator;
     private final DelegationGuard delegationGuard;
     private final InvoiceRepository invoiceRepository;
+    private final com.moovpark.moovparkbackend.services.SessionPurchasePricing sessionPurchasePricing;
     /** Đợt A: STK nhận cho top-up đọc CÙNG danh sách FE hiện (root-aware, lọc active). */
     private final BankAccountService bankAccountService;
     private final CallerContextService callerContextService;
@@ -497,7 +498,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         key.addSessions(request.additionalSessions());
         keyRepository.save(key);
         sessionLedgerService.recordPurchase(key, request.additionalSessions(),
-                paidTopUp ? "TOPUP_STAFF_PAID" : "TOPUP_STAFF_FREE", key.getId(), staffUserId);
+                paidTopUp ? "TOPUP_STAFF_PAID" : "TOPUP_STAFF_FREE", key.getId(), staffUserId,
+                paidTopUp ? request.amount() : BigDecimal.ZERO, sessionPurchasePricing.currencyOf(key));
 
         // Mỗi top-up có thu tiền luôn sinh cả ledger và invoice giao dịch. Checkbox
         // invoiceRequested chỉ điều khiển quy trình xuất VAT.
