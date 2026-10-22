@@ -34,7 +34,9 @@ public class JobApplicationResponses {
             Integer applicationId,
             Integer userId,
             String role,
-            boolean createdNewAccount
+            boolean createdNewAccount,
+            /** Placement Talent vừa mở khi hire kèm lớp; null nếu không giao lớp. */
+            Integer placementId
     ) {}
 
     /** Kết quả chuyển stage hàng loạt — skipped đếm hồ sơ đã ở stage terminal (HIRED/REJECTED) bị bỏ qua. */

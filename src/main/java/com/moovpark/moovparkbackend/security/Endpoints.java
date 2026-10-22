@@ -551,6 +551,14 @@ public class Endpoints {
             "/api/partner/audit-logs", "/api/partner/audit-logs/**",
     };
 
+    // CENTER/COMPLEX (chủ trung tâm gốc) — ví phí Talent: số dư và sổ. Nạp tiền đi qua PAYMENT_CHECKOUT_ROUTES. Controller còn
+    // tự chặn chi nhánh / staff (cần owner ở node gốc).
+    public static final String[] TALENT_WALLET_ROUTES = {
+            "/api/partner/talent-wallet", "/api/partner/talent-wallet/**",
+            // Gia sư Talent đang giao lớp: xem và kết thúc hợp tác (cùng chủ trung tâm gốc với ví).
+            "/api/partner/talent-placements", "/api/partner/talent-placements/**",
+    };
+
     // CENTER/COMPLEX/PARTNER — duyệt/từ chối yêu cầu "Right to be Forgotten" của tenant mình.
     public static final String[] DATA_DELETION_REQUEST_ROUTES = {
             "/api/partner/data-deletion-requests", "/api/partner/data-deletion-requests/**",

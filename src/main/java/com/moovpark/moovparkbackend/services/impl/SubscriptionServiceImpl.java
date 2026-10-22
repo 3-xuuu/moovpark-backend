@@ -30,6 +30,8 @@ import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
 import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
@@ -84,6 +86,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final AiCreditTopUpGrantRepository aiCreditTopUpGrantRepository;
     private final FlexibleAddonService flexibleAddonService;
     private final PaymentGatewayResolver gatewayResolver;
+    private final TalentWalletPolicy talentWalletPolicy;
+    private final TalentWalletService talentWalletService;
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
@@ -812,6 +816,47 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 "Moov AI " + quote.credits() + " credits", metadata);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutPreparation prepareTalentWalletCheckout(Partner partner, long amount, String orderId,
+                                                           InvoiceInfo invoiceInfo) {
+        // Cầu chì pháp lý trước mọi việc khác: chưa có ý kiến luật sư thì không nhận tiền nạp (xem TalentWalletPolicy).
+        talentWalletPolicy.assertTopUpAllowed();
+        if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
+            throw new BusinessException("Only root Centers can top up the Talent fee wallet.");
+        }
+        flexibleAddonService.assertEntitled(partner.getId(), FlexibleAddonCode.TALENT_NETWORK);
+
+        // Loại tiền của ví chốt từ lúc tạo ví; đơn nạp luôn cùng loại để không phải quy đổi trong ví.
+        String currency = talentWalletService.currencyOf(partner.getId());
+        long min = talentWalletPolicy.minTopUp(currency);
+        long max = talentWalletPolicy.maxTopUp(currency);
+        if (amount < min || amount > max) {
+            throw new BusinessException("TALENT_WALLET_AMOUNT_OUT_OF_RANGE",
+                    "Top-up amount must be between " + min + " and " + max + " (" + currency + ").");
+        }
+        boolean isVnd = "VND".equals(currency);
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .partnerId(partner.getId()).orderId(orderId)
+                .email(partner.getUser() != null ? partner.getUser().getEmail() : "")
+                .fullName(partner.getName()).totalAmount(BigDecimal.valueOf(amount))
+                .currency(currency).planName("TALENT_WALLET_" + amount).billingPeriod(BillingPeriod.MONTHLY)
+                .purchaseType("TALENT_WALLET").paymentStatus("PENDING")
+                .createdAt(LocalDateTime.now())
+                .unitPriceVnd(isVnd ? amount : null)
+                .unitPriceSgdCents(isVnd ? null : amount)
+                // Ảnh chụp điều khoản không hoàn tiền đã hiển thị lúc nạp (cột dùng chung với điều khoản Talent).
+                .talentRenewalTermsAccepted(true)
+                .talentTermsVersion(talentWalletPolicy.currentTermsVersion()).build();
+        // Hoá đơn VAT xuất LÚC NHẬN TIỀN (quyết định kế toán): trung tâm cần hoá đơn thì khai thông tin ngay lúc nạp, đơn vào hàng
+        // chờ xuất (einvoiceStatus = PENDING) ngay khi thanh toán xong, không phải quay lại yêu cầu sau.
+        applyInvoiceInfo(invoice, invoiceInfo);
+        Map<String, String> metadata = Map.of(
+                "partnerId", partner.getId().toString(), "purchaseType", "TALENT_WALLET",
+                "amount", String.valueOf(amount), "orderId", orderId);
+        return new CheckoutPreparation(invoice, amount, currency, "MoovPark Talent fee wallet top-up", metadata);
+    }
+
     // ===================================================
     // PROMO CODE
     // ===================================================
@@ -1182,6 +1227,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             }
             log.info("AI credits granted: partnerId={}, credits={}, orderId={}",
                     partner.getId(), purchasedCredits, invoice.getOrderId());
+            return;
+        }
+
+        if ("TALENT_WALLET".equalsIgnoreCase(invoice.getPurchaseType())) {
+            // Idempotent: đơn đã bị khoá hàng + bỏ qua nếu PAID, và sổ ví có UNIQUE theo invoice_id.
+            talentWalletService.creditTopUp(invoice);
             return;
         }
 

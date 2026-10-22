@@ -262,6 +262,7 @@ public class SecurityConfig {
                         // REVENUE_ROUTES đăng ký sớm hơn (trước CHAIN_MANAGEMENT_ROUTES) —
                         // xem WHY ở đó, P1-6.
                         .requestMatchers(Endpoints.AUDIT_LOG_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        .requestMatchers(Endpoints.TALENT_WALLET_ROUTES).hasAnyRole("CENTER", "COMPLEX")
                         .requestMatchers(Endpoints.DATA_DELETION_REQUEST_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.CENTER_ONLY_ROUTES).hasRole("CENTER")
                         .requestMatchers(Endpoints.MOBILE_DEVICE_ROUTES).hasAnyRole("TEACHER", "PARENT")

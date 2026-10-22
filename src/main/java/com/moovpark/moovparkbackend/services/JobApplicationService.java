@@ -59,8 +59,14 @@ public interface JobApplicationService {
      * @param callerIsOwner     true nếu người gọi là chủ trường (CENTER/COMPLEX/PARTNER).
      *                          HR (false) không được cấp vai trò ACCOUNTANT — tự phong
      *                          quyền xem hoá đơn/tiền cho người khác là việc chỉ chủ mới quyết.
+     * @param classId           (tuỳ chọn, chỉ với tin giáo viên) lớp giao cho gia sư ngay khi hire; có lớp thì mở placement
+     *                          để tính phí Talent vào ví.
+     * @param teacherPayPerSession (tuỳ chọn, chỉ tin giáo viên, chỉ chủ trung tâm) lương gia sư mỗi buổi: mở hợp đồng lương theo buổi
+     *                          để kế toán không phải ký tay; giáo viên đã có hợp đồng mở thì giữ nguyên.
+     * @param sessionFee        giá một buổi (V) của lớp, đơn vị nhỏ nhất của loại tiền ví; bắt buộc khi có {@code classId}.
      */
     HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
                     com.moovpark.moovparkbackend.models.enums.StaffRole staffRoleOverride,
-                    boolean callerIsOwner);
+                    boolean callerIsOwner, Integer classId, Long sessionFee,
+                    java.math.BigDecimal teacherPayPerSession);
 }

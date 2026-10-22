@@ -24,6 +24,9 @@ public interface AttendanceReportService {
 
     TeacherAttendanceResult byTeacher(User user, LocalDate fromDate, LocalDate toDate);
 
+    /** Từng lần check-in của giáo viên trong khoảng ngày (tối đa 500, mới nhất trước). */
+    java.util.List<TeacherCheckInDetail> teacherCheckIns(User user, LocalDate fromDate, LocalDate toDate);
+
     DailyTrendResult dailyTrend(User user, LocalDate fromDate, LocalDate toDate, Integer classId);
 
     /** Excel nhiều sheet: Tổng quan / Theo học sinh / Theo lớp / Theo giáo viên. */

@@ -52,6 +52,7 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
     private final CheckInRepository checkInRepository;
     private final PartnerRepository partnerRepository;
     private final TeacherRepository teacherRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
     private final CallerContextService callerContextService;
     private final PdfRenderSupport pdfRenderSupport;
 
@@ -311,6 +312,37 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
                 .toList();
 
         return new TeacherAttendanceResult(rows, rows.size());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TeacherCheckInDetail> teacherCheckIns(User user, LocalDate fromDate, LocalDate toDate) {
+        var rows = checkInRepository.findDetailsInRange(resolvePool(user), fromDate, toDate,
+                org.springframework.data.domain.PageRequest.of(0, 500));
+        if (rows.isEmpty()) return List.of();
+
+        Map<Integer, String> teachers = teacherRepository.findAllById(
+                        rows.stream().map(CheckInRepository.CheckInDetailRow::getTeacherId).filter(java.util.Objects::nonNull)
+                                .distinct().toList())
+                .stream().collect(Collectors.toMap(Teacher::getId, Teacher::getFullName, (a, b) -> a));
+        Map<Integer, String> classes = classRepository.findAllById(
+                        rows.stream().map(CheckInRepository.CheckInDetailRow::getClassId).filter(java.util.Objects::nonNull)
+                                .distinct().toList())
+                .stream().collect(Collectors.toMap(com.moovpark.moovparkbackend.models.ClassEntity::getId,
+                        com.moovpark.moovparkbackend.models.ClassEntity::getClassName, (a, b) -> a));
+
+        return rows.stream().map(r -> {
+            long late = 0;
+            if (r.getCheckInTime() != null && r.getSessionDate() != null && r.getStartTime() != null) {
+                late = Math.max(0L, java.time.Duration.between(
+                        LocalDateTime.of(r.getSessionDate(), r.getStartTime()), r.getCheckInTime()).toMinutes());
+            }
+            Long worked = r.getCheckInTime() != null && r.getCheckOutTime() != null
+                    ? Math.max(0L, java.time.Duration.between(r.getCheckInTime(), r.getCheckOutTime()).toMinutes()) : null;
+            return new TeacherCheckInDetail(r.getId(), r.getScheduleId(), r.getTeacherId(), teachers.get(r.getTeacherId()),
+                    r.getClassId(), classes.get(r.getClassId()), r.getSessionDate(), r.getStartTime(), r.getCheckInTime(),
+                    late, r.getCheckOutTime(), worked, r.getPhotoUrl());
+        }).toList();
     }
 
     /**

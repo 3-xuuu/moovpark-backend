@@ -45,6 +45,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final PartnerRepository partnerRepository;
     private final TeacherRepository teacherRepository;
     private final com.moovpark.moovparkbackend.services.MakeupService makeupService;
+    private final com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService talentWalletService;
 
     /**
      * Resolve GV cho 1 buổi học của lớp {@code classId}.
@@ -212,6 +213,7 @@ public class ScheduleServiceImpl implements ScheduleService {
             throw new IllegalStateException("Schedule conflict detected for the updated time/teacher!");
         }
 
+        Integer previousTeacherId = schedule.getTeacherId();
         schedule.setTeacherId(newTeacherId);
         schedule.setStartTime(newStartTime);
         schedule.setEndTime(newEndTime);
@@ -224,6 +226,12 @@ public class ScheduleServiceImpl implements ScheduleService {
         // Trung tâm huỷ buổi → học viên đang học của lớp nhận quyền học bù.
         if (saved.getStatus() == ScheduleStatus.CANCELLED && previousStatus != ScheduleStatus.CANCELLED) {
             makeupService.grantForCancelledSchedule(saved);
+            // Buổi đã tính phí Talent rồi mới huỷ: trả phí về ví (không có phí thì không làm gì). Không hoàn ra tiền mặt.
+            talentWalletService.reverseFee(saved.getId());
+        } else if (saved.getStatus() != ScheduleStatus.CANCELLED
+                && !java.util.Objects.equals(previousTeacherId, saved.getTeacherId())) {
+            // Đổi giáo viên của buổi đã tính phí cho gia sư Talent: gia sư đó không còn dạy buổi này nên trả phí về ví.
+            talentWalletService.reverseFeeIfTeacherChanged(saved.getId(), saved.getTeacherId());
         }
 
         // Replace lessons khi client gửi lessonIds (null = giữ nguyên — xem doc DTO).

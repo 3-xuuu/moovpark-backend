@@ -19,6 +19,12 @@ public interface AttendanceService {
     CheckIn teacherCheckIn(Integer scheduleId, Integer teacherId);
 
     /**
+     * Giáo viên check-out buổi đã check-in. Giờ do máy chủ ghi. Gọi lại là no-op (giữ giờ check-out đầu tiên). Phải đã check-in
+     * (chính mình), và buổi phải là buổi được xếp lịch cho giáo viên.
+     */
+    CheckIn teacherCheckOut(Integer scheduleId, Integer teacherId);
+
+    /**
      * [APP - Teacher] Check-in kèm ảnh minh chứng + thời điểm check-in.
      *
      * <p>WHY tách khỏi {@link #teacherCheckIn(Integer, Integer)}: signature

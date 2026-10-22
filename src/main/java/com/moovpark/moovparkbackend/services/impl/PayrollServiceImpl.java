@@ -411,6 +411,30 @@ public class PayrollServiceImpl implements PayrollService {
     }
 
     @Override
+    @Transactional
+    public boolean openTeacherContract(Integer rootId, Integer teacherId, BigDecimal ratePerSession) {
+        if (ratePerSession == null || ratePerSession.signum() <= 0) {
+            throw new BusinessException("The pay per session must be greater than 0.");
+        }
+        PayrollUnit unit = unitOf(rootId);
+        Subject subject = requireSubject(PayrollSubjectType.TEACHER, teacherId, unit);
+        if (!compensationRepository.findBySubjectTypeAndStaffIdAndPartnerIdInAndEffectiveToIsNull(
+                PayrollSubjectType.TEACHER, subject.id(), unit.contractUnitsFor(PayrollSubjectType.TEACHER)).isEmpty()) {
+            return false;
+        }
+        String currency = CurrencyResolver.fromCountry(resolvePartnerCountry(unit.nodeId()));
+        LocalDate from = LocalDate.now();
+        compensationRepository.save(StaffCompensation.builder()
+                .partnerId(unit.nodeId()).staffId(subject.id()).subjectType(PayrollSubjectType.TEACHER)
+                .effectiveFrom(from).baseAmount(ratePerSession).payType(PayrollPayType.PER_SESSION)
+                .currency(currency).note("Created when hired through Talent").build());
+        audit(unit.nodeId(), null, null, "CONTRACT_SIGNED", null,
+                "TEACHER#" + subject.id() + " " + subject.name() + ": PER_SESSION " + ratePerSession + " " + currency
+                        + " từ " + from + " (Hired qua Talent)");
+        return true;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<CompensationView> compensationHistory(User caller, Integer staffId, PayrollSubjectType subjectType) {
         PayrollUnit unit = requireManager(caller).unit();

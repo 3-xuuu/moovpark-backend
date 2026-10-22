@@ -119,6 +119,20 @@ public class AttendanceController {
         return ResponseEntity.ok(buildCheckinResponse(teacherId));
     }
 
+    /**
+     * [APP - Teacher] Check-out cuối buổi. Giờ do máy chủ ghi; phải đã check-in chính buổi này.
+     */
+    @Operation(summary = "[APP] Teacher checks out of a class session")
+    @PostMapping("/teacher-checkout")
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> teacherCheckOut(@RequestParam Integer scheduleId,
+                                             @RequestParam Integer teacherId,
+                                             @AuthenticationPrincipal User user) {
+        teacherId = requireTeacher(user, teacherId);
+        attendanceService.teacherCheckOut(scheduleId, teacherId);
+        return ResponseEntity.ok(buildCheckinResponse(teacherId));
+    }
+
     // ══════════════════════════════════════════════════════════════
     //                      [APP - Parent] Leave Requests
     // ══════════════════════════════════════════════════════════════
@@ -274,6 +288,11 @@ public class AttendanceController {
             }
             var result = attendanceService.teacherCheckInWithPhoto(scheduleId, teacherId, ts, file);
             return ResponseEntity.ok(buildCheckinResponse(teacherId));
+        } catch (com.moovpark.moovparkbackend.exceptions.BusinessException
+                 | com.moovpark.moovparkbackend.exceptions.ForbiddenException
+                 | com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException ex) {
+            // Lỗi nghiệp vụ / quyền ra 4xx qua GlobalExceptionHandler, không gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             log.error("teacherCheckInWithPhoto error: {}", ex.getMessage(), ex);
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to check in: " + ex.getMessage()));

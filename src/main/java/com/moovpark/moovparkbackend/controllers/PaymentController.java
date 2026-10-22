@@ -173,6 +173,31 @@ public class PaymentController {
                 partnerId, requestedCredits, quotedFxRate, extractClientIp(httpRequest)));
     }
 
+    /** Body tuỳ chọn của nạp ví: thông tin hoá đơn VAT nếu trung tâm cần hoá đơn lúc nhận tiền. */
+    public record TalentWalletCheckoutRequest(
+            @jakarta.validation.Valid com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoice) {}
+
+    @Operation(summary = "Init checkout to top up the Talent fee wallet (prepaid, non-refundable)")
+    @PostMapping("/checkout/talent-wallet")
+    public ResponseEntity<CheckoutResult> checkoutTalentWallet(
+            @RequestParam long amount,
+            @RequestParam boolean termsAccepted,
+            @RequestParam(required = false) BigDecimal quotedFxRate,
+            @RequestParam(required = false) String expectedProvider,
+            @RequestBody(required = false) @jakarta.validation.Valid TalentWalletCheckoutRequest body,
+            @AuthenticationPrincipal User user,
+            HttpServletRequest httpRequest) {
+        // Không có điều khoản đồng ý thì không tạo đơn: ví không hoàn tiền nên phải đồng ý rõ ràng.
+        if (!termsAccepted) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("TALENT_WALLET_TERMS_REQUIRED",
+                    "You must accept the non-refundable wallet terms before topping up.");
+        }
+        Integer partnerId = getPartnerId(user);
+        paymentService.ensureProviderUnchanged(partnerId, expectedProvider);
+        return ResponseEntity.ok(paymentService.initTalentWalletCheckout(
+                partnerId, amount, body == null ? null : body.invoice(), quotedFxRate, extractClientIp(httpRequest)));
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // VNPAY callbacks
     // ──────────────────────────────────────────────────────────────────────────

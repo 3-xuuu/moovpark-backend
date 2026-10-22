@@ -75,6 +75,14 @@ public interface PaymentService {
                                         BigDecimal quotedFxRate, String clientIp);
 
     /**
+     * Tạo checkout nạp ví phí Talent. {@code amount} tính theo đơn vị nhỏ nhất của loại tiền ví (VND đồng / USD cent).
+     * Tiền chỉ cộng vào ví sau callback PAID; không có đường hoàn / rút.
+     */
+    CheckoutResult initTalentWalletCheckout(Integer partnerId, long amount,
+                                            com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoiceInfo,
+                                            BigDecimal quotedFxRate, String clientIp);
+
+    /**
      * Xử lý callback/IPN từ gateway.
      *
      * Controller chịu trách nhiệm pick endpoint riêng cho từng provider

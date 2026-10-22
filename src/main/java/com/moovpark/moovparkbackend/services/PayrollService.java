@@ -42,6 +42,15 @@ public interface PayrollService {
 
     CompensationView setCompensation(User caller, SetCompensationRequest request);
 
+    /**
+     * Mở hợp đồng lương THEO BUỔI cho giáo viên vừa được tuyển (Hired), ký với trung tâm gốc, hiệu lực từ hôm nay. Không ghi đè:
+     * giáo viên đã có hợp đồng mở với trung tâm thì giữ nguyên (kế toán đổi ở màn lương). Việc kiểm quyền người gọi do bên gọi lo
+     * (Hired chỉ chủ trung tâm được nhập mức lương), khác {@link #setCompensation} yêu cầu quyền quản lý lương.
+     *
+     * @return true nếu đã tạo hợp đồng mới, false nếu giáo viên đã có hợp đồng mở
+     */
+    boolean openTeacherContract(Integer rootId, Integer teacherId, java.math.BigDecimal ratePerSession);
+
     List<CompensationView> compensationHistory(User caller, Integer staffId, PayrollSubjectType subjectType);
 
     /** Hợp đồng đang áp dụng của mọi staff trong tầm nhìn của caller. */
