@@ -689,6 +689,8 @@ public class MigrationServiceImpl implements MigrationService {
             if (status == MigrationRow.Status.ERROR) summary.errors += n;
             if (status == MigrationRow.Status.DUPLICATE) summary.duplicates += n;
         }
+        summary.emailsToSend = (int) rowRepository.countByJobIdAndPhaseAndStatusAndCodeIn(
+                job.getId(), MigrationRow.Phase.PREVIEW, MigrationRow.Status.CREATE, MigrationMessage.emailingCodes());
         job.setSummaryJson(writeJson(summary));
         jobRepository.save(job);
         return new RowFixResult(saved.stream().map(this::toView).toList(), summary);
@@ -826,6 +828,9 @@ public class MigrationServiceImpl implements MigrationService {
             for (MigrationRow m : res) {
                 if (m.getStatus() == MigrationRow.Status.ERROR) summary.errors++;
                 if (m.getStatus() == MigrationRow.Status.DUPLICATE) summary.duplicates++;
+                if (m.getStatus() == MigrationRow.Status.CREATE && m.getCode() != null && MigrationMessage.emailingCodes().contains(m.getCode())) {
+                    summary.emailsToSend++;
+                }
             }
             apply(r, res, 1);
         }

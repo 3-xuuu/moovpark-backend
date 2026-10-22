@@ -37,6 +37,8 @@ public interface MigrationRowRepository extends JpaRepository<MigrationRow, Long
     List<MigrationRow> findTop3ByJobIdAndPhaseAndStatusAndCodeIsNullAndEntityTypeOrderByIdAsc(
             Long jobId, MigrationRow.Phase phase, MigrationRow.Status status, String entityType);
 
+    long countByJobIdAndPhaseAndStatusAndCodeIn(Long jobId, MigrationRow.Phase phase, MigrationRow.Status status, java.util.Collection<String> codes);
+
     /** Gom theo nguyên nhân: (code, thực thể, số dòng), nhiều nhất trước. */
     @Query("SELECT r.code, r.entityType, COUNT(r) FROM MigrationRow r "
             + "WHERE r.jobId = :jobId AND r.phase = :phase AND r.status = :status "

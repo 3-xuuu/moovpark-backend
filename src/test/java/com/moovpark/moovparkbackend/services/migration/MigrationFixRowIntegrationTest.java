@@ -150,10 +150,30 @@ class MigrationFixRowIntegrationTest {
         assertThatThrownBy(() -> service.sourceRow(jobId, "HS", 2, stranger)).isInstanceOf(RuntimeException.class);
     }
 
+    @Test
+    void countsHowManyPeopleWillGetAnEmailOnImport_andKeepsTheCountRightAfterAFix() throws IOException {
+        JobDetail created = uploadStudents(
+                new String[]{"Bé A", "15/03/2016", "Phụ huynh A", "", "a@example.com"},        // phụ huynh mới có email → sẽ nhận email
+                new String[]{"Bé B", "15/03/2016", "Phụ huynh B", "0900000041", ""});         // chỉ có SĐT → in mã, không email
+        long jobId = created.id();
+        service.updateMapping(jobId, created.mapping(), false, owner);
+
+        assertThat(service.preview(jobId, owner).summary().emailsToSend).isEqualTo(1);
+
+        // Bỏ email, thay bằng SĐT → không còn ai nhận email.
+        RowFixResult fixed = service.fixRow(jobId, "HS", 2, Map.of("parent.email", "", "parent.phone", "0900000042"), owner);
+        assertThat(fixed.summary().emailsToSend).isZero();
+        assertThat(fixed.summary().errors).isZero();
+    }
+
     private JobDetail uploadStudents(String[]... rows) throws IOException {
         try (XSSFWorkbook wb = new XSSFWorkbook()) {
             Sheet sheet = wb.createSheet("HS");
-            String[] header = {"Họ tên học viên", "Ngày sinh", "Tên phụ huynh", "SĐT phụ huynh"};
+            // Dòng nào có cột thứ 5 thì dùng cả cột Email phụ huynh.
+            boolean withEmail = java.util.Arrays.stream(rows).anyMatch(r -> r.length > 4);
+            String[] header = withEmail
+                    ? new String[]{"Họ tên học viên", "Ngày sinh", "Tên phụ huynh", "SĐT phụ huynh", "Email phụ huynh"}
+                    : new String[]{"Họ tên học viên", "Ngày sinh", "Tên phụ huynh", "SĐT phụ huynh"};
             Row h = sheet.createRow(0);
             for (int c = 0; c < header.length; c++) h.createCell(c).setCellValue(header[c]);
             for (int i = 0; i < rows.length; i++) {
