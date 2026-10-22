@@ -21,7 +21,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Chạy trên Postgres thật + Flyway (V92 thêm code/params_json): khoá việc gom lỗi theo nguyên nhân và lọc theo mã,
+ * Chạy trên Postgres thật + Flyway (V83.1 thêm code/params_json): khoá việc gom lỗi theo nguyên nhân và lọc theo mã,
  * kể cả dòng cũ chưa có mã (code NULL).
  */
 @SpringBootTest
