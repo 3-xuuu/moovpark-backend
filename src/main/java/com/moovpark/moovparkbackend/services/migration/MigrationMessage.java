@@ -142,6 +142,16 @@ public enum MigrationMessage {
 
     public java.util.List<String> fixFields() { return FIX_FIELDS.getOrDefault(this, java.util.List.of()); }
 
+    /**
+     * Kết quả mà lúc GHI THẬT sẽ làm hệ thống gửi email ngay cho người được tạo: phụ huynh mới có email (email kích hoạt, gửi sau
+     * commit — ParentActivationEmailListener) và giáo viên mới (thông tin đăng nhập). FE báo trước số người này ở bước xem trước.
+     */
+    public static final java.util.Set<MigrationMessage> EMAILING = java.util.EnumSet.of(PARENT_NEW_EMAIL, TEACHER_NEW);
+
+    public static java.util.List<String> emailingCodes() {
+        return EMAILING.stream().map(Enum::name).toList();
+    }
+
     /** Từ chỉ cách khớp phụ huynh ({by}) — BE ghi tiếng Anh; bản Việt đổi sang từ tương ứng. */
     private static final Map<String, String> BY_VI = Map.of("phone", "SĐT", "email", "email", "old ID", "mã cũ");
 

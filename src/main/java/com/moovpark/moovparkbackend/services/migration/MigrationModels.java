@@ -62,6 +62,8 @@ public final class MigrationModels {
         public String totalDue;      // BigDecimal dạng chuỗi
         public String totalPaid;
         public int totalCredits;
+        /** Số người sẽ nhận email ngay khi ghi thật (phụ huynh mới có email + giáo viên mới). Preview: dự kiến; sau run: đã gửi. */
+        public int emailsToSend;
 
         public void inc(MigrationEntity entity, String status) {
             byEntity.computeIfAbsent(entity.name(), k -> new HashMap<>()).merge(status, 1, Integer::sum);
