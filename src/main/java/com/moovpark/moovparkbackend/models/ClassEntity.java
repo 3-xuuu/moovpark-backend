@@ -51,6 +51,13 @@ public class ClassEntity extends BaseEntity {
     @Column(name = "closed_at")
     private LocalDateTime closedAt;
 
+    @Column(name = "cancellation_started_at")
+    private LocalDateTime cancellationStartedAt;
+    @Column(name = "cancellation_reason", length = 500)
+    private String cancellationReason;
+    @Column(name = "cancellation_actor_user_id")
+    private Integer cancellationActorUserId;
+
     /**
      * Khoá học mà lớp này dạy. Nullable: lớp cũ / trung tâm chưa khai. Trước đây khoá chỉ gắn theo TỪNG BUỔI
      * ({@code class_schedules.course_id}) nên "khung đánh giá của khoá", "kỳ trước cùng chương trình" phải đoán từ
@@ -112,6 +119,25 @@ public class ClassEntity extends BaseEntity {
         return closedAt != null;
     }
 
+    @Transient
+    public boolean isCancellationPending() {
+        return cancellationStartedAt != null && closedAt == null;
+    }
+
+    @Transient
+    public boolean isAcceptingEnrollments() {
+        return closedAt == null && cancellationStartedAt == null;
+    }
+
+    /** Starting cancellation stops admissions; closing waits until obligations have been handled. */
+    public void beginCancellation(String reason, Integer actorUserId) {
+        if (cancellationStartedAt == null) {
+            cancellationStartedAt = LocalDateTime.now();
+            cancellationReason = reason;
+            cancellationActorUserId = actorUserId;
+        }
+    }
+
     /** Đóng lớp (idempotent). */
     public void close() {
         if (closedAt == null) {
@@ -121,6 +147,10 @@ public class ClassEntity extends BaseEntity {
 
     /** Mở lại lớp đã đóng. */
     public void reopen() {
+        if (cancellationStartedAt != null) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CLASS_CANCELLATION_STARTED",
+                    "A class being cancelled or already cancelled cannot be reopened.");
+        }
         closedAt = null;
     }
 }

@@ -87,7 +87,7 @@ public class RenewalOfferService {
         if (enrollment == null || enrollment.getStatus() != EnrollmentStatus.ACTIVE) {
             throw new BusinessException("STUDENT_NOT_IN_CLASS", "The student is not an active student of the current class.");
         }
-        if (to.isClosed()) {
+        if (!to.isAcceptingEnrollments()) {
             throw new BusinessException("CLASS_CLOSED", "The next class is closed.");
         }
         StudentClass already = studentClassRepository.findByStudentIdAndClassId(request.studentId(), to.getId()).orElse(null);

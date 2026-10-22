@@ -233,7 +233,7 @@ public class MakeupService {
                 || targetClass.getId().equals(home.getId())) {
             throw new BusinessException("MAKEUP_WRONG_CLASS", "A makeup session must be in another class of the same course.");
         }
-        if (targetClass.getClosedAt() != null
+        if (!targetClass.isAcceptingEnrollments()
                 || (target.getStatus() != null && target.getStatus() != ScheduleStatus.SCHEDULED)) {
             throw new BusinessException("MAKEUP_SESSION_UNAVAILABLE", "This session is not open for makeup.");
         }

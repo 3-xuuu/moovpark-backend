@@ -98,7 +98,7 @@ public class ClassEndService {
         for (ClassEndReview review : reviewRepository.findAll()) {
             if (!ClassEndReview.COMPLETED.equals(review.getStatus()) || review.getCompletedAt() == null) continue;
             ClassEntity clazz = classRepository.findById(review.getClassId()).orElse(null);
-            if (clazz == null || clazz.isClosed()) continue;
+            if (clazz == null || clazz.isClosed() || clazz.isCancellationPending()) continue;
             int days = academicPolicies.intValue(review.getRootTenantId(), branchOf(clazz, review.getRootTenantId()),
                     clazz.getCourseId(), "completion", "autoCloseDays", 0);
             if (days > 0 && !review.getCompletedAt().plusDays(days).isAfter(now)) {
@@ -120,7 +120,7 @@ public class ClassEndService {
         for (String status : List.of(ClassEndReview.OPEN, ClassEndReview.COMPLETED)) {
             for (ClassEndReview review : reviewRepository.findByRootTenantIdAndStatusOrderByOpenedAtAsc(rootId, status)) {
                 ClassEntity clazz = classRepository.findById(review.getClassId()).orElse(null);
-                if (clazz == null || clazz.isClosed() || (branchId != null && !branchId.equals(clazz.getPartnerId()))) continue;
+                if (clazz == null || clazz.isClosed() || clazz.isCancellationPending() || (branchId != null && !branchId.equals(clazz.getPartnerId()))) continue;
                 long active = studentClassRepository.findByClassId(clazz.getId()).stream()
                         .filter(sc -> sc.getStatus() == EnrollmentStatus.ACTIVE).count();
                 out.add(new PendingEnd(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), review.getStatus(),
@@ -139,6 +139,8 @@ public class ClassEndService {
     @Transactional
     public CompleteResult complete(Integer classId, CompleteRequest request, Integer rootId, Integer branchId, Integer actorUserId) {
         ClassEntity clazz = classInScope(classId, rootId, branchId);
+        entityManager.refresh(clazz,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        classInScope(classId,rootId,branchId);
         if (clazz.getClassMode() != ClassMode.COHORT) {
             throw new BusinessException("CLASS_NOT_COHORT", "Only cohort classes have an end-of-course review.");
         }
@@ -440,6 +442,7 @@ public class ClassEndService {
         if (!rootId.equals(root) || (branchId != null && !branchId.equals(clazz.getPartnerId()))) {
             throw new ResourceNotFoundException("Class not found: " + classId);
         }
+        if(clazz.isCancellationPending()) throw new BusinessException("CLASS_CANCELLATION_PENDING", "Finish cancellation before end-of-course processing.");
         return clazz;
     }
 }

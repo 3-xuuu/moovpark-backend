@@ -43,12 +43,18 @@ public final class EnrollmentChangeResponses {
     /**
      * Kết quả trung tâm huỷ lớp. {@code failures} là học viên chưa xử lý được (vẫn đang học, chưa bị đụng tới) — sửa nguyên
      * nhân rồi gọi lại, chỉ những học viên còn lại được xử lý.
+     * {@code completed} chỉ đúng khi không còn ghi danh ACTIVE/FROZEN và đơn mở. Các bộ đếm pending đọc lại từ DB,
+     * không suy ra từ danh sách lỗi của lần gọi hiện tại; {@code closedAt} của lớp giữ null khi còn việc cần xử lý.
      */
     public record ClassCancelResult(Integer classId, String className, int studentsExited, int studentsCredited,
                                     BigDecimal totalCredited, int openOrdersCancelled, int sessionsCancelled,
-                                    java.util.List<ClassCancelFailure> failures) {}
+                                    java.util.List<ClassCancelFailure> failures,boolean completed,long studentsPending,
+                                    long openOrdersPending,java.time.LocalDateTime cancellationStartedAt) {}
 
     public record ClassCancelFailure(Integer studentId, String message) {}
+
+    public record ClassCancellationStatus(Integer classId,java.time.LocalDateTime startedAt,String reason,boolean completed,
+                                           long studentsPending,long openOrdersPending) {}
 
     /** Học viên đang bảo lưu cần nhân viên xử lý: {@code daysLeft} < 0 là đã quá hạn. */
     public record FrozenEnrollmentItem(Integer studentId, String studentName, Integer classId, String className,

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -125,6 +126,9 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
             ORDER BY r.id ASC
             """)
     List<RegistrationRequest> findOpenByClassId(@Param("classId") Integer classId);
+
+    long countByClassIdAndStatusIn(Integer classId,java.util.Collection<RegistrationStatus> statuses);
+    boolean existsByIdAndStatusIn(Integer id,java.util.Collection<RegistrationStatus> statuses);
 
     /** Số đơn của lớp theo trạng thái — PAID = chỗ đang giữ chờ tiền, tính vào sĩ số. */
     long countByClassIdAndStatus(Integer classId, com.moovpark.moovparkbackend.models.enums.RegistrationStatus status);

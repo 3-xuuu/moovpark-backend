@@ -69,7 +69,7 @@ public class SeatWaitlistService {
     @Transactional
     public int offerFreeSeats(Integer classId) {
         ClassEntity clazz = classRepository.findByIdForUpdate(classId).orElse(null);
-        if (clazz == null || clazz.getClosedAt() != null) return 0;
+        if (clazz == null || !clazz.isAcceptingEnrollments()) return 0;
         Integer capacity = clazz.getCapacity();
         if (capacity == null || capacity <= 0) {
             // Lớp không giới hạn sĩ số mà vẫn còn người chờ (đổi cấu hình) → mời hết.

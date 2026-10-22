@@ -213,7 +213,7 @@ public class CourseRenewalServiceImpl implements CourseRenewalService {
         for (ClassSchedule schedule : schedules) {
             Course course = schedule.getCourse();
             ClassEntity clazz = schedule.getClassEntity();
-            if (course == null || course.getId() == null || clazz == null || clazz.isClosed()) continue;
+            if (course == null || course.getId() == null || clazz == null || !clazz.isAcceptingEnrollments()) continue;
             if (!clazz.hasCapacity(activeByClass.getOrDefault(clazz.getId(), 0))) continue;
             byCourse.putIfAbsent(course.getId(), new Offering(course));
         }

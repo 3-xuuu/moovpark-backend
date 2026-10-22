@@ -20,6 +20,16 @@ public interface StudentClassRepository extends JpaRepository<StudentClass, Stud
 
     List<StudentClass> findByClassId(int classId);
 
+    @Query("SELECT sc.studentId FROM StudentClass sc WHERE sc.classId=:classId AND sc.status IN :statuses ORDER BY sc.studentId")
+    List<Integer> findStudentIdsByClassIdAndStatusIn(@Param("classId") Integer classId,
+            @Param("statuses") java.util.Collection<com.moovpark.moovparkbackend.models.enums.EnrollmentStatus> statuses);
+
+    long countByClassIdAndStatusIn(Integer classId,
+            java.util.Collection<com.moovpark.moovparkbackend.models.enums.EnrollmentStatus> statuses);
+
+    boolean existsByStudentIdAndClassIdAndStatusIn(Integer studentId,Integer classId,
+            java.util.Collection<com.moovpark.moovparkbackend.models.enums.EnrollmentStatus> statuses);
+
     /**
      * Variant JOIN FETCH cho ClassServiceImpl.getClass detail view.
      *

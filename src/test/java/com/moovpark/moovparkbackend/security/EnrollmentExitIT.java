@@ -57,6 +57,9 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     @Autowired com.moovpark.moovparkbackend.repositories.TuitionCreditEntryRepository tuitionCredits;
     @Autowired JdbcTemplate jdbc;
     @Autowired com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository revenueLedgerRepository;
+    @Autowired com.moovpark.moovparkbackend.services.EnrollmentService enrollmentService;
+    @Autowired com.moovpark.moovparkbackend.services.ClassCancellationService cancellations;
+    @Autowired com.moovpark.moovparkbackend.services.SeatWaitlistService waitlist;
 
     @BeforeEach
     void planAllowsPoints() {
@@ -298,6 +301,8 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(json.get("openOrdersCancelled").asInt()).isEqualTo(1);
         assertThat(json.get("sessionsCancelled").asInt()).isEqualTo(1);
         assertThat(json.get("failures")).isEmpty();
+        assertThat(json.get("completed").asBoolean()).isTrue();
+        assertThat(json.get("studentsPending").asLong()).isZero();
 
         assertThat(classRepository.findById(clazz.getId()).orElseThrow().getClosedAt()).isNotNull();
         assertThat(classScheduleRepository.findById(schedule.getId()).orElseThrow().getStatus())
@@ -401,6 +406,55 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
 
         assertThat(classRepository.findById(e.clazz().getId()).orElseThrow().getClosedAt()).isNull();
         assertThat(statusOf(e)).isEqualTo(EnrollmentStatus.ACTIVE);
+    }
+
+    @Test void failedPricingKeepsCancellationPendingAndRetryDoesNotCreditSuccessfulStudentAgain() throws Exception {
+        var root=rootCenter("CancelRetry");var parent=parentIdOf(root);
+        var good=enrolledFor(root,10,0,"1000000",parent);
+        var bad=enrolledIn(root,good.clazz(),10,0,"500000",parent);
+        jdbc.update("UPDATE session_ledger SET lot_amount=NULL WHERE ref_type='REGISTRATION' AND ref_id=?",bad.registration().getId());
+        var first=cancelClass(good.clazz(),ownerUserOf(root));
+        assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
+        var result=JSON.readTree(body(first));assertThat(result.get("completed").asBoolean()).isFalse();
+        assertThat(result.get("studentsPending").asLong()).isEqualTo(1);
+        var pending=classRepository.findById(good.clazz().getId()).orElseThrow();
+        assertThat(pending.getClosedAt()).isNull();assertThat(pending.isCancellationPending()).isTrue();
+        assertThat(statusOf(good)).isEqualTo(EnrollmentStatus.WITHDRAWN);assertThat(statusOf(bad)).isEqualTo(EnrollmentStatus.ACTIVE);
+        assertThat(waitlist.offerFreeSeats(pending.getId())).isZero();
+        var newcomer=studentOf(root,parent);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> enrollmentService.enroll(newcomer.getId(),pending.getId(),null,root.getUserId()))
+                .hasMessageContaining("being cancelled");
+        var status=mockMvc.perform(MockMvcRequestBuilders.get("/api/partner/enrollments/class-cancellations/"+pending.getId())
+                .header("Authorization",bearer(ownerUserOf(root)))).andReturn();
+        assertThat(status.getResponse().getStatus()).as(body(status)).isEqualTo(200);
+        assertThat(JSON.readTree(body(status)).get("studentsPending").asLong()).isEqualTo(1);
+        jdbc.update("UPDATE session_ledger SET lot_amount=500000 WHERE ref_type='REGISTRATION' AND ref_id=?",bad.registration().getId());
+        var retried=cancelClass(good.clazz(),ownerUserOf(root));
+        assertThat(retried.getResponse().getStatus()).as(body(retried)).isEqualTo(200);
+        assertThat(JSON.readTree(body(retried)).get("completed").asBoolean()).isTrue();
+        assertThat(classRepository.findById(pending.getId()).orElseThrow().getClosedAt()).isNotNull();
+        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(good.student().getId(),pending.getId())).hasSize(1);
+        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(bad.student().getId(),pending.getId())).hasSize(1);
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),good.student().getId())).hasSize(1);
+    }
+
+    @Test void cancellationStatusDoesNotExposeAnotherTenant() throws Exception {
+        var root=rootCenter("CancelStatusScope");var clazz=classOf(root);var other=rootCenter("CancelStatusOther");
+        var result=mockMvc.perform(MockMvcRequestBuilders.get("/api/partner/enrollments/class-cancellations/"+clazz.getId())
+                .header("Authorization",bearer(ownerUserOf(other)))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test void concurrentClassCancellationCannotDuplicateTuitionCredit() throws Exception {
+        var root=rootCenter("CancelRace");var e=enrolledFor(root,10,0,"1000000",parentIdOf(root));
+        var start=new java.util.concurrent.CountDownLatch(1);
+        try(var executor=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Boolean> task=() -> {start.await();return cancellations.cancel(e.clazz().getId(),"reason",root.getId(),null,root.getUserId()).completed();};
+            var a=executor.submit(task);var b=executor.submit(task);start.countDown();
+            assertThat(a.get(20,java.util.concurrent.TimeUnit.SECONDS)).isTrue();assertThat(b.get(20,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        }
+        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(e.student().getId(),e.clazz().getId())).hasSize(1);
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),e.student().getId())).hasSize(1);
     }
 
     @Test

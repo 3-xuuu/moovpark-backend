@@ -27,7 +27,7 @@ API xem số dư từ V93 tiếp tục cộng cả dòng cấp dương và áp h
 
 1. Đối soát và chuyển `PointTopup.channel=CREDIT` lịch sử. **V96–V98 có công cụ đối soát, chuyển phần còn lại và ghi nhận phân bổ có chứng cứ cho REDEEM/REFUND trộn nguồn**, xem bên dưới. Điều chỉnh điểm nạp ADJUST, bút toán mồ côi và lịch sử thiếu chứng từ vẫn cần xử lý riêng; chưa tự chuyển các trường hợp đó. Copy nguyên amount sẽ cấp lại phần đã tiêu và vẫn để điểm cũ dùng được.
 2. Thanh toán kết hợp tín dụng + tiền mới, áp một phần, học phí nạp thêm buổi và chênh lệch chuyển lớp chưa hỗ trợ. Bản này chỉ dùng tín dụng trả đủ một `TuitionCharge`.
-3. Q13: cho phụ huynh chọn chuyển lớp hoặc hoàn ngoài hệ thống khi trung tâm huỷ lớp; chưa có luồng lựa chọn này. Hiện hành vẫn tự cấp tín dụng. Chưa thay quy trình đóng lớp trước khi xử lý từng học viên; lớp còn lỗi vẫn có thể đã đóng.
+3. Q13: cho phụ huynh chọn chuyển lớp hoặc hoàn ngoài hệ thống khi trung tâm huỷ lớp; chưa có luồng lựa chọn này. Hiện hành vẫn tự cấp tín dụng. V99 đã tách trạng thái đang huỷ và chỉ đóng khi hết ghi danh/đơn cần xử lý; lỗi giữ trạng thái để chạy lại, không cấp lại phần đã thành công. Xem [CLASS_CANCELLATION_A5_02.md](CLASS_CANCELLATION_A5_02.md); chưa coi Q13 đã hoàn tất.
 4. FE cần nút thanh toán bằng tín dụng và tên kết quả mới; dữ liệu lịch sử vẫn giữ `WALLET_CREDIT`. Báo cáo thu tiền phải phân biệt invoice `TUITION_CREDIT` với tiền thu mới; các báo cáo tổng invoice cũ cần được nối trong A2-07/C12.
 5. Chạy Flyway/JPA/HTTP và tranh chấp thanh toán trên môi trường cho phép socket trước khi merge/deploy.
 

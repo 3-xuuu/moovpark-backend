@@ -71,7 +71,7 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
         }
 
         List<ClassEntity> classes = classRepository.findByPartnerId(student.getRootTenantId()).stream()
-                .filter(c -> c.getClosedAt() == null)
+                .filter(c -> c.isAcceptingEnrollments())
                 .toList();
         if (classes.isEmpty()) {
             return List.of();

@@ -30,6 +30,7 @@ class EnrollmentServiceTest {
     private StudentClassRepository studentClassRepository;
     private EnrollmentEventRepository eventRepository;
     private StudentRepository studentRepository;
+    private com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
     private EnrollmentService service;
     private Student student;
 
@@ -38,7 +39,9 @@ class EnrollmentServiceTest {
         studentClassRepository = mock(StudentClassRepository.class);
         eventRepository = mock(EnrollmentEventRepository.class);
         studentRepository = mock(StudentRepository.class);
-        service = new EnrollmentService(studentClassRepository, eventRepository, studentRepository);
+        classRepository=mock(com.moovpark.moovparkbackend.repositories.ClassRepository.class);
+        when(classRepository.findById(CLASS)).thenReturn(Optional.of(com.moovpark.moovparkbackend.models.ClassEntity.builder().id(CLASS).build()));
+        service = new EnrollmentService(studentClassRepository, eventRepository, studentRepository,classRepository);
         student = new Student();
         student.setStatus(StudentStatus.CURRENTLY_STUDYING);
         when(studentRepository.findById(STUDENT)).thenReturn(Optional.of(student));
@@ -54,6 +57,25 @@ class EnrollmentServiceTest {
         ArgumentCaptor<EnrollmentEvent> captor = ArgumentCaptor.forClass(EnrollmentEvent.class);
         verify(eventRepository).save(captor.capture());
         return captor.getValue();
+    }
+
+    @Test void cancellingClassRejectsNewEnrollmentAndFrozenReactivation() {
+        var clazz=com.moovpark.moovparkbackend.models.ClassEntity.builder().id(CLASS).build();clazz.beginCancellation("reason",3);
+        when(classRepository.findById(CLASS)).thenReturn(Optional.of(clazz));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.enroll(STUDENT,CLASS,null,3)).hasMessageContaining("being cancelled");
+        when(studentClassRepository.findByStudentIdAndClassId(STUDENT,CLASS)).thenReturn(Optional.of(row(EnrollmentStatus.FROZEN)));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.unfreeze(STUDENT,CLASS,3)).hasMessageContaining("being cancelled");
+        when(studentClassRepository.findByStudentIdAndClassId(STUDENT,CLASS)).thenReturn(Optional.of(row(EnrollmentStatus.ACTIVE)));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.freeze(STUDENT,CLASS,java.time.LocalDate.now().plusDays(1),"reason",3))
+                .hasMessageContaining("Finish class cancellation");
+        verify(studentClassRepository,never()).save(any());verifyNoInteractions(eventRepository);
+    }
+
+    @Test void cancellationDoesNotBlockWithdrawalOfExistingEnrollment() {
+        var clazz=com.moovpark.moovparkbackend.models.ClassEntity.builder().id(CLASS).build();clazz.beginCancellation("reason",3);
+        when(classRepository.findById(CLASS)).thenReturn(Optional.of(clazz));
+        when(studentClassRepository.findByStudentIdAndClassId(STUDENT,CLASS)).thenReturn(Optional.of(row(EnrollmentStatus.ACTIVE)));
+        assertThat(service.withdraw(STUDENT,CLASS,"Cancellation",3)).isTrue();
     }
 
     @Test

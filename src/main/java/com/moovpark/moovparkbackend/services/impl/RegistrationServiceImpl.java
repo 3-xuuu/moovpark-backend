@@ -211,7 +211,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Ẩn lớp đã đóng khỏi dropdown đăng ký — lớp hết kỳ không nhận HS mới.
         var classes = classRepository.findByPartnerId(partnerId)
                 .stream()
-                .filter(c -> c.getClosedAt() == null)
+                .filter(c -> c.isAcceptingEnrollments())
                 .map(c -> new RegistrationResponse.ClassDropdown(c.getId(), c.getClassName())).toList();
 
         // Bank accounts (P6): zone đã được uỷ quyền + khai báo STK active riêng →
@@ -273,7 +273,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Guard: lớp đã đóng → không nhận đăng ký mới (hết kỳ, mở lớp khác).
         var clazz = classRepository.findById(req.classId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
-        if (clazz.getClosedAt() != null) {
+        if (!clazz.isAcceptingEnrollments()) {
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
 
@@ -365,7 +365,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new ForbiddenException("Student and class must belong to the same tenant.");
         }
 
-        if (classEntity.getClosedAt() != null) {
+        if (!classEntity.isAcceptingEnrollments()) {
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
 
@@ -470,7 +470,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private void assertSeatAvailable(RegistrationRequest request, String capacityOverrideReason) {
         ClassEntity clazz = classRepository.findByIdForUpdate(request.getClassId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
-        if (clazz.getClosedAt() != null) {
+        if (!clazz.isAcceptingEnrollments()) {
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
         Integer capacity = clazz.getCapacity();
@@ -695,7 +695,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         if (student.getRootTenantId() == null || !student.getRootTenantId().equals(classRootId)) {
             throw new ResourceNotFoundException("Class not found.");
         }
-        if (clazz.getClosedAt() != null) {
+        if (!clazz.isAcceptingEnrollments()) {
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
         if (registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(studentId, classId, RegistrationStatus.WITHOUT_SEAT)) {

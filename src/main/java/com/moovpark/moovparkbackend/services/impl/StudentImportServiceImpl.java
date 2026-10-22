@@ -631,7 +631,7 @@ public class StudentImportServiceImpl implements StudentImportService {
     private Map<String, List<ClassEntity>> loadClassesByName(int rootTenantId) {
         Map<String, List<ClassEntity>> map = new HashMap<>();
         for (ClassEntity c : classRepository.findByPartnerId(rootTenantId)) {
-            if (c.getClosedAt() != null || c.getClassName() == null) continue;
+            if (!c.isAcceptingEnrollments() || c.getClassName() == null) continue;
             map.computeIfAbsent(normalize(c.getClassName()), k -> new ArrayList<>()).add(c);
         }
         return map;

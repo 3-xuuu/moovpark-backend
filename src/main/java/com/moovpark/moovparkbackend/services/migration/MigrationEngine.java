@@ -291,7 +291,7 @@ public class MigrationEngine {
             s.studentKeys.add(key);
         }
         for (ClassEntity c : classRepository.findByPartnerId(s.rootId)) {
-            if (c.getClosedAt() != null || c.getClassName() == null) continue;
+            if (!c.isAcceptingEnrollments() || c.getClassName() == null) continue;
             s.classByName.computeIfAbsent(MigrationNormalizer.norm(c.getClassName()), k -> new ArrayList<>()).add(c);
         }
         for (Teacher t : teacherRepository.findByRootTenantId(s.rootId)) {

@@ -198,6 +198,7 @@ public class ClassServiceImpl implements ClassService {
     @Transactional
     public void deleteClass(Integer classId, Integer partnerId) {
         var clazz = findOwnedClass(classId, partnerId);
+        if (clazz.getCancellationStartedAt() != null) throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CLASS_CANCELLATION_STARTED", "Cancellation history cannot be deleted.");
         classRepository.delete(clazz);
     }
 
@@ -205,6 +206,7 @@ public class ClassServiceImpl implements ClassService {
     @Transactional
     public void closeClass(Integer classId, Integer partnerId) {
         var clazz = findOwnedClass(classId, partnerId);
+        if (clazz.isCancellationPending()) throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CLASS_CANCELLATION_PENDING", "Resume cancellation to settle all enrollments before closing this class.");
         clazz.close();
         classRepository.save(clazz);
     }

@@ -131,7 +131,7 @@ public class EnrollmentTransferService {
         StudentClass source=enrollments.findByStudentIdAndClassId(studentId,from.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in the source class."));
         if (source.getStatus()!=EnrollmentStatus.ACTIVE) throw new BusinessException("TRANSFER_SOURCE_INACTIVE","Only active enrollments can transfer.");
-        if (to.isClosed()) throw new BusinessException("TRANSFER_DESTINATION_CLOSED","The destination class is closed.");
+        if (!to.isAcceptingEnrollments()) throw new BusinessException("TRANSFER_DESTINATION_CLOSED","The destination class is closed.");
         if (enrollments.findByStudentIdAndClassId(studentId,to.getId())
                 .map(e -> e.getStatus()==EnrollmentStatus.ACTIVE || e.getStatus()==EnrollmentStatus.FROZEN).orElse(false)) {
             throw new BusinessException("TRANSFER_DESTINATION_ENROLLED","The student already has an active or frozen enrollment there.");

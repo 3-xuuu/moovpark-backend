@@ -24,7 +24,7 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
             SELECT c FROM ClassEntity c
             WHERE c.classMode = com.moovpark.moovparkbackend.models.enums.ClassMode.COHORT
               AND c.endDate IS NOT NULL AND c.endDate >= :since AND c.endDate < :before
-              AND c.closedAt IS NULL
+              AND c.closedAt IS NULL AND c.cancellationStartedAt IS NULL
               AND NOT EXISTS (SELECT 1 FROM ClassEndReview r WHERE r.classId = c.id)
             """)
     List<ClassEntity> findEndedCohortWithoutReview(@Param("since") java.time.LocalDate since,
@@ -34,7 +34,7 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
     @Query("""
             SELECT c FROM ClassEntity c, Partner p
             WHERE p.id = c.partnerId AND (p.id = :rootId OR p.parentId = :rootId)
-              AND c.courseId IN :courseIds AND c.closedAt IS NULL
+              AND c.courseId IN :courseIds AND c.closedAt IS NULL AND c.cancellationStartedAt IS NULL
             ORDER BY c.startDate ASC, c.id ASC
             """)
     List<ClassEntity> findOpenByCourseIdsInTenant(@Param("rootId") Integer rootId,

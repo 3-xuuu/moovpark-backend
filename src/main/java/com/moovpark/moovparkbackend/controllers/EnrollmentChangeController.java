@@ -74,8 +74,7 @@ public class EnrollmentChangeController {
         return exitService.exit(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
     }
 
-    @Operation(summary = "Cancel a whole class (school owner only): the class is closed, upcoming sessions are cancelled, open orders "
-            + "are dropped and every student gets 100% of the tuition for sessions not attended as wallet points")
+    @Operation(summary = "Start or resume class cancellation (owner only); close only after every enrollment and open order is handled")
     @PostMapping("/cancel-class")
     public ClassCancelResult cancelClass(@Valid @RequestBody CancelClassRequest request, @AuthenticationPrincipal User user) {
         CallerContext ctx = scoped(user);
@@ -83,6 +82,12 @@ public class EnrollmentChangeController {
             throw new ForbiddenException("Only the school owner can cancel a class.");
         }
         return classCancellationService.cancel(request.classId(), request.reason(), ctx.rootId(), branchOf(ctx), user.getId());
+    }
+
+    @GetMapping("/class-cancellations/{classId}")
+    public ClassCancellationStatus cancellationStatus(@PathVariable Integer classId,@AuthenticationPrincipal User user) {
+        CallerContext ctx=scoped(user);
+        return classCancellationService.status(classId,ctx.rootId(),branchOf(ctx));
     }
 
     @Operation(summary = "Students on hold whose hold ends within 7 days or is overdue; staff must follow up, nothing is cancelled automatically")

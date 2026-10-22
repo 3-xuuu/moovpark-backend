@@ -41,6 +41,7 @@ public class EnrollmentService {
     private final StudentClassRepository studentClassRepository;
     private final EnrollmentEventRepository eventRepository;
     private final StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
 
     /**
      * Đưa học viên vào lớp: tạo dòng mới, hoặc mở lại dòng đã rút. Idempotent — đang học rồi thì không làm gì.
@@ -50,6 +51,7 @@ public class EnrollmentService {
     @Transactional
     public boolean enroll(int studentId, int classId, Integer registrationRequestId, Integer actorUserId) {
         StudentClass existing = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
+        if(existing==null || existing.getStatus()!=EnrollmentStatus.ACTIVE) assertAccepting(classId);
         if (existing == null) {
             StudentClass created = studentClassRepository.save(StudentClass.builder()
                     .studentId(studentId)
@@ -96,6 +98,10 @@ public class EnrollmentService {
     public boolean freeze(int studentId, int classId, java.time.LocalDate until, String reason, Integer actorUserId) {
         StudentClass sc = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
         if (sc == null || sc.getStatus() != EnrollmentStatus.ACTIVE) return false;
+        if(classRepository.findById(classId).map(c -> c.isCancellationPending()).orElse(false)) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CLASS_CANCELLATION_PENDING",
+                    "Finish class cancellation before changing enrollment hold status.");
+        }
         EnrollmentStatus from = sc.getStatus();
         sc.freeze(until, reason);
         studentClassRepository.save(sc);
@@ -113,12 +119,20 @@ public class EnrollmentService {
     public boolean unfreeze(int studentId, int classId, Integer actorUserId) {
         StudentClass sc = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
         if (sc == null || sc.getStatus() != EnrollmentStatus.FROZEN) return false;
+        assertAccepting(classId);
         EnrollmentStatus from = sc.getStatus();
         sc.reactivate(null);
         studentClassRepository.save(sc);
         record(sc, EnrollmentEvent.UNFROZEN, from, null, actorUserId);
         refreshStudentStatus(studentId);
         return true;
+    }
+
+    private void assertAccepting(Integer classId) {
+        var clazz=classRepository.findById(classId).orElseThrow(() ->
+                new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Class not found."));
+        if(!clazz.isAcceptingEnrollments()) throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                "CLASS_NOT_ACCEPTING_ENROLLMENTS","This class is closed or being cancelled and does not accept enrollments.");
     }
 
     /**

@@ -148,7 +148,7 @@ public class TrialService {
         if (!rootId.equals(rootOf(lead.getAssignedPartnerId()))) {
             throw new ResourceNotFoundException("Schedule not found.");
         }
-        if (!clazz.isAllowTrial() || clazz.getClosedAt() != null) {
+        if (!clazz.isAllowTrial() || !clazz.isAcceptingEnrollments()) {
             throw new BusinessException("TRIAL_NOT_ALLOWED", "This class does not accept trial students.");
         }
         if (!academicPolicies.boolValue(rootId, branchId, clazz.getCourseId(), "admissions", "trialEnabled", true)) {
