@@ -28,6 +28,7 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
     @Autowired ClassTuitionPlanRepository links;
     @Autowired TuitionCreditEntryRepository credits;
     @Autowired EnrollmentTransferRepository transfers;
+    @Autowired TuitionChargeRepository charges;
 
     private final class Setup {
         final Partner root=rootCenter("A504"+uid());
@@ -96,6 +97,35 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
         assertThat(JSON.readTree(body(balance)).get(0).get("amount").decimalValue()).isEqualByComparingTo("400000");
         assertThat(mockMvc.perform(get(url).header("Authorization",bearer(parentOf(s.root)))).andReturn().getResponse().getStatus()).isEqualTo(403);
     }
+    @Test void transferCreditPaysNewTuitionOnceAndCanBeReturnedAsTuitionCredit() throws Exception {
+        Setup s=new Setup("50000");var transfer=s.execute(s.quote(),s.owner);
+        assertThat(transfer.getResponse().getStatus()).as(body(transfer)).isEqualTo(200);
+        var next=classOf(s.root);
+        var reg=registrationRequestRepository.save(RegistrationRequest.builder().partnerId(s.root.getId())
+                .studentId(s.child.getId()).parentId(s.parentId).classId(next.getId()).status(RegistrationStatus.PAID).build());
+        var charge=charges.save(TuitionCharge.builder().partnerId(s.root.getId()).registrationRequestId(reg.getId())
+                .studentId(s.child.getId()).parentId(s.parentId).classId(next.getId()).sessions(4)
+                .baseAmount(new BigDecimal("100000")).totalAmount(new BigDecimal("100000")).currencyCode("VND")
+                .status(TuitionChargeStatus.DUE).build());
+        String url="/api/app/tuition-charges/"+charge.getId()+"/pay-with-credit";
+        assertThat(mockMvc.perform(post(url).header("Authorization",bearer(parentOf(s.root)))).andReturn().getResponse().getStatus()).isEqualTo(403);
+        var paid=mockMvc.perform(post(url).header("Authorization",bearer(s.parent))).andReturn();
+        assertThat(paid.getResponse().getStatus()).as(body(paid)).isEqualTo(200);
+        int invoiceId=JSON.readTree(body(paid)).get("invoiceId").asInt();
+        assertThat(invoices.findById(invoiceId).orElseThrow().getPaymentMethod()).isEqualTo(InvoicePaymentMethod.TUITION_CREDIT);
+        assertThat(registrationRequestRepository.findById(reg.getId()).orElseThrow().getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+        assertThat(credits.findByChargeIdOrderByIdAsc(charge.getId())).hasSize(1);
+        var retry=mockMvc.perform(post(url).header("Authorization",bearer(s.parent))).andReturn();
+        assertThat(retry.getResponse().getStatus()).as(body(retry)).isEqualTo(200);
+        assertThat(JSON.readTree(body(retry)).get("invoiceId").asInt()).isEqualTo(invoiceId);
+        assertThat(credits.findByChargeIdOrderByIdAsc(charge.getId())).hasSize(1);
+        assertThat(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(s.root.getId(),s.child.getId()).stream()
+                .map(TuitionCreditEntry::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("300000");
+        exits.exitForCenterCancellation(s.child.getId(),next.getId(),s.root.getId(),s.owner.getId(),"Cancel new class");
+        assertThat(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(s.root.getId(),s.child.getId()).stream()
+                .map(TuitionCreditEntry::getAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("400000");
+    }
+
     @Test void academicCannotConfirmAdditionalPayment() throws Exception {
         Setup s=new Setup("200000");var response=s.execute(s.quote(),staffOf(s.root,StaffRole.ACADEMIC));
         assertThat(response.getResponse().getStatus()).as(body(response)).isEqualTo(403);

@@ -27,8 +27,7 @@ import java.util.List;
  * Trung tâm huỷ lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6): đóng lớp, huỷ các buổi sắp tới, dọn đơn chưa ngã ngũ, rồi cho
  * từng học viên rời lớp với tín dụng 100% phần chưa học ({@link EnrollmentExitService#exitForCenterCancellation}).
  *
- * <p>Cố ý KHÔNG {@code @Transactional}: mỗi học viên và mỗi đơn chạy trong transaction riêng, nên một người lỗi — thường là
- * trung tâm chưa bật ví điểm nên không tạo được tín dụng — chỉ làm người đó nằm lại trong danh sách {@code failures}, không
+ * <p>Cố ý KHÔNG {@code @Transactional}: mỗi học viên và mỗi đơn chạy trong transaction riêng, nên một người lỗi chỉ làm người đó nằm lại trong danh sách {@code failures}, không
  * kéo cả lớp. Gọi lại sau khi sửa nguyên nhân sẽ chỉ xử lý những học viên còn đang học.</p>
  */
 @Service

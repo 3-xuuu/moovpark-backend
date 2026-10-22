@@ -44,7 +44,7 @@ class RevenueLedgerServiceImplTest {
     void setUp() {
         ledgerRepository = mock(RevenueLedgerRepository.class);
         PartnerRepository partnerRepository = mock(PartnerRepository.class);
-        service = new RevenueLedgerServiceImpl(mock(RoyaltyService.class), ledgerRepository, mock(com.moovpark.moovparkbackend.repositories.SessionLedgerRepository.class), partnerRepository);
+        service = new RevenueLedgerServiceImpl(mock(RoyaltyService.class), ledgerRepository, mock(com.moovpark.moovparkbackend.repositories.SessionLedgerRepository.class), partnerRepository, mock(com.moovpark.moovparkbackend.repositories.TuitionCreditEntryRepository.class));
 
         Partner root = Partner.builder().type(PartnerType.COMPLEX).build();
         root.setId(ROOT_ID);

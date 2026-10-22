@@ -84,7 +84,7 @@ public final class ParentNotificationI18n {
         REG_SEAT_OFFERED_TITLE, REG_SEAT_OFFERED_BODY,
         /** Không nhận chỗ kịp. {0}=lớp. */
         REG_OFFER_LAPSED_TITLE, REG_OFFER_LAPSED_BODY,
-        /** Trung tâm huỷ lớp đã vào học. CLASS_CANCELLED_BODY {0}=lớp, {1}=lý do; _CREDIT_BODY thêm {2}=số tiền đã cộng vào ví. */
+        /** Trung tâm huỷ lớp đã vào học. CLASS_CANCELLED_BODY {0}=lớp, {1}=lý do; _CREDIT_BODY thêm {2}=tín dụng học phí. */
         CLASS_CANCELLED_TITLE, CLASS_CANCELLED_BODY, CLASS_CANCELLED_CREDIT_BODY,
         /** Bảo lưu sắp hết hạn. {0}=lớp, {1}=ngày hết hạn. */
         FREEZE_ENDING_TITLE, FREEZE_ENDING_BODY,
@@ -317,14 +317,14 @@ public final class ParentNotificationI18n {
                 "Le centre a annulé la classe %s. Motif : %s",
                 "El centro ha cancelado la clase %s. Motivo: %s");
         reg(Key.CLASS_CANCELLED_CREDIT_BODY,
-                "Trung tâm đã huỷ lớp %s. Lý do: %s. Học phí các buổi chưa học (%s) đã được cộng vào ví điểm của bạn.",
-                "The centre has cancelled class %s. Reason: %s. The tuition for the sessions not attended (%s) has been added to your points wallet.",
-                "中心已取消 %s 班。原因：%s。未上课时的学费（%s）已转入您的积分钱包。",
-                "ศูนย์ยกเลิกชั้นเรียน %s เหตุผล: %s ค่าเล่าเรียนของคาบที่ยังไม่ได้เรียน (%s) ถูกเพิ่มเข้ากระเป๋าแต้มของคุณแล้ว",
-                "Pusat membatalkan kelas %s. Alasan: %s. Biaya sesi yang belum diikuti (%s) telah ditambahkan ke dompet poin Anda.",
-                "Pusat telah membatalkan kelas %s. Sebab: %s. Yuran sesi yang belum dihadiri (%s) telah ditambah ke dompet mata anda.",
-                "Le centre a annulé la classe %s. Motif : %s. Les frais des séances non suivies (%s) ont été ajoutés à votre portefeuille de points.",
-                "El centro ha cancelado la clase %s. Motivo: %s. La matrícula de las sesiones no cursadas (%s) se ha añadido a su monedero de puntos.");
+                "Trung tâm đã huỷ lớp %s. Lý do: %s. Học phí các buổi chưa học (%s) đã được cộng vào sổ tín dụng học phí của học viên.",
+                "The centre has cancelled class %s. Reason: %s. The tuition for the sessions not attended (%s) has been added to your child’s tuition credit balance.",
+                "中心已取消 %s 班。原因：%s。未上课时的学费（%s）已转入孩子的学费余额。",
+                "ศูนย์ยกเลิกชั้นเรียน %s เหตุผล: %s ค่าเล่าเรียนของคาบที่ยังไม่ได้เรียน (%s) ถูกเพิ่มเข้าเครดิตค่าเล่าเรียนของบุตรหลานแล้ว",
+                "Pusat membatalkan kelas %s. Alasan: %s. Biaya sesi yang belum diikuti (%s) telah ditambahkan ke saldo kredit biaya pendidikan anak Anda.",
+                "Pusat telah membatalkan kelas %s. Sebab: %s. Yuran sesi yang belum dihadiri (%s) telah ditambah ke baki kredit yuran anak anda.",
+                "Le centre a annulé la classe %s. Motif : %s. Les frais des séances non suivies (%s) ont été ajoutés à votre crédit de scolarité.",
+                "El centro ha cancelado la clase %s. Motivo: %s. La matrícula de las sesiones no cursadas (%s) se ha añadido a su saldo de crédito de matrícula.");
         reg(Key.FREEZE_ENDING_TITLE,
                 "Bảo lưu sắp hết hạn",
                 "Your hold is ending soon",
@@ -434,14 +434,14 @@ public final class ParentNotificationI18n {
                 "Votre enfant a quitté la classe %s après %s séances sur %s. Aucun remboursement.",
                 "Su hijo/a ha dejado la clase %s tras asistir a %s de %s sesiones. No se reembolsa la matrícula.");
         reg(Key.ENROLLMENT_EXIT_CREDIT_BODY,
-                "Bé đã rút khỏi lớp %s. Đã học %s/%s buổi. Học phí các buổi chưa học (%s) đã được cộng vào ví điểm của bạn.",
-                "Your child has left class %s after attending %s of %s sessions. The tuition for the sessions not attended (%s) has been added to your points wallet.",
-                "孩子已退出 %s 班，已上 %s/%s 节课。未上课时的学费（%s）已转入您的积分钱包。",
-                "ลูกของคุณออกจากชั้นเรียน %s เรียนไปแล้ว %s/%s คาบ ค่าเล่าเรียนของคาบที่ยังไม่ได้เรียน (%s) ถูกเพิ่มเข้ากระเป๋าแต้มของคุณแล้ว",
-                "Anak Anda keluar dari kelas %s setelah mengikuti %s dari %s sesi. Biaya sesi yang belum diikuti (%s) telah ditambahkan ke dompet poin Anda.",
-                "Anak anda telah keluar dari kelas %s selepas menghadiri %s daripada %s sesi. Yuran sesi yang belum dihadiri (%s) telah ditambah ke dompet mata anda.",
-                "Votre enfant a quitté la classe %s après %s séances sur %s. Les frais des séances non suivies (%s) ont été ajoutés à votre portefeuille de points.",
-                "Su hijo/a ha dejado la clase %s tras asistir a %s de %s sesiones. La matrícula de las sesiones no cursadas (%s) se ha añadido a su monedero de puntos.");
+                "Bé đã rút khỏi lớp %s. Đã học %s/%s buổi. Học phí các buổi chưa học (%s) đã được cộng vào sổ tín dụng học phí của học viên.",
+                "Your child has left class %s after attending %s of %s sessions. The tuition for the sessions not attended (%s) has been added to your child’s tuition credit balance.",
+                "孩子已退出 %s 班，已上 %s/%s 节课。未上课时的学费（%s）已转入孩子的学费余额。",
+                "ลูกของคุณออกจากชั้นเรียน %s เรียนไปแล้ว %s/%s คาบ ค่าเล่าเรียนของคาบที่ยังไม่ได้เรียน (%s) ถูกเพิ่มเข้าเครดิตค่าเล่าเรียนของบุตรหลานแล้ว",
+                "Anak Anda keluar dari kelas %s setelah mengikuti %s dari %s sesi. Biaya sesi yang belum diikuti (%s) telah ditambahkan ke saldo kredit biaya pendidikan anak Anda.",
+                "Anak anda telah keluar dari kelas %s selepas menghadiri %s daripada %s sesi. Yuran sesi yang belum dihadiri (%s) telah ditambah ke baki kredit yuran anak anda.",
+                "Votre enfant a quitté la classe %s après %s séances sur %s. Les frais des séances non suivies (%s) ont été ajoutés à votre crédit de scolarité.",
+                "Su hijo/a ha dejado la clase %s tras asistir a %s de %s sesiones. La matrícula de las sesiones no cursadas (%s) se ha añadido a su saldo de crédito de matrícula.");
         reg(Key.ENROLLMENT_EXIT_REFUNDED_BODY,
                 "Bé đã rút khỏi lớp %s. Đã học %s/%s buổi. Trung tâm đã ghi nhận hoàn học phí cho bạn.",
                 "Your child has left class %s after attending %s of %s sessions. The centre has recorded a tuition refund for you.",

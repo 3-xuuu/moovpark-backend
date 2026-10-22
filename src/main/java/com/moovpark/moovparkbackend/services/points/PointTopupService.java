@@ -403,52 +403,6 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         return toViews(List.of(existing)).get(0);
     }
 
-    /**
-     * Quy đổi một khoản học phí được trả lại thành điểm trong ví phụ huynh (rút lớp, §12.6).
-     *
-     * <p>Điểm là điểm NẠP (có tiền đứng sau, tiêu được như điểm nạp thường): {@code amount ÷ mệnh giá} làm tròn XUỐNG,
-     * phần lẻ dưới một điểm không được quy đổi. Doanh thu chuyển từ học phí sang bán điểm ở root: bên gọi ghi dòng
-     * {@code ENROLLMENT_REFUND} đảo học phí đúng số điểm đã cấp, còn đây ghi {@code POINT_TOPUP} đúng số đó — tổng doanh
-     * thu của cây không đổi, và lúc phụ huynh tiêu điểm thì các dòng bù hiện có tự đúng. Không tạo hoá đơn (tiền đã thu
-     * lúc đóng học phí). Bỏ qua các chặn của luồng khách (ví khoá, trần điểm): đây là tiền của phụ huynh đang được trả lại.</p>
-     *
-     * @return lần nạp đã PAID; {@code getAmount()} là số tiền thực được quy đổi (có thể nhỏ hơn {@code amount} yêu cầu)
-     */
-    @Transactional
-    public PointTopup creditFromWithdrawal(Integer rootId, Integer parentId, BigDecimal amount, Integer actorUserId,
-                                           String note) {
-        legalGate.assertCustomerFundsAllowed();
-        PointProgram program = requireOpenProgram(rootId);
-        int points = amount.divide(program.getFaceValue(), 0, java.math.RoundingMode.DOWN).intValueExact();
-        if (points < 1) {
-            throw new BusinessException("POINT_CREDIT_TOO_SMALL",
-                    "The amount is less than the value of one point, so it cannot be converted.");
-        }
-        PointWallet wallet = walletService.getOrCreate(rootId, PointWalletOwnerType.PARENT, parentId);
-        PointTopup topup = topupRepository.save(PointTopup.builder()
-                .rootPartnerId(rootId)
-                .walletId(wallet.getId())
-                .channel(PointTopupChannel.CREDIT)
-                .status(PointTopupStatus.PENDING)
-                .amount(program.getFaceValue().multiply(BigDecimal.valueOf(points)))
-                .currencyCode(program.getCurrencyCode())
-                .paidPoints(points)
-                .bonusPoints(0)
-                .termsVersion(legalGate.currentTermsVersion())
-                .createdByUserId(actorUserId)
-                .build());
-        walletService.creditPaidTopUp(new Credit(wallet.getId(), PointLedgerEntryType.TOPUP, points, 0, null,
-                topup.getId(), actorUserId, "topup-" + topup.getId(), note));
-        topup.setStatus(PointTopupStatus.PAID);
-        topup.setPaidAt(LocalDateTime.now());
-        topupRepository.save(topup);
-        revenueLedgerService.recordPointTopup(topup);
-        notifyOwner(topup, wallet);
-        log.info("Points credited from a withdrawal: topup={}, wallet={}, {} points ({} {})",
-                topup.getId(), wallet.getId(), points, topup.getAmount(), topup.getCurrencyCode());
-        return topup;
-    }
-
     // ───────────────────────────── áp tiền (webhook / duyệt ảnh) ─────────────────────────────
 
     @Override

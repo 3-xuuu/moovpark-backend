@@ -426,7 +426,8 @@ public class PointAdminService {
         List<com.moovpark.moovparkbackend.models.PointTopup> topups = topupRepository
                 .findByRootPartnerIdAndStatusInAndPaidAtBetweenOrderByPaidAtDesc(root.getId(), SOLD,
                         startOf(root, from), endOf(root, to), Pageable.unpaged())
-                .getContent();
+                .getContent().stream()
+                .filter(t -> t.getChannel()!=com.moovpark.moovparkbackend.models.enums.PointTopupChannel.CREDIT).toList();
         List<TopupView> rows = topupService.toViews(topups);
         Map<Integer, com.moovpark.moovparkbackend.models.PointTopup> topupById = topups.stream()
                 .collect(Collectors.toMap(com.moovpark.moovparkbackend.models.PointTopup::getId, Function.identity()));

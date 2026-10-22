@@ -438,6 +438,42 @@ class RegistrationServiceImplConfirmInvoiceTest {
         verify(registrationRepository).save(registration);
     }
 
+    @Test
+    void tuitionCreditUsesCommonConfirmationAndMarksInvoiceAsNonCash() {
+        var registration=paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge=dueChargeFor(registration);charge.setStudentId(100);charge.setClassId(20);
+        var result=service.confirmChargePaymentCredit(charge,99).orElseThrow();
+        assertThat(result.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.TUITION_CREDIT);
+        assertThat(result.getTuitionCreditChargeId()).isEqualTo(5);
+        assertThat(result.getCustodianNodeId()).isNull();assertThat(result.getPaymentProvider()).isNull();
+        assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+        verify(revenueLedgerService).recordRegistrationRevenue(registration,result);
+        verify(moovPassKeyService).issueBundledForRegistration(registration,charge.getSessions());
+    }
+
+    @Test
+    void tuitionCreditRejectsChargeForDifferentStudent() {
+        var registration=paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge=dueChargeFor(registration);charge.setStudentId(999);charge.setClassId(20);
+        assertThatThrownBy(() -> service.confirmChargePaymentCredit(charge,99)).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(invoiceRepository);
+    }
+
+    @Test
+    void creditPaidRegistrationMustUseExitInsteadOfPlainRevenueReversal() {
+        var registration=paidRegistration();registration.setStatus(RegistrationStatus.CONFIRMED);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        when(invoiceRepository.findByRegistrationRequestId(1)).thenReturn(List.of(Invoice.builder()
+                .status(com.moovpark.moovparkbackend.models.enums.InvoiceStatus.CONFIRMED)
+                .paymentMethod(InvoicePaymentMethod.TUITION_CREDIT).build()));
+        assertThatThrownBy(() -> service.cancelConfirmed(1,10,"mistake")).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("withdrawal");
+        assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+        verifyNoInteractions(revenueLedgerService);
+    }
+
     // ── P4.5: đơn vị nhà của học viên lấy theo lớp đầu tiên được xác nhận ──
 
     private Student confirmWithClassAt(Partner classNode, Partner root, Integer existingBranch) {

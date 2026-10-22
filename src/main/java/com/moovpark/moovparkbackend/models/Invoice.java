@@ -43,6 +43,10 @@ public class Invoice {
     @Column(name = "event_registration_id", unique = true)
     private Integer eventRegistrationId;
 
+    /** Tuition settled from an existing credit liability; no new cash collection. */
+    @Column(name = "tuition_credit_charge_id", unique = true)
+    private Integer tuitionCreditChargeId;
+
     /** Receipt for the additional money collected on a class transfer. */
     @Column(name = "enrollment_transfer_id", unique = true)
     private Integer enrollmentTransferId;

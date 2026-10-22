@@ -132,7 +132,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private record PaymentEvidence(String proofUrl, BankAccount bankSnapshot,
                                     String paymentProvider, String paymentReference,
                                     InvoicePaymentMethod method, PaymentSenderInfo sender,
-                                    Integer confirmedBy, Integer custodianNodeId) {
+                                    Integer confirmedBy, Integer custodianNodeId, Integer creditChargeId) {
         /**
          * Tay = staff hoặc PH khai (đợt A): method BANK_TRANSFER/CASH, người gửi, người
          * xác nhận. CASH không có STK nhận → bankSnapshot null là hợp lệ.
@@ -140,7 +140,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         static PaymentEvidence manual(InvoicePaymentMethod method, String proofUrl, BankAccount bankSnapshot,
                                       PaymentSenderInfo sender, Integer confirmedBy, Integer custodianNodeId) {
             return new PaymentEvidence(proofUrl, bankSnapshot, null, null, method, sender, confirmedBy,
-                    custodianNodeId);
+                    custodianNodeId, null);
         }
 
         /**
@@ -149,7 +149,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
          */
         static PaymentEvidence online(String provider, String transactionId, Integer custodianNodeId) {
             return new PaymentEvidence(null, null, provider, transactionId,
-                    InvoicePaymentMethod.fromProvider(provider), null, null, custodianNodeId);
+                    InvoicePaymentMethod.fromProvider(provider), null, null, custodianNodeId, null);
         }
     }
 
@@ -715,7 +715,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         var locked = findOwnedRequestForUpdate(request.getId(), ownerNode);
         applyConfirmedPayment(locked, ownerNode,
                 new InvoiceContent(BigDecimal.ZERO, reason, null, false, null, null, null, null),
-                new PaymentEvidence(null, null, null, null, null, null, actorUserId, null), true);
+                new PaymentEvidence(null, null, null, null, null, null, actorUserId, null, null), true);
         log.info("Registration without payment: id={}, student={}, class={}", locked.getId(), studentId, classId);
         return locked.getId();
     }
@@ -747,6 +747,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
     private void cancelConfirmedInternal(Integer requestId, Integer partnerId, String reason, boolean reverseRevenue) {
         var request = findOwnedRequest(requestId, partnerId);
+        if (reverseRevenue && invoiceRepository.findByRegistrationRequestId(requestId).stream()
+                .anyMatch(i -> i.getStatus()==InvoiceStatus.CONFIRMED && i.getPaymentMethod()==InvoicePaymentMethod.TUITION_CREDIT)) {
+            throw new BusinessException("TUITION_CREDIT_EXIT_REQUIRED","Use enrollment withdrawal to return this tuition credit to its ledger.");
+        }
         request.cancelAfterConfirmed(reason); // Rich Domain: guard CONFIRMED
         registrationRepository.save(request);
 
@@ -1159,6 +1163,13 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * đã khoá xong charge TRƯỚC KHI gọi vào đây, đúng thứ tự charge→registration
      * mirror {@code confirmInvoice}).
      */
+    @Override
+    @Transactional
+    public Optional<Invoice> confirmChargePaymentCredit(TuitionCharge charge, Integer actorUserId) {
+        return confirmChargePaymentWithEvidence(charge,new PaymentEvidence(null,null,null,
+                "TUITION_CHARGE:"+charge.getId(),InvoicePaymentMethod.TUITION_CREDIT,null,actorUserId,null,charge.getId()),true);
+    }
+
     private Optional<Invoice> confirmChargePaymentWithEvidence(TuitionCharge charge, PaymentEvidence evidence,
                                                                boolean notifyParent) {
         var registration = registrationRepository.findByIdForUpdate(charge.getRegistrationRequestId()).orElse(null);
@@ -1173,6 +1184,13 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             log.info("confirmChargePayment: registration {} status={} != PAID — bỏ qua (charge={})",
                     registration.getId(), registration.getStatus(), charge.getId());
             return Optional.empty();
+        }
+
+        if (evidence.method()==InvoicePaymentMethod.TUITION_CREDIT
+                && (!java.util.Objects.equals(registration.getStudentId(),charge.getStudentId())
+                    || !java.util.Objects.equals(registration.getClassId(),charge.getClassId())
+                    || !java.util.Objects.equals(registration.getPartnerId(),charge.getPartnerId()))) {
+            throw new BusinessException("TUITION_CREDIT_CHARGE_MISMATCH","The charge does not match its registration.");
         }
 
         // TuitionCharge chưa có field VAT riêng (v1 không hỗ trợ xuất HĐ VAT
@@ -1381,6 +1399,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .createdAt(LocalDateTime.now())
                 .bankInfoSnapshot(evidence.bankSnapshot())
                 .custodianNodeId(evidence.custodianNodeId())
+                .tuitionCreditChargeId(evidence.creditChargeId())
                 .paymentProvider(evidence.paymentProvider())
                 .paymentReference(evidence.paymentReference())
                 .paymentMethod(evidence.method())

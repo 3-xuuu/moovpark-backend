@@ -235,8 +235,13 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
         Setup s = setup("PtCredit", null);
         User owner = ownerUserOf(s.complex());
         Integer parentId = parentRepository.findByUserId(parentOf(s.complex()).getId()).orElseThrow().getId();
-        PointTopup credit = topupService.creditFromWithdrawal(s.complex().getId(), parentId,
-                new BigDecimal("100000"), owner.getId(), "Hoàn học phí vào ví");
+        // A legacy CREDIT record, imported as fixture; new exits cannot write points.
+        var wallet=walletRepository.save(com.moovpark.moovparkbackend.models.PointWallet.builder()
+                .rootPartnerId(s.complex().getId()).ownerType(PointWalletOwnerType.PARENT).ownerId(parentId)
+                .status(com.moovpark.moovparkbackend.models.enums.PointWalletStatus.ACTIVE).paidBalance(100).build());
+        PointTopup credit=topupRepository.save(PointTopup.builder().rootPartnerId(s.complex().getId()).walletId(wallet.getId())
+                .channel(com.moovpark.moovparkbackend.models.enums.PointTopupChannel.CREDIT).status(PointTopupStatus.PAID)
+                .amount(new BigDecimal("100000")).currencyCode("VND").paidPoints(100).paidAt(LocalDateTime.now()).build());
 
         Object[] totals = topupRepository.paidTotals(s.complex().getId(),
                 LocalDateTime.now().minusHours(1), LocalDateTime.now().plusHours(1)).get(0);
@@ -246,6 +251,8 @@ class PointTopupFlowIT extends RoleAuditTestSupport {
                 .content("{\"reason\":\"Không được huỷ CREDIT\"}"), owner, 400))
                 .get("errorCode").asText()).isEqualTo("POINT_TOPUP_NOT_VOIDABLE");
         assertThat(topupRepository.findById(credit.getId()).orElseThrow().getStatus()).isEqualTo(PointTopupStatus.PAID);
+        var csv=call(get("/api/partner/points/topups/export"),owner,200).getResponse().getContentAsString();
+        assertThat(csv).contains("receipt_no,topup_id").doesNotContain(",CREDIT,");
     }
 
     @Test

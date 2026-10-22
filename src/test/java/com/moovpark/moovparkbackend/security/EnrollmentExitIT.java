@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Rút lớp với kết quả tiền (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6): mặc định không hoàn, doanh thu chỉ đảo đúng số trả
- * lại, buổi còn lại mất quyền dùng, tín dụng vào ví điểm phụ huynh, và đường huỷ-đảo-toàn-bộ bị chặn khi đã học.
+ * lại, buổi còn lại mất quyền dùng, tín dụng học phí riêng, và đường huỷ-đảo-toàn-bộ bị chặn khi đã học.
  */
 class EnrollmentExitIT extends RoleAuditTestSupport {
 
@@ -54,6 +54,7 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     @Autowired RevenueLedgerService revenueLedgerService;
     @Autowired EnrollmentExitRepository exitRepository;
     @Autowired PointWalletRepository walletRepository;
+    @Autowired com.moovpark.moovparkbackend.repositories.TuitionCreditEntryRepository tuitionCredits;
     @Autowired JdbcTemplate jdbc;
     @Autowired com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository revenueLedgerRepository;
 
@@ -165,43 +166,31 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("§12.6: tín dụng vào ví điểm — lễ tân đúng mức gợi ý được; doanh thu học phí chuyển thành doanh thu bán điểm")
-    void walletCreditAtTheSuggestedAmount() throws Exception {
-        Partner probe = rootCenter("ExitWalletProbe");
-        Integer parentId = parentIdOf(probe);
-        // Học viên phải thuộc phụ huynh của CÙNG tổ hợp để có ví: dựng lại ghi danh trên tổ hợp của phụ huynh.
-        Enrolled e = enrolledFor(probe, 10, 3, "1000000", parentId);
-        enableProgram(e.root());
-
-        MvcResult result = exit(e, "WALLET_CREDIT", "700000", staffOf(e.root(), StaffRole.RECEPTION));
-
+    @DisplayName("C8: legacy WALLET_CREDIT request issues student tuition credit without points")
+    void legacyCreditRequestUsesTuitionLedger() throws Exception {
+        Partner root=rootCenter("ExitTuition");
+        Enrolled e=enrolledFor(root,10,3,"1000000",parentIdOf(root));
+        var result=exit(e,"WALLET_CREDIT","700000",staffOf(root,StaffRole.RECEPTION));
         assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
-        assertThat(JSON.readTree(body(result)).get("amountReturned").decimalValue()).isEqualByComparingTo("700000");
-        var wallet = walletRepository.findAll().stream()
-                .filter(w -> w.getRootPartnerId().equals(e.root().getId()) && w.getOwnerId().equals(parentId))
-                .findFirst().orElseThrow();
-        assertThat(wallet.getPaidBalance()).as("700.000 ÷ 1.000 mỗi điểm").isEqualTo(700);
-        assertThat(ledgerSum(e.root(), "ENROLLMENT_REFUND")).isEqualByComparingTo("-700000");
-        assertThat(ledgerSum(e.root(), "POINT_TOPUP")).as("điểm cấp ra ghi doanh thu ở root").isEqualByComparingTo("700000");
-        var exit = exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(e.student().getId(), e.clazz().getId()).get(0);
-        assertThat(exit.getPointTopupId()).isNotNull();
-        assertThat(exit.getSuggestedAmount()).isEqualByComparingTo("700000");
-        assertThat(invoiceRepository.findByPointTopupIdIn(java.util.List.of(exit.getPointTopupId())))
-                .as("không có hoá đơn thu tiền mới").isEmpty();
+        assertThat(JSON.readTree(body(result)).get("outcome").asText()).isEqualTo("TUITION_CREDIT");
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),e.student().getId()))
+                .singleElement().satisfies(c -> assertThat(c.getAmount()).isEqualByComparingTo("700000"));
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-700000");
+        assertThat(ledgerSum(root,"POINT_TOPUP")).isZero();
+        assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(e.student().getId(),e.clazz().getId()))
+                .singleElement().satisfies(x -> assertThat(x.getPointTopupId()).isNull());
     }
 
     @Test
-    @DisplayName("§12.6: tổ hợp chưa bật ví điểm → không quy đổi được, không đổi gì")
-    void walletCreditNeedsAPointsProgram() throws Exception {
-        Partner probe = rootCenter("ExitNoProgram");
-        Enrolled e = enrolledFor(probe, 10, 3, "1000000", parentIdOf(probe));
-
-        MvcResult result = exit(e, "WALLET_CREDIT", "700000", ownerUserOf(e.root()));
-
-        assertThat(result.getResponse().getStatus()).isEqualTo(400);
-        assertThat(statusOf(e)).isEqualTo(EnrollmentStatus.ACTIVE);
-        assertThat(ledgerSum(e.root(), "ENROLLMENT_REFUND")).isZero();
-        assertThat(keyRepository.findById(e.key().getId()).orElseThrow().getRemainingSessions()).isEqualTo(7);
+    @DisplayName("C8: tuition credit does not require a primary parent or a points program")
+    void creditNeedsNeitherPointsNorPrimaryParent() throws Exception {
+        Partner root=rootCenter("ExitNoProgram");
+        Enrolled e=enrolledFor(root,10,3,"1000000",null);
+        var result=exit(e,"TUITION_CREDIT","700000",ownerUserOf(root));
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        assertThat(statusOf(e)).isEqualTo(EnrollmentStatus.WITHDRAWN);
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-700000");
+        assertThat(keyRepository.findById(e.key().getId()).orElseThrow().getRemainingSessions()).isZero();
     }
 
     @Test
@@ -320,10 +309,11 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(studentClassRepository.findByStudentIdAndClassId(placed.getId(), clazz.getId()).orElseThrow().getStatus())
                 .isEqualTo(EnrollmentStatus.WITHDRAWN);
 
-        var wallet = walletRepository.findAll().stream()
-                .filter(w -> w.getRootPartnerId().equals(root.getId()) && w.getOwnerId().equals(parentId))
-                .findFirst().orElseThrow();
-        assertThat(wallet.getPaidBalance()).as("1.100.000 ÷ 1.000 mỗi điểm").isEqualTo(1100);
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),partway.student().getId()))
+                .singleElement().satisfies(c -> assertThat(c.getAmount()).isEqualByComparingTo("600000"));
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),fresh.student().getId()))
+                .singleElement().satisfies(c -> assertThat(c.getAmount()).isEqualByComparingTo("500000"));
+        assertThat(ledgerSum(root,"POINT_TOPUP")).isZero();
         assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).isEqualByComparingTo("-1100000");
         assertThat(ledgerRepository.balanceOfKey(partway.key().getId())).as("thẻ ↔ sổ buổi khớp").isZero();
 
@@ -414,35 +404,22 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("§12.6: chưa bật ví điểm → học viên đã đóng tiền nằm lại trong failures, người khác vẫn xử lý; bật ví rồi gọi lại là xong")
-    void cancellationCanBeRetriedForStudentsThatFailed() throws Exception {
-        Partner root = rootCenter("CancelRetry");
-        Integer parentId = parentIdOf(root);
-        Enrolled paying = enrolledFor(root, 10, 0, "1000000", parentId);
-        Student placed = studentOf(root, parentId);
-        enrollStudent(placed, paying.clazz());
-
-        MvcResult first = cancelClass(paying.clazz(), ownerUserOf(root));
-
+    @DisplayName("C8: cancelling without points settles once; retry does not duplicate credit")
+    void cancellationWithoutPointsIsIdempotent() throws Exception {
+        Partner root=rootCenter("CancelRetry");
+        Enrolled paying=enrolledFor(root,10,0,"1000000",parentIdOf(root));
+        Student placed=studentOf(root,null);enrollStudent(placed,paying.clazz());
+        var first=cancelClass(paying.clazz(),ownerUserOf(root));
         assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
-        JsonNode firstJson = JSON.readTree(body(first));
-        assertThat(firstJson.get("studentsExited").asInt()).as("học viên xếp lớp trực tiếp vẫn rời được").isEqualTo(1);
-        assertThat(firstJson.get("failures")).hasSize(1);
-        assertThat(firstJson.get("failures").get(0).get("studentId").asInt()).isEqualTo(paying.student().getId());
-        assertThat(statusOf(paying)).as("chưa bị đụng tới").isEqualTo(EnrollmentStatus.ACTIVE);
-        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).isZero();
-        assertThat(keyRepository.findById(paying.key().getId()).orElseThrow().getRemainingSessions()).isEqualTo(10);
-
-        enableProgram(root);
-        MvcResult second = cancelClass(paying.clazz(), ownerUserOf(root));
-
+        var json=JSON.readTree(body(first));
+        assertThat(json.get("studentsExited").asInt()).isEqualTo(2);
+        assertThat(json.get("failures")).isEmpty();
+        var second=cancelClass(paying.clazz(),ownerUserOf(root));
         assertThat(second.getResponse().getStatus()).as(body(second)).isEqualTo(200);
-        JsonNode secondJson = JSON.readTree(body(second));
-        assertThat(secondJson.get("studentsExited").asInt()).isEqualTo(1);
-        assertThat(secondJson.get("totalCredited").decimalValue()).isEqualByComparingTo("1000000");
-        assertThat(secondJson.get("failures")).isEmpty();
+        assertThat(JSON.readTree(body(second)).get("studentsExited").asInt()).isZero();
+        assertThat(tuitionCredits.findByRootTenantIdAndStudentIdOrderByIdAsc(root.getId(),paying.student().getId())).hasSize(1);
         assertThat(statusOf(paying)).isEqualTo(EnrollmentStatus.WITHDRAWN);
-        assertThat(ledgerSum(root, "ENROLLMENT_REFUND")).isEqualByComparingTo("-1000000");
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-1000000");
     }
 
     /** Như {@link #enrolled} nhưng trên một tổ hợp đã tạo sẵn (để học viên thuộc phụ huynh của tổ hợp đó). */

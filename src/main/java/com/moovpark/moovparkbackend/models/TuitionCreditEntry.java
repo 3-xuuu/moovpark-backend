@@ -5,14 +5,17 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** School tuition credit, never wallet points. Spending is implemented separately in C8. */
+/** Append-only tuition money: positive issuance, negative charge application. */
 @Entity @Table(name="tuition_credit_ledger")
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
 public class TuitionCreditEntry {
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Integer id;
     @Column(name="root_tenant_id", nullable=false) private Integer rootTenantId;
     @Column(name="student_id", nullable=false) private Integer studentId;
-    @Column(name="transfer_id", nullable=false) private Integer transferId;
+    @Column(name="transfer_id") private Integer transferId;
+    @Column(name="exit_id") private Integer exitId;
+    @Column(name="charge_id") private Integer chargeId;
+    @Column(name="credit_entry_id") private Integer creditEntryId;
     @Column(name="source_revenue_id", nullable=false) private Integer sourceRevenueId;
     @Column(name="custodian_node_id") private Integer custodianNodeId;
     @Column(name="currency_code", nullable=false, length=3) private String currencyCode;

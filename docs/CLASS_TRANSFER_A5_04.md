@@ -52,3 +52,5 @@ bash gradlew test --tests '*EnrollmentTransfer*' --tests '*ClassTransferPricingT
   --tests '*SessionLedgerTransferTest' --tests '*RegistrationTransferGuardTest' \
   --tests '*SessionLot*' --tests '*EnrollmentChangeIT' --tests '*EnrollmentExitIT' --tests '*LeftoverRuleIT'
 ```
+
+Cập nhật C8/V94 ngày 2026-10-22: tín dụng chuyển lớp có thể trả đủ một phiếu học phí DUE, xem [TUITION_CREDIT_C8.md](TUITION_CREDIT_C8.md). Các giới hạn lịch sử/FE/online còn như trên.

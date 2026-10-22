@@ -1,0 +1,25 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.TuitionCreditPaymentService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RestController @RequiredArgsConstructor
+public class TuitionCreditPaymentController {
+    private final TuitionCreditPaymentService payments;
+
+    @PostMapping("/api/app/tuition-charges/{chargeId}/pay-with-credit")
+    @PreAuthorize("hasRole('PARENT')")
+    public TuitionCreditPaymentService.Result parent(@PathVariable Integer chargeId,@AuthenticationPrincipal User user) {
+        return payments.pay(chargeId,user);
+    }
+
+    @PostMapping("/api/partner/tuition-charges/{chargeId}/pay-with-credit")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
+    public TuitionCreditPaymentService.Result staff(@PathVariable Integer chargeId,@AuthenticationPrincipal User user) {
+        return payments.pay(chargeId,user);
+    }
+}

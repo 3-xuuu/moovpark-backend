@@ -73,6 +73,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     private final RevenueLedgerRepository ledgerRepository;
     private final com.moovpark.moovparkbackend.repositories.SessionLedgerRepository sessionLedgerRepository;
     private final PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.TuitionCreditEntryRepository tuitionCredits;
 
     // ──────────────────── REGISTRATION FEE ────────────────────
 
@@ -96,6 +97,19 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
         var partner = findPartnerForRegistration(registration);
 
+        if (invoice.getPaymentMethod()==com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod.TUITION_CREDIT) {
+            if (invoice.getTuitionCreditChargeId()==null) throw new BusinessException("Missing tuition credit charge.");
+            var portions=tuitionCredits.findByChargeIdOrderByIdAsc(invoice.getTuitionCreditChargeId());
+            BigDecimal funded=portions.stream().map(p -> p.getAmount().negate()).reduce(BigDecimal.ZERO,BigDecimal::add);
+            if (portions.isEmpty() || portions.stream().anyMatch(p -> p.getAmount().signum()>=0
+                    || !java.util.Objects.equals(p.getStudentId(),registration.getStudentId())) || funded.compareTo(gross)!=0) {
+                throw new BusinessException("TUITION_CREDIT_FUNDING_MISMATCH","Credit funding does not match this tuition invoice.");
+            }
+            for (var portion:portions) ledgerRepository.save(buildEntry(LocalDateTime.now(),partner,
+                    RevenueSourceType.REGISTRATION_FEE,registration.getId(),portion.getAmount().negate(),
+                    "Applied tuition credit #"+portion.getCreditEntryId(),portion.getCustodianNodeId()));
+            return;
+        }
         var entry = buildEntry(
                 LocalDateTime.now(),
                 partner,
@@ -204,6 +218,15 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     public void recordSessionLotRefund(java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
                                        BigDecimal amount, Integer exitId, String reason) {
         recordLotDisposition(sources,amount,exitId,reason,RevenueSourceType.ENROLLMENT_REFUND);
+    }
+
+    @Override
+    @Transactional
+    public java.util.List<CreditFunding> recordSessionLotCredit(
+            java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
+            BigDecimal amount, Integer exitId, String reason) {
+        return recordLotDisposition(sources,amount,exitId,reason,RevenueSourceType.ENROLLMENT_REFUND).stream()
+                .map(p -> new CreditFunding(p.original().getId(),p.original().getCustodianNodeId(),p.amount())).toList();
     }
 
     private record Disposed(RevenueLedger original, BigDecimal amount) {}

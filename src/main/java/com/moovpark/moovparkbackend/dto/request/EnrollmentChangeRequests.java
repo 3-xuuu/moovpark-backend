@@ -59,7 +59,7 @@ public final class EnrollmentChangeRequests {
     ) {}
 
     /**
-     * Rút lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6). {@code amount} bắt buộc và dương với WALLET_CREDIT / REFUNDED_OUTSIDE,
+     * Rút lớp (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6). {@code amount} bắt buộc và dương với TUITION_CREDIT / REFUNDED_OUTSIDE (WALLET_CREDIT là alias cũ),
      * bị bỏ qua với NO_REFUND. Lễ tân / học vụ chỉ được tín dụng không vượt mức gợi ý; vượt mức và hoàn ngoài hệ thống
      * chỉ chủ trung tâm.
      */

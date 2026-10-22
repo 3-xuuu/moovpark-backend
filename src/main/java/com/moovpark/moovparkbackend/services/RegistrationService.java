@@ -191,6 +191,9 @@ public interface RegistrationService {
     Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId,
                                            Integer custodianNodeId);
 
+    /** Settle from credit applications already written atomically by TuitionCreditPaymentService. */
+    Optional<Invoice> confirmChargePaymentCredit(TuitionCharge charge, Integer actorUserId);
+
     /**
      * Mirror {@link #confirmChargePayment} cho luồng chuyển khoản tay — nhận cả proof để
      * chép ảnh + STK snapshot + người gửi + reviewedBy sang Invoice (đợt A), xem impl.

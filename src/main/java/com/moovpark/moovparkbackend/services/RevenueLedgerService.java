@@ -72,6 +72,9 @@ public interface RevenueLedgerService {
     java.util.List<CreditFunding> recordSessionLotTransfer(java.util.List<SessionLotAccounting.Slice> sources,
             com.moovpark.moovparkbackend.models.EnrollmentTransfer transfer, Integer destinationPartnerId, Integer cashCustodianId);
 
+    java.util.List<CreditFunding> recordSessionLotCredit(java.util.List<SessionLotAccounting.Slice> sources,
+            BigDecimal amount, Integer exitId, String reason);
+
     /** C2: refund original purchases even when their sessions moved to another card/class. */
     void recordSessionLotRefund(java.util.List<SessionLotAccounting.Slice> sources, BigDecimal amount,
                                 Integer exitId, String reason);

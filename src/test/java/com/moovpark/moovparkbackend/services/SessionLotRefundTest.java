@@ -22,7 +22,7 @@ class SessionLotRefundTest {
     private final RevenueLedgerRepository revenues = mock(RevenueLedgerRepository.class);
     private final SessionLedgerRepository sessions = mock(SessionLedgerRepository.class);
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partners=mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class);
-    private final RevenueLedgerServiceImpl service = new RevenueLedgerServiceImpl(null, revenues, sessions, partners);
+    private final RevenueLedgerServiceImpl service = new RevenueLedgerServiceImpl(null, revenues, sessions, partners, mock(com.moovpark.moovparkbackend.repositories.TuitionCreditEntryRepository.class));
 
     private RevenueLedger original(int id, String gross) {
         var amount = new BigDecimal(gross);
@@ -61,6 +61,18 @@ class SessionLotRefundTest {
         var order = inOrder(revenues);
         order.verify(revenues).findByIdForUpdate(1);
         order.verify(revenues).findByIdForUpdate(2);
+    }
+
+    @Test void exitCreditPreservesFundingForEachOriginal() {
+        when(sessions.findAllById(any())).thenReturn(List.of(SessionLedgerEntry.builder().id(10).refType("REGISTRATION").refId(100).build()));
+        var reg=original(1,"1000000");
+        when(revenues.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.REGISTRATION_FEE,100)).thenReturn(List.of(reg));
+        var funding=service.recordSessionLotCredit(List.of(new SessionLotAccounting.Slice(10,7,new BigDecimal("700000"),"VND")),
+                new BigDecimal("700000"),500,"tuition credit");
+        assertThat(funding).singleElement().satisfies(f -> {
+            assertThat(f.sourceRevenueId()).isEqualTo(1);assertThat(f.custodianNodeId()).isEqualTo(1);
+            assertThat(f.amount()).isEqualByComparingTo("700000");
+        });
     }
 
     @Test void priorRefundsCapTheOriginalEvenWhenSessionMovesToAnotherCard() {
