@@ -1,6 +1,6 @@
 # C8 — Tín dụng học phí riêng
 
-Bản backend ngày 2026-10-22, nhánh `audit/sprint1-p0`, migration V94 nối nền V93.
+Bản backend ngày 2026-10-22, commit `d1642426`, nhánh `audit/sprint1-p0`, migration V94 nối nền V93. Trạng thái: **đang làm**, đã có phần lõi backend. Thứ tự làm tiếp được theo dõi tại [kế hoạch audit, mục 7](BUSINESS_AUDIT_2026-10-19.md#kế-hoạch-tiếp-theo-sau-c8v94).
 
 ## Đã nối
 
