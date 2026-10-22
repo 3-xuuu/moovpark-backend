@@ -1,4 +1,8 @@
--- V92 — Migration Center Đợt 2 "dễ dùng hơn": (1) dòng kết quả mang mã + tham số thay vì một câu tiếng Anh,
+-- V83.1 — Migration Center Đợt 2 "dễ dùng hơn". Số 83.1 (không phải số nguyên kế tiếp) là CỐ Ý: nhánh audit/sprint1-p0 đã có V84–V91 của việc khác
+-- chưa lên main. Đặt số cao hơn (vd V92) rồi để production chạy trước thì khi nhánh đó vào, V84–V91 trở thành "thấp hơn bản đã chạy" và Flyway
+-- (validate-on-migrate=true) từ chối khởi động. 83.1 nằm giữa V83 và V84 nên cả hai thứ tự merge đều ổn.
+--
+-- Nội dung: (1) dòng kết quả mang mã + tham số thay vì một câu tiếng Anh,
 --                                             (2) sửa lỗi ngay trên màn hình (migration_row_edits),
 --                                             (3) tiến độ theo từng loại dữ liệu (migration_jobs.progress_json).
 --
