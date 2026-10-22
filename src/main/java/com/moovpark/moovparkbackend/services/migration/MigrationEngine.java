@@ -110,6 +110,28 @@ public class MigrationEngine {
     }
 
     public List<ParsedRow> parse(List<SheetProfile> profiles, Mapping mapping, Workbook wb) {
+        return parse(profiles, mapping, wb, Map.of());
+    }
+
+    /** Khoá của một dòng nguồn trong bảng chỉnh sửa: sheet + số dòng. */
+    public static String editKey(String sheet, int rowNo) {
+        return (sheet == null ? "" : sheet) + "\u0000" + rowNo;
+    }
+
+    /** Phủ chỉnh sửa lên giá trị đã đọc: giá trị rỗng = xoá trường, còn lại ghi đè. */
+    static void applyEdit(Map<MigrationField, String> values, Map<MigrationField, String> edit) {
+        for (Map.Entry<MigrationField, String> e : edit.entrySet()) {
+            if (e.getValue() == null || e.getValue().isBlank()) values.remove(e.getKey());
+            else values.put(e.getKey(), e.getValue().trim());
+        }
+    }
+
+    /**
+     * @param edits chỉnh sửa người dùng gõ tay, khoá theo {@link #editKey}. Phủ SAU khi đọc file và TRƯỚC khi xét "dòng
+     *              có gì để nhập không", nên thêm giá trị vào dòng thiếu dữ liệu cũng có hiệu lực.
+     */
+    public List<ParsedRow> parse(List<SheetProfile> profiles, Mapping mapping, Workbook wb,
+                                 Map<String, Map<MigrationField, String>> edits) {
         List<ParsedRow> out = new ArrayList<>();
         for (SheetProfile p : profiles) {
             SheetMapping sm = mapping.sheets.get(p.name());
@@ -156,6 +178,8 @@ public class MigrationEngine {
                         values.put(f, v.trim());
                     }
                 }
+                Map<MigrationField, String> edit = edits.get(editKey(p.name(), r.rowNo()));
+                if (edit != null) applyEdit(values, edit);
                 // Dòng chỉ có cột KHÔNG map (vd STT) = dòng trống với mục đích import → bỏ qua, không báo lỗi.
                 boolean anyMapped = values.entrySet().stream().anyMatch(e -> !constants.containsKey(e.getKey()) || !constants.get(e.getKey()).equals(e.getValue()));
                 if (!anyMapped) return;
@@ -171,7 +195,7 @@ public class MigrationEngine {
         return out;
     }
 
-    private static MigrationEntity parseEntity(String s) {
+    static MigrationEntity parseEntity(String s) {
         if (s == null || s.isBlank() || "AUTO".equalsIgnoreCase(s)) return null;
         try { return MigrationEntity.valueOf(s.toUpperCase()); } catch (IllegalArgumentException e) { return null; }
     }
@@ -328,24 +352,44 @@ public class MigrationEngine {
                 case CLASS -> processClass(s, r, out);
                 case STUDENT -> processStudent(s, r, out);
                 case LEAD -> processLead(s, r, out);
-                default -> out.add(row(s, r, r.entity(), MigrationRow.Status.SKIPPED, null, "Unsupported entity"));
+                default -> out.add(row(s, r, r.entity(), MigrationRow.Status.SKIPPED, null, MigrationMessage.UNSUPPORTED_ENTITY.msg()));
             }
         } catch (RuntimeException ex) {
             log.warn("Migration row failed: job={} sheet={} row={} : {}", s.job.getId(), r.sheet(), r.rowNo(), ex.getMessage());
-            out.add(row(s, r, r.entity(), MigrationRow.Status.ERROR, null, ex.getMessage()));
+            out.add(unexpectedErrorRow(s.job.getId(), s.commit ? MigrationRow.Phase.COMMIT : MigrationRow.Phase.PREVIEW, r, ex));
             if (s.commit) throw ex; // để chunk transaction rollback; service quyết định strict/lenient
         }
         for (MigrationRow m : out) summary.inc(MigrationEntity.valueOf(m.getEntityType()), m.getStatus().name());
         return out;
     }
 
-    private MigrationRow row(State s, ParsedRow r, MigrationEntity entity, MigrationRow.Status status, String name, String msg) {
+    private MigrationRow row(State s, ParsedRow r, MigrationEntity entity, MigrationRow.Status status, String name, MigrationMessage.Msg msg) {
         return MigrationRow.builder()
                 .jobId(s.job.getId())
                 .phase(s.commit ? MigrationRow.Phase.COMMIT : MigrationRow.Phase.PREVIEW)
                 .sheet(r.sheet()).rowNo(r.rowNo())
-                .entityType(entity.name()).status(status).name(name).message(msg)
+                .entityType(entity.name()).status(status).name(name)
+                .message(msg.code().english(msg.params())).code(msg.code().name()).paramsJson(paramsJson(msg.params()))
                 .build();
+    }
+
+    /**
+     * Dòng ERROR cho lỗi ngoài dự kiến (ngoại lệ lúc ghi). Dùng chung với service khi 1 dòng sập ở chế độ lenient.
+     * {@code detail} là thông điệp gốc của hệ thống — không dịch được nên đi nguyên văn qua mã UNEXPECTED.
+     */
+    public MigrationRow unexpectedErrorRow(Long jobId, MigrationRow.Phase phase, ParsedRow r, Throwable ex) {
+        MigrationMessage.Msg msg = MigrationMessage.UNEXPECTED.msg("detail",
+                ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
+        return MigrationRow.builder()
+                .jobId(jobId).phase(phase).sheet(r.sheet()).rowNo(r.rowNo())
+                .entityType(r.entity().name()).status(MigrationRow.Status.ERROR)
+                .message(msg.code().english(msg.params())).code(msg.code().name()).paramsJson(paramsJson(msg.params()))
+                .build();
+    }
+
+    private String paramsJson(Map<String, String> params) {
+        if (params.isEmpty()) return null;
+        try { return objectMapper.writeValueAsString(params); } catch (Exception e) { return null; }
     }
 
     private MigrationRow created(MigrationRow m, String targetType, Integer targetId) {
@@ -369,11 +413,11 @@ public class MigrationEngine {
     private void processTeacher(State s, ParsedRow r, List<MigrationRow> out) {
         String email = r.get(MigrationField.TEACHER_EMAIL).trim().toLowerCase();
         String name = MigrationNormalizer.cleanName(r.get(MigrationField.TEACHER_FULL_NAME));
-        if (email.isEmpty()) { out.add(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.ERROR, name, "Teacher email is required (teachers sign in by email).")); return; }
-        if (name.isEmpty()) { out.add(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.ERROR, email, "Teacher name is required.")); return; }
+        if (email.isEmpty()) { out.add(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.ERROR, name, MigrationMessage.TEACHER_EMAIL_REQUIRED.msg())); return; }
+        if (name.isEmpty()) { out.add(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.ERROR, email, MigrationMessage.TEACHER_NAME_REQUIRED.msg())); return; }
         Integer existing = s.teacherByEmail.get(email);
-        if (existing != null) { out.add(created(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.LINK, name, "Teacher already exists — reused."), "TEACHER", existing)); return; }
-        if (s.takenUsernames.contains(email)) { out.add(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.ERROR, name, "Email is already used by another account.")); return; }
+        if (existing != null) { out.add(created(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.LINK, name, MigrationMessage.TEACHER_REUSED.msg()), "TEACHER", existing)); return; }
+        if (s.takenUsernames.contains(email)) { out.add(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.ERROR, name, MigrationMessage.EMAIL_TAKEN.msg())); return; }
         Integer id = null;
         if (s.commit) {
             teacherManagementService.createTeacher(new CreateTeacherRequest(name, email, null, null, null,
@@ -384,14 +428,14 @@ public class MigrationEngine {
             s.teacherByEmail.put(email, -1);
         }
         s.takenUsernames.add(email);
-        out.add(created(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.CREATE, name, "New teacher (credentials emailed)."), "TEACHER", id));
+        out.add(created(row(s, r, MigrationEntity.TEACHER, MigrationRow.Status.CREATE, name, MigrationMessage.TEACHER_NEW.msg()), "TEACHER", id));
     }
 
     // ───────────────────────── Class ─────────────────────────
 
     private void processClass(State s, ParsedRow r, List<MigrationRow> out) {
         String name = MigrationNormalizer.cleanName(r.get(MigrationField.CLASS_NAME));
-        if (name.isEmpty()) { out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.ERROR, null, "Class name is required.")); return; }
+        if (name.isEmpty()) { out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.ERROR, null, MigrationMessage.CLASS_NAME_REQUIRED.msg())); return; }
         resolveOrCreateClass(s, r, name, out, true);
     }
 
@@ -400,7 +444,7 @@ public class MigrationEngine {
         String ext = r.get(MigrationField.CLASS_EXTERNAL_ID).trim().toLowerCase();
         if (!ext.isEmpty() && s.classByExt.containsKey(ext)) {
             Integer id = s.classByExt.get(ext);
-            if (reportLink || s.reportedClassLinks.add(id)) out.add(created(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.LINK, name, "Class matched by old ID."), "CLASS", id));
+            if (reportLink || s.reportedClassLinks.add(id)) out.add(created(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.LINK, name, MigrationMessage.CLASS_MATCHED_BY_ID.msg()), "CLASS", id));
             return id;
         }
         int targetPartner = resolveLocation(s, r);
@@ -409,24 +453,24 @@ public class MigrationEngine {
         if (inScope.isEmpty() && s.homeBranch == null) inScope = candidates; // root không chọn chi nhánh: khớp mọi zone nếu duy nhất
         if (inScope.size() == 1) {
             Integer id = inScope.get(0).getId();
-            if (reportLink || s.reportedClassLinks.add(id)) out.add(created(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.LINK, name, "Class already exists — reused."), "CLASS", id));
+            if (reportLink || s.reportedClassLinks.add(id)) out.add(created(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.LINK, name, MigrationMessage.CLASS_REUSED.msg()), "CLASS", id));
             recordExternal(s, MigrationEntity.CLASS, ext, "CLASS", id);
             return id;
         }
         if (inScope.size() > 1) {
-            out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.ERROR, name, "Several classes share this name in different branches — choose a branch for the job."));
+            out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.ERROR, name, MigrationMessage.CLASS_AMBIGUOUS.msg()));
             return null;
         }
         String previewRef = s.previewClassRef.get(MigrationNormalizer.norm(name) + "@" + targetPartner);
         if (previewRef != null) {
-            if (reportLink) out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.DUPLICATE, name, "Class repeated in file."));
+            if (reportLink) out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.DUPLICATE, name, MigrationMessage.CLASS_REPEATED.msg()));
             return -1;
         }
         Integer teacherId = null;
         String tEmail = r.get(MigrationField.CLASS_TEACHER_EMAIL).trim().toLowerCase();
         if (!tEmail.isEmpty()) {
             teacherId = s.teacherByEmail.get(tEmail);
-            if (teacherId == null) { out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.ERROR, name, "Teacher email not found: " + tEmail)); return null; }
+            if (teacherId == null) { out.add(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.ERROR, name, MigrationMessage.CLASS_TEACHER_NOT_FOUND.msg("email", tEmail))); return null; }
         }
         Integer id = -1;
         if (s.commit) {
@@ -445,7 +489,7 @@ public class MigrationEngine {
             s.previewClassRef.put(MigrationNormalizer.norm(name) + "@" + targetPartner, "new:" + (++s.seq));
         }
         if (!ext.isEmpty()) s.classByExt.put(ext, id);
-        out.add(created(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.CREATE, name, "New class."), "CLASS", id));
+        out.add(created(row(s, r, MigrationEntity.CLASS, MigrationRow.Status.CREATE, name, MigrationMessage.CLASS_NEW.msg()), "CLASS", id));
         return id;
     }
 
@@ -471,12 +515,12 @@ public class MigrationEngine {
     private void processStudent(State s, ParsedRow r, List<MigrationRow> out) {
         String studentName = MigrationNormalizer.joinName(r.get(MigrationField.STUDENT_FIRST_NAME),
                 r.get(MigrationField.STUDENT_LAST_NAME), r.get(MigrationField.STUDENT_FULL_NAME));
-        if (studentName.isBlank()) { out.add(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.ERROR, null, "Student name is required.")); return; }
+        if (studentName.isBlank()) { out.add(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.ERROR, null, MigrationMessage.STUDENT_NAME_REQUIRED.msg())); return; }
 
         Optional<LocalDate> dob = Optional.empty();
         if (r.has(MigrationField.STUDENT_DOB)) {
             dob = MigrationNormalizer.parseDate(r.get(MigrationField.STUDENT_DOB), r.dateOrder());
-            if (dob.isEmpty()) { out.add(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.ERROR, studentName, "Unreadable date of birth: " + r.get(MigrationField.STUDENT_DOB))); return; }
+            if (dob.isEmpty()) { out.add(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.ERROR, studentName, MigrationMessage.STUDENT_DOB_UNREADABLE.msg("value", r.get(MigrationField.STUDENT_DOB)))); return; }
         }
 
         // ── Parent ──
@@ -490,11 +534,11 @@ public class MigrationEngine {
         Integer studentId;
         if (!sExt.isEmpty() && s.studentByExt.containsKey(sExt)) {
             studentId = s.studentByExt.get(sExt);
-            out.add(created(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.LINK, studentName, "Student matched by old ID."), "STUDENT", studentId));
+            out.add(created(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.LINK, studentName, MigrationMessage.STUDENT_MATCHED_BY_ID.msg()), "STUDENT", studentId));
         } else if (s.studentKeys.contains(key)) {
             studentId = s.studentByKey.get(key);
             out.add(created(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.DUPLICATE, studentName,
-                    "Student already exists for this parent (same name + date of birth)."), "STUDENT", studentId));
+                    MigrationMessage.STUDENT_DUPLICATE.msg()), "STUDENT", studentId));
             if (studentId == null) return; // trùng với HS đã có trước job → không biết id → dừng (không xếp lớp/nợ)
         } else {
             studentId = -1;
@@ -515,7 +559,7 @@ public class MigrationEngine {
             s.studentKeys.add(key);
             s.studentByKey.put(key, studentId);
             if (!sExt.isEmpty()) s.studentByExt.put(sExt, studentId);
-            out.add(created(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.CREATE, studentName, "New student."), "STUDENT", studentId));
+            out.add(created(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.CREATE, studentName, MigrationMessage.STUDENT_NEW.msg()), "STUDENT", studentId));
         }
 
         // ── Enrollment (cột lớp) ──
@@ -528,12 +572,12 @@ public class MigrationEngine {
                     LocalDate start = MigrationNormalizer.parseDate(r.get(MigrationField.ENROLLMENT_START), r.dateOrder()).orElse(null);
                     studentClassRepository.save(StudentClass.builder().studentId(studentId).classId(classId)
                             .registrationDate(start != null ? start.atStartOfDay() : LocalDateTime.now()).build());
-                    out.add(created(row(s, r, MigrationEntity.ENROLLMENT, MigrationRow.Status.CREATE, studentName, "Enrolled in class."), "ENROLLMENT", classId));
+                    out.add(created(row(s, r, MigrationEntity.ENROLLMENT, MigrationRow.Status.CREATE, studentName, MigrationMessage.ENROLLED.msg()), "ENROLLMENT", classId));
                 } else {
-                    out.add(row(s, r, MigrationEntity.ENROLLMENT, MigrationRow.Status.LINK, studentName, "Already enrolled."));
+                    out.add(row(s, r, MigrationEntity.ENROLLMENT, MigrationRow.Status.LINK, studentName, MigrationMessage.ENROLL_EXISTS.msg()));
                 }
             } else {
-                out.add(row(s, r, MigrationEntity.ENROLLMENT, MigrationRow.Status.CREATE, studentName, "Will be enrolled in class."));
+                out.add(row(s, r, MigrationEntity.ENROLLMENT, MigrationRow.Status.CREATE, studentName, MigrationMessage.ENROLL_PENDING.msg()));
             }
         }
 
@@ -543,26 +587,26 @@ public class MigrationEngine {
         if (!wantsBalance && !wantsCredits) return;
         if (classId == null) {
             MigrationEntity e = wantsBalance ? MigrationEntity.BALANCE : MigrationEntity.CREDITS;
-            out.add(row(s, r, e, MigrationRow.Status.SKIPPED, studentName, "Needs a class column to attach the balance/credits to."));
+            out.add(row(s, r, e, MigrationRow.Status.SKIPPED, studentName, MigrationMessage.NEEDS_CLASS.msg()));
             return;
         }
         BigDecimal due = null;
         if (wantsBalance) {
             Optional<BigDecimal> parsed = MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_DUE));
-            if (parsed.isEmpty()) { out.add(row(s, r, MigrationEntity.BALANCE, MigrationRow.Status.ERROR, studentName, "Unreadable amount due: " + r.get(MigrationField.BALANCE_DUE))); return; }
+            if (parsed.isEmpty()) { out.add(row(s, r, MigrationEntity.BALANCE, MigrationRow.Status.ERROR, studentName, MigrationMessage.BALANCE_UNREADABLE.msg("value", r.get(MigrationField.BALANCE_DUE)))); return; }
             due = parsed.get();
         }
         Integer credits = null;
         if (wantsCredits) {
             Optional<Integer> parsed = MigrationNormalizer.parseInt(r.get(MigrationField.CREDITS_REMAINING));
-            if (parsed.isEmpty() || parsed.get() < 0) { out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.ERROR, studentName, "Unreadable sessions remaining: " + r.get(MigrationField.CREDITS_REMAINING))); return; }
+            if (parsed.isEmpty() || parsed.get() < 0) { out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.ERROR, studentName, MigrationMessage.CREDITS_UNREADABLE.msg("value", r.get(MigrationField.CREDITS_REMAINING)))); return; }
             credits = parsed.get();
         }
         if (!s.commit || studentId <= 0 || classId <= 0) {
             if (wantsBalance) out.add(row(s, r, MigrationEntity.BALANCE, due.signum() > 0 ? MigrationRow.Status.CREATE : MigrationRow.Status.SKIPPED, studentName,
-                    due.signum() > 0 ? "Opening balance " + due.toPlainString() : "Zero/negative balance — recorded as note only."));
+                    due.signum() > 0 ? MigrationMessage.BALANCE_OPENING.msg("amount", due.toPlainString(), "currency", s.currency) : MigrationMessage.BALANCE_NOTE_ONLY.msg()));
             if (wantsCredits) out.add(row(s, r, MigrationEntity.CREDITS, credits > 0 ? MigrationRow.Status.CREATE : MigrationRow.Status.SKIPPED, studentName,
-                    credits > 0 ? credits + " sessions remaining" : "No sessions remaining — nothing to issue."));
+                    credits > 0 ? MigrationMessage.CREDITS_PLANNED.msg("n", String.valueOf(credits)) : MigrationMessage.CREDITS_NONE.msg()));
             return;
         }
 
@@ -588,9 +632,9 @@ public class MigrationEngine {
                         .note("Migrated opening balance, job #" + s.job.getId())
                         .createdBy(s.job.getActorUserId())
                         .build());
-                out.add(created(row(s, r, MigrationEntity.BALANCE, MigrationRow.Status.CREATE, studentName, "Opening balance " + due.toPlainString() + " " + s.currency), "BALANCE", charge.getId()));
+                out.add(created(row(s, r, MigrationEntity.BALANCE, MigrationRow.Status.CREATE, studentName, MigrationMessage.BALANCE_OPENING.msg("amount", due.toPlainString(), "currency", s.currency)), "BALANCE", charge.getId()));
             } else {
-                out.add(row(s, r, MigrationEntity.BALANCE, MigrationRow.Status.SKIPPED, studentName, "Zero/negative balance — recorded as note only."));
+                out.add(row(s, r, MigrationEntity.BALANCE, MigrationRow.Status.SKIPPED, studentName, MigrationMessage.BALANCE_NOTE_ONLY.msg()));
             }
         }
         if (wantsCredits) {
@@ -598,13 +642,13 @@ public class MigrationEngine {
                 List<Integer> ids = moovPassKeyService.issueBundledForRegistration(reg, credits);
                 if (ids.isEmpty()) {
                     // Registration vừa tạo nên rỗng chỉ có thể là gói không có MoovPass.
-                    out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.SKIPPED, studentName, "Plan does not include MoovPass — " + credits + " sessions not issued."));
+                    out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.SKIPPED, studentName, MigrationMessage.CREDITS_NO_PASS.msg("n", String.valueOf(credits))));
                 } else {
-                    out.add(created(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.CREATE, studentName, credits + " sessions issued on MoovPass."),
+                    out.add(created(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.CREATE, studentName, MigrationMessage.CREDITS_ISSUED.msg("n", String.valueOf(credits))),
                             "CREDITS", ids.get(0)));
                 }
             } else {
-                out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.SKIPPED, studentName, "No sessions remaining — nothing to issue."));
+                out.add(row(s, r, MigrationEntity.CREDITS, MigrationRow.Status.SKIPPED, studentName, MigrationMessage.CREDITS_NONE.msg()));
             }
         }
     }
@@ -621,11 +665,11 @@ public class MigrationEngine {
         String parentName = MigrationNormalizer.cleanName(r.get(MigrationField.PARENT_FULL_NAME));
 
         if (!primaryPhone.isBlank() && e164.isEmpty()) {
-            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, "Unreadable parent phone: " + primaryPhone));
+            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, MigrationMessage.PARENT_PHONE_UNREADABLE.msg("value", primaryPhone)));
             return null;
         }
         if (!email.isEmpty() && !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
-            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, "Invalid parent email: " + email));
+            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, MigrationMessage.PARENT_EMAIL_INVALID.msg("value", email)));
             return null;
         }
 
@@ -638,9 +682,10 @@ public class MigrationEngine {
             // thường gặp — user phải thấy ngay ở preview thay vì bất ngờ sau khi ghi.
             String existingName = s.parentNameById.get(existing);
             boolean nameDiffers = existingName != null && !parentName.isEmpty() && !existingName.trim().equalsIgnoreCase(parentName);
-            String msg = "Linked to existing parent" + (existingName == null || existingName.isBlank() ? "" : " \"" + existingName.trim() + "\"")
-                    + " (same " + matchedBy + ")"
-                    + (nameDiffers ? " - name in file \"" + parentName + "\" was NOT applied." : ".");
+            String quotedExisting = existingName == null || existingName.isBlank() ? "" : "\"" + existingName.trim() + "\"";
+            MigrationMessage.Msg msg = nameDiffers
+                    ? MigrationMessage.PARENT_LINKED_NAME_DIFFERS.msg("existing", quotedExisting, "by", matchedBy, "fileName", parentName)
+                    : MigrationMessage.PARENT_LINKED.msg("existing", quotedExisting, "by", matchedBy);
             out.add(created(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.LINK, parentName.isEmpty() ? studentName : parentName, msg), "PARENT", existing));
             recordExternal(s, MigrationEntity.PARENT, pExt, "PARENT", existing);
             return new ParentRef(existing, "id:" + existing);
@@ -649,27 +694,27 @@ public class MigrationEngine {
         // Trong file (preview) đã "tạo" PH này ở dòng trước?
         String natural = e164.map(p -> "p:" + p).orElse(!email.isEmpty() ? "e:" + email : (!pExt.isEmpty() ? "x:" + pExt : null));
         if (natural == null) {
-            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, "Parent phone or email is required."));
+            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, MigrationMessage.PARENT_CONTACT_REQUIRED.msg()));
             return null;
         }
         String ref = s.previewParentRef.get(natural);
         if (ref == null && e164.isPresent() && !email.isEmpty()) ref = s.previewParentRef.get("e:" + email);
         if (ref != null) {
-            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.LINK, parentName, "Same parent as an earlier row."));
+            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.LINK, parentName, MigrationMessage.PARENT_SAME_AS_EARLIER.msg()));
             return new ParentRef(-1, ref);
         }
 
         if (parentName.isEmpty()) {
-            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, "Parent name is required to create a new parent."));
+            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, MigrationMessage.PARENT_NAME_REQUIRED.msg()));
             return null;
         }
         String username = !email.isEmpty() ? email : e164.orElse(null);
         if (username == null) {
-            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, "Parent phone or email is required."));
+            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, studentName, MigrationMessage.PARENT_CONTACT_REQUIRED.msg()));
             return null;
         }
         if (s.takenUsernames.contains(username)) {
-            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, parentName, "Login '" + username + "' is already used by another account in the system."));
+            out.add(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.ERROR, parentName, MigrationMessage.LOGIN_TAKEN.msg("username", username)));
             return null;
         }
 
@@ -688,7 +733,7 @@ public class MigrationEngine {
         if (!pExt.isEmpty()) s.parentByExt.put(pExt, id);
         s.takenUsernames.add(username);
         out.add(created(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.CREATE, parentName,
-                email.isEmpty() ? "New parent — activation code to print." : "New parent — activation email sent."), "PARENT", id));
+                email.isEmpty() ? MigrationMessage.PARENT_NEW_CODE.msg() : MigrationMessage.PARENT_NEW_EMAIL.msg()), "PARENT", id));
         return new ParentRef(id, s.commit ? "id:" + id : newRef);
     }
 
@@ -721,11 +766,11 @@ public class MigrationEngine {
         String phone = phones.isEmpty() ? "" : MigrationNormalizer.restoreTrunkZero(phones.get(0), s.country);
         Optional<String> e164 = phone.isBlank() ? Optional.empty() : PhoneCanonicalizer.toE164(phone, s.country);
         String email = r.get(MigrationField.PARENT_EMAIL).trim().toLowerCase();
-        if (parentName.isEmpty()) { out.add(row(s, r, MigrationEntity.LEAD, MigrationRow.Status.ERROR, null, "Lead needs a parent name.")); return; }
-        if (e164.isEmpty() && email.isEmpty()) { out.add(row(s, r, MigrationEntity.LEAD, MigrationRow.Status.ERROR, parentName, "Lead needs a phone or email.")); return; }
+        if (parentName.isEmpty()) { out.add(row(s, r, MigrationEntity.LEAD, MigrationRow.Status.ERROR, null, MigrationMessage.LEAD_NAME_REQUIRED.msg())); return; }
+        if (e164.isEmpty() && email.isEmpty()) { out.add(row(s, r, MigrationEntity.LEAD, MigrationRow.Status.ERROR, parentName, MigrationMessage.LEAD_CONTACT_REQUIRED.msg())); return; }
         if (e164.isPresent() && (s.leadPhones.contains(e164.get()) || s.parentByPhone.containsKey(e164.get()))) {
             out.add(row(s, r, MigrationEntity.LEAD, MigrationRow.Status.DUPLICATE, parentName,
-                    s.parentByPhone.containsKey(e164.get()) ? "Phone already belongs to an enrolled parent." : "Lead with this phone already exists."));
+                    s.parentByPhone.containsKey(e164.get()) ? MigrationMessage.LEAD_DUP_PARENT.msg() : MigrationMessage.LEAD_DUP_LEAD.msg()));
             return;
         }
         Integer id = -1;
@@ -751,6 +796,6 @@ public class MigrationEngine {
             id = lead.getId();
         }
         e164.ifPresent(s.leadPhones::add);
-        out.add(created(row(s, r, MigrationEntity.LEAD, MigrationRow.Status.CREATE, parentName, "New lead."), "LEAD", id));
+        out.add(created(row(s, r, MigrationEntity.LEAD, MigrationRow.Status.CREATE, parentName, MigrationMessage.LEAD_NEW.msg()), "LEAD", id));
     }
 }

@@ -237,7 +237,69 @@ class MigrationEngineTest {
         assertThat(parents.get(0).getTargetId()).isEqualTo(42);
     }
 
+    // ───────────────────────── mã lỗi ─────────────────────────
+
+    @Test
+    void errorRowsCarryCodeAndParams_notJustAnEnglishSentence() throws IOException {
+        byte[] file = studentFile(
+                new String[]{"Họ tên học viên", "Ngày sinh", "Tên phụ huynh", "SĐT phụ huynh"},
+                new String[]{"Bé A", "15/03/2016", "Phụ huynh A", ""},              // thiếu SĐT/email PH
+                new String[]{"Bé B", "không phải ngày", "Phụ huynh B", "0900000002"}, // ngày sinh không đọc được
+                new String[]{"Bé C", "15/03/2016", "Phụ huynh C", "0900000003"});    // hợp lệ
+        List<SheetProfile> profiles = profile(file);
+        List<MigrationRow> rows = preview(file, profiles, MigrationHeaderMatcher.heuristic(profiles));
+
+        MigrationRow noContact = rows.stream().filter(r -> "PARENT_CONTACT_REQUIRED".equals(r.getCode())).findFirst().orElseThrow();
+        assertThat(noContact.getStatus()).isEqualTo(MigrationRow.Status.ERROR);
+        assertThat(noContact.getMessage()).isEqualTo("Parent phone or email is required.");
+        assertThat(noContact.getParamsJson()).isNull();
+
+        MigrationRow badDob = rows.stream().filter(r -> "STUDENT_DOB_UNREADABLE".equals(r.getCode())).findFirst().orElseThrow();
+        assertThat(badDob.getMessage()).isEqualTo("Unreadable date of birth: không phải ngày");
+        assertThat(badDob.getParamsJson()).isEqualTo("{\"value\":\"không phải ngày\"}");
+
+        // Dòng hợp lệ cũng có mã: FE không phải đoán từ câu chữ.
+        assertThat(rows).allSatisfy(r -> assertThat(r.getCode()).isNotBlank());
+        assertThat(rows).filteredOn(r -> r.getStatus() == MigrationRow.Status.ERROR).hasSize(2);
+    }
+
+    @Test
+    void parentLinkedByPhone_namesTheMatchedParentAndWhyInParams() throws IOException {
+        Parent existing = Parent.builder().partnerId(ROOT).fullName("Vũ Văn Tài").phone("0905000001").build();
+        existing.setId(42);
+        when(parentRepository.findByPartnerId(ROOT)).thenReturn(List.of(existing));
+        byte[] file = studentFile(
+                new String[]{"Họ tên học viên", "Tên phụ huynh", "SĐT phụ huynh"},
+                new String[]{"Bé A", "Một Cái Tên Khác", "0905000001"});
+        List<SheetProfile> profiles = profile(file);
+        List<MigrationRow> rows = preview(file, profiles, MigrationHeaderMatcher.heuristic(profiles));
+
+        MigrationRow linked = byEntity(rows, "PARENT").get(0);
+        assertThat(linked.getCode()).isEqualTo("PARENT_LINKED_NAME_DIFFERS");
+        assertThat(linked.getParamsJson()).contains("\"existing\":\"\\\"Vũ Văn Tài\\\"\"").contains("\"by\":\"phone\"")
+                .contains("\"fileName\":\"Một Cái Tên Khác\"");
+        assertThat(linked.getMessage()).isEqualTo(
+                "Linked to existing parent \"Vũ Văn Tài\" (same phone) - name in file \"Một Cái Tên Khác\" was NOT applied.");
+    }
+
     // ───────────────────────── helpers ─────────────────────────
+
+    /** File 1 sheet: header + các dòng dữ liệu (chuỗi) — đủ để dựng tình huống lỗi từng dòng. */
+    private static byte[] studentFile(String[] headers, String[]... rows) {
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook()) {
+            org.apache.poi.ss.usermodel.Sheet sheet = wb.createSheet("HS");
+            String[][] all = new String[rows.length + 1][];
+            all[0] = headers;
+            System.arraycopy(rows, 0, all, 1, rows.length);
+            for (int i = 0; i < all.length; i++) {
+                org.apache.poi.ss.usermodel.Row row = sheet.createRow(i);
+                for (int c = 0; c < all[i].length; c++) row.createCell(c).setCellValue(all[i][c]);
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) { throw new IllegalStateException(e); }
+    }
 
     private static List<SheetProfile> profile(byte[] file) throws IOException {
         try (Workbook wb = MigrationWorkbook.open(file, "f.xlsx")) {

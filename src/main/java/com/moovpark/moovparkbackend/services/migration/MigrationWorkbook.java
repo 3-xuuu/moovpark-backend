@@ -63,12 +63,18 @@ public final class MigrationWorkbook {
         return fmt.formatCellValue(c).trim();
     }
 
+    static boolean isTemplateGuide(String sheetName) {
+        return MigrationTemplate.GUIDE_SHEET_VI.equals(sheetName) || MigrationTemplate.GUIDE_SHEET_EN.equals(sheetName);
+    }
+
     /** Profile mọi sheet có dữ liệu. */
     public static List<SheetProfile> profile(Workbook wb) {
         DataFormatter fmt = new DataFormatter();
         List<SheetProfile> out = new ArrayList<>();
         for (int s = 0; s < wb.getNumberOfSheets(); s++) {
             Sheet sheet = wb.getSheetAt(s);
+            // Sheet Hướng dẫn của file mẫu do chính MoovPark sinh ra: chỉ là chữ giải thích, không phải dữ liệu.
+            if (isTemplateGuide(sheet.getSheetName())) continue;
             int headerRow = detectHeaderRow(sheet, fmt);
             if (headerRow < 0) continue;
             Row h = sheet.getRow(headerRow);

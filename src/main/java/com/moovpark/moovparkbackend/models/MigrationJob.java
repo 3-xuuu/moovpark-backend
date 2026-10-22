@@ -71,6 +71,10 @@ public class MigrationJob {
     @Column(name = "progress_total", nullable = false)
     private int progressTotal;
 
+    /** JSON {entity: {done, total}} — tiến độ ghi theo loại dữ liệu; null khi chưa chạy. */
+    @Column(name = "progress_json", columnDefinition = "TEXT")
+    private String progressJson;
+
     @Column(name = "error_message", columnDefinition = "TEXT")
     private String errorMessage;
 

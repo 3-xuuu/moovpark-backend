@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.MigrationJob;
 import com.moovpark.moovparkbackend.models.MigrationMapping;
 import com.moovpark.moovparkbackend.models.MigrationRow;
+import com.moovpark.moovparkbackend.models.MigrationRowEdit;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
@@ -24,6 +25,7 @@ import com.moovpark.moovparkbackend.repositories.ExternalReferenceRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.MigrationJobRepository;
 import com.moovpark.moovparkbackend.repositories.MigrationMappingRepository;
+import com.moovpark.moovparkbackend.repositories.MigrationRowEditRepository;
 import com.moovpark.moovparkbackend.repositories.MigrationRowRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassScanLogRepository;
@@ -70,6 +72,11 @@ import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.EnumMap;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -98,6 +105,7 @@ public class MigrationServiceImpl implements MigrationService {
 
     private final MigrationJobRepository jobRepository;
     private final MigrationRowRepository rowRepository;
+    private final MigrationRowEditRepository rowEditRepository;
     private final MigrationMappingRepository mappingRepository;
     private final ExternalReferenceRepository externalReferenceRepository;
     private final MigrationEngine engine;
@@ -137,11 +145,17 @@ public class MigrationServiceImpl implements MigrationService {
     @Override
     public List<FieldInfo> fields() {
         List<FieldInfo> out = new ArrayList<>();
-        for (MigrationField f : MigrationField.values()) out.add(new FieldInfo(f.key, f.entity.name(), f.labelVi, f.labelEn));
+        for (MigrationField f : MigrationField.values()) out.add(new FieldInfo(f.key, f.entity.name(), f.labelVi, f.labelEn,
+                MigrationRequirements.requiredFor(f.key), MigrationRequirements.recommendedFor(f.key)));
         return out;
     }
 
     // ═══════════════════════════ Create / read ═══════════════════════════
+
+    @Override
+    public byte[] template(String lang) {
+        return MigrationTemplate.build(lang);
+    }
 
     @Override
     @Transactional
@@ -270,6 +284,38 @@ public class MigrationServiceImpl implements MigrationService {
                         readJson(j.getSummaryJson(), Summary.class), j.getCreatedAt(), j.getFinishedAt())).toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Page<JobItem> jobHistory(CallerContext ctx, MigrationJob.Status status, int page, int size) {
+        requireRootAdmin(ctx);
+        PageRequest pr = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 100)));
+        Page<MigrationJob> found = status == null
+                ? jobRepository.findAllByRootPartnerIdOrderByCreatedAtDesc(ctx.rootId(), pr)
+                : jobRepository.findAllByRootPartnerIdAndStatusOrderByCreatedAtDesc(ctx.rootId(), status, pr);
+        return found.map(j -> new JobItem(j.getId(), j.getStatus(), j.getFileName(), j.getSourceSystem(), j.getBranchId(),
+                readJson(j.getSummaryJson(), Summary.class), j.getCreatedAt(), j.getFinishedAt()));
+    }
+
+    /** Trạng thái chưa ghi gì vào hệ thống — xoá an toàn. */
+    private static final java.util.Set<MigrationJob.Status> DELETABLE = java.util.Set.of(
+            MigrationJob.Status.DRAFT, MigrationJob.Status.MAPPED, MigrationJob.Status.PREVIEWED);
+
+    @Override
+    @Transactional
+    public void deleteJob(Long jobId, CallerContext ctx) {
+        requireRootAdmin(ctx);
+        MigrationJob job = load(jobId, ctx);
+        if (!DELETABLE.contains(job.getStatus())) {
+            throw new BusinessException("Only a migration that has not imported anything yet can be deleted.");
+        }
+        rowRepository.deleteAllByJobId(job.getId()); // chỉnh sửa theo dòng đi theo job (ON DELETE CASCADE)
+        if (job.getStoragePath() != null) {
+            try { Files.deleteIfExists(Paths.get(job.getStoragePath())); }
+            catch (IOException e) { log.warn("Could not delete stored file of job {}: {}", job.getId(), e.getMessage()); } // dọn nền sẽ xoá sau
+        }
+        jobRepository.delete(job);
+    }
+
     // ═══════════════════════════ Mapping / preview ═══════════════════════════
 
     @Override
@@ -314,8 +360,9 @@ public class MigrationServiceImpl implements MigrationService {
         List<SheetProfile> profiles = readJson(job.getSheetsJson(), new TypeReference<List<SheetProfile>>() {});
         Mapping mapping = readJson(job.getMappingJson(), Mapping.class);
         List<ParsedRow> rows;
+        Map<String, Map<MigrationField, String>> edits = loadEdits(job.getId());
         try (Workbook wb = openStored(job)) {
-            rows = engine.parse(profiles, mapping, wb);
+            rows = engine.parse(profiles, mapping, wb, edits);
         } catch (IOException e) {
             throw new BusinessException("Stored file is no longer available — upload it again.");
         }
@@ -361,6 +408,7 @@ public class MigrationServiceImpl implements MigrationService {
         job.setStartedAt(LocalDateTime.now());
         job.setHeartbeatAt(LocalDateTime.now());
         job.setProgressDone(0);
+        job.setProgressJson(null);
         job.setErrorMessage(null);
         jobRepository.saveAndFlush(job);
         // Never start the worker before RUNNING is durably committed. Starting it
@@ -402,11 +450,17 @@ public class MigrationServiceImpl implements MigrationService {
             List<SheetProfile> profiles = readJson(job.getSheetsJson(), new TypeReference<List<SheetProfile>>() {});
             Mapping mapping = readJson(job.getMappingJson(), Mapping.class);
             List<ParsedRow> rows;
+            Map<String, Map<MigrationField, String>> edits = tx.execute(s -> loadEdits(jobId));
             try (Workbook wb = openStored(job)) {
-                rows = engine.parse(profiles, mapping, wb);
+                rows = engine.parse(profiles, mapping, wb, edits);
             }
             State state = tx.execute(s -> { State st = engine.newState(job, true); engine.preloadUsernames(st, rows); return st; });
             tx.execute(s -> rowRepository.deleteByJobIdAndPhase(jobId, MigrationRow.Phase.COMMIT));
+            // Tiến độ theo loại dữ liệu (entity → {done, total}). Các dòng đã sắp GV → lớp → HS → lead nên thứ tự chèn cũng là
+            // thứ tự được xử lý; FE hiển thị đúng thứ tự đó.
+            Map<String, int[]> progressByEntity = new LinkedHashMap<>();
+            for (ParsedRow pr : rows) progressByEntity.computeIfAbsent(pr.entity().name(), k -> new int[2])[1]++;
+            tx.execute(s -> { jobRepository.findById(jobId).ifPresent(j -> { j.setProgressJson(progressJson(progressByEntity)); jobRepository.save(j); }); return null; });
             Summary summary = new Summary();
             summary.totalRows = rows.size();
             // Cùng cách tính với preview: summary_json COMMIT đè lên bản preview, nên phải mang theo
@@ -434,19 +488,19 @@ public class MigrationServiceImpl implements MigrationService {
                         res = tx.execute(s -> engine.process(state, r, summary));
                     } catch (RuntimeException ex) {
                         if (job.isStrict()) throw ex;
-                        res = List.of(MigrationRow.builder().jobId(jobId).phase(MigrationRow.Phase.COMMIT)
-                                .sheet(r.sheet()).rowNo(r.rowNo()).entityType(r.entity().name())
-                                .status(MigrationRow.Status.ERROR).message(ex.getMessage()).build());
+                        res = List.of(engine.unexpectedErrorRow(jobId, MigrationRow.Phase.COMMIT, r, ex));
                         summary.inc(r.entity(), "ERROR");
                     }
                     final List<MigrationRow> toSave = res;
                     tx.execute(s -> rowRepository.saveAll(toSave));
                     totals.accumulate(summary, r, res);
+                    progressByEntity.get(r.entity().name())[0]++;
                 }
                 done += chunk.size();
                 final int progress = done;
                 tx.execute(s -> { jobRepository.findById(jobId).ifPresent(j -> {
                     j.setProgressDone(progress);
+                    j.setProgressJson(progressJson(progressByEntity));
                     j.setHeartbeatAt(LocalDateTime.now());
                     jobRepository.save(j);
                 }); return null; });
@@ -484,42 +538,265 @@ public class MigrationServiceImpl implements MigrationService {
         }
     }
 
-    // ═══════════════════════════ Rows / annotated ═══════════════════════════
+    // ═══════════════════════════ Fix a row in place ═══════════════════════════
 
-    @Override
-    @Transactional(readOnly = true)
-    public Page<MigrationRow> rows(Long jobId, MigrationRow.Phase phase, MigrationRow.Status status, int page, int size, CallerContext ctx) {
-        requireRootAdmin(ctx);
-        MigrationJob job = load(jobId, ctx);
-        PageRequest pr = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 500)));
-        MigrationRow.Phase ph = phase == null ? (job.getStatus() == MigrationJob.Status.DONE || job.getStatus() == MigrationJob.Status.FAILED
-                ? MigrationRow.Phase.COMMIT : MigrationRow.Phase.PREVIEW) : phase;
-        return status == null ? rowRepository.findByJobIdAndPhaseOrderByIdAsc(job.getId(), ph, pr)
-                : rowRepository.findByJobIdAndPhaseAndStatusOrderByIdAsc(job.getId(), ph, status, pr);
+    private static final int MAX_EDIT_FIELDS = 60;
+    private static final int MAX_EDIT_VALUE_LENGTH = 500;
+
+    /** Chỉnh sửa của job, khoá theo {@link MigrationEngine#editKey}. */
+    private Map<String, Map<MigrationField, String>> loadEdits(Long jobId) {
+        Map<String, Map<MigrationField, String>> out = new HashMap<>();
+        for (MigrationRowEdit e : rowEditRepository.findByJobId(jobId)) {
+            Map<String, String> raw = readJson(e.getValuesJson(), new TypeReference<Map<String, String>>() {});
+            if (raw == null) continue;
+            Map<MigrationField, String> typed = new EnumMap<>(MigrationField.class);
+            raw.forEach((k, v) -> {
+                MigrationField f = MigrationField.fromKey(k);
+                if (f != null) typed.put(f, v == null ? "" : v);
+            });
+            out.put(MigrationEngine.editKey(e.getSheet(), e.getRowNo()), typed);
+        }
+        return out;
+    }
+
+    private static void requireFixable(MigrationJob job) {
+        if (job.getStatus() != MigrationJob.Status.PREVIEWED) {
+            throw new BusinessException("Rows can only be fixed while the migration is waiting to be imported.");
+        }
+    }
+
+    /** Đọc lại cả file theo mapping + chỉnh sửa hiện có rồi lấy đúng dòng (sheet, rowNo). */
+    private ParsedRow findParsedRow(MigrationJob job, Mapping mapping, Map<String, Map<MigrationField, String>> edits,
+                                    String sheet, int rowNo) {
+        List<SheetProfile> profiles = readJson(job.getSheetsJson(), new TypeReference<List<SheetProfile>>() {});
+        List<ParsedRow> rows;
+        try (Workbook wb = openStored(job)) {
+            rows = engine.parse(profiles, mapping, wb, edits);
+        } catch (IOException e) {
+            throw new BusinessException("Stored file is no longer available — upload it again.");
+        }
+        String sheetKey = sheet == null ? "" : sheet;
+        return rows.stream()
+                .filter(r -> r.rowNo() == rowNo && (r.sheet() == null ? "" : r.sheet()).equals(sheetKey))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("This row is not part of the import."));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] annotatedFile(Long jobId, CallerContext ctx) {
+    public EditableRow sourceRow(Long jobId, String sheet, int rowNo, CallerContext ctx) {
         requireRootAdmin(ctx);
         MigrationJob job = load(jobId, ctx);
-        MigrationRow.Phase ph = job.getStatus() == MigrationJob.Status.DONE || job.getStatus() == MigrationJob.Status.FAILED
+        requireFixable(job);
+        Mapping mapping = readJson(job.getMappingJson(), Mapping.class);
+        Map<String, Map<MigrationField, String>> edits = loadEdits(job.getId());
+        ParsedRow row = findParsedRow(job, mapping, edits, sheet, rowNo);
+
+        // Trường cần sửa theo đúng lỗi của dòng — hiện trước, kể cả khi file không có cột đó (vd chỉ có SĐT, thiếu email).
+        Set<String> keys = new LinkedHashSet<>();
+        for (MigrationRow r : rowRepository.findByJobIdAndPhaseAndSheetAndRowNoOrderByIdAsc(job.getId(), MigrationRow.Phase.PREVIEW, row.sheet(), rowNo)) {
+            if (r.getStatus() != MigrationRow.Status.ERROR || r.getCode() == null) continue;
+            try { keys.addAll(MigrationMessage.valueOf(r.getCode()).fixFields()); } catch (IllegalArgumentException ignored) { /* mã đã bị xoá khỏi enum */ }
+        }
+        Set<String> focus = new HashSet<>(keys);
+        SheetMapping sm = mapping.sheets.get(row.sheet());
+        if (sm != null) {
+            // Cột theo thứ tự trong file, rồi tới hằng số cả sheet.
+            sm.columns.entrySet().stream()
+                    .sorted(Comparator.comparingInt(e -> Integer.parseInt(e.getKey())))
+                    .forEach(e -> keys.add(e.getValue()));
+            keys.addAll(sm.constants.keySet());
+        }
+        Map<MigrationField, String> edited = edits.getOrDefault(MigrationEngine.editKey(row.sheet(), rowNo), Map.of());
+        List<EditableField> fields = new ArrayList<>();
+        for (String key : keys) {
+            MigrationField f = MigrationField.fromKey(key);
+            if (f == null) continue;
+            fields.add(new EditableField(f.key, f.entity.name(), f.labelVi, f.labelEn, row.get(f), focus.contains(key), edited.containsKey(f)));
+        }
+        return new EditableRow(row.sheet(), rowNo, row.entity().name(), fields);
+    }
+
+    @Override
+    @Transactional
+    public RowFixResult fixRow(Long jobId, String sheet, int rowNo, Map<String, String> values, CallerContext ctx) {
+        requireRootAdmin(ctx);
+        MigrationJob job = load(jobId, ctx);
+        requireFixable(job);
+        if (values == null || values.isEmpty()) throw new BusinessException("Nothing to change.");
+        if (values.size() > MAX_EDIT_FIELDS) throw new BusinessException("Too many fields.");
+        Map<MigrationField, String> change = new EnumMap<>(MigrationField.class);
+        for (Map.Entry<String, String> e : values.entrySet()) {
+            MigrationField f = MigrationField.fromKey(e.getKey());
+            if (f == null) throw new BusinessException("Unknown target field: " + e.getKey());
+            String v = e.getValue() == null ? "" : e.getValue();
+            if (v.length() > MAX_EDIT_VALUE_LENGTH) throw new BusinessException("Value is too long.");
+            change.put(f, v);
+        }
+
+        Mapping mapping = readJson(job.getMappingJson(), Mapping.class);
+        Map<String, Map<MigrationField, String>> edits = loadEdits(job.getId());
+        ParsedRow before = findParsedRow(job, mapping, edits, sheet, rowNo);
+        String sheetKey = before.sheet() == null ? "" : before.sheet();
+
+        // Lưu chỉnh sửa (gộp với lần sửa trước của cùng dòng).
+        Map<MigrationField, String> merged = new EnumMap<>(MigrationField.class);
+        merged.putAll(edits.getOrDefault(MigrationEngine.editKey(before.sheet(), rowNo), Map.of()));
+        merged.putAll(change);
+        Map<String, String> stored = new LinkedHashMap<>();
+        merged.forEach((f, v) -> stored.put(f.key, v));
+        MigrationRowEdit edit = rowEditRepository.findByJobIdAndSheetAndRowNo(job.getId(), sheetKey, rowNo)
+                .orElseGet(() -> MigrationRowEdit.builder().jobId(job.getId()).sheet(sheetKey).rowNo(rowNo).build());
+        edit.setValuesJson(writeJson(stored));
+        edit.setUpdatedAt(LocalDateTime.now());
+        rowEditRepository.save(edit);
+
+        // Kiểm lại ĐÚNG dòng này theo trạng thái hiện tại của trung tâm. Không thấy các dòng khác trong file nên một phụ huynh
+        // vừa "được tạo" ở dòng trên sẽ hiện CREATE thay vì LINK — chỉ sai lệch cách gọi tên, không che lỗi thật.
+        // Bản chạy thật (run) vẫn duyệt cả file nên kết quả cuối cùng nhất quán.
+        Map<MigrationField, String> values2 = new EnumMap<>(MigrationField.class);
+        values2.putAll(before.values());
+        MigrationEngine.applyEdit(values2, change);
+        MigrationEntity forced = MigrationEngine.parseEntity(mapping.sheets.get(before.sheet()) == null ? null : mapping.sheets.get(before.sheet()).entity);
+        MigrationEntity entity = forced != null ? forced : MigrationEngine.resolveEntity(values2);
+        ParsedRow after = entity == null ? null : new ParsedRow(before.sheet(), rowNo, entity, values2, before.extras(), before.dateOrder());
+
+        List<MigrationRow> oldRows = rowRepository.findByJobIdAndPhaseAndSheetAndRowNoOrderByIdAsc(job.getId(), MigrationRow.Phase.PREVIEW, before.sheet(), rowNo);
+        List<MigrationRow> newRows = List.of();
+        if (after != null) {
+            State state = engine.newState(job, false);
+            engine.preloadUsernames(state, List.of(after));
+            newRows = engine.process(state, after, new Summary());
+        }
+        rowRepository.deleteSourceRow(job.getId(), MigrationRow.Phase.PREVIEW, before.sheet(), rowNo);
+        List<MigrationRow> saved = rowRepository.saveAll(newRows);
+
+        // Summary: đếm lại theo bảng dòng (đúng ngay), tiền/buổi thì trừ phần cũ cộng phần mới của dòng này.
+        Summary summary = readJson(job.getSummaryJson(), Summary.class);
+        if (summary == null) summary = new Summary();
+        Totals totals = Totals.of(summary);
+        totals.apply(before, oldRows, -1);
+        if (after != null) totals.apply(after, saved, 1);
+        totals.applyTo(summary);
+        summary.byEntity = new HashMap<>();
+        summary.errors = 0;
+        summary.duplicates = 0;
+        for (Object[] c : rowRepository.countByEntityAndStatus(job.getId(), MigrationRow.Phase.PREVIEW)) {
+            String entityName = (String) c[0];
+            MigrationRow.Status status = (MigrationRow.Status) c[1];
+            int n = ((Number) c[2]).intValue();
+            summary.byEntity.computeIfAbsent(entityName, k -> new HashMap<>()).put(status.name(), n);
+            if (status == MigrationRow.Status.ERROR) summary.errors += n;
+            if (status == MigrationRow.Status.DUPLICATE) summary.duplicates += n;
+        }
+        job.setSummaryJson(writeJson(summary));
+        jobRepository.save(job);
+        return new RowFixResult(saved.stream().map(this::toView).toList(), summary);
+    }
+
+    // ═══════════════════════════ Rows / annotated ═══════════════════════════
+
+    /** Giá trị {@code code} trong API để chỉ các dòng cũ chưa có mã. */
+    static final String UNCLASSIFIED = "UNCLASSIFIED";
+
+    /** Pha mặc định: đã ghi/hỏng → COMMIT, còn lại → PREVIEW. */
+    private static MigrationRow.Phase defaultPhase(MigrationJob job) {
+        return job.getStatus() == MigrationJob.Status.DONE || job.getStatus() == MigrationJob.Status.FAILED
                 ? MigrationRow.Phase.COMMIT : MigrationRow.Phase.PREVIEW;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<RowView> rows(Long jobId, MigrationRow.Phase phase, MigrationRow.Status status, String code, int page, int size, CallerContext ctx) {
+        requireRootAdmin(ctx);
+        MigrationJob job = load(jobId, ctx);
+        PageRequest pr = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 500)));
+        MigrationRow.Phase ph = phase == null ? defaultPhase(job) : phase;
+        Page<MigrationRow> found;
+        if (code == null || code.isBlank()) {
+            found = status == null ? rowRepository.findByJobIdAndPhaseOrderByIdAsc(job.getId(), ph, pr)
+                    : rowRepository.findByJobIdAndPhaseAndStatusOrderByIdAsc(job.getId(), ph, status, pr);
+        } else if (UNCLASSIFIED.equals(code)) {
+            found = status == null ? rowRepository.findByJobIdAndPhaseAndCodeIsNullOrderByIdAsc(job.getId(), ph, pr)
+                    : rowRepository.findByJobIdAndPhaseAndStatusAndCodeIsNullOrderByIdAsc(job.getId(), ph, status, pr);
+        } else {
+            found = status == null ? rowRepository.findByJobIdAndPhaseAndCodeOrderByIdAsc(job.getId(), ph, code, pr)
+                    : rowRepository.findByJobIdAndPhaseAndStatusAndCodeOrderByIdAsc(job.getId(), ph, status, code, pr);
+        }
+        return found.map(this::toView);
+    }
+
+    private RowView toView(MigrationRow r) {
+        return new RowView(r.getId(), r.getJobId(), r.getPhase(), r.getSheet(), r.getRowNo(), r.getEntityType(), r.getStatus(),
+                r.getName(), r.getMessage(), r.getCode(), paramsOf(r), r.getTargetType(), r.getTargetId());
+    }
+
+    private Map<String, String> paramsOf(MigrationRow r) {
+        if (r.getParamsJson() == null || r.getParamsJson().isBlank()) return Map.of();
+        Map<String, String> params = readJson(r.getParamsJson(), new TypeReference<Map<String, String>>() {});
+        return params == null ? Map.of() : params;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ErrorSummary errorSummary(Long jobId, CallerContext ctx) {
+        requireRootAdmin(ctx);
+        MigrationJob job = load(jobId, ctx);
+        MigrationRow.Phase ph = defaultPhase(job);
+        List<ErrorGroup> groups = new ArrayList<>();
+        int total = 0;
+        for (Object[] row : rowRepository.countByCodeAndEntity(job.getId(), ph, MigrationRow.Status.ERROR)) {
+            String code = (String) row[0];
+            String entity = (String) row[1];
+            int count = ((Number) row[2]).intValue();
+            total += count;
+            List<MigrationRow> samples = code == null
+                    ? rowRepository.findTop3ByJobIdAndPhaseAndStatusAndCodeIsNullAndEntityTypeOrderByIdAsc(job.getId(), ph, MigrationRow.Status.ERROR, entity)
+                    : rowRepository.findTop3ByJobIdAndPhaseAndStatusAndCodeAndEntityTypeOrderByIdAsc(job.getId(), ph, MigrationRow.Status.ERROR, code, entity);
+            // Params/message của nhóm lấy từ dòng mẫu đầu: các dòng cùng mã cùng câu, chỉ khác giá trị — FE dùng để
+            // dịch tiêu đề nhóm ("thiếu SĐT phụ huynh"); nhóm có tham số riêng từng dòng (vd ngày sai) thì FE bỏ qua params.
+            MigrationRow first = samples.isEmpty() ? null : samples.get(0);
+            groups.add(new ErrorGroup(code, entity, count, first == null ? null : first.getMessage(),
+                    first == null ? Map.of() : paramsOf(first),
+                    samples.stream().map(m -> new ErrorSample(m.getSheet(), m.getRowNo(), m.getName())).toList()));
+        }
+        return new ErrorSummary(total, groups);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] annotatedFile(Long jobId, String lang, CallerContext ctx) {
+        requireRootAdmin(ctx);
+        MigrationJob job = load(jobId, ctx);
+        MigrationRow.Phase ph = defaultPhase(job);
         Map<String, Map<Integer, ExcelImportSupport.Annotation>> bySheet = new HashMap<>();
         for (MigrationRow r : rowRepository.findByJobIdAndPhaseOrderByIdAsc(job.getId(), ph)) {
             Map<Integer, ExcelImportSupport.Annotation> m = bySheet.computeIfAbsent(r.getSheet() == null ? "" : r.getSheet(), k -> new LinkedHashMap<>());
             ExcelImportSupport.Annotation prev = m.get(r.getRowNo());
             // Nhiều dòng kết quả / 1 dòng nguồn → giữ trạng thái xấu nhất + nối lý do.
             String status = worst(prev == null ? null : prev.status(), r.getStatus().name());
-            String msg = (prev == null ? "" : prev.message() + " | ") + r.getEntityType() + ": " + r.getMessage();
+            String msg = (prev == null ? "" : prev.message() + " | ") + MigrationLabels.entity(lang, r.getEntityType()) + ": " + messageFor(r, lang);
             m.put(r.getRowNo(), new ExcelImportSupport.Annotation(status, msg));
         }
         try (Workbook wb = openStored(job)) {
-            ExcelImportSupport.annotate(wb, bySheet, "Result", "Reason");
+            ExcelImportSupport.annotate(wb, bySheet, MigrationLabels.resultHeader(lang), MigrationLabels.reasonHeader(lang),
+                    status -> MigrationLabels.status(lang, status));
             return ExcelImportSupport.toBytes(wb, "Could not build the annotated file.");
         } catch (IOException e) {
             throw new BusinessException("Stored file is no longer available.");
         }
+    }
+
+    /** Câu theo ngôn ngữ file tải về; dòng cũ / mã lạ rơi về {@code message} đã lưu (tiếng Anh). */
+    private String messageFor(MigrationRow r, String lang) {
+        if (r.getCode() != null) {
+            try {
+                return MigrationMessage.valueOf(r.getCode()).text(lang, paramsOf(r));
+            } catch (IllegalArgumentException ignored) {
+                // mã đã bị xoá khỏi enum ở bản sau → dùng câu đã lưu
+            }
+        }
+        return r.getMessage();
     }
 
     /**
@@ -532,15 +809,41 @@ public class MigrationServiceImpl implements MigrationService {
         BigDecimal paid = BigDecimal.ZERO;
         int credits = 0;
 
+        /** Khởi tạo từ summary đã lưu — để cộng/trừ phần đóng góp của MỘT dòng mà không phải tính lại cả file. */
+        static Totals of(Summary summary) {
+            Totals t = new Totals();
+            t.due = parseDecimal(summary.totalDue);
+            t.paid = parseDecimal(summary.totalPaid);
+            t.credits = summary.totalCredits;
+            return t;
+        }
+
+        private static BigDecimal parseDecimal(String s) {
+            try { return s == null || s.isBlank() ? BigDecimal.ZERO : new BigDecimal(s); } catch (NumberFormatException e) { return BigDecimal.ZERO; }
+        }
+
         void accumulate(Summary summary, ParsedRow r, List<MigrationRow> res) {
             for (MigrationRow m : res) {
                 if (m.getStatus() == MigrationRow.Status.ERROR) summary.errors++;
                 if (m.getStatus() == MigrationRow.Status.DUPLICATE) summary.duplicates++;
-                if (m.getStatus() != MigrationRow.Status.CREATE) continue;
-                if ("BALANCE".equals(m.getEntityType())) due = due.add(MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_DUE)).filter(v -> v.signum() > 0).orElse(BigDecimal.ZERO));
-                if ("CREDITS".equals(m.getEntityType())) credits += Math.max(0, MigrationNormalizer.parseInt(r.get(MigrationField.CREDITS_REMAINING)).orElse(0));
             }
-            paid = paid.add(MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_PAID)).filter(v -> v.signum() > 0).orElse(BigDecimal.ZERO));
+            apply(r, res, 1);
+        }
+
+        /** Cộng (sign = 1) hoặc trừ (sign = -1) phần đóng góp của 1 dòng nguồn vào nợ / đã đóng / buổi còn. */
+        void apply(ParsedRow r, List<MigrationRow> res, int sign) {
+            BigDecimal rowDue = BigDecimal.ZERO;
+            int rowCredits = 0;
+            for (MigrationRow m : res) {
+                if (m.getStatus() != MigrationRow.Status.CREATE) continue;
+                if ("BALANCE".equals(m.getEntityType())) rowDue = rowDue.add(MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_DUE)).filter(v -> v.signum() > 0).orElse(BigDecimal.ZERO));
+                if ("CREDITS".equals(m.getEntityType())) rowCredits += Math.max(0, MigrationNormalizer.parseInt(r.get(MigrationField.CREDITS_REMAINING)).orElse(0));
+            }
+            BigDecimal rowPaid = MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_PAID)).filter(v -> v.signum() > 0).orElse(BigDecimal.ZERO);
+            BigDecimal factor = BigDecimal.valueOf(sign);
+            due = due.add(rowDue.multiply(factor));
+            paid = paid.add(rowPaid.multiply(factor));
+            credits += sign * rowCredits;
         }
 
         void applyTo(Summary summary) {
@@ -834,8 +1137,21 @@ public class MigrationServiceImpl implements MigrationService {
         return new JobDetail(j.getId(), j.getStatus(), j.isStrict(), j.getSourceSystem(), j.getBranchId(), j.getFileName(),
                 sheets,
                 readJson(j.getMappingJson(), Mapping.class), readJson(j.getSummaryJson(), Summary.class),
-                j.getProgressDone(), j.getProgressTotal(), j.getErrorMessage(),
+                j.getProgressDone(), j.getProgressTotal(), readProgress(j.getProgressJson()), j.getErrorMessage(),
                 j.getCreatedAt(), j.getStartedAt(), j.getFinishedAt(), j.getRolledBackAt());
+    }
+
+    private Map<String, EntityProgress> readProgress(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        Map<String, EntityProgress> out = readJson(json, new TypeReference<Map<String, EntityProgress>>() {});
+        return out == null ? Map.of() : out;
+    }
+
+    /** entity → {done, total} dạng JSON để lưu vào migration_jobs.progress_json. */
+    private String progressJson(Map<String, int[]> progress) {
+        Map<String, Map<String, Integer>> out = new LinkedHashMap<>();
+        progress.forEach((entity, v) -> out.put(entity, Map.of("done", v[0], "total", v[1])));
+        return writeJson(out);
     }
 
     private <T> T readJson(String json, Class<T> type) {

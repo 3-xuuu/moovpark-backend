@@ -44,8 +44,17 @@ public class MigrationRow {
 
     private String name;
 
+    /** Bản tiếng Anh của kết quả — dự phòng cho API cũ / file Excel; FE hiển thị theo {@link #code}. */
     @Column(columnDefinition = "TEXT")
     private String message;
+
+    /** Tên {@code MigrationMessage}. Null ở dòng ghi trước khi có cột này → FE dùng {@link #message}. */
+    @Column(length = 40)
+    private String code;
+
+    /** Tham số của {@link #code} dạng JSON object tên → giá trị; null nếu không có tham số. */
+    @Column(name = "params_json", columnDefinition = "TEXT")
+    private String paramsJson;
 
     /** Bản ghi MoovOS đã tạo/gắn — nguồn cho rollback + đối soát. */
     @Column(name = "target_type", length = 20)

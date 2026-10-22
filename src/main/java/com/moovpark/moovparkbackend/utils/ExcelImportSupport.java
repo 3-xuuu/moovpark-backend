@@ -248,6 +248,15 @@ public final class ExcelImportSupport {
      */
     public static void annotate(Workbook wb, Map<String, Map<Integer, Annotation>> bySheet,
                                 String resultLabel, String reasonLabel) {
+        annotate(wb, bySheet, resultLabel, reasonLabel, status -> status);
+    }
+
+    /**
+     * Như trên, nhưng chữ hiện ở cột «Ket qua» do {@code statusLabel} quyết định (vd dịch CREATE → "Tạo mới").
+     * Màu dòng vẫn theo tên enum gốc, nên đổi chữ hiển thị không làm mất tô màu.
+     */
+    public static void annotate(Workbook wb, Map<String, Map<Integer, Annotation>> bySheet,
+                                String resultLabel, String reasonLabel, java.util.function.Function<String, String> statusLabel) {
         CellStyle headerStyle = headerStyle(wb);
         CellStyle errorStyle = fill(wb, IndexedColors.ROSE);
         CellStyle dupStyle = fill(wb, IndexedColors.LIGHT_YELLOW);
@@ -266,7 +275,7 @@ public final class ExcelImportSupport {
                 int idx = a.getKey() - 1; // rowNumber 1-based → POI 0-based
                 Row row = sheet.getRow(idx);
                 if (row == null) row = sheet.createRow(idx);
-                row.createCell(resultCol).setCellValue(a.getValue().status());
+                row.createCell(resultCol).setCellValue(statusLabel.apply(a.getValue().status()));
                 row.createCell(reasonCol).setCellValue(a.getValue().message());
                 CellStyle style = "ERROR".equals(a.getValue().status()) ? errorStyle
                         : "DUPLICATE".equals(a.getValue().status()) ? dupStyle : null;
