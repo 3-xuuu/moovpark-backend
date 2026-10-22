@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 @PreAuthorize("hasRole('SYSTEM_ADMIN')")
 public class AdminLegacyTuitionCreditController {
     private final LegacyTuitionCreditService service;
+    private final com.moovpark.moovparkbackend.services.LegacyPointAllocationService allocationService;
     public record Confirmation(@NotBlank @Pattern(regexp = "[a-f0-9]{64}") String quoteHash) {}
 
     @GetMapping
@@ -39,5 +40,13 @@ public class AdminLegacyTuitionCreditController {
     @GetMapping("/{topupId}/point-history")
     public LegacyTuitionCreditService.PointHistory pointHistory(@PathVariable Integer rootId,@PathVariable Integer topupId) {
         return service.pointHistory(rootId,topupId);
+    }
+
+    @PostMapping("/{topupId}/allocation-reviews")
+    public com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Snapshot allocationReview(
+            @PathVariable Integer rootId,@PathVariable Integer topupId,
+            @Valid @RequestBody com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Request request,
+            @AuthenticationPrincipal User user) {
+        return allocationService.review(rootId,topupId,request,user.getId());
     }
 }

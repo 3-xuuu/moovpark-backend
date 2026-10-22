@@ -85,4 +85,40 @@ class LegacyPaidPointAccountingTest {
         var second=LegacyTuitionCreditService.conversionAmount(new BigDecimal("1001"),"VND",100,60,40,first);
         assertThat(first).isEqualByComparingTo("600");assertThat(second).isEqualByComparingTo("401");
     }
+
+    private List<PointLedgerEntry> mixed() {
+        return List.of(topup(),row(2,PointLedgerEntryType.TOPUP,100,200,11),row(3,PointLedgerEntryType.REDEEM,-80,120,50));
+    }
+    private LegacyPaidPointAccounting.Result reviewed(int balance,List<PointLedgerEntry> rows,Map<Integer,Map<Integer,Integer>> reviews) {
+        return LegacyPaidPointAccounting.replay(PointWallet.builder().id(20).paidBalance(balance).build(),rows,reviews);
+    }
+    @Test void reviewedMixedDebitUsesAttestedSourcesWithoutFifo() {
+        var result=reviewed(120,mixed(),Map.of(3,Map.of(10,30,11,50)));
+        assertThat(result.complete()).isTrue();assertThat(result.remainingByTopup()).containsEntry(10,70).containsEntry(11,50);
+    }
+    @Test void voidRestoresExactlyReviewedSourcesDespiteLaterTopup() {
+        var rows=new ArrayList<>(mixed());rows.add(row(4,PointLedgerEntryType.TOPUP,100,220,12));
+        rows.add(row(5,PointLedgerEntryType.REDEEM_VOID,80,300,50));
+        var result=reviewed(300,rows,Map.of(3,Map.of(10,30,11,50)));
+        assertThat(result.remainingByTopup()).containsEntry(10,100).containsEntry(11,100).containsEntry(12,100);
+    }
+    @Test void reviewedQuantityMustMatchDebitAndAvailableSource() {
+        assertThat(reviewed(120,mixed(),Map.of(3,Map.of(10,79))).reason()).isEqualTo("POINT_REVIEW_ALLOCATION_MISMATCH");
+        assertThat(reviewed(120,mixed(),Map.of(3,Map.of(12,80))).reason()).isEqualTo("POINT_REVIEW_ALLOCATION_MISMATCH");
+        assertThat(reviewed(120,mixed(),Map.of(3,Map.of(10,-1,11,81))).reason()).isEqualTo("POINT_REVIEW_ALLOCATION_MISMATCH");
+    }
+    @Test void reviewingOneDebitExposesNextAmbiguityWithoutGuessing() {
+        var rows=new ArrayList<>(mixed());rows.add(row(4,PointLedgerEntryType.REDEEM,-20,100,51));
+        var result=reviewed(100,rows,Map.of(3,Map.of(10,30,11,50)));
+        assertThat(result.reason()).isEqualTo("POINT_LOT_ALLOCATION_REQUIRED");assertThat(result.entryId()).isEqualTo(4);
+        assertThat(result.availableAtEntry()).containsEntry(10,70).containsEntry(11,50);
+    }
+    @Test void reviewedRefundIsNotRestoredAsOrderCancellation() {
+        var rows=List.of(topup(),row(2,PointLedgerEntryType.TOPUP,100,200,11),row(3,PointLedgerEntryType.REFUND,-80,120,50),
+                row(4,PointLedgerEntryType.REDEEM_VOID,80,200,50));
+        assertThat(reviewed(200,rows,Map.of(3,Map.of(10,30,11,50))).reason()).isEqualTo("POINT_RETURN_SOURCE_MISMATCH");
+    }
+    @Test void reviewForUnrelatedEntryCannotBeIgnored() {
+        assertThat(reviewed(100,List.of(topup()),Map.of(1,Map.of(10,100))).reason()).isEqualTo("POINT_REVIEW_ALLOCATION_MISMATCH");
+    }
 }

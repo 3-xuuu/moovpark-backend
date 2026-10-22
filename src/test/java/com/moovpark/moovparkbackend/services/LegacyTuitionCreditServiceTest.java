@@ -26,6 +26,7 @@ class LegacyTuitionCreditServiceTest {
     @Mock RevenueLedgerRepository revenue; @Mock TuitionCreditEntryRepository credits;
     @Mock TuitionCreditAccountRepository accounts; @Mock LegacyTuitionCreditMigrationRepository migrations;
     @Mock LegacyTuitionCreditConversionRepository conversions;
+    @Mock LegacyPointAllocationReviewRepository allocationReviews;
     @Mock PointWalletService walletService; @Mock EntityManager entityManager;
     @InjectMocks LegacyTuitionCreditService service;
     BigDecimal amount = new BigDecimal("10.01");
@@ -190,5 +191,17 @@ class LegacyTuitionCreditServiceTest {
         wallet.setRootPartnerId(2);
         assertThatThrownBy(() -> service.pointHistory(1,10)).isInstanceOf(ResourceNotFoundException.class);
         verifyNoInteractions(points);
+    }
+    @Test void reviewedMixedDebitAllowsOnlyRemainingCreditToMove() {
+        wallet.setPaidBalance(120);
+        when(points.findByWalletIdOrderByIdAsc(20)).thenReturn(List.of(point(1,PointLedgerEntryType.TOPUP,100,100,10),
+                point(2,PointLedgerEntryType.TOPUP,100,200,11),point(3,PointLedgerEntryType.REDEEM,-80,120,500)));
+        when(allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(20)).thenReturn(List.of(
+                LegacyPointAllocationReview.builder().debitLedgerId(3).sourceTopupId(10).points(30).evidenceRef("receipt").build(),
+                LegacyPointAllocationReview.builder().debitLedgerId(3).sourceTopupId(11).points(50).evidenceRef("receipt").build()));
+        var quote=service.preview(1,10);assertThat(quote.status()).isEqualTo("READY");
+        assertThat(quote.points()).isEqualTo(70);assertThat(quote.amount()).isEqualByComparingTo("7.00");
+        service.migrate(1,10,quote.quoteHash(),99);
+        verify(walletService).migrateTuitionCredit(20,70,10,99,"tuition-credit-part-10-3");
     }
 }

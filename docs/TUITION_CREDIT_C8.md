@@ -1,6 +1,6 @@
 # C8 — Tín dụng học phí riêng
 
-Bản lõi backend ngày 2026-10-22, commit `d1642426`, nhánh `audit/sprint1-p0`, migration V94 nối nền V93. Cập nhật V96/V97 trong working tree: đối soát CREDIT lịch sử, chuyển khoản chưa bị tiêu và phần còn lại có nguồn điểm xác định được. Trạng thái: **đang làm**. Thứ tự làm tiếp được theo dõi tại [kế hoạch audit, mục 7](BUSINESS_AUDIT_2026-10-19.md#kế-hoạch-tiếp-theo-sau-c8v94).
+Bản lõi backend ngày 2026-10-22, commit `d1642426`, nhánh `audit/sprint1-p0`, migration V94 nối nền V93. V96/V97 đã commit `9b16082a`: đối soát CREDIT lịch sử và chuyển phần còn lại có nguồn xác định. Bản tiếp V98 thêm chứng cứ phân bổ cho giao dịch tiêu điểm trộn nguồn. Trạng thái: **đang làm**, chưa triển khai. Thứ tự làm tiếp được theo dõi tại [kế hoạch audit, mục 7](BUSINESS_AUDIT_2026-10-19.md#kế-hoạch-tiếp-theo-sau-c8v94).
 
 ## Đã nối
 
@@ -25,7 +25,7 @@ API xem số dư từ V93 tiếp tục cộng cả dòng cấp dương và áp h
 
 ## Còn phải làm trước khi chốt C8/A5-02
 
-1. Đối soát và chuyển `PointTopup.channel=CREDIT` lịch sử. **V96/V97 có công cụ đối soát, chuyển khoản chưa bị tiêu và phần còn lại khi xác định được nguồn điểm**, xem bên dưới. Khoản tiêu một phần khi ví có nhiều nguồn khả dụng hoặc có điều chỉnh điểm nạp vẫn cần chứng cứ phân bổ. Chưa có API nhập chứng cứ cho các trường hợp mơ hồ. Copy nguyên amount sẽ cấp lại phần đã tiêu và vẫn để điểm cũ dùng được.
+1. Đối soát và chuyển `PointTopup.channel=CREDIT` lịch sử. **V96–V98 có công cụ đối soát, chuyển phần còn lại và ghi nhận phân bổ có chứng cứ cho REDEEM/REFUND trộn nguồn**, xem bên dưới. Điều chỉnh điểm nạp ADJUST, bút toán mồ côi và lịch sử thiếu chứng từ vẫn cần xử lý riêng; chưa tự chuyển các trường hợp đó. Copy nguyên amount sẽ cấp lại phần đã tiêu và vẫn để điểm cũ dùng được.
 2. Thanh toán kết hợp tín dụng + tiền mới, áp một phần, học phí nạp thêm buổi và chênh lệch chuyển lớp chưa hỗ trợ. Bản này chỉ dùng tín dụng trả đủ một `TuitionCharge`.
 3. Q13: cho phụ huynh chọn chuyển lớp hoặc hoàn ngoài hệ thống khi trung tâm huỷ lớp; chưa có luồng lựa chọn này. Hiện hành vẫn tự cấp tín dụng. Chưa thay quy trình đóng lớp trước khi xử lý từng học viên; lớp còn lỗi vẫn có thể đã đóng.
 4. FE cần nút thanh toán bằng tín dụng và tên kết quả mới; dữ liệu lịch sử vẫn giữ `WALLET_CREDIT`. Báo cáo thu tiền phải phân biệt invoice `TUITION_CREDIT` với tiền thu mới; các báo cáo tổng invoice cũ cần được nối trong A2-07/C12.
@@ -33,7 +33,7 @@ API xem số dư từ V93 tiếp tục cộng cả dòng cấp dương và áp h
 
 ## Tiếp tục ngày 2026-10-22 — CREDIT lịch sử, V96
 
-Đã thêm `LegacyTuitionCreditService` và API vận hành, chỉ dành cho `SYSTEM_ADMIN`. V95 đang dành cho thay đổi Talent Wallet riêng trong working tree; phần này dùng V96. Không chạy chuyển số dư lúc khởi động hoặc tự copy dữ liệu trong migration.
+Đã thêm `LegacyTuitionCreditService` và API vận hành, chỉ dành cho `SYSTEM_ADMIN`. V95 thuộc nhánh Talent Wallet riêng, không có trên `audit/sprint1-p0`; V96–V98 không phụ thuộc V95. Không chạy chuyển số dư lúc khởi động hoặc tự copy dữ liệu trong migration.
 
 - `GET /api/admin/tenants/{rootId}/legacy-tuition-credits?page=0&size=50`: báo cáo phân trang, tối đa 100 dòng/trang, lọc `CREDIT` đúng root. Trạng thái `READY`, `REVIEW_REQUIRED` (kèm lý do), `MIGRATED`.
 - `GET /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}`: xem từng khoản và lấy `quoteHash` khi đủ điều kiện.
@@ -61,7 +61,7 @@ bash gradlew test --tests '*LegacyTuitionCredit*' --tests '*TuitionCredit*' \
 - REDEEM/REFUND trừ đúng nguồn khi chứng minh được; trừ điểm thưởng riêng không đổi điểm nạp.
 - REDEEM_VOID khôi phục đúng nguồn của đơn gốc và đúng số điểm đã trừ. Thiếu đơn gốc, sai số điểm hoặc trả cùng đơn hai lần thì dừng đối soát.
 - TOPUP_VOID và CREDIT_MIGRATION chỉ trừ nguồn được chỉ định, không lấy bù từ nguồn khác. Bút toán CREDIT_MIGRATION phải có biên nhận V96/V97 khớp; bút toán mồ côi không được dùng làm chứng cứ.
-- Nhiều nguồn và chỉ tiêu một phần trả `POINT_LOT_ALLOCATION_REQUIRED`. Điều chỉnh điểm nạp trả `PAID_ADJUSTMENT_REQUIRES_EVIDENCE`. Chưa có API nhập chứng cứ ngoài hệ thống cho hai trường hợp này.
+- Tại V97, nhiều nguồn và chỉ tiêu một phần trả `POINT_LOT_ALLOCATION_REQUIRED`; V98 bên dưới bổ sung API chứng cứ cho trường hợp này. Điều chỉnh điểm nạp vẫn trả `PAID_ADJUSTMENT_REQUIRES_EVIDENCE` và chưa tự phân bổ.
 
 API preview/migrate hiện có giữ đường dẫn và request. `READY.points`/`READY.amount` là phần có thể chuyển lần này. Không còn điểm được xác minh thì `NO_REMAINING`, amount/points bằng 0. Đã có biên nhận và hiện không còn phần để chuyển thì trả `MIGRATED` theo biên nhận gần nhất; đây không phải tổng số dư tín dụng. Số dư theo học viên vẫn đọc từ sổ tín dụng.
 
@@ -88,6 +88,53 @@ Có 10 integration test về API/quyền, gửi lặp, hoàn điểm sau chuyể
 bash gradlew test --tests '*LegacyTuitionCredit*' --tests '*LegacyPaidPointAccountingTest' \
   --tests '*TuitionCredit*' --tests '*PointWalletCreditMigrationTest' \
   --tests '*PointWalletServiceIntegrationTest' --tests '*EnrollmentExitIT'
+```
+
+## Tiếp tục ngày 2026-10-22 — chứng cứ phân bổ điểm trộn nguồn, V98
+
+Nhánh thực hiện: `audit/sprint1-p0`. V96/V97 được đưa sang nhánh này tại `9b16082a`; các thay đổi Talent Wallet nằm ở nhánh riêng. V98 chỉ thêm chứng cứ vận hành, không sửa lịch sử tài chính và không tự chuyển số dư lúc khởi động.
+
+`point-history` trả thêm `reviewHash` và danh sách `reviews` có dòng trừ điểm, nguồn topup, số điểm, mã chứng từ, người xác nhận và thời điểm. Khi `accounting.reason=POINT_LOT_ALLOCATION_REQUIRED`, người vận hành đối chiếu chứng từ thật rồi xác nhận phân bổ của **giao dịch mơ hồ đầu tiên**. Phần mềm kiểm tra bảo toàn số điểm và phạm vi tài khoản; người xác nhận chịu trách nhiệm nội dung chứng từ. API lưu tham chiếu `evidenceRef`, không tải hay xác thực nội dung tài liệu bên ngoài.
+
+`POST /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}/allocation-reviews`, chỉ SYSTEM_ADMIN:
+
+```json
+{
+  "reviewHash": "<64 ký tự hex từ point-history mới nhất>",
+  "evidenceRef": "archive/receipt-12345",
+  "debitLedgerId": 300,
+  "portions": [
+    { "topupId": 10, "points": 30 },
+    { "topupId": 11, "points": 50 }
+  ]
+}
+```
+
+Trong ví dụ, giao dịch 300 thực trừ 80 điểm nạp; chứng từ xác nhận lấy 30 điểm từ CREDIT 10 và 50 điểm từ lần nạp 11. Tổng phải đúng 80, mỗi phần dương, không trùng nguồn và không vượt số điểm nguồn còn có tại thời điểm trừ. Nguồn phải đã tồn tại trước dòng trừ, thuộc cùng ví/root và khớp TOPUP gốc. Snapshot thay đổi thì mở lại `point-history`; không gửi số tiền hoặc phần tín dụng muốn được cấp.
+
+Một request nhận tối đa 100 nguồn. Nhiều giao dịch mơ hồ được xác nhận lần lượt; response có thể chỉ ra giao dịch tiếp theo còn thiếu chứng cứ. Cần xác nhận hết các giao dịch mơ hồ liên quan trước khi preview có thể cấp quote chuyển. Sổ điểm được kiểm tra toàn bộ chuỗi số dư, kể cả các dòng sau chỗ chưa phân bổ.
+
+Request chỉ ghi `legacy_point_allocation_reviews`, **không đổi số dư điểm, tín dụng hoặc doanh thu**. Gửi lại đúng phân bổ và mã chứng từ trả dữ liệu hiện có, giữ người xác nhận đầu tiên. Thay phân bổ/mã chứng từ đã ghi bị từ chối. Trigger PostgreSQL chặn UPDATE/DELETE, kiểm cùng nguồn/tenant/người xác nhận và kiểm tổng các phần đúng số điểm trừ khi commit; khoá dòng trừ bảo vệ cả người ghi ngoài service. Ghi một phần rồi lỗi sẽ rollback cả nhóm.
+
+Sau khi đối soát, gọi preview/migrate cũ để chuyển tiền qua transaction tài chính V97. Dựng lại sổ dùng phân bổ đã xác nhận thay cho việc đoán FIFO. REDEEM_VOID khôi phục đúng các nguồn trong chứng cứ, không dùng số dư mới để suy ngược. Ví có CREDIT 100 điểm giá 10,01 USD và 100 điểm nạp khác; đơn tiêu 80 điểm được xác nhận lấy 30/50. Lần chuyển đầu chỉ lấy 70 điểm CREDIT, cấp 7,00 USD và còn 50 điểm nạp khác. Khi đơn bị huỷ, 30 điểm CREDIT và 50 điểm nạp khác được trả đúng nguồn; lần chuyển tiếp lấy 30 điểm, cấp 3,01 USD, giữ nguyên 100 điểm của nguồn nạp khác.
+
+### Phạm vi còn lại và rollback V98
+
+- Chỉ nhận chứng cứ cho REDEEM/REFUND trộn nguồn. ADJUST điểm nạp, trả đơn sai số điểm, khoản trừ mồ côi, lịch sử thiếu giá hoặc sai số dư vẫn dừng để đối soát riêng. Chứng cứ không dùng để bỏ qua các kiểm tra tiền tệ/exit/nguồn doanh thu của V96/V97.
+- Chưa có thao tác sửa hoặc thu hồi chứng cứ. Phát hiện chứng cứ sai thì dừng chuyển khoản liên quan và đối soát riêng; không sửa sổ cũ hoặc tự cộng lại điểm, vì tín dụng có thể đã được dùng.
+- Có thể lùi ứng dụng về V97 trong khi giữ schema/chứng cứ V98. Reader tín dụng vẫn đọc tiền đã cấp; writer V97 không hiểu chứng cứ mới sẽ dừng ở giao dịch trộn nguồn thay vì tự cấp lại. Không drop bảng hoặc xoá biên nhận/tín dụng đã tạo khi rollback.
+- C8 vẫn chưa chốt: còn xử lý dữ liệu thật, các trường hợp nêu trên, Q13, thanh toán kết hợp, FE/báo cáo và xác minh integration.
+
+### Kiểm chứng trên nhánh audit
+
+Toàn bộ Java main/test biên dịch bằng dependency cache. **221 unit test qua** (19 ca thêm so với V97). **98 migration hiện có trên `audit/sprint1-p0`, từ V0 đến V98 và không có V95**, cùng fixture V96/V97/V98 qua PostgreSQL 16.15 single-user trong database mới. Các số 97/98 migration ở phần kiểm chứng V96/V97 trước đó bao gồm V95 của cây Talent lúc kiểm tra; lần này kiểm lại đúng nhánh audit. Chỉ mục CONCURRENTLY cũ được dựng thường trong DB scratch; V98 chạy nguyên văn.
+
+Fixture V98 kiểm phân bổ đủ/thiếu/thừa, sai root/ví/nguồn, nguồn chưa tồn tại lúc tiêu, metadata nhóm không khớp, trùng nguồn và cấm sửa/xoá chứng cứ. Unit test kiểm snapshot cũ, gửi lặp, thứ tự đối soát, không đổi sổ tài chính và trả đơn về nguồn đã xác nhận. Bộ chọn **15 integration test** cho HTTP/phân quyền, chứng cứ đồng thời/rollback, chuyển tín dụng và schema không khởi động được context vì `java.net.SocketException: Operation not permitted`; chưa có assertion Spring/API nào chạy. Cần môi trường cho phép socket trước khi merge/deploy.
+
+```bash
+bash gradlew test --tests '*LegacyPointAllocation*' --tests '*LegacyTuitionCredit*' \
+  --tests '*LegacyPaidPointAccountingTest' --tests '*TuitionCredit*' \
+  --tests '*PointWalletCreditMigrationTest' --tests '*PointWalletServiceIntegrationTest'
 ```
 
 ## Kiểm chứng bản lõi V94

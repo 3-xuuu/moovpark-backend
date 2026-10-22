@@ -30,6 +30,7 @@ public class LegacyTuitionCreditService {
     private final TuitionCreditAccountRepository accounts;
     private final LegacyTuitionCreditMigrationRepository migrations;
     private final LegacyTuitionCreditConversionRepository conversions;
+    private final LegacyPointAllocationReviewRepository allocationReviews;
     private final PointWalletService walletService;
     private final EntityManager entityManager;
 
@@ -38,7 +39,8 @@ public class LegacyTuitionCreditService {
     private record Evidence(Review review, PointWallet wallet, EnrollmentExit exit, RevenueLedger source,
                             boolean partial, BigDecimal previouslyConverted) {}
 
-    public record PointHistory(Integer walletId, LegacyPaidPointAccounting.Result accounting) {}
+    public record PointHistory(Integer walletId, LegacyPaidPointAccounting.Result accounting,String reviewHash,
+                               List<LegacyPointAllocationService.Evidence> reviews) {}
 
     @Transactional(readOnly = true)
     public PointHistory pointHistory(Integer root, Integer topupId) {
@@ -46,9 +48,11 @@ public class LegacyTuitionCreditService {
         var wallet=wallets.findById(topup.getWalletId()).filter(w -> Objects.equals(w.getRootPartnerId(),root))
                 .orElseThrow(() -> new ResourceNotFoundException("Wallet not found."));
         var ledger=points.findByWalletIdOrderByIdAsc(wallet.getId());
+        var snapshot=LegacyPointAllocationService.snapshot(wallet,ledger,
+                allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId()));
         if (!pointReceiptsMatch(ledger)) return new PointHistory(wallet.getId(),new LegacyPaidPointAccounting.Result(
-                Map.of(),"POINT_CONVERSION_RECEIPT_MISMATCH",null,Map.of()));
-        return new PointHistory(wallet.getId(),LegacyPaidPointAccounting.replay(wallet,ledger));
+                Map.of(),"POINT_CONVERSION_RECEIPT_MISMATCH",null,Map.of()),snapshot.reviewHash(),snapshot.reviews());
+        return new PointHistory(wallet.getId(),snapshot.accounting(),snapshot.reviewHash(),snapshot.reviews());
     }
 
     /** Bounded report; unknown and already voided rows remain visible for reconciliation. */
@@ -142,7 +146,8 @@ public class LegacyTuitionCreditService {
         if (reason!=null && !"PAID_ACTIVITY_REQUIRES_LOT_EVIDENCE".equals(reason)) return blocked(topup,reason);
         if (partial) {
             if (!pointReceiptsMatch(ledger)) return blocked(topup,"POINT_CONVERSION_RECEIPT_MISMATCH");
-            var accounting=LegacyPaidPointAccounting.replay(wallet,ledger);
+            var accounting=LegacyPaidPointAccounting.replay(wallet,ledger,LegacyPointAllocationService.allocations(
+                    allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId())));
             if (!accounting.complete()) return blocked(topup,accounting.reason());
             remaining=accounting.remainingByTopup().getOrDefault(topup.getId(),0);
             if (remaining==0) {

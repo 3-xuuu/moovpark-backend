@@ -24,6 +24,8 @@ class LegacyTuitionCreditIT extends RoleAuditTestSupport {
     @Autowired LegacyTuitionCreditMigrationRepository migrations;
     @Autowired LegacyTuitionCreditConversionRepository conversions;
     @Autowired com.moovpark.moovparkbackend.services.points.PointWalletService walletService;
+    @Autowired com.moovpark.moovparkbackend.services.LegacyPointAllocationService allocationService;
+    @Autowired LegacyPointAllocationReviewRepository allocationReviews;
     @Autowired JdbcTemplate jdbc;
     private record Fixture(Partner root, PointWallet wallet, PointTopup topup) {}
 
@@ -151,5 +153,77 @@ class LegacyTuitionCreditIT extends RoleAuditTestSupport {
                 .get(f.topup().getId().toString()).asInt()).isEqualTo(60);
         assertThat(mockMvc.perform(get(path(f)+"/point-history").header("Authorization",bearer(ownerUserOf(f.root()))))
                 .andReturn().getResponse().getStatus()).isEqualTo(403);
+    }
+
+    private record Mixed(Fixture original,PointTopup cash,PointLedgerEntry debit) {}
+    private Mixed mixedDebit() {
+        var f=fixture();
+        var cash=topups.save(PointTopup.builder().rootPartnerId(f.root().getId()).walletId(f.wallet().getId())
+                .channel(PointTopupChannel.COUNTER).status(PointTopupStatus.PAID).paidPoints(100)
+                .amount(new BigDecimal("10.01")).currencyCode("USD").build());
+        points.save(PointLedgerEntry.builder().walletId(f.wallet().getId()).entryType(PointLedgerEntryType.TOPUP)
+                .paidDelta(100).paidAfter(200).refId(cash.getId()).build());
+        var debit=points.save(PointLedgerEntry.builder().walletId(f.wallet().getId()).entryType(PointLedgerEntryType.REDEEM)
+                .paidDelta(-80).paidAfter(120).refId(12345).build());
+        f.wallet().setPaidBalance(120);wallets.save(f.wallet());
+        return new Mixed(f,cash,debit);
+    }
+    private com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Request allocation(Mixed m) {
+        var f=m.original();var history=service.pointHistory(f.root().getId(),f.topup().getId());
+        return new com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Request(history.reviewHash(),"archive/receipt-12345",
+                m.debit().getId(),java.util.List.of(new com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Portion(f.topup().getId(),30),
+                        new com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Portion(m.cash().getId(),50)));
+    }
+    @Test void reviewedMixedSpendingCanMigrateAndLateCancellationKeepsCashPointsIntact() throws Exception {
+        var mixed=mixedDebit();var f=mixed.original();var admin=user("allocation-admin",UserRole.SYSTEM_ADMIN);
+        var request=allocation(mixed);var json=new ObjectMapper().writeValueAsString(request);
+        for(int i=0;i<2;i++) {
+            var result=mockMvc.perform(post(path(f)+"/allocation-reviews").header("Authorization",bearer(admin))
+                    .contentType(MediaType.APPLICATION_JSON).content(json)).andReturn();
+            assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        }
+        assertThat(allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(f.wallet().getId())).hasSize(2);
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(120);
+        assertThat(revenue.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.POINT_CREDIT_MIGRATION,f.topup().getId())).isEmpty();
+        var first=service.preview(f.root().getId(),f.topup().getId());
+        assertThat(first.points()).isEqualTo(70);assertThat(first.amount()).isEqualByComparingTo("7.00");
+        service.migrate(f.root().getId(),f.topup().getId(),first.quoteHash(),admin.getId());
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(50);
+        walletService.voidRedeem(mixed.debit().getId(),admin.getId(),"return-reviewed-order","Order cancelled");
+        var second=service.preview(f.root().getId(),f.topup().getId());
+        assertThat(second.points()).isEqualTo(30);assertThat(second.amount()).isEqualByComparingTo("3.01");
+        service.migrate(f.root().getId(),f.topup().getId(),second.quoteHash(),admin.getId());
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(100);
+    }
+    @Test void ownerCannotAttestAllocation() throws Exception {
+        var mixed=mixedDebit();var f=mixed.original();
+        var result=mockMvc.perform(post(path(f)+"/allocation-reviews").header("Authorization",bearer(ownerUserOf(f.root())))
+                .contentType(MediaType.APPLICATION_JSON).content(new ObjectMapper().writeValueAsString(allocation(mixed)))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(403);
+        assertThat(allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(f.wallet().getId())).isEmpty();
+    }
+    @Test void invalidEvidenceActorRollsBackEveryPortion() {
+        var mixed=mixedDebit();var f=mixed.original();
+        assertThatThrownBy(() -> allocationService.review(f.root().getId(),f.topup().getId(),allocation(mixed),-12345)).isInstanceOf(RuntimeException.class);
+        assertThat(allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(f.wallet().getId())).isEmpty();
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(120);
+    }
+    @Test void competingAttestationsCannotOverwriteEachOther() throws Exception {
+        var mixed=mixedDebit();var f=mixed.original();var original=allocation(mixed);var admin=user("allocation-race",UserRole.SYSTEM_ADMIN);
+        var competing=new com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Request(original.reviewHash(),"archive/other-receipt",
+                mixed.debit().getId(),java.util.List.of(new com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Portion(f.topup().getId(),40),
+                        new com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Portion(mixed.cash().getId(),40)));
+        var start=new CountDownLatch(1);
+        try(var executor=Executors.newFixedThreadPool(2)) {
+            java.util.function.Function<com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Request,Boolean> review=req -> {
+                try {start.await();allocationService.review(f.root().getId(),f.topup().getId(),req,admin.getId());return true;}
+                catch(com.moovpark.moovparkbackend.exceptions.BusinessException ex) {return false;}
+                catch(InterruptedException ex) {Thread.currentThread().interrupt();throw new RuntimeException(ex);}
+            };
+            var a=executor.submit(() -> review.apply(original));var b=executor.submit(() -> review.apply(competing));start.countDown();
+            assertThat(java.util.List.of(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(true,false);
+        }
+        var rows=allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(f.wallet().getId());
+        assertThat(rows).hasSize(2);assertThat(rows.stream().mapToInt(LegacyPointAllocationReview::getPoints).sum()).isEqualTo(80);
     }
 }
