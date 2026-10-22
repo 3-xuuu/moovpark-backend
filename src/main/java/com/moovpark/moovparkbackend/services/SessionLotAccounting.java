@@ -15,7 +15,11 @@ import java.util.*;
 public final class SessionLotAccounting {
     private SessionLotAccounting() {}
 
-    public record Slice(Integer sourceLotId, int quantity, BigDecimal amount, String currency) {}
+    public record Slice(Integer sourceLotId, int quantity, BigDecimal amount, String currency, boolean paid) {
+        public Slice(Integer sourceLotId, int quantity, BigDecimal amount, String currency) {
+            this(sourceLotId, quantity, amount, currency, amount != null && amount.signum() > 0);
+        }
+    }
     public record Valuation(BigDecimal acquiredValue, BigDecimal remainingValue, BigDecimal consumedValue, int acquiredSessions, int paidSessions, int paidRemaining,
                             int balance, String currency, boolean complete, boolean mixedCurrencies,
                             List<Slice> remainingLots, List<Slice> acquiredLots) {}
@@ -113,16 +117,17 @@ public final class SessionLotAccounting {
                 boolean priced = amount != null && amount.signum() >= 0
                         && (amount.signum() == 0 || currency != null && !currency.isBlank());
                 c.complete &= priced;
+                boolean paid=priced && (e.getPaidLot()!=null ? e.getPaidLot() : amount.signum()>0);
                 if (priced) {
                     c.acquired = c.acquired.add(amount);
-                    if (amount.signum() > 0) { c.paid += quantity; c.currencies.add(currency); }
+                    if (paid) { c.paid += quantity; if (currency!=null) c.currencies.add(currency); }
                 }
                 BigDecimal previous = BigDecimal.ZERO;
                 for (int i = 1; i <= quantity; i++) {
                     BigDecimal cumulative = priced ? amount.multiply(BigDecimal.valueOf(i))
                             .divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP) : null;
                     Unit unit = new Unit(e.getSourceLotId() == null ? e.getId() : e.getSourceLotId(), order++,
-                            priced ? cumulative.subtract(previous) : null, currency, priced && amount.signum() > 0);
+                            priced ? cumulative.subtract(previous) : null, currency, paid);
                     c.acquiredUnits.add(unit);
                     if (priced) previous = cumulative;
                     Debit owed = c.debt.stream().filter(d -> d.active && d.unit == null).findFirst().orElse(null);
@@ -147,11 +152,11 @@ public final class SessionLotAccounting {
         // Keep units with the same origin and price together. Transfers preserve rounding residuals exactly.
         for (Unit u : units) {
             Slice last = out.isEmpty() ? null : out.get(out.size() - 1);
-            if (last != null && Objects.equals(last.sourceLotId(), u.origin) && Objects.equals(last.currency(), u.currency)
+            if (last != null && Objects.equals(last.sourceLotId(), u.origin) && Objects.equals(last.currency(), u.currency) && last.paid() == u.paid
                     && last.amount() != null && u.amount != null
                     && last.amount().compareTo(u.amount.multiply(BigDecimal.valueOf(last.quantity()))) == 0) {
-                out.set(out.size() - 1, new Slice(u.origin, last.quantity() + 1, last.amount().add(u.amount), u.currency));
-            } else out.add(new Slice(u.origin, 1, u.amount, u.currency));
+                out.set(out.size() - 1, new Slice(u.origin, last.quantity() + 1, last.amount().add(u.amount), u.currency, u.paid));
+            } else out.add(new Slice(u.origin, 1, u.amount, u.currency, u.paid));
         }
         return out;
     }

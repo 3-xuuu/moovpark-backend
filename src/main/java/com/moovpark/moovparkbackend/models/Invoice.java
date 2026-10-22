@@ -43,6 +43,10 @@ public class Invoice {
     @Column(name = "event_registration_id", unique = true)
     private Integer eventRegistrationId;
 
+    /** Receipt for the additional money collected on a class transfer. */
+    @Column(name = "enrollment_transfer_id", unique = true)
+    private Integer enrollmentTransferId;
+
     /**
      * Hoá đơn / chứng từ của một lần nạp điểm. Theo mô hình doanh thu hiện hành, toàn bộ doanh thu và
      * VAT được ghi lúc nạp; lúc tiêu điểm không tính thuế lần nữa.

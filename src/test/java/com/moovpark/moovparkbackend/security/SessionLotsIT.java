@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.*;
 
 /** C2: receipt -> priced lot -> FIFO attendance -> transfer -> refund of the original revenue. */
 class SessionLotsIT extends RoleAuditTestSupport {
+    @Autowired com.moovpark.moovparkbackend.repositories.TuitionPlanRepository plans;
+    @Autowired com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository links;
     @Autowired SessionLedgerService ledger;
     @Autowired SessionLedgerRepository entries;
     @Autowired MoovPassKeyRepository keys;
@@ -81,7 +83,13 @@ class SessionLotsIT extends RoleAuditTestSupport {
         Setup s = new Setup(); s.topup();
         for (int i = 0; i < 6; i++) s.consume();
         ClassEntity next = classOf(s.root);
-        changes.transfer(new TransferRequest(s.student.getId(), s.clazz.getId(), next.getId(), "move", null), s.root.getId(), null, null, true);
+        var plan=plans.save(TuitionPlan.builder().partnerId(s.root.getId()).name("C2 transfer")
+                .chargeType(TuitionChargeType.ONE_TIME).price(new BigDecimal("3400000")).sessions(14).currencyCode("VND")
+                .effectiveFrom(LocalDateTime.now()).build());
+        links.save(ClassTuitionPlan.builder().classId(next.getId()).tuitionPlanId(plan.getId()).build());
+        var quote=changes.transferPreview(s.student.getId(),s.clazz.getId(),next.getId(),plan.getId(),s.root.getId(),null);
+        changes.transfer(new TransferRequest(s.student.getId(),s.clazz.getId(),next.getId(),"move",null,
+                plan.getId(),quote.quoteHash(),null,null,null),s.root.getId(),null,null,true);
         var preview = changes.withdrawPreview(s.student.getId(), next.getId(), s.root.getId(), null);
         assertThat(preview.remainingValue()).isEqualByComparingTo("3400000");
         assertThat(preview.totalSessions()).isEqualTo(14);

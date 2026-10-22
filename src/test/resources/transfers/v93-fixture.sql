@@ -1,0 +1,18 @@
+CREATE SCHEMA transfer_v93_fixture;
+SET search_path TO transfer_v93_fixture;
+CREATE TABLE partners(id INTEGER PRIMARY KEY);
+CREATE TABLE students(id INTEGER PRIMARY KEY);
+CREATE TABLE classes(id INTEGER PRIMARY KEY);
+CREATE TABLE tuition_plans(id INTEGER PRIMARY KEY);
+CREATE TABLE users(id INTEGER PRIMARY KEY);
+CREATE TABLE invoices(id SERIAL PRIMARY KEY,custodian_node_id INTEGER,payment_reference TEXT,payment_method TEXT);
+CREATE TABLE session_ledger(id INTEGER PRIMARY KEY,lot_amount NUMERIC(18,2));
+CREATE TABLE revenue_ledger(id INTEGER PRIMARY KEY,source_type TEXT);
+CREATE TABLE student_classes(student_id INTEGER,class_id INTEGER);
+INSERT INTO partners VALUES(1);
+INSERT INTO students VALUES(1);
+INSERT INTO classes VALUES(1),(2);
+INSERT INTO tuition_plans VALUES(1);
+INSERT INTO users VALUES(1);
+INSERT INTO revenue_ledger VALUES(1,'REGISTRATION_FEE');
+INSERT INTO session_ledger VALUES(1,100),(2,0);

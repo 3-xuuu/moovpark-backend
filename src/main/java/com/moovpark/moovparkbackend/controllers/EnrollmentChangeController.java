@@ -51,6 +51,14 @@ public class EnrollmentChangeController {
         return changeService.unfreeze(request, ctx.rootId(), branchOf(ctx), user.getId(), ctx.isOwner());
     }
 
+    @Operation(summary = "Quote remaining session value and tuition difference before transferring")
+    @GetMapping("/transfer-preview")
+    public TransferPreview transferPreview(@RequestParam Integer studentId,@RequestParam Integer fromClassId,
+            @RequestParam Integer toClassId,@RequestParam(required=false) Integer tuitionPlanId,@AuthenticationPrincipal User user) {
+        CallerContext ctx=scoped(user);
+        return changeService.transferPreview(studentId,fromClassId,toClassId,tuitionPlanId,ctx.rootId(),branchOf(ctx));
+    }
+
     @Operation(summary = "Move a student to another class of the same center; the remaining sessions move with them")
     @PostMapping("/transfer")
     public EnrollmentChangeResult transfer(@Valid @RequestBody TransferRequest request, @AuthenticationPrincipal User user) {

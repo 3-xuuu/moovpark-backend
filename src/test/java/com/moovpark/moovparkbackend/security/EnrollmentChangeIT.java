@@ -59,7 +59,7 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
                 .partnerId(root.getId()).classId(c.getId()).studentId(s.getId())
                 .passCategory(2).passType(3).durationDays(0).totalSessions(sessions).remainingSessions(sessions)
                 .keyCode("K" + uid()).generatedAt(LocalDateTime.now()).build());
-        ledger.recordPurchase(key, sessions, "TEST", null, null);
+        ledger.recordPurchase(key, sessions, "TEST", null, null, BigDecimal.ZERO, "SGD");
         return key;
     }
 

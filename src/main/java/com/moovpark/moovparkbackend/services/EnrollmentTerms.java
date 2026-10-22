@@ -63,8 +63,11 @@ public class EnrollmentTerms {
     @Transactional(readOnly = true)
     public View of(Integer studentId, Integer classId, Integer rootId, Integer branchId, Integer courseId) {
         if (studentId != null && classId != null) {
-            Integer registrationId = studentClassRepository.findByStudentIdAndClassId(studentId, classId)
-                    .map(sc -> sc.getRegistrationRequestId()).orElse(null);
+            var enrollment = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
+            if (enrollment != null && enrollment.getTransferPolicySnapshot() != null) {
+                return new View(enrollment.getTransferPolicySnapshot(), false, enrollment.getTransferTermsVersion(), null);
+            }
+            Integer registrationId = enrollment == null ? null : enrollment.getRegistrationRequestId();
             if (registrationId != null) {
                 RegistrationRequest registration = registrationRepository.findById(registrationId).orElse(null);
                 if (registration != null && registration.getPolicySnapshot() != null

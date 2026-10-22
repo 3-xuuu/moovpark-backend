@@ -115,7 +115,11 @@ public enum RevenueSourceType {
      * REGISTRATION_FEE gốc theo đúng số tiền trả lại, chia zone / complex cùng tỉ lệ dòng gốc. {@code source_ref_id} =
      * {@code enrollment_exits.id}. Số ÂM. Rút lớp không trả lại gì thì không có dòng này — doanh thu giữ nguyên.
      */
-    ENROLLMENT_REFUND;
+    ENROLLMENT_REFUND,
+    /** Remaining value released from the old seller, including school credit liability. */
+    ENROLLMENT_TRANSFER_OUT,
+    /** Remaining sessions sold by the destination, funded by old tuition and any additional cash. */
+    ENROLLMENT_TRANSFER_IN;
 
     /**
      * Dòng đảo dấu khi huỷ. Các view "tiền thu vào" (breakdown theo chi nhánh,

@@ -71,6 +71,7 @@ public class EnrollmentChangeService {
     private final TenantClock clock;
     private final EnrollmentTerms enrollmentTerms;
     private final SessionLedgerService sessionLedgerService;
+    private final EnrollmentTransferService transferService;
 
     /** Hạn bảo lưu tối đa (ngày); 0 = không giới hạn. Tham số theo code cho tới khi có chính sách học vụ theo trung tâm. */
     @Value("${app.enrollment.freeze-max-days:90}")
@@ -190,49 +191,25 @@ public class EnrollmentChangeService {
     }
 
     /**
-     * Chuyển lớp: thẻ đổi sang lớp mới cùng số buổi còn lại; ghi danh lớp cũ → TRANSFERRED, lớp mới → ACTIVE. Khác
-     * khoá/giá chênh lệch KHÔNG tự tính — nhân viên xử lý riêng (phiếu thu bổ sung) cho tới khi có chính sách học vụ.
+     * Chuyển lớp: giữ số buổi, quyết toán chênh lệch từ báo giá đã xác nhận với chứng từ thu thêm hoặc tín dụng học phí.
+     * Lớp cũ ghi WITHDRAWN kèm sự kiện TRANSFERRED, lớp mới ACTIVE.
      */
     @Transactional
     public EnrollmentChangeResult transfer(TransferRequest request, Integer rootTenantId, Integer branchId,
                                            Integer actorUserId, boolean owner) {
-        if (request.fromClassId().equals(request.toClassId())) {
-            throw new BusinessException("The new class must be different from the current class.");
-        }
-        ClassEntity from = classInScope(request.fromClassId(), rootTenantId, branchId);
-        // Lớp đích có thể ở chi nhánh khác trong cùng chuỗi → chỉ cần cùng trung tâm mẹ.
-        ClassEntity to = classInScope(request.toClassId(), rootTenantId, null);
-        StudentClass sc = enrollment(request.studentId(), from.getId());
-        if (sc.getStatus() != EnrollmentStatus.ACTIVE) {
-            throw new IllegalStateException("Only a student who is currently studying can be transferred.");
-        }
-        if (to.getClosedAt() != null) {
-            throw new BusinessException("The new class is closed and no longer accepts students.");
-        }
-        if (studentClassRepository.findByStudentIdAndClassId(request.studentId(), to.getId())
-                .map(e -> e.getStatus() == EnrollmentStatus.ACTIVE).orElse(false)) {
-            throw new BusinessException("The student is already studying in the new class.");
-        }
-        assertSeat(to, request.capacityOverrideReason(), owner);
-
-        int moved = moveKeys(request.studentId(), from.getId(), to.getId(), request.reason(), actorUserId);
-        String reason = "Transferred to class " + to.getClassName()
-                + (request.reason() == null || request.reason().isBlank() ? "" : ": " + request.reason().strip());
-        enrollmentService.transferOut(request.studentId(), from.getId(), reason, actorUserId);
-        makeupService.cancelLiveRights(request.studentId(), from.getId());
-        enrollmentService.enroll(request.studentId(), to.getId(), null, actorUserId);
-        seatWaitlistService.offerFreeSeats(from.getId());
-        log.info("Enrollment transferred: student={}, {} -> {}, movedSessions={}",
-                request.studentId(), from.getId(), to.getId(), moved);
-        notifier.toParentOf(request.studentId(), rootTenantId, ParentNotificationI18n.Key.ENROLLMENT_TRANSFERRED_TITLE,
-                ParentNotificationI18n.Key.ENROLLMENT_TRANSFERRED_BODY, from.getClassName(), to.getClassName(), moved);
-        return result(request.studentId(), to.getId(), moved);
+        return transferService.execute(request,rootTenantId,branchId,actorUserId,owner);
     }
 
-    /** Thẻ theo buổi còn tính của (học viên, lớp): bỏ thẻ đã khoá hẳn vì huỷ đơn; thẻ khoá vì bảo lưu / rút vẫn tính. */
+    @Transactional(readOnly=true)
+    public TransferPreview transferPreview(Integer studentId,Integer fromClassId,Integer toClassId,Integer planId,Integer rootId,Integer branchId) {
+        return transferService.preview(studentId,fromClassId,toClassId,planId,rootId,branchId);
+    }
+
+    /** Thẻ của lần ghi danh hiện tại: thẻ sống hoặc bảo lưu; không tính lại thẻ đã rút của lần ghi danh cũ. */
     private List<MoovPassKey> enrollmentKeys(Integer studentId, Integer classId) {
         return keyRepository.findByStudentId(studentId).stream()
-                .filter(k -> k.getPassType() == 3 && classId.equals(k.getClassId()) && !isCancelledForGood(k))
+                .filter(k -> k.getPassType()==3 && classId.equals(k.getClassId())
+                        && (!k.isRevoked() || MoovPassKey.REVOKE_REASON_FROZEN.equals(k.getRevokedReason())))
                 .toList();
     }
 
@@ -279,7 +256,7 @@ public class EnrollmentChangeService {
         int used = Math.max(0, total - remaining);
 
         // Chỉ tính đơn CONFIRMED còn hiệu lực: đơn cũ đã huỷ (và đã đảo doanh thu lúc đó) không được cộng vào số đã thu.
-        RegistrationRequest registration = registrationRepository.findByStudentId(studentId).stream()
+        RegistrationRequest registration = sc.getEnrollmentTransferId()!=null ? null : registrationRepository.findByStudentId(studentId).stream()
                 .filter(r -> clazz.getId().equals(r.getClassId()) && r.getStatus() == RegistrationStatus.CONFIRMED)
                 .max(java.util.Comparator.comparing(RegistrationRequest::getId))
                 .orElse(null);
@@ -357,25 +334,6 @@ public class EnrollmentChangeService {
                 .toList();
         keys.forEach(MoovPassKey::restore);
         keyRepository.saveAll(keys);
-    }
-
-    /**
-     * Đổi lớp của thẻ (cả thẻ còn hiệu lực lẫn thẻ đang khoá vì bảo lưu) và ghi TRANSFER_OUT / TRANSFER_IN triệt tiêu
-     * nhau trên chính thẻ đó → số dư theo thẻ không đổi, số dư theo lớp chuyển từ lớp cũ sang lớp mới.
-     *
-     * @return tổng số buổi còn lại đã chuyển
-     */
-    private int moveKeys(Integer studentId, Integer fromClassId, Integer toClassId, String reason, Integer actorUserId) {
-        List<MoovPassKey> keys = keyRepository.findLiveSessionKeysForUpdate(studentId, fromClassId);
-        int moved = 0;
-        for (MoovPassKey key : keys) {
-            int remaining = key.getRemainingSessions();
-            if (remaining < 0) throw new BusinessException("SESSION_DEBT_TRANSFER", "Settle owed sessions before transferring this enrollment.");
-            sessionLedgerService.transferClass(key, toClassId, reason, actorUserId);
-            moved += remaining;
-        }
-        keyRepository.saveAll(keys);
-        return moved;
     }
 
     /** Lớp đích phải còn chỗ: khoá lớp rồi đếm (đang học + giữ chỗ chờ tiền + lời mời hàng chờ). */

@@ -14,7 +14,7 @@ Ví dụ 10 buổi mua 1.000.000đ, nạp 10 buổi giá 3.000.000đ, đã học
 
 `SessionLotAccounting` replay sổ hiện có, không sửa bút toán cũ. FIFO áp theo thứ tự ghi lô, gồm cả lô tặng. Hoàn điểm danh khôi phục chính buổi đã trừ, đúng giá và vị trí FIFO. Buổi nợ lấy từ lô được cấp tiếp theo; huỷ khoản nợ trước khi mua không trừ nhầm lô mua sau. Tổng các phần của lô luôn khớp chứng từ tới 0,01 đơn vị tiền; khoản hoàn thực tế làm tròn theo đơn vị nhỏ nhất của tiền tệ.
 
-Chuyển lớp và tái tục ghi TRANSFER_IN theo từng phần lô còn lại, giữ `source_lot_id` trỏ PURCHASE gốc. Không áp giá mới cho giá trị chuyển đi. Số buổi của lớp đích tính từ lô nhận, không tính lại cả số buổi đã học ở lớp cũ. Học viên còn nợ buổi cần xử lý nợ trước khi chuyển lớp (`SESSION_DEBT_TRANSFER`).
+Tái tục ghi TRANSFER_IN theo từng phần lô còn lại và giữ nguồn lô gốc. Từ V93, chuyển lớp dùng quyết toán A5-04: lô mới mang giá đã quyết toán, nguồn tiền được theo dõi qua sổ doanh thu điều chuyển; xem [CLASS_TRANSFER_A5_04.md](CLASS_TRANSFER_A5_04.md). Số buổi của lớp đích tính từ lô nhận, không tính lại cả số buổi đã học ở lớp cũ. Học viên còn nợ buổi cần xử lý nợ trước khi chuyển lớp (`SESSION_DEBT_TRANSFER`).
 
 ## Rút / huỷ lớp
 
@@ -71,4 +71,4 @@ bash gradlew test --tests '*SessionLot*' --tests '*SessionPurchasePricingTest' \
   --tests '*LeftoverRuleIT' --tests '*EnrollmentTermsIT'
 ```
 
-Chưa làm trong C2 này: thu/ghi có chênh lệch giá khi chuyển lớp (A5-04), sổ tín dụng học phí (C8), đưa `consumedValue` theo lô vào báo cáo doanh thu đã thực hiện (A2-07/C12), FE hiện giá lô và trạng thái đối soát. Chưa chốt C2 để merge khi Flyway/JPA/API integration chưa chạy được; SQL/schema/backfill đã được kiểm tra bằng PostgreSQL single-user.
+A5-04 được nối tiếp ở V93. Chưa làm: dùng tín dụng trừ học phí/rút huỷ lớp (C8), đưa `consumedValue` theo lô vào báo cáo doanh thu đã thực hiện (A2-07/C12), FE hiện giá lô và trạng thái đối soát. Chưa chốt C2 để merge khi Flyway/JPA/API integration chưa chạy được; SQL/schema/backfill đã được kiểm tra bằng PostgreSQL single-user.

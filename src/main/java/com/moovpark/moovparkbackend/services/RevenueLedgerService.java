@@ -66,6 +66,12 @@ public interface RevenueLedgerService {
      */
     void recordGuestOrderRevenue(Invoice invoice);
 
+    record CreditFunding(Integer sourceRevenueId, Integer custodianNodeId, BigDecimal amount) {}
+
+    /** Move remaining tuition to the destination seller; returned credit funding stays a tuition liability. */
+    java.util.List<CreditFunding> recordSessionLotTransfer(java.util.List<SessionLotAccounting.Slice> sources,
+            com.moovpark.moovparkbackend.models.EnrollmentTransfer transfer, Integer destinationPartnerId, Integer cashCustodianId);
+
     /** C2: refund original purchases even when their sessions moved to another card/class. */
     void recordSessionLotRefund(java.util.List<SessionLotAccounting.Slice> sources, BigDecimal amount,
                                 Integer exitId, String reason);

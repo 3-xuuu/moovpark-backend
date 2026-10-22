@@ -77,6 +77,17 @@ public class StudentClass {
     @Column(name = "registration_request_id")
     private Integer registrationRequestId;
 
+    @Column(name="enrollment_transfer_id")
+    private Integer enrollmentTransferId;
+
+    /** Terms inherited on transfer without reusing/cancelling the old registration. */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name="transfer_policy_snapshot", columnDefinition="jsonb")
+    private com.fasterxml.jackson.databind.JsonNode transferPolicySnapshot;
+
+    @Column(name="transfer_terms_version")
+    private String transferTermsVersion;
+
     /**
      * Cột tính từ {@link #status} (V45) — CHỈ ĐỌC: JPQL / native SQL cũ vẫn lọc theo {@code isWithdrawn}. Ghi bằng
      * {@link #withdraw} / {@link #reactivate}, không có setter.
@@ -134,7 +145,12 @@ public class StudentClass {
         this.statusChangedAt = LocalDateTime.now();
         this.statusReason = null;
         this.frozenUntil = null;
-        if (registrationRequestId != null) this.registrationRequestId = registrationRequestId;
+        if (registrationRequestId != null) {
+            this.registrationRequestId = registrationRequestId;
+            this.enrollmentTransferId=null;
+            this.transferPolicySnapshot=null;
+            this.transferTermsVersion=null;
+        }
     }
 
     @PrePersist

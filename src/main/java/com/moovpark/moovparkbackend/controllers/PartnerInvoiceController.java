@@ -45,6 +45,9 @@ import java.util.stream.Collectors;
 public class PartnerInvoiceController {
 
     private final InvoiceRepository invoiceRepository;
+    private final com.moovpark.moovparkbackend.repositories.EnrollmentTransferRepository transferRepository;
+    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
     private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
     private final com.moovpark.moovparkbackend.repositories.GuestOrderRepository guestOrderRepository;
@@ -113,6 +116,10 @@ public class PartnerInvoiceController {
                 .filter(java.util.Objects::nonNull).distinct().toList());
         eventRepository.findAllById(eventRegs.stream().map(r -> r.getEventId())
                 .filter(java.util.Objects::nonNull).distinct().toList());
+        var transferRows=transferRepository.findAllById(pageSlice.stream().map(Invoice::getEnrollmentTransferId)
+                .filter(java.util.Objects::nonNull).distinct().toList());
+        studentRepository.findAllById(transferRows.stream().map(com.moovpark.moovparkbackend.models.EnrollmentTransfer::getStudentId).distinct().toList());
+        classRepository.findAllById(transferRows.stream().map(com.moovpark.moovparkbackend.models.EnrollmentTransfer::getToClassId).distinct().toList());
         Map<Integer, String> confirmerNames = resolveConfirmerNames(pageSlice);
         Map<Integer, String> topupOwnerNames = resolvePointTopupOwnerNames(pageSlice);
         List<PartnerInvoiceItem> items = pageSlice.stream()
@@ -182,6 +189,7 @@ public class PartnerInvoiceController {
 
             String sourceColumn = sourceType == null || sourceType.isBlank() ? null : switch (sourceType) {
                 case "REGISTRATION" -> "registrationRequestId";
+                case "ENROLLMENT_TRANSFER" -> "enrollmentTransferId";
                 case "POINT_TOPUP" -> "pointTopupId";
                 case "MOOVPASS_TOPUP" -> "moovPassKeyId";
                 case "GUEST_ORDER" -> "guestOrderId";
@@ -254,16 +262,17 @@ public class PartnerInvoiceController {
     private PartnerInvoiceItem toItem(Invoice inv, String currency, Map<Integer, String> confirmerNames,
                                       Map<Integer, String> topupOwnerNames) {
         boolean isRegistration = inv.getRegistrationRequestId() != null;
+        boolean isTransfer = inv.getEnrollmentTransferId()!=null;
         boolean isTopUp = inv.getMoovPassKeyId() != null;
         boolean isGuestOrder = inv.getGuestOrderId() != null;
         // Hoá đơn nạp điểm (W2) không có id nguồn nào khác — trước khi có nhánh này nó rơi
         // xuống EVENT_REGISTRATION với srcId null. Người trả nằm trong note của hoá đơn.
         boolean isPointTopup = inv.getPointTopupId() != null;
-        String srcType = isRegistration ? "REGISTRATION"
+        String srcType = isTransfer ? "ENROLLMENT_TRANSFER" : isRegistration ? "REGISTRATION"
                 : isTopUp ? "MOOVPASS_TOPUP"
                 : isGuestOrder ? "GUEST_ORDER"
                 : isPointTopup ? "POINT_TOPUP" : "EVENT_REGISTRATION";
-        Integer srcId = isRegistration ? inv.getRegistrationRequestId()
+        Integer srcId = isTransfer ? inv.getEnrollmentTransferId() : isRegistration ? inv.getRegistrationRequestId()
                 : isTopUp ? inv.getMoovPassKeyId()
                 : isGuestOrder ? inv.getGuestOrderId()
                 : isPointTopup ? inv.getPointTopupId() : inv.getEventRegistrationId();
@@ -273,7 +282,14 @@ public class PartnerInvoiceController {
         String keyCode = null;
         String parentName = null;
 
-        if (isRegistration && inv.getRegistrationRequest() != null) {
+        if (isTransfer) {
+            var transfer=transferRepository.findById(inv.getEnrollmentTransferId()).orElse(null);
+            if (transfer!=null) {
+                studentName=studentRepository.findById(transfer.getStudentId()).map(s -> s.getFullName()).orElse(null);
+                className=classRepository.findById(transfer.getToClassId()).map(c -> c.getClassName()).orElse(null);
+                currency=transfer.getCurrencyCode();
+            }
+        } else if (isRegistration && inv.getRegistrationRequest() != null) {
             var reg = inv.getRegistrationRequest();
             if (reg.getStudent() != null) studentName = reg.getStudent().getFullName();
             if (reg.getClassEntity() != null) className = reg.getClassEntity().getClassName();

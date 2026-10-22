@@ -43,6 +43,7 @@ public class SessionLedgerService {
     private final EnrollmentNotifier notifier;
     private final EnrollmentTerms enrollmentTerms;
     private final SessionPurchasePricing purchasePricing;
+    private final com.moovpark.moovparkbackend.repositories.StudentClassRepository enrollmentRepository;
 
     /**
      * Vắng không phép có tính một buổi không. Plan Q3 đề xuất mặc định "có tính", nhưng đó là đổi hành vi với phụ huynh
@@ -94,13 +95,26 @@ public class SessionLedgerService {
 
     @Transactional(readOnly = true)
     public SessionLotAccounting.Valuation lotValue(Integer studentId, Integer classId, java.util.Collection<Integer> keyIds) {
-        return SessionLotAccounting.value(ledgerRepository.findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(studentId, classId), keyIds);
+        return SessionLotAccounting.value(lotRows(studentId,classId),keyIds);
+    }
+
+    /** A return to an earlier class starts a new acquisition cycle even when the same card is reused. */
+    @Transactional(readOnly=true)
+    public java.util.List<SessionLedgerEntry> lotRows(Integer studentId,Integer classId) {
+        var rows=ledgerRepository.findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(studentId,classId);
+        Integer transferId=enrollmentRepository.findByStudentIdAndClassId(studentId,classId)
+                .map(e -> e.getEnrollmentTransferId()).orElse(null);
+        if (transferId==null) return rows;
+        Integer first=rows.stream().filter(e -> e.getEntryType()==LedgerEntryType.TRANSFER_IN && transferId.equals(e.getRefId())
+                        && ("TRANSFER_PRICED".equals(e.getRefType()) || "TRANSFER_GIFT".equals(e.getRefType())))
+                .map(SessionLedgerEntry::getId).min(Integer::compareTo).orElse(null);
+        return first==null ? java.util.List.of() : rows.stream().filter(e -> e.getId()>=first).toList();
     }
 
     /** Snapshot each FIFO portion on the destination, including its original purchase, even across multiple transfers. */
     private void recordTransfer(MoovPassKey from, MoovPassKey to, int quantity, String reason,
                                 String refType, Integer outgoingRef, Integer incomingRef, Integer actorUserId) {
-        var entries = ledgerRepository.findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(from.getStudentId(), from.getClassId());
+        var entries = lotRows(from.getStudentId(),from.getClassId());
         java.util.List<SessionLotAccounting.Slice> slices;
         try {
             slices = SessionLotAccounting.transferLots(entries, from.getId(), quantity);
@@ -116,22 +130,55 @@ public class SessionLedgerService {
                     .studentId(to.getStudentId()).classId(to.getClassId()).moovPassKeyId(to.getId())
                     .entryType(LedgerEntryType.TRANSFER_IN).quantity(slice.quantity())
                     .lotAmount(slice.amount()).unitPrice(unitPrice(slice.amount(), slice.quantity()))
-                    .lotCurrency(slice.currency()).sourceLotId(slice.sourceLotId())
+                    .lotCurrency(slice.currency()).sourceLotId(slice.sourceLotId()).paidLot(slice.paid())
                     .refType(refType).refId(incomingRef).reason(reason).actorUserId(actorUserId).build());
         }
     }
 
-    /** Transfer the existing card to another class without revaluing its unused units. Caller holds its row lock. */
+    /** Replace transferred lots by the settled destination price while keeping all gift units free. Caller locks cards. */
     @Transactional
-    public void transferClass(MoovPassKey key, Integer toClassId, String reason, Integer actorUserId) {
-        Integer fromClassId = key.getClassId();
-        int remaining = key.getRemainingSessions();
-        if (remaining > 0) {
-            MoovPassKey destination = MoovPassKey.builder().id(key.getId()).studentId(key.getStudentId()).classId(toClassId).build();
-            recordTransfer(key, destination, remaining, reason, "TRANSFER", toClassId, fromClassId, actorUserId);
+    public void transferPriced(java.util.List<MoovPassKey> keys, Integer destinationClassId, Integer transferId,
+                               java.math.BigDecimal destinationValue, String currency, String reason, Integer actorUserId) {
+        record CardLots(MoovPassKey key, java.util.List<SessionLotAccounting.Slice> slices) {}
+        var cards=new java.util.ArrayList<CardLots>();
+        int paid=0;
+        for (var key:keys) {
+            if (key.getRemainingSessions()<0) throw new BusinessException("SESSION_DEBT_TRANSFER", "Settle owed sessions before transferring.");
+            if (key.getRemainingSessions()==0) continue;
+            var rows=lotRows(key.getStudentId(),key.getClassId());
+            var slices=SessionLotAccounting.transferLots(rows,key.getId(),key.getRemainingSessions());
+            paid+=slices.stream().filter(SessionLotAccounting.Slice::paid).mapToInt(SessionLotAccounting.Slice::quantity).sum();
+            cards.add(new CardLots(key,slices));
         }
-        key.setClassId(toClassId);
-        keyRepository.save(key);
+        java.math.BigDecimal allocated=java.math.BigDecimal.ZERO;
+        int allocatedSessions=0;
+        for (var card:cards) {
+            var key=card.key();
+            ledgerRepository.save(SessionLedgerEntry.builder().studentId(key.getStudentId()).classId(key.getClassId()).moovPassKeyId(key.getId())
+                    .entryType(LedgerEntryType.TRANSFER_OUT).quantity(-key.getRemainingSessions())
+                    .refType("PRICED_TRANSFER").refId(transferId).reason(reason).actorUserId(actorUserId).build());
+            for (var slice:card.slices()) {
+                java.math.BigDecimal amount=java.math.BigDecimal.ZERO;
+                if (slice.paid()) {
+                    allocatedSessions+=slice.quantity();
+                    java.math.BigDecimal cumulative=allocatedSessions==paid ? destinationValue
+                            : destinationValue.multiply(java.math.BigDecimal.valueOf(allocatedSessions))
+                                .divide(java.math.BigDecimal.valueOf(paid),2,java.math.RoundingMode.HALF_UP);
+                    amount=cumulative.subtract(allocated);
+                    allocated=cumulative;
+                }
+                ledgerRepository.save(SessionLedgerEntry.builder().studentId(key.getStudentId()).classId(destinationClassId).moovPassKeyId(key.getId())
+                        .entryType(LedgerEntryType.TRANSFER_IN).quantity(slice.quantity()).lotAmount(amount).unitPrice(unitPrice(amount,slice.quantity()))
+                        .lotCurrency(currency).paidLot(slice.paid()).refType(slice.paid()?"TRANSFER_PRICED":"TRANSFER_GIFT").refId(transferId)
+                        .reason(reason).actorUserId(actorUserId).build());
+            }
+        }
+        if (allocated.compareTo(destinationValue)!=0) throw new BusinessException("TRANSFER_VALUE_MISMATCH", "Session value changed; refresh the transfer quote.");
+        for (var key:keys) {
+            if (key.getRemainingSessions()==0) key.revoke("TRANSFERRED");
+            else key.setClassId(destinationClassId);
+            keyRepository.save(key);
+        }
     }
 
     /**

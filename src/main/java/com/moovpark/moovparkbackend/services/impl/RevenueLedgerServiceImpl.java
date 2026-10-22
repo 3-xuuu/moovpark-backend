@@ -203,8 +203,17 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     @Transactional
     public void recordSessionLotRefund(java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
                                        BigDecimal amount, Integer exitId, String reason) {
+        recordLotDisposition(sources,amount,exitId,reason,RevenueSourceType.ENROLLMENT_REFUND);
+    }
+
+    private record Disposed(RevenueLedger original, BigDecimal amount) {}
+
+    private java.util.List<Disposed> recordLotDisposition(
+            java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
+            BigDecimal amount, Integer exitId, String reason, RevenueSourceType type) {
         if (amount == null || amount.signum() <= 0
-                || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_REFUND, exitId)) return;
+                || ledgerRepository.existsBySourceTypeAndSourceRefId(type, exitId)) return java.util.List.of();
+        var disposed=new java.util.ArrayList<Disposed>();
         var origins = sessionLedgerRepository.findAllById(sources.stream().map(s -> s.sourceLotId())
                 .filter(java.util.Objects::nonNull).distinct().toList()).stream()
                 .collect(java.util.stream.Collectors.toMap(e -> e.getId(), e -> e));
@@ -218,6 +227,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 source = new LotRevenueSource(RevenueSourceType.REGISTRATION_FEE, origin.getRefId());
             } else if ("STANDALONE".equals(origin.getRefType())) {
                 source = new LotRevenueSource(RevenueSourceType.MOOVPASS_STANDALONE, origin.getMoovPassKeyId());
+            } else if ("TRANSFER_PRICED".equals(origin.getRefType())) {
+                source = new LotRevenueSource(RevenueSourceType.ENROLLMENT_TRANSFER_IN, origin.getRefId());
             } else if (origin.getRefType() != null && origin.getRefType().startsWith("TOPUP_")) {
                 source = new LotRevenueSource(RevenueSourceType.MOOVPASS_TOPUP, origin.getMoovPassKeyId());
             } else throw new BusinessException("SESSION_LOT_SOURCE_MISSING", "This historic purchase needs its revenue source reconciled.");
@@ -233,15 +244,17 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         }
         // Stable lock order and cumulative cap prevent refunding the same money twice after carry/transfer.
         for (Integer id : ids) ledgerRepository.findByIdForUpdate(id).orElseThrow();
-        if (ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_REFUND, exitId)) return;
+        if (ledgerRepository.existsBySourceTypeAndSourceRefId(type, exitId)) return java.util.List.of();
         BigDecimal totalWeight = weights.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         if (totalWeight.signum() <= 0) throw new BusinessException("SESSION_LOT_SOURCE_MISSING", "No paid purchase source was found.");
         BigDecimal allocated = BigDecimal.ZERO;
+        BigDecimal seenWeight = BigDecimal.ZERO;
         int groupIndex = 0;
         for (var group : groups.entrySet()) {
-            BigDecimal share = ++groupIndex == groups.size() ? amount.subtract(allocated)
-                    : amount.multiply(weights.get(group.getKey())).divide(totalWeight, 2, RoundingMode.DOWN);
-            allocated = allocated.add(share);
+            seenWeight=seenWeight.add(weights.get(group.getKey()));
+            BigDecimal cumulative=++groupIndex==groups.size() ? amount : amount.multiply(seenWeight).divide(totalWeight,2,RoundingMode.DOWN);
+            BigDecimal share=cumulative.subtract(allocated);
+            allocated=cumulative;
             for (RevenueLedger original : group.getValue()) {
                 BigDecimal reversed = ledgerRepository.refundedForOriginal(original.getId());
                 if (group.getKey().type() == RevenueSourceType.REGISTRATION_FEE
@@ -250,14 +263,52 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 }
                 BigDecimal available = original.getGrossAmount().subtract(reversed).max(BigDecimal.ZERO);
                 BigDecimal part = share.min(available);
-                if (part.signum() > 0) { saveRefundLine(original, part, exitId, reason); share = share.subtract(part); }
+                if (part.signum() > 0) {
+                    saveNegativeLine(original,part,exitId,reason,type);
+                    disposed.add(new Disposed(original,part));
+                    share=share.subtract(part);
+                }
                 if (share.signum() == 0) break;
             }
             if (share.signum() > 0) throw new BusinessException("REFUND_EXCEEDS_SOURCE_BALANCE", "Part of this purchase has already been refunded or has no revenue evidence.");
         }
+        return disposed;
     }
 
-    private void saveRefundLine(RevenueLedger original, BigDecimal amount, Integer exitId, String reason) {
+    @Override
+    @Transactional
+    public java.util.List<CreditFunding> recordSessionLotTransfer(
+            java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
+            com.moovpark.moovparkbackend.models.EnrollmentTransfer transfer, Integer destinationPartnerId, Integer cashCustodianId) {
+        if (ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_TRANSFER_OUT,transfer.getId())
+                || ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.ENROLLMENT_TRANSFER_IN,transfer.getId())) {
+            throw new BusinessException("TRANSFER_ALREADY_SETTLED","This transfer has already been settled.");
+        }
+        var seller=partnerRepository.findById(destinationPartnerId).orElseThrow(() -> new BusinessException("Destination seller not found."));
+        var portions=recordLotDisposition(sources,transfer.getSourceValue(),transfer.getId(),transfer.getReason(),RevenueSourceType.ENROLLMENT_TRANSFER_OUT);
+        var credits=new java.util.ArrayList<CreditFunding>();
+        BigDecimal carried=transfer.getSourceValue().min(transfer.getDestinationValue());
+        BigDecimal allocated=BigDecimal.ZERO,seenSource=BigDecimal.ZERO;
+        for (int i=0;i<portions.size();i++) {
+            var portion=portions.get(i);
+            seenSource=seenSource.add(portion.amount());
+            BigDecimal cumulative=i==portions.size()-1 ? carried
+                    : carried.multiply(seenSource).divide(transfer.getSourceValue(),2,RoundingMode.DOWN);
+            BigDecimal share=cumulative.subtract(allocated);
+            allocated=cumulative;
+            Integer custodian=portion.original().getCustodianNodeId();
+            if (share.signum()>0) ledgerRepository.save(buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
+                    transfer.getId(),share,"Tuition carried in transfer #"+transfer.getId(),custodian));
+            BigDecimal credit=portion.amount().subtract(share);
+            if (credit.signum()>0) credits.add(new CreditFunding(portion.original().getId(),custodian,credit));
+        }
+        BigDecimal cash=transfer.getDestinationValue().subtract(carried);
+        if (cash.signum()>0) ledgerRepository.save(buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
+                transfer.getId(),cash,"Additional tuition for transfer #"+transfer.getId(),cashCustodianId));
+        return credits;
+    }
+
+    private void saveNegativeLine(RevenueLedger original, BigDecimal amount, Integer exitId, String reason, RevenueSourceType type) {
         // Round the CUMULATIVE split, then subtract prior refunds. Repeated small refunds must not overdraw either node.
         BigDecimal priorGross = ledgerRepository.refundedForOriginal(original.getId());
         BigDecimal priorComplex = ledgerRepository.refundedComplexForOriginal(original.getId());
@@ -269,7 +320,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .occurredAt(LocalDateTime.now())
                 .complexId(original.getComplexId())
                 .zoneId(original.getZoneId())
-                .sourceType(RevenueSourceType.ENROLLMENT_REFUND)
+                .sourceType(type)
                 .sourceRefId(exitId)
                 .custodianNodeId(original.getCustodianNodeId())
                 .reversesEntryId(original.getId())
@@ -277,7 +328,9 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .commissionRate(original.getCommissionRate())
                 .zoneNet(zoneNet.negate())
                 .complexNet(complexNet.negate())
-                .note("Enrollment exit #%d returned part of ledger #%d. Reason: %s".formatted(exitId, original.getId(), reason))
+                .note((type==RevenueSourceType.ENROLLMENT_REFUND
+                        ? "Enrollment exit #%d returned part of ledger #%d. Reason: %s"
+                        : "Enrollment transfer #%d moved value from ledger #%d. Reason: %s").formatted(exitId,original.getId(),reason))
                 .build());
     }
 

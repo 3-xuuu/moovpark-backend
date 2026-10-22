@@ -53,7 +53,11 @@ public class SessionLedgerEntry {
     @Column(name = "lot_currency", length = 3)
     private String lotCurrency;
 
-    /** PURCHASE gốc khi chuyển / tái tục; giữ nguồn tiền qua nhiều lần chuyển lớp. */
+    /** Preserve paid-seat versus gift entitlement when a rounded slice has amount zero. */
+    @Column(name="paid_lot")
+    private Boolean paidLot;
+
+    /** Lô gốc (PURCHASE hoặc TRANSFER_IN đã quyết toán); giữ nguồn tiền khi tái tục. */
     @Column(name = "source_lot_id")
     private Integer sourceLotId;
 

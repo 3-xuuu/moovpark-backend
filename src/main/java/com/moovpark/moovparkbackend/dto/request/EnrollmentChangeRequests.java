@@ -37,8 +37,17 @@ public final class EnrollmentChangeRequests {
             @NotNull Integer fromClassId,
             @NotNull Integer toClassId,
             @Size(max = 500) String reason,
-            @Size(max = 500) String capacityOverrideReason
-    ) {}
+            @Size(max = 500) String capacityOverrideReason,
+            Integer tuitionPlanId,
+            @Size(max = 64) String quoteHash,
+            com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod paymentMethod,
+            Integer bankAccountIndex,
+            @Size(max = 200) String paymentReference
+    ) {
+        public TransferRequest(Integer studentId, Integer fromClassId, Integer toClassId, String reason, String capacityOverrideReason) {
+            this(studentId, fromClassId, toClassId, reason, capacityOverrideReason, null, null, null, null, null);
+        }
+    }
 
     /** Đặt học bù vào một buổi của lớp khác. */
     public record MakeupBookRequest(@NotNull Integer scheduleId) {}

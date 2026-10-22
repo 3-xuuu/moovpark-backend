@@ -25,6 +25,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
             org.springframework.data.domain.Pageable pageable);
 
 
+    boolean existsByCustodianNodeIdAndPaymentMethodAndPaymentReferenceAndEnrollmentTransferIdIsNotNull(
+            Integer custodianNodeId,com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod paymentMethod,String paymentReference);
+
     List<Invoice> findByPartnerId(Integer partnerId);
 
     List<Invoice> findByRegistrationRequestId(Integer registrationRequestId);

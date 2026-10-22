@@ -21,7 +21,8 @@ import static org.mockito.Mockito.*;
 class SessionLotRefundTest {
     private final RevenueLedgerRepository revenues = mock(RevenueLedgerRepository.class);
     private final SessionLedgerRepository sessions = mock(SessionLedgerRepository.class);
-    private final RevenueLedgerServiceImpl service = new RevenueLedgerServiceImpl(null, revenues, sessions, null);
+    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partners=mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class);
+    private final RevenueLedgerServiceImpl service = new RevenueLedgerServiceImpl(null, revenues, sessions, partners);
 
     private RevenueLedger original(int id, String gross) {
         var amount = new BigDecimal(gross);
@@ -93,6 +94,59 @@ class SessionLotRefundTest {
         verify(revenues).save(rows.capture());
         assertThat(rows.getValue().getComplexNet()).isZero();
         assertThat(rows.getValue().getZoneNet()).isEqualByComparingTo("-0.01");
+    }
+
+    private void sourceForTransfer() {
+        when(sessions.findAllById(any())).thenReturn(List.of(SessionLedgerEntry.builder().id(10).refType("REGISTRATION").refId(100).build()));
+        var reg=original(1,"1000000");
+        when(revenues.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.REGISTRATION_FEE,100)).thenReturn(List.of(reg));
+        var branch=com.moovpark.moovparkbackend.models.Partner.builder().parentId(1)
+                .type(com.moovpark.moovparkbackend.models.enums.PartnerType.PARTNER).commissionPercent(new BigDecimal("20")).build();
+        branch.setId(3);when(partners.findById(3)).thenReturn(Optional.of(branch));
+    }
+
+    @Test void higherPriceMovesOldValueToNewBranchAndPreservesCustodyOfOldAndNewCash() {
+        sourceForTransfer();
+        var transfer=com.moovpark.moovparkbackend.models.EnrollmentTransfer.builder().id(90).sourceValue(new BigDecimal("800000"))
+                .destinationValue(new BigDecimal("1600000")).difference(new BigDecimal("800000")).build();
+        var credit=service.recordSessionLotTransfer(List.of(new SessionLotAccounting.Slice(10,8,new BigDecimal("800000"),"VND")),transfer,3,4);
+        assertThat(credit).isEmpty();
+        var rows=ArgumentCaptor.forClass(RevenueLedger.class);verify(revenues,times(3)).save(rows.capture());
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getSourceType)
+                .containsExactly(RevenueSourceType.ENROLLMENT_TRANSFER_OUT,RevenueSourceType.ENROLLMENT_TRANSFER_IN,RevenueSourceType.ENROLLMENT_TRANSFER_IN);
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getZoneId).containsExactly(2,3,3);
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCustodianNodeId).containsExactly(1,1,4);
+        assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("800000");
+        assertThat(RevenueSourceType.ENROLLMENT_TRANSFER_OUT.isReversal()).isFalse();
+    }
+
+    @Test void cheaperClassKeepsTheDifferenceAsTuitionLiabilityAtTheOriginalCustodian() {
+        sourceForTransfer();
+        var transfer=com.moovpark.moovparkbackend.models.EnrollmentTransfer.builder().id(90).sourceValue(new BigDecimal("800000"))
+                .destinationValue(new BigDecimal("400000")).difference(new BigDecimal("-400000")).build();
+        var credit=service.recordSessionLotTransfer(List.of(new SessionLotAccounting.Slice(10,8,new BigDecimal("800000"),"VND")),transfer,3,null);
+        assertThat(credit).containsExactly(new RevenueLedgerService.CreditFunding(1,1,new BigDecimal("400000")));
+        var rows=ArgumentCaptor.forClass(RevenueLedger.class);verify(revenues,times(2)).save(rows.capture());
+        assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("-400000");
+    }
+
+    @Test void tinySourcesDoNotPushTheRoundingResidualBeyondOneSource() {
+        var originals=new java.util.ArrayList<RevenueLedger>();
+        var origins=new java.util.ArrayList<SessionLedgerEntry>();
+        var sources=new java.util.ArrayList<SessionLotAccounting.Slice>();
+        for(int id=1;id<=3;id++) {
+            var original=original(id,"0.01");originals.add(original);
+            origins.add(SessionLedgerEntry.builder().id(10+id).refType("REGISTRATION").refId(100+id).build());
+            sources.add(new SessionLotAccounting.Slice(10+id,1,new BigDecimal("0.01"),"USD"));
+            when(revenues.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.REGISTRATION_FEE,100+id)).thenReturn(List.of(original));
+        }
+        when(sessions.findAllById(any())).thenReturn(origins);
+        var seller=com.moovpark.moovparkbackend.models.Partner.builder().type(com.moovpark.moovparkbackend.models.enums.PartnerType.CENTER).build();
+        seller.setId(1);when(partners.findById(1)).thenReturn(Optional.of(seller));
+        var transfer=com.moovpark.moovparkbackend.models.EnrollmentTransfer.builder().id(90).sourceValue(new BigDecimal("0.03"))
+                .destinationValue(new BigDecimal("0.02")).difference(new BigDecimal("-0.01")).build();
+        var credit=service.recordSessionLotTransfer(sources,transfer,1,null);
+        assertThat(credit.stream().map(RevenueLedgerService.CreditFunding::amount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("0.01");
     }
 
     @Test void sameExitDoesNotRecordTheRefundTwice() {

@@ -14,7 +14,17 @@ public final class EnrollmentChangeResponses {
      * @param movedSessions  số buổi chuyển sang lớp mới; null khi không phải chuyển lớp
      */
     public record EnrollmentChangeResult(Integer studentId, Integer classId, EnrollmentStatus status,
-                                         long sessionBalance, Integer movedSessions) {}
+                                         long sessionBalance, Integer movedSessions, Integer transferId,
+                                         BigDecimal difference, Integer invoiceId, BigDecimal tuitionCredit, String currencyCode) {
+        public EnrollmentChangeResult(Integer studentId, Integer classId, EnrollmentStatus status, long sessionBalance, Integer movedSessions) {
+            this(studentId, classId, status, sessionBalance, movedSessions, null, null, null, null, null);
+        }
+    }
+
+    public record TransferPreview(Integer studentId, Integer fromClassId, Integer toClassId, Integer tuitionPlanId,
+                                   int sessions, int paidSessions, BigDecimal sourceValue, BigDecimal targetUnitPrice,
+                                   BigDecimal catalogValue, BigDecimal destinationValue, BigDecimal difference,
+                                   String currencyCode, String quoteHash) {}
 
     /**
      * Xem trước nghỉ học. {@code suggestedCredit} chỉ là GỢI Ý theo chính sách (docs/VONG_DOI_HOC_VIEN_PLAN.md §12.6):

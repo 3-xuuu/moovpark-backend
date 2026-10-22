@@ -221,6 +221,12 @@ public class EnrollmentExitService {
                 || registration.getStudentId() == null || registration.getClassId() == null) {
             return;
         }
+        var current=changeService.enrollment(registration.getStudentId(),registration.getClassId());
+        if (current.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.WITHDRAWN
+                || current.getEnrollmentTransferId()!=null
+                || current.getRegistrationRequestId()!=null && !current.getRegistrationRequestId().equals(registrationId)) {
+            throw new BusinessException("REGISTRATION_VALUE_TRANSFERRED","This registration no longer owns the session value. Use the current enrollment's withdraw flow.");
+        }
         long consumed = sessionLedgerService.consumedSessions(registration.getStudentId(), registration.getClassId());
         int used = changeService.usedSessions(registration.getStudentId(), registration.getClassId());
         if (Math.max(consumed, used) > 0) {
