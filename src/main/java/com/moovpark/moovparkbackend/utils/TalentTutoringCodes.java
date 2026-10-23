@@ -74,6 +74,13 @@ public final class TalentTutoringCodes {
         return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1.0, Math.sqrt(a)));
     }
 
+    /** Cột mã ngăn cách dấu phẩy có chứa đúng mã {@code code} (không khớp nhầm IELTS với "TS"). */
+    public static jakarta.persistence.criteria.Predicate containsCode(jakarta.persistence.criteria.CriteriaBuilder cb,
+                                                                      jakarta.persistence.criteria.Expression<String> column,
+                                                                      String code) {
+        return cb.like(cb.concat(cb.concat(",", column), ","), "%," + code + ",%");
+    }
+
     /** Hai toạ độ phải cùng có hoặc cùng trống, và nằm trong phạm vi hợp lệ. */
     public static void assertCoordinates(Double latitude, Double longitude) {
         if (latitude == null && longitude == null) return;

@@ -26,6 +26,7 @@ public final class JobApplicationExportI18n {
         SHEET_NAME,
         H_NAME, H_HEADLINE, H_EMAIL, H_PHONE, H_YEARS_EXP, H_STAGE, H_APPLIED_AT,
         H_VIEWED, H_RATING, H_NOTE, H_CV_URL, H_VIDEO_URL, H_INTERVIEW_AT,
+        H_JOB, H_MATCH,
         STAGE_NEW, STAGE_SCREENING, STAGE_INTERVIEW, STAGE_OFFER, STAGE_HIRED, STAGE_REJECTED,
         YES, NO,
         EXPORTED_BY // {0}=ten nguoi xuat, {1}=thoi diem xuat
@@ -60,6 +61,8 @@ public final class JobApplicationExportI18n {
         reg(Key.H_NOTE, "Ghi chú", "Note", "备注", "หมายเหตุ", "Catatan", "Nota");
         reg(Key.H_CV_URL, "Link CV", "CV link", "简历链接", "ลิงก์ CV", "Tautan CV", "Pautan CV");
         reg(Key.H_VIDEO_URL, "Link video", "Video link", "视频链接", "ลิงก์วิดีโอ", "Tautan video", "Pautan video");
+        reg(Key.H_JOB, "Tin tuyển dụng", "Job post", "职位发布", "ประกาศงาน", "Lowongan", "Iklan jawatan");
+        reg(Key.H_MATCH, "Mức khớp (%)", "Match (%)", "匹配度 (%)", "ความเหมาะสม (%)", "Kecocokan (%)", "Padanan (%)");
         reg(Key.H_INTERVIEW_AT, "Lịch phỏng vấn", "Interview time", "面试时间", "เวลาสัมภาษณ์", "Waktu wawancara", "Masa temu duga");
 
         reg(Key.STAGE_NEW, "Mới", "New", "新申请", "ใหม่", "Baru", "Baharu");

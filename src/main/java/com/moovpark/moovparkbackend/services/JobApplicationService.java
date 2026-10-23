@@ -27,6 +27,18 @@ public interface JobApplicationService {
     /** Partner admin — kanban. */
     Page<JobApplicationSummary> listApplications(Integer jobPostId, Integer partnerId, Pageable pageable);
 
+    /**
+     * Thẻ hồ sơ cho các đơn đã được kiểm quyền ở nơi gọi (màn "Tất cả ứng viên"). {@code jobsById}
+     * phải chứa tin của mọi đơn; {@code hiringPartnerId} của từng tin dùng để nhận diện người sẵn có.
+     */
+    java.util.List<JobApplicationSummary> summarize(java.util.List<com.moovpark.moovparkbackend.models.JobApplication> applications,
+                                                    java.util.Map<Integer, com.moovpark.moovparkbackend.models.JobPost> jobsById);
+
+    /** Excel nhiều tin (có cột tin tuyển và mức khớp). Đơn đã được kiểm quyền ở nơi gọi. */
+    byte[] exportApplicationsAcrossJobs(java.util.List<com.moovpark.moovparkbackend.models.JobApplication> applications,
+                                        java.util.Map<Integer, com.moovpark.moovparkbackend.models.JobPost> jobsById,
+                                        String lang, String exportedByName);
+
     void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note);
 
     /**

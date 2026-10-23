@@ -291,10 +291,10 @@ public class JobPostServiceImpl implements JobPostService {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (hasText(filter.subject())) {
-                predicates.add(containsCode(cb, root.get("subjects"), TalentTutoringCodes.subjects(List.of(filter.subject()))));
+                predicates.add(TalentTutoringCodes.containsCode(cb, root.get("subjects"), TalentTutoringCodes.subjects(List.of(filter.subject()))));
             }
             if (hasText(filter.gradeLevel())) {
-                predicates.add(containsCode(cb, root.get("gradeLevels"), TalentTutoringCodes.gradeLevels(List.of(filter.gradeLevel()))));
+                predicates.add(TalentTutoringCodes.containsCode(cb, root.get("gradeLevels"), TalentTutoringCodes.gradeLevels(List.of(filter.gradeLevel()))));
             }
             if (Boolean.TRUE.equals(filter.online())) {
                 predicates.add(cb.isTrue(root.get("online")));
@@ -314,11 +314,6 @@ public class JobPostServiceImpl implements JobPostService {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
-    }
-
-    /** Cột mã ngăn cách dấu phẩy có chứa đúng mã {@code code} (không khớp nhầm IELTS với "TS"). */
-    private static Predicate containsCode(CriteriaBuilder cb, Expression<String> column, String code) {
-        return cb.like(cb.concat(cb.concat(",", column), ","), "%," + code + ",%");
     }
 
     /** Haversine trong SQL (Postgres có sẵn radians/sin/cos/asin/sqrt), km. Cùng công thức TalentTutoringCodes#distanceKm. */

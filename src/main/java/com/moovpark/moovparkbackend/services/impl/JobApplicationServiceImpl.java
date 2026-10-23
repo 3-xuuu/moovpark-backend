@@ -50,6 +50,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
@@ -167,6 +168,21 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<JobApplicationSummary> summarize(List<JobApplication> applications, Map<Integer, JobPost> jobsById) {
+        if (applications.isEmpty()) return List.of();
+        Map<Integer, TalentProfile> profilesById = talentProfileRepository
+                .findAllById(applications.stream().map(JobApplication::getTalentProfileId).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(TalentProfile::getId, p -> p));
+        return applications.stream().map(app -> {
+            TalentProfile profile = profilesById.get(app.getTalentProfileId());
+            JobPost jobPost = jobsById.get(app.getJobPostId());
+            boolean existingMember = profile != null && jobPost != null && isExistingMember(profile, jobPost.getPartnerId());
+            return toSummary(app, profile, existingMember, jobPost);
+        }).toList();
+    }
+
+    @Override
     @Transactional
     public void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note) {
         assertTalentWrite(partnerId);
@@ -234,7 +250,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Transactional(readOnly = true)
     public byte[] exportApplicationsExcel(Integer jobPostId, Integer partnerId, List<Integer> applicationIds,
                                            String lang, String exportedByName) {
-        findOwnedJobPost(jobPostId, partnerId);
+        JobPost jobPost = findOwnedJobPost(jobPostId, partnerId);
 
         List<JobApplication> all = jobApplicationRepository
                 .findByJobPostIdOrderByCreatedAtDesc(jobPostId, Pageable.unpaged()).getContent();
@@ -243,7 +259,19 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         List<JobApplication> targets = (applicationIds == null || applicationIds.isEmpty())
                 ? all
                 : all.stream().filter(a -> applicationIds.contains(a.getId())).toList();
+        return writeApplicationsWorkbook(targets, Map.of(jobPostId, jobPost), false, lang, exportedByName);
+    }
 
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] exportApplicationsAcrossJobs(List<JobApplication> applications, Map<Integer, JobPost> jobsById,
+                                               String lang, String exportedByName) {
+        return writeApplicationsWorkbook(applications, jobsById, true, lang, exportedByName);
+    }
+
+    /** {@code acrossJobs} = thêm cột tin tuyển và mức khớp (màn "Tất cả ứng viên"). */
+    private byte[] writeApplicationsWorkbook(List<JobApplication> targets, Map<Integer, JobPost> jobsById,
+                                             boolean acrossJobs, String lang, String exportedByName) {
         Map<Integer, TalentProfile> profilesById = targets.isEmpty() ? Map.of()
                 : talentProfileRepository.findAllById(
                         targets.stream().map(JobApplication::getTalentProfileId).distinct().toList())
@@ -261,7 +289,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             CellStyle headerStyle = ExcelImportSupport.headerStyle(wb);
             Sheet sheet = wb.createSheet(JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.SHEET_NAME));
 
-            String[] headers = {
+            List<String> headers = new ArrayList<>();
+            if (acrossJobs) headers.add(JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_JOB));
+            headers.addAll(List.of(
                     JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_NAME),
                     JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_HEADLINE),
                     JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_EMAIL),
@@ -274,16 +304,18 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                     JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_NOTE),
                     JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_CV_URL),
                     JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_VIDEO_URL),
-                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_INTERVIEW_AT),
-            };
-            ExcelImportSupport.writeHeader(sheet, headers, headerStyle);
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_INTERVIEW_AT)));
+            if (acrossJobs) headers.add(JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_MATCH));
+            ExcelImportSupport.writeHeader(sheet, headers.toArray(new String[0]), headerStyle);
 
             int rowIdx = 1;
             for (JobApplication app : targets) {
                 TalentProfile profile = profilesById.get(app.getTalentProfileId());
                 JobInterview interview = latestInterviewByApplication.get(app.getId());
+                JobPost jobPost = jobsById.get(app.getJobPostId());
                 Row row = sheet.createRow(rowIdx++);
                 int col = 0;
+                if (acrossJobs) setCell(row, col++, jobPost == null ? null : jobPost.getTitle());
                 setCell(row, col++, profile == null ? null : profile.getFullName());
                 setCell(row, col++, profile == null ? null : profile.getHeadline());
                 setCell(row, col++, profile == null ? null : profile.getEmail());
@@ -297,8 +329,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 setCell(row, col++, app.getNote());
                 setCell(row, col++, resolvePublicUrl(profile == null ? null : profile.getCvUrl()));
                 setCell(row, col++, resolvePublicUrl(profile == null ? null : profile.getVideoUrl()));
-                setCell(row, col, interview == null || interview.getScheduledAt() == null
+                setCell(row, col++, interview == null || interview.getScheduledAt() == null
                         ? null : interview.getScheduledAt().format(EXPORT_DT_FMT));
+                if (acrossJobs) {
+                    var match = profile == null || jobPost == null ? null : TalentMatchScorer.score(jobPost, profile);
+                    setCell(row, col, match == null ? null : match.score());
+                }
             }
 
             // Dòng truy vết — cách data 1 dòng trống cho dễ phân biệt, không lẫn vào
@@ -313,7 +349,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             wb.write(os);
             return os.toByteArray();
         } catch (java.io.IOException e) {
-            log.error("Failed to export job applications Excel (jobPostId={}): {}", jobPostId, e.getMessage(), e);
+            log.error("Failed to export job applications Excel ({} rows): {}", targets.size(), e.getMessage(), e);
             throw new IllegalStateException("Could not export applications", e);
         }
     }
