@@ -58,6 +58,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     @Autowired com.moovpark.moovparkbackend.repositories.StaffCompensationRepository compensations;
     @Autowired com.moovpark.moovparkbackend.services.PayrollService payroll;
     @Autowired com.moovpark.moovparkbackend.services.talentwallet.TalentFeeSweepJob sweep;
+    @Autowired com.moovpark.moovparkbackend.services.talentwallet.TalentFeeReportService feeReport;
     @Autowired com.moovpark.moovparkbackend.services.talentwallet.TalentPlacementService placements;
     @Autowired com.moovpark.moovparkbackend.repositories.TalentWalletLedgerRepository ledgerRepository;
 
@@ -330,6 +331,35 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, true, null, null))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo("TALENT_PAY_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("Báo cáo phí Talent cho MoovPark: nạp, phí 5%, số dư theo trung tâm; chỉ SYSTEM_ADMIN xem được")
+    void systemAdminSeesTheTalentFeeReport() throws Exception {
+        Partner root = vnCenter();
+        topUp(root, 500_000);
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        var result = hiring.hire(post.getId(), apply(post, profile()).getId(), root.getId(), null, true, null,
+                new BigDecimal("200000"));
+        taughtSession(classOf(root), teacherRepository.findByUserId(result.userId()).orElseThrow().getId(), root);
+        sweep.sweep();
+
+        var row = feeReport.report(null).centers().stream()
+                .filter(c -> c.rootPartnerId().equals(root.getId())).findFirst().orElseThrow();
+        assertThat(row.topUps()).isEqualTo(500_000);
+        assertThat(row.fees()).isEqualTo(10_000);
+        assertThat(row.netFees()).isEqualTo(10_000);
+        assertThat(row.sessionsCharged()).isEqualTo(1);
+        assertThat(row.balance()).isEqualTo(490_000);
+        assertThat(row.tutorsInFeePeriod()).isEqualTo(1);
+
+        var admin = user("sysadmin", com.moovpark.moovparkbackend.models.enums.UserRole.SYSTEM_ADMIN);
+        assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/admin/talent/fees").header("Authorization", bearer(admin))).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+        assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/admin/talent/fees").header("Authorization", bearer(ownerUserOf(root)))).andReturn().getResponse().getStatus())
+                .isEqualTo(403);
     }
 
     @Test

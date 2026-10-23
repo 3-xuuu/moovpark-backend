@@ -15,6 +15,14 @@ public interface TalentWalletLedgerRepository extends JpaRepository<TalentWallet
 
     Optional<TalentWalletLedgerEntry> findByIdempotencyKey(String idempotencyKey);
 
+    /** Báo cáo admin: [walletId, entryType, tổng amount (có dấu), số dòng] trong [from, to). */
+    @Query("""
+            SELECT l.walletId, l.entryType, SUM(l.amount), COUNT(l) FROM TalentWalletLedgerEntry l
+            WHERE l.createdAt >= :from AND l.createdAt < :to
+            GROUP BY l.walletId, l.entryType
+            """)
+    List<Object[]> sumByWalletAndType(@Param("from") java.time.LocalDateTime from, @Param("to") java.time.LocalDateTime to);
+
     boolean existsByInvoiceId(Integer invoiceId);
 
     /** Trang đầu của sổ, mới nhất trước. */

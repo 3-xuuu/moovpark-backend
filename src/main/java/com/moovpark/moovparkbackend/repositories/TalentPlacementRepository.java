@@ -19,6 +19,14 @@ public interface TalentPlacementRepository extends JpaRepository<TalentPlacement
 
     List<TalentPlacement> findByRootPartnerIdAndEndedAtIsNull(Integer rootPartnerId);
 
+    /** Báo cáo admin: [rootPartnerId, số gia sư Talent còn trong thời hạn tính phí tại ngày {@code date}]. */
+    @Query("""
+            SELECT p.rootPartnerId, COUNT(DISTINCT p.teacherId) FROM TalentPlacement p
+            WHERE p.validFrom <= :date AND (p.validTo IS NULL OR p.validTo >= :date)
+            GROUP BY p.rootPartnerId
+            """)
+    List<Object[]> countTutorsInFeePeriod(@Param("date") LocalDate date);
+
     /** Mọi placement của trung tâm gốc, mới nhất trước — màn "gia sư Talent đang giao lớp". */
     List<TalentPlacement> findByRootPartnerIdOrderByIdDesc(Integer rootPartnerId);
 
