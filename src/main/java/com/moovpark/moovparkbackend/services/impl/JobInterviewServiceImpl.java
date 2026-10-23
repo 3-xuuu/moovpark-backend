@@ -189,6 +189,12 @@ public class JobInterviewServiceImpl implements JobInterviewService {
         return interview;
     }
 
+    /** Reply-To cho thư gửi ứng viên: ứng viên trả lời là tới trung tâm. Null = Reply-To mặc định. */
+    private String centerEmailOf(JobPost jobPost) {
+        return partnerRepository.findById(jobPost.getPartnerId())
+                .map(com.moovpark.moovparkbackend.models.Partner::getEmail).orElse(null);
+    }
+
     private String centerNameOf(JobPost jobPost) {
         return partnerRepository.findById(jobPost.getPartnerId())
                 .map(p -> p.getName()).orElse("MoovPark");
@@ -219,7 +225,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
                 + EmailLayout.signature();
         emailService.sendEmail(profile.getEmail(),
                 "Interview invitation — " + jobPost.getTitle(),
-                EmailLayout.wrap("Interview invitation", body));
+                EmailLayout.wrap("Interview invitation", body), centerEmailOf(jobPost));
     }
 
     /**
@@ -239,7 +245,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
                 + EmailLayout.signature();
         emailService.sendEmail(profile.getEmail(),
                 "Interview room is open — " + jobPost.getTitle(),
-                EmailLayout.wrap("The interview room is open", body));
+                EmailLayout.wrap("The interview room is open", body), centerEmailOf(jobPost));
     }
 
     /** Escape tối thiểu để chèn vào HTML email an toàn (mirror MeetingBookingService). */

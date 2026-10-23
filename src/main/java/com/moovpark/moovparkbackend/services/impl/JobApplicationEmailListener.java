@@ -87,7 +87,8 @@ public class JobApplicationEmailListener {
             return;
         }
 
-        String center = centerNameOf(jobPost);
+        Partner centerPartner = partnerRepository.findById(jobPost.getPartnerId()).orElse(null);
+        String center = centerPartner != null ? centerPartner.getName() : "MoovPark";
         String subject = "Update on your application — " + jobPost.getTitle();
         String bodyLine = switch (stage) {
             case SCREENING -> "Your application is now being reviewed by our recruiting team.";
@@ -109,8 +110,10 @@ public class JobApplicationEmailListener {
                 + EmailLayout.button(talentUrl + "/me/applications", "View my applications")
                 + EmailLayout.signature();
 
+        // Reply-To = email trung tâm: ứng viên trả lời thì tới đúng nơi tuyển, không tới hộp thư MoovPark.
         emailService.sendEmail(profile.getEmail(), subject,
-                EmailLayout.wrap("Application update", body));
+                EmailLayout.wrap("Application update", body),
+                centerPartner != null ? centerPartner.getEmail() : null);
         log.info("StageChangedEmail sent: application={}, stage={}, to={}",
                 event.applicationId(), stage, profile.getEmail());
     }
@@ -156,11 +159,6 @@ public class JobApplicationEmailListener {
                 EmailLayout.wrap("New application received", body));
         log.info("SubmittedEmail sent: application={}, jobPost={}, to={}",
                 event.applicationId(), jobPost.getId(), partner.getEmail());
-    }
-
-    private String centerNameOf(JobPost jobPost) {
-        return partnerRepository.findById(jobPost.getPartnerId())
-                .map(Partner::getName).orElse("MoovPark");
     }
 
     /** Escape tối thiểu để chèn vào HTML email an toàn (mirror JobInterviewServiceImpl). */

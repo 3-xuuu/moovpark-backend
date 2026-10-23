@@ -15,6 +15,12 @@ import java.util.Map;
  */
 public interface EmailService {
     void sendEmail(String toEmail, String subject, String htmlContent);
+
+    /**
+     * Như {@link #sendEmail(String, String, String)} nhưng đặt Reply-To riêng, ví dụ email trung tâm cho thư gửi
+     * ứng viên: bấm Trả lời là tới trung tâm chứ không tới hộp thư vận hành MoovPark. Rỗng = Reply-To mặc định.
+     */
+    void sendEmail(String toEmail, String subject, String htmlContent, String replyTo);
     void sendEmailWithAttachments(String toEmail, String subject,
                                             String htmlContent, List<String> attachmentPaths);
     void sendEmailWithInlineImages(String toEmail, String subject,

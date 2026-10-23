@@ -45,6 +45,11 @@ public class EmailServiceImpl implements EmailService {
 
     @Async
     public void sendEmail(String toEmail, String subject, String htmlContent) {
+        sendEmail(toEmail, subject, htmlContent, null);
+    }
+
+    @Async
+    public void sendEmail(String toEmail, String subject, String htmlContent, String replyTo) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             // WHY MULTIPART_MODE_MIXED (khong phai `true` = MIXED_RELATED nhu truoc):
@@ -56,8 +61,8 @@ public class EmailServiceImpl implements EmailService {
                     message, MimeMessageHelper.MULTIPART_MODE_MIXED, "UTF-8");
             helper.setFrom(fromAddress, "MoovPark");
             // Mail di tu noreply@ (khong ai doc). Khach bam Reply van den duoc hop thu
-            // van hanh contact@ thay vi roi vao khoang khong.
-            helper.setReplyTo(replyToAddress);
+            // van hanh contact@ thay vi roi vao khoang khong — tru khi caller chi dinh nguoi nhan khac.
+            helper.setReplyTo(replyTo != null && !replyTo.isBlank() ? replyTo : replyToAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
             // WHY 2 tham so (plain, html) thay vi setText(html, true):

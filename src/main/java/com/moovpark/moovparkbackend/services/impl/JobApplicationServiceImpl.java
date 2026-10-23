@@ -538,8 +538,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                     + EmailLayout.table("Position", esc(category.getName()))
                     + EmailLayout.p("The center will contact you directly with onboarding details.")
                     + EmailLayout.signature();
+            // Reply-To = email trung tâm: ứng viên hỏi về nhận việc thì tới trung tâm.
             emailService.sendEmail(profile.getEmail(), "You're hired — " + category.getName(),
-                    EmailLayout.wrap("Congratulations, you're hired", body));
+                    EmailLayout.wrap("Congratulations, you're hired", body),
+                    partnerRepository.findById(partnerId).map(Partner::getEmail).orElse(null));
         }
 
         log.info("JobApplication hired (no-account staff): application={}, jobPost={}, category={}",
