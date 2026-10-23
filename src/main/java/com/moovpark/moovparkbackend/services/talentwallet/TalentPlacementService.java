@@ -14,11 +14,14 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.TalentPlacementRepository;
 import com.moovpark.moovparkbackend.services.TenantClock;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -42,8 +45,30 @@ public class TalentPlacementService {
     private final TenantClock clock;
 
     /**
+     * Phí Talent tính trên lương gia sư mỗi buổi (chốt 2026-10-23, thay cho học phí/buổi của TRD). Lương nhập theo loại tiền lương
+     * của trung tâm, đơn vị chính; ví tính bằng đơn vị nhỏ nhất của loại tiền ví. Hai loại tiền khác nhau thì từ chối thay vì tự
+     * quy đổi theo tỷ giá.
+     */
+    @Transactional(readOnly = true)
+    public long feeBaseFromPay(Integer rootId, BigDecimal payPerSession) {
+        if (payPerSession == null || payPerSession.signum() <= 0) {
+            throw new BusinessException("TALENT_PAY_REQUIRED",
+                    "Enter the tutor's pay per session to assign a class: the MoovPark fee is a share of it.");
+        }
+        String walletCurrency = walletService.currencyOf(rootId);
+        String payCurrency = CurrencyResolver.fromCountry(
+                partnerRepository.findById(rootId).map(Partner::getCountry).orElse(null));
+        if (!walletCurrency.equalsIgnoreCase(payCurrency)) {
+            throw new BusinessException("TALENT_PAY_CURRENCY_MISMATCH",
+                    "Pay is in " + payCurrency + " but the Talent fee wallet is in " + walletCurrency + ".");
+        }
+        int minorDigits = "USD".equalsIgnoreCase(walletCurrency) ? 2 : 0;
+        return payPerSession.movePointRight(minorDigits).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+    /**
      * @param rootId     trung tâm gốc đang tuyển
-     * @param sessionFee giá một buổi (V) do trung tâm nhập, đơn vị nhỏ nhất của loại tiền ví
+     * @param sessionFee căn cứ tính phí mỗi buổi (lương gia sư, xem {@link #feeBaseFromPay}), đơn vị nhỏ nhất của loại tiền ví
      */
     @Transactional
     public TalentPlacement place(Integer rootId, Teacher teacher, Integer classId, long sessionFee,
@@ -51,7 +76,7 @@ public class TalentPlacementService {
         // Không có ví thì không có nơi tính phí: không mở placement âm thầm rồi quét bù hồi tố khi ví bật lên.
         policy.assertTopUpAllowed();
         if (sessionFee <= 0) {
-            throw new BusinessException("TALENT_SESSION_FEE_REQUIRED", "Enter the session price (greater than 0) for the class.");
+            throw new BusinessException("TALENT_PAY_REQUIRED", "Enter the tutor's pay per session (greater than 0) for the class.");
         }
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: #" + classId));

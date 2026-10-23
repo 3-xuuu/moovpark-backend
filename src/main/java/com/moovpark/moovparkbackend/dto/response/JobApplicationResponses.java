@@ -23,7 +23,9 @@ public class JobApplicationResponses {
             LocalDateTime appliedAt,
             LocalDateTime respondedAt,
             /** NULL = chưa từng mở card này — kanban tô nổi hồ sơ chưa xem. */
-            LocalDateTime viewedAt
+            LocalDateTime viewedAt,
+            /** Đã là giáo viên / nhân viên của trung tâm trước khi ứng tuyển: Hired không tính phí Talent, không giao lớp qua Talent. */
+            boolean existingMember
     ) {}
 
     /**
@@ -36,7 +38,9 @@ public class JobApplicationResponses {
             String role,
             boolean createdNewAccount,
             /** Placement Talent vừa mở khi hire kèm lớp; null nếu không giao lớp. */
-            Integer placementId
+            Integer placementId,
+            /** Người sẵn có của trung tâm: không tính phí Talent. */
+            boolean existingMember
     ) {}
 
     /** Kết quả chuyển stage hàng loạt — skipped đếm hồ sơ đã ở stage terminal (HIRED/REJECTED) bị bỏ qua. */

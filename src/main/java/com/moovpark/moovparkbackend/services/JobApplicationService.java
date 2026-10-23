@@ -63,10 +63,10 @@ public interface JobApplicationService {
      *                          để tính phí Talent vào ví.
      * @param teacherPayPerSession (tuỳ chọn, chỉ tin giáo viên, chỉ chủ trung tâm) lương gia sư mỗi buổi: mở hợp đồng lương theo buổi
      *                          để kế toán không phải ký tay; giáo viên đã có hợp đồng mở thì giữ nguyên.
-     * @param sessionFee        giá một buổi (V) của lớp, đơn vị nhỏ nhất của loại tiền ví; bắt buộc khi có {@code classId}.
+     *                          Bắt buộc khi có {@code classId}: phí Talent là 5% của mức lương này.
      */
     HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
                     com.moovpark.moovparkbackend.models.enums.StaffRole staffRoleOverride,
-                    boolean callerIsOwner, Integer classId, Long sessionFee,
+                    boolean callerIsOwner, Integer classId,
                     java.math.BigDecimal teacherPayPerSession);
 }

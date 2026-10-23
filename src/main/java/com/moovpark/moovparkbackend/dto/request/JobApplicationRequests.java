@@ -30,11 +30,12 @@ public class JobApplicationRequests {
      */
     public record HireRequest(
             com.moovpark.moovparkbackend.models.enums.StaffRole staffRoleOverride,
-            /** Lớp giao cho gia sư (chỉ tin giáo viên); kèm {@code sessionFee}. */
+            /** Lớp giao cho gia sư (chỉ tin giáo viên); bắt buộc kèm {@code teacherPayPerSession}. */
             Integer classId,
-            /** Giá một buổi (V) của lớp, đơn vị nhỏ nhất của loại tiền ví (VND đồng / USD cent). */
-            Long sessionFee,
-            /** Lương gia sư mỗi buổi (đơn vị chính, loại tiền lương của trung tâm); chỉ chủ trung tâm nhập, tạo hợp đồng lương theo buổi. */
+            /**
+             * Lương gia sư mỗi buổi (đơn vị chính, loại tiền lương của trung tâm); chỉ chủ trung tâm nhập, tạo hợp đồng lương theo
+             * buổi. Khi giao lớp thì đây cũng là căn cứ phí Talent (5%).
+             */
             java.math.BigDecimal teacherPayPerSession
     ) {}
 }

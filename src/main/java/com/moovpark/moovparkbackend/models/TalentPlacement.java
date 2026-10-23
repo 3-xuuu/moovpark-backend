@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 /**
  * Một lần giao gia sư tuyển qua Talent vào một lớp (V95). Căn cứ duy nhất để biết buổi nào bị tính phí: buổi thuộc
  * {@link #classId}, do {@link #teacherId} dạy, trong {@code [validFrom, validTo]} và placement chưa {@link #endedAt}.
- * {@link #sessionFee} (V) và {@link #feeRateBps} là ảnh chụp lúc giao lớp.
+ * {@link #sessionFee} (căn cứ tính phí) và {@link #feeRateBps} là ảnh chụp lúc giao lớp.
  */
 @Entity
 @Table(name = "talent_placements")
@@ -33,7 +33,10 @@ public class TalentPlacement extends BaseEntity {
     @Column(name = "job_application_id")
     private Integer jobApplicationId;
 
-    /** Giá một buổi (V), đơn vị nhỏ nhất của {@link #currencyCode}. */
+    /**
+     * Căn cứ tính phí mỗi buổi, đơn vị nhỏ nhất của {@link #currencyCode}. Từ 2026-10-23 là lương gia sư mỗi buổi (trước đó là
+     * học phí/buổi theo TRD); tên cột giữ nguyên để không phải đổi schema.
+     */
     @Column(name = "session_fee", nullable = false)
     private long sessionFee;
 

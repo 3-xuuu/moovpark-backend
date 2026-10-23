@@ -123,13 +123,13 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         jobPosts.publishJobPost(draft.getId(), root.getId());
         assertThat(jobPostRepository.findById(draft.getId()).orElseThrow().getStatus()).isEqualTo(JobPostStatus.PUBLISHED);
 
-        assertThatThrownBy(() -> hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, null, null))
+        assertThatThrownBy(() -> hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, null))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(TalentWalletGuard.ERROR_EMPTY));
 
         topUp(root, 500_000);
 
-        assertThat(hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, null, null).userId()).isNotNull();
+        assertThat(hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, null).userId()).isNotNull();
     }
 
     @Test
@@ -140,11 +140,11 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         JobPost open = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
         JobApplication application = apply(open, profile());
 
-        assertThat(hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, null, null).userId()).isNotNull();
+        assertThat(hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, null).userId()).isNotNull();
     }
 
     @Test
-    @DisplayName("Hired kèm lớp: tạo giáo viên, gán vào lớp, mở placement với V đã nhập và 5%")
+    @DisplayName("Hired kèm lớp: tạo giáo viên, gán vào lớp, mở placement tính 5% trên lương gia sư mỗi buổi")
     void hireWithAClassOpensAPlacement() {
         Partner root = vnCenter();
         topUp(root, 500_000);
@@ -152,7 +152,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
         JobApplication application = apply(post, profile());
 
-        var result = hiring.hire(post.getId(), application.getId(), root.getId(), null, true, clazz.getId(), 200_000L, null);
+        var result = hiring.hire(post.getId(), application.getId(), root.getId(), null, true, clazz.getId(), new BigDecimal("200000"));
 
         assertThat(result.placementId()).isNotNull();
         var placement = placementRepository.findById(result.placementId()).orElseThrow();
@@ -165,7 +165,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Hired kèm lớp mà không nhập giá buổi bị từ chối và không tạo giáo viên")
+    @DisplayName("Hired kèm lớp mà không nhập lương gia sư bị từ chối và không tạo giáo viên")
     void hireWithAClassNeedsASessionPrice() {
         Partner root = vnCenter();
         topUp(root, 500_000);
@@ -174,8 +174,50 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         TalentProfile profile = profile();
         JobApplication application = apply(post, profile);
 
-        assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, true, clazz.getId(), null, null))
-                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, true, clazz.getId(), null))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("TALENT_PAY_REQUIRED"));
+        assertThat(profileRepository.findById(profile.getId()).orElseThrow().getConvertedUserId()).isNull();
+    }
+
+    @Test
+    @DisplayName("Giáo viên sẵn có của trung tâm ứng tuyển: không tính phí Talent, không cần số dư, không giao lớp qua Talent")
+    void anExistingTeacherOfTheCenterIsNotChargedATalentFee() {
+        Partner root = vnCenter();
+        ClassEntity clazz = classOf(root);
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        User own = teacherOf(root);
+        TalentProfile profile = profileRepository.save(TalentProfile.builder()
+                .email(own.getEmail()).fullName("Own " + uid()).build());
+        JobApplication application = apply(post, profile);
+
+        assertThat(hiring.listApplications(post.getId(), root.getId(), org.springframework.data.domain.PageRequest.of(0, 10))
+                .getContent()).singleElement().satisfies(a -> assertThat(a.existingMember()).isTrue());
+        assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, true, clazz.getId(),
+                new BigDecimal("200000")))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("TALENT_EXISTING_TEACHER"));
+
+        // Ví đang trống mà vẫn Hired được: người này không do Talent mang tới.
+        var result = hiring.hire(post.getId(), application.getId(), root.getId(), null, true, null, null);
+        assertThat(result.existingMember()).isTrue();
+        assertThat(result.userId()).isEqualTo(own.getId());
+        assertThat(result.placementId()).isNull();
+        assertThat(profileRepository.findById(profile.getId()).orElseThrow().getConvertedUserId()).isNull();
+    }
+
+    @Test
+    @DisplayName("HR không giao lớp qua Talent được vì phí tính trên lương, mà lương chỉ chủ trung tâm đặt")
+    void onlyTheOwnerCanAssignAClassWithPay() {
+        Partner root = vnCenter();
+        topUp(root, 500_000);
+        ClassEntity clazz = classOf(root);
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        JobApplication application = apply(post, profile());
+
+        assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, false, clazz.getId(),
+                new BigDecimal("200000"))).isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
+        assertThat(placementRepository.findAll()).noneMatch(p -> clazz.getId().equals(p.getClassId()));
     }
 
     @Test
@@ -196,7 +238,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         JobPost postB = postOf(centerB, category, JobPostStatus.PUBLISHED);
         JobApplication application = apply(postB, profile);
 
-        assertThatThrownBy(() -> hiring.hire(postB.getId(), application.getId(), centerB.getId(), null, true, null, null, null))
+        assertThatThrownBy(() -> hiring.hire(postB.getId(), application.getId(), centerB.getId(), null, true, null, null))
                 .isInstanceOf(BusinessException.class);
 
         Teacher untouched = teacherRepository.findById(teacherAId).orElseThrow();
@@ -213,12 +255,12 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         JobApplication hr = apply(post, profile());
         JobApplication owner = apply(post, profile());
 
-        assertThatThrownBy(() -> hiring.hire(post.getId(), hr.getId(), root.getId(), null, false, null, null,
+        assertThatThrownBy(() -> hiring.hire(post.getId(), hr.getId(), root.getId(), null, false, null,
                 new BigDecimal("150000"))).isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
         assertThat(applicationRepository.findById(hr.getId()).orElseThrow().getStage())
                 .isNotEqualTo(com.moovpark.moovparkbackend.models.enums.ApplicationStage.HIRED);
 
-        var result = hiring.hire(post.getId(), owner.getId(), root.getId(), null, true, null, null, new BigDecimal("150000"));
+        var result = hiring.hire(post.getId(), owner.getId(), root.getId(), null, true, null, new BigDecimal("150000"));
         Teacher teacher = teacherRepository.findByUserId(result.userId()).orElseThrow();
         var contracts = compensations.findBySubjectTypeAndStaffIdAndPartnerIdInAndEffectiveToIsNull(
                 com.moovpark.moovparkbackend.models.enums.PayrollSubjectType.TEACHER, teacher.getId(), java.util.List.of(root.getId()));
