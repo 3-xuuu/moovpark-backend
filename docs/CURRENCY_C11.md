@@ -1,7 +1,8 @@
 # C11 — Tiền tệ trên chứng từ và sổ doanh thu
 
 Ngày cập nhật: 2026-10-23. Trạng thái: đã có phần nền backend V104 và guard
-cho revenue summary/dashboard trung tâm; chưa hoàn tất C11/A14-02.
+cho revenue summary/dashboard trung tâm, đối soát nội bộ root/chi nhánh;
+chưa hoàn tất C11/A14-02.
 
 `Invoice.currencyCode` và `RevenueLedger.currencyCode` lưu đơn vị tiền từ nguồn
 giao dịch. Ví dụ, khoản thu có chứng cứ USD vẫn ghi USD khi partner hiện đặt quốc
@@ -65,12 +66,12 @@ và trigger; không xoá dữ liệu hoặc tắt kiểm tra để quay lui.
 ## Giới hạn và phần tiếp theo
 
 - Revenue summary chưa trả nhiều nhóm tiền tệ; guard ở phần 2 bên dưới chặn
-  các kỳ không đủ điều kiện dùng một mã. Executive, settlement, các statistics
+  các kỳ không đủ điều kiện dùng một mã. Executive, royalty, các statistics
   và export cũ ngoài dashboard trung tâm vẫn cần sửa reader. Những reader đó
   vẫn có thể cộng sai khi phạm vi chứa nhiều tiền tệ.
-- `SettlementServiceImpl` vẫn suy nhãn từ root/branch. Bước tiếp phải sửa cả
-  cách cộng và nhãn hiển thị, giữ nhóm NULL riêng và không tự tính lại snapshot
-  kỳ đã chốt.
+- Đối soát nội bộ đã có guard ở phần 3, chưa có response chia nhóm tiền tệ.
+  Phần royalty của `SettlementServiceImpl` vẫn cần sửa riêng; không suy diễn
+  guard nội bộ đã sửa cơ sở phí hoặc nhãn tiền tệ của royalty.
 - Sự kiện, vé standalone và đăng ký thủ công không có phiếu học phí chưa có
   tiền tệ bất biến ở nguồn giá. Receipt/ledger của những đường này tiếp tục
   NULL, chờ bổ sung hợp đồng giá và kiểm chứng riêng.
@@ -147,3 +148,45 @@ breakdown, trend, custody và phí 5% trên gross 60 thành 3, còn 57.
 Tiêu chí phần 2 và bằng chứng độc lập:
 [spec guard](../.specs/features/revenue-currency-guard/spec.md),
 [kiểm chứng guard](../.specs/features/revenue-currency-guard/validation.md).
+
+## Phần 3 — Guard cho đối soát nội bộ
+
+`GET /api/partner/settlements?period=YYYY-MM` dùng tiền tệ của ledger cho kỳ
+chi nhánh còn mở. Ví dụ trung tâm quốc gia VN có gross 100 USD, hoa hồng 7 và
+root giữ 100: báo cáo trả USD, số chuyển về chi nhánh 93. Không đổi công thức
+hoa hồng/custody hoặc tự quy đổi tiền.
+
+Kỳ CLOSED/SETTLED dùng số tiền và `branch_settlement_periods.currency` đã chụp.
+Chi nhánh không đọc lại tiền tệ ledger cho kỳ này. Root kiểm chung tiền tệ
+các snapshot với ledger của chi nhánh chưa chốt và phần root tự bán. Ledger
+mới của chi nhánh đã chốt không đổi nhãn hoặc số snapshot. Khu tự vận hành
+vẫn bị loại khỏi đối soát nội bộ, gồm cả chứng cứ tiền tệ của khu đó.
+
+Có nhiều mã hoặc bất kỳ nhóm NULL nào trong chứng cứ liên quan thì trả
+**HTTP 400**, `errorCode=SETTLEMENT_CURRENCY_REVIEW_REQUIRED`. Dòng âm, giá trị
+0 và lịch sử có tổng 0 không được bỏ qua. Root có hai snapshot USD/VND cũng
+bị chặn thay vì cộng chúng; chi nhánh vẫn xem được snapshot của chính mình.
+Không tự sửa nhãn snapshot cũ theo tiền tệ mới của ledger hoặc quốc gia.
+
+Kỳ mở rỗng trả tổng 0 và `currencyCode=null`. Luồng chốt kỳ rỗng vẫn lưu
+tiền tệ cấu hình của root cho snapshot 0, giữ hợp đồng cũ và cột NOT NULL.
+Snapshot 0 này tham gia kiểm tra root theo mã đã lưu. Đây không phải backfill
+chứng cứ cho các giao dịch lịch sử thiếu mã.
+
+`POST /api/partner/settlements/branches/{branchId}/close` chụp tiền tệ đã
+kiểm tra của chi nhánh. Chốt kỳ và ghi nhận đã chuyển tiền đều trả lại báo cáo
+root; nếu báo cáo đó không đủ điều kiện một tiền tệ, transaction bị rollback.
+Không coi phần ghi đã thành công khi response trả lỗi. Cả reader, chốt kỳ và
+ghi nhận chuyển tiền khai báo `REQUIRES_NEW`/`REPEATABLE_READ`; chỉ reader đặt
+`readOnly=true`. Không đổi quyền hoặc quy tắc CLOSED/SETTLED hiện hành.
+
+Kiểm chứng local: toàn bộ main/test Java compile; **225 unit test/20 lớp qua**,
+gồm **21 ca mới** và 25 ca đối soát cũ. Fixture lấy query annotation thực tế,
+chạy PostgreSQL 16.15 single-user: giữ scope root/branch, biên ngày, root tự
+bán, nhóm theo zone/mã, NULL và lịch sử triệt tiêu. **27 integration test chưa
+chạy assertion** do PostgreSQL nhúng bị chặn socket, gồm 9 ca mới về HTTP/JPA,
+snapshot và rollback. Chưa chứng minh isolation, rollback hoặc Hibernate qua
+Spring runtime. Không thêm migration, sửa dữ liệu thật hoặc deploy.
+
+Tiêu chí: [spec đối soát](../.specs/features/settlement-currency-guard/spec.md).
+Kết quả rà soát độc lập được ghi trong thư mục spec sau khi hoàn tất.

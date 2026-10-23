@@ -33,6 +33,16 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
     List<Object[]> currencyGroupsZone(@Param("zoneId") Integer zoneId,
             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+    /** Keep zone and NULL currency evidence separate from frozen settlement snapshots. */
+    @Query("""
+            SELECT r.zoneId, r.currencyCode, COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.zoneId, r.currencyCode
+            """)
+    List<Object[]> settlementCurrencyGroupsComplex(@Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RevenueLedger r WHERE r.id = :id")
     java.util.Optional<RevenueLedger> findByIdForUpdate(@Param("id") Integer id);
