@@ -26,7 +26,7 @@ public class JobApplicationResponses {
             LocalDateTime viewedAt,
             /** Đã là giáo viên / nhân viên của trung tâm trước khi ứng tuyển: Hired không tính phí Talent, không giao lớp qua Talent. */
             boolean existingMember,
-            /** Hồ sơ gia sư (V105): mã môn, khối, khung giờ rảnh; chứng chỉ mỗi dòng một mục. */
+            /** Hồ sơ gia sư (V104_1): mã môn, khối, khung giờ rảnh; chứng chỉ mỗi dòng một mục. */
             java.util.List<String> subjects,
             java.util.List<String> gradeLevels,
             java.util.List<String> certificates,

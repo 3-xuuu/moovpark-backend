@@ -64,7 +64,7 @@ public class JobPost extends BaseEntity {
     @Column(name = "salary_unit", length = 10)
     private SalaryUnit salaryUnit;
 
-    // ── Dữ liệu lớp gia sư (V105). Mã ngăn cách dấu phẩy, xem TalentTutoringCodes. ──
+    // ── Dữ liệu lớp gia sư (V104_1). Mã ngăn cách dấu phẩy, xem TalentTutoringCodes. ──
 
     /** Mã TutorSubject. NULL = tin không phải dạy môn cụ thể. */
     @Column(columnDefinition = "TEXT")

@@ -75,7 +75,7 @@ public class TalentProfile extends BaseEntity {
     @Builder.Default
     private Boolean openToWork = true;
 
-    // ── Hồ sơ gia sư (V105). Mã ngăn cách dấu phẩy, xem TalentTutoringCodes. ──
+    // ── Hồ sơ gia sư (V104_1). Mã ngăn cách dấu phẩy, xem TalentTutoringCodes. ──
 
     @Column(columnDefinition = "TEXT")
     private String subjects;
