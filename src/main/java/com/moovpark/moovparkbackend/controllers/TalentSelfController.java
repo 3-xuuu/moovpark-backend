@@ -59,12 +59,14 @@ public class TalentSelfController {
     private final HybeLiveSessionClient hybeLiveClient;
     private final com.moovpark.moovparkbackend.repositories.SavedJobRepository savedJobRepository;
     private final com.moovpark.moovparkbackend.services.JobApplicationService jobApplicationService;
+    private final com.moovpark.moovparkbackend.repositories.TalentCertificateRepository certificateRepository;
 
     @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
     @GetMapping("/me")
     @Transactional(readOnly = true)
     public ResponseEntity<ProfileView> me(@AuthenticationPrincipal UserDetails principal) {
-        return ResponseEntity.ok(ProfileView.of(resolveSelf(principal)));
+        TalentProfile profile = resolveSelf(principal);
+        return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
     }
 
     @Operation(summary = "Cập nhật hồ sơ ứng viên")
@@ -87,7 +89,6 @@ public class TalentSelfController {
         if (request.openToWork() != null) profile.setOpenToWork(request.openToWork());
         if (request.subjects() != null) profile.setSubjects(TalentTutoringCodes.subjects(request.subjects()));
         if (request.gradeLevels() != null) profile.setGradeLevels(TalentTutoringCodes.gradeLevels(request.gradeLevels()));
-        if (request.certificates() != null) profile.setCertificates(joinCertificates(request.certificates()));
         if (Boolean.TRUE.equals(request.clearTeachLocation())) {
             profile.setTeachLatitude(null);
             profile.setTeachLongitude(null);
@@ -104,7 +105,7 @@ public class TalentSelfController {
         talentProfileRepository.save(profile);
 
         log.info("Talent self-updated profile: id={}", profile.getId());
-        return ResponseEntity.ok(ProfileView.of(profile));
+        return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
     }
 
     /**
@@ -125,6 +126,59 @@ public class TalentSelfController {
             if (score != null) result.put(jp.getSlug(), score);
         }
         return ResponseEntity.ok(result);
+    }
+
+    private static final int MAX_CERTIFICATES = 20;
+
+    /**
+     * Thêm một chứng chỉ, file PDF hoặc ảnh tuỳ chọn (tối đa 10 MB). Admin MoovPark xác minh sau khi xem file;
+     * sửa chứng chỉ = xoá rồi thêm lại, nên chứng chỉ đã sửa luôn phải xác minh lại.
+     */
+    @Operation(summary = "Thêm chứng chỉ (kèm file tuỳ chọn)")
+    @PostMapping(value = "/me/certificates", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public ResponseEntity<ProfileView> addCertificate(
+            @AuthenticationPrincipal UserDetails principal,
+            @RequestPart("name") String name,
+            @RequestPart(value = "file", required = false) MultipartFile file) {
+        TalentProfile profile = resolveSelf(principal);
+        String trimmed = name == null ? "" : name.strip();
+        if (trimmed.isEmpty() || trimmed.length() > 200) {
+            throw new BusinessException("Enter the certificate name (up to 200 characters).");
+        }
+        if (certificateRepository.countByTalentProfileId(profile.getId()) >= MAX_CERTIFICATES) {
+            throw new BusinessException("You can add up to " + MAX_CERTIFICATES + " certificates.");
+        }
+        String fileUrl = null;
+        if (file != null && !file.isEmpty()) {
+            fileUrl = "application/pdf".equals(file.getContentType())
+                    ? fileService.saveDocumentFile(file, "talent-certificates", 10 * 1024 * 1024)
+                    : saveCertificateImage(file);
+        }
+        certificateRepository.save(com.moovpark.moovparkbackend.models.TalentCertificate.builder()
+                .talentProfileId(profile.getId()).name(trimmed).fileUrl(fileUrl).build());
+        return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
+    }
+
+    @Operation(summary = "Xoá chứng chỉ")
+    @DeleteMapping("/me/certificates/{certificateId}")
+    @Transactional
+    public ResponseEntity<ProfileView> deleteCertificate(
+            @AuthenticationPrincipal UserDetails principal, @PathVariable Integer certificateId) {
+        TalentProfile profile = resolveSelf(principal);
+        var certificate = certificateRepository.findByIdAndTalentProfileId(certificateId, profile.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found."));
+        certificateRepository.delete(certificate);
+        if (certificate.getFileUrl() != null) fileService.deleteFile(certificate.getFileUrl());
+        return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
+    }
+
+    /** Ảnh chứng chỉ: chỉ nhận ảnh (saveImageFile còn nhận video, không hợp ở đây). */
+    private String saveCertificateImage(MultipartFile file) {
+        if (file.getContentType() == null || !file.getContentType().startsWith("image/")) {
+            throw new BusinessException("Upload the certificate as a PDF or an image.");
+        }
+        return fileService.saveImageFile(file, "talent-certificates", 10 * 1024 * 1024);
     }
 
     @Operation(summary = "Upload CV (PDF) — trả URL để gắn vào hồ sơ qua PUT /me")
@@ -306,18 +360,6 @@ public class TalentSelfController {
                 interview.getHybeliveCode(), profile.getFullName()));
     }
 
-    /** Mỗi phần tử một chứng chỉ; bỏ dòng trống, tối đa 20 dòng × 200 ký tự. */
-    private static String joinCertificates(List<String> lines) {
-        List<String> kept = lines.stream()
-                .filter(l -> l != null && !l.isBlank())
-                .map(l -> l.strip().replace("\n", " "))
-                .toList();
-        if (kept.size() > 20 || kept.stream().anyMatch(l -> l.length() > 200)) {
-            throw new BusinessException("Up to 20 certificates, 200 characters each.");
-        }
-        return kept.isEmpty() ? null : String.join("\n", kept);
-    }
-
     private TalentProfile resolveSelf(UserDetails principal) {
         if (principal == null) {
             throw new ResourceNotFoundException("Could not identify the signed-in candidate.");
@@ -332,12 +374,15 @@ public class TalentSelfController {
             String country, String province, boolean openToWork,
             /** Server tự chấm (TalentProfile#isComplete) — FE đừng suy lại kẻo lệch luật khi đổi. */
             boolean profileComplete,
-            List<String> subjects, List<String> gradeLevels, List<String> certificates,
+            List<String> subjects, List<String> gradeLevels,
+            List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView> certificates,
+            /** Admin MoovPark đã xác minh danh tính. */
+            boolean identityVerified,
             /** Đã làm tròn ~1 km. Chỉ trả cho chính ứng viên. */
             Double teachLatitude, Double teachLongitude, Integer teachRadiusKm,
             boolean teachOnline, List<String> availability) {
 
-        static ProfileView of(TalentProfile p) {
+        static ProfileView of(TalentProfile p, List<com.moovpark.moovparkbackend.models.TalentCertificate> certificates) {
             List<String> skillList = p.getSkills() == null || p.getSkills().isBlank()
                     ? List.of()
                     : List.of(p.getSkills().split(","));
@@ -346,7 +391,8 @@ public class TalentSelfController {
                     p.getCountry(), p.getProvince(), Boolean.TRUE.equals(p.getOpenToWork()),
                     p.isComplete(),
                     TalentTutoringCodes.split(p.getSubjects()), TalentTutoringCodes.split(p.getGradeLevels()),
-                    p.getCertificates() == null ? List.of() : List.of(p.getCertificates().split("\n")),
+                    certificates.stream().map(com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView::of).toList(),
+                    p.getIdentityVerifiedAt() != null,
                     p.getTeachLatitude(), p.getTeachLongitude(), p.getTeachRadiusKm(),
                     p.isTeachOnline(), TalentTutoringCodes.split(p.getAvailability()));
         }
@@ -367,7 +413,6 @@ public class TalentSelfController {
             /** Mã TutorSubject / GradeLevel / khung giờ. null = không đổi, rỗng = xoá. */
             List<String> subjects,
             List<String> gradeLevels,
-            List<String> certificates,
             /** Server làm tròn ~1 km trước khi lưu. */
             Double teachLatitude,
             Double teachLongitude,

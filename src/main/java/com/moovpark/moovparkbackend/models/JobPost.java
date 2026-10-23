@@ -89,6 +89,10 @@ public class JobPost extends BaseEntity {
     @Builder.Default
     private boolean online = false;
 
+    /** Lớp có sẵn mà tin này tuyển cho (V104_3); Hired điền sẵn lớp này. Null = tin chung. */
+    @Column(name = "class_id")
+    private Integer classId;
+
     /** Khung giờ lớp học, mã {@code MON_MORNING}... */
     @Column(name = "schedule_slots", columnDefinition = "TEXT")
     private String scheduleSlots;

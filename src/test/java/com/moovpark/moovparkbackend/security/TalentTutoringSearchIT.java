@@ -113,12 +113,13 @@ class TalentTutoringSearchIT extends RoleAuditTestSupport {
         root.setLatitude(LAT);
         root.setLongitude(LNG);
         root = partnerRepository.save(root);
+        var clazz = classOf(root);
 
         var created = jobPosts.createJobPost(new CreateJobPostRequest(
                 category().getId(), "IELTS tutor " + uid(), EmploymentType.PART_TIME, 200_000, 250_000, "VND",
                 "VN", null, null, null, 1, null, null, null, null, null, null, null, null, false,
                 SalaryUnit.SESSION, List.of("ielts"), List.of("UPPER_SECONDARY"), null, null, false,
-                List.of("TUE_EVENING")), root.getId());
+                List.of("TUE_EVENING"), clazz.getId()), root.getId());
 
         JobPost saved = jobPostRepository.findById(created.id()).orElseThrow();
         assertThat(saved.getLatitude()).isEqualTo(LAT);
@@ -127,6 +128,17 @@ class TalentTutoringSearchIT extends RoleAuditTestSupport {
         assertThat(saved.getSalaryUnit()).isEqualTo(SalaryUnit.SESSION);
         assertThat(saved.getScheduleSlots()).isEqualTo("TUE_EVENING");
         assertThat(created.salaryUnit()).isEqualTo(SalaryUnit.SESSION);
+        assertThat(saved.getClassId()).isEqualTo(clazz.getId());
+        assertThat(jobPosts.getJobPost(created.id(), root.getId()).className()).isEqualTo(clazz.getClassName());
+
+        // Lớp của trung tâm khác bị từ chối như không tồn tại.
+        var foreignClass = classOf(partnerRepository.save(rootCenter("TS" + uid())));
+        Integer rootId = root.getId();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jobPosts.updateJobPost(created.id(),
+                new com.moovpark.moovparkbackend.dto.request.JobPostRequests.UpdateJobPostRequest(null, null, null, null, null,
+                        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, foreignClass.getId()), rootId))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException.class);
     }
 
     @Test

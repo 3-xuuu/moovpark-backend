@@ -85,7 +85,10 @@ public enum StaffNotice {
     POINT_VOID_APPROVED,
 
     /** Yêu cầu huỷ đơn điểm của bạn bị từ chối. subject = "số biên nhận — ghi chú". */
-    POINT_VOID_REJECTED;
+    POINT_VOID_REJECTED,
+
+    /** Giáo viên trả theo buổi xin nhận lương sớm, chờ trung tâm chuyển khoản. subject = "giáo viên — số tiền". */
+    PAY_ADVANCE_REQUESTED;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -303,6 +306,16 @@ public enum StaffNotice {
                 case "fr" -> "Votre demande d'annulation de commande de points est approuvée";
                 case "es" -> "Tu solicitud de anulación de pedido de puntos fue aprobada";
                 default -> "Your points order void request was approved";
+            };
+            case PAY_ADVANCE_REQUESTED -> switch (safe(lang)) {
+                case "vi" -> "Giáo viên xin nhận lương sớm";
+                case "th" -> "ครูขอรับค่าจ้างล่วงหน้า";
+                case "id" -> "Guru meminta gaji lebih awal";
+                case "ms" -> "Guru memohon gaji lebih awal";
+                case "zh" -> "教师申请提前领取工资";
+                case "fr" -> "Un enseignant demande à être payé en avance";
+                case "es" -> "Un profesor solicita cobrar por adelantado";
+                default -> "A teacher asked to be paid early";
             };
             case POINT_VOID_REJECTED -> switch (safe(lang)) {
                 case "vi" -> "Yêu cầu huỷ đơn điểm bị từ chối";

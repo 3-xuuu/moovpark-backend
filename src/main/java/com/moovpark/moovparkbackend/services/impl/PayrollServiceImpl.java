@@ -917,6 +917,11 @@ public class PayrollServiceImpl implements PayrollService {
         }
         audit(comp.getPartnerId(), null, null, "ADVANCE_REQUESTED", caller,
                 self.name() + ": " + MONEY.format(requested) + " " + comp.getCurrency());
+        // Báo chủ trung tâm và kế toán (người chuyển khoản): trước đây họ chỉ thấy khi tự mở trang Bảng lương.
+        // notifyStaffRole luôn gửi cả chủ trường và tự nuốt lỗi, không làm hỏng yêu cầu đã lưu.
+        partnerRepository.findById(comp.getPartnerId()).map(Partner::resolveTenantRootId).ifPresent(rootId ->
+                notificationService.notifyStaffRole(rootId, StaffRole.ACCOUNTANT, StaffNotice.PAY_ADVANCE_REQUESTED,
+                        self.name() + " — " + MONEY.format(requested) + " " + comp.getCurrency(), "/admin/payroll"));
         return myAdvance(caller);
     }
 

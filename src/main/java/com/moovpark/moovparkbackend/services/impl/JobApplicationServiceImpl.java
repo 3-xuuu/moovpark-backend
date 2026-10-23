@@ -69,6 +69,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final TeacherRepository teacherRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.TalentCertificateRepository talentCertificateRepository;
     private final JobCategoryRepository jobCategoryRepository;
     private final JobInterviewRepository jobInterviewRepository;
     private final PasswordEncoder passwordEncoder;
@@ -161,9 +162,11 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 : talentProfileRepository.findAllById(profileIds).stream()
                         .collect(java.util.stream.Collectors.toMap(TalentProfile::getId, p -> p));
 
+        var certificates = certificatesOf(profilesById.keySet());
         return applications.map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
-            return toSummary(app, profile, profile != null && isExistingMember(profile, hiringPartnerId), jobPost);
+            return toSummary(app, profile, profile != null && isExistingMember(profile, hiringPartnerId), jobPost,
+                    certificates.getOrDefault(app.getTalentProfileId(), List.of()));
         });
     }
 
@@ -174,11 +177,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         Map<Integer, TalentProfile> profilesById = talentProfileRepository
                 .findAllById(applications.stream().map(JobApplication::getTalentProfileId).distinct().toList())
                 .stream().collect(java.util.stream.Collectors.toMap(TalentProfile::getId, p -> p));
+        var certificates = certificatesOf(profilesById.keySet());
         return applications.stream().map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
             JobPost jobPost = jobsById.get(app.getJobPostId());
             boolean existingMember = profile != null && jobPost != null && isExistingMember(profile, jobPost.getPartnerId());
-            return toSummary(app, profile, existingMember, jobPost);
+            return toSummary(app, profile, existingMember, jobPost, certificates.getOrDefault(app.getTalentProfileId(), List.of()));
         }).toList();
     }
 
@@ -741,7 +745,20 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         };
     }
 
-    private JobApplicationSummary toSummary(JobApplication app, TalentProfile profile, boolean existingMember, JobPost jobPost) {
+    /** Chứng chỉ của nhiều hồ sơ trong một câu truy vấn, nhóm theo hồ sơ. */
+    private Map<Integer, List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView>> certificatesOf(
+            java.util.Collection<Integer> profileIds) {
+        if (profileIds.isEmpty()) return Map.of();
+        return talentCertificateRepository.findByTalentProfileIdInOrderByIdAsc(profileIds).stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        com.moovpark.moovparkbackend.models.TalentCertificate::getTalentProfileId,
+                        java.util.stream.Collectors.mapping(
+                                com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView::of,
+                                java.util.stream.Collectors.toList())));
+    }
+
+    private JobApplicationSummary toSummary(JobApplication app, TalentProfile profile, boolean existingMember, JobPost jobPost,
+                                            List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView> certificates) {
         return new JobApplicationSummary(
                 app.getId(), app.getTalentProfileId(), app.getStage(),
                 profile == null ? null : profile.getFullName(),
@@ -754,7 +771,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 app.getNote(), app.getRating(), app.getCreatedAt(), app.getRespondedAt(), app.getViewedAt(), existingMember,
                 profile == null ? List.of() : TalentTutoringCodes.split(profile.getSubjects()),
                 profile == null ? List.of() : TalentTutoringCodes.split(profile.getGradeLevels()),
-                profile == null || profile.getCertificates() == null ? List.of() : List.of(profile.getCertificates().split("\n")),
+                certificates,
+                profile != null && profile.getIdentityVerifiedAt() != null,
                 profile != null && profile.isTeachOnline(),
                 profile == null ? List.of() : TalentTutoringCodes.split(profile.getAvailability()),
                 profile == null ? null : TalentMatchScorer.score(jobPost, profile));

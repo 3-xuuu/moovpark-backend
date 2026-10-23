@@ -49,7 +49,9 @@ public class JobPostRequests {
             Double longitude,
             Boolean online,
             /** Mã khung giờ, ví dụ MON_MORNING. */
-            java.util.List<String> scheduleSlots
+            java.util.List<String> scheduleSlots,
+            /** Lớp có sẵn của trung tâm (hoặc chi nhánh) mà tin tuyển cho; Hired điền sẵn lớp này. */
+            Integer classId
     ) {}
 
     /**
@@ -100,6 +102,8 @@ public class JobPostRequests {
             Double latitude,
             Double longitude,
             Boolean online,
-            java.util.List<String> scheduleSlots
+            java.util.List<String> scheduleSlots,
+            /** null = không đổi, 0 = bỏ gắn lớp. */
+            Integer classId
     ) {}
 }

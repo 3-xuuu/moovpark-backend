@@ -59,6 +59,7 @@ public class JobPostServiceImpl implements JobPostService {
     private final GoogleIndexingService googleIndexingService;
     private final DelegationGuard delegationGuard;
     private final FlexibleAddonService flexibleAddonService;
+    private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -109,6 +110,7 @@ public class JobPostServiceImpl implements JobPostService {
                 .longitude(request.longitude())
                 .online(Boolean.TRUE.equals(request.online()))
                 .scheduleSlots(TalentTutoringCodes.scheduleSlots(request.scheduleSlots()))
+                .classId(request.classId() == null ? null : assertClassOf(partnerId, request.classId()))
                 .status(JobPostStatus.DRAFT)
                 .viewCount(0)
                 .build();
@@ -174,6 +176,9 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.online() != null) jobPost.setOnline(request.online());
         if (request.scheduleSlots() != null) {
             jobPost.setScheduleSlots(TalentTutoringCodes.scheduleSlots(request.scheduleSlots()));
+        }
+        if (request.classId() != null) {
+            jobPost.setClassId(request.classId() == 0 ? null : assertClassOf(jobPost.getPartnerId(), request.classId()));
         }
 
         jobPostRepository.save(jobPost);
@@ -429,6 +434,17 @@ public class JobPostServiceImpl implements JobPostService {
         return jp.getExpiresAt() != null && jp.getExpiresAt().isBefore(LocalDateTime.now());
     }
 
+    /** Lớp phải thuộc trung tâm đăng tin hoặc một chi nhánh của trung tâm đó. */
+    private Integer assertClassOf(Integer jobPartnerId, Integer classId) {
+        var clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        Integer classPartnerId = clazz.getPartnerId();
+        boolean sameTree = classPartnerId == jobPartnerId.intValue()
+                || partnerRepository.findById(classPartnerId).map(p -> jobPartnerId.equals(p.getParentId())).orElse(false);
+        if (!sameTree) throw new ResourceNotFoundException("Class not found.");
+        return classId;
+    }
+
     private void assertCategoryExists(Integer jobCategoryId) {
         if (!jobCategoryRepository.existsById(jobCategoryId)) {
             throw new ResourceNotFoundException("Job category not found: " + jobCategoryId);
@@ -568,7 +584,9 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getDescription(), splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
                 applicationCount, jp.getViewCount(), jp.getPublishedAt(), jp.getCreatedAt(),
                 jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
-                jp.getLatitude(), jp.getLongitude(), jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()));
+                jp.getLatitude(), jp.getLongitude(), jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()),
+                jp.getClassId(),
+                jp.getClassId() == null ? null : classRepository.findById(jp.getClassId()).map(c -> c.getClassName()).orElse(null));
     }
 
     private PublicJobSummary toPublicSummary(JobPost jp, Partner center) {

@@ -33,6 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class PayrollAdvanceIT extends RoleAuditTestSupport {
 
     @Autowired PayrollService payroll;
+    @org.springframework.boot.test.mock.mockito.MockBean com.moovpark.moovparkbackend.services.NotificationService notificationService;
     @Autowired PayrollAdvanceRepository advanceRepository;
     @Autowired PayrollItemRepository itemRepository;
     @Autowired ObjectMapper objectMapper;
@@ -80,6 +81,12 @@ class PayrollAdvanceIT extends RoleAuditTestSupport {
         JsonNode after = call(requestAdvance(teacher, "{}"), 200);
         assertThat(after.get("available").decimalValue()).isEqualByComparingTo("0");
         assertThat(after.get("pending").asBoolean()).isTrue();
+        // Chủ trung tâm và kế toán được báo có yêu cầu mới.
+        org.mockito.Mockito.verify(notificationService).notifyStaffRole(
+                org.mockito.ArgumentMatchers.eq(root.getId()),
+                org.mockito.ArgumentMatchers.eq(com.moovpark.moovparkbackend.models.enums.StaffRole.ACCOUNTANT),
+                org.mockito.ArgumentMatchers.eq(com.moovpark.moovparkbackend.services.StaffNotice.PAY_ADVANCE_REQUESTED),
+                org.mockito.ArgumentMatchers.contains("200,000"), org.mockito.ArgumentMatchers.eq("/admin/payroll"));
         assertThat(call(requestAdvance(teacher, "{}"), 400).toString()).contains("PAY_ADVANCE_PENDING");
 
         // Danh sách quản lý không mở cho giáo viên.

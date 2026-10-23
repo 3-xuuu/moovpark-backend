@@ -7,7 +7,8 @@ import org.springframework.stereotype.Repository;
 import java.util.Optional;
 
 @Repository
-public interface TalentProfileRepository extends JpaRepository<TalentProfile, Integer> {
+public interface TalentProfileRepository extends JpaRepository<TalentProfile, Integer>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<TalentProfile> {
 
     // Email da MA HOA (random IV) -> khong so sanh thang cot duoc. Giu NGUYEN ten
     // method cu (default method tu hash) de call site khong doi; dual-path

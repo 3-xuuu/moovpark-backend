@@ -29,7 +29,9 @@ public class JobApplicationResponses {
             /** Hồ sơ gia sư (V104_1): mã môn, khối, khung giờ rảnh; chứng chỉ mỗi dòng một mục. */
             java.util.List<String> subjects,
             java.util.List<String> gradeLevels,
-            java.util.List<String> certificates,
+            java.util.List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView> certificates,
+            /** Admin MoovPark đã xác minh danh tính. */
+            boolean identityVerified,
             boolean teachOnline,
             java.util.List<String> availability,
             /** Điểm khớp với tin; null khi tin không khai dữ liệu lớp gia sư. */

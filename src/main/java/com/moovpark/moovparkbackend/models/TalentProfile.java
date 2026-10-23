@@ -83,7 +83,10 @@ public class TalentProfile extends BaseEntity {
     @Column(name = "grade_levels", columnDefinition = "TEXT")
     private String gradeLevels;
 
-    /** Mỗi dòng một chứng chỉ (tên, nơi cấp, năm) — gia sư tự khai, chưa xác minh. */
+    /**
+     * Chứng chỉ khai bằng chữ ở V104_1. Từ V104_3 chứng chỉ nằm ở bảng talent_certificates (có file, có xác minh);
+     * cột này chỉ còn dữ liệu cũ đã được chép sang, không ghi nữa.
+     */
     @Nationalized
     @Column(columnDefinition = "TEXT")
     private String certificates;
@@ -108,6 +111,13 @@ public class TalentProfile extends BaseEntity {
     /** Khung giờ rảnh, mã {@code MON_MORNING}... */
     @Column(columnDefinition = "TEXT")
     private String availability;
+
+    /** Admin MoovPark đã xác minh danh tính (xem giấy tờ ngoài hệ thống). Không lưu ảnh CCCD. */
+    @Column(name = "identity_verified_at")
+    private java.time.LocalDateTime identityVerifiedAt;
+
+    @Column(name = "identity_verified_by_user_id")
+    private Integer identityVerifiedByUserId;
 
     @Column(name = "converted_user_id")
     private Integer convertedUserId;

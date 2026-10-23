@@ -70,7 +70,10 @@ public class JobPostResponses {
             Double latitude,
             Double longitude,
             boolean online,
-            List<String> scheduleSlots
+            List<String> scheduleSlots,
+            /** Lớp tin tuyển cho; null = tin chung. */
+            Integer classId,
+            String className
     ) {}
 
     /** Public listing (talent.moovpark.com/jobs) — chỉ PUBLISHED, không lộ số liệu nội bộ. */
