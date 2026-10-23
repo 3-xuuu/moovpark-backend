@@ -56,8 +56,8 @@ Acceptance Criteria:
 
 | Requirement ID | Story | Phase | Status |
 | --- | --- | --- | --- |
-| SETCURRENCY-01 | Evidence and snapshot units, AC1–4 | Execute | Implemented; independent review pending |
-| SETCURRENCY-02 | Scope, configuration, preservation, AC5–6 | Execute | Implemented; runtime proof blocked |
+| SETCURRENCY-01 | Evidence and snapshot units, AC1–4 | Execute | Verified offline; runtime blocked |
+| SETCURRENCY-02 | Scope, configuration, preservation, AC5–6 | Execute | Verified offline; runtime blocked |
 
 ## Execution Plan
 
@@ -69,9 +69,10 @@ Acceptance Criteria:
 
 Files: RevenueLedgerRepository, SettlementServiceImpl, new focused settlement
 tests, settlement SQL fixtures, CURRENCY_C11.md, BUSINESS_AUDIT_2026-10-19.md,
-and this feature's spec/validation. No separate tasks file. The single delivery
-commit is fix(settlement): guard ledger and snapshot currencies, subject to
-the workspace allowing git metadata writes. No push or deployment.
+and this feature's spec/validation. No separate tasks file. Implementation
+commit: `68c48706` (`fix(settlement): guard ledger and snapshot currencies`).
+The final verification report and progress updates have a separate docs commit.
+No push or deployment.
 
 ## Success Criteria
 
@@ -81,9 +82,13 @@ Tests retain existing settlement behavior and document runtime limitations.
 
 ## Verification
 
-Author gate: all main/test Java sources compile with cached dependencies.
-225 unit cases across 20 classes pass, including 21 new currency cases and
+Independent final gate: all main/test Java sources compile with cached
+dependencies.
+226 unit cases across 20 classes pass, including 21 new currency cases and
 25 existing settlement cases. Actual-query PostgreSQL 16.15 offline assertions
 pass. The integration attempt discovers 27 cases but fails context creation
 because socket creation is forbidden. None reached assertions. Independent
-spec/assertion and discrimination review is the remaining local step.
+review maps 6/6 criteria to assertions and kills 19/19 isolated financial
+mutations (13 Java, 6 SQL); real source hashes and porcelain remain unchanged.
+See [validation.md](validation.md).
+These are offline results, not runtime or release qualification.

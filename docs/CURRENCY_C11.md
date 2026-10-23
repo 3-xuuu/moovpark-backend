@@ -180,7 +180,7 @@ Không coi phần ghi đã thành công khi response trả lỗi. Cả reader, c
 ghi nhận chuyển tiền khai báo `REQUIRES_NEW`/`REPEATABLE_READ`; chỉ reader đặt
 `readOnly=true`. Không đổi quyền hoặc quy tắc CLOSED/SETTLED hiện hành.
 
-Kiểm chứng local: toàn bộ main/test Java compile; **225 unit test/20 lớp qua**,
+Kiểm chứng local: toàn bộ main/test Java compile; **226 unit test/20 lớp qua**,
 gồm **21 ca mới** và 25 ca đối soát cũ. Fixture lấy query annotation thực tế,
 chạy PostgreSQL 16.15 single-user: giữ scope root/branch, biên ngày, root tự
 bán, nhóm theo zone/mã, NULL và lịch sử triệt tiêu. **27 integration test chưa
@@ -188,5 +188,8 @@ chạy assertion** do PostgreSQL nhúng bị chặn socket, gồm 9 ca mới v�
 snapshot và rollback. Chưa chứng minh isolation, rollback hoặc Hibernate qua
 Spring runtime. Không thêm migration, sửa dữ liệu thật hoặc deploy.
 
-Tiêu chí: [spec đối soát](../.specs/features/settlement-currency-guard/spec.md).
-Kết quả rà soát độc lập được ghi trong thư mục spec sau khi hoàn tất.
+Rà soát độc lập map đủ 6/6 tiêu chí vào assertion và phát hiện **19/19 lỗi thử
+nghiệm** trong bản sao tạm (13 Java, 6 SQL). Mã nguồn thật giữ nguyên sau sensor.
+
+Tiêu chí: [spec đối soát](../.specs/features/settlement-currency-guard/spec.md),
+[báo cáo kiểm chứng](../.specs/features/settlement-currency-guard/validation.md).
