@@ -173,6 +173,8 @@ public class Endpoints {
             "/api/statistics/admin/**",
             "/api/partner/teachers/admin/**",
             "/api/admin/talent/**",
+            // C8: đối soát và chuyển điểm cũ sang tuition credit (AdminLegacyTuitionCreditController).
+            "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
             // Legacy partner self-service dashboard đã ẩn khỏi CENTER. Chặn API
             // trực tiếp ở SYSTEM_ADMIN boundary; cổng KOL /api/affiliate/** dùng
             // security chain riêng và không bị ảnh hưởng.
@@ -617,6 +619,9 @@ public class Endpoints {
     /** Payment of an approved top-up; finance permission still applies and key management stays separate. */
     public static final String[] TUITION_CREDIT_TOPUP_PAYMENT_ROUTES = {
             "/api/partner/moovpass-topup-requests/*/pay-with-credit",
+            // Thu học phí bằng tuition credit tại quầy (TuitionCreditPaymentController), cùng quyền tài chính.
+            "/api/partner/tuition-charges/*/pay-with-credit",
+            "/api/partner/tuition-charges/*/pay-with-credit-and-cash",
     };
 
     /**
