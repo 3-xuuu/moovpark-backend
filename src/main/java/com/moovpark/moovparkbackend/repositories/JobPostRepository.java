@@ -79,6 +79,8 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
 
     Optional<JobPost> findBySlugAndStatus(String slug, JobPostStatus status);
 
+    List<JobPost> findBySlugInAndStatus(java.util.Collection<String> slugs, JobPostStatus status);
+
     /**
      * "Việc làm cùng trung tâm" trên trang chi tiết tin — các tin PUBLISHED khác
      * của cùng partner, trừ chính tin đang xem. Pageable để giới hạn số dòng

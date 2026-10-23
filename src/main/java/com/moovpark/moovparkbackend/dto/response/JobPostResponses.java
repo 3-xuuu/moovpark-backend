@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
+import com.moovpark.moovparkbackend.models.enums.SalaryUnit;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -30,7 +31,8 @@ public class JobPostResponses {
             long newApplicationCount,
             Integer viewCount,
             LocalDateTime publishedAt,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            SalaryUnit salaryUnit
     ) {}
 
     public record JobPostDetail(
@@ -61,7 +63,14 @@ public class JobPostResponses {
             long applicationCount,
             Integer viewCount,
             LocalDateTime publishedAt,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            SalaryUnit salaryUnit,
+            List<String> subjects,
+            List<String> gradeLevels,
+            Double latitude,
+            Double longitude,
+            boolean online,
+            List<String> scheduleSlots
     ) {}
 
     /** Public listing (talent.moovpark.com/jobs) — chỉ PUBLISHED, không lộ số liệu nội bộ. */
@@ -83,7 +92,16 @@ public class JobPostResponses {
             String province,
             LocalDateTime publishedAt,
             /** Server tính sẵn — FE dùng để làm mờ + gắn nhãn, KHÔNG tự so ngày (lệch múi giờ). */
-            boolean expired
+            boolean expired,
+            SalaryUnit salaryUnit,
+            List<String> subjects,
+            List<String> gradeLevels,
+            /** Toạ độ nơi dạy (địa chỉ công khai của trung tâm/lớp) — ghim trên bản đồ. */
+            Double latitude,
+            Double longitude,
+            boolean online,
+            /** Khoảng cách tới điểm người tìm việc chọn, km; null khi không lọc theo vị trí. */
+            Double distanceKm
     ) {}
 
     public record PublicJobDetail(
@@ -129,7 +147,14 @@ public class JobPostResponses {
             String description,
             List<String> requirements,
             List<String> benefits,
-            LocalDateTime publishedAt
+            LocalDateTime publishedAt,
+            SalaryUnit salaryUnit,
+            List<String> subjects,
+            List<String> gradeLevels,
+            Double latitude,
+            Double longitude,
+            boolean online,
+            List<String> scheduleSlots
     ) {}
 
     /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */

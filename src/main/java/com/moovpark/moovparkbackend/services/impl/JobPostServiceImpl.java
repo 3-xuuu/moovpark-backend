@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.JobPostRequests.CreateJobPostRequest;
+import com.moovpark.moovparkbackend.dto.request.JobPostRequests.TutoringJobFilter;
 import com.moovpark.moovparkbackend.dto.request.JobPostRequests.UpdateJobPostRequest;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -23,6 +24,9 @@ import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
+import com.moovpark.moovparkbackend.utils.TalentTutoringCodes;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.persistence.criteria.Predicate;
@@ -73,6 +77,7 @@ public class JobPostServiceImpl implements JobPostService {
         // PlanQuotaValidator.currentUsage), soạn DRAFT thoải mái. Chặn thật ở
         // publishJobPost, đúng lúc tin sắp lên thành PUBLISHED.
         assertCategoryExists(request.jobCategoryId());
+        TalentTutoringCodes.assertCoordinates(request.latitude(), request.longitude());
 
         var jobPost = JobPost.builder()
                 .partnerId(partnerId)
@@ -97,9 +102,23 @@ public class JobPostServiceImpl implements JobPostService {
                 .requirements(joinLines(request.requirements()))
                 .benefits(joinLines(request.benefits()))
                 .urgent(Boolean.TRUE.equals(request.urgent()))
+                .salaryUnit(request.salaryUnit())
+                .subjects(TalentTutoringCodes.subjects(request.subjects()))
+                .gradeLevels(TalentTutoringCodes.gradeLevels(request.gradeLevels()))
+                .latitude(request.latitude())
+                .longitude(request.longitude())
+                .online(Boolean.TRUE.equals(request.online()))
+                .scheduleSlots(TalentTutoringCodes.scheduleSlots(request.scheduleSlots()))
                 .status(JobPostStatus.DRAFT)
                 .viewCount(0)
                 .build();
+        if (jobPost.getLatitude() == null) {
+            // Không chấm bản đồ = dạy tại trung tâm: lấy toạ độ trung tâm để tin vẫn lọc được theo khoảng cách.
+            partnerRepository.findById(partnerId).ifPresent(p -> {
+                jobPost.setLatitude(p.getLatitude());
+                jobPost.setLongitude(p.getLongitude());
+            });
+        }
         jobPostRepository.save(jobPost);
 
         log.info("JobPost created: id={}, partner={}, title={}", jobPost.getId(), partnerId, jobPost.getTitle());
@@ -144,6 +163,18 @@ public class JobPostServiceImpl implements JobPostService {
         }
         if (request.requirements() != null) jobPost.setRequirements(joinLines(request.requirements()));
         if (request.benefits() != null) jobPost.setBenefits(joinLines(request.benefits()));
+        if (request.salaryUnit() != null) jobPost.setSalaryUnit(request.salaryUnit());
+        if (request.subjects() != null) jobPost.setSubjects(TalentTutoringCodes.subjects(request.subjects()));
+        if (request.gradeLevels() != null) jobPost.setGradeLevels(TalentTutoringCodes.gradeLevels(request.gradeLevels()));
+        if (request.latitude() != null || request.longitude() != null) {
+            TalentTutoringCodes.assertCoordinates(request.latitude(), request.longitude());
+            jobPost.setLatitude(request.latitude());
+            jobPost.setLongitude(request.longitude());
+        }
+        if (request.online() != null) jobPost.setOnline(request.online());
+        if (request.scheduleSlots() != null) {
+            jobPost.setScheduleSlots(TalentTutoringCodes.scheduleSlots(request.scheduleSlots()));
+        }
 
         jobPostRepository.save(jobPost);
         return toDetail(jobPost);
@@ -218,7 +249,7 @@ public class JobPostServiceImpl implements JobPostService {
     public Page<PublicJobSummary> searchPublicJobs(
             String country, String province, String groupCode, String categorySlug,
             EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
-            Pageable pageable) {
+            TutoringJobFilter tutoring, Pageable pageable) {
         // Resolve groupCode/categorySlug -> tập job_category_id TRƯỚC khi vào
         // Specification — job_categories không phải @ManyToOne relation trên
         // JobPost (chỉ lưu id trần, xem WHY ở JobPost.jobCategoryId), nên lọc
@@ -239,12 +270,80 @@ public class JobPostServiceImpl implements JobPostService {
             categoryIds = null;
         }
 
-        Page<JobPost> page = jobPostRepository.findAll(
-                publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency),
-                withDefaultSort(pageable));
+        TutoringJobFilter filter = tutoring == null
+                ? new TutoringJobFilter(null, null, null, null, null, null) : tutoring;
+        if (filter.hasLocation()) TalentTutoringCodes.assertCoordinates(filter.latitude(), filter.longitude());
+        Specification<JobPost> spec = publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency)
+                .and(tutoringSpec(filter));
+        // Lọc theo vị trí thì xếp gần trước (tutoringSpec tự orderBy), trừ khi client gửi sort riêng.
+        Pageable paging = filter.hasLocation() && !pageable.getSort().isSorted() ? pageable : withDefaultSort(pageable);
+        Page<JobPost> page = jobPostRepository.findAll(spec, paging);
 
         Map<Integer, Partner> centers = loadCenters(page.getContent());
-        return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId())));
+        return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), distanceFrom(filter, jp)));
+    }
+
+    /** Bán kính mặc định và trần khi lọc theo vị trí, km. Trần để không biến lọc thành "cả nước". */
+    private static final int DEFAULT_SEARCH_RADIUS_KM = 10;
+    private static final int MAX_SEARCH_RADIUS_KM = 100;
+
+    private Specification<JobPost> tutoringSpec(TutoringJobFilter filter) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (hasText(filter.subject())) {
+                predicates.add(containsCode(cb, root.get("subjects"), TalentTutoringCodes.subjects(List.of(filter.subject()))));
+            }
+            if (hasText(filter.gradeLevel())) {
+                predicates.add(containsCode(cb, root.get("gradeLevels"), TalentTutoringCodes.gradeLevels(List.of(filter.gradeLevel()))));
+            }
+            if (Boolean.TRUE.equals(filter.online())) {
+                predicates.add(cb.isTrue(root.get("online")));
+            }
+            if (filter.hasLocation()) {
+                int radius = filter.radiusKm() == null ? DEFAULT_SEARCH_RADIUS_KM
+                        : Math.max(1, Math.min(MAX_SEARCH_RADIUS_KM, filter.radiusKm()));
+                Expression<Double> distance = distanceKm(cb, root.get("latitude"), root.get("longitude"),
+                        filter.latitude(), filter.longitude());
+                // Lớp online không phụ thuộc khoảng cách nên luôn lọt qua.
+                predicates.add(cb.or(cb.isTrue(root.get("online")),
+                        cb.and(cb.isNotNull(root.get("latitude")), cb.le(distance, (double) radius))));
+                // Count query của Spring Data bỏ orderBy, nên chỉ áp ở query lấy dữ liệu.
+                if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                    query.orderBy(cb.asc(cb.coalesce(distance, Double.MAX_VALUE)), cb.desc(root.get("publishedAt")));
+                }
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+    }
+
+    /** Cột mã ngăn cách dấu phẩy có chứa đúng mã {@code code} (không khớp nhầm IELTS với "TS"). */
+    private static Predicate containsCode(CriteriaBuilder cb, Expression<String> column, String code) {
+        return cb.like(cb.concat(cb.concat(",", column), ","), "%," + code + ",%");
+    }
+
+    /** Haversine trong SQL (Postgres có sẵn radians/sin/cos/asin/sqrt), km. Cùng công thức TalentTutoringCodes#distanceKm. */
+    private static Expression<Double> distanceKm(CriteriaBuilder cb, Expression<Double> lat, Expression<Double> lng,
+                                                 double originLat, double originLng) {
+        Expression<Double> latRad = cb.function("radians", Double.class, lat);
+        Expression<Double> originLatRad = cb.literal(Math.toRadians(originLat));
+        Expression<Double> halfDLat = cb.quot(cb.diff(latRad, originLatRad), 2.0).as(Double.class);
+        Expression<Double> halfDLng = cb.quot(
+                cb.diff(cb.function("radians", Double.class, lng), cb.literal(Math.toRadians(originLng))), 2.0).as(Double.class);
+        Expression<Double> sinLat = cb.function("sin", Double.class, halfDLat);
+        Expression<Double> sinLng = cb.function("sin", Double.class, halfDLng);
+        Expression<Double> a = cb.sum(
+                cb.prod(sinLat, sinLat),
+                cb.prod(cb.prod(cb.literal(Math.cos(Math.toRadians(originLat))), cb.function("cos", Double.class, latRad)),
+                        cb.prod(sinLng, sinLng)));
+        Expression<Double> c = cb.function("asin", Double.class,
+                cb.function("least", Double.class, cb.literal(1.0), cb.sqrt(a).as(Double.class)));
+        return cb.prod(cb.literal(2 * 6371.0), c);
+    }
+
+    private static Double distanceFrom(TutoringJobFilter filter, JobPost jp) {
+        if (!filter.hasLocation() || jp.getLatitude() == null) return null;
+        double km = TalentTutoringCodes.distanceKm(filter.latitude(), filter.longitude(), jp.getLatitude(), jp.getLongitude());
+        return Math.round(km * 10) / 10.0;
     }
 
     /**
@@ -459,7 +558,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getId(), jp.getTitle(), jp.getSlug(), jp.getJobCategoryId(), jp.getEmploymentType(),
                 jp.getStatus(), jp.isUrgent(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), applicationCount, newApplicationCount, jp.getViewCount(),
-                jp.getPublishedAt(), jp.getCreatedAt());
+                jp.getPublishedAt(), jp.getCreatedAt(), jp.getSalaryUnit());
     }
 
     private JobPostDetail toDetail(JobPost jp) {
@@ -472,17 +571,30 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getHeadcount(), jp.getWorkAddress(), jp.getMinYearsExp(), jp.getWorkingHours(),
                 jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn,
                 jp.getDescription(), splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
-                applicationCount, jp.getViewCount(), jp.getPublishedAt(), jp.getCreatedAt());
+                applicationCount, jp.getViewCount(), jp.getPublishedAt(), jp.getCreatedAt(),
+                jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
+                jp.getLatitude(), jp.getLongitude(), jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()));
     }
 
     private PublicJobSummary toPublicSummary(JobPost jp, Partner center) {
+        return toPublicSummary(jp, center, null);
+    }
+
+    /**
+     * Toạ độ trả ra API công khai làm tròn ~1 km: lớp 1-1 có thể dạy tại nhà học sinh, ghim chính xác
+     * sẽ lộ địa chỉ nhà. Khoảng cách vẫn tính trên toạ độ gốc ở server.
+     */
+    private PublicJobSummary toPublicSummary(JobPost jp, Partner center, Double distanceKm) {
         String centerName = center != null ? center.getName() : "";
         String centerLogoUrl = center != null ? center.getAvatarUrl() : null;
         return new PublicJobSummary(
                 jp.getSlug(), jp.getTitle(), centerName, centerLogoUrl,
                 jp.getJobCategoryId(), jp.getEmploymentType(), jp.isUrgent(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
-                jp.getCountry(), jp.getProvince(), jp.getPublishedAt(), isExpired(jp));
+                jp.getCountry(), jp.getProvince(), jp.getPublishedAt(), isExpired(jp),
+                jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
+                TalentTutoringCodes.roundCoordinate(jp.getLatitude()), TalentTutoringCodes.roundCoordinate(jp.getLongitude()),
+                jp.isOnline(), distanceKm);
     }
 
     private PublicJobDetail toPublicDetail(JobPost jp, Partner center) {
@@ -505,7 +617,10 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn,
                 daysRemaining(jp), isExpired(jp),
                 jp.getDescription(), splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
-                jp.getPublishedAt());
+                jp.getPublishedAt(),
+                jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
+                TalentTutoringCodes.roundCoordinate(jp.getLatitude()), TalentTutoringCodes.roundCoordinate(jp.getLongitude()),
+                jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()));
     }
 
     /**

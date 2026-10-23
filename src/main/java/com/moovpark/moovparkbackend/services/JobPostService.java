@@ -33,6 +33,7 @@ public interface JobPostService {
     Page<PublicJobSummary> searchPublicJobs(
             String country, String province, String groupCode, String categorySlug,
             EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
+            com.moovpark.moovparkbackend.dto.request.JobPostRequests.TutoringJobFilter tutoring,
             Pageable pageable);
 
     PublicJobDetail getPublicJobBySlug(String slug);

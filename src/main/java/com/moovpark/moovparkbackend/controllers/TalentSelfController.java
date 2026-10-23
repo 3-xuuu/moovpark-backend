@@ -14,6 +14,12 @@ import com.moovpark.moovparkbackend.repositories.JobPostRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
+import com.moovpark.moovparkbackend.services.talent.TalentMatchScorer;
+import com.moovpark.moovparkbackend.services.talent.TalentMatchScorer.MatchScore;
+import com.moovpark.moovparkbackend.utils.TalentTutoringCodes;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Size;
@@ -66,7 +72,7 @@ public class TalentSelfController {
     @Transactional
     public ResponseEntity<ProfileView> updateMe(
             @AuthenticationPrincipal UserDetails principal,
-            @org.springframework.web.bind.annotation.RequestBody UpdateProfileRequest request) {
+            @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody UpdateProfileRequest request) {
         TalentProfile profile = resolveSelf(principal);
 
         if (request.fullName() != null && !request.fullName().isBlank()) profile.setFullName(request.fullName());
@@ -79,11 +85,46 @@ public class TalentSelfController {
         if (request.country() != null) profile.setCountry(request.country());
         if (request.province() != null) profile.setProvince(request.province());
         if (request.openToWork() != null) profile.setOpenToWork(request.openToWork());
+        if (request.subjects() != null) profile.setSubjects(TalentTutoringCodes.subjects(request.subjects()));
+        if (request.gradeLevels() != null) profile.setGradeLevels(TalentTutoringCodes.gradeLevels(request.gradeLevels()));
+        if (request.certificates() != null) profile.setCertificates(joinCertificates(request.certificates()));
+        if (Boolean.TRUE.equals(request.clearTeachLocation())) {
+            profile.setTeachLatitude(null);
+            profile.setTeachLongitude(null);
+        } else if (request.teachLatitude() != null || request.teachLongitude() != null) {
+            TalentTutoringCodes.assertCoordinates(request.teachLatitude(), request.teachLongitude());
+            // Làm tròn ~1 km TRƯỚC khi lưu: toạ độ chính xác của gia sư không bao giờ vào DB.
+            profile.setTeachLatitude(TalentTutoringCodes.roundCoordinate(request.teachLatitude()));
+            profile.setTeachLongitude(TalentTutoringCodes.roundCoordinate(request.teachLongitude()));
+        }
+        if (request.teachRadiusKm() != null) profile.setTeachRadiusKm(request.teachRadiusKm());
+        if (request.teachOnline() != null) profile.setTeachOnline(request.teachOnline());
+        if (request.availability() != null) profile.setAvailability(TalentTutoringCodes.scheduleSlots(request.availability()));
         // KHÔNG cho tự sửa: email (định danh đăng nhập), convertedUserId (chỉ set lúc Hire).
         talentProfileRepository.save(profile);
 
         log.info("Talent self-updated profile: id={}", profile.getId());
         return ResponseEntity.ok(ProfileView.of(profile));
+    }
+
+    /**
+     * Điểm khớp của ứng viên đang đăng nhập với các tin {@code slugs} (tối đa 50), cho
+     * thẻ việc làm và trang chi tiết. Tin không khai dữ liệu lớp gia sư không có trong kết quả.
+     */
+    @Operation(summary = "Điểm khớp của ứng viên với các tin tuyển")
+    @GetMapping("/me/job-matches")
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, MatchScore>> jobMatches(
+            @AuthenticationPrincipal UserDetails principal,
+            @RequestParam List<String> slugs) {
+        TalentProfile profile = resolveSelf(principal);
+        List<String> requested = slugs.stream().distinct().limit(50).toList();
+        Map<String, MatchScore> result = new java.util.LinkedHashMap<>();
+        for (JobPost jp : jobPostRepository.findBySlugInAndStatus(requested, JobPostStatus.PUBLISHED)) {
+            MatchScore score = TalentMatchScorer.score(jp, profile);
+            if (score != null) result.put(jp.getSlug(), score);
+        }
+        return ResponseEntity.ok(result);
     }
 
     @Operation(summary = "Upload CV (PDF) — trả URL để gắn vào hồ sơ qua PUT /me")
@@ -265,6 +306,18 @@ public class TalentSelfController {
                 interview.getHybeliveCode(), profile.getFullName()));
     }
 
+    /** Mỗi phần tử một chứng chỉ; bỏ dòng trống, tối đa 20 dòng × 200 ký tự. */
+    private static String joinCertificates(List<String> lines) {
+        List<String> kept = lines.stream()
+                .filter(l -> l != null && !l.isBlank())
+                .map(l -> l.strip().replace("\n", " "))
+                .toList();
+        if (kept.size() > 20 || kept.stream().anyMatch(l -> l.length() > 200)) {
+            throw new BusinessException("Up to 20 certificates, 200 characters each.");
+        }
+        return kept.isEmpty() ? null : String.join("\n", kept);
+    }
+
     private TalentProfile resolveSelf(UserDetails principal) {
         if (principal == null) {
             throw new ResourceNotFoundException("Could not identify the signed-in candidate.");
@@ -278,7 +331,11 @@ public class TalentSelfController {
             Integer yearsExp, String bio, List<String> skills, String cvUrl, String videoUrl,
             String country, String province, boolean openToWork,
             /** Server tự chấm (TalentProfile#isComplete) — FE đừng suy lại kẻo lệch luật khi đổi. */
-            boolean profileComplete) {
+            boolean profileComplete,
+            List<String> subjects, List<String> gradeLevels, List<String> certificates,
+            /** Đã làm tròn ~1 km. Chỉ trả cho chính ứng viên. */
+            Double teachLatitude, Double teachLongitude, Integer teachRadiusKm,
+            boolean teachOnline, List<String> availability) {
 
         static ProfileView of(TalentProfile p) {
             List<String> skillList = p.getSkills() == null || p.getSkills().isBlank()
@@ -287,7 +344,11 @@ public class TalentSelfController {
             return new ProfileView(p.getId(), p.getEmail(), p.getFullName(), p.getPhone(), p.getHeadline(),
                     p.getYearsExp(), p.getBio(), skillList, p.getCvUrl(), p.getVideoUrl(),
                     p.getCountry(), p.getProvince(), Boolean.TRUE.equals(p.getOpenToWork()),
-                    p.isComplete());
+                    p.isComplete(),
+                    TalentTutoringCodes.split(p.getSubjects()), TalentTutoringCodes.split(p.getGradeLevels()),
+                    p.getCertificates() == null ? List.of() : List.of(p.getCertificates().split("\n")),
+                    p.getTeachLatitude(), p.getTeachLongitude(), p.getTeachRadiusKm(),
+                    p.isTeachOnline(), TalentTutoringCodes.split(p.getAvailability()));
         }
     }
 
@@ -302,7 +363,19 @@ public class TalentSelfController {
             String videoUrl,
             @Size(max = 2) String country,
             @Size(max = 120) String province,
-            Boolean openToWork) {
+            Boolean openToWork,
+            /** Mã TutorSubject / GradeLevel / khung giờ. null = không đổi, rỗng = xoá. */
+            List<String> subjects,
+            List<String> gradeLevels,
+            List<String> certificates,
+            /** Server làm tròn ~1 km trước khi lưu. */
+            Double teachLatitude,
+            Double teachLongitude,
+            /** true = xoá khu vực dạy (bỏ qua teachLatitude/Longitude). */
+            Boolean clearTeachLocation,
+            @Min(1) @Max(100) Integer teachRadiusKm,
+            Boolean teachOnline,
+            List<String> availability) {
     }
 
     public record ApplicationView(

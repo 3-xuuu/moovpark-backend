@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
+import com.moovpark.moovparkbackend.models.enums.SalaryUnit;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -57,6 +58,40 @@ public class JobPost extends BaseEntity {
 
     @Column(name = "salary_currency", length = 10)
     private String salaryCurrency;
+
+    /** Đơn vị của salaryMin/Max. SESSION thì form hiện trước phí Talent mỗi buổi. NULL = tin cũ. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "salary_unit", length = 10)
+    private SalaryUnit salaryUnit;
+
+    // ── Dữ liệu lớp gia sư (V105). Mã ngăn cách dấu phẩy, xem TalentTutoringCodes. ──
+
+    /** Mã TutorSubject. NULL = tin không phải dạy môn cụ thể. */
+    @Column(columnDefinition = "TEXT")
+    private String subjects;
+
+    /** Mã GradeLevel. */
+    @Column(name = "grade_levels", columnDefinition = "TEXT")
+    private String gradeLevels;
+
+    /**
+     * Toạ độ nơi dạy, để lọc khoảng cách và vẽ bản đồ. Tạo tin mà không chấm thì
+     * lấy toạ độ trung tâm (partners.latitude/longitude).
+     */
+    @Column
+    private Double latitude;
+
+    @Column
+    private Double longitude;
+
+    /** Lớp dạy online: khoảng cách không còn là điều kiện. */
+    @Column(name = "is_online", nullable = false)
+    @Builder.Default
+    private boolean online = false;
+
+    /** Khung giờ lớp học, mã {@code MON_MORNING}... */
+    @Column(name = "schedule_slots", columnDefinition = "TEXT")
+    private String scheduleSlots;
 
     @Column(nullable = false, length = 2)
     private String country;

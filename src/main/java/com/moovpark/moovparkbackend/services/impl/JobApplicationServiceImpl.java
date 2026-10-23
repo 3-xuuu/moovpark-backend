@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.BulkStageResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
+import com.moovpark.moovparkbackend.services.talent.TalentMatchScorer;
+import com.moovpark.moovparkbackend.utils.TalentTutoringCodes;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -149,7 +151,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional(readOnly = true)
     public Page<JobApplicationSummary> listApplications(Integer jobPostId, Integer partnerId, Pageable pageable) {
-        Integer hiringPartnerId = findOwnedJobPost(jobPostId, partnerId).getPartnerId();
+        JobPost jobPost = findOwnedJobPost(jobPostId, partnerId);
+        Integer hiringPartnerId = jobPost.getPartnerId();
         Page<JobApplication> applications = jobApplicationRepository.findByJobPostIdOrderByCreatedAtDesc(jobPostId, pageable);
 
         var profileIds = applications.getContent().stream().map(JobApplication::getTalentProfileId).distinct().toList();
@@ -159,7 +162,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         return applications.map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
-            return toSummary(app, profile, profile != null && isExistingMember(profile, hiringPartnerId));
+            return toSummary(app, profile, profile != null && isExistingMember(profile, hiringPartnerId), jobPost);
         });
     }
 
@@ -700,7 +703,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         };
     }
 
-    private JobApplicationSummary toSummary(JobApplication app, TalentProfile profile, boolean existingMember) {
+    private JobApplicationSummary toSummary(JobApplication app, TalentProfile profile, boolean existingMember, JobPost jobPost) {
         return new JobApplicationSummary(
                 app.getId(), app.getTalentProfileId(), app.getStage(),
                 profile == null ? null : profile.getFullName(),
@@ -710,6 +713,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 profile == null ? null : profile.getYearsExp(),
                 profile == null ? null : profile.getCvUrl(),
                 profile == null ? null : profile.getVideoUrl(),
-                app.getNote(), app.getRating(), app.getCreatedAt(), app.getRespondedAt(), app.getViewedAt(), existingMember);
+                app.getNote(), app.getRating(), app.getCreatedAt(), app.getRespondedAt(), app.getViewedAt(), existingMember,
+                profile == null ? List.of() : TalentTutoringCodes.split(profile.getSubjects()),
+                profile == null ? List.of() : TalentTutoringCodes.split(profile.getGradeLevels()),
+                profile == null || profile.getCertificates() == null ? List.of() : List.of(profile.getCertificates().split("\n")),
+                profile != null && profile.isTeachOnline(),
+                profile == null ? List.of() : TalentTutoringCodes.split(profile.getAvailability()),
+                profile == null ? null : TalentMatchScorer.score(jobPost, profile));
     }
 }

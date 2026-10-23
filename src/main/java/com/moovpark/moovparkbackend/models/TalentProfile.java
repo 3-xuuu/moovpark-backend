@@ -75,6 +75,40 @@ public class TalentProfile extends BaseEntity {
     @Builder.Default
     private Boolean openToWork = true;
 
+    // ── Hồ sơ gia sư (V105). Mã ngăn cách dấu phẩy, xem TalentTutoringCodes. ──
+
+    @Column(columnDefinition = "TEXT")
+    private String subjects;
+
+    @Column(name = "grade_levels", columnDefinition = "TEXT")
+    private String gradeLevels;
+
+    /** Mỗi dòng một chứng chỉ (tên, nơi cấp, năm) — gia sư tự khai, chưa xác minh. */
+    @Nationalized
+    @Column(columnDefinition = "TEXT")
+    private String certificates;
+
+    /**
+     * Tâm khu vực dạy, đã làm tròn ~1 km (TalentTutoringCodes#roundCoordinate).
+     * Dữ liệu cá nhân: không trả ra API công khai, chỉ dùng tính khoảng cách.
+     */
+    @Column(name = "teach_latitude")
+    private Double teachLatitude;
+
+    @Column(name = "teach_longitude")
+    private Double teachLongitude;
+
+    @Column(name = "teach_radius_km")
+    private Integer teachRadiusKm;
+
+    @Column(name = "teach_online", nullable = false)
+    @Builder.Default
+    private boolean teachOnline = false;
+
+    /** Khung giờ rảnh, mã {@code MON_MORNING}... */
+    @Column(columnDefinition = "TEXT")
+    private String availability;
+
     @Column(name = "converted_user_id")
     private Integer convertedUserId;
 

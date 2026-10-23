@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.JobPostRequests.TutoringJobFilter;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.PublicJobDetail;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.PublicJobSummary;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
@@ -41,9 +42,20 @@ public class PublicJobController {
              * tệ (vd 4000 SGD lọt lưới "Từ 5.000.000"). Xem WHY ở publishedJobSpec.
              */
             @RequestParam(required = false) String salaryCurrency,
+            /** Mã TutorSubject / GradeLevel. */
+            @RequestParam(required = false) String subject,
+            @RequestParam(required = false) String gradeLevel,
+            /** Điểm người tìm việc chọn trên bản đồ — lọc trong radiusKm, xếp gần trước. */
+            @RequestParam(required = false) Double latitude,
+            @RequestParam(required = false) Double longitude,
+            @RequestParam(required = false) Integer radiusKm,
+            /** true = chỉ lớp online. */
+            @RequestParam(required = false) Boolean online,
             Pageable pageable) {
+        var tutoring = new TutoringJobFilter(subject, gradeLevel, latitude, longitude, radiusKm, online);
         return ResponseEntity.ok(jobPostService.searchPublicJobs(
-                country, province, groupCode, categorySlug, employmentType, keyword, salaryMin, salaryCurrency, pageable));
+                country, province, groupCode, categorySlug, employmentType, keyword, salaryMin, salaryCurrency,
+                tutoring, pageable));
     }
 
     @GetMapping("/{slug}")
