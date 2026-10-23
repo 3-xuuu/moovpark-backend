@@ -65,5 +65,8 @@ public interface StaffCompensationRepository extends JpaRepository<StaffCompensa
 
     List<StaffCompensation> findByPartnerIdOrderByEffectiveFromDesc(Integer partnerId);
 
+    List<StaffCompensation> findBySubjectTypeAndStaffIdAndEffectiveToIsNullOrderByIdAsc(
+            PayrollSubjectType subjectType, Integer staffId);
+
     List<StaffCompensation> findByPartnerIdInOrderByEffectiveFromDesc(Collection<Integer> partnerIds);
 }

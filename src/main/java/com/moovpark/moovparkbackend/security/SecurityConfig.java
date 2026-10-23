@@ -251,6 +251,13 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         .requestMatchers(Endpoints.REGISTRATION_RECEPTION_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES")
+                        // Phiếu lương của chính mình: staff + giáo viên. PHẢI đứng TRƯỚC
+                        // STAFF_ROUTES — "/api/partner/payroll/**" ở đó sẽ nuốt nếu để sau
+                        // → giáo viên 403. Ai xem được phiếu nào vẫn do PayrollService quyết
+                        // định (chủ thể = tài khoản đang đăng nhập, kỳ phải đã duyệt chi).
+                        .requestMatchers(Endpoints.PAYROLL_SELF_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC",
+                                    "ACCOUNTANT", "HR", "TEACHER")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "HR", "SYSTEM_ADMIN")
@@ -292,13 +299,6 @@ public class SecurityConfig {
                         // SALES/ACADEMIC/ACCOUNTANT/HR dù họ thuộc STAFF_ROLES chung.
                         .requestMatchers(Endpoints.MOOVPASS_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION")
-                        // Phiếu lương của chính mình: staff + giáo viên. PHẢI đứng TRƯỚC
-                        // STAFF_ONLY_ROUTES — "/api/partner/payroll/**" ở đó sẽ nuốt nếu để sau
-                        // → giáo viên 403. Ai xem được phiếu nào vẫn do PayrollService quyết
-                        // định (chủ thể = tài khoản đang đăng nhập, kỳ phải đã duyệt chi).
-                        .requestMatchers(Endpoints.PAYROLL_SELF_ROUTES)
-                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC",
-                                    "ACCOUNTANT", "HR", "TEACHER")
                         // Đợt F2: domain riêng + bản đồ 2D — cấu hình hạ tầng/thương hiệu
                         // cả chuỗi, hẹp hơn STAFF_ONLY_ROUTES bên dưới. PHẢI đứng TRƯỚC
                         // STAFF_ONLY_ROUTES — "/api/partner/tenant-map"/"custom-domain" từng

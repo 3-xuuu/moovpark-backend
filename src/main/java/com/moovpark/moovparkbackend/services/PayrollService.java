@@ -135,4 +135,17 @@ public interface PayrollService {
     Payslip staffPayslip(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType);
 
     byte[] payslipPdf(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType, String lang);
+
+    /** Phần lương đã kiếm trong tháng của giáo viên trả theo buổi đang đăng nhập và phần còn xin nhận trước được. */
+    com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyAdvance myAdvance(User caller);
+
+    /** Giáo viên xin nhận trước; {@code amount} null = toàn bộ phần còn xin được. Trung tâm tự chuyển khoản. */
+    com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyAdvance requestAdvance(User caller, java.math.BigDecimal amount);
+
+    /** Yêu cầu ứng lương thuộc các đơn vị người gọi quản lương. */
+    List<com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView> listAdvances(User caller);
+
+    /** Ghi nhận đã chuyển khoản ({@code paid}) hoặc từ chối một yêu cầu đang chờ. */
+    com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView decideAdvance(User caller, Integer advanceId,
+                                                                                         boolean paid, String note);
 }

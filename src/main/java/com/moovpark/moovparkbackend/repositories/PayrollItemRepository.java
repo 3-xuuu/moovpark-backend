@@ -120,6 +120,8 @@ public interface PayrollItemRepository extends JpaRepository<PayrollItem, Intege
 
     List<PayrollItem> findByPeriodIdAndRuleIdIsNotNull(Integer periodId);
 
+    List<PayrollItem> findByPeriodIdAndSourceType(Integer periodId, String sourceType);
+
     boolean existsByItemTypeAndSourceTypeAndSourceRefId(
             PayrollItemType itemType, String sourceType, Long sourceRefId);
 

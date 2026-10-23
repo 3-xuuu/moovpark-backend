@@ -427,7 +427,7 @@ public class Endpoints {
      * viên thì phải nhận được phiếu lương của mình. Mở riêng prefix {@code /me/**}
      * thay vì nới cả nhóm: không có endpoint quản trị nào lọt theo.</p>
      *
-     * <p>PHẢI đăng ký TRƯỚC STAFF_ONLY_ROUTES trong SecurityConfig — requestMatchers
+     * <p>PHẢI đăng ký TRƯỚC STAFF_ROUTES trong SecurityConfig — requestMatchers
      * xét theo thứ tự, để sau sẽ bị {@code /api/partner/payroll/**} nuốt.</p>
      */
     public static final String[] PAYROLL_SELF_ROUTES = {

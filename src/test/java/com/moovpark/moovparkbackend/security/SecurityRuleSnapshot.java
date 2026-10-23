@@ -126,6 +126,9 @@ final class SecurityRuleSnapshot {
                     "/api/partner/tuition-plans", "/api/partner/tuition-plans/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES")),
 
+            new Rule(List.of("/api/partner/payroll/me", "/api/partner/payroll/me/**"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR", "TEACHER")),
+
             new Rule(List.of("/api/partner/kpi", "/api/partner/kpi/**",
                     "/api/partner/message-templates", "/api/partner/message-templates/**",
                     "/api/partner/chat", "/api/partner/chat/**",
@@ -170,9 +173,6 @@ final class SecurityRuleSnapshot {
                     "/api/moovpass/keys", "/api/moovpass/keys/**",
                     "/api/moovpass/scan-history", "/api/moovpass/scan-history/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION")),
-
-            new Rule(List.of("/api/partner/payroll/me", "/api/partner/payroll/me/**"),
-                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR", "TEACHER")),
 
             new Rule(List.of("/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
                     "/api/partner/tenant-map", "/api/partner/tenant-map/**",

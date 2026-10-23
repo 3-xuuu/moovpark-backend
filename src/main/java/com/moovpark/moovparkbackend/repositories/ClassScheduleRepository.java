@@ -140,6 +140,24 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                              @Param("partnerIds") java.util.Collection<Integer> partnerIds,
                              @Param("from") LocalDate from, @Param("to") LocalDate to);
 
+    /**
+     * Buổi giáo viên ĐÃ dạy xong trong [from, today]: đã kết thúc theo giờ trung tâm, không huỷ, và chính giáo viên đó đã check-in.
+     * Căn cứ cho phần lương "đã kiếm" được ứng trước — chặt hơn {@link #countTaughtSessions} (đếm cả buổi chưa diễn ra) để không
+     * ứng tiền cho buổi chưa dạy.
+     */
+    @Query("""
+            SELECT COUNT(s) FROM ClassSchedule s
+            WHERE s.teacherId = :teacherId
+              AND s.date >= :from AND (s.date < :today OR (s.date = :today AND s.endTime <= :nowTime))
+              AND (s.status IS NULL OR s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED)
+              AND s.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId IN :partnerIds)
+              AND EXISTS (SELECT 1 FROM CheckIn ci WHERE ci.scheduleId = s.id AND ci.teacherId = s.teacherId)
+            """)
+    long countEarnedSessions(@Param("teacherId") Integer teacherId,
+                             @Param("partnerIds") java.util.Collection<Integer> partnerIds,
+                             @Param("from") LocalDate from, @Param("today") LocalDate today,
+                             @Param("nowTime") java.time.LocalTime nowTime);
+
     /** {@link #countTaughtSessions} gộp theo giáo viên: [teacherId, count]; GV không có buổi thì không có dòng. */
     @Query("""
             SELECT s.teacherId, COUNT(s) FROM ClassSchedule s
