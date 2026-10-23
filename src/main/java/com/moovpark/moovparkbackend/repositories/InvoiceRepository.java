@@ -28,9 +28,17 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
     boolean existsByCustodianNodeIdAndPaymentMethodAndPaymentReferenceAndEnrollmentTransferIdIsNotNull(
             Integer custodianNodeId,com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod paymentMethod,String paymentReference);
 
+    boolean existsByCustodianNodeIdAndPaymentMethodAndPaymentReferenceAndTuitionCreditPaymentHashIsNotNull(
+            Integer custodianNodeId,com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod paymentMethod,String paymentReference);
+
     List<Invoice> findByPartnerId(Integer partnerId);
 
     List<Invoice> findByRegistrationRequestId(Integer registrationRequestId);
+
+    Optional<Invoice> findByTuitionCreditTopupId(Integer topupRequestId);
+
+    boolean existsByMoovPassKeyRegistrationRequestIdAndTuitionCreditTopupIdIsNotNullAndStatus(
+            Integer registrationRequestId,InvoiceStatus status);
 
     /** Hoá đơn nạp thêm buổi của các thẻ MoovPass (A5-01). */
     List<Invoice> findByMoovPassKeyIdIn(java.util.Collection<Integer> moovPassKeyIds);

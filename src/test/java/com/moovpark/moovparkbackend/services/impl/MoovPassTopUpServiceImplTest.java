@@ -437,7 +437,7 @@ class MoovPassTopUpServiceImplTest {
         var request = approvedRequest(8, "1600000");
         var key = sessionPassKey(4);
         when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
-        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+        when(keyRepository.findByIdForUpdate(KEY_ID)).thenReturn(Optional.of(key));
         var bankSnapshot = new com.moovpark.moovparkbackend.models.BankAccount(
                 "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436");
         var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
@@ -449,13 +449,19 @@ class MoovPassTopUpServiceImplTest {
         // Cộng đúng approvedSessions (8), KHÔNG phải requestedSessions (10) —
         // cùng bất biến đã khoá ở applyOnlinePayment.
         assertThat(key.getRemainingSessions()).isEqualTo(12);
+        var lockedWrites = inOrder(requestRepository, keyRepository);
+        lockedWrites.verify(requestRepository).findByIdForUpdate(REQUEST_ID);
+        lockedWrites.verify(keyRepository).findByIdForUpdate(KEY_ID);
+        lockedWrites.verify(keyRepository).save(key);
+        verify(keyRepository, never()).findById(KEY_ID);
         assertThat(request.getStatus()).isEqualTo(MoovPassTopUpRequestStatus.PAID);
         // L5: tiền nằm ở chủ STK đã chốt lúc PH nộp ảnh.
-        verify(revenueLedgerService).recordMoovPassTopUp(eq(key), eq(new BigDecimal("1600000")), anyString(), eq(55));
+        verify(revenueLedgerService).recordMoovPassTopUp(eq(key), eq(new BigDecimal("1600000")), anyString(), eq(55), eq("VND"));
 
         var invoiceCaptor = org.mockito.ArgumentCaptor.forClass(Invoice.class);
         verify(invoiceRepository).save(invoiceCaptor.capture());
         assertThat(invoiceCaptor.getValue().getCustodianNodeId()).isEqualTo(55);
+        assertThat(invoiceCaptor.getValue().getCurrencyCode()).isEqualTo("VND");
         // Bằng chứng là ảnh + STK snapshot — KHÔNG phải provider/reference (2 nhánh
         // loại trừ nhau, mirror RegistrationServiceImpl.PaymentEvidence).
         assertThat(invoiceCaptor.getValue().getPaymentProofUrl()).isEqualTo("https://cdn/proof.jpg");
@@ -471,19 +477,25 @@ class MoovPassTopUpServiceImplTest {
         intent.setGatewayPartnerId(66);
         when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(intent));
         when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
-        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+        when(keyRepository.findByIdForUpdate(KEY_ID)).thenReturn(Optional.of(key));
 
         boolean applied = service.applyOnlinePayment(INTENT_ID, 1_600_000L, "FT123", "PAYOS");
 
         assertThat(applied).isTrue();
-        assertThat(key.getRemainingSessions()).isEqualTo(12); // 4 + 8, KHÔNG phải 4+10 (requested)
+        assertThat(key.getRemainingSessions()).isEqualTo(12);
+        var lockedWrites = inOrder(requestRepository, keyRepository);
+        lockedWrites.verify(requestRepository).findByIdForUpdate(REQUEST_ID);
+        lockedWrites.verify(keyRepository).findByIdForUpdate(KEY_ID);
+        lockedWrites.verify(keyRepository).save(key);
+        verify(keyRepository, never()).findById(KEY_ID); // 4 + 8, KHÔNG phải 4+10 (requested)
         assertThat(request.getStatus()).isEqualTo(MoovPassTopUpRequestStatus.PAID);
         // L5: tiền nằm ở merchant đã tạo link.
-        verify(revenueLedgerService).recordMoovPassTopUp(eq(key), eq(new BigDecimal("1600000")), anyString(), eq(66));
+        verify(revenueLedgerService).recordMoovPassTopUp(eq(key), eq(new BigDecimal("1600000")), anyString(), eq(66), eq("VND"));
 
         var invoiceCaptor = org.mockito.ArgumentCaptor.forClass(Invoice.class);
         verify(invoiceRepository).save(invoiceCaptor.capture());
         assertThat(invoiceCaptor.getValue().getCustodianNodeId()).isEqualTo(66);
+        assertThat(invoiceCaptor.getValue().getCurrencyCode()).isEqualTo("VND");
         assertThat(invoiceCaptor.getValue().getPaymentProvider()).isEqualTo("PAYOS");
         assertThat(invoiceCaptor.getValue().getPaymentReference()).isEqualTo("FT123");
     }
@@ -507,7 +519,7 @@ class MoovPassTopUpServiceImplTest {
         var key = sessionPassKey(4);
         when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(pendingIntent(8, "1600000")));
         when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
-        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+        when(keyRepository.findByIdForUpdate(KEY_ID)).thenReturn(Optional.of(key));
 
         boolean applied = service.applyOnlinePayment(INTENT_ID, 1_000_000L, "FT123", "PAYOS");
 

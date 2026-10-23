@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.points;
 
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -52,7 +54,8 @@ import java.util.Objects;
  *       đơn này không huỷ ở quầy được vì buổi đã cộng vào thẻ.</li>
  * </ul>
  *
- * <p>Thứ tự khoá: yêu cầu nạp buổi → ví (lõi) — cùng chiều với webhook nạp buổi (intent → yêu cầu).</p>
+ * <p>Thứ tự khoá: yêu cầu nạp buổi → thẻ → ví (lõi) — cùng chiều với webhook nạp buổi (intent → yêu cầu).
+ * Đọc lại request đã khoá vì bước kiểm sở hữu đã đưa bản chưa khoá vào persistence context.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -71,6 +74,7 @@ public class PointMoovPassPayService {
     private final RevenueLedgerService revenueLedgerService;
     private final com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
     private final PointReceiptNumberService receiptNumberService;
+    private final jakarta.persistence.EntityManager entityManager;
 
     public record PayResult(Integer requestId, int sessions, int pointsSpent, int paidBalanceAfter) {}
 
@@ -86,6 +90,10 @@ public class PointMoovPassPayService {
     public PayResult pay(Owner owner, Integer requestId) {
         ownedRequest(owner, requestId);
         MoovPassTopUpRequest request = requestRepository.findByIdForUpdate(requestId).orElseThrow();
+        entityManager.refresh(request,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (!Objects.equals(request.getParentId(),owner.id())) {
+            throw new ResourceNotFoundException("Top-up request not found: #"+requestId);
+        }
         if (request.getStatus() != MoovPassTopUpRequestStatus.APPROVED) {
             throw new BusinessException("POINT_MP_TOPUP_NOT_PAYABLE",
                     "This top-up request is not approved yet or has already been paid.");
@@ -94,7 +102,7 @@ public class PointMoovPassPayService {
         Partner root = partnerRepository.findById(owner.rootId()).orElseThrow();
         Partner seller = partnerRepository.findById(request.getPartnerId()).orElseThrow();
         accessGuard.requireAllowedSeller(root, seller);
-        MoovPassKey key = keyRepository.findById(request.getMoovPassKeyId())
+        MoovPassKey key = keyRepository.findByIdForUpdate(request.getMoovPassKeyId())
                 .orElseThrow(() -> new ResourceNotFoundException("MoovPass card not found: #" + request.getMoovPassKeyId()));
         int sessions = request.getApprovedSessions() != null ? request.getApprovedSessions() : 0;
         if (sessions <= 0) {
@@ -145,10 +153,11 @@ public class PointMoovPassPayService {
         String note = "Phụ huynh trả %d buổi bằng %d điểm (đơn điểm #%d, yêu cầu #%d)"
                 .formatted(sessions, points, order.getId(), request.getId());
         // L5: tiền nạp điểm nằm ở root → người giữ tiền của khoản này là root.
-        revenueLedgerService.recordMoovPassPaidWithPoints(key, request.getTotalAmount(), note, root.getId());
+        revenueLedgerService.recordMoovPassPaidWithPoints(key, request.getTotalAmount(), note, root.getId(), request.getCurrencyCode());
         LocalDateTime now = LocalDateTime.now();
         invoiceRepository.save(Invoice.builder()
                 .moovPassKeyId(key.getId())
+                .currencyCode(CurrencyResolver.snapshotCode(request.getCurrencyCode()))
                 .partnerId(key.getPartnerId())
                 .custodianNodeId(root.getId())
                 .amount(request.getTotalAmount())

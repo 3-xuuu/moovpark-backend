@@ -606,6 +606,11 @@ public class Endpoints {
             "/api/moovpass/lookup", "/api/moovpass/lookup/**",
     };
 
+    /** Payment of an approved top-up; finance permission still applies and key management stays separate. */
+    public static final String[] TUITION_CREDIT_TOPUP_PAYMENT_ROUTES = {
+            "/api/partner/moovpass-topup-requests/*/pay-with-credit",
+    };
+
     /**
      * Quản trị MoovPass tại quầy: owner + RECEPTION. Tách khỏi STAFF_ONLY_ROUTES
      * vì SALES/ACADEMIC/ACCOUNTANT/HR không được tạo, in, top-up hoặc xem audit key.

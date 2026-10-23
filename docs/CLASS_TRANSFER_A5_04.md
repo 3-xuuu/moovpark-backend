@@ -54,3 +54,16 @@ bash gradlew test --tests '*EnrollmentTransfer*' --tests '*ClassTransferPricingT
 ```
 
 Cập nhật C8/V94 ngày 2026-10-22: tín dụng chuyển lớp có thể trả đủ một phiếu học phí DUE, xem [TUITION_CREDIT_C8.md](TUITION_CREDIT_C8.md). Các giới hạn lịch sử/FE/online còn như trên.
+
+## Tiếp tục C8/V103 — tín dụng trả chênh lệch dương
+
+Endpoint transfer hiện có nhận `paymentMethod=TUITION_CREDIT`, không nhận ngân
+hàng/tham chiếu. Trả đủ chênh lệch từ tín dụng cùng học viên/root/tiền tệ, theo
+quyền xác nhận tiền hiện hành; không thu tiền mới. Nguồn cấp và người giữ tiền
+được giữ, lô đích vẫn theo giá quyết toán và điều khoản đã ký. Khoá account
+trước lớp/thẻ; gửi lặp không trừ lại, đổi tín dụng/manual trả
+`TRANSFER_PAYMENT_MISMATCH`. Giữ giá trị lịch sử có phần lẻ trong lô mới.
+
+Chưa commit/deploy. Chi tiết schema/rollback, API và bằng chứng 268 unit test,
+103 migration SQL/fixture offline, 24 integration test chưa khởi động context:
+[TUITION_CREDIT_C8.md](TUITION_CREDIT_C8.md#tiếp-tục-c8--trả-chênh-lệch-chuyển-lớp-bằng-tín-dụng-v103).

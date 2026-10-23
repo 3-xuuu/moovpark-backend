@@ -72,7 +72,7 @@ class LegacyTuitionCreditServiceTest {
         assertThat(service.migrate(1,10,quote.quoteHash(),99).status()).isEqualTo("MIGRATED");
         verify(walletService).migrateTuitionCredit(20,100,10,99);
         verify(revenue).save(argThat(r -> r.getSourceType()==RevenueSourceType.POINT_CREDIT_MIGRATION
-                && r.getReversesEntryId()==40 && r.getGrossAmount().compareTo(new BigDecimal("-10.01"))==0
+                && r.getCurrencyCode()==null && r.getReversesEntryId()==40 && r.getGrossAmount().compareTo(new BigDecimal("-10.01"))==0
                 && r.getComplexNet().compareTo(new BigDecimal("-10.01"))==0));
         verify(credits).save(argThat(c -> c.getSourceRevenueId()==40 && c.getExitId()==30 && c.getStudentId()==5
                 && c.getCustodianNodeId()==1 && "USD".equals(c.getCurrencyCode()) && c.getAmount().compareTo(amount)==0));
@@ -84,6 +84,13 @@ class LegacyTuitionCreditServiceTest {
     @Test void staleQuoteCannotDebit() {
         assertThatThrownBy(() -> service.migrate(1,10,"old",99)).isInstanceOf(BusinessException.class);
         verifyNoInteractions(walletService,accounts);
+    }
+    @Test void conversionCopiesKnownOriginalCurrency() {
+        original.setCurrencyCode("USD");
+        var quote = service.preview(1,10);
+        service.migrate(1,10,quote.quoteHash(),99);
+        verify(revenue).save(argThat(row -> "USD".equals(row.getCurrencyCode())
+                && row.getGrossAmount().compareTo(new BigDecimal("-10.01")) == 0));
     }
     @Test void replayUsesRecordedMigrationEvenIfWalletLaterChanges() {
         when(migrations.findById(10)).thenReturn(Optional.of(LegacyTuitionCreditMigration.builder()

@@ -80,6 +80,7 @@ public final class RevenueResponses {
     /**
      * L5 — tien 1 chi nhanh BAN, chia theo noi dang GIU. Loai reversal (huy khong
      * dong nghia hoan tien, tien van nam o node giu).
+     * C12/A11-04 includes verified REFUNDED_OUTSIDE payouts as signed custody reductions.
      *
      * @param collected    tong tien chi nhanh ban trong range = 3 cot sau cong lai
      * @param heldByBranch vao STK/cong/quay cua chinh chi nhanh

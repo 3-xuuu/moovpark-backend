@@ -23,6 +23,12 @@ public class ClassCancellationChoiceController {
     public List<ClassCancellationChoiceService.Decision> list(@PathVariable Integer studentId,@AuthenticationPrincipal User user) {
         return choices.list(studentId,user);
     }
+    @GetMapping("/api/app/students/{studentId}/class-cancellations/{classId}/options")
+    @PreAuthorize("hasRole('PARENT')")
+    public List<ClassCancellationChoiceService.ClassOption> options(@PathVariable Integer studentId,@PathVariable Integer classId,
+            @AuthenticationPrincipal User user) {
+        return choices.options(studentId,classId,user);
+    }
     @GetMapping("/api/app/students/{studentId}/class-cancellations/{classId}/preview")
     @PreAuthorize("hasRole('PARENT')")
     public ClassCancellationChoiceService.Quote preview(@PathVariable Integer studentId,@PathVariable Integer classId,

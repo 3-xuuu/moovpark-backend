@@ -52,7 +52,8 @@ import java.util.stream.Collectors;
  *       dòng đảo (huỷ đăng ký thì hoa hồng huỷ theo). Không nhân lại tỷ lệ hiện hành —
  *       mỗi dòng sổ đã snapshot tỷ lệ lúc ghi, nên đổi tỷ lệ không sửa số kỳ cũ.</li>
  *   <li><b>Tiền đang giữ</b> = query custody của L5, LOẠI dòng đảo (huỷ không làm tiền
- *       rời két của node đang giữ).</li>
+ *       rời két của node đang giữ). C12/A11-04 tính lại dòng hoàn ngoài đã có exit
+ *       REFUNDED_OUTSIDE vì khoản đó thực sự rời két.</li>
  * </ul>
  *
  * <p>Vì vậy {@code sellerGross} (cơ sở hoa hồng) và {@code collected} (tiền đã thu) có thể
@@ -63,7 +64,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class SettlementServiceImpl implements SettlementService {
 
-    /** Dòng đảo — loại khỏi phần "tiền đang giữ", giữ lại ở phần hoa hồng. */
+    /** Dòng đảo mặc định; query custody tính lại hoàn ngoài đã xác minh, hoa hồng vẫn giữ mọi dòng có dấu. */
     private static final List<RevenueSourceType> REVERSAL_TYPES =
             java.util.Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::isReversal).toList();
 

@@ -1,0 +1,63 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueSummary;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.*;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class StatisticsRevenueCurrencyTest {
+    @Mock PartnerRepository partnerRepository;
+    @Mock TeacherRepository teacherRepository;
+    @Mock StudentRepository studentRepository;
+    @Mock RevenueLedgerService revenueLedgerService;
+    @InjectMocks StatisticsServiceImpl service;
+    private final LocalDate from = LocalDate.of(2026, 9, 1), to = LocalDate.of(2026, 9, 30);
+
+    private void root() {
+        when(partnerRepository.findById(1)).thenReturn(Optional.of(Partner.builder().id(1)
+                .type(PartnerType.CENTER).country("VN").build()));
+    }
+
+    @Test void dashboardUsesCheckedLedgerCurrency() {
+        root();
+        var summary = mock(PartnerRevenueSummary.class);
+        when(summary.grossTotal()).thenReturn(new BigDecimal("60"));
+        when(summary.currencyCode()).thenReturn("USD");
+        when(revenueLedgerService.getSummaryForPartner(1, from, to)).thenReturn(summary);
+        var result = service.getCenterDashboard(1, from, to);
+        assertThat(result.currencyCode()).isEqualTo("USD");
+        assertThat(result.totalRevenue()).isEqualByComparingTo("60");
+    }
+
+    @Test void dashboardDoesNotFallBackWhenSummaryNeedsReview() {
+        root();
+        when(revenueLedgerService.getSummaryForPartner(1, from, to)).thenThrow(new BusinessException(
+                "REVENUE_CURRENCY_REVIEW_REQUIRED", "Currency evidence needs reconciliation."));
+        assertThatThrownBy(() -> service.getCenterDashboard(1, from, to)).isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("REVENUE_CURRENCY_REVIEW_REQUIRED");
+    }
+
+    @Test void emptyDashboardRetainsConfiguredDisplayCurrency() {
+        root();
+        var summary = mock(PartnerRevenueSummary.class);
+        when(summary.grossTotal()).thenReturn(BigDecimal.ZERO);
+        when(revenueLedgerService.getSummaryForPartner(1, from, to)).thenReturn(summary);
+        var result = service.getCenterDashboard(1, from, to);
+        assertThat(result.currencyCode()).isEqualTo("VND");
+        assertThat(result.totalRevenue()).isZero();
+    }
+}

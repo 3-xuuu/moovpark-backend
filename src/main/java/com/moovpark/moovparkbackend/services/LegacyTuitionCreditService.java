@@ -104,6 +104,7 @@ public class LegacyTuitionCreditService {
         var reversal = revenue.save(RevenueLedger.builder().occurredAt(LocalDateTime.now())
                 .complexId(original.getComplexId()).zoneId(original.getZoneId()).custodianNodeId(original.getCustodianNodeId())
                 .sourceType(RevenueSourceType.POINT_CREDIT_MIGRATION).sourceRefId(topupId).reversesEntryId(original.getId())
+                .currencyCode(original.getCurrencyCode())
                 .grossAmount(review.amount().negate()).commissionRate(original.getCommissionRate())
                 .zoneNet(BigDecimal.ZERO).complexNet(review.amount().negate())
                 .note("Legacy withdrawal credit moved to tuition credit").build());

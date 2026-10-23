@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
@@ -441,7 +443,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     public void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId, User caller) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, partnerId);
-        var key = keyRepository.findById(keyId)
+        var key = keyRepository.findByIdForUpdate(keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
 
         // Authz center-aware: caller phải sở hữu thẻ HOẶC là Complex cha của
@@ -495,11 +497,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             }
         }
 
+        String purchaseCurrency = sessionPurchasePricing.currencyOf(key);
         key.addSessions(request.additionalSessions());
         keyRepository.save(key);
         sessionLedgerService.recordPurchase(key, request.additionalSessions(),
                 paidTopUp ? "TOPUP_STAFF_PAID" : "TOPUP_STAFF_FREE", key.getId(), staffUserId,
-                paidTopUp ? request.amount() : BigDecimal.ZERO, sessionPurchasePricing.currencyOf(key));
+                paidTopUp ? request.amount() : BigDecimal.ZERO, purchaseCurrency);
 
         // Mỗi top-up có thu tiền luôn sinh cả ledger và invoice giao dịch. Checkbox
         // invoiceRequested chỉ điều khiển quy trình xuất VAT.
@@ -507,8 +510,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             String fullNote = buildTopUpNote(key, request.note(), bankSnapshot, method);
             // L5: cùng node đã liệt kê STK ở trên (key.partnerId).
             Integer custodianNodeId = bankAccountService.resolveManualCustodianId(key.getPartnerId(), method);
-            revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote, custodianNodeId);
-            createTopUpInvoice(key, request, method, bankSnapshot, staffUserId, custodianNodeId);
+            revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote, custodianNodeId, purchaseCurrency);
+            createTopUpInvoice(key, request, method, bankSnapshot, staffUserId, custodianNodeId, purchaseCurrency);
         } else {
             // ROLE-AUDIT P0-10: ghi lịch sử MỌI lần nạp miễn phí (kể cả chủ trường —
             // không giới hạn nhưng vẫn cần biết ai/khi nào/bao nhiêu/vì sao).
@@ -586,12 +589,13 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      */
     private void createTopUpInvoice(MoovPassKey key, TopUpSessionsRequest request, InvoicePaymentMethod method,
                                     com.moovpark.moovparkbackend.models.BankAccount bankSnapshot, Integer staffUserId,
-                                    Integer custodianNodeId) {
+                                    Integer custodianNodeId, String purchaseCurrency) {
         boolean wantVatInvoice = Boolean.TRUE.equals(request.invoiceRequested());
         var invoice = Invoice.builder()
                 .moovPassKeyId(key.getId())
                 .partnerId(key.getPartnerId())
                 .amount(request.amount())
+                .currencyCode(CurrencyResolver.snapshotCode(purchaseCurrency))
                 .note(request.note())
                 .status(InvoiceStatus.CONFIRMED)
                 .confirmedAt(java.time.LocalDateTime.now())

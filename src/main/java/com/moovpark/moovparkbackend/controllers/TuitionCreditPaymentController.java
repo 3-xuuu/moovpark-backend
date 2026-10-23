@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.TuitionCreditPaymentService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,5 +22,12 @@ public class TuitionCreditPaymentController {
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
     public TuitionCreditPaymentService.Result staff(@PathVariable Integer chargeId,@AuthenticationPrincipal User user) {
         return payments.pay(chargeId,user);
+    }
+
+    @PostMapping("/api/partner/tuition-charges/{chargeId}/pay-with-credit-and-cash")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
+    public TuitionCreditPaymentService.MixedResult mixed(@PathVariable Integer chargeId,
+            @Valid @RequestBody TuitionCreditPaymentService.MixedRequest request,@AuthenticationPrincipal User user) {
+        return payments.payMixed(chargeId,request,user);
     }
 }

@@ -24,4 +24,52 @@ class TuitionCreditMigrationIT extends RoleAuditTestSupport {
             } finally {connection.rollback();}
         }
     }
+    @Test void mixedReceiptsPreserveLegacyCreditAndRejectInvalidOrMutableSettlements() throws Exception {
+        String schema="credit_v101_"+java.util.UUID.randomUUID().toString().replace("-","");
+        try(var connection=dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try(var statement=connection.createStatement()) {
+                statement.execute(sql("transfers/v93-fixture.sql").replace("transfer_v93_fixture",schema));
+                statement.execute(sql("db/migration/V93__enrollment_transfer_settlements.sql"));
+                statement.execute(sql("tuition-credit/v94-fixture.sql"));
+                statement.execute(sql("db/migration/V94__tuition_credit_applications.sql"));
+                statement.execute(sql("tuition-credit/v101-fixture.sql"));
+                statement.execute(sql("db/migration/V101__mixed_tuition_credit_payments.sql"));
+                statement.execute(sql("tuition-credit/v101-assert.sql"));
+            } finally {connection.rollback();}
+        }
+    }
+    @Test void approvedTopUpCreditPreservesBudgetLotsReceiptsAndExternalWriterBoundary() throws Exception {
+        String schema="credit_v102_"+java.util.UUID.randomUUID().toString().replace("-","");
+        try(var connection=dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try(var statement=connection.createStatement()) {
+                statement.execute(sql("transfers/v93-fixture.sql").replace("transfer_v93_fixture",schema));
+                statement.execute(sql("db/migration/V93__enrollment_transfer_settlements.sql"));
+                statement.execute(sql("tuition-credit/v94-fixture.sql"));
+                statement.execute(sql("db/migration/V94__tuition_credit_applications.sql"));
+                statement.execute(sql("tuition-credit/v101-fixture.sql"));
+                statement.execute(sql("db/migration/V101__mixed_tuition_credit_payments.sql"));
+                statement.execute(sql("tuition-credit/v101-assert.sql"));
+                statement.execute(sql("tuition-credit/v102-fixture.sql"));
+                statement.execute(sql("db/migration/V102__tuition_credit_session_topups.sql"));
+                statement.execute(sql("tuition-credit/v102-assert.sql"));
+            } finally {connection.rollback();}
+        }
+    }
+    @Test void transferCreditPreservesAllExistingSettlementsAndRejectsInvalidOrMutableFunding() throws Exception {
+        String schema="credit_v103_"+java.util.UUID.randomUUID().toString().replace("-","");
+        try(var connection=dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try(var statement=connection.createStatement()) {
+                statement.execute(sql("transfers/v93-fixture.sql").replace("transfer_v93_fixture",schema));
+                for (String path:java.util.List.of("db/migration/V93__enrollment_transfer_settlements.sql",
+                        "tuition-credit/v94-fixture.sql","db/migration/V94__tuition_credit_applications.sql",
+                        "tuition-credit/v101-fixture.sql","db/migration/V101__mixed_tuition_credit_payments.sql","tuition-credit/v101-assert.sql",
+                        "tuition-credit/v102-fixture.sql","db/migration/V102__tuition_credit_session_topups.sql","tuition-credit/v102-assert.sql",
+                        "tuition-credit/v103-fixture.sql","db/migration/V103__tuition_credit_transfer_payments.sql","tuition-credit/v103-assert.sql"))
+                    statement.execute(sql(path));
+            } finally {connection.rollback();}
+        }
+    }
 }

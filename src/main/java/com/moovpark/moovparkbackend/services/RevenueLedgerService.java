@@ -51,6 +51,9 @@ public interface RevenueLedgerService {
      */
     void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId);
 
+    /** Explicit source currency; legacy overload leaves currency unknown. */
+    void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId, String currencyCode);
+
     /**
      * Ghi reversal entry am khi registration bi cancel sau CONFIRMED.
      * Khong sua entry goc — chi insert dong moi voi grossAmount/zoneNet/complexNet AM.
@@ -71,6 +74,11 @@ public interface RevenueLedgerService {
     /** Move remaining tuition to the destination seller; returned credit funding stays a tuition liability. */
     java.util.List<CreditFunding> recordSessionLotTransfer(java.util.List<SessionLotAccounting.Slice> sources,
             com.moovpark.moovparkbackend.models.EnrollmentTransfer transfer, Integer destinationPartnerId, Integer cashCustodianId);
+
+    /** Carry old tuition and apply credit without attributing the difference to a new cash collector. */
+    java.util.List<CreditFunding> recordSessionLotTransferWithCredit(java.util.List<SessionLotAccounting.Slice> sources,
+            com.moovpark.moovparkbackend.models.EnrollmentTransfer transfer, Integer destinationPartnerId,
+            java.util.List<CreditFunding> creditFunding);
 
     java.util.List<CreditFunding> recordSessionLotCredit(java.util.List<SessionLotAccounting.Slice> sources,
             BigDecimal amount, Integer exitId, String reason);
@@ -106,6 +114,9 @@ public interface RevenueLedgerService {
      */
     void recordPointRefund(Integer rootId, Integer refundLedgerId, java.math.BigDecimal amount, String note);
 
+    /** Explicit source currency; legacy overload leaves currency unknown. */
+    void recordPointRefund(Integer rootId, Integer refundLedgerId, java.math.BigDecimal amount, String note, String currencyCode);
+
     /**
      * Một đơn tiêu điểm: dòng của người bán (để đối soát với khu) + dòng bù âm ở root (doanh thu đã ghi lúc nạp).
      * Không ghi khi {@code moneyValue} = 0 (trả toàn bằng điểm thưởng). Idempotent theo order id.
@@ -120,6 +131,9 @@ public interface RevenueLedgerService {
      * {@link #recordPointRedemption}.
      */
     void recordMoovPassPaidWithPoints(MoovPassKey pass, BigDecimal amount, String note, Integer rootId);
+
+    /** Explicit source currency; legacy overload leaves currency unknown. */
+    void recordMoovPassPaidWithPoints(MoovPassKey pass, BigDecimal amount, String note, Integer rootId, String currencyCode);
 
     /**
      * Roll-up doanh thu cho 1 partner trong time range.

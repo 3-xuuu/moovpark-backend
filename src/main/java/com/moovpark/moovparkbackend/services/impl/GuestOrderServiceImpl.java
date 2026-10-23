@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+
 import com.moovpark.moovparkbackend.dto.request.GuestOrderRequests.*;
 import com.moovpark.moovparkbackend.dto.response.GuestOrderResponses.*;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
@@ -463,6 +465,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                 .custodianNodeId(evidence.custodianNodeId())
                 .createdAt(confirmedAt)
                 .amount(order.getTotalAmount())
+                .currencyCode(CurrencyResolver.snapshotCode(order.getCurrencyCode()))
                 .note("Guest order " + order.getOrderCode())
                 .status(InvoiceStatus.CONFIRMED)
                 .confirmedAt(confirmedAt)

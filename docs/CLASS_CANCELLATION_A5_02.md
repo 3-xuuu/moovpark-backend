@@ -44,6 +44,7 @@ Mọi endpoint dưới tiền tố này yêu cầu role PARENT, quyền nhìn h�
 | Method và đuôi URL | Nội dung |
 |---|---|
 | GET tiền tố | Danh sách đang chờ chọn và quyết định đã ghi của học viên |
+| GET `/{classId}/options` | Các lớp cùng khoá học có thể xem xét chuyển, kèm nhãn giáo viên/chi nhánh và cờ đầy chỗ |
 | GET `/{classId}/preview?choice=REFUND` | Số buổi, tiền, tiền tệ và `quoteHash` |
 | GET `/{classId}/preview?choice=TRANSFER&destinationClassId=...` | Báo giá chuyển tương đương, không đổi giá trị |
 | POST `/{classId}/choice` | `{ "choice": "REFUND", "quoteHash": "..." }` hoặc TRANSFER kèm `destinationClassId` |
@@ -65,6 +66,54 @@ ngân hàng tự động. Ngay cả số tiền 0 cũng cần tham chiếu xác 
 Response quyết định có `resolved`, `transferId`, `exitId`; chưa có lựa chọn thì
 `id`, `choice`, tiền và thời điểm là NULL. Không suy tiền bằng 0 từ số buổi hiển
 thị mặc định của dòng chưa chọn; luôn lấy báo giá trước khi xác nhận.
+
+### Tiếp tục Q13: dữ liệu cho màn hình chọn lớp
+
+Bản tiếp ngày 2026-10-22 bổ sung API `options` và các trường response, không thêm
+migration sau V100. Phần bổ sung này chưa commit hoặc triển khai.
+
+- `options` chỉ cho người giám hộ có quyền `PAY` của học viên đang ACTIVE/FROZEN
+  tại lớp đang huỷ. Phạm vi lớp đích lấy theo cây tenant của học viên, bao gồm
+  chi nhánh; không lấy tenant từ dữ liệu client gửi lên.
+- Chỉ liệt kê lớp cùng `courseId`, đang nhận mới, khác lớp nguồn và học viên chưa
+  ACTIVE/FROZEN ở đó. Không có `courseId` thì trả danh sách rỗng. Khi đã ghi lựa
+  chọn, danh sách cũng rỗng vì quyết định hiện tại không được thay đổi.
+- Mỗi dòng có `id`, `className`, `teacherName`, `partnerName`, `full`. Hai nhãn
+  giáo viên/chi nhánh có thể NULL. Lớp đầy vẫn hiện với `full=true` để UI giải
+  thích; lớp không giới hạn sức chứa có `full=false`.
+- Cờ `full` dùng cùng phép đếm chỗ cố định của `SeatWaitlistService`: gồm học viên
+  đang học và các chỗ đang được giữ. Danh sách chỉ hỗ trợ chọn, không giữ chỗ hoặc
+  bảo đảm lớp đáp ứng mọi điều kiện quyết toán. UI vẫn phải lấy preview rồi gửi
+  `quoteHash`; bước xác nhận tiếp tục kiểm tra sức chứa trong transaction.
+- Danh sách/quyết định có thêm `className`, `destinationClassName` để hiển thị.
+  Đây là tên hiện tại, không phải bản chụp tên bất biến trong chứng từ.
+- Danh sách và chi tiết lớp của nhân viên có thêm `cancellationStartedAt`.
+  Khi trường này có giá trị nhưng `closedAt` còn NULL, lớp đang huỷ và chưa đóng.
+  UI cần dùng cả hai trường để phân biệt với lớp vẫn đang nhận mới.
+
+UI phụ huynh và nhân viên vẫn chưa được nối trong bản backend này. Các trường
+response mới là bổ sung; request chọn/hoàn và schema V100 giữ nguyên.
+
+Kiểm chứng bản tiếp: toàn bộ Java main/test biên dịch được bằng `javac` và
+dependency cache. Bộ chọn 13 lớp unit test về huỷ/chuyển lớp, lô buổi, tín dụng và
+đối soát điểm có **148 test qua**, gồm các ca mới cho options, quyền PAY, học viên
+ngoài phạm vi, thẻ bảo lưu, lớp đầy/không giới hạn và quyết định đã ghi. Đã bổ sung
+assertion HTTP cho options, tên lớp và `cancellationStartedAt` trong
+`EnrollmentTransferIT`, nhưng **7 test của lớp này không khởi động được context**:
+EmbeddedPostgres gặp `java.net.SocketException: Operation not permitted` khi mở
+socket. Chưa có assertion HTTP mới nào được thực thi.
+
+Gradle wrapper bị cache read-only; chạy Gradle đã cài với thư mục cache tạm cũng
+dừng ở `Could not determine a usable wildcard IP for this machine`. JUnit chạy
+trực tiếp với Mockito agent là kiểm chứng thay thế cho unit test, không thay thế
+Gradle/Flyway/JPA/API. Không chạy lại migration SQL vì bản tiếp không sửa schema.
+Trên môi trường cho phép socket, chạy lại:
+
+```bash
+bash gradlew test --tests '*ClassCancellationChoiceServiceTest' \
+  --tests '*ClassCancellationServiceTest' --tests '*EnrollmentTransferServiceTest' \
+  --tests '*EnrollmentTransferIT'
+```
 
 ### Schema, tương thích và rollback
 

@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+
 import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.ApproveRequest;
 import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.RejectRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpQuote;
@@ -444,7 +446,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
             return false;
         }
 
-        var key = keyRepository.findById(request.getMoovPassKeyId()).orElse(null);
+        var key = keyRepository.findByIdForUpdate(request.getMoovPassKeyId()).orElse(null);
         if (key == null) {
             log.warn("applyOnlinePayment: MoovPass key {} không tồn tại (request={})",
                     request.getMoovPassKeyId(), request.getId());
@@ -467,10 +469,11 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         String note = "Phụ huynh nạp %d buổi qua %s (mã GD: %s) — yêu cầu #%d"
                 .formatted(sessions, provider, transactionId, request.getId());
         // L5: tiền nằm ở merchant đã tạo link.
-        revenueLedgerService.recordMoovPassTopUp(key, intent.getAmount(), note, intent.getGatewayPartnerId());
+        revenueLedgerService.recordMoovPassTopUp(key, intent.getAmount(), note, intent.getGatewayPartnerId(), request.getCurrencyCode());
 
         invoiceRepository.save(Invoice.builder()
                 .moovPassKeyId(key.getId())
+                .currencyCode(CurrencyResolver.snapshotCode(request.getCurrencyCode()))
                 .partnerId(key.getPartnerId())
                 .custodianNodeId(intent.getGatewayPartnerId())
                 .amount(intent.getAmount())
@@ -531,7 +534,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
             return false;
         }
 
-        var key = keyRepository.findById(request.getMoovPassKeyId()).orElse(null);
+        var key = keyRepository.findByIdForUpdate(request.getMoovPassKeyId()).orElse(null);
         if (key == null) {
             log.warn("applyManualPayment: MoovPass key {} không tồn tại (request={})",
                     request.getMoovPassKeyId(), request.getId());
@@ -552,10 +555,11 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         String note = "Phụ huynh chuyển khoản tay nạp %d buổi (yêu cầu #%d, staff xác nhận ảnh chứng từ)"
                 .formatted(sessions, request.getId());
         // L5: chủ STK đã được chốt lúc PH nộp ảnh.
-        revenueLedgerService.recordMoovPassTopUp(key, request.getTotalAmount(), note, proof.getBankOwnerPartnerId());
+        revenueLedgerService.recordMoovPassTopUp(key, request.getTotalAmount(), note, proof.getBankOwnerPartnerId(), request.getCurrencyCode());
 
         invoiceRepository.save(Invoice.builder()
                 .moovPassKeyId(key.getId())
+                .currencyCode(CurrencyResolver.snapshotCode(request.getCurrencyCode()))
                 .partnerId(key.getPartnerId())
                 .custodianNodeId(proof.getBankOwnerPartnerId())
                 .amount(request.getTotalAmount())

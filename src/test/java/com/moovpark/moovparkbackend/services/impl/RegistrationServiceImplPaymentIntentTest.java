@@ -381,7 +381,7 @@ class RegistrationServiceImplPaymentIntentTest {
     void applyOnlinePayment_success_locksIntentBeforeRegistration_thenConfirmsAndIssuesPass() {
         var intent = TuitionPaymentIntent.builder()
                 .id(999L).sourceType(TuitionPaymentSourceType.REGISTRATION).sourceRefId(1).partnerId(42)
-                .amount(BigDecimal.valueOf(500_000)).sessions(4)
+                .amount(BigDecimal.valueOf(500_000)).sessions(4).currencyCode("VND")
                 .status(TuitionPaymentIntentStatus.PENDING)
                 .build();
         when(tuitionPaymentIntentRepository.findByIdForUpdate(999L)).thenReturn(Optional.of(intent));
@@ -401,7 +401,8 @@ class RegistrationServiceImplPaymentIntentTest {
         order.verify(registrationRepository).findByIdForUpdate(1);
 
         verify(invoiceRepository).save(argThat(inv ->
-                "PAYOS".equals(inv.getPaymentProvider()) && "FT001".equals(inv.getPaymentReference())
+                "VND".equals(inv.getCurrencyCode())
+                        && "PAYOS".equals(inv.getPaymentProvider()) && "FT001".equals(inv.getPaymentReference())
                         && inv.getPaymentProofUrl() == null && Integer.valueOf(42).equals(inv.getPartnerId())));
         verify(revenueLedgerService).recordRegistrationRevenue(eq(registration), any());
         verify(moovPassKeyService).issueBundledForRegistration(registration, 4);

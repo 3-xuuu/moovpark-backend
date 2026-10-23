@@ -11,6 +11,10 @@ import java.util.List;
 @Repository
 public interface SessionLedgerRepository extends JpaRepository<SessionLedgerEntry, Integer> {
 
+    /** Include historical students/cards; current enrollment and card state must not rewrite earned revenue. */
+    @Query("SELECT e FROM SessionLedgerEntry e WHERE e.classId=:classId AND e.createdAt<:until ORDER BY e.studentId,e.createdAt,e.id")
+    List<SessionLedgerEntry> classHistoryBefore(@Param("classId") Integer classId,@Param("until") java.time.LocalDateTime until);
+
     List<SessionLedgerEntry> findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(Integer studentId, Integer classId);
 
     List<SessionLedgerEntry> findByStudentIdOrderByCreatedAtAscIdAsc(Integer studentId);

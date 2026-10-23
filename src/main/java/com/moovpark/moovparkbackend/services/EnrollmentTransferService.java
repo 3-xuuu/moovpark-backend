@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+
 import com.moovpark.moovparkbackend.dto.request.EnrollmentChangeRequests.TransferRequest;
 import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.*;
 import com.moovpark.moovparkbackend.exceptions.*;
@@ -40,6 +42,7 @@ public class EnrollmentTransferService {
     private final BankAccountService banks;
     private final FinanceSettingsService finance;
     private final jakarta.persistence.EntityManager entityManager;
+    private final TuitionCreditAccountRepository accounts;
 
     private record Quote(TransferPreview view, ClassEntity from, ClassEntity to, List<MoovPassKey> keys,
                          SessionLotAccounting.Valuation value, EnrollmentTerms.View terms) {}
@@ -88,6 +91,18 @@ public class EnrollmentTransferService {
         ClassEntity from=scopedClass(request.fromClassId(),rootId,branchId);
         ClassEntity to=scopedClass(request.toClassId(),rootId,null);
         if (from.getId().equals(to.getId())) throw new BusinessException("TRANSFER_SAME_CLASS","Choose a different destination class.");
+        boolean usesCredit=request.paymentMethod()==InvoicePaymentMethod.TUITION_CREDIT;
+        if (usesCredit) {
+            if (request.bankAccountIndex()!=null || request.paymentReference()!=null)
+                throw new BusinessException("TRANSFER_CREDIT_EVIDENCE_INVALID","Credit payment must not include bank evidence.");
+            finance.assertCanConfirmPayments(paymentActor(actorUserId));
+            students.findByIdAndRootTenantId(request.studentId(),rootId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Student not found in this center."));
+            // Credit top-ups lock account before card; transfers must keep the same order.
+            accounts.ensureAccount(request.studentId(),rootId);
+            var account=accounts.lockAccount(request.studentId()).orElseThrow();
+            if (!rootId.equals(account.getRootTenantId())) throw new BusinessException("Tuition credit tenant mismatch.");
+        }
         // All transfers lock classes in the same order, before cards and enrollment rows.
         for (Integer id:new TreeSet<>(List.of(from.getId(),to.getId()))) {
             var locked=classes.findByIdForUpdate(id).orElseThrow();
@@ -97,6 +112,7 @@ public class EnrollmentTransferService {
         if (replay!=null) return result(replay);
         List<MoovPassKey> live=choiceId==null ? keys.findLiveSessionKeysForUpdate(request.studentId(),from.getId()).stream()
                 .sorted(Comparator.comparing(MoovPassKey::getId)).toList() : cancellationKeys(request.studentId(),from.getId(),true);
+        if (choiceId==null) live.forEach(k -> entityManager.refresh(k,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE));
         enrollments.findEnrollmentForUpdate(request.studentId(),from.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in the source class."));
         replay=prior(request,rootId);
@@ -108,6 +124,8 @@ public class EnrollmentTransferService {
                 throw new BusinessException("TRANSFER_QUOTE_CHANGED","Review and confirm a fresh transfer quote before proceeding.");
             }
         }
+        if (usesCredit && view.difference().signum()<=0)
+            throw new BusinessException("TRANSFER_CREDIT_NOT_REQUIRED","Tuition credit requires a positive difference.");
         assertSeat(to,request.capacityOverrideReason(),owner);
         var transfer=transfers.save(EnrollmentTransfer.builder().rootTenantId(rootId).studentId(request.studentId())
                 .fromClassId(from.getId()).toClassId(to.getId()).tuitionPlanId(view.tuitionPlanId())
@@ -115,15 +133,29 @@ public class EnrollmentTransferService {
                 .sourceValue(view.sourceValue()).targetUnitPrice(view.targetUnitPrice()).catalogValue(view.catalogValue()).destinationValue(view.destinationValue())
                 .difference(view.difference()).actorUserId(actorUserId).reason(request.reason()).capacityOverrideReason(request.capacityOverrideReason()).build());
         Integer custodian=null;
+        List<RevenueLedgerService.CreditFunding> appliedFunding=new ArrayList<>();
         if (view.difference().signum()>0) {
-            if (actorUserId==null) throw new ForbiddenException("A payment-confirming account is required.");
-            User actor=users.findById(actorUserId).orElseThrow(() -> new ForbiddenException("A payment-confirming account is required."));
-            finance.assertCanConfirmPayments(actor);
+            if (!usesCredit) finance.assertCanConfirmPayments(paymentActor(actorUserId));
+            if (usesCredit) {
+                var portions=TuitionCreditService.allocate(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(rootId,request.studentId()),
+                        view.currencyCode(),view.difference());
+                for (var part:portions) {
+                    credits.save(TuitionCreditEntry.builder().rootTenantId(rootId).studentId(request.studentId())
+                            .appliedTransferId(transfer.getId()).creditEntryId(part.credit().getId())
+                            .sourceRevenueId(part.credit().getSourceRevenueId()).custodianNodeId(part.credit().getCustodianNodeId())
+                            .currencyCode(view.currencyCode()).entryType("TRANSFER_APPLICATION").amount(part.amount().negate())
+                            .actorUserId(actorUserId).build());
+                    appliedFunding.add(new RevenueLedgerService.CreditFunding(part.credit().getSourceRevenueId(),
+                            part.credit().getCustodianNodeId(),part.amount()));
+                }
+                credits.flush();
+            }
             Invoice receipt=receipt(transfer,to,request,actorUserId,branchId==null?rootId:branchId);
             custodian=receipt.getCustodianNodeId();
             transfer.setInvoiceId(receipt.getId());
         }
-        var funding=revenues.recordSessionLotTransfer(quote.value().remainingLots(),transfer,to.getPartnerId(),custodian);
+        var funding=usesCredit ? revenues.recordSessionLotTransferWithCredit(quote.value().remainingLots(),transfer,to.getPartnerId(),appliedFunding)
+                : revenues.recordSessionLotTransfer(quote.value().remainingLots(),transfer,to.getPartnerId(),custodian);
         BigDecimal credited=BigDecimal.ZERO;
         for (var credit:funding) {
             credits.save(TuitionCreditEntry.builder().rootTenantId(rootId).studentId(request.studentId()).transferId(transfer.getId())
@@ -215,6 +247,11 @@ public class EnrollmentTransferService {
 
     private Invoice receipt(EnrollmentTransfer transfer,ClassEntity to,TransferRequest request,Integer actor,Integer collectingNode) {
         var method=request.paymentMethod();
+        if (method==InvoicePaymentMethod.TUITION_CREDIT) {
+            return invoices.save(Invoice.builder().enrollmentTransferId(transfer.getId()).partnerId(to.getPartnerId()).currencyCode(CurrencyResolver.snapshotCode(transfer.getCurrencyCode()))
+                    .amount(transfer.getDifference()).status(InvoiceStatus.CONFIRMED).createdAt(LocalDateTime.now()).confirmedAt(LocalDateTime.now())
+                    .paymentMethod(method).confirmedBy(actor).note("Tuition credit for class transfer #"+transfer.getId()).build());
+        }
         if (method==null || !method.isManual()) throw new BusinessException("TRANSFER_PAYMENT_REQUIRED","Confirm the additional cash or bank payment before transferring.");
         BankAccount snapshot=null;
         if (method==InvoicePaymentMethod.BANK_TRANSFER) {
@@ -231,7 +268,7 @@ public class EnrollmentTransferService {
                 && invoices.existsByCustodianNodeIdAndPaymentMethodAndPaymentReferenceAndEnrollmentTransferIdIsNotNull(custodian,method,reference)) {
             throw new BusinessException("TRANSFER_PAYMENT_REFERENCE_USED","This bank transfer reference has already been used for a class transfer.");
         }
-        return invoices.save(Invoice.builder().enrollmentTransferId(transfer.getId()).partnerId(to.getPartnerId())
+        return invoices.save(Invoice.builder().enrollmentTransferId(transfer.getId()).partnerId(to.getPartnerId()).currencyCode(CurrencyResolver.snapshotCode(transfer.getCurrencyCode()))
                 .custodianNodeId(custodian)
                 .amount(transfer.getDifference()).status(InvoiceStatus.CONFIRMED).createdAt(LocalDateTime.now()).confirmedAt(LocalDateTime.now())
                 .paymentMethod(method).paymentReference(reference)
@@ -243,7 +280,16 @@ public class EnrollmentTransferService {
         var found=transfers.findByRootTenantIdAndQuoteHash(root,request.quoteHash()).orElse(null);
         if (found!=null && (!found.getStudentId().equals(request.studentId()) || !found.getFromClassId().equals(request.fromClassId())
                 || !found.getToClassId().equals(request.toClassId()))) throw new ForbiddenException("This quote belongs to another transfer.");
+        if (found!=null && found.getInvoiceId()!=null) {
+            boolean paidWithCredit=!credits.findByAppliedTransferIdOrderByIdAsc(found.getId()).isEmpty();
+            if (paidWithCredit!=(request.paymentMethod()==InvoicePaymentMethod.TUITION_CREDIT))
+                throw new BusinessException("TRANSFER_PAYMENT_MISMATCH","This transfer was settled with a different payment method.");
+        }
         return found;
+    }
+    private User paymentActor(Integer id) {
+        if (id==null) throw new ForbiddenException("A payment-confirming account is required.");
+        return users.findById(id).orElseThrow(() -> new ForbiddenException("A payment-confirming account is required."));
     }
     private EnrollmentChangeResult result(EnrollmentTransfer transfer) {
         return new EnrollmentChangeResult(transfer.getStudentId(),transfer.getToClassId(),EnrollmentStatus.ACTIVE,

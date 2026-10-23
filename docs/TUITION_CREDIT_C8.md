@@ -5,7 +5,7 @@ Bản lõi backend ngày 2026-10-22, commit `d1642426`, nhánh `audit/sprint1-p0
 ## Đã nối
 
 - Rút lớp chọn `TUITION_CREDIT` ghi tiền vào `tuition_credit_ledger` của học viên, đúng tiền tệ và đơn vị nhỏ nhất. Request cũ `WALLET_CREDIT` được chuẩn hoá thành `TUITION_CREDIT`; response và bản ghi mới dùng tên mới. Không tạo ví, điểm, `POINT_TOPUP` hay hoá đơn thu tiền mới. Không cần phụ huynh chính, chương trình điểm hoặc gói có ví.
-- Huỷ lớp tự ghi tín dụng 100% giá trị lô chưa học vào sổ này. Lịch sử lô thiếu chứng từ vẫn phải đối soát trước khi trả giá trị. Luồng huỷ lớp hiện vẫn xử lý từng học viên và trả `failures`.
+- Trước V100, huỷ lớp tự ghi tín dụng 100% giá trị lô chưa học. Từ V100, hệ thống chờ phụ huynh chọn chuyển lớp tương đương hoặc hoàn ngoài; không tự cấp tín dụng. Lịch sử tín dụng đã cấp giữ nguyên. Xem [CLASS_CANCELLATION_A5_02.md](CLASS_CANCELLATION_A5_02.md).
 - Bút toán `ENROLLMENT_REFUND` đảo đúng phần doanh thu gốc và cung cấp nguồn cho từng khoản tín dụng. Tín dụng giữ `source_revenue_id` và `custodian_node_id`; tổng tín dụng phải bằng số tiền được đảo.
 - Phiếu học phí `DUE` có thể trả **toàn bộ** bằng tín dụng cùng học viên, cùng cây tenant và tiền tệ. FIFO theo lần cấp, trừ phần đã áp trước đó. Thiếu số dư thì rollback, không trừ một phần.
 - Có khoá phiếu và tài khoản tín dụng ổn định trước khi đọc lại sổ để ngăn hai phiếu cùng tiêu một số dư. Unique `(charge_id, credit_entry_id)` chặn trùng nguồn. Trigger PostgreSQL kiểm tra nguồn, học viên, tenant, tiền tệ, người giữ tiền và trần số dư của từng lần cấp.
@@ -26,10 +26,271 @@ API xem số dư từ V93 tiếp tục cộng cả dòng cấp dương và áp h
 ## Còn phải làm trước khi chốt C8/A5-02
 
 1. Đối soát và chuyển `PointTopup.channel=CREDIT` lịch sử. **V96–V98 có công cụ đối soát, chuyển phần còn lại và ghi nhận phân bổ có chứng cứ cho REDEEM/REFUND trộn nguồn**, xem bên dưới. Điều chỉnh điểm nạp ADJUST, bút toán mồ côi và lịch sử thiếu chứng từ vẫn cần xử lý riêng; chưa tự chuyển các trường hợp đó. Copy nguyên amount sẽ cấp lại phần đã tiêu và vẫn để điểm cũ dùng được.
-2. Thanh toán kết hợp tín dụng + tiền mới, áp một phần, học phí nạp thêm buổi và chênh lệch chuyển lớp chưa hỗ trợ. Bản này chỉ dùng tín dụng trả đủ một `TuitionCharge`.
-3. Q13: cho phụ huynh chọn chuyển lớp hoặc hoàn ngoài hệ thống khi trung tâm huỷ lớp; chưa có luồng lựa chọn này. Hiện hành vẫn tự cấp tín dụng. V99 đã tách trạng thái đang huỷ và chỉ đóng khi hết ghi danh/đơn cần xử lý; lỗi giữ trạng thái để chạy lại, không cấp lại phần đã thành công. Xem [CLASS_CANCELLATION_A5_02.md](CLASS_CANCELLATION_A5_02.md); chưa coi Q13 đã hoàn tất.
+2. V101 bên dưới có backend trả kết hợp cho một phiếu DUE tại quầy, áp tín dụng một phần và xác nhận đủ tiền mới trong cùng transaction. V102 có trả đủ yêu cầu nạp buổi đã duyệt bằng tín dụng. Còn thanh toán kết hợp online/nạp buổi, công nợ nhiều đợt. V103 bên dưới nối trả đủ chênh lệch chuyển lớp bằng tín dụng.
+3. Q13 đã có backend V100 cho lựa chọn chuyển lớp hoặc hoàn ngoài; phần tiếp có API lớp đích và trạng thái huỷ. Còn UI, sửa lựa chọn, dữ liệu cần đối soát và kiểm chứng integration. Xem [CLASS_CANCELLATION_A5_02.md](CLASS_CANCELLATION_A5_02.md); chưa coi Q13 đã hoàn tất.
 4. FE cần nút thanh toán bằng tín dụng và tên kết quả mới; dữ liệu lịch sử vẫn giữ `WALLET_CREDIT`. Báo cáo thu tiền phải phân biệt invoice `TUITION_CREDIT` với tiền thu mới; các báo cáo tổng invoice cũ cần được nối trong A2-07/C12.
 5. Chạy Flyway/JPA/HTTP và tranh chấp thanh toán trên môi trường cho phép socket trước khi merge/deploy.
+
+## Tiếp tục C8 — thanh toán kết hợp tại quầy, V101
+
+Bản backend trên `audit/sprint1-p0`, chưa commit hoặc triển khai. V101 chỉ thêm
+hai cột nullable và các ràng buộc; không chuyển dữ liệu cũ, không sửa số dư lúc
+khởi động. Request và response của hai API trả toàn bộ bằng tín dụng giữ nguyên.
+
+API mới dành cho chủ trung tâm/chi nhánh, lễ tân, sales hoặc kế toán có quyền xác
+nhận thanh toán, đúng phạm vi học viên và nơi bán:
+
+`POST /api/partner/tuition-charges/{chargeId}/pay-with-credit-and-cash`
+
+```json
+{
+  "creditAmount": 30,
+  "collectedAmount": 70.01,
+  "paymentMethod": "CASH"
+}
+```
+
+Ví dụ phiếu 100,01 USD: trừ đúng 30 USD tín dụng và ghi nhận 70,01 USD nhân viên
+đã thu. Cả hai phần phải dương, đúng đơn vị tiền tệ của phiếu và cộng đúng tổng
+phiếu đang khoá. Thiếu tín dụng thì từ chối toàn bộ; không tự giảm phần tín dụng
+hoặc tạo công nợ. Phụ huynh không có API tự xác nhận tiền mới đã thu.
+
+`BANK_TRANSFER` cần thêm `bankAccountIndex` và `paymentReference` không rỗng, tối
+đa 200 ký tự. Danh sách tài khoản lấy tại node của caller theo quy tắc hiện hành
+của `BankAccountService`; tài khoản phải đang nhận thanh toán. Biên nhận chụp
+thông tin ngân hàng và người giữ tiền thực tế. Tham chiếu được cắt khoảng trắng
+hai đầu; không dùng lại một tham chiếu cho hai thanh toán kết hợp cùng người giữ
+tiền. Đây là xác nhận thủ công, không phải tự đối chiếu sao kê ngân hàng.
+
+Response có `chargeId`, `invoiceId`, `status`, `creditAmount`, `collectedAmount`,
+`currencyCode`. Một invoice giữ toàn bộ giá trị học phí; `payment_method` ghi
+CASH/BANK_TRANSFER cho phần tiền mới, `tuition_credit_charge_id` nối sổ tín dụng,
+`tuition_credit_amount` chụp phần tín dụng và `tuition_credit_payment_hash` giữ
+dấu vân tay request. Không tạo enum thanh toán mới. Không được coi toàn bộ
+`invoice.amount` của bản này là tiền mới thu được.
+
+Nguồn tín dụng vẫn được trừ FIFO và giữ `source_revenue_id`/`custodian_node_id`
+gốc. Doanh thu học phí được chia thành các phần tín dụng ở người giữ tiền gốc và
+phần tiền mới ở nơi nhận, tổng đúng giá trị invoice. Vẫn dùng lõi xác nhận đăng
+ký/cấp buổi hiện có. Lỗi xác nhận hoặc cấp buổi làm rollback cả khoản trừ tín
+dụng, chứng từ và trạng thái phiếu.
+
+Gửi lại cùng phiếu, node thu và request đã chuẩn hoá trả invoice cũ, không trừ
+lại tín dụng. Đổi cách chia tiền, phương thức, tài khoản hoặc tham chiếu trả
+`TUITION_MIXED_PAYMENT_MISMATCH`. Đổi nhân viên trong cùng node vẫn gửi lại
+được nếu còn quyền xác nhận. Cấu hình ngân hàng thay đổi sau quyết toán không
+làm mất khả năng gửi lại đúng request cũ. Hai phiếu của một học viên dùng chung
+khoá tài khoản tín dụng; các nguồn được đọc lại sau khoá.
+
+Không huỷ toàn bộ đơn có invoice dùng tín dụng bằng luồng đảo doanh thu cũ,
+kể cả invoice kết hợp đang ghi CASH/BANK_TRANSFER. Dùng luồng rút lớp để quyết
+toán từ các lô/nguồn mới. C8 kết hợp online, nạp thêm buổi, chuyển lớp và báo cáo
+C12 vẫn còn trong kế hoạch riêng.
+
+### Schema và rollback V101
+
+- V101 giữ nguyên các dòng V94/V96–V100. Invoice cũ có hai trường mới NULL.
+- Check/trigger kiểm split dương, phiếu/đăng ký đúng học viên/lớp/nơi bán, tổng
+  tiền/tiền tệ đúng sổ và liên kết PAID đúng invoice tại cuối transaction.
+- Chứng cứ quyết toán, ghi nợ và nguồn tín dụng đã dùng cho invoice kết hợp là
+  bất biến. Không xoá chứng từ/phiếu hoặc đổi lại phiếu PAID thành DUE. Thêm ghi
+  nợ vào phiếu đã quyết toán làm lệch tổng cũng bị từ chối.
+- Unique index chặn cùng tham chiếu ngân hàng ở cùng người giữ tiền cho các
+  invoice kết hợp, kể cả hai request đua nhau qua bước kiểm service.
+- Triển khai schema trước writer mới. Không drop cột, trigger hoặc cộng lại tín
+  dụng khi rollback: tín dụng có thể đã được dùng để cấp buổi. Reader cũ vẫn đọc
+  được enum và invoice, nhưng có thể hiểu sai toàn bộ amount là tiền mới. Writer
+  cũ chưa chặn huỷ toàn bộ invoice CASH có tín dụng. Vì vậy sau khi đã tạo invoice
+  kết hợp, phải giữ bản writer tương thích cho luồng huỷ/rút/hoàn và reader biết
+  tách tiền; không coi rollback ứng dụng cũ nguyên trạng là an toàn.
+
+Spec và phạm vi kiểm chứng: [tuition-credit-mixed/spec.md](../.specs/features/tuition-credit-mixed/spec.md).
+
+### Kiểm chứng V101
+
+Toàn bộ Java main/test đã biên dịch từ source bằng dependency cache; các file
+thay đổi sau lần biên dịch toàn bộ được biên dịch lại. **213 unit test của 16 lớp
+liên quan qua** bằng JUnit trực tiếp với Mockito agent, gồm luồng cũ trả toàn bộ
+bằng tín dụng, xác nhận đăng ký/cấp buổi và luồng kết hợp mới.
+
+**101 migration hiện có từ V0 đến V101, không có V95**, cùng fixture V101 qua
+PostgreSQL 16.15 single-user trong database tạm. Các index CONCURRENTLY cũ được
+dựng thường ở DB scratch; kiểm tra này không thay thế Flyway. Fixture kiểm split
+30/70,01 USD, giữ receipt V94, thiếu/lệch nguồn, sai học viên/tiền tệ/tổng tiền/
+đơn đăng ký/nơi bán, thiếu liên kết PAID, tham chiếu ngân hàng trùng, cấm sửa/xoá
+quyết toán và cấm đưa bút toán cũ vào phiếu đã chốt bằng UPDATE.
+
+**12 integration test** trong `EnrollmentTransferIT` và `TuitionCreditMigrationIT`
+đã được chọn chạy nhưng không khởi động context: EmbeddedPostgres gặp
+`java.net.SocketException: Operation not permitted`. Chưa có assertion HTTP,
+rollback qua Spring hay tranh chấp hai phiếu nào được thực thi lần này.
+
+Rà soát độc lập đã xác nhận bản vá UPDATE và các ca lệch tổng/liên kết, chạy lại
+58 unit test trọng tâm và kiểm tra test phát hiện đủ 7/7 lỗi thử nghiệm trong
+bản sao tạm. Báo cáo [validation.md](../.specs/features/tuition-credit-mixed/validation.md)
+ghi rõ từng tiêu chí, bằng chứng và giới hạn runtime; kết quả không thay thế
+integration hoặc xác nhận sẵn sàng triển khai.
+
+Trên môi trường cho phép socket, chạy lại trước khi merge/deploy:
+
+```bash
+bash gradlew test --tests '*TuitionCredit*' --tests '*EnrollmentTransferIT' \
+  --tests '*RegistrationServiceImplConfirmInvoiceTest' \
+  --tests '*RegistrationServiceImplLifecycleTest'
+```
+
+## Tiếp tục C8 — nạp buổi bằng tín dụng, V102
+
+Bản backend trên `audit/sprint1-p0`, chưa commit hoặc triển khai. V102 trả **toàn
+bộ** yêu cầu nạp buổi APPROVED bằng tín dụng học phí. API không nhận số tiền,
+số buổi, học viên hoặc root do client chọn:
+
+- `POST /api/app/moovpass/top-up-requests/{requestId}/pay-with-credit`: người giám hộ có quyền PAY.
+- `POST /api/partner/moovpass-topup-requests/{requestId}/pay-with-credit`: chủ trường/chi nhánh, lễ tân, sales hoặc kế toán đúng phạm vi và có quyền xác nhận tiền.
+
+Quyền thu tiền bổ sung chỉ áp cho endpoint thanh toán này, không mở quyền duyệt
+nạp buổi cho sales/kế toán. Response gồm `requestId`, `invoiceId`,
+`moovPassKeyId`, `sessions`, `amount`, `currencyCode`, `status`.
+
+Giá và số buổi lấy từ bản duyệt đang khoá. Ví dụ 5 buổi, 100,01 USD: trừ đúng
+100,01 USD tín dụng cùng học viên/root/tiền tệ, cộng đúng 5 vào tổng và số dư
+buổi hiện tại. Số dư âm được cộng tiếp, không xoá nợ. Thẻ phải là Session Pass
+chưa thu hồi, đúng nơi bán/học viên, ghi danh ACTIVE và lớp còn nhận học. Thiếu
+số dư hoặc dữ liệu giá không hợp lệ thì từ chối toàn bộ.
+
+Sổ tín dụng ghi `TOPUP_APPLICATION`, giữ nguồn doanh thu và người giữ tiền của
+mỗi lần cấp. PURCHASE mới có `ref_type=TOPUP_TUITION_CREDIT`, chụp đúng tổng giá
+và tiền tệ. Doanh thu MOOVPASS_TOPUP chia theo các nguồn gốc; invoice CONFIRMED
+TUITION_CREDIT nối `tuition_credit_topup_id`, không ghi tiền mới hoặc ngân hàng.
+Lô này được luồng rút lớp hiện có định giá và hoàn/tín dụng theo nguồn đã ghi.
+Giới hạn C2 vẫn còn: nhiều lần nạp dùng nhóm doanh thu theo thẻ, chưa đối chiếu
+riêng từng chứng từ nạp trong cùng nhóm.
+
+Gửi lại cùng yêu cầu đã trả tín dụng trả invoice cũ sau khi kiểm quyền, kể cả
+thẻ đã chuyển hoặc thu hồi; không cộng buổi/trừ tín dụng lần nữa. Yêu cầu PAID
+bằng phương thức khác trả `TOPUP_ALREADY_PAID`. Có **bất kỳ** payment intent
+hoặc ảnh chứng từ nào, kể cả CANCELLED/REJECTED, trả
+`TOPUP_EXTERNAL_PAYMENT_HISTORY`. Cần đối soát riêng trước; bản này không tự
+huỷ link, xoá chứng từ hoặc suy đoán tiền chưa đến.
+
+Khoá request rồi tài khoản tín dụng rồi thẻ. Writer intent/proof cũng khoá
+request khi INSERT/UPDATE: một bên quyết toán thì bên còn lại không thể ghi
+lịch sử thanh toán cạnh tranh. Online/manual/direct staff top-up cũng khoá thẻ
+trước khi đọc số dư, tránh ghi đè buổi khi nhiều yêu cầu cùng nạp. Cấm huỷ toàn
+bộ đăng ký qua đường đảo doanh thu cũ khi thẻ có credit top-up; phải rút lớp
+qua quyết toán lô. Lỗi ghi sổ/chứng từ/trạng thái làm rollback toàn bộ.
+
+### Schema, tương thích và rollback V102
+
+V102 thêm hai source link nullable trên sổ tín dụng/invoice, mở rộng loại ghi nợ
+và không backfill hoặc đổi số dư cũ. Trigger kiểm tổng ghi nợ/chứng từ/lô/số
+buổi/tiền tệ/học viên/root/nơi bán và request PAID tại cuối transaction; kiểm
+trần nguồn cấp qua mọi loại ghi nợ. Sổ tín dụng trở thành append-only tại DB,
+phù hợp writer hiện có chỉ thêm dòng. Chứng từ, snapshot yêu cầu và lô đã quyết
+toán không được sửa/xoá, kể cả UPDATE đưa dòng khác vào nguồn đã chốt.
+
+Triển khai schema trước writer. Giữ schema và chứng từ khi rollback; không tự
+cộng lại tín dụng hoặc xoá buổi đã mua. Reader số dư cũ vẫn cộng mọi dòng âm,
+nhưng writer cũ thiếu bảo vệ huỷ đăng ký và khóa thẻ. Sau khi có credit top-up,
+phải giữ writer tương thích cho nạp/rút/huỷ; không lùi nguyên ứng dụng cũ.
+
+### Kiểm chứng V102
+
+Java main/test đã biên dịch toàn bộ; các file sửa tiếp được biên dịch lại.
+**259 unit test của 19 lớp qua**, gồm nạp theo giá duyệt, quyền, nguồn tiền,
+gửi lặp, nợ buổi và hồi quy các luồng nạp/đăng ký cũ. **102 migration V0–V102,
+không V95**, cùng fixture V101/V102 qua PostgreSQL 16.15 single-user trong DB
+tạm. SQL kiểm conservation, các loại nguồn cũ, bất biến OLD/NEW, trần nguồn
+kết hợp và chặn cả INSERT/UPDATE intent/proof sau quyết toán. Index
+CONCURRENTLY cũ được dựng thường ở DB scratch; chưa phải Flyway.
+
+**18 integration test** trong `EnrollmentTransferIT` và `TuitionCreditMigrationIT`
+được chọn nhưng chưa chạy assertion: context thất bại khi EmbeddedPostgres mở
+socket (`java.net.SocketException: Operation not permitted`). Đã có ca HTTP,
+quyền, gửi lặp, rút sau nạp, rollback và hai request cạnh tranh trong source;
+chưa có bằng chứng runtime cho các ca này. Gradle cũng chưa khởi động được
+trong sandbox. Rà soát độc lập không phát hiện lỗi production; 12/12 tiêu chí
+có assertion, 15/15 lỗi thử nghiệm bị phát hiện trong bản sao tạm (11 Java,
+4 SQL). Báo cáo [validation.md](../.specs/features/tuition-credit-topup/validation.md)
+ghi giới hạn runtime; chưa chốt merge/deploy.
+
+Spec: [tuition-credit-topup/spec.md](../.specs/features/tuition-credit-topup/spec.md).
+
+### Bổ sung tương thích V102 — nạp bằng điểm, ngày 2026-10-23
+
+Luồng `PointMoovPassPayService` cũng cần khoá thẻ. Đã thêm khoá trước khi đọc
+số dư, refresh request sau khi lấy khoá và kiểm lại phụ huynh sau refresh.
+Request chuyển sang PAID trong lúc chờ không được dùng bản APPROVED cũ trong
+JPA cache để trừ điểm; request đổi chủ cũng bị từ chối. Thứ tự request → thẻ
+→ ví, giữ công thức điểm, receipt POINTS và cách nạp bù vào nợ buổi hiện có.
+Quote vẫn chỉ đọc. Lỗi ví không cộng buổi/ghi receipt.
+
+Main/test Java biên dịch; **302 unit test qua**, gồm 5 ca khóa/ownership/điểm/
+receipt/nợ/rollback boundary mới. Rà soát độc lập phát hiện **9/9 lỗi thử
+nghiệm** bằng assertion trong bản sao đã biên dịch. **36 integration test**,
+gồm các ca MoovPass điểm hiện có, chưa chạy assertion do chặn socket. Chưa
+có bằng chứng runtime tranh chấp, HTTP hoặc rollback đầy đủ. Chi tiết trong
+[validation.md](../.specs/features/tuition-credit-topup/validation.md#independent-follow-up-point-funded-top-up-locking).
+
+## Tiếp tục C8 — trả chênh lệch chuyển lớp bằng tín dụng, V103
+
+Backend chưa commit/triển khai. Dùng `POST /api/partner/enrollments/transfer`
+hiện có với `paymentMethod=TUITION_CREDIT` và `quoteHash` từ bước preview.
+Không gửi ngân hàng/tham chiếu; số tiền lấy đúng chênh lệch dương của báo giá.
+Phạm vi quản lý ghi danh/ủy quyền giữ nguyên; người gọi phải có quyền xác nhận
+thanh toán, kể cả gửi lặp. Chưa có API phụ huynh tự xác nhận chuyển lớp.
+
+Ví dụ còn 8 buổi trị giá 800.000 VND, lớp đích 200.000 VND/buổi: trừ đúng
+800.000 VND tín dụng và tạo một invoice CONFIRMED TUITION_CREDIT cho chênh
+lệch. Không thu thêm tiền mới. Lô đích giữ 8 buổi với giá trị 1.600.000 VND;
+điều khoản ghi danh cũ giữ nguyên. Thiếu tín dụng thì rollback toàn bộ, không
+trừ một phần hoặc chuyển lớp trước rồi để nợ.
+
+Nguồn mới `TRANSFER_APPLICATION` dùng `applied_transfer_id`; `transfer_id` cũ
+vẫn chỉ việc cấp tín dụng khi chuyển xuống giá thấp. Bộ phân bổ FIFO dùng chung
+ngân sách với phiếu học phí và nạp buổi. Nguồn cấp/doanh thu/người giữ tiền của
+mỗi khoản được giữ nguyên. Doanh thu đích gồm phần giá trị mang theo và phần
+tín dụng áp thêm, không gán tín dụng cho quầy thu tiền. Rút lớp sau chuyển dùng
+các lô/doanh thu đích hiện có để hoàn hoặc cấp tín dụng.
+
+Khoá tài khoản tín dụng trước hai lớp theo ID, rồi thẻ và ghi danh. Đọc lại thẻ
+đã khoá trước khi tính báo giá, tránh dùng số buổi cũ khi nạp/điểm danh tranh
+chấp. Gửi lại quote đã quyết toán trả transfer/invoice cũ, kể cả đã rút lớp;
+đổi qua lại tín dụng và tiền thủ công trả `TRANSFER_PAYMENT_MISMATCH`. Kèm bằng
+chứng ngân hàng trả `TRANSFER_CREDIT_EVIDENCE_INVALID`; chọn tín dụng cho chênh
+lệch không dương trả `TRANSFER_CREDIT_NOT_REQUIRED`.
+
+V103 chỉ thêm source link nullable, mở rộng loại ghi nợ và ràng buộc; không
+backfill/sửa tiền cũ. Trigger kiểm receipt/chênh lệch/số tiền áp/học viên/root/
+tiền tệ/nơi bán/lô đích, dùng chung trần cấp với charge/top-up. Chứng từ, quote
+và lô credit transfer không được sửa/xoá, kể cả UPDATE đưa dòng cũ vào quyết
+toán đã chốt. Giá trị lịch sử có phần lẻ VND vẫn được mang nguyên sang lô đích;
+chỉ số tiền tín dụng trả thêm phải đúng đơn vị nhỏ nhất.
+
+Rollout schema trước writer. Reader/bộ phân bổ cũ vẫn cộng mọi dòng âm, nhưng
+writer cũ chưa hiểu lựa chọn trả chênh lệch bằng tín dụng hoặc chống gửi lặp
+khác phương thức. Giữ schema và writer tương thích sau khi phát sinh giao
+dịch; không xoá ghi nợ/cộng tín dụng hoặc lùi nguyên ứng dụng cũ.
+
+### Kiểm chứng V103
+
+Toàn bộ Java main/test biên dịch được; **268 unit test/19 lớp qua**. **103
+migration V0–V103 (không V95)** và fixture V101/V102/V103 qua PostgreSQL 16.15
+single-user ở DB tạm, gồm giữ phần lẻ VND, bảo toàn nguồn, trần dùng chung,
+receipt/lô/quote bất biến và hồi quy các settlement cũ. Index CONCURRENTLY cũ
+được dựng thường trong DB scratch; chưa thay Flyway.
+
+**24 integration test** được chọn trong `EnrollmentTransferIT` và
+`TuitionCreditMigrationIT` đều chưa chạy assertion vì EmbeddedPostgres bị chặn
+socket. Ca source có HTTP/quyền/gửi lặp/rút sau chuyển, rollback và tranh chấp
+credit transfer với top-up; các bảo đảm này vẫn cần kiểm runtime trên môi
+trường cho phép socket. Rà soát độc lập phát hiện 20/20 lỗi thử nghiệm trong
+bản sao tạm (13 Java, 7 SQL); chưa chốt merge/deploy.
+
+Spec: [tuition-credit-transfer/spec.md](../.specs/features/tuition-credit-transfer/spec.md).
+Rà soát: [validation.md](../.specs/features/tuition-credit-transfer/validation.md).
+Hai khoảng trống test đã được vá: nguồn/người giữ tiền sau thay trigger, và
+ngân hàng/tham chiếu gửi riêng. Bộ cuối phát hiện đủ cả hai dạng lỗi.
 
 ## Tiếp tục ngày 2026-10-22 — CREDIT lịch sử, V96
 

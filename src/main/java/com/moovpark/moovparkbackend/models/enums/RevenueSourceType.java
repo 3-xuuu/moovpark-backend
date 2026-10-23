@@ -124,8 +124,8 @@ public enum RevenueSourceType {
     POINT_CREDIT_MIGRATION;
 
     /**
-     * Dòng đảo dấu khi huỷ. Các view "tiền thu vào" (breakdown theo chi nhánh,
-     * dashboard CEO) loại các dòng này ra.
+     * Dòng đảo dấu khi huỷ, dùng cho bộ lọc custody hiện hành. Từ C12, breakdown
+     * doanh thu theo chi nhánh và dashboard CEO cộng cả các dòng âm này vào thuần.
      */
     public boolean isReversal() {
         return this == REGISTRATION_REVERSAL || this == EVENT_TICKET_REVERSAL || this == ENROLLMENT_REFUND;

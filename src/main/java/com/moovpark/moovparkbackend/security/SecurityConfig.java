@@ -287,6 +287,9 @@ public class SecurityConfig {
                         //   PHẢI đứng TRƯỚC STAFF_ONLY_ROUTES — "/api/moovpass/**" ở đó sẽ nuốt
                         //   nếu để sau → GATE_SCANNER 403 (dashboard trống).
                         .requestMatchers(Endpoints.SCANNER_READ_ROUTES).hasAnyRole(Endpoints.SCANNER_ROLES)
+                        // C8: payment for an approved request does not grant key-management or approval rights.
+                        .requestMatchers(HttpMethod.POST,Endpoints.TUITION_CREDIT_TOPUP_PAYMENT_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         // Quản trị key/audit tại quầy: owner + RECEPTION. Không mở cho
                         // SALES/ACADEMIC/ACCOUNTANT/HR dù họ thuộc STAFF_ROLES chung.
                         .requestMatchers(Endpoints.MOOVPASS_ADMIN_ROUTES)

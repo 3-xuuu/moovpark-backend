@@ -36,7 +36,8 @@ public class ClassResponse {
             LocalDate endDate,
             ClassMode classMode,
             /** Lớp nhận học thử (V58). */
-            boolean allowTrial
+            boolean allowTrial,
+            LocalDateTime cancellationStartedAt
     ) {}
 
     /** Chi tiết lớp — kèm danh sách students. */
@@ -57,7 +58,8 @@ public class ClassResponse {
             LocalDate startDate,
             LocalDate endDate,
             ClassMode classMode,
-            boolean allowTrial
+            boolean allowTrial,
+            LocalDateTime cancellationStartedAt
     ) {}
 
     public record StudentInClass(

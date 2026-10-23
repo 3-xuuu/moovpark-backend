@@ -58,9 +58,67 @@ class MoovPassAuthorizationScopeTest {
     @Mock PlanQuotaValidator quotaValidator;
     @Mock InvoiceRepository invoiceRepository;
     @Mock com.moovpark.moovparkbackend.services.BankAccountService bankAccountService;
+    @Mock com.moovpark.moovparkbackend.services.SessionPurchasePricing sessionPurchasePricing;
+    @Mock com.moovpark.moovparkbackend.services.SessionLedgerService sessionLedgerService;
+    @Mock com.moovpark.moovparkbackend.repositories.MoovPassSessionAdjustmentRepository sessionAdjustmentRepository;
 
     @InjectMocks MoovPassServiceImpl moovPassService;
     @InjectMocks MoovPassKeyServiceImpl keyService;
+
+    @Test
+    void paidStaffTopupUsesOneCurrencyForLotLedgerAndReceipt() {
+        var caller = User.builder().id(10).build();
+        var key = MoovPassKey.builder().id(77).partnerId(1).passType(3)
+                .totalSessions(10).remainingSessions(4).build();
+        var amount = new java.math.BigDecimal("12.34");
+        when(keyRepository.findByIdForUpdate(77)).thenReturn(Optional.of(key));
+        when(callerContextService.resolve(caller)).thenReturn(
+                new CallerContext(1, 1, true, null, null, true, "Root", "Root"));
+        // A second lookup would see a changed setting; this purchase must stay in USD.
+        when(sessionPurchasePricing.currencyOf(key)).thenReturn("USD", "VND");
+        when(bankAccountService.resolveManualCustodianId(1,
+                com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod.CASH)).thenReturn(1);
+        var request = new com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest(
+                5, amount, "paid", null, com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod.CASH,
+                null, null, null, null, null, false, null, null, null, null);
+
+        keyService.topUpSessions(77, request, 1, caller);
+
+        verify(sessionPurchasePricing).currencyOf(key);
+        verify(sessionLedgerService).recordPurchase(key, 5, "TOPUP_STAFF_PAID", 77, 10, amount, "USD");
+        verify(revenueLedgerService).recordMoovPassTopUp(org.mockito.ArgumentMatchers.eq(key),
+                org.mockito.ArgumentMatchers.eq(amount), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(1), org.mockito.ArgumentMatchers.eq("USD"));
+        var invoice = org.mockito.ArgumentCaptor.forClass(com.moovpark.moovparkbackend.models.Invoice.class);
+        verify(invoiceRepository).save(invoice.capture());
+        org.assertj.core.api.Assertions.assertThat(invoice.getValue().getCurrencyCode()).isEqualTo("USD");
+        org.assertj.core.api.Assertions.assertThat(invoice.getValue().getAmount()).isEqualByComparingTo("12.34");
+    }
+
+    @Test
+    void directTopUpAddsToLockedDebtBalanceWithoutAnUnlockedRead() {
+        var caller = User.builder().id(10).build();
+        var key = MoovPassKey.builder().id(77).partnerId(1).passType(3)
+                .totalSessions(10).remainingSessions(-2).build();
+        when(keyRepository.findByIdForUpdate(77)).thenReturn(Optional.of(key));
+        when(callerContextService.resolve(caller)).thenReturn(
+                new CallerContext(1, 1, true, null, null, true, "Root", "Root"));
+        when(sessionPurchasePricing.currencyOf(key)).thenReturn("VND");
+        var request = new com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest(
+                5, null, "Debt-preserving grant", null, null, null, null, null,
+                null, null, false, null, null, null, null);
+
+        keyService.topUpSessions(77, request, 1, caller);
+
+        org.assertj.core.api.Assertions.assertThat(key.getTotalSessions()).isEqualTo(15);
+        org.assertj.core.api.Assertions.assertThat(key.getRemainingSessions()).isEqualTo(3);
+        var writes = org.mockito.Mockito.inOrder(keyRepository, sessionLedgerService);
+        writes.verify(keyRepository).findByIdForUpdate(77);
+        writes.verify(keyRepository).save(key);
+        writes.verify(sessionLedgerService).recordPurchase(key, 5, "TOPUP_STAFF_FREE", 77, 10,
+                java.math.BigDecimal.ZERO, "VND");
+        verify(keyRepository, never()).findById(77);
+    }
 
     @Test
     void scanHistoryRejectsPartnerOutsideCallerTenantTree() {

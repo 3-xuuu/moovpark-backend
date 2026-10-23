@@ -19,6 +19,11 @@ public final class CurrencyResolver {
 
     private CurrencyResolver() {}
 
+    /** Canonicalize transaction evidence without inferring a currency for unknown history. */
+    public static String snapshotCode(String sourceCurrency) {
+        return sourceCurrency == null ? null : sourceCurrency.toUpperCase(java.util.Locale.ROOT);
+    }
+
     /**
      * Currency NIÊM YẾT cho mọi thị trường ngoài Việt Nam.
      *

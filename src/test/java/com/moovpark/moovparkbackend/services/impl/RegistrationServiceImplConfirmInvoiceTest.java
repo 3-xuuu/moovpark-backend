@@ -184,7 +184,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         var registration = paidRegistration();
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
         var charge = TuitionCharge.builder().id(5).registrationRequestId(1).status(TuitionChargeStatus.DUE)
-                .totalAmount(BigDecimal.valueOf(1_000_000)).build();
+                .totalAmount(BigDecimal.valueOf(1_000_000)).currencyCode("USD").build();
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.of(charge));
 
@@ -193,6 +193,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.PAID);
         assertThat(charge.getInvoiceId()).isEqualTo(777);
         assertThat(charge.getPaidAt()).isNotNull();
+        verify(invoiceRepository).save(argThat(invoice -> "USD".equals(invoice.getCurrencyCode())));
         verify(tuitionChargeRepository).save(charge);
     }
 
@@ -206,6 +207,21 @@ class RegistrationServiceImplConfirmInvoiceTest {
         service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
 
         verify(tuitionChargeRepository, never()).save(any());
+        verify(invoiceRepository).save(argThat(invoice -> invoice.getCurrencyCode() == null));
+    }
+
+    @Test
+    void chargePaymentCopiesChargeCurrencyToReceipt() {
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(paidRegistration()));
+        var charge = TuitionCharge.builder().id(5).registrationRequestId(1).partnerId(10)
+                .totalAmount(new BigDecimal("12.34")).currencyCode("usd").build();
+
+        var invoice = service.confirmChargePayment(charge, "STRIPE", "txn-5", 1).orElseThrow();
+
+        assertThat(invoice.getCurrencyCode()).isEqualTo("USD");
+        assertThat(charge.getCurrencyCode()).isEqualTo("usd");
+        assertThat(invoice.getAmount()).isEqualByComparingTo("12.34");
+        verify(revenueLedgerService).recordRegistrationRevenue(any(), eq(invoice));
     }
 
     // ── confirmInvoice: P0-11 (Đợt D) staff gõ tay số tiền ──────────────
@@ -459,6 +475,62 @@ class RegistrationServiceImplConfirmInvoiceTest {
         var charge=dueChargeFor(registration);charge.setStudentId(999);charge.setClassId(20);
         assertThatThrownBy(() -> service.confirmChargePaymentCredit(charge,99)).isInstanceOf(BusinessException.class);
         verifyNoInteractions(invoiceRepository);
+    }
+
+    @Test
+    void mixedCreditCopiesSplitAndCashEvidenceBeforeRevenueAndBundledPass() {
+        var registration=paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge=dueChargeFor(registration);charge.setStudentId(100);charge.setClassId(20);
+        var mixed=new com.moovpark.moovparkbackend.services.RegistrationService.MixedCreditEvidence(
+                new BigDecimal("300000"),"a".repeat(64),InvoicePaymentMethod.CASH,10,null,"receipt-123");
+        var invoice=service.confirmChargePaymentMixed(charge,99,mixed).orElseThrow();
+        assertThat(invoice.getAmount()).isEqualByComparingTo(charge.getTotalAmount());
+        assertThat(invoice.getTuitionCreditAmount()).isEqualByComparingTo("300000");
+        assertThat(invoice.getTuitionCreditChargeId()).isEqualTo(5);
+        assertThat(invoice.getTuitionCreditPaymentHash()).isEqualTo("a".repeat(64));
+        assertThat(invoice.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.CASH);
+        assertThat(invoice.getCustodianNodeId()).isEqualTo(10);assertThat(invoice.getConfirmedBy()).isEqualTo(99);
+        assertThat(invoice.getPaymentReference()).isEqualTo("receipt-123");assertThat(invoice.getPaymentProvider()).isNull();
+        assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+        verify(revenueLedgerService).recordRegistrationRevenue(registration,invoice);
+        verify(moovPassKeyService).issueBundledForRegistration(registration,charge.getSessions());
+    }
+
+    @Test
+    void mixedCreditRejectsChargeForDifferentStudent() {
+        var registration=paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge=dueChargeFor(registration);charge.setStudentId(999);charge.setClassId(20);
+        var mixed=new com.moovpark.moovparkbackend.services.RegistrationService.MixedCreditEvidence(
+                new BigDecimal("300000"),"a".repeat(64),InvoicePaymentMethod.CASH,10,null,null);
+        assertThatThrownBy(() -> service.confirmChargePaymentMixed(charge,99,mixed)).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(invoiceRepository);
+    }
+
+    @Test
+    void mixedCreditRegistrationMustUseExitInsteadOfPlainRevenueReversal() {
+        var registration=paidRegistration();registration.setStatus(RegistrationStatus.CONFIRMED);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        when(invoiceRepository.findByRegistrationRequestId(1)).thenReturn(List.of(Invoice.builder()
+                .status(com.moovpark.moovparkbackend.models.enums.InvoiceStatus.CONFIRMED)
+                .paymentMethod(InvoicePaymentMethod.CASH).tuitionCreditChargeId(5).tuitionCreditAmount(new BigDecimal("30")).build()));
+        assertThatThrownBy(() -> service.cancelConfirmed(1,10,"cancel")).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("withdrawal");
+        assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+        verifyNoInteractions(moovPassKeyService);
+    }
+
+    @Test
+    void registrationWithCreditTopUpMustUseExitInsteadOfPlainRevenueReversal() {
+        var registration=paidRegistration();registration.setStatus(RegistrationStatus.CONFIRMED);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        when(invoiceRepository.existsByMoovPassKeyRegistrationRequestIdAndTuitionCreditTopupIdIsNotNullAndStatus(
+                1,com.moovpark.moovparkbackend.models.enums.InvoiceStatus.CONFIRMED)).thenReturn(true);
+        assertThatThrownBy(() -> service.cancelConfirmed(1,10,"cancel")).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("withdrawal");
+        assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+        verifyNoInteractions(moovPassKeyService,revenueLedgerService);
     }
 
     @Test

@@ -39,9 +39,9 @@ public class StaffCostRatioMetricProvider implements BranchMetricProvider {
         Map<Integer, MetricCell> result = new HashMap<>();
         costs.forEach((branchId, cost) -> {
             RevenueLedgerRepository.BranchAmountRow revenue = revenues.get(branchId);
-            if (revenue == null || revenue.getCurValue() == null || revenue.getCurValue().signum() == 0) return;
+            if (revenue == null || revenue.getCurValue() == null || revenue.getCurValue().signum() <= 0) return;
             BigDecimal current = percent(cost.getCurValue(), revenue.getCurValue());
-            BigDecimal previous = revenue.getPrevValue() != null && revenue.getPrevValue().signum() != 0
+            BigDecimal previous = revenue.getPrevValue() != null && revenue.getPrevValue().signum() > 0
                     ? percent(cost.getPrevValue(), revenue.getPrevValue()) : null;
             result.put(branchId, MetricCell.of(current, previous));
         });

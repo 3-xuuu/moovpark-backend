@@ -41,6 +41,7 @@ class SessionLotRefundTest {
                 SessionLedgerEntry.builder().id(20).refType("TOPUP_MANUAL").moovPassKeyId(200).build()));
         var reg = original(1, "1000000");
         var topup = original(2, "3000000");
+        reg.setCurrencyCode("VND"); topup.setCurrencyCode("VND");
         when(revenues.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.REGISTRATION_FEE, 100)).thenReturn(List.of(reg));
         when(revenues.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.MOOVPASS_TOPUP, 200)).thenReturn(List.of(topup));
         var sources = List.of(new SessionLotAccounting.Slice(10, 4, new BigDecimal("400000"), "VND"),
@@ -54,6 +55,7 @@ class SessionLotRefundTest {
                 .containsExactly(new BigDecimal("-400000.00"), new BigDecimal("-3000000.00"));
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getReversesEntryId).containsExactly(1, 2);
         assertThat(rows.getAllValues()).allSatisfy(r -> {
+            assertThat(r.getCurrencyCode()).isEqualTo("VND");
             assertThat(r.getZoneId()).isEqualTo(2);
             assertThat(r.getCustodianNodeId()).isEqualTo(1);
             assertThat(r.getComplexNet().add(r.getZoneNet())).isEqualByComparingTo(r.getGrossAmount());
@@ -96,6 +98,7 @@ class SessionLotRefundTest {
     @Test void repeatedSmallRefundsKeepTheCumulativeBranchSplit() {
         when(sessions.findAllById(any())).thenReturn(List.of(SessionLedgerEntry.builder().id(10).refType("REGISTRATION").refId(100).build()));
         var reg = original(1, "0.03");
+        reg.setCurrencyCode("USD");
         reg.setComplexNet(new BigDecimal("0.01")); reg.setZoneNet(new BigDecimal("0.02"));
         when(revenues.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.REGISTRATION_FEE, 100)).thenReturn(List.of(reg));
         when(revenues.refundedForOriginal(1)).thenReturn(new BigDecimal("0.02"));
@@ -104,6 +107,7 @@ class SessionLotRefundTest {
                 new BigDecimal("0.01"), 501, "final cent");
         var rows = ArgumentCaptor.forClass(RevenueLedger.class);
         verify(revenues).save(rows.capture());
+        assertThat(rows.getValue().getCurrencyCode()).isEqualTo("USD");
         assertThat(rows.getValue().getComplexNet()).isZero();
         assertThat(rows.getValue().getZoneNet()).isEqualByComparingTo("-0.01");
     }
@@ -117,15 +121,43 @@ class SessionLotRefundTest {
         branch.setId(3);when(partners.findById(3)).thenReturn(Optional.of(branch));
     }
 
+    @Test void creditTransferCombinesCarriedAndAppliedFundingWithoutCashAttribution() {
+        sourceForTransfer();
+        var transfer=com.moovpark.moovparkbackend.models.EnrollmentTransfer.builder().id(90).sourceValue(new BigDecimal("800000"))
+                .destinationValue(new BigDecimal("1600000")).difference(new BigDecimal("800000")).currencyCode("VND").build();
+        var credit=service.recordSessionLotTransferWithCredit(List.of(new SessionLotAccounting.Slice(10,8,new BigDecimal("800000"),"VND")),
+                transfer,3,List.of(new RevenueLedgerService.CreditFunding(201,2,new BigDecimal("600000")),
+                        new RevenueLedgerService.CreditFunding(202,4,new BigDecimal("200000"))));
+        assertThat(credit).isEmpty();
+        var rows=ArgumentCaptor.forClass(RevenueLedger.class);verify(revenues,times(4)).save(rows.capture());
+        var incoming=rows.getAllValues().stream().filter(r -> r.getSourceType()==RevenueSourceType.ENROLLMENT_TRANSFER_IN).toList();
+        assertThat(incoming).allSatisfy(r -> assertThat(r.getCurrencyCode()).isEqualTo("VND"));
+        assertThat(rows.getAllValues().get(0).getCurrencyCode()).isNull();
+        assertThat(incoming).extracting(RevenueLedger::getCustodianNodeId).containsExactly(1,2,4);
+        assertThat(incoming).extracting(RevenueLedger::getGrossAmount).usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("800000"),new BigDecimal("600000"),new BigDecimal("200000"));
+        assertThat(incoming).allSatisfy(r -> {assertThat(r.getZoneId()).isEqualTo(3);assertThat(r.getSourceRefId()).isEqualTo(90);});
+        assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("800000");
+    }
+    @Test void creditTransferRejectsMissingDifferenceFundingBeforeRevenueWrites() {
+        var transfer=com.moovpark.moovparkbackend.models.EnrollmentTransfer.builder().id(90).sourceValue(new BigDecimal("800000"))
+                .destinationValue(new BigDecimal("1600000")).difference(new BigDecimal("800000")).currencyCode("VND").build();
+        assertThatThrownBy(() -> service.recordSessionLotTransferWithCredit(List.of(),transfer,3,
+                List.of(new RevenueLedgerService.CreditFunding(201,2,new BigDecimal("799999")))))
+                .hasMessageContaining("Credit funding");
+        verify(revenues,never()).save(any());
+    }
+
     @Test void higherPriceMovesOldValueToNewBranchAndPreservesCustodyOfOldAndNewCash() {
         sourceForTransfer();
         var transfer=com.moovpark.moovparkbackend.models.EnrollmentTransfer.builder().id(90).sourceValue(new BigDecimal("800000"))
-                .destinationValue(new BigDecimal("1600000")).difference(new BigDecimal("800000")).build();
+                .destinationValue(new BigDecimal("1600000")).difference(new BigDecimal("800000")).currencyCode("VND").build();
         var credit=service.recordSessionLotTransfer(List.of(new SessionLotAccounting.Slice(10,8,new BigDecimal("800000"),"VND")),transfer,3,4);
         assertThat(credit).isEmpty();
         var rows=ArgumentCaptor.forClass(RevenueLedger.class);verify(revenues,times(3)).save(rows.capture());
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getSourceType)
                 .containsExactly(RevenueSourceType.ENROLLMENT_TRANSFER_OUT,RevenueSourceType.ENROLLMENT_TRANSFER_IN,RevenueSourceType.ENROLLMENT_TRANSFER_IN);
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCurrencyCode).containsExactly(null,"VND","VND");
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getZoneId).containsExactly(2,3,3);
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getCustodianNodeId).containsExactly(1,1,4);
         assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("800000");

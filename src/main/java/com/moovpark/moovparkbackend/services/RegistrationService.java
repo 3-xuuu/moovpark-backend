@@ -194,6 +194,14 @@ public interface RegistrationService {
     /** Settle from credit applications already written atomically by TuitionCreditPaymentService. */
     Optional<Invoice> confirmChargePaymentCredit(TuitionCharge charge, Integer actorUserId);
 
+    record MixedCreditEvidence(java.math.BigDecimal creditAmount, String requestHash,
+            com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod method,
+            Integer custodianNodeId, com.moovpark.moovparkbackend.models.BankAccount bankSnapshot,
+            String paymentReference) {}
+
+    /** Credit applications and manual collection belong to the caller's settlement transaction. */
+    Optional<Invoice> confirmChargePaymentMixed(TuitionCharge charge, Integer actorUserId, MixedCreditEvidence evidence);
+
     /**
      * Mirror {@link #confirmChargePayment} cho luồng chuyển khoản tay — nhận cả proof để
      * chép ảnh + STK snapshot + người gửi + reviewedBy sang Invoice (đợt A), xem impl.

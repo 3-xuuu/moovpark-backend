@@ -165,6 +165,9 @@ final class SecurityRuleSnapshot {
                     "/api/moovpass/lookup", "/api/moovpass/lookup/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "GATE_SCANNER")),
 
+            new Rule(HttpMethod.POST,List.of("/api/partner/moovpass-topup-requests/*/pay-with-credit"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
             new Rule(List.of("/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
                     "/api/partner/moovpass-topup-requests", "/api/partner/moovpass-topup-requests/**",
                     "/api/moovpass/keys", "/api/moovpass/keys/**",

@@ -16,6 +16,10 @@ import java.util.Optional;
 @Repository
 public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Integer> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT k FROM MoovPassKey k WHERE k.id=:id")
+    Optional<MoovPassKey> findByIdForUpdate(@Param("id") Integer id);
+
     /** Mọi thẻ của 1 HS (đếm scan cho báo cáo AI — plan AI_SERVICE §7). */
     List<MoovPassKey> findByStudentId(Integer studentId);
 

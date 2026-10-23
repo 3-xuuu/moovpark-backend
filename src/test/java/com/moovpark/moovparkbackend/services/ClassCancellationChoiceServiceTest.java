@@ -22,7 +22,7 @@ import static org.mockito.ArgumentMatchers.*;
 
 @ExtendWith(MockitoExtension.class) @MockitoSettings(strictness=Strictness.LENIENT)
 class ClassCancellationChoiceServiceTest {
-    @Mock ClassCancellationChoiceRepository choices; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys;
+    @Mock ClassRepository classes; @Mock SeatWaitlistService seats; @Mock ClassCancellationChoiceRepository choices; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys;
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock EnrollmentChangeService changes;
     @Mock EnrollmentTransferService transfers; @Mock EnrollmentExitService exits; @Mock ClassCancellationService cancellations;
     @Mock FinanceSettingsService finance; @Mock DelegationGuard delegation; @Mock PlatformTransactionManager transactions; @Mock jakarta.persistence.EntityManager entityManager;
@@ -132,6 +132,68 @@ class ClassCancellationChoiceServiceTest {
         var result=service.staffList(10,owner);
         assertThat(result).hasSize(1);assertThat(result.get(0).studentId()).isEqualTo(5);
         assertThat(result.get(0).choice()).isNull();
+    }
+
+    @Test void optionsUseTheChildTenantAndExcludeOtherCoursesClosedAndExistingEnrollments() {
+        clazz.setCourseId(7);
+        when(enrollments.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(enrollment));
+        var enrolled=StudentClass.builder().studentId(5).classId(21).status(EnrollmentStatus.FROZEN).build();
+        when(enrollments.findByStudentId(5)).thenReturn(List.of(enrollment,enrolled));
+        var available=ClassEntity.builder().id(20).partnerId(1).courseId(7).className("Equivalent").capacity(2).build();
+        var existing=ClassEntity.builder().id(21).partnerId(1).courseId(7).build();
+        var different=ClassEntity.builder().id(22).partnerId(1).courseId(8).build();
+        var closed=ClassEntity.builder().id(23).partnerId(1).courseId(7).build();closed.close();
+        var cancelling=ClassEntity.builder().id(24).partnerId(1).courseId(7).build();cancelling.beginCancellation("reason",99);
+        when(classes.findByPartnerIdWithTeacher(1)).thenReturn(List.of(clazz,available,existing,different,closed,cancelling));
+        when(seats.seatsTaken(20)).thenReturn(2L);
+        var result=service.options(5,10,parent);
+        assertThat(result).hasSize(1);assertThat(result.get(0).id()).isEqualTo(20);assertThat(result.get(0).full()).isTrue();
+        verify(classes).findByPartnerIdWithTeacher(child.getRootTenantId());
+    }
+    @Test void optionsRequirePayPermissionAndLiveSourceEnrollment() {
+        when(guardians.has(7,child,GuardianAccessService.Right.PAY)).thenReturn(false);
+        assertThatThrownBy(() -> service.options(5,10,parent)).hasMessageContaining("payment permission");
+        when(guardians.has(7,child,GuardianAccessService.Right.PAY)).thenReturn(true);
+        assertThatThrownBy(() -> service.options(5,10,parent)).hasMessageContaining("enrollment not found");
+        enrollment.setStatus(EnrollmentStatus.WITHDRAWN);
+        when(enrollments.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(enrollment));
+        assertThatThrownBy(() -> service.options(5,10,parent)).hasMessageContaining("active or frozen");
+        verifyNoInteractions(classes,seats);
+    }
+
+    @Test void optionsIncludeBranchLabelsAndTreatUnlimitedCapacityAsAvailableForFrozenStudent() {
+        clazz.setCourseId(7);enrollment.setStatus(EnrollmentStatus.FROZEN);
+        when(enrollments.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(enrollment));
+        when(enrollments.findByStudentId(5)).thenReturn(List.of(enrollment));
+        var destination=ClassEntity.builder().id(20).partnerId(2).courseId(7).className("Equivalent")
+                .teacher(Teacher.builder().fullName("Teacher").build())
+                .partner(Partner.builder().id(2).name("Branch").build()).build();
+        when(classes.findByPartnerIdWithTeacher(1)).thenReturn(List.of(destination));
+        var option=service.options(5,10,parent).getFirst();
+        assertThat(option.className()).isEqualTo("Equivalent");
+        assertThat(option.teacherName()).isEqualTo("Teacher");assertThat(option.partnerName()).isEqualTo("Branch");
+        assertThat(option.full()).isFalse();verifyNoInteractions(seats);
+    }
+
+    @Test void optionsDoNotOfferAnotherChoiceAfterGuardianHasChosenRefund() {
+        chooseRefund();
+        when(enrollments.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(enrollment));
+        assertThat(service.options(5,10,parent)).isEmpty();
+        verifyNoInteractions(classes,seats);
+    }
+
+    @Test void optionsReturnEmptyForMissingCourseAndRejectClosedSource() {
+        when(enrollments.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(enrollment));
+        assertThat(service.options(5,10,parent)).isEmpty();
+        clazz.close();
+        assertThatThrownBy(() -> service.options(5,10,parent)).hasMessageContaining("awaiting cancellation");
+        verifyNoInteractions(classes,seats);
+    }
+
+    @Test void optionsRejectForeignChildBeforeReadingClasses() {
+        when(callers.requireStudent(parentContext,5)).thenThrow(new com.moovpark.moovparkbackend.exceptions.ForbiddenException("not your child"));
+        assertThatThrownBy(() -> service.options(5,10,parent)).hasMessageContaining("not your child");
+        verifyNoInteractions(choices,classes,seats,changes,enrollments);
     }
 
 }

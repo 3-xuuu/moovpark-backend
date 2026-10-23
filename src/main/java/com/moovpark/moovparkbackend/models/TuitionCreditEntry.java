@@ -13,8 +13,10 @@ public class TuitionCreditEntry {
     @Column(name="root_tenant_id", nullable=false) private Integer rootTenantId;
     @Column(name="student_id", nullable=false) private Integer studentId;
     @Column(name="transfer_id") private Integer transferId;
+    @Column(name="applied_transfer_id") private Integer appliedTransferId;
     @Column(name="exit_id") private Integer exitId;
     @Column(name="charge_id") private Integer chargeId;
+    @Column(name="topup_request_id") private Integer topupRequestId;
     @Column(name="credit_entry_id") private Integer creditEntryId;
     @Column(name="point_migration_ledger_id") private Integer pointMigrationLedgerId;
     @Column(name="source_revenue_id", nullable=false) private Integer sourceRevenueId;

@@ -107,6 +107,10 @@ public class RevenueLedger extends BaseEntity {
     @Column(name = "gross_amount", nullable = false, precision = 18, scale = 2)
     private BigDecimal grossAmount;
 
+    /** Currency from transaction evidence; NULL means unknown legacy/source currency. */
+    @Column(name = "currency_code", length = 3)
+    private String currencyCode;
+
     /**
      * % commission Complex ăn (0.0000 - 1.0000). Hiện tại = 0 (chưa áp dụng
      * commission model). Giữ field để tránh migrate schema khi bật commission.

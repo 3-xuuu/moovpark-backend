@@ -93,7 +93,7 @@ class ExecutiveTrendRepositoryIT {
         assertThat(rows).singleElement().satisfies(row -> {
             assertThat(row.getBranchId()).isEqualTo(BRANCH_ID);
             assertThat(row.getBucket()).isEqualTo(java.time.LocalDate.of(2026, 9, 1));
-            assertThat(row.getValue()).isEqualByComparingTo("2000000");
+            assertThat(row.getValue()).isEqualByComparingTo("1999999");
         });
     }
 

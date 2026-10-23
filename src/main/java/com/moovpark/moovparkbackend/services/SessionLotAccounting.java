@@ -48,7 +48,32 @@ public final class SessionLotAccounting {
         BigDecimal acquired = BigDecimal.ZERO;
         int paid, balance, acquiredSessions;
         boolean complete = true;
+        int unresolvedCorrections;
         final Set<String> currencies = new HashSet<>();
+    }
+
+    /** C12: cumulative charged session value, separated by actual lot currency. No cash-receipt meaning. */
+    public record EarnedSnapshot(Map<String,BigDecimal> amounts, int chargedSessions, int freeSessions, int unresolvedSessions) {}
+
+    /** Same FIFO replay as refund/transfer valuation; caller supplies one student's class history in posting order. */
+    public static EarnedSnapshot earned(List<SessionLedgerEntry> entries) {
+        var amounts=new TreeMap<String,BigDecimal>();
+        int charged=0,free=0,unresolved=0;
+        for (var item:replay(entries).entrySet()) {
+            var card=item.getValue();
+            unresolved+=card.unresolvedCorrections;
+            for (var debits:card.attendance.values()) for (var debit:debits) {
+                if (!debit.active) continue;
+                charged++;
+                var unit=debit.unit;
+                if (item.getKey()==null || unit==null || unit.amount==null
+                        || unit.paid && (unit.currency==null || unit.currency.isBlank())) {
+                    unresolved++;
+                } else if (!unit.paid) free++;
+                else amounts.merge(unit.currency,unit.amount,BigDecimal::add);
+            }
+        }
+        return new EarnedSnapshot(Collections.unmodifiableMap(amounts),charged,free,unresolved);
     }
 
     /** Caller supplies entries of ONE enrollment ordered by createdAt, then id. */
@@ -108,7 +133,7 @@ public final class SessionLotAccounting {
                     if (d.unit != null) c.available.add(d.unit);
                 }
                 // Old orphan reversals have no known purchase price; never invent money for them.
-                while (restored++ < quantity) { c.available.add(new Unit(null, order++, null, null, false)); c.complete = false; }
+                while (restored++ < quantity) { c.available.add(new Unit(null, order++, null, null, false)); c.complete = false; c.unresolvedCorrections++; }
                 c.available.sort(Comparator.comparingInt(u -> u.order));
             } else if (quantity > 0) {
                 c.acquiredSessions += quantity;

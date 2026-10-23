@@ -47,6 +47,18 @@ public class Invoice {
     @Column(name = "tuition_credit_charge_id", unique = true)
     private Integer tuitionCreditChargeId;
 
+    /** Approved session top-up settled entirely from the student's tuition credit. */
+    @Column(name = "tuition_credit_topup_id", unique = true)
+    private Integer tuitionCreditTopupId;
+
+    /** Credit portion of a mixed receipt; NULL on existing and full-credit receipts. */
+    @Column(name = "tuition_credit_amount", precision = 18, scale = 2)
+    private BigDecimal tuitionCreditAmount;
+
+    /** Normalized mixed-payment request fingerprint for safe retries. */
+    @Column(name = "tuition_credit_payment_hash", length = 64)
+    private String tuitionCreditPaymentHash;
+
     /** Receipt for the additional money collected on a class transfer. */
     @Column(name = "enrollment_transfer_id", unique = true)
     private Integer enrollmentTransferId;
@@ -74,6 +86,10 @@ public class Invoice {
 
     @Column(precision = 18, scale = 2)
     private BigDecimal amount;
+
+    /** Currency from transaction evidence; NULL means unknown legacy/source currency. */
+    @Column(name = "currency_code", length = 3)
+    private String currencyCode;
 
     @Column(columnDefinition = "TEXT")
     private String note;

@@ -133,7 +133,8 @@ public class ClassServiceImpl implements ClassService {
                 clazz.getStartDate(),
                 clazz.getEndDate(),
                 clazz.getClassMode(),
-                clazz.isAllowTrial()
+                clazz.isAllowTrial(),
+                clazz.getCancellationStartedAt()
         );
     }
 
@@ -301,7 +302,8 @@ public class ClassServiceImpl implements ClassService {
                 c.getStartDate(),
                 c.getEndDate(),
                 c.getClassMode(),
-                c.isAllowTrial()
+                c.isAllowTrial(),
+                c.getCancellationStartedAt()
         );
     }
 }

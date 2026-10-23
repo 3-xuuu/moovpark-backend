@@ -16,6 +16,8 @@ import java.util.Optional;
 @Repository
 public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPaymentIntent, Long> {
 
+    boolean existsBySourceTypeAndSourceRefId(TuitionPaymentSourceType sourceType,Integer sourceRefId);
+
     /** Đợt C hub Thu tiền: mọi link online của 1 scope — màn Giao dịch. */
     List<TuitionPaymentIntent> findByPartnerIdInOrderByCreatedAtDesc(java.util.Collection<Integer> partnerIds);
 

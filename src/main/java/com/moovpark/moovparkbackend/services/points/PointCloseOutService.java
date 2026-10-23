@@ -123,7 +123,7 @@ public class PointCloseOutService {
                         PointLedgerEntry e = walletService.refundAll(walletId, actorUserId, "closeout-" + run, walletNote);
                         if (e != null && e.getPaidDelta() < 0) {
                             revenueLedgerService.recordPointRefund(rootId, e.getId(),
-                                    program.getFaceValue().multiply(BigDecimal.valueOf(-e.getPaidDelta())), walletNote);
+                                    program.getFaceValue().multiply(BigDecimal.valueOf(-e.getPaidDelta())), walletNote, program.getCurrencyCode());
                         }
                         if (e != null) {
                             walletRepository.findById(walletId).ifPresent(wallet -> ownerNotificationService.notify(wallet,

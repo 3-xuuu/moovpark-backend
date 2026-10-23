@@ -14,6 +14,25 @@ import java.util.List;
 @Repository
 public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, Integer> {
 
+    /** Include NULL and negative/zero rows: cancellation does not establish a currency. */
+    @Query("""
+            SELECT r.currencyCode, COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.currencyCode
+            """)
+    List<Object[]> currencyGroupsComplex(@Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query("""
+            SELECT r.currencyCode, COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.zoneId = :zoneId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.currencyCode
+            """)
+    List<Object[]> currencyGroupsZone(@Param("zoneId") Integer zoneId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RevenueLedger r WHERE r.id = :id")
     java.util.Optional<RevenueLedger> findByIdForUpdate(@Param("id") Integer id);
@@ -37,7 +56,6 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM revenue_ledger r
             WHERE r.complex_id = :rootId
               AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
-              AND r.source_type NOT IN ('REGISTRATION_REVERSAL', 'EVENT_TICKET_REVERSAL')
               AND r.occurred_at BETWEEN :from AND :to
             GROUP BY 1, 2
             ORDER BY bucket, branchId
@@ -257,9 +275,9 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      * TRUC TIEP cua Complex root (MoovPass standalone / top-up do chinh Complex
      * phat hanh) — service se gan ten root cho dong nay.
      * <p>
-     * <b>WHY loai cac dong reversal ({@code :excluded}):</b> he thong hien tai
-     * khong xu ly hoan tien. View doanh thu chi phan anh tien thu vao, khong tru
-     * reversal — tranh meo so dong gop cua tung partner.
+     * <b>C12 signed net revenue:</b> include every ledger source, including
+     * reversals, refunds and internal reallocations. Contributions must sum to
+     * the same grossTotal as the source breakdown; this is not a cash receipt view.
      * <p>
      * <b>WHY sum gross (khong sum zone_net):</b> gross = tong tien chay qua partner,
      * con so so sanh dong gop on dinh. Voi root bucket, zone_net = 0 nhung gross > 0
@@ -273,14 +291,12 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
                    COUNT(r)
             FROM RevenueLedger r
             WHERE r.complexId = :complexId
-              AND r.sourceType NOT IN :excluded
               AND r.occurredAt BETWEEN :from AND :to
             GROUP BY r.zoneId
             ORDER BY COALESCE(SUM(r.grossAmount), 0) DESC
             """)
     List<Object[]> partnerBreakdownComplex(
             @Param("complexId") Integer complexId,
-            @Param("excluded") java.util.Collection<RevenueSourceType> excluded,
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to
     );
@@ -291,7 +307,8 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      * WHY chi zone_id NOT NULL: cau hoi la "root dang giu ho chi nhanh bao nhieu" — khoan
      * root tu ban thi root tu giu, khong phat sinh cong no noi bo.
      * WHY loai reversal: huy khong dong nghia hoan tien (RegistrationServiceImpl.cancelConfirmed)
-     * — tien van dang nam o node giu, mirror partnerBreakdownComplex.
+     * — tien van dang nam o node giu. C12 revenue contributions use a separate signed basis.
+     * C12/A11-04: a verified REFUNDED_OUTSIDE exit is a real payout and reduces custody.
      * <p>
      * Projection: [zoneId, custodianNodeId (nullable = du lieu truoc V7), sumGross].
      */
@@ -300,7 +317,10 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM RevenueLedger r
             WHERE r.complexId = :complexId
               AND r.zoneId IS NOT NULL
-              AND r.sourceType NOT IN :excluded
+              AND (r.sourceType NOT IN :excluded
+                   OR (r.sourceType = com.moovpark.moovparkbackend.models.enums.RevenueSourceType.ENROLLMENT_REFUND
+                       AND EXISTS (SELECT x.id FROM EnrollmentExit x WHERE x.id = r.sourceRefId
+                           AND x.outcome = com.moovpark.moovparkbackend.models.enums.ExitOutcome.REFUNDED_OUTSIDE)))
               AND r.occurredAt BETWEEN :from AND :to
             GROUP BY r.zoneId, r.custodianNodeId
             """)
@@ -316,7 +336,10 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             SELECT r.custodianNodeId, COALESCE(SUM(r.grossAmount), 0)
             FROM RevenueLedger r
             WHERE r.zoneId = :zoneId
-              AND r.sourceType NOT IN :excluded
+              AND (r.sourceType NOT IN :excluded
+                   OR (r.sourceType = com.moovpark.moovparkbackend.models.enums.RevenueSourceType.ENROLLMENT_REFUND
+                       AND EXISTS (SELECT x.id FROM EnrollmentExit x WHERE x.id = r.sourceRefId
+                           AND x.outcome = com.moovpark.moovparkbackend.models.enums.ExitOutcome.REFUNDED_OUTSIDE)))
               AND r.occurredAt BETWEEN :from AND :to
             GROUP BY r.custodianNodeId
             """)
@@ -408,10 +431,10 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      * xuat hien nhu 1 "branch" trong ma tran thay vi bien mat. Mirror
      * {@link #partnerBreakdownComplex} (service gan ten root cho dong nay).
      * <p>
-     * WHY loai cac dong reversal: mirror partnerBreakdownComplex — view doanh
-     * thu chi phan anh tien thu vao. Reversal la tin hieu CHURN (dem so luong),
-     * duoc tinh rieng o {@link #aggregateReversalCountByBranch}, khong phai tin
-     * hieu tien nen khong tru vao gross o day.
+     * C12: sum every signed ledger row, matching source and partner revenue
+     * breakdowns. Reversals reduce revenue and independently contribute to the
+     * churn count in {@link #aggregateReversalCountByBranch}; those measures
+     * describe different effects of the same event.
      * <p>
      * WHY vua loc {@code complex_id = :rootId} VUA {@code IN (:branchIds)}: rootId
      * gioi han dung 1 cay tenant (COALESCE zone_id/complex_id chi dung nghia trong
@@ -428,7 +451,6 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM revenue_ledger r
             WHERE r.complex_id = :rootId
               AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
-              AND r.source_type NOT IN ('REGISTRATION_REVERSAL', 'EVENT_TICKET_REVERSAL')
               AND r.occurred_at BETWEEN :prevFrom AND :to
             GROUP BY COALESCE(r.zone_id, r.complex_id)
             """, nativeQuery = true)

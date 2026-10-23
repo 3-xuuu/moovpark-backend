@@ -433,6 +433,7 @@ class GuestOrderServiceImplPaymentIntentTest {
         verify(invoiceRepository).save(argThat(invoice ->
                 invoice.getGuestOrderId().equals(1)
                         && invoice.getAmount().compareTo(BigDecimal.valueOf(200_000)) == 0
+                        && "VND".equals(invoice.getCurrencyCode())
                         && "PAYOS".equals(invoice.getPaymentProvider())
                         && "FT001".equals(invoice.getPaymentReference())));
     }

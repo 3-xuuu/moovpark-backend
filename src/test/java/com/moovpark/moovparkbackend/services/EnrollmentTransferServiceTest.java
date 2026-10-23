@@ -29,6 +29,7 @@ class EnrollmentTransferServiceTest {
     @Mock EnrollmentTerms terms; @Mock SeatWaitlistService seats; @Mock MakeupService makeup; @Mock EnrollmentNotifier notifier;
     @Mock RevenueLedgerService revenues; @Mock BankAccountService banks; @Mock FinanceSettingsService finance;
     @Mock jakarta.persistence.EntityManager entityManager;
+    @Mock TuitionCreditAccountRepository accounts;
     @InjectMocks EnrollmentTransferService service;
 
     private final class Setup {
@@ -73,11 +74,136 @@ class EnrollmentTransferServiceTest {
         assertThat(result.difference()).isEqualByComparingTo("800000");assertThat(result.invoiceId()).isEqualTo(77);
         verify(finance).assertCanConfirmPayments(any());
         var receipt=ArgumentCaptor.forClass(Invoice.class);verify(invoices).save(receipt.capture());
+        assertThat(receipt.getValue().getCurrencyCode()).isEqualTo("VND");
         assertThat(receipt.getValue().getAmount()).isEqualByComparingTo("800000");
         assertThat(receipt.getValue().getCustodianNodeId()).isEqualTo(1);
         assertThat(s.target.getTransferTermsVersion()).isEqualTo("signed-v1");
         assertThat(s.target.getRegistrationRequestId()).isNull();
         verify(sessions).transferPriced(anyList(),eq(20),eq(90),argThat(a -> a.compareTo(new BigDecimal("1600000"))==0),eq("VND"),anyString(),eq(99));
+    }
+
+    private TransferRequest creditRequest(String hash) {
+        return new TransferRequest(5,10,20,"move",null,30,hash,InvoicePaymentMethod.TUITION_CREDIT,null,null);
+    }
+    private void availableCredit() {
+        var account=mock(TuitionCreditAccount.class);
+        when(account.getRootTenantId()).thenReturn(1);
+        when(accounts.lockAccount(5)).thenReturn(Optional.of(account));
+        when(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(1,5)).thenReturn(List.of(
+                TuitionCreditEntry.builder().id(501).rootTenantId(1).studentId(5).sourceRevenueId(601).custodianNodeId(2)
+                        .currencyCode("VND").amount(new BigDecimal("600000")).build(),
+                TuitionCreditEntry.builder().id(502).rootTenantId(1).studentId(5).sourceRevenueId(602).custodianNodeId(3)
+                        .currencyCode("VND").amount(new BigDecimal("400000")).build()));
+    }
+    @Test void creditPaysExactDifferenceKeepsFundingAndLocksAccountBeforeCards() throws Exception {
+        Setup s=new Setup();availableCredit();String hash=s.quote();
+        var result=service.execute(creditRequest(hash),1,null,99,true);
+        assertThat(result.difference()).isEqualByComparingTo("800000");
+        assertThat(result.invoiceId()).isEqualTo(77);assertThat(result.movedSessions()).isEqualTo(8);
+        var debit=ArgumentCaptor.forClass(TuitionCreditEntry.class);verify(credits,times(2)).save(debit.capture());
+        assertThat(debit.getAllValues()).extracting(TuitionCreditEntry::getAmount)
+                .usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("-600000"),new BigDecimal("-200000"));
+        assertThat(debit.getAllValues()).extracting(TuitionCreditEntry::getCreditEntryId).containsExactly(501,502);
+        assertThat(debit.getAllValues()).extracting(TuitionCreditEntry::getSourceRevenueId).containsExactly(601,602);
+        assertThat(debit.getAllValues()).extracting(TuitionCreditEntry::getCustodianNodeId).containsExactly(2,3);
+        assertThat(debit.getAllValues()).allSatisfy(d -> {
+            assertThat(d.getAppliedTransferId()).isEqualTo(90);assertThat(d.getTransferId()).isNull();
+            assertThat(d.getRootTenantId()).isEqualTo(1);assertThat(d.getStudentId()).isEqualTo(5);
+            assertThat(d.getCurrencyCode()).isEqualTo("VND");assertThat(d.getEntryType()).isEqualTo("TRANSFER_APPLICATION");
+            assertThat(d.getActorUserId()).isEqualTo(99);
+        });
+        var invoice=ArgumentCaptor.forClass(Invoice.class);verify(invoices).save(invoice.capture());
+        assertThat(invoice.getValue().getCurrencyCode()).isEqualTo("VND");
+        assertThat(invoice.getValue().getPaymentMethod()).isEqualTo(InvoicePaymentMethod.TUITION_CREDIT);
+        assertThat(invoice.getValue().getStatus()).isEqualTo(InvoiceStatus.CONFIRMED);
+        assertThat(invoice.getValue().getAmount()).isEqualByComparingTo("800000");
+        assertThat(invoice.getValue().getEnrollmentTransferId()).isEqualTo(90);
+        assertThat(invoice.getValue().getPartnerId()).isEqualTo(1);assertThat(invoice.getValue().getConfirmedBy()).isEqualTo(99);
+        assertThat(invoice.getValue().getCustodianNodeId()).isNull();assertThat(invoice.getValue().getBankInfoSnapshot()).isNull();
+        assertThat(invoice.getValue().getPaymentReference()).isNull();
+        var funding=ArgumentCaptor.forClass(List.class);
+        verify(revenues).recordSessionLotTransferWithCredit(anyList(),any(),eq(1),funding.capture());
+        assertThat(funding.getValue()).containsExactly(new RevenueLedgerService.CreditFunding(601,2,new BigDecimal("600000")),
+                new RevenueLedgerService.CreditFunding(602,3,new BigDecimal("200000")));
+        verifyNoInteractions(banks);
+        var locks=inOrder(accounts,classes,keys,entityManager);
+        locks.verify(accounts).lockAccount(5);locks.verify(classes).findByIdForUpdate(10);
+        locks.verify(classes).findByIdForUpdate(20);locks.verify(keys).findLiveSessionKeysForUpdate(5,10);
+        verify(entityManager).refresh(keys.findByStudentId(5).get(0),jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        assertThat(s.target.getTransferTermsVersion()).isEqualTo("signed-v1");
+        verify(sessions).transferPriced(anyList(),eq(20),eq(90),argThat(a -> a.compareTo(new BigDecimal("1600000"))==0),eq("VND"),anyString(),eq(99));
+    }
+    @Test void creditInsufficientAndForeignAccountNeverMoveOrRecognizeRevenue() throws Exception {
+        Setup s=new Setup();availableCredit();String hash=s.quote();
+        when(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(1,5)).thenReturn(List.of());
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,null,99,true)).hasMessageContaining("not enough tuition credit");
+        var foreign=mock(TuitionCreditAccount.class);when(foreign.getRootTenantId()).thenReturn(2);
+        when(accounts.lockAccount(5)).thenReturn(Optional.of(foreign));
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,null,99,true)).hasMessageContaining("tenant mismatch");
+        verify(invoices,never()).save(any());verify(credits,never()).save(any());verifyNoInteractions(revenues,enrollmentService);
+        verify(sessions,never()).transferPriced(anyList(),any(),any(),any(),any(),any(),any());
+    }
+    @Test void creditReplayRechecksFinanceAndRejectsPaymentMethodSwitch() throws Exception {
+        Setup s=new Setup();availableCredit();
+        var settled=EnrollmentTransfer.builder().id(90).studentId(5).fromClassId(10).toClassId(20).sessions(8)
+                .difference(new BigDecimal("800000")).invoiceId(77).currencyCode("VND").build();
+        when(transfers.findByRootTenantIdAndQuoteHash(1,"done")).thenReturn(Optional.of(settled));
+        when(credits.findByAppliedTransferIdOrderByIdAsc(90)).thenReturn(List.of(TuitionCreditEntry.builder().amount(new BigDecimal("-800000")).build()));
+        assertThat(service.execute(creditRequest("done"),1,null,99,true).transferId()).isEqualTo(90);
+        assertThatThrownBy(() -> service.execute(s.request("done"),1,null,99,true)).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("payment method").extracting("errorCode").isEqualTo("TRANSFER_PAYMENT_MISMATCH");
+        when(credits.findByAppliedTransferIdOrderByIdAsc(90)).thenReturn(List.of());
+        assertThatThrownBy(() -> service.execute(creditRequest("done"),1,null,99,true)).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("payment method").extracting("errorCode").isEqualTo("TRANSFER_PAYMENT_MISMATCH");
+        doThrow(new com.moovpark.moovparkbackend.exceptions.ForbiddenException("Finance denied")).when(finance).assertCanConfirmPayments(any());
+        assertThatThrownBy(() -> service.execute(creditRequest("done"),1,null,99,true)).hasMessage("Finance denied");
+        verify(credits,never()).save(any());verifyNoInteractions(revenues,sessions,enrollmentService);
+    }
+    @Test void creditRejectsBankEvidenceAndNonPositiveDifference() throws Exception {
+        Setup s=new Setup();availableCredit();String hash=s.quote();
+        var evidence=new TransferRequest(5,10,20,"move",null,30,hash,InvoicePaymentMethod.TUITION_CREDIT,0,"wire");
+        assertThatThrownBy(() -> service.execute(evidence,1,null,99,true)).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("bank evidence").extracting("errorCode").isEqualTo("TRANSFER_CREDIT_EVIDENCE_INVALID");
+        var indexOnly=new TransferRequest(5,10,20,"move",null,30,hash,InvoicePaymentMethod.TUITION_CREDIT,0,null);
+        var referenceOnly=new TransferRequest(5,10,20,"move",null,30,hash,InvoicePaymentMethod.TUITION_CREDIT,null,"wire");
+        assertThatThrownBy(() -> service.execute(indexOnly,1,null,99,true)).isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("TRANSFER_CREDIT_EVIDENCE_INVALID");
+        assertThatThrownBy(() -> service.execute(referenceOnly,1,null,99,true)).isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("TRANSFER_CREDIT_EVIDENCE_INVALID");
+        s.plan.setPricePerSession(new BigDecimal("100000"));
+        assertThatThrownBy(() -> service.execute(creditRequest(s.quote()),1,null,99,true)).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("positive difference").extracting("errorCode").isEqualTo("TRANSFER_CREDIT_NOT_REQUIRED");
+        s.plan.setPricePerSession(new BigDecimal("50000"));
+        assertThatThrownBy(() -> service.execute(creditRequest(s.quote()),1,null,99,true)).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("positive difference").extracting("errorCode").isEqualTo("TRANSFER_CREDIT_NOT_REQUIRED");
+        verify(credits,never()).save(any());verify(invoices,never()).save(any());verifyNoInteractions(revenues);
+    }
+    @Test void creditRevenueFailurePropagatesBeforeMovingEnrollment() throws Exception {
+        Setup s=new Setup();availableCredit();
+        doThrow(new IllegalStateException("Revenue failed")).when(revenues).recordSessionLotTransferWithCredit(anyList(),any(),any(),anyList());
+        assertThatThrownBy(() -> service.execute(creditRequest(s.quote()),1,null,99,true)).hasMessage("Revenue failed");
+        verifyNoInteractions(enrollmentService);verify(sessions,never()).transferPriced(anyList(),any(),any(),any(),any(),any(),any());
+    }
+    @Test void creditStillRejectsStaleQuoteDebtInactiveEnrollmentAndClosedDestination() throws Exception {
+        Setup s=new Setup();availableCredit();String hash=s.quote();
+        s.plan.setPricePerSession(new BigDecimal("250000"));
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,null,99,true)).hasMessageContaining("fresh transfer quote");
+        s.plan.setPricePerSession(new BigDecimal("200000"));
+        var key=keys.findByStudentId(5).get(0);key.setRemainingSessions(-1);
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,null,99,true)).hasMessageContaining("owed sessions");
+        key.setRemainingSessions(8);
+        var source=enrollments.findByStudentIdAndClassId(5,10).orElseThrow();source.setStatus(EnrollmentStatus.FROZEN);
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,null,99,true)).hasMessageContaining("active enrollments");
+        source.setStatus(EnrollmentStatus.ACTIVE);s.to.close();
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,null,99,true)).hasMessageContaining("closed");
+        verify(credits,never()).save(any());verify(invoices,never()).save(any());verifyNoInteractions(revenues,enrollmentService);
+    }
+    @Test void creditStillRejectsForeignStudentAndSourceBranch() throws Exception {
+        Setup s=new Setup();availableCredit();String hash=s.quote();
+        when(students.findByIdAndRootTenantId(5,1)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,null,99,true)).hasMessageContaining("Student not found");
+        assertThatThrownBy(() -> service.execute(creditRequest(hash),1,99,99,true)).hasMessageContaining("Class not found");
+        verify(credits,never()).save(any());verify(invoices,never()).save(any());verifyNoInteractions(revenues,enrollmentService);
     }
     @Test void cheaperClassRecordsTuitionCreditWithNoWalletOrCashReceipt() throws Exception {
         Setup s=new Setup();s.plan.setPricePerSession(new BigDecimal("50000"));

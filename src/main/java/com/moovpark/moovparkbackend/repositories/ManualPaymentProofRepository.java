@@ -16,6 +16,8 @@ import java.util.Optional;
 @Repository
 public interface ManualPaymentProofRepository extends JpaRepository<ManualPaymentProof, Integer> {
 
+    boolean existsBySourceTypeAndSourceRefId(TuitionPaymentSourceType sourceType,Integer sourceRefId);
+
     /**
      * Khoá row TRƯỚC khi confirm/reject — mirror
      * {@code MoovPassTopUpRequestRepository.findByIdForUpdate}. PHẢI là lần

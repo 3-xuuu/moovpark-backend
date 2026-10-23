@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "promote_threshold": 2,
+  "window_days": 45,
+  "quarantine_threshold": 2,
+  "next_id": 4,
+  "lessons": [
+    {
+      "id": "L-001",
+      "key": "ac_gap::check both old and new membership when update can move rows into an immutable financial settlement verify with an unrelated pre existing row after draining insert constraints",
+      "text": "Check both OLD and NEW membership when UPDATE can move rows into an immutable financial settlement; verify with an unrelated pre-existing row after draining INSERT constraints.",
+      "signal": "ac_gap",
+      "scope": "database-triggers",
+      "status": "candidate",
+      "features": [
+        "tuition-credit-mixed"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        ".specs/features/tuition-credit-mixed/validation.md:80 (database-triggers)"
+      ],
+      "created": "2026-10-22T13:51:23Z",
+      "last_seen": "2026-10-22T13:51:23Z"
+    },
+    {
+      "id": "L-002",
+      "key": "surviving_mutant::when a migration replaces a shared ledger trigger rerun identity and budget discrimination tests after the replacement earlier version fixture passes do not cover the new trigger",
+      "text": "When a migration replaces a shared ledger trigger, rerun identity and budget discrimination tests after the replacement; earlier-version fixture passes do not cover the new trigger.",
+      "signal": "surviving_mutant",
+      "scope": "database-triggers",
+      "status": "candidate",
+      "features": [
+        "tuition-credit-transfer"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        ".specs/features/tuition-credit-transfer/validation.md (database-triggers)"
+      ],
+      "created": "2026-10-22T23:03:23Z",
+      "last_seen": "2026-10-22T23:03:23Z"
+    },
+    {
+      "id": "L-003",
+      "key": "surviving_mutant::for a guard rejecting either of two independent fields test each field alone as well as both so an or to and regression cannot survive",
+      "text": "For a guard rejecting either of two independent fields, test each field alone as well as both so an OR-to-AND regression cannot survive.",
+      "signal": "surviving_mutant",
+      "scope": "request-validation",
+      "status": "candidate",
+      "features": [
+        "tuition-credit-transfer"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        ".specs/features/tuition-credit-transfer/validation.md (request-validation)"
+      ],
+      "created": "2026-10-22T23:03:24Z",
+      "last_seen": "2026-10-22T23:03:24Z"
+    }
+  ]
+}

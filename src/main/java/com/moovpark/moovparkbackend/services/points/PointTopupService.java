@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.points;
 
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+
 import com.moovpark.moovparkbackend.dto.request.PointRequests.CounterTopupRequest;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.PointResponses.PackageView;
@@ -525,6 +527,7 @@ public class PointTopupService implements TuitionPaymentApplier, ManualPaymentAp
         PointProgram program = programRepository.findByRootPartnerId(topup.getRootPartnerId()).orElseThrow();
         Invoice invoice = receipt
                 .pointTopupId(topup.getId())
+                .currencyCode(CurrencyResolver.snapshotCode(topup.getCurrencyCode()))
                 .partnerId(topup.getRootPartnerId())
                 .amount(topup.getAmount())
                 .note(note + " — " + payerLabel(wallet))

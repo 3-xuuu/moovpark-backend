@@ -23,6 +23,8 @@ import java.util.*;
 public class ClassCancellationChoiceService {
     private final ClassCancellationChoiceRepository choices;
     private final StudentClassRepository enrollments;
+    private final ClassRepository classes;
+    private final SeatWaitlistService seats;
     private final MoovPassKeyRepository keys;
     private final CallerContextService callers;
     private final GuardianAccessService guardians;
@@ -39,7 +41,8 @@ public class ClassCancellationChoiceService {
                         int sessions,BigDecimal amount,String currencyCode,String quoteHash) {}
     public record Decision(Integer id,Integer studentId,Integer classId,Option choice,Integer destinationClassId,
                            int sessions,BigDecimal amount,String currencyCode,LocalDateTime chosenAt,
-                           boolean resolved,Integer transferId,Integer exitId) {}
+                           boolean resolved,Integer transferId,Integer exitId,String className,String destinationClassName) {}
+    public record ClassOption(Integer id,String className,String teacherName,String partnerName,boolean full) {}
 
     @Transactional(readOnly=true)
     public List<Decision> list(Integer student,User user) {
@@ -51,7 +54,7 @@ public class ClassCancellationChoiceService {
             var decision=choices.findByStudentIdAndClassId(student,clazz.getId()).orElse(null);
             if (decision!=null) result.add(view(decision));
             else if (clazz.isCancellationPending() && live(enrollment)) result.add(new Decision(null,student,clazz.getId(),null,null,
-                    0,null,null,null,false,null,null));
+                    0,null,null,null,false,null,null,clazz.getClassName(),null));
         }
         return result;
     }
@@ -66,9 +69,29 @@ public class ClassCancellationChoiceService {
         for (var enrollment:enrollments.findByClassId(clazz)) {
             var row=choices.findByStudentIdAndClassId(enrollment.getStudentId(),clazz).orElse(null);
             if (row!=null) result.add(view(row));
-            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null));
+            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null,source.getClassName(),null));
         }
         return result;
+    }
+
+    @Transactional(readOnly=true)
+    public List<ClassOption> options(Integer student,Integer clazz,User user) {
+        var child=parentStudent(student,user);
+        requirePending(clazz,child.getRootTenantId());
+        var enrollment=enrollments.findByStudentIdAndClassId(student,clazz)
+                .orElseThrow(() -> new ResourceNotFoundException("Cancellation enrollment not found."));
+        if (!live(enrollment)) throw new BusinessException("CANCELLATION_ENROLLMENT_INACTIVE","Only active or frozen enrollments can choose compensation.");
+        if (choices.findByStudentIdAndClassId(student,clazz).isPresent()) return List.of();
+        var source=changes.classInScope(clazz,child.getRootTenantId(),null);
+        if (source.getCourseId()==null) return List.of();
+        var occupied=enrollments.findByStudentId(student).stream().filter(ClassCancellationChoiceService::live)
+                .map(StudentClass::getClassId).collect(java.util.stream.Collectors.toSet());
+        return classes.findByPartnerIdWithTeacher(child.getRootTenantId()).stream()
+                .filter(c -> c.isAcceptingEnrollments() && !c.getId().equals(clazz)
+                        && source.getCourseId().equals(c.getCourseId()) && !occupied.contains(c.getId()))
+                .map(c -> new ClassOption(c.getId(),c.getClassName(),c.getTeacher()==null?null:c.getTeacher().getFullName(),
+                        c.getPartner()==null?null:c.getPartner().getName(),c.getCapacity()!=null && c.getCapacity()>0 && seats.seatsTaken(c.getId())>=c.getCapacity()))
+                .toList();
     }
 
     @Transactional(readOnly=true)
@@ -182,8 +205,10 @@ public class ClassCancellationChoiceService {
         return enrollment.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.ACTIVE
                 || enrollment.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.FROZEN;
     }
-    private static Decision view(ClassCancellationChoice row) {
+    private Decision view(ClassCancellationChoice row) {
         return new Decision(row.getId(),row.getStudentId(),row.getClassId(),row.getChoice(),row.getDestinationClassId(),
-                row.getSessions(),row.getAmount(),row.getCurrencyCode(),row.getChosenAt(),row.getResolvedAt()!=null,row.getTransferId(),row.getExitId());
+                row.getSessions(),row.getAmount(),row.getCurrencyCode(),row.getChosenAt(),row.getResolvedAt()!=null,row.getTransferId(),row.getExitId(),
+                changes.classInScope(row.getClassId(),row.getRootTenantId(),null).getClassName(),
+                row.getDestinationClassId()==null?null:changes.classInScope(row.getDestinationClassId(),row.getRootTenantId(),null).getClassName());
     }
 }

@@ -627,6 +627,7 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 .orElseThrow(() -> new RuntimeException("Partner not found"));
 
                 // WHY: currency luôn lấy từ root (Complex/Center) — xem resolveCurrencyRoot.
+                // C11: this setting now applies only to empty periods; actual revenue uses checked ledger currency below.
                 Partner currencyRoot = resolveCurrencyRoot(currentAdmin);
 
                 boolean isRoot = currentAdmin.getType() == PartnerType.CENTER
@@ -688,7 +689,8 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 return new StatisticsResponses.CenterDashboardResponse(
                                 totalPartners, activePartners, totalTeachers, totalStudents, totalRevenue, topPartners,
-                                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyRoot.getCountry()));
+                                revSummary.currencyCode() != null ? revSummary.currencyCode()
+                                        : com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyRoot.getCountry()));
         }
 
         /**
