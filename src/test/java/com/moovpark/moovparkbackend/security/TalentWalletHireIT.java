@@ -333,6 +333,71 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
                         e -> assertThat(e.getErrorCode()).isEqualTo("TALENT_PAY_REQUIRED"));
     }
 
+    @Autowired com.moovpark.moovparkbackend.services.talentwallet.TalentFeeRateService feeRates;
+    @Autowired com.moovpark.moovparkbackend.repositories.TalentFeeRateRepository feeRateRepository;
+
+    @Test
+    @DisplayName("Admin MoovPark đặt mức phí riêng cho trung tâm: gia sư giao sau đó tính theo mức mới; chỉ SYSTEM_ADMIN sửa được")
+    void adminSetsAPerCenterFeeRate() throws Exception {
+        Partner root = vnCenter();
+        topUp(root, 500_000);
+        var admin = user("sysadmin", com.moovpark.moovparkbackend.models.enums.UserRole.SYSTEM_ADMIN);
+        String body = "{\"feeRateBps\":300}";
+
+        assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/admin/talent/fee-rates/partners/" + root.getId()).header("Authorization", bearer(ownerUserOf(root)))
+                .contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(403);
+        assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/admin/talent/fee-rates/partners/" + root.getId()).header("Authorization", bearer(admin))
+                .contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(wallets.snapshot(root.getId()).feeRateBps()).isEqualTo(300);
+
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        var result = hiring.hire(post.getId(), apply(post, profile()).getId(), root.getId(), null, true, null,
+                new BigDecimal("200000"));
+        assertThat(placementRepository.findById(result.placementId()).orElseThrow().getFeeRateBps()).isEqualTo(300);
+        var session = taughtSession(classOf(root), teacherRepository.findByUserId(result.userId()).orElseThrow().getId(), root);
+        sweep.sweep();
+        assertThat(ledgerRepository.findByIdempotencyKey("fee-" + session.getId()))
+                .hasValueSatisfying(l -> assertThat(l.getAmount()).isEqualTo(-6_000));
+
+        // Ngoài khoảng 0-50% bị từ chối; chi nhánh không có mức riêng.
+        assertThatThrownBy(() -> feeRates.setForPartner(root.getId(), 6000, null)).isInstanceOf(BusinessException.class);
+        Partner branch = branchOf(root, "fr" + uid());
+        assertThatThrownBy(() -> feeRates.setForPartner(branch.getId(), 300, null)).isInstanceOf(BusinessException.class);
+
+        feeRates.clearForPartner(root.getId(), null);
+        assertThat(feeRates.rateFor(root.getId())).isEqualTo(feeRates.defaultRate());
+    }
+
+    @Test
+    @DisplayName("Mức mặc định do admin đặt thay cho cấu hình; trang công khai đọc được mức này")
+    void adminSetsTheDefaultFeeRate() throws Exception {
+        try {
+            feeRates.setDefault(400, null);
+            assertThat(feeRates.rateFor(vnCenter().getId())).isEqualTo(400);
+            String json = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .get("/api/public/talent/fee-rate")).andReturn().getResponse().getContentAsString();
+            assertThat(json).contains("\"defaultFeeRateBps\":400");
+        } finally {
+            feeRateRepository.findByPartnerIdIsNull().ifPresent(feeRateRepository::delete);
+        }
+        assertThat(feeRates.defaultRate()).isEqualTo(policy.defaultFeeRateBps());
+    }
+
+    @Test
+    @DisplayName("Màn Tất cả ứng viên đọc bộ lọc từ query string (nhiều trạng thái, số, enum sắp xếp)")
+    void applicantSearchBindsQueryFilters() throws Exception {
+        Partner root = vnCenter();
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        apply(post, profile());
+        var response = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/partner/job-posts/applicants?stages=NEW&stages=SCREENING&minYearsExp=0&sort=MATCH&appliedFrom=2020-01-01&page=0&size=10")
+                .header("Authorization", bearer(ownerUserOf(root)))).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getContentAsString()).contains("\"totalElements\":1");
+    }
+
     @Test
     @DisplayName("Báo cáo phí Talent cho MoovPark: nạp, phí 5%, số dư theo trung tâm; chỉ SYSTEM_ADMIN xem được")
     void systemAdminSeesTheTalentFeeReport() throws Exception {

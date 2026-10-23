@@ -42,6 +42,7 @@ public class TalentPlacementService {
     private final TeacherRepository teacherRepository;
     private final TalentWalletService walletService;
     private final TalentWalletPolicy policy;
+    private final TalentFeeRateService feeRates;
     private final TenantClock clock;
 
     /**
@@ -118,7 +119,7 @@ public class TalentPlacementService {
         String currency = walletService.getOrCreate(rootId).getCurrencyCode();
         TalentPlacement placement = placementRepository.save(TalentPlacement.builder()
                 .rootPartnerId(rootId).teacherId(teacher.getId()).classId(classId).jobApplicationId(jobApplicationId)
-                .sessionFee(sessionFee).currencyCode(currency).feeRateBps(policy.defaultFeeRateBps())
+                .sessionFee(sessionFee).currencyCode(currency).feeRateBps(feeRates.rateFor(rootId))
                 .validFrom(today)
                 // Hết hạn tính phí sau N tháng nếu sếp chốt (fee-months > 0); mặc định không hạn.
                 .validTo(policy.feeMonths() > 0 ? today.plusMonths(policy.feeMonths()) : null).build());

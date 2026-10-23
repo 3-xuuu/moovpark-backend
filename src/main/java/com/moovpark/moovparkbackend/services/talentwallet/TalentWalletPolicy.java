@@ -22,7 +22,7 @@ public class TalentWalletPolicy {
     @Value("${app.talent-wallet.terms-version:2026-10-22}")
     private String termsVersion;
 
-    /** Mức phí mặc định theo basis point (500 = 5%). */
+    /** Mức phí khi admin MoovPark chưa đặt mức nào (basis point, 500 = 5%). Mức thật lấy qua TalentFeeRateService. */
     @Value("${app.talent-wallet.fee-rate-bps:500}")
     private int feeRateBps;
 

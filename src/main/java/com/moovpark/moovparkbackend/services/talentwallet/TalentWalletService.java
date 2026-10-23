@@ -41,6 +41,7 @@ public class TalentWalletService {
     private final TalentPlacementRepository placementRepository;
     private final PartnerRepository partnerRepository;
     private final TalentWalletPolicy policy;
+    private final TalentFeeRateService feeRates;
     private final EntityManager entityManager;
 
     /** Ảnh chụp để hiện cho trung tâm. */
@@ -76,7 +77,7 @@ public class TalentWalletService {
         long balance = wallet != null ? wallet.getBalance() : 0L;
         return new Snapshot(currency, balance, policy.isEnabled() && balance <= 0, policy.isEnabled(),
                 policy.minTopUp(currency), policy.maxTopUp(currency), policy.lowBalanceThreshold(currency),
-                policy.currentTermsVersion(), policy.defaultFeeRateBps());
+                policy.currentTermsVersion(), feeRates.rateFor(rootId));
     }
 
     @Transactional(readOnly = true)

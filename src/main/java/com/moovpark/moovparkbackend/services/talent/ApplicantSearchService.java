@@ -203,7 +203,8 @@ public class ApplicantSearchService {
         if (hasText(f.gradeLevel())) {
             where.add(TalentTutoringCodes.containsCode(cb, p.get("gradeLevels"), TalentTutoringCodes.gradeLevels(List.of(f.gradeLevel()))));
         }
-        if (f.minYearsExp() != null) where.add(cb.greaterThanOrEqualTo(p.get("yearsExp"), f.minYearsExp()));
+        // 0 = không lọc: không loại hồ sơ chưa khai số năm kinh nghiệm.
+        if (f.minYearsExp() != null && f.minYearsExp() > 0) where.add(cb.greaterThanOrEqualTo(p.get("yearsExp"), f.minYearsExp()));
         if (Boolean.TRUE.equals(f.hasCv())) where.add(cb.and(cb.isNotNull(p.get("cvUrl")), cb.notEqual(p.get("cvUrl"), "")));
         if (Boolean.TRUE.equals(f.hasVideo())) where.add(cb.and(cb.isNotNull(p.get("videoUrl")), cb.notEqual(p.get("videoUrl"), "")));
         if (Boolean.TRUE.equals(f.unviewedOnly())) where.add(cb.isNull(a.get("viewedAt")));

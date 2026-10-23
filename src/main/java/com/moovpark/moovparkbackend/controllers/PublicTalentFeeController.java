@@ -1,0 +1,31 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.services.talentwallet.TalentFeeRateService;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Mức phí Talent mặc định cho trang giới thiệu trên talent.moovpark.com, để không ghi cứng "5%" trên trang. */
+@RestController
+@RequestMapping("/api/public/talent/fee-rate")
+@RequiredArgsConstructor
+@Tag(name = "Public Talent fee", description = "Mức phí Talent mặc định")
+public class PublicTalentFeeController {
+
+    private final TalentFeeRateService feeRates;
+    private final TalentWalletPolicy policy;
+
+    /** walletEnabled = false khi ví chưa mở (chờ luật sư): trang không nhắc tới việc trừ từ số dư. */
+    public record FeeRateView(int defaultFeeRateBps, boolean walletEnabled) {}
+
+    @Operation(summary = "Mức phí Talent mặc định (basis point)")
+    @GetMapping
+    public ResponseEntity<FeeRateView> get() {
+        return ResponseEntity.ok(new FeeRateView(feeRates.defaultRate(), policy.isEnabled()));
+    }
+}
