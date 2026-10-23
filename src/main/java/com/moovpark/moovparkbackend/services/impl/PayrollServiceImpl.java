@@ -47,6 +47,12 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.StaffRow;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollSubject;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyAdvance;
+import com.moovpark.moovparkbackend.models.PayrollAdvance;
+import com.moovpark.moovparkbackend.models.enums.PayrollAdvanceStatus;
+import com.moovpark.moovparkbackend.repositories.PayrollAdvanceRepository;
+import com.moovpark.moovparkbackend.services.TenantClock;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -88,6 +94,7 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -129,6 +136,8 @@ public class PayrollServiceImpl implements PayrollService {
     private final com.moovpark.moovparkbackend.services.PayrollSessionService payrollSessionService;
     private final TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
     private final com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator quotaValidator;
+    private final PayrollAdvanceRepository advanceRepository;
+    private final TenantClock clock;
 
     // ─────────────────────── Chủ thể nhận lương (Staff | Teacher) ───────────────────────
 
@@ -409,6 +418,30 @@ public class PayrollServiceImpl implements PayrollService {
         }
 
         return toCompensationView(created, subject.name(), lines);
+    }
+
+    @Override
+    @Transactional
+    public boolean openTeacherContract(Integer rootId, Integer teacherId, BigDecimal ratePerSession) {
+        if (ratePerSession == null || ratePerSession.signum() <= 0) {
+            throw new BusinessException("The pay per session must be greater than 0.");
+        }
+        PayrollUnit unit = unitOf(rootId);
+        Subject subject = requireSubject(PayrollSubjectType.TEACHER, teacherId, unit);
+        if (!compensationRepository.findBySubjectTypeAndStaffIdAndPartnerIdInAndEffectiveToIsNull(
+                PayrollSubjectType.TEACHER, subject.id(), unit.contractUnitsFor(PayrollSubjectType.TEACHER)).isEmpty()) {
+            return false;
+        }
+        String currency = CurrencyResolver.fromCountry(resolvePartnerCountry(unit.nodeId()));
+        LocalDate from = LocalDate.now();
+        compensationRepository.save(StaffCompensation.builder()
+                .partnerId(unit.nodeId()).staffId(subject.id()).subjectType(PayrollSubjectType.TEACHER)
+                .effectiveFrom(from).baseAmount(ratePerSession).payType(PayrollPayType.PER_SESSION)
+                .currency(currency).note("Created when hired through Talent").build());
+        audit(unit.nodeId(), null, null, "CONTRACT_SIGNED", null,
+                "TEACHER#" + subject.id() + " " + subject.name() + ": PER_SESSION " + ratePerSession + " " + currency
+                        + " từ " + from + " (Hired qua Talent)");
+        return true;
     }
 
     @Override
@@ -701,6 +734,8 @@ public class PayrollServiceImpl implements PayrollService {
         // Dòng theo quy tắc còn lại = quy tắc đã tắt/xoá hoặc người đã nghỉ.
         ruleItems.values().forEach(itemRepository::delete);
 
+        settleAdvances(payrollPeriod, unit, subjects, caller);
+
         // Dòng cố định còn lại = hợp đồng cũ đã đóng / người đã nghỉ → không còn căn cứ.
         recurringByAllowance.values().forEach(itemRepository::delete);
 
@@ -716,6 +751,47 @@ public class PayrollServiceImpl implements PayrollService {
     }
 
     private record RuleKey(Integer ruleId, PayrollSubjectType type, Integer staffId) {}
+
+    /**
+     * Khoản ứng lương đã chi của đơn vị thành dòng khấu trừ trong kỳ (mỗi khoản một dòng, {@code source_ref_id} = id khoản ứng),
+     * để lương thực nhận cuối tháng không trả lại phần giáo viên đã nhận trước. Khoản chi sau khi kỳ tháng đó đã khoá thì rơi vào
+     * kỳ kế tiếp (lọc {@code period <= kỳ này} và chưa gắn kỳ nào).
+     */
+    private void settleAdvances(PayrollPeriod payrollPeriod, PayrollUnit unit, List<Subject> subjects, User caller) {
+        Map<Long, PayrollItem> existing = new HashMap<>();
+        for (PayrollItem i : itemRepository.findByPeriodIdAndSourceType(payrollPeriod.getId(), ADVANCE_SOURCE)) {
+            existing.put(i.getSourceRefId(), i);
+        }
+        Map<Integer, Subject> teachers = subjects.stream().filter(s -> s.type() == PayrollSubjectType.TEACHER)
+                .collect(Collectors.toMap(Subject::id, s -> s, (a, b) -> a));
+        String label = PayrollI18n.t(resolveLang(unit.nodeId()), PayrollI18n.Key.ITEM_PAY_ADVANCE);
+        for (PayrollAdvance advance : advanceRepository.findToSettle(unit.nodeId(), payrollPeriod.getPeriod(), payrollPeriod.getId())) {
+            if (!payrollPeriod.getCurrency().equals(advance.getCurrency())) continue;
+            if (existing.remove(advance.getId().longValue()) == null) {
+                Subject teacher = teachers.get(advance.getTeacherId());
+                itemRepository.save(PayrollItem.builder()
+                        .periodId(payrollPeriod.getId())
+                        .partnerId(teacher != null ? itemNode(unit, teacher) : unit.nodeId())
+                        .staffId(advance.getTeacherId())
+                        .subjectType(PayrollSubjectType.TEACHER)
+                        .itemType(PayrollItemType.DEDUCTION)
+                        .label(label + " " + advance.getDecidedAt().toLocalDate().format(DateTimeFormatter.ofPattern("dd/MM")))
+                        .amount(advance.getAmount())
+                        .currency(advance.getCurrency())
+                        .sourceType(ADVANCE_SOURCE)
+                        .sourceRefId(advance.getId().longValue())
+                        .createdBy(caller.getId())
+                        .build());
+            }
+            if (!payrollPeriod.getId().equals(advance.getSettledPeriodId())) {
+                advance.setSettledPeriodId(payrollPeriod.getId());
+                advanceRepository.save(advance);
+            }
+        }
+        existing.values().forEach(itemRepository::delete);
+    }
+
+    private static final String ADVANCE_SOURCE = "PAY_ADVANCE";
 
     /** Như Optional của query đơn: 0 dòng → empty, 1 dòng → giá trị, nhiều dòng → lỗi như Spring Data. */
     private static <T> Optional<T> single(List<T> rows) {
@@ -760,6 +836,128 @@ public class PayrollServiceImpl implements PayrollService {
                 subject.name() + ": " + MONEY.format(net) + " " + period.getCurrency());
         notifyOnePayslipReady(period, type, subject.id(), resolveLang(period.getPartnerId()));
         return buildPeriodDetail(period, scope.unit());
+    }
+
+    // ─────────────────────────── Ứng lương theo buổi ───────────────────────────
+
+    private static final List<PayrollAdvanceStatus> ADVANCE_COUNTED = List.of(PayrollAdvanceStatus.REQUESTED, PayrollAdvanceStatus.PAID);
+
+    /** Phần đã kiếm trong tháng của một hợp đồng trả theo buổi, theo giờ của đơn vị ký hợp đồng. */
+    private record Earned(LocalDate period, long sessions, BigDecimal earned, BigDecimal advanced, boolean pending) {
+        BigDecimal available() {
+            return earned.subtract(advanced).max(BigDecimal.ZERO);
+        }
+    }
+
+    /** Hợp đồng trả theo buổi đang mở của giáo viên; nhiều đơn vị cùng ký thì lấy hợp đồng ký sớm nhất. */
+    private Optional<StaffCompensation> perSessionContract(Subject self) {
+        if (self.type() != PayrollSubjectType.TEACHER) return Optional.empty();
+        return compensationRepository.findBySubjectTypeAndStaffIdAndEffectiveToIsNullOrderByIdAsc(PayrollSubjectType.TEACHER, self.id())
+                .stream().filter(c -> c.getPayType() == PayrollPayType.PER_SESSION).findFirst();
+    }
+
+    private Earned earnedOf(StaffCompensation comp, Integer teacherId) {
+        Integer node = comp.getPartnerId();
+        LocalDateTime now = clock.now(node);
+        LocalDate period = now.toLocalDate().withDayOfMonth(1);
+        // Cùng định nghĩa "buổi được trả" với kỳ lương (payroll.sessionBasis + xác nhận thủ công của học vụ), để phần ứng trước
+        // không vượt phần kỳ lương sẽ trả cho cùng các buổi đó.
+        PayrollUnit unit = unitOf(node);
+        long sessions = payrollSessionService.paidSessions(unit.rootId(), node, List.of(teacherId), unit.coveredNodeIds(),
+                period, now.toLocalDate()).getOrDefault(teacherId, 0L);
+        BigDecimal earned = comp.getBaseAmount().multiply(BigDecimal.valueOf(sessions));
+        BigDecimal advanced = advanceRepository.sumAmount(node, teacherId, period, ADVANCE_COUNTED);
+        boolean pending = advanceRepository.findByTeacherIdOrderByRequestedAtDesc(teacherId).stream()
+                .anyMatch(a -> a.getPartnerId().equals(node) && a.getStatus() == PayrollAdvanceStatus.REQUESTED);
+        return new Earned(period, sessions, earned, advanced, pending);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MyAdvance myAdvance(User caller) {
+        Subject self = resolveSelf(caller);
+        Optional<StaffCompensation> contract = perSessionContract(self);
+        List<AdvanceView> history = self.type() == PayrollSubjectType.TEACHER
+                ? advanceRepository.findByTeacherIdOrderByRequestedAtDesc(self.id()).stream()
+                        .map(a -> toAdvanceView(a, self.name())).toList()
+                : List.of();
+        if (contract.isEmpty()) {
+            return new MyAdvance(false, null, BigDecimal.ZERO, null, 0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    false, history);
+        }
+        StaffCompensation comp = contract.get();
+        Earned e = earnedOf(comp, self.id());
+        return new MyAdvance(true, comp.getCurrency(), comp.getBaseAmount(), e.period(), e.sessions(), e.earned(), e.advanced(),
+                e.available(), e.pending(), history);
+    }
+
+    @Override
+    @Transactional
+    public MyAdvance requestAdvance(User caller, BigDecimal amount) {
+        Subject self = resolveSelf(caller);
+        StaffCompensation comp = perSessionContract(self).orElseThrow(() -> new BusinessException("PAY_ADVANCE_NOT_ELIGIBLE",
+                "Only teachers paid per session can request their pay early."));
+        Earned e = earnedOf(comp, self.id());
+        if (e.pending()) {
+            throw new BusinessException("PAY_ADVANCE_PENDING", "You already have a request waiting for the center.");
+        }
+        BigDecimal requested = amount == null ? e.available() : amount;
+        if (requested.signum() <= 0 || requested.compareTo(e.available()) > 0) {
+            throw new BusinessException("PAY_ADVANCE_AMOUNT",
+                    "You can request up to " + MONEY.format(e.available()) + " " + comp.getCurrency() + " for the sessions you have taught.");
+        }
+        try {
+            advanceRepository.saveAndFlush(PayrollAdvance.builder()
+                    .partnerId(comp.getPartnerId()).teacherId(self.id()).period(e.period())
+                    .amount(requested).currency(comp.getCurrency()).ratePerSession(comp.getBaseAmount())
+                    .status(PayrollAdvanceStatus.REQUESTED).requestedAt(LocalDateTime.now()).build());
+        } catch (org.springframework.dao.DataIntegrityViolationException race) {
+            // Hai lần bấm cùng lúc: chỉ mục duy nhất của yêu cầu đang chờ chặn lần thứ hai.
+            throw new BusinessException("PAY_ADVANCE_PENDING", "You already have a request waiting for the center.");
+        }
+        audit(comp.getPartnerId(), null, null, "ADVANCE_REQUESTED", caller,
+                self.name() + ": " + MONEY.format(requested) + " " + comp.getCurrency());
+        return myAdvance(caller);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AdvanceView> listAdvances(User caller) {
+        PayrollUnit unit = requireManager(caller).unit();
+        List<PayrollAdvance> advances = advanceRepository.findByPartnerIdInOrderByRequestedAtDesc(
+                unit.treeIds().stream().filter(unit::writes).toList());
+        Map<Integer, String> names = teacherRepository.findAllById(advances.stream().map(PayrollAdvance::getTeacherId).distinct().toList())
+                .stream().collect(Collectors.toMap(Teacher::getId, t -> t.getFullName() == null ? "" : t.getFullName()));
+        return advances.stream().map(a -> toAdvanceView(a, names.get(a.getTeacherId()))).toList();
+    }
+
+    @Override
+    @Transactional
+    public AdvanceView decideAdvance(User caller, Integer advanceId, boolean paid, String note) {
+        PayrollScope scope = requireManagerWithPlan(caller);
+        PayrollAdvance advance = advanceRepository.findById(advanceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Advance not found: " + advanceId));
+        if (!scope.unit().writes(advance.getPartnerId())) {
+            throw new ForbiddenException("This request belongs to another unit.");
+        }
+        if (advance.getStatus() != PayrollAdvanceStatus.REQUESTED) {
+            throw new BusinessException("This request has already been handled.");
+        }
+        assertNotEditingSelfPayslip(scope.ctx(), PayrollSubjectType.TEACHER, advance.getTeacherId());
+        advance.setStatus(paid ? PayrollAdvanceStatus.PAID : PayrollAdvanceStatus.REJECTED);
+        advance.setNote(note == null || note.isBlank() ? null : note.trim());
+        advance.setDecidedAt(LocalDateTime.now());
+        advance.setDecidedBy(caller.getId());
+        advanceRepository.save(advance);
+        String name = teacherRepository.findById(advance.getTeacherId()).map(Teacher::getFullName).orElse("#" + advance.getTeacherId());
+        audit(advance.getPartnerId(), null, null, paid ? "ADVANCE_PAID" : "ADVANCE_REJECTED", caller,
+                name + ": " + MONEY.format(advance.getAmount()) + " " + advance.getCurrency());
+        return toAdvanceView(advance, name);
+    }
+
+    private static AdvanceView toAdvanceView(PayrollAdvance a, String teacherName) {
+        return new AdvanceView(a.getId(), a.getTeacherId(), teacherName, a.getPeriod(), a.getAmount(), a.getCurrency(),
+                a.getStatus(), a.getNote(), a.getRequestedAt(), a.getDecidedAt(), a.getSettledPeriodId());
     }
 
     // ─────────────────────────── Quy tắc khấu trừ ───────────────────────────

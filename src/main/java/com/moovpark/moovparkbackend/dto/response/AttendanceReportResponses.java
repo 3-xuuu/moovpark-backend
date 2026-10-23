@@ -129,6 +129,28 @@ public class AttendanceReportResponses {
         public record ClassAttendanceResult(List<ClassAttendanceRow> classes, long total) {
         }
 
+        /**
+         * Một lần check-in của giáo viên: để trung tâm xem ảnh và giờ thật.
+         *
+         * @param minutesLate số phút sau giờ bắt đầu, kẹp sàn 0
+         */
+        public record TeacherCheckInDetail(
+                        Integer id,
+                        Integer scheduleId,
+                        Integer teacherId,
+                        String teacherName,
+                        Integer classId,
+                        String className,
+                        java.time.LocalDate sessionDate,
+                        java.time.LocalTime startTime,
+                        java.time.LocalDateTime checkInTime,
+                        long minutesLate,
+                        java.time.LocalDateTime checkOutTime,
+                        /** Phút từ check-in tới check-out; null nếu chưa check-out. */
+                        Long minutesWorked,
+                        String photoUrl) {
+        }
+
         public record TeacherAttendanceResult(List<TeacherAttendanceRow> teachers, long total) {
         }
 

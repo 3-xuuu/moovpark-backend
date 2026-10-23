@@ -74,6 +74,10 @@ public interface SubscriptionService {
     /** Build invoice cho credit one-off theo số lượng; grant 12 tháng chỉ tạo sau callback PAID. */
     CheckoutPreparation prepareAiCreditCheckout(Partner partner, int credits, String orderId);
 
+    /** Build invoice nạp ví phí Talent; số dư chỉ cộng sau callback PAID. */
+    CheckoutPreparation prepareTalentWalletCheckout(Partner partner, long amount, String orderId,
+                                                    com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoiceInfo);
+
     /**
      * Validate + preview mức giảm của 1 mã cho đơn của partner — read-only.
      *

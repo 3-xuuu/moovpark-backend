@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import com.moovpark.moovparkbackend.models.AiAddonSubscription;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
@@ -50,7 +52,8 @@ class AiAddonCheckoutServiceTest {
                 mock(SubscriptionPlanRepository.class), mock(PlanPricingRepository.class),
                 mock(TenantService.class), events, mock(SettlementConverter.class),
                 mock(PromoService.class), affiliate, addons, grants,
-                mock(FlexibleAddonService.class), mock(PaymentGatewayResolver.class));
+                mock(FlexibleAddonService.class), mock(PaymentGatewayResolver.class),
+                mock(TalentWalletPolicy.class), mock(TalentWalletService.class));
     }
 
     @Test

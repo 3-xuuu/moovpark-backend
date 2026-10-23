@@ -25,6 +25,10 @@ public class CheckIn extends BaseEntity {
     @Column(name = "check_in_time")
     private LocalDateTime checkInTime;
 
+    /** Giờ check-out do máy chủ ghi (múi giờ trung tâm); {@code null} = chưa check-out. */
+    @Column(name = "check_out_time")
+    private LocalDateTime checkOutTime;
+
     @Column(name = "photo_url")
     private String photoUrl;
 

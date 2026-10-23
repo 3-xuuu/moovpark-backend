@@ -211,4 +211,40 @@ public class PayrollResponses {
             BigDecimal gross,
             BigDecimal deduction
     ) {}
+
+    /** Một lần ứng lương theo buổi. */
+    public record AdvanceView(
+            Integer id,
+            Integer teacherId,
+            String teacherName,
+            /** Ngày mùng 1 của tháng có các buổi được ứng. */
+            java.time.LocalDate period,
+            BigDecimal amount,
+            String currency,
+            com.moovpark.moovparkbackend.models.enums.PayrollAdvanceStatus status,
+            String note,
+            java.time.LocalDateTime requestedAt,
+            java.time.LocalDateTime decidedAt,
+            /** Kỳ lương đã trừ lại khoản này; null = chưa trừ. */
+            Integer settledPeriodId
+    ) {}
+
+    /**
+     * Phần lương giáo viên trả theo buổi đã kiếm trong tháng và còn xin nhận trước được. {@code eligible} = false khi không có hợp
+     * đồng trả theo buổi đang mở; khi đó các số tiền bằng 0.
+     */
+    public record MyAdvance(
+            boolean eligible,
+            String currency,
+            BigDecimal ratePerSession,
+            java.time.LocalDate period,
+            long sessionsEarned,
+            BigDecimal earned,
+            /** Đã xin (đang chờ) + đã nhận trong tháng. */
+            BigDecimal advanced,
+            BigDecimal available,
+            /** Có yêu cầu đang chờ trung tâm xử lý: chưa xin thêm được. */
+            boolean pending,
+            List<AdvanceView> history
+    ) {}
 }

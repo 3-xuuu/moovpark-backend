@@ -29,6 +29,13 @@ public class JobApplicationRequests {
      * rỗng/không gửi, vai trò lấy thẳng từ category.defaultStaffRole.
      */
     public record HireRequest(
-            com.moovpark.moovparkbackend.models.enums.StaffRole staffRoleOverride
+            com.moovpark.moovparkbackend.models.enums.StaffRole staffRoleOverride,
+            /** Lớp giao cho gia sư (chỉ tin giáo viên); bắt buộc kèm {@code teacherPayPerSession}. */
+            Integer classId,
+            /**
+             * Lương gia sư mỗi buổi (đơn vị chính, loại tiền lương của trung tâm); chỉ chủ trung tâm nhập, tạo hợp đồng lương theo
+             * buổi. Khi giao lớp thì đây cũng là căn cứ phí Talent (5%).
+             */
+            java.math.BigDecimal teacherPayPerSession
     ) {}
 }

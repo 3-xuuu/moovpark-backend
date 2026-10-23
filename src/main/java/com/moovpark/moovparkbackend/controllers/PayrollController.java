@@ -281,6 +281,46 @@ public class PayrollController {
         return payslipPdfResponse(service.payslipPdf(user, periodId, null, null, lang), periodId);
     }
 
+    @Operation(summary = "[SELF] Lương đã kiếm trong tháng và phần nhận trước được (giáo viên trả theo buổi)")
+    @GetMapping("/me/advance")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyAdvance> myAdvance(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.myAdvance(user));
+    }
+
+    @Operation(summary = "[SELF] Xin nhận trước phần lương đã kiếm")
+    @PostMapping("/me/advance")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyAdvance> requestAdvance(
+            @AuthenticationPrincipal User user,
+            @RequestBody(required = false) com.moovpark.moovparkbackend.dto.request.PayrollRequests.AdvanceRequest request) {
+        return ResponseEntity.ok(service.requestAdvance(user, request == null ? null : request.amount()));
+    }
+
+    // --- Ứng lương theo buổi: quản lý ---
+
+    @Operation(summary = "[MANAGER] Yêu cầu nhận lương trước của giáo viên")
+    @GetMapping("/advances")
+    public ResponseEntity<List<com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView>> listAdvances(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.listAdvances(user));
+    }
+
+    @Operation(summary = "[MANAGER] Ghi nhận đã chuyển khoản khoản ứng")
+    @PostMapping("/advances/{advanceId}/paid")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView> markAdvancePaid(
+            @AuthenticationPrincipal User user, @PathVariable Integer advanceId,
+            @Valid @RequestBody(required = false) com.moovpark.moovparkbackend.dto.request.PayrollRequests.AdvanceDecisionRequest request) {
+        return ResponseEntity.ok(service.decideAdvance(user, advanceId, true, request == null ? null : request.note()));
+    }
+
+    @Operation(summary = "[MANAGER] Từ chối yêu cầu ứng lương")
+    @PostMapping("/advances/{advanceId}/reject")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView> rejectAdvance(
+            @AuthenticationPrincipal User user, @PathVariable Integer advanceId,
+            @Valid @RequestBody(required = false) com.moovpark.moovparkbackend.dto.request.PayrollRequests.AdvanceDecisionRequest request) {
+        return ResponseEntity.ok(service.decideAdvance(user, advanceId, false, request == null ? null : request.note()));
+    }
+
     // --- Payslip: quản lý ---
 
     @Operation(summary = "[STAFF] Phiếu lương của tôi trong 1 kỳ (đường cũ, giữ cho client đã phát hành)")

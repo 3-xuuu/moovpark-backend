@@ -58,6 +58,10 @@ import java.util.Optional;
 @Slf4j
 public class AttendanceServiceImpl implements AttendanceService {
 
+    /** Giáo viên được check-in sớm tối đa ngần này phút trước giờ bắt đầu (khớp app: 30 phút). */
+    @org.springframework.beans.factory.annotation.Value("${app.attendance.teacher-checkin-early-minutes:30}")
+    private int checkInEarlyMinutes = 30;
+
     private final AttendanceRepository attendanceRepository;
     private final LeaveRequestRepository leaveRequestRepository;
     private final CheckInRepository checkInRepository;
@@ -241,18 +245,63 @@ public class AttendanceServiceImpl implements AttendanceService {
         ClassSchedule assignedSchedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
         assertAssignedTeacher(assignedSchedule, teacherId);
-        return checkInRepository.findByScheduleId(scheduleId)
-                .orElseGet(() -> {
-                    ClassSchedule schedule = scheduleRepository.findById(scheduleId)
-                            .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        CheckIn existing = existingCheckIn(scheduleId, teacherId);
+        if (existing != null) return existing;
+        assertWithinCheckInWindow(assignedSchedule);
+        return checkInRepository.save(CheckIn.builder()
+                .scheduleId(scheduleId)
+                .teacherId(teacherId)
+                .build());
+    }
 
-                    CheckIn checkIn = CheckIn.builder()
-                            .scheduleId(scheduleId)
-                            .teacherId(teacherId)
-                            .build();
+    @Override
+    @Transactional
+    public CheckIn teacherCheckOut(Integer scheduleId, Integer teacherId) {
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertAssignedTeacher(schedule, teacherId);
+        CheckIn checkIn = checkInRepository.findByScheduleId(scheduleId)
+                .filter(c -> teacherId.equals(c.getTeacherId()))
+                .orElseThrow(() -> new BusinessException("CHECKOUT_NEEDS_CHECKIN", "Check in before checking out."));
+        if (checkIn.getCheckOutTime() != null) return checkIn;
+        LocalDateTime now = clock.now(schedule.getPartnerId());
+        // Giờ check-in có thể do bản cũ của app ghi (giờ client): không để check-out sớm hơn check-in.
+        if (checkIn.getCheckInTime() != null && now.isBefore(checkIn.getCheckInTime())) {
+            now = checkIn.getCheckInTime();
+        }
+        checkIn.setCheckOutTime(now);
+        return checkInRepository.save(checkIn);
+    }
 
-                    return checkInRepository.save(checkIn);
-                });
+    /**
+     * Check-in đã có của buổi này, nếu là của CHÍNH giáo viên đang gọi (bấm lại thì idempotent). Của người khác thì báo lỗi,
+     * không trả lại dòng đó: trước đây giáo viên B nhận lại check-in của A như của mình, còn lương / phí Talent (so
+     * {@code teacherId}) thì không tính cho ai đúng.
+     */
+    private CheckIn existingCheckIn(Integer scheduleId, Integer teacherId) {
+        CheckIn existing = checkInRepository.findByScheduleId(scheduleId).orElse(null);
+        if (existing == null) return null;
+        if (!teacherId.equals(existing.getTeacherId())) {
+            throw new BusinessException("CHECKIN_ALREADY_RECORDED",
+                    "This session already has a check-in from another teacher. Ask the academic office.");
+        }
+        return existing;
+    }
+
+    /**
+     * Cửa sổ check-in ở máy chủ: từ {@code teacher-checkin-early-minutes} phút trước giờ bắt đầu tới hết giờ học (giờ trung tâm),
+     * khớp luật của app (isCheckinAllowed). Trước đây chỉ client kiểm nên gọi API trực tiếp là check-in được buổi bất kỳ,
+     * mà phí Talent và lương theo buổi dựa vào check-in. Quên check-in thì học vụ xác nhận thủ công (PayrollSessionService).
+     */
+    private void assertWithinCheckInWindow(ClassSchedule schedule) {
+        if (schedule.getDate() == null || schedule.getStartTime() == null) return;
+        LocalDateTime now = clock.now(schedule.getPartnerId());
+        LocalDateTime opensAt = LocalDateTime.of(schedule.getDate(), schedule.getStartTime()).minusMinutes(checkInEarlyMinutes);
+        LocalDateTime closesAt = schedule.getEndTime() == null ? null : LocalDateTime.of(schedule.getDate(), schedule.getEndTime());
+        if (now.isBefore(opensAt) || (closesAt != null && now.isAfter(closesAt))) {
+            throw new BusinessException("CHECKIN_WINDOW_CLOSED",
+                    "Check-in is only open from " + checkInEarlyMinutes + " minutes before the session until it ends.");
+        }
     }
 
     /**
@@ -550,15 +599,14 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional
     public CheckIn teacherCheckInWithPhoto(Integer scheduleId, Integer teacherId,
                                            LocalDateTime checkInTime, MultipartFile photo) {
-        // WHY check idempotent: giữ nguyên rule của teacherCheckIn — mỗi schedule
-        //   chỉ 1 check-in, tránh duplicate record khi user bấm nhiều lần.
-        Optional<CheckIn> existing = checkInRepository.findByScheduleId(scheduleId);
-        if (existing.isPresent()) {
-            return existing.get();
-        }
-
-        scheduleRepository.findById(scheduleId)
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        // Trước đây endpoint này không kiểm đúng giáo viên được xếp lịch nên giáo viên nào cũng check-in được buổi của người khác.
+        assertAssignedTeacher(schedule, teacherId);
+        // WHY check idempotent: mỗi schedule chỉ 1 check-in (UNIQUE ở DB), bấm nhiều lần trả lại chính dòng của mình.
+        CheckIn existing = existingCheckIn(scheduleId, teacherId);
+        if (existing != null) return existing;
+        assertWithinCheckInWindow(schedule);
 
         String photoUrl = null;
         if (photo != null && !photo.isEmpty()) {
@@ -569,7 +617,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         CheckIn checkIn = CheckIn.builder()
                 .scheduleId(scheduleId)
                 .teacherId(teacherId)
-                .checkInTime(checkInTime != null ? checkInTime : LocalDateTime.now())
+                // Giờ do máy chủ ghi theo múi giờ trung tâm; giờ client gửi không còn được tin (phí và lương dựa vào đây).
+                .checkInTime(clock.now(schedule.getPartnerId()))
                 .photoUrl(photoUrl)
                 .build();
 

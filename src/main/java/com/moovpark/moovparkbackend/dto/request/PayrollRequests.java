@@ -91,4 +91,10 @@ public class PayrollRequests {
     public record SetRenewalCommissionRequest(
             @NotNull BigDecimal percent
     ) {}
+
+    /** Xin nhận trước; {@code amount} null = toàn bộ phần còn xin được. */
+    public record AdvanceRequest(BigDecimal amount) {}
+
+    /** Trung tâm ghi nhận đã chuyển khoản hoặc từ chối; ghi chú tuỳ chọn (mã giao dịch, lý do). */
+    public record AdvanceDecisionRequest(@jakarta.validation.constraints.Size(max = 500) String note) {}
 }

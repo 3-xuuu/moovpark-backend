@@ -153,6 +153,23 @@ app:
     customer-funds-enabled: ${APP_POINTS_CUSTOMER_FUNDS_ENABLED:false}
     terms-version: ${APP_POINTS_TERMS_VERSION:2026-10-19}
 
+  # Vi phi Talent (nap truoc, KHONG hoan tien): cung loai rui ro phap ly voi vi diem (ND 52/2024), nen mac dinh TAT.
+  # Tat = khong nhan tien nap, khong tinh phi, khong khoa giao gia su (Hired). Chi bat (true) sau y kien luat su;
+  # xem TalentWalletPolicy va docs/TALENT_CREDITS_TRD_REVIEW.md muc 8.
+  talent-wallet:
+    enabled: ${APP_TALENT_WALLET_ENABLED:false}
+    terms-version: ${APP_TALENT_WALLET_TERMS_VERSION:2026-10-22}
+    fee-rate-bps: ${APP_TALENT_WALLET_FEE_RATE_BPS:500}
+    # So thang tinh phi ke tu ngay giao lop; 0 = khong han. Mac dinh 12 thang (chi ap cho lan giao lop moi).
+    fee-months: ${APP_TALENT_WALLET_FEE_MONTHS:12}
+    # Han muc nap (don vi nho nhat: dong VND / cent USD) va nguong nhac so du thap. Nguong nhac < muc nap toi thieu.
+    topup-min-vnd: ${APP_TALENT_WALLET_TOPUP_MIN_VND:200000}
+    topup-max-vnd: ${APP_TALENT_WALLET_TOPUP_MAX_VND:10000000}
+    topup-min-usd-cents: ${APP_TALENT_WALLET_TOPUP_MIN_USD_CENTS:1000}
+    topup-max-usd-cents: ${APP_TALENT_WALLET_TOPUP_MAX_USD_CENTS:50000}
+    low-balance-vnd: ${APP_TALENT_WALLET_LOW_BALANCE_VND:100000}
+    low-balance-usd-cents: ${APP_TALENT_WALLET_LOW_BALANCE_USD_CENTS:500}
+
   # Web chinh — dung dung link trong mail affiliate (link gioi thieu /r/CODE +
   # trang dang nhap /affiliate). Default prod vi mail chi gui that o prod;
   # dev override qua env neu can test link localhost.

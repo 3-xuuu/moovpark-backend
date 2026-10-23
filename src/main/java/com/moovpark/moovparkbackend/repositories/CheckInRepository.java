@@ -31,6 +31,33 @@ public interface CheckInRepository extends JpaRepository<CheckIn, Integer> {
      * Java vẫn rẻ hơn nhiều so với gọi {@code existsByScheduleId} từng buổi như
      * code cũ.</p>
      */
+    /** Một lần check-in kèm bối cảnh buổi học, cho màn trung tâm xem từng lần check-in (ảnh, giờ). */
+    interface CheckInDetailRow {
+        Integer getId();
+        Integer getScheduleId();
+        Integer getTeacherId();
+        Integer getClassId();
+        LocalDateTime getCheckInTime();
+        LocalDateTime getCheckOutTime();
+        String getPhotoUrl();
+        LocalDate getSessionDate();
+        LocalTime getStartTime();
+    }
+
+    /** Check-in trong khoảng ngày của các lớp thuộc {@code partnerIds}, mới nhất trước. */
+    @Query("""
+            SELECT c.id AS id, c.scheduleId AS scheduleId, c.teacherId AS teacherId, s.classId AS classId,
+                   c.checkInTime AS checkInTime, c.checkOutTime AS checkOutTime, c.photoUrl AS photoUrl, s.date AS sessionDate, s.startTime AS startTime
+            FROM CheckIn c
+            JOIN c.schedule s
+            WHERE s.date >= :from AND s.date <= :to
+              AND s.classId IN (SELECT cl.id FROM ClassEntity cl WHERE cl.partnerId IN :partnerIds)
+            ORDER BY s.date DESC, s.startTime DESC, c.id DESC
+            """)
+    List<CheckInDetailRow> findDetailsInRange(@Param("partnerIds") java.util.Collection<Integer> partnerIds,
+                                              @Param("from") LocalDate from, @Param("to") LocalDate to,
+                                              org.springframework.data.domain.Pageable page);
+
     interface TeacherCheckInRow {
         Integer getTeacherId();
         Integer getScheduleId();

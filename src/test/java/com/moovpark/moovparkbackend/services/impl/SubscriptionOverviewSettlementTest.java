@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -48,7 +50,8 @@ class SubscriptionOverviewSettlementTest {
                 mock(TenantService.class), mock(ApplicationEventPublisher.class), converter,
                 mock(PromoService.class), mock(AffiliateService.class),
                 mock(AiAddonSubscriptionRepository.class), mock(AiCreditTopUpGrantRepository.class),
-                mock(FlexibleAddonService.class), resolver);
+                mock(FlexibleAddonService.class), resolver,
+                mock(TalentWalletPolicy.class), mock(TalentWalletService.class));
     }
 
     private void partner(int id, String country) {

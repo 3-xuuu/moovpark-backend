@@ -87,6 +87,16 @@ public class AttendanceReportController {
         return ResponseEntity.ok(service.byTeacher(user, range[0], range[1]));
     }
 
+    @Operation(summary = "[WEB] Từng lần check-in của giáo viên (giờ, ảnh) trong khoảng ngày")
+    @GetMapping("/teacher-checkins")
+    public ResponseEntity<java.util.List<TeacherCheckInDetail>> teacherCheckIns(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        LocalDate[] range = defaultRange(fromDate, toDate);
+        return ResponseEntity.ok(service.teacherCheckIns(user, range[0], range[1]));
+    }
+
     @Operation(summary = "[WEB] Xu hướng chuyên cần theo ngày (cho biểu đồ)")
     @GetMapping("/daily-trend")
     public ResponseEntity<DailyTrendResult> dailyTrend(

@@ -98,7 +98,8 @@ public class JobApplicationController {
             @RequestBody(required = false) HireRequest request,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(jobApplicationService.hire(jobPostId, applicationId, getPartnerId(user),
-                request == null ? null : request.staffRoleOverride(), isOwner(user)));
+                request == null ? null : request.staffRoleOverride(), isOwner(user),
+                request == null ? null : request.classId(), request == null ? null : request.teacherPayPerSession()));
     }
 
     private Integer getPartnerId(User user) {

@@ -216,6 +216,25 @@ public class PaymentServiceImpl implements PaymentService {
         return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
     }
 
+    @Override
+    @Transactional
+    public CheckoutResult initTalentWalletCheckout(Integer partnerId, long amount,
+                                                   com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoiceInfo,
+                                                   BigDecimal quotedFxRate, String clientIp) {
+        Partner partner = loadPartner(partnerId);
+        PaymentGateway gateway = gatewayResolver.resolveFor(partner);
+        String orderId = generateOrderId("TWL", partnerId);
+        CheckoutPreparation prep = subscriptionService.prepareTalentWalletCheckout(partner, amount, orderId, invoiceInfo);
+        prep = prepareForGateway(gateway, prep, quotedFxRate);
+        invoiceRepository.save(prep.invoice());
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
+        persistProviderOrderRef(prep, initResult);
+        auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
+        log.info("Talent wallet checkout initialized: orderId={}, provider={}, amount={} {}",
+                orderId, gateway.provider(), prep.amount(), prep.currency());
+        return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // CALLBACK / IPN
     // ──────────────────────────────────────────────────────────────────────────

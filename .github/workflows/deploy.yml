@@ -1,6 +1,8 @@
 name: Build and Deploy to Docker Hub & VPS
 
 on:
+  # Chay tay tu tab Actions (vd: redeploy sau khi doi secrets/VPS) ma khong can commit.
+  workflow_dispatch:
   push:
     branches: [ "main" ]
     # Đợt C #1: đổi tài liệu thuần (docs/security/ROLE-FIX-LOG.md liên tục cập nhật

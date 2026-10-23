@@ -427,7 +427,7 @@ public class Endpoints {
      * viên thì phải nhận được phiếu lương của mình. Mở riêng prefix {@code /me/**}
      * thay vì nới cả nhóm: không có endpoint quản trị nào lọt theo.</p>
      *
-     * <p>PHẢI đăng ký TRƯỚC STAFF_ONLY_ROUTES trong SecurityConfig — requestMatchers
+     * <p>PHẢI đăng ký TRƯỚC STAFF_ROUTES trong SecurityConfig — requestMatchers
      * xét theo thứ tự, để sau sẽ bị {@code /api/partner/payroll/**} nuốt.</p>
      */
     public static final String[] PAYROLL_SELF_ROUTES = {
@@ -549,6 +549,14 @@ public class Endpoints {
     // CENTER/COMPLEX/PARTNER — tự xem audit log (vết thao tác ghi) của tenant mình.
     public static final String[] AUDIT_LOG_ROUTES = {
             "/api/partner/audit-logs", "/api/partner/audit-logs/**",
+    };
+
+    // CENTER/COMPLEX (chủ trung tâm gốc) — ví phí Talent: số dư và sổ. Nạp tiền đi qua PAYMENT_CHECKOUT_ROUTES. Controller còn
+    // tự chặn chi nhánh / staff (cần owner ở node gốc).
+    public static final String[] TALENT_WALLET_ROUTES = {
+            "/api/partner/talent-wallet", "/api/partner/talent-wallet/**",
+            // Gia sư Talent đang giao lớp: xem và kết thúc hợp tác (cùng chủ trung tâm gốc với ví).
+            "/api/partner/talent-placements", "/api/partner/talent-placements/**",
     };
 
     // CENTER/COMPLEX/PARTNER — duyệt/từ chối yêu cầu "Right to be Forgotten" của tenant mình.

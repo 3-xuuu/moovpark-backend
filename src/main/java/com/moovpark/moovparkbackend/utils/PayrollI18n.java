@@ -23,7 +23,7 @@ public final class PayrollI18n {
         SEC_STAFF_INFO, LBL_FULL_NAME, LBL_POSITION, LBL_EMAIL, LBL_PHONE,
         SEC_ITEMS, COL_ITEM, COL_TYPE, COL_NOTE, COL_AMOUNT,
         GRP_EARNINGS, GRP_DEDUCTIONS, TOTAL_EARNINGS, TOTAL_DEDUCTIONS, NET_PAY, EMPTY_GROUP,
-        ITEM_BASE, ITEM_ALLOWANCE, ITEM_COMMISSION, ITEM_BONUS, ITEM_DEDUCTION, ITEM_ADJUSTMENT,
+        ITEM_BASE, ITEM_ALLOWANCE, ITEM_COMMISSION, ITEM_BONUS, ITEM_DEDUCTION, ITEM_ADJUSTMENT, ITEM_PAY_ADVANCE,
         STATUS_DRAFT, STATUS_LOCKED, STATUS_APPROVED, STATUS_PAID,
         SIGN_PREPARER, SIGN_RECEIVER, SIGN_HINT, FOOTER, PHONE_PREFIX
     }
@@ -73,6 +73,7 @@ public final class PayrollI18n {
         reg(Key.ITEM_BONUS, "Thưởng", "Bonus", "奖金", "โบนัส", "Bonus", "Bonus");
         reg(Key.ITEM_DEDUCTION, "Khấu trừ", "Deduction", "扣款", "รายการหัก", "Potongan", "Potongan");
         reg(Key.ITEM_ADJUSTMENT, "Điều chỉnh", "Adjustment", "调整", "การปรับปรุง", "Penyesuaian", "Pelarasan");
+        reg(Key.ITEM_PAY_ADVANCE, "Đã ứng trước", "Paid in advance", "已预支", "เบิกล่วงหน้าแล้ว", "Sudah dibayar di muka", "Telah didahulukan");
 
         reg(Key.STATUS_DRAFT, "Nháp", "Draft", "草稿", "ฉบับร่าง", "Draf", "Draf");
         reg(Key.STATUS_LOCKED, "Đã khoá", "Locked", "已锁定", "ล็อกแล้ว", "Terkunci", "Dikunci");
@@ -114,6 +115,7 @@ public final class PayrollI18n {
         regFrEs(Key.ITEM_BONUS, "Prime", "Bonificación");
         regFrEs(Key.ITEM_DEDUCTION, "Retenue", "Deducción");
         regFrEs(Key.ITEM_ADJUSTMENT, "Ajustement", "Ajuste");
+        regFrEs(Key.ITEM_PAY_ADVANCE, "Déjà avancé", "Ya adelantado");
         regFrEs(Key.STATUS_DRAFT, "Brouillon", "Borrador");
         regFrEs(Key.STATUS_LOCKED, "Verrouillé", "Bloqueado");
         regFrEs(Key.STATUS_APPROVED, "Approuvé", "Aprobado");

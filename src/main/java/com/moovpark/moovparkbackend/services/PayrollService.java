@@ -42,6 +42,15 @@ public interface PayrollService {
 
     CompensationView setCompensation(User caller, SetCompensationRequest request);
 
+    /**
+     * Mở hợp đồng lương THEO BUỔI cho giáo viên vừa được tuyển (Hired), ký với trung tâm gốc, hiệu lực từ hôm nay. Không ghi đè:
+     * giáo viên đã có hợp đồng mở với trung tâm thì giữ nguyên (kế toán đổi ở màn lương). Việc kiểm quyền người gọi do bên gọi lo
+     * (Hired chỉ chủ trung tâm được nhập mức lương), khác {@link #setCompensation} yêu cầu quyền quản lý lương.
+     *
+     * @return true nếu đã tạo hợp đồng mới, false nếu giáo viên đã có hợp đồng mở
+     */
+    boolean openTeacherContract(Integer rootId, Integer teacherId, java.math.BigDecimal ratePerSession);
+
     List<CompensationView> compensationHistory(User caller, Integer staffId, PayrollSubjectType subjectType);
 
     /** Hợp đồng đang áp dụng của mọi staff trong tầm nhìn của caller. */
@@ -126,4 +135,17 @@ public interface PayrollService {
     Payslip staffPayslip(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType);
 
     byte[] payslipPdf(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType, String lang);
+
+    /** Phần lương đã kiếm trong tháng của giáo viên trả theo buổi đang đăng nhập và phần còn xin nhận trước được. */
+    com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyAdvance myAdvance(User caller);
+
+    /** Giáo viên xin nhận trước; {@code amount} null = toàn bộ phần còn xin được. Trung tâm tự chuyển khoản. */
+    com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyAdvance requestAdvance(User caller, java.math.BigDecimal amount);
+
+    /** Yêu cầu ứng lương thuộc các đơn vị người gọi quản lương. */
+    List<com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView> listAdvances(User caller);
+
+    /** Ghi nhận đã chuyển khoản ({@code paid}) hoặc từ chối một yêu cầu đang chờ. */
+    com.moovpark.moovparkbackend.dto.response.PayrollResponses.AdvanceView decideAdvance(User caller, Integer advanceId,
+                                                                                         boolean paid, String note);
 }

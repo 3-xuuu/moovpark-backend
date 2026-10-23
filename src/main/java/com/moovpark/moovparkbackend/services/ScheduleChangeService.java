@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.ClassScheduleLesson;
@@ -53,6 +54,7 @@ public class ScheduleChangeService {
     private final HolidayCalendarService holidayCalendar;
     private final MakeupService makeupService;
     private final EnrollmentNotifier notifier;
+    private final TalentWalletService talentWalletService;
     private final NotificationService notificationService;
 
     /** Giá trị của buổi trước khi sửa, để so sánh và thông báo. */
@@ -69,6 +71,8 @@ public class ScheduleChangeService {
      */
     @Transactional
     public Optional<ClassSchedule> onCancelled(ClassSchedule cancelled) {
+        // Buổi đã bị tính phí Talent rồi mới huỷ: trả phí về ví (không có phí thì không làm gì). Không hoàn ra tiền mặt.
+        talentWalletService.reverseFee(cancelled.getId());
         ClassEntity clazz = classRepository.findById(cancelled.getClassId()).orElse(null);
         if (clazz == null) return Optional.empty();
         Integer rootId = rootOf(clazz);
@@ -106,6 +110,7 @@ public class ScheduleChangeService {
                     saved.getDate(), saved.getStartTime(), saved.getEndTime());
         }
         if (teacherChanged) {
+            talentWalletService.reverseFeeIfTeacherChanged(saved.getId(), saved.getTeacherId());
             notifyTeacher(saved.getTeacherId(), rootId, ParentNotificationI18n.Key.SCHEDULE_CHANGED_TITLE,
                     ParentNotificationI18n.Key.SCHEDULE_TEACHER_ASSIGNED_BODY, clazz.getClassName(), saved.getDate(),
                     saved.getStartTime());
