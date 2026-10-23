@@ -27,7 +27,8 @@ public class TalentPlacement extends BaseEntity {
     @Column(name = "teacher_id", nullable = false)
     private Integer teacherId;
 
-    @Column(name = "class_id", nullable = false)
+    /** Lớp giao lúc Hired; null = Hired chưa giao lớp. Phí không phụ thuộc lớp này (xem TalentFeeSweepJob). */
+    @Column(name = "class_id")
     private Integer classId;
 
     @Column(name = "job_application_id")

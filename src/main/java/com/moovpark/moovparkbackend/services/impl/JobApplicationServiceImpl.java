@@ -78,6 +78,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final FlexibleAddonService flexibleAddonService;
     private final TalentWalletGuard talentWalletGuard;
     private final TalentPlacementService talentPlacementService;
+    private final com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy talentWalletPolicy;
     private final PayrollService payrollService;
 
     /**
@@ -354,15 +355,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         // Người đã làm ở trung tâm trước khi ứng tuyển thì không do Talent mang tới: không tính phí, không cần số dư.
         boolean existingMember = isExistingMember(profile, hiringPartnerId);
-        Long feeBase = null;
-        if (classId != null) {
-            if (existingMember) {
-                throw new BusinessException("TALENT_EXISTING_TEACHER",
-                        "This person already works at your center, so no Talent fee applies. Assign the class from the class page.");
-            }
-            // Phí tính trên lương gia sư mỗi buổi, mà lương chỉ chủ trung tâm được đặt.
-            if (!callerIsOwner) throw new ForbiddenException("Only the school owner can assign a class with the tutor's pay.");
-            feeBase = talentPlacementService.feeBaseFromPay(hiringRootId, teacherPayPerSession);
+        if (classId != null && existingMember) {
+            throw new BusinessException("TALENT_EXISTING_TEACHER",
+                    "This person already works at your center, so no Talent fee applies. Assign the class from the class page.");
         }
         // Ví phí Talent hết số dư thì không giao thêm gia sư mới từ Talent (Kanban và lớp đang chạy không bị chặn).
         if (!existingMember) talentWalletGuard.assertCanSpend(hiringRootId);
@@ -390,6 +385,23 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                     "Only the school owner can grant the role " + effectiveStaffRole + ". Please ask the school owner to approve this application.");
         }
         UserRole newUserRole = isTeacherHire ? UserRole.TEACHER : mapStaffRoleToUserRole(effectiveStaffRole);
+
+        // Gia sư do Talent mang tới (ví đang bật): mọi lần Hired đều mở placement, kể cả khi chưa giao lớp, để phí đi theo gia sư ở
+        // mọi lớp trung tâm xếp sau này. Căn cứ phí là lương mỗi buổi, mà lương chỉ chủ trung tâm đặt, nên Hired gia sư Talent phải
+        // do chủ trung tâm làm và bắt buộc nhập lương. Kiểm tra trước khi tạo tài khoản để lỗi không để lại tài khoản thừa.
+        boolean chargeable = isTeacherHire && !existingMember && talentWalletPolicy.isEnabled();
+        Long feeBase = null;
+        if (chargeable) {
+            if (!callerIsOwner) {
+                throw new ForbiddenException("Only the school owner can hire a Talent tutor: the MoovPark fee is a share of the "
+                        + "pay per session the owner sets.");
+            }
+            feeBase = talentPlacementService.feeBaseFromPay(hiringRootId, teacherPayPerSession);
+        } else if (classId != null) {
+            if (!isTeacherHire) throw new BusinessException("Only tutor hires can be assigned to a class.");
+            // Ví tắt: không có nơi tính phí nên không giao lớp qua Talent (báo đúng lỗi cầu chì pháp lý).
+            talentWalletPolicy.assertTopUpAllowed();
+        }
 
         boolean createdNewAccount;
         User user;
@@ -429,10 +441,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         }
 
         Integer placementId = null;
-        if (classId != null) {
-            if (!isTeacherHire) {
-                throw new BusinessException("Only tutor hires can be assigned to a class.");
-            }
+        if (chargeable) {
             var teacher = teacherRepository.findByUserId(user.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
             placementId = talentPlacementService.place(hiringRootId, teacher, classId, feeBase, applicationId).getId();

@@ -1,8 +1,6 @@
 package com.moovpark.moovparkbackend.services.talentwallet;
 
-import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.TalentPlacement;
-import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.TalentPlacementRepository;
 import com.moovpark.moovparkbackend.services.TenantClock;
 import lombok.RequiredArgsConstructor;
@@ -29,11 +27,10 @@ import java.util.List;
 @Slf4j
 public class TalentFeeSweepJob {
 
-    /** Placement vừa kết thúc vẫn được quét thêm ngần này ngày để bắt nốt buổi cuối. */
+    /** Placement vừa hết thời hạn tính phí vẫn được quét thêm ngần này ngày để bắt nốt buổi cuối. */
     private static final int ENDED_GRACE_DAYS = 14;
 
     private final TalentPlacementRepository placementRepository;
-    private final ClassRepository classRepository;
     private final TalentWalletService walletService;
     private final TalentWalletPolicy policy;
     private final TenantClock clock;
@@ -48,8 +45,7 @@ public class TalentFeeSweepJob {
     /** @return số buổi vừa bị tính phí */
     public int sweep() {
         int charged = 0;
-        for (TalentPlacement placement : placementRepository.findSweepable(
-                LocalDateTime.now().minusDays(ENDED_GRACE_DAYS))) {
+        for (TalentPlacement placement : placementRepository.findSweepable(LocalDate.now().minusDays(ENDED_GRACE_DAYS))) {
             try {
                 charged += sweepPlacement(placement);
             } catch (Exception ex) {
@@ -60,20 +56,15 @@ public class TalentFeeSweepJob {
     }
 
     private int sweepPlacement(TalentPlacement placement) {
-        ClassEntity clazz = classRepository.findById(placement.getClassId()).orElse(null);
-        if (clazz == null) return 0;
-        // Giờ "hiện tại" theo múi giờ của lớp (chi nhánh có thể khác nước với trụ sở).
-        LocalDateTime now = clock.now(clazz.getPartnerId());
+        // Giờ "hiện tại" theo múi giờ của trung tâm gốc. Phí đi theo gia sư: kết thúc hợp tác không chặn phí, chỉ thời hạn tính phí.
+        LocalDateTime now = clock.now(placement.getRootPartnerId());
         LocalDate today = now.toLocalDate();
         LocalDate to = placement.getValidTo() != null && placement.getValidTo().isBefore(today)
                 ? placement.getValidTo() : today;
-        if (placement.getEndedAt() != null && placement.getEndedAt().toLocalDate().isBefore(to)) {
-            to = placement.getEndedAt().toLocalDate();
-        }
         if (to.isBefore(placement.getValidFrom())) return 0;
 
         List<Integer> scheduleIds = placementRepository.findUnchargedTaughtScheduleIds(
-                placement.getClassId(), placement.getTeacherId(), placement.getValidFrom(), to, today,
+                placement.getRootPartnerId(), placement.getTeacherId(), placement.getValidFrom(), to, today,
                 now.toLocalTime().withNano(0));
         int charged = 0;
         for (Integer scheduleId : scheduleIds) {

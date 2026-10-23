@@ -22,9 +22,13 @@ public interface TalentPlacementRepository extends JpaRepository<TalentPlacement
     /** Mọi placement của trung tâm gốc, mới nhất trước — màn "gia sư Talent đang giao lớp". */
     List<TalentPlacement> findByRootPartnerIdOrderByIdDesc(Integer rootPartnerId);
 
-    /** Placement còn hiệu lực hoặc vừa kết thúc gần đây (còn buổi chưa quét phí): đầu vào của job tính phí. */
-    @Query("SELECT p FROM TalentPlacement p WHERE p.endedAt IS NULL OR p.endedAt >= :cutoff ORDER BY p.id")
-    List<TalentPlacement> findSweepable(@Param("cutoff") LocalDateTime cutoff);
+    /**
+     * Placement còn trong thời hạn tính phí (hoặc vừa hết, còn buổi chưa quét): đầu vào của job tính phí. Kết thúc hợp tác không loại
+     * placement ra — phí đi theo gia sư, gia sư còn dạy ở trung tâm thì còn bị tính. Mới nhất trước: gia sư được tuyển lại thì
+     * mức lương mới nhất làm căn cứ.
+     */
+    @Query("SELECT p FROM TalentPlacement p WHERE p.validTo IS NULL OR p.validTo >= :cutoff ORDER BY p.id DESC")
+    List<TalentPlacement> findSweepable(@Param("cutoff") LocalDate cutoff);
 
     /** Placement đang bao một buổi của lớp tại ngày học (huỷ buổi → tìm phí cần đảo). */
     @Query("""
@@ -37,13 +41,16 @@ public interface TalentPlacementRepository extends JpaRepository<TalentPlacement
                                        @Param("date") LocalDate date);
 
     /**
-     * Buổi của placement đã dạy xong mà chưa có dòng phí: đã kết thúc (theo giờ trung tâm), chưa huỷ, do đúng gia sư của placement dạy
-     * và gia sư đã check-in chính buổi đó. Chặt hơn cố ý: không có check-in thì trung tâm không thể né phí bằng cách bỏ qua điểm
-     * danh, và không tính nhầm buổi gia sư vắng. (Khi có xác nhận buổi thủ công của học vụ, định nghĩa này sẽ nới theo lương.)
+     * Buổi gia sư Talent đã dạy xong mà chưa có dòng phí, ở BẤT KỲ lớp nào của trung tâm gốc (trụ sở hoặc chi nhánh): đã kết
+     * thúc (theo giờ trung tâm), chưa huỷ, và gia sư đã check-in chính buổi đó. Không lọc theo lớp được giao: trung tâm không
+     * né phí được bằng cách Hired không chọn lớp rồi tự xếp lớp, hay kết thúc hợp tác rồi xếp lớp khác. Không có check-in thì
+     * không tính, để không tính nhầm buổi gia sư vắng.
      */
     @Query("""
             SELECT s.id FROM ClassSchedule s
-            WHERE s.classId = :classId
+            WHERE s.classId IN (SELECT c.id FROM ClassEntity c
+                                WHERE c.partnerId = :rootId
+                                   OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
               AND s.teacherId = :teacherId
               AND s.date >= :from AND s.date <= :to
               AND (s.date < :today OR (s.date = :today AND s.endTime <= :nowTime))
@@ -54,7 +61,7 @@ public interface TalentPlacementRepository extends JpaRepository<TalentPlacement
                                 AND l.entryType = com.moovpark.moovparkbackend.models.enums.TalentWalletEntryType.FEE)
             ORDER BY s.date, s.id
             """)
-    List<Integer> findUnchargedTaughtScheduleIds(@Param("classId") Integer classId, @Param("teacherId") Integer teacherId,
+    List<Integer> findUnchargedTaughtScheduleIds(@Param("rootId") Integer rootId, @Param("teacherId") Integer teacherId,
                                                  @Param("from") LocalDate from, @Param("to") LocalDate to,
                                                  @Param("today") LocalDate today, @Param("nowTime") LocalTime nowTime);
 }

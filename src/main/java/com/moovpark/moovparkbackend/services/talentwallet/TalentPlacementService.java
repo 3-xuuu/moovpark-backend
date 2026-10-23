@@ -78,6 +78,11 @@ public class TalentPlacementService {
         if (sessionFee <= 0) {
             throw new BusinessException("TALENT_PAY_REQUIRED", "Enter the tutor's pay per session (greater than 0) for the class.");
         }
+        // Không giao lớp: vẫn mở placement để phí đi theo gia sư ở mọi lớp trung tâm tự xếp sau này.
+        if (classId == null) {
+            LocalDate today = clock.today(rootId);
+            return savePlacement(rootId, teacher, null, sessionFee, jobApplicationId, today);
+        }
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: #" + classId));
         Integer classRoot = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
@@ -105,6 +110,11 @@ public class TalentPlacementService {
             scheduleRepository.save(s);
         }
 
+        return savePlacement(rootId, teacher, classId, sessionFee, jobApplicationId, today);
+    }
+
+    private TalentPlacement savePlacement(Integer rootId, Teacher teacher, Integer classId, long sessionFee,
+                                          Integer jobApplicationId, LocalDate today) {
         String currency = walletService.getOrCreate(rootId).getCurrencyCode();
         TalentPlacement placement = placementRepository.save(TalentPlacement.builder()
                 .rootPartnerId(rootId).teacherId(teacher.getId()).classId(classId).jobApplicationId(jobApplicationId)
@@ -127,7 +137,8 @@ public class TalentPlacementService {
         return placementRepository.findByRootPartnerIdOrderByIdDesc(rootId).stream().map(p -> new PlacementRow(
                 p.getId(), p.getTeacherId(),
                 teacherRepository.findById(p.getTeacherId()).map(Teacher::getFullName).orElse(null),
-                p.getClassId(), classRepository.findById(p.getClassId()).map(ClassEntity::getClassName).orElse(null),
+                p.getClassId(),
+                p.getClassId() == null ? null : classRepository.findById(p.getClassId()).map(ClassEntity::getClassName).orElse(null),
                 p.getSessionFee(), p.getCurrencyCode(), p.getFeeRateBps(), p.getValidFrom(), p.getValidTo(),
                 p.getEndedAt())).toList();
     }
@@ -143,8 +154,9 @@ public class TalentPlacementService {
                 .orElseThrow(() -> new ResourceNotFoundException("Placement not found: #" + placementId));
         if (placement.getEndedAt() != null) return placement;
 
-        ClassEntity clazz = classRepository.findById(placement.getClassId()).orElse(null);
-        LocalDate today = clazz != null ? clock.today(clazz.getPartnerId()) : LocalDate.now();
+        // Kết thúc hợp tác = gỡ gia sư khỏi lớp đã giao qua Talent. KHÔNG chặn phí: phí đi theo gia sư, gia sư còn dạy lớp khác ở
+        // trung tâm trong thời hạn tính phí thì vẫn bị tính.
+        ClassEntity clazz = placement.getClassId() == null ? null : classRepository.findById(placement.getClassId()).orElse(null);
         if (clazz != null) {
             // Chỉ gỡ khi gia sư vẫn là chủ nhiệm: lớp đã đổi người khác thì không đụng.
             if (placement.getTeacherId().equals(clazz.getTeacherId())) {
@@ -163,7 +175,6 @@ public class TalentPlacementService {
             }
         }
         placement.setEndedAt(LocalDateTime.now());
-        if (placement.getValidTo() == null) placement.setValidTo(today);
         log.info("Talent placement ended: placement={}, teacher={}, class={}", placementId, placement.getTeacherId(),
                 placement.getClassId());
         return placementRepository.save(placement);

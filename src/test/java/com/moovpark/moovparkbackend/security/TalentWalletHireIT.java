@@ -57,6 +57,9 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     @Autowired com.moovpark.moovparkbackend.services.SubscriptionService subscriptions;
     @Autowired com.moovpark.moovparkbackend.repositories.StaffCompensationRepository compensations;
     @Autowired com.moovpark.moovparkbackend.services.PayrollService payroll;
+    @Autowired com.moovpark.moovparkbackend.services.talentwallet.TalentFeeSweepJob sweep;
+    @Autowired com.moovpark.moovparkbackend.services.talentwallet.TalentPlacementService placements;
+    @Autowired com.moovpark.moovparkbackend.repositories.TalentWalletLedgerRepository ledgerRepository;
 
     @BeforeEach
     void enable() {
@@ -129,7 +132,8 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
 
         topUp(root, 500_000);
 
-        assertThat(hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, null).userId()).isNotNull();
+        assertThat(hiring.hire(open.getId(), application.getId(), root.getId(), null, true, null, new BigDecimal("200000")).userId())
+                .isNotNull();
     }
 
     @Test
@@ -238,8 +242,8 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         JobPost postB = postOf(centerB, category, JobPostStatus.PUBLISHED);
         JobApplication application = apply(postB, profile);
 
-        assertThatThrownBy(() -> hiring.hire(postB.getId(), application.getId(), centerB.getId(), null, true, null, null))
-                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> hiring.hire(postB.getId(), application.getId(), centerB.getId(), null, true, null,
+                new BigDecimal("200000"))).isInstanceOf(BusinessException.class);
 
         Teacher untouched = teacherRepository.findById(teacherAId).orElseThrow();
         assertThat(untouched.getRootTenantId()).isEqualTo(centerA.getId());
@@ -273,6 +277,59 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         assertThat(compensations.findBySubjectTypeAndStaffIdAndPartnerIdInAndEffectiveToIsNull(
                 com.moovpark.moovparkbackend.models.enums.PayrollSubjectType.TEACHER, teacher.getId(), java.util.List.of(root.getId())))
                 .extracting(c -> c.getBaseAmount().intValue()).containsExactly(150000);
+    }
+
+    @Test
+    @DisplayName("Hired gia sư Talent không chọn lớp: vẫn mở placement, buổi gia sư dạy ở lớp trung tâm tự xếp vẫn bị tính phí")
+    void hireWithoutAClassStillChargesSessionsTheCenterAssignsLater() {
+        Partner root = vnCenter();
+        topUp(root, 500_000);
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        var result = hiring.hire(post.getId(), apply(post, profile()).getId(), root.getId(), null, true, null,
+                new BigDecimal("200000"));
+
+        var placement = placementRepository.findById(result.placementId()).orElseThrow();
+        assertThat(placement.getClassId()).isNull();
+        Integer teacherId = teacherRepository.findByUserId(result.userId()).orElseThrow().getId();
+        var session = taughtSession(classOf(branchOf(root, "b" + uid())), teacherId, root);
+
+        sweep.sweep();
+
+        assertThat(ledgerRepository.findByIdempotencyKey("fee-" + session.getId()))
+                .hasValueSatisfying(l -> assertThat(l.getAmount()).isEqualTo(-10_000));
+    }
+
+    @Test
+    @DisplayName("Kết thúc hợp tác chỉ gỡ khỏi lớp đã giao; gia sư còn dạy lớp khác ở trung tâm thì vẫn bị tính phí")
+    void endingAPlacementDoesNotStopFeesOnOtherClasses() {
+        Partner root = vnCenter();
+        topUp(root, 500_000);
+        ClassEntity assigned = classOf(root);
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        var result = hiring.hire(post.getId(), apply(post, profile()).getId(), root.getId(), null, true, assigned.getId(),
+                new BigDecimal("200000"));
+        placements.end(root.getId(), result.placementId());
+
+        Integer teacherId = teacherRepository.findByUserId(result.userId()).orElseThrow().getId();
+        var other = taughtSession(classOf(root), teacherId, root);
+        sweep.sweep();
+
+        assertThat(ledgerRepository.findByIdempotencyKey("fee-" + other.getId())).isPresent();
+    }
+
+    @Test
+    @DisplayName("Ví đang bật: HR không Hired gia sư Talent được, chủ trung tâm Hired mà thiếu lương bị từ chối")
+    void talentTutorHireNeedsTheOwnerAndAPay() {
+        Partner root = vnCenter();
+        topUp(root, 500_000);
+        JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
+        JobApplication application = apply(post, profile());
+
+        assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, false, null, null))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
+        assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, true, null, null))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("TALENT_PAY_REQUIRED"));
     }
 
     @Test
