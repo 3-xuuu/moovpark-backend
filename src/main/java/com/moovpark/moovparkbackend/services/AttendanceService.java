@@ -22,13 +22,14 @@ public interface AttendanceService {
      * Giáo viên check-out buổi đã check-in. Giờ do máy chủ ghi. Gọi lại là no-op (giữ giờ check-out đầu tiên). Phải đã check-in
      * (chính mình), và buổi phải là buổi được xếp lịch cho giáo viên.
      */
-    CheckIn teacherCheckOut(Integer scheduleId, Integer teacherId);
+    /** Check-out cuối buổi, bắt buộc ảnh; chỉ mở từ ít phút trước giờ kết thúc tới vài giờ sau. */
+    CheckIn teacherCheckOut(Integer scheduleId, Integer teacherId, MultipartFile photo);
 
     /**
      * [APP - Teacher] Check-in kèm ảnh minh chứng + thời điểm check-in.
      *
      * <p>WHY tách khỏi {@link #teacherCheckIn(Integer, Integer)}: signature
-     * khác hẳn (multipart), giữ method đơn giản cho case không có ảnh.</p>
+     * khác hẳn (multipart). Ảnh bắt buộc; {@link #teacherCheckIn(Integer, Integer)} không tạo check-in mới nữa.</p>
      */
     CheckIn teacherCheckInWithPhoto(Integer scheduleId, Integer teacherId,
                                     java.time.LocalDateTime checkInTime,

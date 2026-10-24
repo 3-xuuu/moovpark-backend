@@ -32,6 +32,10 @@ public class CheckIn extends BaseEntity {
     @Column(name = "photo_url")
     private String photoUrl;
 
+    /** Ảnh chụp lúc check-out (V104_5); bắt buộc từ khi có cột này, dòng cũ để trống. */
+    @Column(name = "check_out_photo_url")
+    private String checkOutPhotoUrl;
+
     @Column(name = "teacher_id")
     private Integer teacherId;
 

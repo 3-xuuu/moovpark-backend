@@ -40,6 +40,7 @@ public interface CheckInRepository extends JpaRepository<CheckIn, Integer> {
         LocalDateTime getCheckInTime();
         LocalDateTime getCheckOutTime();
         String getPhotoUrl();
+        String getCheckOutPhotoUrl();
         LocalDate getSessionDate();
         LocalTime getStartTime();
     }
@@ -47,7 +48,7 @@ public interface CheckInRepository extends JpaRepository<CheckIn, Integer> {
     /** Check-in trong khoảng ngày của các lớp thuộc {@code partnerIds}, mới nhất trước. */
     @Query("""
             SELECT c.id AS id, c.scheduleId AS scheduleId, c.teacherId AS teacherId, s.classId AS classId,
-                   c.checkInTime AS checkInTime, c.checkOutTime AS checkOutTime, c.photoUrl AS photoUrl, s.date AS sessionDate, s.startTime AS startTime
+                   c.checkInTime AS checkInTime, c.checkOutTime AS checkOutTime, c.photoUrl AS photoUrl, c.checkOutPhotoUrl AS checkOutPhotoUrl, s.date AS sessionDate, s.startTime AS startTime
             FROM CheckIn c
             JOIN c.schedule s
             WHERE s.date >= :from AND s.date <= :to

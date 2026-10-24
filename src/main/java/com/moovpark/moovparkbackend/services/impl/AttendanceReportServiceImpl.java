@@ -341,7 +341,7 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
                     ? Math.max(0L, java.time.Duration.between(r.getCheckInTime(), r.getCheckOutTime()).toMinutes()) : null;
             return new TeacherCheckInDetail(r.getId(), r.getScheduleId(), r.getTeacherId(), teachers.get(r.getTeacherId()),
                     r.getClassId(), classes.get(r.getClassId()), r.getSessionDate(), r.getStartTime(), r.getCheckInTime(),
-                    late, r.getCheckOutTime(), worked, r.getPhotoUrl());
+                    late, r.getCheckOutTime(), worked, r.getPhotoUrl(), r.getCheckOutPhotoUrl());
         }).toList();
     }
 

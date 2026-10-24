@@ -63,8 +63,25 @@ class TalentWalletIT extends RoleAuditTestSupport {
     @Autowired AttendanceService attendance;
     @Autowired com.moovpark.moovparkbackend.services.AttendanceReportService reports;
     @Autowired com.moovpark.moovparkbackend.services.talentwallet.TalentWalletReconcileJob reconcileJob;
+    /** Ảnh check-in / check-out đi qua GCS (@Primary): mock để test không gọi mạng. */
+    @org.springframework.boot.test.mock.mockito.MockBean com.moovpark.moovparkbackend.services.FileService fileService;
 
     /** Buổi hôm nay (giờ trung tâm) mở check-in cả ngày, để test không phụ thuộc giờ chạy. */
+    private static org.springframework.mock.web.MockMultipartFile photo() {
+        return new org.springframework.mock.web.MockMultipartFile("file", "p.png", "image/png", new byte[]{1, 2, 3});
+    }
+
+    /** Buổi dài 1 giờ kết thúc sau {@code minutes} phút (giờ trung tâm); qua nửa đêm thì bắt đầu từ 00:00 của ngày kết thúc. */
+    private ClassSchedule endingIn(ClassSchedule cs, Partner root, long minutes) {
+        LocalDateTime end = supportClock.now(root.getId()).plusMinutes(minutes).withSecond(0).withNano(0);
+        LocalDateTime start = end.minusHours(1);
+        if (!start.toLocalDate().equals(end.toLocalDate())) start = end.toLocalDate().atStartOfDay();
+        cs.setDate(end.toLocalDate());
+        cs.setStartTime(start.toLocalTime());
+        cs.setEndTime(end.toLocalTime());
+        return classScheduleRepository.save(cs);
+    }
+
     private ClassSchedule openAllDay(ClassSchedule cs, Partner root) {
         cs.setDate(supportClock.today(root.getId()));
         cs.setStartTime(LocalTime.MIN);
@@ -75,11 +92,22 @@ class TalentWalletIT extends RoleAuditTestSupport {
     @BeforeEach
     void enable() {
         ReflectionTestUtils.setField(policy, "enabled", true);
+        org.mockito.Mockito.when(fileService.saveImageFile(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn("check-ins/test.png");
     }
 
     @AfterEach
     void disable() {
         ReflectionTestUtils.setField(policy, "enabled", false);
+        ReflectionTestUtils.setField((Object) org.springframework.test.util.AopTestUtils.getTargetObject(attendance), "checkInEarlyMinutes", 30);
+    }
+
+    /**
+     * Buổi kết thúc gần nửa đêm bị dời sang 00:00 hôm sau; check-in mở 30 phút trước giờ bắt đầu thì có lúc chưa mở. Test
+     * check-out không kiểm cửa sổ check-in nên mở rộng nó (khôi phục ở {@link #disable()}).
+     */
+    private void openCheckInAnyTime() {
+        ReflectionTestUtils.setField((Object) org.springframework.test.util.AopTestUtils.getTargetObject(attendance), "checkInEarlyMinutes", 24 * 60);
     }
 
     private final class Setup {
@@ -313,11 +341,19 @@ class TalentWalletIT extends RoleAuditTestSupport {
         assertThatThrownBy(() -> attendance.teacherCheckInWithPhoto(cs.getId(), stranger, clientClaim, null))
                 .isInstanceOf(ForbiddenException.class);
 
-        CheckIn first = attendance.teacherCheckInWithPhoto(cs.getId(), s.teacher, clientClaim, null);
-        CheckIn again = attendance.teacherCheckInWithPhoto(cs.getId(), s.teacher, clientClaim, null);
+        assertThatThrownBy(() -> attendance.teacherCheckInWithPhoto(cs.getId(), s.teacher, clientClaim, null))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("CHECKIN_PHOTO_REQUIRED"));
+        assertThatThrownBy(() -> attendance.teacherCheckIn(cs.getId(), s.teacher))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("CHECKIN_PHOTO_REQUIRED"));
+
+        CheckIn first = attendance.teacherCheckInWithPhoto(cs.getId(), s.teacher, clientClaim, photo());
+        CheckIn again = attendance.teacherCheckInWithPhoto(cs.getId(), s.teacher, clientClaim, photo());
 
         assertThat(again.getId()).isEqualTo(first.getId());
         assertThat(first.getCheckInTime()).isAfter(LocalDateTime.of(2024, 1, 1, 0, 0));
+        assertThat(first.getPhotoUrl()).isEqualTo("check-ins/test.png");
         assertThat(checkInRepository.findByScheduleId(cs.getId())).isPresent();
     }
 
@@ -489,24 +525,49 @@ class TalentWalletIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Check-out: phải check-in trước, chỉ giáo viên được xếp lịch, giờ do máy chủ ghi và gọi lại giữ giờ đầu")
+    @DisplayName("Check-out: phải check-in trước, chỉ giáo viên được xếp lịch, bắt buộc ảnh, giờ do máy chủ ghi và gọi lại giữ giờ đầu")
     void checkOutNeedsACheckInAndKeepsTheFirstTime() {
+        openCheckInAnyTime();
         Setup s = new Setup();
         Integer stranger = teacherIdOf(teacherOf(s.root));
-        ClassSchedule cs = openAllDay(scheduleOf(s.clazz, s.teacher, s.root.getId()), s.root);
+        ClassSchedule cs = endingIn(scheduleOf(s.clazz, s.teacher, s.root.getId()), s.root, 5);
 
-        assertThatThrownBy(() -> attendance.teacherCheckOut(cs.getId(), s.teacher))
+        assertThatThrownBy(() -> attendance.teacherCheckOut(cs.getId(), s.teacher, photo()))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo("CHECKOUT_NEEDS_CHECKIN"));
-        attendance.teacherCheckInWithPhoto(cs.getId(), s.teacher, null, null);
-        assertThatThrownBy(() -> attendance.teacherCheckOut(cs.getId(), stranger)).isInstanceOf(ForbiddenException.class);
+        attendance.teacherCheckInWithPhoto(cs.getId(), s.teacher, null, photo());
+        assertThatThrownBy(() -> attendance.teacherCheckOut(cs.getId(), stranger, photo())).isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> attendance.teacherCheckOut(cs.getId(), s.teacher, null))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("CHECKOUT_PHOTO_REQUIRED"));
 
-        CheckIn out = attendance.teacherCheckOut(cs.getId(), s.teacher);
-        CheckIn again = attendance.teacherCheckOut(cs.getId(), s.teacher);
+        CheckIn out = attendance.teacherCheckOut(cs.getId(), s.teacher, photo());
+        CheckIn again = attendance.teacherCheckOut(cs.getId(), s.teacher, photo());
 
         assertThat(out.getCheckOutTime()).isNotNull();
         assertThat(out.getCheckOutTime()).isAfterOrEqualTo(out.getCheckInTime());
+        assertThat(out.getCheckOutPhotoUrl()).isEqualTo("check-ins/test.png");
         assertThat(again.getCheckOutTime()).isEqualTo(
                 checkInRepository.findByScheduleId(cs.getId()).orElseThrow().getCheckOutTime());
+    }
+
+    @Test
+    @DisplayName("Check-out: chỉ mở từ 10 phút trước giờ kết thúc tới 2 giờ sau; ngoài khoảng đó máy chủ từ chối")
+    void checkOutOnlyNearTheEnd() {
+        openCheckInAnyTime();
+        Setup s = new Setup();
+        ClassSchedule early = endingIn(scheduleOf(s.clazz, s.teacher, s.root.getId()), s.root, 40);
+        attendance.teacherCheckInWithPhoto(early.getId(), s.teacher, null, photo());
+        assertThatThrownBy(() -> attendance.teacherCheckOut(early.getId(), s.teacher, photo()))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("CHECKOUT_NOT_OPEN"));
+
+        // Check-in cũ (trước khi có cửa sổ check-out) của buổi đã kết thúc hơn 2 giờ.
+        ClassSchedule late = endingIn(scheduleOf(s.clazz, s.teacher, s.root.getId()), s.root, -180);
+        checkInRepository.save(CheckIn.builder().scheduleId(late.getId()).teacherId(s.teacher)
+                .checkInTime(supportClock.now(s.root.getId()).minusHours(4)).build());
+        assertThatThrownBy(() -> attendance.teacherCheckOut(late.getId(), s.teacher, photo()))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("CHECKOUT_WINDOW_CLOSED"));
     }
 }

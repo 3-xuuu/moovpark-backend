@@ -62,6 +62,14 @@ public class AttendanceServiceImpl implements AttendanceService {
     @org.springframework.beans.factory.annotation.Value("${app.attendance.teacher-checkin-early-minutes:30}")
     private int checkInEarlyMinutes = 30;
 
+    /** Nút check-out mở ngần này phút trước giờ kết thúc buổi. */
+    @org.springframework.beans.factory.annotation.Value("${app.attendance.teacher-checkout-early-minutes:10}")
+    private int checkOutEarlyMinutes = 10;
+
+    /** Quá giờ kết thúc ngần này phút thì không check-out được nữa (học vụ xem ở tab Theo giáo viên). */
+    @org.springframework.beans.factory.annotation.Value("${app.attendance.teacher-checkout-late-minutes:120}")
+    private int checkOutLateMinutes = 120;
+
     private final AttendanceRepository attendanceRepository;
     private final LeaveRequestRepository leaveRequestRepository;
     private final CheckInRepository checkInRepository;
@@ -238,7 +246,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     /**
      * Teacher checkin buổi học — KidsmoovController.CheckIn().
      *
-     * Business rule: mỗi buổi học chỉ có 1 check-in (idempotent).
+     * Business rule: mỗi buổi học chỉ có 1 check-in (idempotent). Check-in mới phải có ảnh
+     * ({@link #teacherCheckInWithPhoto}), nên ở đây chỉ trả lại dòng đã có hoặc báo {@code CHECKIN_PHOTO_REQUIRED}.
      */
     @Transactional
     public CheckIn teacherCheckIn(Integer scheduleId, Integer teacherId) {
@@ -248,15 +257,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         CheckIn existing = existingCheckIn(scheduleId, teacherId);
         if (existing != null) return existing;
         assertWithinCheckInWindow(assignedSchedule);
-        return checkInRepository.save(CheckIn.builder()
-                .scheduleId(scheduleId)
-                .teacherId(teacherId)
-                .build());
+        // Check-in phải có ảnh: endpoint không ảnh chỉ còn cho bấm lại (trả dòng đã có) và báo lỗi rõ cho app cũ.
+        throw new BusinessException("CHECKIN_PHOTO_REQUIRED", "Take a photo to check in.");
     }
 
     @Override
     @Transactional
-    public CheckIn teacherCheckOut(Integer scheduleId, Integer teacherId) {
+    public CheckIn teacherCheckOut(Integer scheduleId, Integer teacherId, MultipartFile photo) {
         ClassSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
         assertAssignedTeacher(schedule, teacherId);
@@ -264,13 +271,39 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .filter(c -> teacherId.equals(c.getTeacherId()))
                 .orElseThrow(() -> new BusinessException("CHECKOUT_NEEDS_CHECKIN", "Check in before checking out."));
         if (checkIn.getCheckOutTime() != null) return checkIn;
+        if (photo == null || photo.isEmpty()) {
+            throw new BusinessException("CHECKOUT_PHOTO_REQUIRED", "Take a photo to check out.");
+        }
+        assertWithinCheckOutWindow(schedule);
         LocalDateTime now = clock.now(schedule.getPartnerId());
         // Giờ check-in có thể do bản cũ của app ghi (giờ client): không để check-out sớm hơn check-in.
         if (checkIn.getCheckInTime() != null && now.isBefore(checkIn.getCheckInTime())) {
             now = checkIn.getCheckInTime();
         }
         checkIn.setCheckOutTime(now);
+        checkIn.setCheckOutPhotoUrl(fileService.saveImageFile(photo, "check-ins", 10L * 1024 * 1024));
         return checkInRepository.save(checkIn);
+    }
+
+    /**
+     * Cửa sổ check-out ở máy chủ: từ {@code teacher-checkout-early-minutes} phút trước giờ kết thúc tới
+     * {@code teacher-checkout-late-minutes} phút sau (giờ trung tâm). Trước đây check-in xong là check-out được ngay. Lương và phí
+     * Talent vẫn chỉ dựa vào check-in, giờ check-out để trung tâm thấy gia sư có ở lại tới cuối buổi hay không.
+     */
+    private void assertWithinCheckOutWindow(ClassSchedule schedule) {
+        if (schedule.getDate() == null || schedule.getEndTime() == null) return;
+        LocalDateTime now = clock.now(schedule.getPartnerId());
+        LocalDateTime end = LocalDateTime.of(schedule.getDate(), schedule.getEndTime());
+        LocalDateTime opensAt = end.minusMinutes(checkOutEarlyMinutes);
+        if (now.isBefore(opensAt)) {
+            throw new BusinessException("CHECKOUT_NOT_OPEN",
+                    "Check-out opens at " + opensAt.toLocalTime().withSecond(0).withNano(0) + ", " + checkOutEarlyMinutes
+                            + " minutes before the session ends.");
+        }
+        if (now.isAfter(end.plusMinutes(checkOutLateMinutes))) {
+            throw new BusinessException("CHECKOUT_WINDOW_CLOSED",
+                    "Check-out closed " + checkOutLateMinutes + " minutes after the session ended. Ask the academic office.");
+        }
     }
 
     /**
@@ -608,11 +641,12 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (existing != null) return existing;
         assertWithinCheckInWindow(schedule);
 
-        String photoUrl = null;
-        if (photo != null && !photo.isEmpty()) {
-            // 10MB limit (đã nâng từ 5MB) — tránh abuse nhưng đủ cho ảnh điện thoại hiện đại.
-            photoUrl = fileService.saveImageFile(photo, "check-ins", 10L * 1024 * 1024);
+        // Ảnh bắt buộc: là bằng chứng gia sư có mặt, mà lương theo buổi và phí Talent dựa vào check-in.
+        if (photo == null || photo.isEmpty()) {
+            throw new BusinessException("CHECKIN_PHOTO_REQUIRED", "Take a photo to check in.");
         }
+        // 10MB limit (đã nâng từ 5MB) — tránh abuse nhưng đủ cho ảnh điện thoại hiện đại.
+        String photoUrl = fileService.saveImageFile(photo, "check-ins", 10L * 1024 * 1024);
 
         CheckIn checkIn = CheckIn.builder()
                 .scheduleId(scheduleId)

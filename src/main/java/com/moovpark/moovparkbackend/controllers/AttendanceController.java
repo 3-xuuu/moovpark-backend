@@ -120,16 +120,18 @@ public class AttendanceController {
     }
 
     /**
-     * [APP - Teacher] Check-out cuối buổi. Giờ do máy chủ ghi; phải đã check-in chính buổi này.
+     * [APP - Teacher] Check-out cuối buổi, multipart kèm ảnh ({@code file}, bắt buộc). Giờ do máy chủ ghi; phải đã check-in chính
+     * buổi này và đang trong cửa sổ check-out. Gọi không kèm ảnh (app cũ) nhận lỗi {@code CHECKOUT_PHOTO_REQUIRED}.
      */
-    @Operation(summary = "[APP] Teacher checks out of a class session")
+    @Operation(summary = "[APP] Teacher checks out of a class session with a photo")
     @PostMapping("/teacher-checkout")
     @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> teacherCheckOut(@RequestParam Integer scheduleId,
                                              @RequestParam Integer teacherId,
+                                             @RequestParam(value = "file", required = false) MultipartFile file,
                                              @AuthenticationPrincipal User user) {
         teacherId = requireTeacher(user, teacherId);
-        attendanceService.teacherCheckOut(scheduleId, teacherId);
+        attendanceService.teacherCheckOut(scheduleId, teacherId, file);
         return ResponseEntity.ok(buildCheckinResponse(teacherId));
     }
 

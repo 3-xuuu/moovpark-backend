@@ -148,7 +148,8 @@ public class AttendanceReportResponses {
                         java.time.LocalDateTime checkOutTime,
                         /** Phút từ check-in tới check-out; null nếu chưa check-out. */
                         Long minutesWorked,
-                        String photoUrl) {
+                        String photoUrl,
+                        String checkOutPhotoUrl) {
         }
 
         public record TeacherAttendanceResult(List<TeacherAttendanceRow> teachers, long total) {
