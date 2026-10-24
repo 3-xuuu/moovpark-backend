@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -108,40 +109,50 @@ class RevenueLedgerSchemaIT {
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("L5 — tiền chi nhánh bán được chia đúng theo nơi đang giữ, ở cả góc nhìn root lẫn chi nhánh")
     void custodySummary_splitsBranchSalesByWhoHoldsTheMoney() {
         int root = insertPartner("COMPLEX", null);
         // Khu CHO THUÊ: từ P4.3 chỉ đơn vị vận hành mới cầm tiền — khu tự vận hành thì không (ca dưới).
         int branch = insertPartner("PARTNER", root, "THIRD_PARTY");
-        saveLedger(root, branch, RevenueSourceType.EVENT_TICKET, "100", branch);        // CN tự giữ
-        saveLedger(root, branch, RevenueSourceType.REGISTRATION_FEE, "300", root);      // root giữ hộ
-        saveLedger(root, branch, RevenueSourceType.REGISTRATION_FEE, "50", null);       // trước V7
-        saveLedger(root, branch, RevenueSourceType.REGISTRATION_REVERSAL, "-300", root); // huỷ ≠ hoàn tiền
-        saveLedger(root, null, RevenueSourceType.GUEST_ORDER, "999", root);             // root tự bán
+        try {
+            saveLedger(root, branch, RevenueSourceType.EVENT_TICKET, "100", branch);        // CN tự giữ
+            saveLedger(root, branch, RevenueSourceType.REGISTRATION_FEE, "300", root);      // root giữ hộ
+            saveLedger(root, branch, RevenueSourceType.REGISTRATION_FEE, "50", null);       // trước V7
+            saveLedger(root, branch, RevenueSourceType.REGISTRATION_REVERSAL, "-300", root); // huỷ ≠ hoàn tiền
+            saveLedger(root, null, RevenueSourceType.GUEST_ORDER, "999", root);             // root tự bán
 
-        LocalDate today = LocalDate.now();
-        for (int viewer : List.of(root, branch)) {
-            var custody = revenueLedgerService.getSummaryForPartner(viewer, today, today).custody();
-            assertThat(custody).as("viewer %d", viewer).singleElement().satisfies(row -> {
-                assertThat(row.branchId()).isEqualTo(branch);
-                assertThat(row.heldByBranch()).isEqualByComparingTo("100");
-                assertThat(row.heldByRoot()).isEqualByComparingTo("300");
-                assertThat(row.unknown()).isEqualByComparingTo("50");
-                assertThat(row.collected()).isEqualByComparingTo("450");
-            });
+            LocalDate today = LocalDate.now();
+            for (int viewer : List.of(root, branch)) {
+                var custody = revenueLedgerService.getSummaryForPartner(viewer, today, today).custody();
+                assertThat(custody).as("viewer %d", viewer).singleElement().satisfies(row -> {
+                    assertThat(row.branchId()).isEqualTo(branch);
+                    assertThat(row.heldByBranch()).isEqualByComparingTo("100");
+                    assertThat(row.heldByRoot()).isEqualByComparingTo("300");
+                    assertThat(row.unknown()).isEqualByComparingTo("50");
+                    assertThat(row.collected()).isEqualByComparingTo("450");
+                });
+            }
+        } finally {
+            deleteCommitted(root, branch);
         }
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("P4.3 — khu tự vận hành không có dòng 'tiền đang giữ': tiền của nó là của tổ hợp")
     void selfOperatedZone_hasNoCustodyRow() {
         int root = insertPartner("COMPLEX", null);
         int zone = insertPartner("PARTNER", root); // operated_by mặc định ROOT = khu tự vận hành
-        saveLedger(root, zone, RevenueSourceType.REGISTRATION_FEE, "300", root);
+        try {
+            saveLedger(root, zone, RevenueSourceType.REGISTRATION_FEE, "300", root);
 
-        LocalDate today = LocalDate.now();
-        assertThat(revenueLedgerService.getSummaryForPartner(root, today, today).custody()).isEmpty();
-        assertThat(revenueLedgerService.getSummaryForPartner(zone, today, today).custody()).isEmpty();
+            LocalDate today = LocalDate.now();
+            assertThat(revenueLedgerService.getSummaryForPartner(root, today, today).custody()).isEmpty();
+            assertThat(revenueLedgerService.getSummaryForPartner(zone, today, today).custody()).isEmpty();
+        } finally {
+            deleteCommitted(root, zone);
+        }
     }
 
     @Test
@@ -280,7 +291,19 @@ class RevenueLedgerSchemaIT {
                 .zoneNet(zone != null ? amount : BigDecimal.ZERO)
                 .complexNet(zone != null ? BigDecimal.ZERO : amount)
                 .custodianNodeId(custodian)
+                // C11: tổng hợp một tiền tệ từ chối dòng không rõ tiền tệ.
+                .currencyCode("VND")
                 .build());
+    }
+
+    /**
+     * getSummaryForPartner chạy REQUIRES_NEW (snapshot REPEATABLE_READ) nên không thấy dữ liệu chưa commit của test:
+     * hai ca custody ghi thật rồi tự dọn ở đây.
+     */
+    private void deleteCommitted(int root, int child) {
+        jdbc.update("DELETE FROM revenue_ledger WHERE complex_id = ?", root);
+        jdbc.update("DELETE FROM partners WHERE id = ?", child);
+        jdbc.update("DELETE FROM partners WHERE id = ?", root);
     }
 
     private void runScript(String path) {

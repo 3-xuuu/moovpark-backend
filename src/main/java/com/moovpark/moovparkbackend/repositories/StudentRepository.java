@@ -34,7 +34,7 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     /**
      * Phụ huynh cũ còn lý do vào app: con đã được chốt kết quả cuối khoá (xem kết quả, chứng chỉ, học bạ), đang có đề nghị tái tục
      * còn hiệu lực, đang bảo lưu (còn chỗ quay lại), hoặc vừa rút lớp / bị huỷ lớp và được cộng tín dụng vào ví từ {@code since}
-     * (phải vào được app để dùng tín dụng). Trạng thái học viên giờ tự suy từ ghi danh nên con rút lớp thành "đã nghỉ" ngay;
+     * (phải vào được app để dùng tín dụng; lần rút mới ghi TUITION_CREDIT, WALLET_CREDIT là dòng cũ). Trạng thái học viên giờ tự suy từ ghi danh nên con rút lớp thành "đã nghỉ" ngay;
      * con nghỉ không tín dụng, chưa có một trong các thứ trên, vẫn bị chặn.
      */
     @org.springframework.data.jpa.repository.Query("""
@@ -43,7 +43,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
               OR EXISTS (SELECT 1 FROM StudentClass sc WHERE sc.studentId = s.id
                          AND sc.status = com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.FROZEN)
               OR EXISTS (SELECT 1 FROM EnrollmentExit e WHERE e.studentId = s.id
-                         AND e.outcome = com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT
+                         AND e.outcome IN (com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT,
+                                           com.moovpark.moovparkbackend.models.enums.ExitOutcome.TUITION_CREDIT)
                          AND e.createdAt > :since)
               OR EXISTS (SELECT 1 FROM RenewalOffer o WHERE o.studentId = s.id
                          AND o.status = com.moovpark.moovparkbackend.models.enums.RenewalOfferStatus.OFFERED

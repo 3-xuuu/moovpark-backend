@@ -199,7 +199,7 @@ public class EnrollmentTransferService {
         } else if (from.getCancellationStartedAt()!=null) {
             throw new BusinessException("CANCELLATION_CHOICE_REQUIRED","The guardian must choose transfer or refund through class cancellation.");
         }
-        if (source.getStatus()!=EnrollmentStatus.ACTIVE && !(cancellation && source.getStatus()==EnrollmentStatus.FROZEN)) throw new BusinessException("TRANSFER_SOURCE_INACTIVE","Only active enrollments can transfer.");
+        if (source.getStatus()!=EnrollmentStatus.ACTIVE && !(cancellation && source.getStatus()==EnrollmentStatus.FROZEN)) throw new IllegalStateException("Only active enrollments can transfer."); // 409, like exiting an enrollment that has already ended
         if (!to.isAcceptingEnrollments()) throw new BusinessException("TRANSFER_DESTINATION_CLOSED","The destination class is closed.");
         if (enrollments.findByStudentIdAndClassId(studentId,to.getId())
                 .map(e -> e.getStatus()==EnrollmentStatus.ACTIVE || e.getStatus()==EnrollmentStatus.FROZEN).orElse(false)) {

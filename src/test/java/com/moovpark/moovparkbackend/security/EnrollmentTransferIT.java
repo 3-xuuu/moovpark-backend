@@ -37,6 +37,13 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
     @Autowired TuitionPaymentIntentRepository paymentIntents;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    /** planQuotaValidator là @MockBean: không bật MOOVPASS thì đơn trả bằng credit không được cấp thẻ buổi. */
+    @org.junit.jupiter.api.BeforeEach
+    void planAllowsMoovPass() {
+        org.mockito.Mockito.when(planQuotaValidator.isFeatureAllowed(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(true);
+    }
+
     private final class Setup {
         final Partner root=rootCenter("A504"+uid());
         final User owner=ownerUserOf(root),parent=parentOf(root);
@@ -52,7 +59,8 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
                     .policySnapshot(JSON.readTree("{\"withdrawal\":{\"adminFeePercent\":0}}" )).build());
             var sc=studentClassRepository.findByStudentIdAndClassId(child.getId(),from.getId()).orElseThrow();
             sc.setRegistrationRequestId(reg.getId());studentClassRepository.save(sc);
-            var invoice=invoices.save(Invoice.builder().registrationRequestId(reg.getId()).partnerId(root.getId())
+            // Root thu học phí: credit hoàn lại khi chuyển lớp mang theo người giữ tiền của doanh thu gốc.
+            var invoice=invoices.save(Invoice.builder().registrationRequestId(reg.getId()).partnerId(root.getId()).custodianNodeId(root.getId())
                     .amount(new BigDecimal("1000000")).status(InvoiceStatus.CONFIRMED).build());
             revenues.recordRegistrationRevenue(reg,invoice);
             key=keys.save(MoovPassKey.builder().studentId(child.getId()).classId(from.getId()).partnerId(root.getId())

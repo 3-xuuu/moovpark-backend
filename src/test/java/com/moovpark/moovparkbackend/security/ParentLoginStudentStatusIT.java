@@ -124,10 +124,11 @@ class ParentLoginStudentStatusIT extends RoleAuditTestSupport {
 
         enrollmentExitRepository.save(com.moovpark.moovparkbackend.models.EnrollmentExit.builder()
                 .partnerId(root.getId()).studentId(child.getId()).classId(clazz.getId())
-                .exitType(com.moovpark.moovparkbackend.models.enums.EnrollmentExitType.CENTER_CANCELLED)
-                .outcome(com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT)
+                // Huỷ lớp giờ phải có lựa chọn của phụ huynh (V100 chặn tự cộng tín dụng), nên ca này là rút lớp.
+                .exitType(com.moovpark.moovparkbackend.models.enums.EnrollmentExitType.WITHDRAWN)
+                .outcome(com.moovpark.moovparkbackend.models.enums.ExitOutcome.TUITION_CREDIT)
                 .paidAmount(java.math.BigDecimal.TEN).suggestedAmount(java.math.BigDecimal.TEN)
-                .amountReturned(java.math.BigDecimal.TEN).reason("Class cancelled").build());
+                .amountReturned(java.math.BigDecimal.TEN).reason("Withdrawn").build());
 
         assertThat(login(parentUser)).contains("\"success\":true");
     }

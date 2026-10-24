@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,7 +61,9 @@ class AttendanceGovernanceIT extends RoleAuditTestSupport {
             ClassSchedule cs = scheduleOf(clazz, teacherId, root.getId());
             cs.setDate(start.toLocalDate());
             cs.setStartTime(start.toLocalTime());
-            cs.setEndTime(start.toLocalTime().plusHours(1));
+            // Bắt đầu sau 23:00 thì +1 giờ quấn về sáng cùng ngày, buổi thành "đã kết thúc": chặn ở cuối ngày.
+            LocalTime end = start.toLocalTime().plusHours(1);
+            cs.setEndTime(end.isAfter(start.toLocalTime()) ? end : LocalTime.of(23, 59, 59));
             return classScheduleRepository.save(cs);
         }
 
