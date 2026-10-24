@@ -35,8 +35,50 @@ public final class TalentTutoringCodes {
 
     private TalentTutoringCodes() {}
 
+    /**
+     * Môn ngoài danh sách cố định ("Khác"): {@code OTHER:<chữ người dùng gõ>}, giữ nguyên hoa thường và dấu
+     * để hiển thị. Không chứa dấu phẩy (dấu phân cách của cột) và không viết hoa như mã.
+     */
+    public static final String OTHER_SUBJECT_PREFIX = "OTHER:";
+    static final int OTHER_SUBJECT_MAX_LENGTH = 40;
+    static final int OTHER_SUBJECT_MAX_COUNT = 5;
+
     public static String subjects(List<String> codes) {
-        return join(codes, code -> TutorSubject.valueOf(code), "subject");
+        if (codes == null) return null;
+        Set<String> unique = new LinkedHashSet<>();
+        Set<String> otherKeys = new LinkedHashSet<>();
+        for (String raw : codes) {
+            if (raw == null || raw.isBlank()) continue;
+            String value = raw.trim();
+            if (!value.regionMatches(true, 0, OTHER_SUBJECT_PREFIX, 0, OTHER_SUBJECT_PREFIX.length())) {
+                String code = value.toUpperCase();
+                try {
+                    TutorSubject.valueOf(code);
+                } catch (IllegalArgumentException e) {
+                    throw new BusinessException("Unknown subject: " + raw);
+                }
+                unique.add(code);
+                continue;
+            }
+            String text = value.substring(OTHER_SUBJECT_PREFIX.length()).replace(',', ' ').replaceAll("\\s+", " ").trim();
+            if (text.isEmpty()) continue;
+            if (text.length() > OTHER_SUBJECT_MAX_LENGTH) {
+                throw new BusinessException("Other subject must be at most " + OTHER_SUBJECT_MAX_LENGTH + " characters: " + text);
+            }
+            // "Cờ vua" và "co vua" là một môn: giữ cách viết đầu tiên.
+            if (otherKeys.add(matchKey(text))) unique.add(OTHER_SUBJECT_PREFIX + text);
+        }
+        if (otherKeys.size() > OTHER_SUBJECT_MAX_COUNT) {
+            throw new BusinessException("Add at most " + OTHER_SUBJECT_MAX_COUNT + " other subjects.");
+        }
+        return unique.isEmpty() ? null : String.join(",", unique);
+    }
+
+    /** Khoá so khớp: bỏ dấu và hoa thường, để môn tự nhập của tin và của gia sư khớp nhau dù gõ khác kiểu. */
+    public static String matchKey(String value) {
+        String plain = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replace('đ', 'd').replace('Đ', 'D');
+        return plain.toLowerCase(java.util.Locale.ROOT);
     }
 
     public static String gradeLevels(List<String> codes) {

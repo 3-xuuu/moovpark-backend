@@ -60,12 +60,13 @@ public final class TalentMatchScorer {
         return new MatchScore(total, subject, grade, location, schedule, experience, roundedKm);
     }
 
-    /** Phần trăm mã của tin mà gia sư có. */
+    /** Phần trăm mã của tin mà gia sư có. Môn tự nhập so không phân biệt hoa thường và dấu. */
     private static Integer overlap(String required, String offered) {
         Set<String> need = TalentTutoringCodes.splitToSet(required);
         if (need.isEmpty()) return null;
-        Set<String> have = TalentTutoringCodes.splitToSet(offered);
-        long hit = need.stream().filter(have::contains).count();
+        Set<String> have = new java.util.HashSet<>();
+        TalentTutoringCodes.splitToSet(offered).forEach(c -> have.add(TalentTutoringCodes.matchKey(c)));
+        long hit = need.stream().filter(c -> have.contains(TalentTutoringCodes.matchKey(c))).count();
         return (int) Math.round(100.0 * hit / need.size());
     }
 

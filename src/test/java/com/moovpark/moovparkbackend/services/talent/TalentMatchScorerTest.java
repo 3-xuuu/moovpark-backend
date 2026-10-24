@@ -86,4 +86,23 @@ class TalentMatchScorerTest {
         assertThat(TalentTutoringCodes.roundCoordinate(21.028511)).isEqualTo(21.03);
         assertThatThrownBy(() -> TalentTutoringCodes.assertCoordinates(21.0, null)).isInstanceOf(BusinessException.class);
     }
+
+    @Test
+    @DisplayName("Môn \"Khác\": giữ chữ gõ, bỏ dấu phẩy và trùng (không phân biệt dấu), quá dài hoặc quá 5 môn báo lỗi")
+    void otherSubjects() {
+        assertThat(TalentTutoringCodes.subjects(List.of("MATH", "OTHER:  Cờ   vua, quốc tế ", "other:co vua quoc te", "OTHER: ")))
+                .isEqualTo("MATH,OTHER:Cờ vua quốc tế");
+        assertThatThrownBy(() -> TalentTutoringCodes.subjects(List.of("OTHER:" + "x".repeat(41))))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> TalentTutoringCodes.subjects(List.of("OTHER:a", "OTHER:b", "OTHER:c", "OTHER:d", "OTHER:e", "OTHER:f")))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("Môn \"Khác\" của tin và của gia sư khớp nhau dù gõ khác hoa thường hay dấu")
+    void otherSubjectsMatch() {
+        JobPost j = JobPost.builder().subjects("OTHER:Cờ vua,MATH").build();
+        assertThat(TalentMatchScorer.score(j, TalentProfile.builder().subjects("OTHER:co VUA").build()).subject()).isEqualTo(50);
+        assertThat(TalentMatchScorer.score(j, TalentProfile.builder().subjects("MATH,OTHER:Cờ Vua").build()).subject()).isEqualTo(100);
+    }
 }
