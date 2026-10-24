@@ -26,7 +26,7 @@ public class TalentWalletGuard {
         long balance = walletRepository.findByRootPartnerId(rootId).map(w -> w.getBalance()).orElse(0L);
         if (balance <= 0) {
             throw new BusinessException(ERROR_EMPTY,
-                    "The Talent fee balance is empty. Top up the Talent fee wallet to hire tutors.");
+                    "Your Center Credit Wallet is empty. Top up the Center Credit Wallet to hire tutors.");
         }
     }
 }

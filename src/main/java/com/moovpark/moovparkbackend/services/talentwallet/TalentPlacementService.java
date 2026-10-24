@@ -61,7 +61,7 @@ public class TalentPlacementService {
                 partnerRepository.findById(rootId).map(Partner::getCountry).orElse(null));
         if (!walletCurrency.equalsIgnoreCase(payCurrency)) {
             throw new BusinessException("TALENT_PAY_CURRENCY_MISMATCH",
-                    "Pay is in " + payCurrency + " but the Talent fee wallet is in " + walletCurrency + ".");
+                    "Pay is in " + payCurrency + " but the Center Credit Wallet is in " + walletCurrency + ".");
         }
         int minorDigits = "USD".equalsIgnoreCase(walletCurrency) ? 2 : 0;
         return payPerSession.movePointRight(minorDigits).setScale(0, RoundingMode.HALF_UP).longValueExact();

@@ -58,7 +58,7 @@ public class TalentWalletPolicy {
     public void assertTopUpAllowed() {
         if (!enabled) {
             throw new BusinessException("TALENT_WALLET_LEGAL_HOLD",
-                    "Talent fee wallet top-ups are paused until the wallet terms are legally reviewed.");
+                    "Center Credit Wallet top-ups are paused until the wallet terms are legally reviewed.");
         }
     }
 

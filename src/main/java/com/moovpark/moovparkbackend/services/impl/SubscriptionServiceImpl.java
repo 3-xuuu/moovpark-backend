@@ -823,7 +823,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Cầu chì pháp lý trước mọi việc khác: chưa có ý kiến luật sư thì không nhận tiền nạp (xem TalentWalletPolicy).
         talentWalletPolicy.assertTopUpAllowed();
         if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
-            throw new BusinessException("Only root Centers can top up the Talent fee wallet.");
+            throw new BusinessException("Only root Centers can top up the Center Credit Wallet.");
         }
         flexibleAddonService.assertEntitled(partner.getId(), FlexibleAddonCode.TALENT_NETWORK);
 
@@ -854,7 +854,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         Map<String, String> metadata = Map.of(
                 "partnerId", partner.getId().toString(), "purchaseType", "TALENT_WALLET",
                 "amount", String.valueOf(amount), "orderId", orderId);
-        return new CheckoutPreparation(invoice, amount, currency, "MoovPark Talent fee wallet top-up", metadata);
+        return new CheckoutPreparation(invoice, amount, currency, "MoovPark Center Credit Wallet top-up", metadata);
     }
 
     // ===================================================

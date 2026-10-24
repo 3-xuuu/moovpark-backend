@@ -177,7 +177,7 @@ public class PaymentController {
     public record TalentWalletCheckoutRequest(
             @jakarta.validation.Valid com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoice) {}
 
-    @Operation(summary = "Init checkout to top up the Talent fee wallet (prepaid, non-refundable)")
+    @Operation(summary = "Init checkout to top up the Center Credit Wallet (prepaid, non-refundable)")
     @PostMapping("/checkout/talent-wallet")
     public ResponseEntity<CheckoutResult> checkoutTalentWallet(
             @RequestParam long amount,
