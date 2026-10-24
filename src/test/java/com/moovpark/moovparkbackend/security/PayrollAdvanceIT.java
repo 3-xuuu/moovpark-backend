@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PayrollItem;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PayrollAdvanceStatus;
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.repositories.PayrollAdvanceRepository;
@@ -20,6 +21,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,7 +63,7 @@ class PayrollAdvanceIT extends RoleAuditTestSupport {
         User owner = ownerUserOf(root);
         User teacher = teacherOf(root);
         Integer teacherId = teacherIdOf(teacher);
-        payroll.openTeacherContract(root.getId(), teacherId, new BigDecimal("100000"));
+        payroll.openTeacherContract(root.getId(), teacherId, new BigDecimal("100000"), root.getId());
         ClassEntity clazz = classOf(root);
         taughtSession(clazz, teacherId, root);
         taughtSession(clazz, teacherId, root);
@@ -122,7 +124,7 @@ class PayrollAdvanceIT extends RoleAuditTestSupport {
         User owner = ownerUserOf(root);
         User teacher = teacherOf(root);
         Integer teacherId = teacherIdOf(teacher);
-        payroll.openTeacherContract(root.getId(), teacherId, new BigDecimal("150000"));
+        payroll.openTeacherContract(root.getId(), teacherId, new BigDecimal("150000"), root.getId());
         taughtSession(classOf(root), teacherId, root);
 
         call(requestAdvance(teacher, "{\"amount\":100000}"), 200);
@@ -135,5 +137,28 @@ class PayrollAdvanceIT extends RoleAuditTestSupport {
         JsonNode none = myAdvance(monthly);
         assertThat(none.get("eligible").asBoolean()).isFalse();
         assertThat(call(requestAdvance(monthly, "{}"), 400).toString()).contains("PAY_ADVANCE_NOT_ELIGIBLE");
+    }
+
+    @Test
+    @DisplayName("Hire cho lớp của chi nhánh tự chạy lương: hợp đồng ký ở chi nhánh nên buổi dạy ở đó được tính; ký ở trụ sở thì không")
+    void contractOfSelfPaidBranchClassIsSignedAtTheBranch() throws Exception {
+        Partner root = rootCenter("ADV" + uid());
+        Partner branch = branchOf(root, "SelfPaid");
+        branch.setDelegatedCapabilities(new ArrayList<>(List.of(DelegatedCapability.PREPARE_BRANCH_PAYROLL)));
+        branch = partnerRepository.save(branch);
+
+        User atRoot = teacherOf(root);
+        Integer atRootId = teacherIdOf(atRoot);
+        payroll.openTeacherContract(root.getId(), atRootId, new BigDecimal("100000"), root.getId());
+        taughtSession(classOf(branch), atRootId, branch);
+        assertThat(myAdvance(atRoot).get("sessionsEarned").asLong()).isZero();
+
+        User atBranch = teacherOf(root);
+        Integer atBranchId = teacherIdOf(atBranch);
+        assertThat(payroll.openTeacherContract(root.getId(), atBranchId, new BigDecimal("100000"), branch.getId())).isTrue();
+        taughtSession(classOf(branch), atBranchId, branch);
+        JsonNode advance = myAdvance(atBranch);
+        assertThat(advance.get("eligible").asBoolean()).isTrue();
+        assertThat(advance.get("sessionsEarned").asLong()).isEqualTo(1);
     }
 }

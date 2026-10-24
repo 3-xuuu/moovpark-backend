@@ -422,12 +422,19 @@ public class PayrollServiceImpl implements PayrollService {
 
     @Override
     @Transactional
-    public boolean openTeacherContract(Integer rootId, Integer teacherId, BigDecimal ratePerSession) {
+    public boolean openTeacherContract(Integer rootId, Integer teacherId, BigDecimal ratePerSession, Integer teachingNodeId) {
         if (ratePerSession == null || ratePerSession.signum() <= 0) {
             throw new BusinessException("The pay per session must be greater than 0.");
         }
-        PayrollUnit unit = unitOf(rootId);
-        Subject subject = requireSubject(PayrollSubjectType.TEACHER, teacherId, unit);
+        PayrollUnit rootUnit = unitOf(rootId);
+        // Chi nhánh tự chạy lương nằm ngoài coveredNodeIds của trụ sở, và hợp đồng giáo viên chỉ đọc theo đúng đơn vị trả lương:
+        // ký ở trụ sở thì buổi dạy ở chi nhánh đó không vào lương và không ứng được cho ai.
+        boolean branchPaysItself = teachingNodeId != null && rootUnit.selfPaidBranchIds().contains(teachingNodeId);
+        PayrollUnit unit = branchPaysItself ? unitOf(teachingNodeId) : rootUnit;
+        // Chi nhánh: giáo viên mới tuyển chưa được phân công ở đó (pays() sẽ từ chối), nên chỉ cần thuộc cây trung tâm.
+        Subject subject = branchPaysItself
+                ? findSubjectInTree(PayrollSubjectType.TEACHER, teacherId, rootId)
+                : requireSubject(PayrollSubjectType.TEACHER, teacherId, unit);
         if (!compensationRepository.findBySubjectTypeAndStaffIdAndPartnerIdInAndEffectiveToIsNull(
                 PayrollSubjectType.TEACHER, subject.id(), unit.contractUnitsFor(PayrollSubjectType.TEACHER)).isEmpty()) {
             return false;

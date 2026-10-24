@@ -84,6 +84,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final TalentPlacementService talentPlacementService;
     private final com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy talentWalletPolicy;
     private final PayrollService payrollService;
+    private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
 
     /**
      * Base URL public của chính backend — CV/video lưu local storage chỉ có
@@ -480,7 +481,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             if (!callerIsOwner) throw new ForbiddenException("Only the school owner can set the pay of a new tutor.");
             var payee = teacherRepository.findByUserId(user.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
-            payrollService.openTeacherContract(hiringRootId, payee.getId(), teacherPayPerSession);
+            // Hợp đồng ký với đơn vị trả lương buổi dạy: lớp được giao ở chi nhánh tự chạy lương thì ký ở chi nhánh đó.
+            Integer teachingNodeId = classId == null ? hiringPartnerId
+                    : classRepository.findById(classId).map(ClassEntity::getPartnerId).orElse(hiringPartnerId);
+            payrollService.openTeacherContract(hiringRootId, payee.getId(), teacherPayPerSession, teachingNodeId);
         }
 
         Integer placementId = null;

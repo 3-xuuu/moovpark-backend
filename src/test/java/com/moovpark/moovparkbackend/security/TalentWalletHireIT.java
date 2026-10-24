@@ -274,7 +274,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         assertThat(contracts.get(0).getBaseAmount()).isEqualByComparingTo("150000");
 
         // Đã có hợp đồng mở thì không ghi đè.
-        assertThat(payroll.openTeacherContract(root.getId(), teacher.getId(), new BigDecimal("999999"))).isFalse();
+        assertThat(payroll.openTeacherContract(root.getId(), teacher.getId(), new BigDecimal("999999"), root.getId())).isFalse();
         assertThat(compensations.findBySubjectTypeAndStaffIdAndPartnerIdInAndEffectiveToIsNull(
                 com.moovpark.moovparkbackend.models.enums.PayrollSubjectType.TEACHER, teacher.getId(), java.util.List.of(root.getId())))
                 .extracting(c -> c.getBaseAmount().intValue()).containsExactly(150000);
