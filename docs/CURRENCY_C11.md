@@ -393,6 +393,26 @@ Không coi phần này đã đủ điều kiện deploy hoặc toàn bộ C11 đ
 Tiêu chí: [spec vé quầy](../.specs/features/standalone-currency-snapshot/spec.md).
 Bằng chứng: [kiểm chứng V105](../.specs/features/standalone-currency-snapshot/validation.md).
 
+### V106 — đối soát tiền tệ key cũ có chứng cứ
+
+V105 khóa cả lần chuyển NULL sang mã tiền tệ, nên key bán tại quầy cũ thiếu mã
+không có đường đối soát. V106 thêm `legacy_moovpass_currency_reviews` và cho
+gán mã đúng một lần khi bản ghi review khớp key. Review lưu mã, tham chiếu
+chứng từ, người xác nhận và thời điểm; không thể sửa hoặc xóa. Key phải có
+`issue_price > 0` và tiền tệ đang NULL. Mọi lần đổi mã sau đó vẫn bị chặn.
+
+Người vận hành phải kiểm chứng từ gốc của từng key. Không suy mã từ quốc gia,
+giá hiện hành hoặc mặc định SGD. Trong một transaction, tạo review rồi cập
+nhật `moov_pass_keys.issue_currency_code` cùng mã. Constraint cuối transaction
+chặn review chưa áp vào key. Quy trình này không sửa giá, doanh thu hoặc kỳ
+royalty đã chốt; các khoản đó cần đối soát riêng.
+
+Fixture `legacy-moovpass-currency-fixture.sql` + V105 + V106 +
+`legacy-moovpass-currency-assert.sql` qua PostgreSQL 16.15 single-user trên
+DB tạm. Ca kiểm gồm thiếu review, mã review không khớp, key miễn phí, chứng
+từ rỗng, đổi/xoá chứng cứ, đổi mã sau xác nhận, giữ giá và cập nhật số buổi.
+Chưa chạy Flyway/JPA/HTTP hoặc dữ liệu thật; chưa đủ điều kiện rollout.
+
 
 ## Phần 8 — Guard công nợ và tỷ lệ chi phí nhân sự executive
 
