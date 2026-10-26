@@ -22,6 +22,7 @@ import java.util.*;
 @Service @RequiredArgsConstructor
 public class ClassCancellationChoiceService {
     private final ClassCancellationChoiceRepository choices;
+    private final StudentRepository students;
     private final StudentClassRepository enrollments;
     private final ClassRepository classes;
     private final SeatWaitlistService seats;
@@ -41,7 +42,8 @@ public class ClassCancellationChoiceService {
                         int sessions,BigDecimal amount,String currencyCode,String quoteHash) {}
     public record Decision(Integer id,Integer studentId,Integer classId,Option choice,Integer destinationClassId,
                            int sessions,BigDecimal amount,String currencyCode,LocalDateTime chosenAt,
-                           boolean resolved,Integer transferId,Integer exitId,String className,String destinationClassName) {}
+                           boolean resolved,Integer transferId,Integer exitId,String className,String destinationClassName,
+                           String studentName) {}
     public record ClassOption(Integer id,String className,String teacherName,String partnerName,boolean full) {}
 
     @Transactional(readOnly=true)
@@ -52,9 +54,9 @@ public class ClassCancellationChoiceService {
             var clazz=changes.classInScope(enrollment.getClassId(),child.getRootTenantId(),null);
             if (clazz.getCancellationStartedAt()==null) continue;
             var decision=choices.findByStudentIdAndClassId(student,clazz.getId()).orElse(null);
-            if (decision!=null) result.add(view(decision));
+            if (decision!=null) result.add(view(decision,child.getFullName()));
             else if (clazz.isCancellationPending() && live(enrollment)) result.add(new Decision(null,student,clazz.getId(),null,null,
-                    0,null,null,null,false,null,null,clazz.getClassName(),null));
+                    0,null,null,null,false,null,null,clazz.getClassName(),null,child.getFullName()));
         }
         return result;
     }
@@ -66,10 +68,15 @@ public class ClassCancellationChoiceService {
         var source=changes.classInScope(clazz,ctx.rootId(),ctx.branchId());
         if (source.getCancellationStartedAt()==null) return List.of();
         List<Decision> result=new ArrayList<>();
-        for (var enrollment:enrollments.findByClassId(clazz)) {
+        var active=enrollments.findByClassId(clazz);
+        var names=new HashMap<Integer,String>();
+        students.findAllById(active.stream().map(StudentClass::getStudentId).toList())
+                .forEach(student -> names.put(student.getId(),student.getFullName()));
+        for (var enrollment:active) {
             var row=choices.findByStudentIdAndClassId(enrollment.getStudentId(),clazz).orElse(null);
-            if (row!=null) result.add(view(row));
-            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null,source.getClassName(),null));
+            var studentName=names.get(enrollment.getStudentId());
+            if (row!=null) result.add(view(row,studentName));
+            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null,source.getClassName(),null,studentName));
         }
         return result;
     }
@@ -118,7 +125,7 @@ public class ClassCancellationChoiceService {
                         || !Objects.equals(prior.getQuoteHash(),hash)) {
                     throw new BusinessException("CANCELLATION_CHOICE_EXISTS","A different guardian choice is already recorded.");
                 }
-                return view(prior);
+                return view(prior,child.getFullName());
             }
             requirePending(clazz,child.getRootTenantId());
             var quote=quote(student,clazz,option,destination,child.getRootTenantId(),true);
@@ -132,7 +139,7 @@ public class ClassCancellationChoiceService {
                         child.getRootTenantId(),user.getId(),row.getId());
                 row.setTransferId(moved.transferId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
             }
-            return view(row);
+            return view(row,child.getFullName());
         });
         finalizeAfterSettlement(decision);
         return decision;
@@ -152,13 +159,13 @@ public class ClassCancellationChoiceService {
             if (row.getChoice()!=Option.REFUND) throw new BusinessException("CANCELLATION_NOT_REFUND","The guardian chose transfer.");
             if (amount==null || amount.compareTo(row.getAmount())!=0) throw new BusinessException("REFUND_AMOUNT_MISMATCH","Confirm the exact agreed refund amount.");
             // No second refund is performed or recorded on replay, including after final class closure.
-            if (row.getResolvedAt()!=null) return view(row);
+            if (row.getResolvedAt()!=null) return view(row,studentName(student));
             finance.assertCanConfirmPayments(user);
             var quote=quote(student,clazz,Option.REFUND,null,ctx.rootId(),true);
             if (!Objects.equals(row.getQuoteHash(),quote.quoteHash())) throw new BusinessException("CANCELLATION_QUOTE_CHANGED","Reconcile session changes before recording the agreed refund.");
             var refund=exits.refundForCenterCancellation(student,clazz,ctx.rootId(),user.getId(),reference,row.getId(),row.getAmount(),row.getSessions());
             row.setExitId(refund.exitId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
-            return view(row);
+            return view(row,studentName(student));
         });
         finalizeAfterSettlement(decision);
         return decision;
@@ -205,10 +212,13 @@ public class ClassCancellationChoiceService {
         return enrollment.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.ACTIVE
                 || enrollment.getStatus()==com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.FROZEN;
     }
-    private Decision view(ClassCancellationChoice row) {
+    private String studentName(Integer studentId) {
+        return students.findById(studentId).map(Student::getFullName).orElse(null);
+    }
+    private Decision view(ClassCancellationChoice row,String studentName) {
         return new Decision(row.getId(),row.getStudentId(),row.getClassId(),row.getChoice(),row.getDestinationClassId(),
                 row.getSessions(),row.getAmount(),row.getCurrencyCode(),row.getChosenAt(),row.getResolvedAt()!=null,row.getTransferId(),row.getExitId(),
                 changes.classInScope(row.getClassId(),row.getRootTenantId(),null).getClassName(),
-                row.getDestinationClassId()==null?null:changes.classInScope(row.getDestinationClassId(),row.getRootTenantId(),null).getClassName());
+                row.getDestinationClassId()==null?null:changes.classInScope(row.getDestinationClassId(),row.getRootTenantId(),null).getClassName(),studentName);
     }
 }

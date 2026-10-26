@@ -303,6 +303,13 @@ Nguồn chuẩn: `ClassCancellationChoiceController`, các record `Quote`,
 `Decision`, `ClassOption` trong `ClassCancellationChoiceService` và API V100
 được mô tả phía trên.
 
+Bổ sung `studentName` vào `Decision` ngày 2026-10-26: lấy từ hồ sơ học viên
+trong phạm vi đã kiểm quyền; danh sách staff đọc tên theo lô. Tên có thể NULL
+nếu hồ sơ không còn, nên UI giữ fallback mã học viên. Route, request và các
+trường cũ giữ nguyên. Bổ sung này đã qua 18 unit test Q13 và biên dịch main;
+chưa kiểm HTTP thật. Các trường người chọn, thời điểm hoàn và tham chiếu hoàn ngoài
+vẫn là bản mở rộng DRAFT, chưa đưa vào contract READY.
+
 - Phụ huynh dùng list/options/preview/choice dưới
   `/api/app/students/{studentId}/class-cancellations`.
   Cần role PARENT và quyền PAY của học viên. `ClassOption` trả `id`,
@@ -312,7 +319,8 @@ Nguồn chuẩn: `ClassCancellationChoiceController`, các record `Quote`,
   `sessions`, `amount`, `currencyCode`, `quoteHash`. Lấy quote ngay trước khi
   ghi lựa chọn, gửi nguyên hash 64 ký tự; không tự tính tiền ở client.
 - `Decision` trả các trường định danh/lựa chọn/số tiền tương ứng, `chosenAt`,
-  `resolved`, `transferId`, `exitId`, `className`, `destinationClassName`.
+  `resolved`, `transferId`, `exitId`, `className`, `destinationClassName`,
+  `studentName`.
   Chưa chọn thì các field nullable là NULL; không tự hiển thị đã hoàn khi
   `resolved=false`. REFUND chờ chủ sở hữu ghi chứng từ hoàn ngoài.
 - Staff list cho CENTER/COMPLEX/PARTNER/RECEPTION/ACADEMIC theo tenant/nhánh;

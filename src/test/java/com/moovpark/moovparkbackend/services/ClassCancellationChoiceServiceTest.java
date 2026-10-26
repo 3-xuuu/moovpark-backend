@@ -22,13 +22,13 @@ import static org.mockito.ArgumentMatchers.*;
 
 @ExtendWith(MockitoExtension.class) @MockitoSettings(strictness=Strictness.LENIENT)
 class ClassCancellationChoiceServiceTest {
-    @Mock ClassRepository classes; @Mock SeatWaitlistService seats; @Mock ClassCancellationChoiceRepository choices; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys;
+    @Mock ClassRepository classes; @Mock SeatWaitlistService seats; @Mock ClassCancellationChoiceRepository choices; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys; @Mock StudentRepository students;
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock EnrollmentChangeService changes;
     @Mock EnrollmentTransferService transfers; @Mock EnrollmentExitService exits; @Mock ClassCancellationService cancellations;
     @Mock FinanceSettingsService finance; @Mock DelegationGuard delegation; @Mock PlatformTransactionManager transactions; @Mock jakarta.persistence.EntityManager entityManager;
     @InjectMocks ClassCancellationChoiceService service;
     User parent=User.builder().id(70).build(),owner=User.builder().id(99).build();
-    Student child=Student.builder().id(5).rootTenantId(1).parentId(7).build();
+    Student child=Student.builder().id(5).fullName("Student Five").rootTenantId(1).parentId(7).build();
     ClassEntity clazz=ClassEntity.builder().id(10).partnerId(1).build();
     StudentClass enrollment=StudentClass.builder().studentId(5).classId(10).build();
     CallerContext parentContext=new CallerContext(CallerContext.Persona.PARENT,null,null,false,null,null,false,null,null,List.of(),null,7,List.of(5));
@@ -55,7 +55,7 @@ class ClassCancellationChoiceServiceTest {
     ClassCancellationChoice chooseRefund() {
         var quote=service.preview(5,10,Option.REFUND,null,parent);
         var decision=service.choose(5,10,Option.REFUND,null,quote.quoteHash(),parent);
-        assertThat(decision.resolved()).isFalse();
+        assertThat(decision.resolved()).isFalse();assertThat(decision.studentName()).isEqualTo("Student Five");
         var row=choices.findById(12).orElseThrow();when(choices.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(row));return row;
     }
     @Test void refundChoiceRecordsConsentWithoutWithdrawingOrMovingMoney() {
@@ -129,9 +129,12 @@ class ClassCancellationChoiceServiceTest {
     @Test void staffListDoesNotMistakePreviouslySettledV99StudentsForPendingChoices() {
         var settled=StudentClass.builder().studentId(6).classId(10).status(EnrollmentStatus.WITHDRAWN).build();
         when(enrollments.findByClassId(10)).thenReturn(List.of(enrollment,settled));
+        when(students.findAllById(any())).thenReturn(List.of(child));
         var result=service.staffList(10,owner);
         assertThat(result).hasSize(1);assertThat(result.get(0).studentId()).isEqualTo(5);
+        assertThat(result.get(0).studentName()).isEqualTo("Student Five");
         assertThat(result.get(0).choice()).isNull();
+        verify(students).findAllById(List.of(5,6));
     }
 
     @Test void optionsUseTheChildTenantAndExcludeOtherCoursesClosedAndExistingEnrollments() {
