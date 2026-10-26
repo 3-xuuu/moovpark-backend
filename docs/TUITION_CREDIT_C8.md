@@ -69,14 +69,33 @@ Dựa trên controller và service hiện tại; chưa kiểm HTTP thật (cùng
 - Frontend chỉ dùng cho ca tín dụng chỉ đủ một phần: dùng hết tín dụng (làm tròn xuống đơn vị nhỏ nhất) và nhân viên xác nhận
   đã thu phần còn lại bằng tiền mặt. Ví dụ khoản 500.000 VND, tín dụng 100.000: `{creditAmount:100000, collectedAmount:400000}`.
 
+### READY — nhân viên chuyển lớp có báo giá, trả chênh lệch bằng tiền mặt hoặc tín dụng (đã nối `moovpark-web`, hồ sơ học viên → Ghi danh → Chuyển lớp)
+
+- `GET /api/partner/enrollments/transfer-preview?studentId&fromClassId&toClassId[&tuitionPlanId]`: role CENTER/COMPLEX/PARTNER/RECEPTION/ACADEMIC.
+  Chỉ đọc. Trả `{studentId, fromClassId, toClassId, tuitionPlanId, sessions, paidSessions, sourceValue, targetUnitPrice, catalogValue,
+  destinationValue, difference, currencyCode, quoteHash}`. `difference > 0`: học viên trả thêm; `< 0`: nhận tín dụng; `0`: không có tiền.
+  Học viên còn buổi đã trả tiền thì cần gói học phí của lớp đích: một gói thì tự chọn, nhiều gói mà thiếu `tuitionPlanId` trả 400
+  `TRANSFER_PLAN_REQUIRED`. Danh sách gói: `GET /api/partner/tuition-plans/for-class/{classId}`.
+- `POST /api/partner/enrollments/transfer` body `{studentId, fromClassId, toClassId, tuitionPlanId?, quoteHash, paymentMethod?, reason?,
+  capacityOverrideReason?}`. Gửi nguyên `tuitionPlanId` và `quoteHash` của báo giá vừa lấy. Chỉ gửi `paymentMethod` khi `difference > 0`:
+  `CASH` (nhân viên đã thu tiền mặt) hoặc `TUITION_CREDIT` (không kèm ngân hàng/tham chiếu). Response `EnrollmentChangeResult`:
+  `{studentId, classId, status, sessionBalance, movedSessions, transferId, difference, invoiceId, tuitionCredit, currencyCode}`.
+- Số dư để hiển thị lựa chọn tín dụng: `GET /api/partner/enrollments/students/{studentId}/tuition-credits`; BE kiểm lại khi trừ.
+- Lỗi (HTTP 400, `errorCode`): `TRANSFER_QUOTE_CHANGED`, `TRANSFER_PLAN_REQUIRED`, `TRANSFER_PLAN_INVALID`, `TRANSFER_PAYMENT_MISMATCH`,
+  `TRANSFER_CREDIT_EVIDENCE_INVALID`, `TRANSFER_CREDIT_NOT_REQUIRED`, `TUITION_CREDIT_INSUFFICIENT`, `TUITION_CREDIT_INCONSISTENT`,
+  `TRANSFER_SOURCE_INACTIVE`, `TRANSFER_DESTINATION_CLOSED`, `TRANSFER_DESTINATION_ENROLLED`, `TRANSFER_SAME_CLASS`, `SESSION_LOTS_UNPRICED`,
+  `SESSION_LEDGER_MISMATCH`, `SESSION_DEBT_TRANSFER`, `CANCELLATION_CHOICE_REQUIRED`; 403 thiếu quyền. Gửi lại đúng quote đã quyết toán
+  trả kết quả cũ; đổi giữa tiền mặt và tín dụng trả `TRANSFER_PAYMENT_MISMATCH`.
+- Mất phản hồi hoặc 5xx: chưa biết đã chuyển hay chưa. Frontend không báo thành công, bỏ báo giá và tải lại; chuyển khoản ngân hàng
+  cho chênh lệch vẫn chưa có UI.
+- Ví dụ: còn 8 buổi trị giá 800.000 VND, lớp đích 200.000 VND/buổi: `difference = 800000`; trả bằng tín dụng thì trừ đúng 800.000 VND.
+
 ### DRAFT — chưa có UI
 
 - Nhân viên trả kết hợp bằng chuyển khoản: cùng route, thêm `bankAccountIndex` (danh sách tài khoản nhận của `BankAccountService`)
   và `paymentReference` không rỗng, tối đa 200 ký tự, mỗi tham chiếu chỉ dùng một lần cho cùng người giữ tiền.
 - Nạp buổi: hai route `pay-with-credit` ở V102, response `requestId`, `invoiceId`, `moovPassKeyId`, `sessions`,
   `amount`, `currencyCode`, `status`.
-- Chuyển lớp: `POST /api/partner/enrollments/transfer` với `paymentMethod=TUITION_CREDIT`, V103.
-- Số dư cho nhân viên: `GET /api/partner/enrollments/students/{studentId}/tuition-credits`.
 - Báo cáo thu phân biệt invoice `TUITION_CREDIT`, màn CREDIT lịch sử quản trị: chưa có contract.
 
 ### Sửa sau khi chạy integration thật (2026-10-26)
