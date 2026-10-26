@@ -22,7 +22,7 @@ import static org.mockito.ArgumentMatchers.*;
 
 @ExtendWith(MockitoExtension.class) @MockitoSettings(strictness=Strictness.LENIENT)
 class ClassCancellationChoiceServiceTest {
-    @Mock ClassRepository classes; @Mock SeatWaitlistService seats; @Mock ClassCancellationChoiceRepository choices; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys; @Mock StudentRepository students;
+    @Mock ClassRepository classes; @Mock SeatWaitlistService seats; @Mock ClassCancellationChoiceRepository choices; @Mock EnrollmentExitRepository exitRecords; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys; @Mock StudentRepository students;
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock EnrollmentChangeService changes;
     @Mock EnrollmentTransferService transfers; @Mock EnrollmentExitService exits; @Mock ClassCancellationService cancellations;
     @Mock FinanceSettingsService finance; @Mock DelegationGuard delegation; @Mock PlatformTransactionManager transactions; @Mock jakarta.persistence.EntityManager entityManager;
@@ -60,7 +60,26 @@ class ClassCancellationChoiceServiceTest {
     }
     @Test void refundChoiceRecordsConsentWithoutWithdrawingOrMovingMoney() {
         var row=chooseRefund();assertThat(row.getAmount()).isEqualByComparingTo(amount);assertThat(row.getGuardianUserId()).isEqualTo(70);
+        var decision=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
+        assertThat(decision.guardianUserId()).isEqualTo(70);
+        assertThat(decision.resolvedAt()).isNull();
         verifyNoInteractions(exits,transfers,finance,cancellations);
+    }
+    @Test void refundDecisionShowsOnlyEvidenceLinkedToItsChoice() {
+        var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
+        var evidence=EnrollmentExit.builder().id(50).cancellationChoiceId(12).studentId(5).classId(10)
+                .externalRef("receipt-50").actorUserId(99).build();
+        when(exitRecords.findById(50)).thenReturn(Optional.of(evidence));
+
+        var decision=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
+        assertThat(decision.resolvedAt()).isEqualTo(row.getResolvedAt());
+        assertThat(decision.refundReference()).isEqualTo("receipt-50");
+        assertThat(decision.refundRecordedByUserId()).isEqualTo(99);
+
+        evidence.setCancellationChoiceId(13);
+        var mismatched=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
+        assertThat(mismatched.refundReference()).isNull();
+        assertThat(mismatched.refundRecordedByUserId()).isNull();
     }
     @Test void ownerRecordsExactRefundOnceAndFinalizesClassAfterSettlement() {
         var row=chooseRefund();

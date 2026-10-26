@@ -100,6 +100,9 @@ final class SecurityRuleSnapshot {
             new Rule(List.of("/api/course-data", "/api/course-data/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "ACADEMIC")),
 
+            new Rule(HttpMethod.GET, List.of("/api/partner/bank-accounts/for-payment"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
             new Rule(List.of("/api/partner/bank-accounts", "/api/partner/bank-accounts/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")),
 
@@ -168,6 +171,9 @@ final class SecurityRuleSnapshot {
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "GATE_SCANNER")),
 
             new Rule(HttpMethod.POST,List.of("/api/partner/moovpass-topup-requests/*/pay-with-credit"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
+            new Rule(HttpMethod.GET,List.of("/api/partner/moovpass-topup-requests/approved"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(HttpMethod.POST,List.of("/api/partner/tuition-charges/*/pay-with-credit",

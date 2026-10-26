@@ -67,6 +67,12 @@ class LegacyTuitionCreditIT extends RoleAuditTestSupport {
         assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isZero();
         assertThat(points.findByWalletIdOrderByIdAsc(f.wallet().getId())).hasSize(2);
         assertThat(migrations.findById(f.topup().getId())).isPresent();
+        // C12: turning point revenue into tuition credit reverses revenue but moves no cash.
+        assertThat(revenue.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(RevenueSourceType.POINT_CREDIT_MIGRATION,f.topup().getId()))
+                .singleElement().satisfies(row -> {
+                    assertThat(row.getGrossAmount().signum()).isNegative();
+                    assertThat(row.getCashMovementAmount()).isNotNull().isEqualByComparingTo(BigDecimal.ZERO);
+                });
     }
     @Test void ownerCannotReadOrExecuteOperationsMigration() throws Exception {
         var f=fixture();var owner=ownerUserOf(f.root());

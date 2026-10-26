@@ -169,6 +169,53 @@ Rà soát: [validation.md](../.specs/features/custody-external-refunds/validatio
 
 ## Phần còn lại — tiền thu và tiền đang giữ
 
+Lát code tiếp 2026-10-26, reader custody: hai query `custodyByBranchComplex` và
+`custodyZone` (dùng chung cho trang Doanh thu và đối soát sống) nay cộng
+`cash_movement_amount` thay cho `gross_amount`. Dòng thiếu chứng cứ tiền chỉ lấy
+gross khi nguồn không thể dùng lại tín dụng (`RevenueSourceType.cashEqualsGross()`:
+bán vé quầy, vé sự kiện, đơn khách, các luồng điểm); dòng của nguồn có thể dùng tín dụng
+(đăng ký, nạp buổi, chuyển lớp, rút lớp, chuyển CREDIT điểm) mà NULL được đếm là
+chưa phân loại và cả hai reader ném `CUSTODY_CASH_REVIEW_REQUIRED` (HTTP 400), không
+cộng gross và không coi là 0. Kỳ đã chốt vẫn dùng snapshot. Writer: `buildEntry` mặc định
+cash = gross cho nguồn không dùng lại tín dụng (cả dòng đảo của chúng), nạp buổi trả
+bằng điểm ghi cash = số tiền và `POINT_SPEND_OFFSET` lấy lại đúng số đó, chuyển CREDIT điểm
+sang tín dụng ghi cash 0. V109 chỉ backfill dòng `REGISTRATION_FEE`/`MOOVPASS_TOPUP` của
+root chưa từng có dòng nào trong `tuition_credit_ledger` (không thể dùng lại tín dụng);
+dòng của root có tín dụng giữ NULL và cần đối soát. Không đổi doanh thu có dấu, số dư tín
+dụng hay kỳ đã chốt. Kiểm chứng: Spring/Flyway/PostgreSQL thật qua
+`CustodyExternalRefundIT` (4 ca, gồm 30+70,01 trộn, nạp buổi trả đủ tín dụng, rút lớp cấp
+tín dụng và dòng cũ thiếu chứng cứ), `RevenueLedgerSchemaIT`, `CashMovementBackfillMigrationIT`,
+`RevenueSourceTypeCashTest` (giữ danh sách JPQL khớp enum), test writer điểm/chuyển CREDIT;
+mutation đổi query về cộng gross làm test tín dụng dùng lại đỏ. Frontend trang Doanh thu và
+Đối soát hiện thông báo riêng cho mã lỗi. Chưa đối soát dữ liệu thật; chưa phân loại
+lịch sử của root có tín dụng.
+
+Lát code tiếp 2026-10-26, chuyển/rút lớp: V108 writer ghi
+`cash_movement_amount=0` cho chuyển giá trị buổi cũ, dùng tín dụng trả chênh
+lệch và rút lớp cấp tín dụng. Chuyển lớp thu thêm tiền mới ghi đúng phần thu;
+hoàn ngoài có chứng cứ ghi khoản chi âm theo người giữ tiền gốc. 50/50 test
+Java tập trung qua, gồm số tiền, nơi giữ và phần doanh thu vẫn giữ nguyên.
+Reader custody chưa đổi và writer nguồn khác chưa phân loại đủ; chưa nghiệm
+thu tiền đang giữ hay chạy Flyway/HTTP.
+
+Lát code tiếp 2026-10-26: V108 thêm `revenue_ledger.cash_movement_amount`
+nullable, giữ NULL cho lịch sử chưa có chứng cứ. Writer học phí C8 chụp 0 cho
+phần tín dụng dùng lại, phần tiền mới bằng chính số đã thu; writer nạp buổi C8
+chụp 0 khi dùng tín dụng và giữ số thu ở luồng nạp thông thường. `gross_amount`
+vẫn là doanh thu có dấu. Java main/test biên dịch; 39/39 test tập trung qua
+JUnit trực tiếp. Chưa chạy Flyway/PostgreSQL trong môi trường này, chưa đổi
+query custody; **trang Doanh thu và settlement vẫn đọc `gross_amount`**, nên
+chưa thể dùng các chỉ số đó như tiền thu đúng sau C8. Không backfill lịch sử.
+
+Lát thiết kế 2026-10-26: [spec cash movement/custody](../.specs/features/cash-movement-custody/spec.md)
+đã chốt tiêu chí kiểm cho phần còn lại; validator của skill qua 0 lỗi/0 cảnh
+báo. Reader hiện cộng `gross_amount` ở cả trang Doanh thu và settlement, trong
+khi writer C8 ghi doanh thu tín dụng cùng loại `REGISTRATION_FEE`/
+`MOOVPASS_TOPUP` với tiền mới. `source_type` và `gross_amount` không đủ để suy
+tiền thu từng dòng. Spec yêu cầu chứng cứ tiền riêng, xử lý lịch sử thiếu chứng
+cứ bằng trạng thái cần đối soát và giữ snapshot kỳ đã đóng. Chưa đổi schema,
+query hoặc số liệu trong lát thiết kế này.
+
 Phần đầy đủ này chưa triển khai. Phần 3 đã nối hoàn ngoài có chứng cứ. Không
 thể lấy bộ lọc `isReversal()` làm định nghĩa
 chung cho cả doanh thu và tiền mặt:

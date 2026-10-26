@@ -250,6 +250,16 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         } else if (metric == MetricKey.ENROLLMENT_NET) {
             points = enrollmentTrend(ctx.rootId(), selected, from, to, bucket);
         } else {
+            // Same currency evidence as the matrix cell: payroll and revenue must both carry the one label before a ratio is shown.
+            if (!selected.isEmpty()) {
+                LocalDate fromMonth = from.withDayOfMonth(1);
+                LocalDate toMonth = to.withDayOfMonth(1);
+                com.moovpark.moovparkbackend.services.executive.metrics.StaffCostRatioMetricProvider.requireCurrency(
+                        payrollItemRepository.currencyGroupsForExecutiveCost(selected, fromMonth, toMonth), currency);
+                com.moovpark.moovparkbackend.services.executive.metrics.StaffCostRatioMetricProvider.requireCurrency(
+                        revenueLedgerRepository.currencyGroupsForExecutiveTrend(ctx.rootId(), selected,
+                                fromMonth.atStartOfDay(), toMonth.plusMonths(1).atStartOfDay().minusNanos(1)), currency);
+            }
             points = staffCostRatioTrend(ctx.rootId(), selected, from, to);
         }
         List<TrendSeries> series = selected.stream().map(id -> new TrendSeries(id,

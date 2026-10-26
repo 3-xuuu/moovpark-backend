@@ -1,6 +1,7 @@
 CREATE TEMP TABLE revenue_ledger (
  id SERIAL PRIMARY KEY,complex_id INTEGER,zone_id INTEGER,custodian_node_id INTEGER,occurred_at TIMESTAMP,
- source_type TEXT,source_ref_id INTEGER,gross_amount NUMERIC(18,2),zone_net NUMERIC(18,2),complex_net NUMERIC(18,2)
+ source_type TEXT,source_ref_id INTEGER,gross_amount NUMERIC(18,2),zone_net NUMERIC(18,2),complex_net NUMERIC(18,2),
+ cash_movement_amount NUMERIC(18,2)
 ) ON COMMIT DROP;
 CREATE TEMP TABLE enrollment_exits(id INTEGER PRIMARY KEY,outcome TEXT) ON COMMIT DROP;
 INSERT INTO enrollment_exits VALUES(1,'REFUNDED_OUTSIDE'),(2,'REFUNDED_OUTSIDE'),(3,'REFUNDED_OUTSIDE'),
@@ -22,3 +23,5 @@ INSERT INTO revenue_ledger(complex_id,zone_id,custodian_node_id,occurred_at,sour
  (9,8,9,'2026-09-20 12:00:00','ENROLLMENT_REFUND',3,-500,-500,0),
  (1,NULL,1,'2026-09-01 12:00:00','MOOVPASS_STANDALONE',104,200,0,200),
  (1,2,1,'2026-10-01 00:00:00','ENROLLMENT_REFUND',1,-900,-900,0);
+-- C12: credit-capable sources carry explicit cash evidence; the plain receipts and verified outside refunds here moved their gross.
+UPDATE revenue_ledger SET cash_movement_amount = gross_amount WHERE source_type IN ('REGISTRATION_FEE','ENROLLMENT_REFUND');

@@ -104,8 +104,9 @@ public class SettlementServiceImpl implements SettlementService {
         var currencyGroups = ledgerRepository.settlementCurrencyGroupsComplex(root.getId(), fromDt, toDt);
         // [zoneId, sumGross, sumComplexNet, count] — cơ sở hoa hồng, tính cả dòng đảo.
         var commissionRows = ledgerRepository.settlementByBranchComplex(root.getId(), fromDt, toDt);
-        // [zoneId, custodianNodeId, sumGross] — tiền đang giữ, loại dòng đảo (L5).
+        // [zoneId, custodianNodeId, sumCash, unclassifiedRows] — tiền đang giữ theo cash movement (C12), loại dòng đảo (L5).
         var custodyRows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, fromDt, toDt);
+        RevenueLedgerServiceImpl.requireCashClassified(custodyRows, 3);
 
         Map<Integer, List<Object[]>> custodyByBranch = custodyRows.stream()
                 .collect(Collectors.groupingBy(r -> (Integer) r[0], LinkedHashMap::new, Collectors.toList()));
@@ -221,6 +222,7 @@ public class SettlementServiceImpl implements SettlementService {
                                                  LocalDateTime fromDt, LocalDateTime toDt) {
         var commission = ledgerRepository.settlementForBranch(branch.getId(), fromDt, toDt);
         var custody = ledgerRepository.custodyZone(branch.getId(), REVERSAL_TYPES, fromDt, toDt);
+        RevenueLedgerServiceImpl.requireCashClassified(custody, 2);
 
         // settlementForBranch dùng aggregate không GROUP BY → luôn đúng 1 dòng.
         Object[] agg = commission.isEmpty() ? null : commission.get(0);
@@ -256,7 +258,7 @@ public class SettlementServiceImpl implements SettlementService {
     /**
      * @param commissionRow [zoneId, sumGross, sumComplexNet, count] hoặc {@code null} nếu
      *                      chi nhánh không có dòng sổ nào trong kỳ
-     * @param custodyGroups [custodianNodeId (nullable), sumGross] của chi nhánh
+     * @param custodyGroups [custodianNodeId (nullable), sumCash] của chi nhánh
      */
     private BranchSettlementRow buildRow(Integer branchId, String branchName, BigDecimal currentPercent,
                                          Object[] commissionRow, List<Object[]> custodyGroups, Integer rootId) {

@@ -306,9 +306,13 @@ Nguồn chuẩn: `ClassCancellationChoiceController`, các record `Quote`,
 Bổ sung `studentName` vào `Decision` ngày 2026-10-26: lấy từ hồ sơ học viên
 trong phạm vi đã kiểm quyền; danh sách staff đọc tên theo lô. Tên có thể NULL
 nếu hồ sơ không còn, nên UI giữ fallback mã học viên. Route, request và các
-trường cũ giữ nguyên. Bổ sung này đã qua 18 unit test Q13 và biên dịch main;
-chưa kiểm HTTP thật. Các trường người chọn, thời điểm hoàn và tham chiếu hoàn ngoài
-vẫn là bản mở rộng DRAFT, chưa đưa vào contract READY.
+trường cũ giữ nguyên. Bổ sung tiếp ngày 2026-10-26: `guardianUserId`, `resolvedAt`,
+`refundReference`, `refundRecordedByUserId` ở cuối `Decision`, đều nullable khi
+chưa có lựa chọn/quyết toán/chứng từ. Tham chiếu và người ghi hoàn chỉ lấy từ
+`EnrollmentExit` có `cancellationChoiceId`, học viên và lớp khớp quyết định;
+không lấy chứng từ khác theo `exitId` đơn thuần. `refundReference` không chứng
+minh ngân hàng đã chuyển tiền; đó là tham chiếu hoàn ngoài do chủ sở hữu xác nhận.
+Bản mở rộng này là `READY` cho frontend, 19/19 unit test Q13 qua; chưa kiểm HTTP thật.
 
 - Phụ huynh dùng list/options/preview/choice dưới
   `/api/app/students/{studentId}/class-cancellations`.
@@ -320,7 +324,8 @@ vẫn là bản mở rộng DRAFT, chưa đưa vào contract READY.
   ghi lựa chọn, gửi nguyên hash 64 ký tự; không tự tính tiền ở client.
 - `Decision` trả các trường định danh/lựa chọn/số tiền tương ứng, `chosenAt`,
   `resolved`, `transferId`, `exitId`, `className`, `destinationClassName`,
-  `studentName`.
+  `studentName`, `guardianUserId`, `resolvedAt`, `refundReference`,
+  `refundRecordedByUserId`.
   Chưa chọn thì các field nullable là NULL; không tự hiển thị đã hoàn khi
   `resolved=false`. REFUND chờ chủ sở hữu ghi chứng từ hoàn ngoài.
 - Staff list cho CENTER/COMPLEX/PARTNER/RECEPTION/ACADEMIC theo tenant/nhánh;

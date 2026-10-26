@@ -53,6 +53,9 @@ class SessionLotRefundTest {
         verify(revenues, times(2)).save(rows.capture());
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getGrossAmount)
                 .containsExactly(new BigDecimal("-400000.00"), new BigDecimal("-3000000.00"));
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCashMovementAmount)
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("-400000"),new BigDecimal("-3000000"));
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getReversesEntryId).containsExactly(1, 2);
         assertThat(rows.getAllValues()).allSatisfy(r -> {
             assertThat(r.getCurrencyCode()).isEqualTo("VND");
@@ -75,6 +78,9 @@ class SessionLotRefundTest {
             assertThat(f.sourceRevenueId()).isEqualTo(1);assertThat(f.custodianNodeId()).isEqualTo(1);
             assertThat(f.amount()).isEqualByComparingTo("700000");
         });
+        var rows=ArgumentCaptor.forClass(RevenueLedger.class);verify(revenues).save(rows.capture());
+        assertThat(rows.getValue().getGrossAmount()).isEqualByComparingTo("-700000");
+        assertThat(rows.getValue().getCashMovementAmount()).isEqualByComparingTo("0");
     }
 
     @Test void priorRefundsCapTheOriginalEvenWhenSessionMovesToAnotherCard() {
@@ -136,6 +142,9 @@ class SessionLotRefundTest {
         assertThat(incoming).extracting(RevenueLedger::getCustodianNodeId).containsExactly(1,2,4);
         assertThat(incoming).extracting(RevenueLedger::getGrossAmount).usingElementComparator(BigDecimal::compareTo)
                 .containsExactly(new BigDecimal("800000"),new BigDecimal("600000"),new BigDecimal("200000"));
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCashMovementAmount)
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(BigDecimal.ZERO,BigDecimal.ZERO,BigDecimal.ZERO,BigDecimal.ZERO);
         assertThat(incoming).allSatisfy(r -> {assertThat(r.getZoneId()).isEqualTo(3);assertThat(r.getSourceRefId()).isEqualTo(90);});
         assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("800000");
     }
@@ -160,6 +169,9 @@ class SessionLotRefundTest {
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getCurrencyCode).containsExactly(null,"VND","VND");
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getZoneId).containsExactly(2,3,3);
         assertThat(rows.getAllValues()).extracting(RevenueLedger::getCustodianNodeId).containsExactly(1,1,4);
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCashMovementAmount)
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(BigDecimal.ZERO,BigDecimal.ZERO,new BigDecimal("800000"));
         assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("800000");
         assertThat(RevenueSourceType.ENROLLMENT_TRANSFER_OUT.isReversal()).isFalse();
     }
@@ -172,6 +184,8 @@ class SessionLotRefundTest {
         assertThat(credit).containsExactly(new RevenueLedgerService.CreditFunding(1,1,new BigDecimal("400000")));
         var rows=ArgumentCaptor.forClass(RevenueLedger.class);verify(revenues,times(2)).save(rows.capture());
         assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("-400000");
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCashMovementAmount)
+                .usingElementComparator(BigDecimal::compareTo).containsExactly(BigDecimal.ZERO,BigDecimal.ZERO);
     }
 
     @Test void tinySourcesDoNotPushTheRoundingResidualBeyondOneSource() {

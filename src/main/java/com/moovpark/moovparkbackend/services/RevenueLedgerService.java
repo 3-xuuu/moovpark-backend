@@ -54,6 +54,9 @@ public interface RevenueLedgerService {
     /** Explicit source currency; legacy overload leaves currency unknown. */
     void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId, String currencyCode);
 
+    /** Credit-funded top-up recognizes revenue without collecting new money. */
+    void recordMoovPassTopUpCredit(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId, String currencyCode);
+
     /**
      * Ghi reversal entry am khi registration bi cancel sau CONFIRMED.
      * Khong sua entry goc — chi insert dong moi voi grossAmount/zoneNet/complexNet AM.

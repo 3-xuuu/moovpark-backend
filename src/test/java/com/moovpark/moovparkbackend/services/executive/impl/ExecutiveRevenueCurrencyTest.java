@@ -179,7 +179,7 @@ class ExecutiveRevenueCurrencyTest {
     }
 
     @Test
-    void payrollRatioRetainsMonthBucketsAndConfiguredCurrencyWithoutCurrencyGuard() {
+    void payrollRatioRetainsMonthBucketsAndConfiguredCurrencyWhenSourcesAgree() {
         var revenueRow = amount(2, FROM, "200");
         when(revenue.revenueTrend(1, List.of(2), START, END, "month")).thenReturn(List.of(revenueRow));
         var cost = mock(PayrollItemRepository.BranchTrendRow.class);
@@ -193,7 +193,24 @@ class ExecutiveRevenueCurrencyTest {
                     assertThat(point.bucket()).isEqualTo(FROM);
                     assertThat(point.value()).isEqualByComparingTo("25");
                 }));
-        verify(revenue, never()).currencyGroupsForExecutiveTrend(anyInt(), any(), any(), any());
+        verify(payroll).currencyGroupsForExecutiveCost(List.of(2), FROM, FROM);
+        verify(revenue).currencyGroupsForExecutiveTrend(1, List.of(2), START, END);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"payrollMixed", "payrollUnknown", "payrollOtherLabel", "revenueMixed", "revenueUnknown"})
+    void payrollRatioStopsOnMixedUnknownOrDifferentlyLabeledSources(String scenario) {
+        var vnd = new Object[]{"VND"}; var usd = new Object[]{"USD"}; var unknown = new Object[]{null};
+        switch (scenario) {
+            case "payrollMixed" -> when(payroll.currencyGroupsForExecutiveCost(List.of(2), FROM, FROM)).thenReturn(List.of(vnd, usd));
+            case "payrollUnknown" -> when(payroll.currencyGroupsForExecutiveCost(List.of(2), FROM, FROM)).thenReturn(List.<Object[]>of(unknown));
+            case "payrollOtherLabel" -> when(payroll.currencyGroupsForExecutiveCost(List.of(2), FROM, FROM)).thenReturn(List.<Object[]>of(usd));
+            case "revenueMixed" -> when(revenue.currencyGroupsForExecutiveTrend(1, List.of(2), START, END)).thenReturn(List.of(vnd, usd));
+            default -> when(revenue.currencyGroupsForExecutiveTrend(1, List.of(2), START, END)).thenReturn(List.<Object[]>of(unknown));
+        }
+        assertThatThrownBy(() -> service.getTrend(caller, FROM, TO, MetricKey.STAFF_COST_RATIO, "MONTH", List.of(2)))
+                .isInstanceOf(BusinessException.class).extracting("errorCode").isEqualTo("EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED");
+        verify(payroll, never()).staffCostTrend(anyInt(), any(), any(), any());
     }
 
     @Test

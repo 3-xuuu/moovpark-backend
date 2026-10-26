@@ -22,4 +22,16 @@ class LegacyPointAllocationMigrationIT extends RoleAuditTestSupport {
             } finally {connection.rollback();}
         }
     }
+    @Test void manualPaidPointReductionAcceptsEvidenceAfterV110() throws Exception {
+        String schema="allocation_v110_"+java.util.UUID.randomUUID().toString().replace("-","");
+        try(var connection=dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try(var statement=connection.createStatement()) {
+                statement.execute(sql("tuition-credit/v98-fixture.sql").replace("allocation_v98_fixture",schema));
+                statement.execute(sql("db/migration/V98__legacy_point_allocation_reviews.sql"));
+                statement.execute(sql("db/migration/V110__legacy_point_review_manual_adjustment.sql"));
+                statement.execute(sql("tuition-credit/v110-assert.sql"));
+            } finally {connection.rollback();}
+        }
+    }
 }

@@ -35,6 +35,9 @@ public interface MoovPassTopUpService {
     /** Hàng chờ duyệt của 1 center — tab admin. */
     List<TopUpRequestSummary> listPendingForPartner(Integer partnerId);
 
+    /** Yêu cầu đã duyệt, còn chờ thanh toán trong phạm vi node. */
+    List<TopUpRequestSummary> listApprovedForPartner(Integer partnerId);
+
     /**
      * Staff chốt số buổi + giá, mở đường cho phụ huynh trả tiền.
      * PENDING → APPROVED. Không cộng buổi ngay — chỉ cộng sau khi cổng xác

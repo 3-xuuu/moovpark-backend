@@ -22,6 +22,7 @@ import java.util.*;
 @Service @RequiredArgsConstructor
 public class ClassCancellationChoiceService {
     private final ClassCancellationChoiceRepository choices;
+    private final EnrollmentExitRepository exitRecords;
     private final StudentRepository students;
     private final StudentClassRepository enrollments;
     private final ClassRepository classes;
@@ -43,7 +44,8 @@ public class ClassCancellationChoiceService {
     public record Decision(Integer id,Integer studentId,Integer classId,Option choice,Integer destinationClassId,
                            int sessions,BigDecimal amount,String currencyCode,LocalDateTime chosenAt,
                            boolean resolved,Integer transferId,Integer exitId,String className,String destinationClassName,
-                           String studentName) {}
+                           String studentName,Integer guardianUserId,LocalDateTime resolvedAt,
+                           String refundReference,Integer refundRecordedByUserId) {}
     public record ClassOption(Integer id,String className,String teacherName,String partnerName,boolean full) {}
 
     @Transactional(readOnly=true)
@@ -56,7 +58,7 @@ public class ClassCancellationChoiceService {
             var decision=choices.findByStudentIdAndClassId(student,clazz.getId()).orElse(null);
             if (decision!=null) result.add(view(decision,child.getFullName()));
             else if (clazz.isCancellationPending() && live(enrollment)) result.add(new Decision(null,student,clazz.getId(),null,null,
-                    0,null,null,null,false,null,null,clazz.getClassName(),null,child.getFullName()));
+                    0,null,null,null,false,null,null,clazz.getClassName(),null,child.getFullName(),null,null,null,null));
         }
         return result;
     }
@@ -76,7 +78,7 @@ public class ClassCancellationChoiceService {
             var row=choices.findByStudentIdAndClassId(enrollment.getStudentId(),clazz).orElse(null);
             var studentName=names.get(enrollment.getStudentId());
             if (row!=null) result.add(view(row,studentName));
-            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null,source.getClassName(),null,studentName));
+            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null,source.getClassName(),null,studentName,null,null,null,null));
         }
         return result;
     }
@@ -216,9 +218,19 @@ public class ClassCancellationChoiceService {
         return students.findById(studentId).map(Student::getFullName).orElse(null);
     }
     private Decision view(ClassCancellationChoice row,String studentName) {
+        EnrollmentExit refund = null;
+        if (row.getChoice()==Option.REFUND && row.getExitId()!=null) {
+            refund=exitRecords.findById(row.getExitId())
+                    .filter(exit -> Objects.equals(exit.getCancellationChoiceId(),row.getId())
+                            && Objects.equals(exit.getStudentId(),row.getStudentId())
+                            && Objects.equals(exit.getClassId(),row.getClassId()))
+                    .orElse(null);
+        }
         return new Decision(row.getId(),row.getStudentId(),row.getClassId(),row.getChoice(),row.getDestinationClassId(),
                 row.getSessions(),row.getAmount(),row.getCurrencyCode(),row.getChosenAt(),row.getResolvedAt()!=null,row.getTransferId(),row.getExitId(),
                 changes.classInScope(row.getClassId(),row.getRootTenantId(),null).getClassName(),
-                row.getDestinationClassId()==null?null:changes.classInScope(row.getDestinationClassId(),row.getRootTenantId(),null).getClassName(),studentName);
+                row.getDestinationClassId()==null?null:changes.classInScope(row.getDestinationClassId(),row.getRootTenantId(),null).getClassName(),
+                studentName,row.getGuardianUserId(),row.getResolvedAt(),refund==null?null:refund.getExternalRef(),
+                refund==null?null:refund.getActorUserId());
     }
 }

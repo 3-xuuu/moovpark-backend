@@ -25,6 +25,30 @@ class LegacyPaidPointAccountingTest {
         assertThat(result.availableAtEntry()).containsEntry(10,100).containsEntry(11,100);
         assertThat(result.remainingByTopup()).isEmpty();
     }
+    @Test void manualReductionAlwaysNeedsReviewedEvidenceEvenWithOneSource() {
+        var single=replay(60,topup(),row(2,PointLedgerEntryType.ADJUST,-40,60,null));
+        assertThat(single.reason()).isEqualTo("POINT_LOT_ALLOCATION_REQUIRED");assertThat(single.entryId()).isEqualTo(2);
+        assertThat(single.availableAtEntry()).containsExactlyEntriesOf(Map.of(10,100));
+        var singleReviewed=LegacyPaidPointAccounting.replay(PointWallet.builder().id(20).paidBalance(60).build(),
+                List.of(topup(),row(2,PointLedgerEntryType.ADJUST,-40,60,null)),Map.of(2,Map.of(10,40)));
+        assertThat(singleReviewed.complete()).isTrue();assertThat(singleReviewed.remainingByTopup()).containsExactlyEntriesOf(Map.of(10,60));
+        var several=replay(160,topup(),row(2,PointLedgerEntryType.TOPUP,100,200,11),row(3,PointLedgerEntryType.ADJUST,-40,160,null));
+        assertThat(several.reason()).isEqualTo("POINT_LOT_ALLOCATION_REQUIRED");assertThat(several.entryId()).isEqualTo(3);
+        var reviewed=LegacyPaidPointAccounting.replay(PointWallet.builder().id(20).paidBalance(160).build(),
+                List.of(topup(),row(2,PointLedgerEntryType.TOPUP,100,200,11),row(3,PointLedgerEntryType.ADJUST,-40,160,null)),
+                Map.of(3,Map.of(10,15,11,25)));
+        assertThat(reviewed.complete()).isTrue();assertThat(reviewed.remainingByTopup()).containsEntry(10,85).containsEntry(11,75);
+    }
+    @Test void manualIncreaseOfPaidPointsStillHasNoMoneySourceAndStops() {
+        var result=replay(150,topup(),row(2,PointLedgerEntryType.ADJUST,50,150,null));
+        assertThat(result.reason()).isEqualTo("PAID_ADJUSTMENT_REQUIRES_EVIDENCE");assertThat(result.entryId()).isEqualTo(2);
+    }
+    @Test void manualReductionIsNotAnOrderSoItCannotBeReturnedByAVoid() {
+        var result=LegacyPaidPointAccounting.replay(PointWallet.builder().id(20).paidBalance(100).build(),
+                List.of(topup(),row(2,PointLedgerEntryType.ADJUST,-40,60,50),row(3,PointLedgerEntryType.REDEEM_VOID,40,100,50)),
+                Map.of(2,Map.of(10,40)));
+        assertThat(result.reason()).isEqualTo("POINT_RETURN_SOURCE_MISMATCH");
+    }
     @Test void drainingAllSourcesHasExactAttributionWithoutFifo() {
         var result=replay(0,topup(),row(2,PointLedgerEntryType.TOPUP,100,200,11),row(3,PointLedgerEntryType.REDEEM,-200,0,50));
         assertThat(result.complete()).isTrue();assertThat(result.remainingByTopup()).containsEntry(10,0).containsEntry(11,0);
@@ -62,8 +86,9 @@ class LegacyPaidPointAccountingTest {
     @Test void paidAdjustmentsRequireExternalEvidence() {
         assertThat(replay(110,topup(),row(2,PointLedgerEntryType.ADJUST,10,110,null)).reason())
                 .isEqualTo("PAID_ADJUSTMENT_REQUIRES_EVIDENCE");
+        // A reduction can be explained by reviewed allocation evidence; an increase has no money source and cannot.
         assertThat(replay(90,topup(),row(2,PointLedgerEntryType.ADJUST,-10,90,null)).reason())
-                .isEqualTo("PAID_ADJUSTMENT_REQUIRES_EVIDENCE");
+                .isEqualTo("POINT_LOT_ALLOCATION_REQUIRED");
     }
     @Test void duplicateTopupAndBrokenBalanceNeedReview() {
         assertThat(replay(200,topup(),row(2,PointLedgerEntryType.TOPUP,100,200,10)).reason()).isEqualTo("TOPUP_LEDGER_MISMATCH");

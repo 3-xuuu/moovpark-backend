@@ -105,6 +105,8 @@ public class LegacyTuitionCreditService {
                 .complexId(original.getComplexId()).zoneId(original.getZoneId()).custodianNodeId(original.getCustodianNodeId())
                 .sourceType(RevenueSourceType.POINT_CREDIT_MIGRATION).sourceRefId(topupId).reversesEntryId(original.getId())
                 .currencyCode(original.getCurrencyCode())
+                // C12: converting point revenue into tuition credit liability moves no cash.
+                .cashMovementAmount(BigDecimal.ZERO)
                 .grossAmount(review.amount().negate()).commissionRate(original.getCommissionRate())
                 .zoneNet(BigDecimal.ZERO).complexNet(review.amount().negate())
                 .note("Legacy withdrawal credit moved to tuition credit").build());

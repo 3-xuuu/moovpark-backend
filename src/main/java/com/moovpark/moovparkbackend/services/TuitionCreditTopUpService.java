@@ -94,7 +94,7 @@ public class TuitionCreditTopUpService {
         credits.flush();
         key.addSessions(count);keys.save(key);
         sessions.recordPurchase(key,count,"TOPUP_TUITION_CREDIT",requestId,actor.getId(),amount,request.getCurrencyCode());
-        for (var portion:portions) revenue.recordMoovPassTopUp(key,portion.amount(),
+        for (var portion:portions) revenue.recordMoovPassTopUpCredit(key,portion.amount(),
                 "Applied tuition credit #"+portion.credit().getId()+" for top-up #"+requestId,portion.credit().getCustodianNodeId(),request.getCurrencyCode());
         var receipt=invoices.save(Invoice.builder().moovPassKeyId(key.getId()).partnerId(request.getPartnerId())
                 .tuitionCreditTopupId(requestId).currencyCode(CurrencyResolver.snapshotCode(request.getCurrencyCode())).amount(amount).status(InvoiceStatus.CONFIRMED)

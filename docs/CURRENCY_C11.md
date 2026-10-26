@@ -517,5 +517,11 @@ và Git status thật không đổi trong lúc thử lỗi. Chỉ đạt kiểm 
 Spec và báo cáo độc lập tại
 [guard tài chính executive](../.specs/features/executive-financial-currency/spec.md)
 và [kiểm chứng](../.specs/features/executive-financial-currency/validation.md).
-Staff-cost trend, KPI, nguồn giá khác, đối soát lịch sử và cash/custody C12
+Cập nhật 2026-10-26: staff-cost trend nay dùng cùng guard với matrix
+(`StaffCostRatioMetricProvider.requireCurrency`): nguồn lương hoặc doanh thu trộn, thiếu
+hoặc khác nhãn gốc thì trả `EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED` trước khi tính;
+`ExecutiveRevenueCurrencyTest` có 5 ca mới. Mục tiêu KPI doanh thu (`kpi_targets`) chưa có cột
+tiền tệ và vẫn so với doanh thu theo nhãn tiền tệ của gốc; cần cột tiền tệ riêng nếu muốn đặt
+mục tiêu khác nhãn đó.
+Staff-cost trend (đã có guard, xem trên), KPI, nguồn giá khác, đối soát lịch sử và cash/custody C12
 vẫn còn mở; không coi phần 8 đã hoàn tất toàn bộ C11.

@@ -272,14 +272,26 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         // Cùng phạm vi với findOwnedRequestForStaff: node của người duyệt + chi nhánh/khu con
         //   (P4.6). Trước đây root DUYỆT được yêu cầu của khu nhưng danh sách không hiện ra.
         // P4.11: bỏ đơn vị đối tác tự duyệt được — xem rootReviewsFor.
+        var requests = requestRepository.findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+                reviewNodeIds(partnerId), MoovPassTopUpRequestStatus.PENDING);
+        return mapWithKeys(requests);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TopUpRequestSummary> listApprovedForPartner(Integer partnerId) {
+        var requests = requestRepository.findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+                reviewNodeIds(partnerId), MoovPassTopUpRequestStatus.APPROVED);
+        return mapWithKeys(requests);
+    }
+
+    private List<Integer> reviewNodeIds(Integer partnerId) {
         List<Integer> nodeIds = new ArrayList<>();
         nodeIds.add(partnerId);
         partnerRepository.findByParentId(partnerId).stream()
                 .filter(this::rootReviewsFor)
                 .forEach(p -> nodeIds.add(p.getId()));
-        var requests = requestRepository.findByPartnerIdInAndStatusOrderByRequestedAtAsc(
-                nodeIds, MoovPassTopUpRequestStatus.PENDING);
-        return mapWithKeys(requests);
+        return nodeIds;
     }
 
     /**
@@ -744,6 +756,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                 r.getStatus() != null ? r.getStatus().name() : null,
                 r.getRejectReason(),
                 r.getRequestedAt(),
-                r.getApprovedAt());
+                r.getApprovedAt(),
+                key != null && key.getStudent() != null ? key.getStudent().getId() : null);
     }
 }

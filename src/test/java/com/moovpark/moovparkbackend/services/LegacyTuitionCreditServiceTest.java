@@ -73,6 +73,7 @@ class LegacyTuitionCreditServiceTest {
         verify(walletService).migrateTuitionCredit(20,100,10,99);
         verify(revenue).save(argThat(r -> r.getSourceType()==RevenueSourceType.POINT_CREDIT_MIGRATION
                 && r.getCurrencyCode()==null && r.getReversesEntryId()==40 && r.getGrossAmount().compareTo(new BigDecimal("-10.01"))==0
+                && r.getCashMovementAmount()!=null && r.getCashMovementAmount().signum()==0
                 && r.getComplexNet().compareTo(new BigDecimal("-10.01"))==0));
         verify(credits).save(argThat(c -> c.getSourceRevenueId()==40 && c.getExitId()==30 && c.getStudentId()==5
                 && c.getCustodianNodeId()==1 && "USD".equals(c.getCurrencyCode()) && c.getAmount().compareTo(amount)==0));

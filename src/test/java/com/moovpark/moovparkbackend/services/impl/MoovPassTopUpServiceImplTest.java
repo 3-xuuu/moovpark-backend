@@ -129,6 +129,27 @@ class MoovPassTopUpServiceImplTest {
     // ── requestTopUp: phụ huynh XIN, chưa có giá nào chốt ──────────────
 
     @Test
+    void approvedPaymentQueueIncludesReviewedChildrenButNotPendingRequests() {
+        Partner child = Partner.builder().parentId(PARTNER_ID).build();
+        child.setId(12);
+        when(partnerRepository.findByParentId(PARTNER_ID)).thenReturn(List.of(child));
+        var approved = approvedRequest(5, "1000000");
+        when(requestRepository.findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+                List.of(PARTNER_ID, 12), MoovPassTopUpRequestStatus.APPROVED)).thenReturn(List.of(approved));
+        when(keyRepository.findAllById(List.of(KEY_ID))).thenReturn(List.of(sessionPassKey(4)));
+
+        var rows = service.listApprovedForPartner(PARTNER_ID);
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).status()).isEqualTo("APPROVED");
+        assertThat(rows.get(0).totalAmount()).isEqualByComparingTo("1000000");
+        verify(requestRepository).findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+                List.of(PARTNER_ID, 12), MoovPassTopUpRequestStatus.APPROVED);
+        verify(requestRepository, never()).findByPartnerIdInAndStatusOrderByRequestedAtAsc(
+                any(), eq(MoovPassTopUpRequestStatus.PENDING));
+    }
+
+    @Test
     void requestTopUp_createsPendingRequestWithNoPriceCommitted() {
         when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
         when(requestRepository.existsByMoovPassKeyIdAndStatusIn(eq(KEY_ID), any())).thenReturn(false);

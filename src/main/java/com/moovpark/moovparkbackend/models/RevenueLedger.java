@@ -107,6 +107,10 @@ public class RevenueLedger extends BaseEntity {
     @Column(name = "gross_amount", nullable = false, precision = 18, scale = 2)
     private BigDecimal grossAmount;
 
+    /** Actual new money or verified payout; NULL means legacy cash evidence has not been classified. */
+    @Column(name = "cash_movement_amount", precision = 18, scale = 2)
+    private BigDecimal cashMovementAmount;
+
     /** Currency from transaction evidence; NULL means unknown legacy/source currency. */
     @Column(name = "currency_code", length = 3)
     private String currencyCode;

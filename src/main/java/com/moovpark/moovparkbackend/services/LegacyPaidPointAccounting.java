@@ -52,7 +52,10 @@ public final class LegacyPaidPointAccounting {
                 long quantity=-(long)delta;
                 if (quantity>available) return failure("POINT_SOURCE_OVERDRAWN",row,lots);
                 lots.put(row.getRefId(),available-(int)quantity);
-            } else if ((type==PointLedgerEntryType.REDEEM || type==PointLedgerEntryType.REFUND) && delta<0) {
+            } else if ((type==PointLedgerEntryType.REDEEM || type==PointLedgerEntryType.REFUND || type==PointLedgerEntryType.ADJUST) && delta<0) {
+                // A manual paid-point reduction (ADJUST) has no order to explain it, so even with a single source it is never
+                // attributed automatically: it needs reviewed evidence. A positive ADJUST has no money source and still stops
+                // replay (PAID_ADJUSTMENT_REQUIRES_EVIDENCE).
                 long quantity=-(long)delta;
                 var available=new LinkedHashMap<Integer,Integer>();
                 lots.forEach((lot,balance) -> {if(balance>0) available.put(lot,balance);});
@@ -61,6 +64,7 @@ public final class LegacyPaidPointAccounting {
                 // With one source, or when emptying every source, attribution is exact.
                 Map<Integer,Integer> uses=new LinkedHashMap<>();
                 var reviewed=reviews.get(row.getId());
+                if (type==PointLedgerEntryType.ADJUST && reviewed==null) return failure("POINT_LOT_ALLOCATION_REQUIRED",row,Map.copyOf(available));
                 if (reviewed!=null) {
                     long assigned=reviewed.values().stream().mapToLong(Integer::longValue).sum();
                     if (reviewed.isEmpty() || assigned!=quantity || reviewed.entrySet().stream().anyMatch(e ->

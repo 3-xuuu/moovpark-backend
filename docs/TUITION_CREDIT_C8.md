@@ -52,8 +52,8 @@ Dựa trên controller và service hiện tại; chưa kiểm HTTP thật (cùng
   cùng quy tắc và mã lỗi với route phụ huynh ở trên (thiếu quyền hoặc ngoài phạm vi: 403).
 - `availableCredit` chỉ để hiển thị; BE vẫn kiểm lại khi trừ. Frontend chỉ cho trả khi `availableCredit >= amount` và
   `amount > 0`, không tự quy đổi tiền tệ, không tự gửi lại khi 5xx.
-- Ví dụ: khoản 500.000 VND, `availableCredit` 600.000: trả được. `availableCredit` 100.000: UI khoá nút, nêu cần cách
-  thanh toán khác (trả kết hợp vẫn `DRAFT`).
+- Ví dụ: khoản 500.000 VND, `availableCredit` 600.000: trả được. `availableCredit` 100.000: UI khoá nút trả trọn,
+  nêu có thể trả kết hợp theo hai mục `READY` bên dưới.
 
 ### READY — nhân viên trả kết hợp tín dụng + tiền mặt (đã nối `moovpark-web`, chỉ `paymentMethod=CASH`)
 
@@ -90,13 +90,61 @@ Dựa trên controller và service hiện tại; chưa kiểm HTTP thật (cùng
   cho chênh lệch vẫn chưa có UI.
 - Ví dụ: còn 8 buổi trị giá 800.000 VND, lớp đích 200.000 VND/buổi: `difference = 800000`; trả bằng tín dụng thì trừ đúng 800.000 VND.
 
+### READY — nhân viên trả kết hợp tín dụng + chuyển khoản (đã nối `moovpark-web`, trang Đăng ký)
+
+- `GET /api/partner/bank-accounts/for-payment`: role CENTER/COMPLEX/PARTNER/RECEPTION/SALES/ACCOUNTANT;
+  trả danh sách tài khoản đang nhận tiền, mỗi dòng có `index`, `bankName`, `bankAccountNumber`, `accountHolder`,
+  `active`. Chỉ chọn `index` từ danh sách này; GET này không cấp quyền sửa cấu hình ngân hàng.
+- `POST /api/partner/tuition-charges/{chargeId}/pay-with-credit-and-cash`: cùng quyền, phạm vi, response và quy tắc
+  chia tiền của mục CASH. Body `{creditAmount, collectedAmount, paymentMethod:"BANK_TRANSFER", bankAccountIndex,
+  paymentReference}`. Hai phần dương, cộng đúng tổng khoản và đúng đơn vị tiền tệ. `paymentReference` cắt khoảng trắng
+  hai đầu, không rỗng, tối đa 200 ký tự. Nhân viên chỉ xác nhận sau khi đã kiểm tra tiền đến tài khoản nhận; API
+  không tự đối chiếu sao kê.
+- Lỗi HTTP 400: `TUITION_BANK_EVIDENCE_REQUIRED` (thiếu tài khoản hoặc tham chiếu), `TUITION_BANK_INVALID` (tài khoản
+  không còn nhận tiền), `TUITION_PAYMENT_REFERENCE_USED` (tham chiếu đã dùng cùng người giữ tiền),
+  `TUITION_PAYMENT_EVIDENCE_INVALID` (chỉ số hoặc tham chiếu sai), cùng các mã lỗi của mục CASH. 403 khi thiếu quyền
+  hoặc ngoài phạm vi. Gửi lại đúng body trả invoice cũ; khác cách chia, tài khoản hoặc tham chiếu trả
+  `TUITION_MIXED_PAYMENT_MISMATCH`. Mất phản hồi hoặc 5xx: tải lại khoản, không tự gửi lại.
+- Ví dụ khoản 500.000 VND, tín dụng 100.000 VND, đã nhận 400.000 VND: `{creditAmount:100000,
+  collectedAmount:400000, paymentMethod:"BANK_TRANSFER", bankAccountIndex:0, paymentReference:"FT-123"}`.
+  Backend kiểm lại tài khoản và số dư lúc ghi; `index:0` chỉ là ví dụ, không được hardcode.
+
 ### DRAFT — chưa có UI
 
-- Nhân viên trả kết hợp bằng chuyển khoản: cùng route, thêm `bankAccountIndex` (danh sách tài khoản nhận của `BankAccountService`)
-  và `paymentReference` không rỗng, tối đa 200 ký tự, mỗi tham chiếu chỉ dùng một lần cho cùng người giữ tiền.
-- Nạp buổi: hai route `pay-with-credit` ở V102, response `requestId`, `invoiceId`, `moovPassKeyId`, `sessions`,
-  `amount`, `currencyCode`, `status`.
-- Báo cáo thu phân biệt invoice `TUITION_CREDIT`, màn CREDIT lịch sử quản trị: chưa có contract.
+- Báo cáo thu phân biệt invoice `TUITION_CREDIT`: chưa có contract.
+
+### READY — nạp buổi đã duyệt bằng tín dụng (đã nối `moovpark-web` và `moovpark-family-web`)
+
+- Phụ huynh đọc `GET /api/app/moovpass/top-up-requests?parentId={parentId}` và chỉ chọn dòng `status=APPROVED`.
+  Route thanh toán `POST /api/app/moovpass/top-up-requests/{requestId}/pay-with-credit` không có body; role PARENT,
+  quyền PAY trên học viên. Không dùng giá tham khảo của `top-up-quote` làm giá thanh toán.
+- Nhân viên đọc `GET /api/partner/moovpass-topup-requests/approved`: role CENTER/COMPLEX/PARTNER/RECEPTION/SALES/
+  ACCOUNTANT, trả `TopUpRequestSummary[]` theo phạm vi node như hàng chờ duyệt, chỉ gồm dòng `APPROVED` theo thứ tự
+  `requestedAt` tăng dần. Route `POST /api/partner/moovpass-topup-requests/{requestId}/pay-with-credit` cùng role;
+  service còn kiểm nơi bán và quyền xác nhận thanh toán. Quyền GET/POST này không cho duyệt hoặc từ chối yêu cầu.
+- `TopUpRequestSummary` có thêm `studentId` ở cuối (2026-10-26; NULL nếu thẻ không gắn học viên), để màn nhân viên đọc số dư
+  bằng `GET /api/partner/enrollments/students/{studentId}/tuition-credits`; các trường cũ giữ nguyên.
+- Hai POST trả `{requestId, invoiceId, moovPassKeyId, sessions, amount, currencyCode, status:"PAID"}`. Backend lấy
+  số buổi và giá đã duyệt từ request đang khoá; trừ đủ tín dụng cùng học viên, root và tiền tệ, rồi cộng buổi trong
+  một transaction. Không đủ tín dụng thì từ chối toàn bộ. Gửi lại request đã trả bằng tín dụng trả invoice cũ;
+  không cộng buổi lần hai. Số dư chỉ để hiển thị: phụ huynh dùng `GET /api/app/students/{studentId}/tuition-credits`,
+  nhân viên dùng `GET /api/partner/enrollments/students/{studentId}/tuition-credits`.
+- Lỗi HTTP 400 (`errorCode`): `TOPUP_NOT_APPROVED`, `TOPUP_CREDIT_PRICE_INVALID`,
+  `TOPUP_EXTERNAL_PAYMENT_HISTORY` (đã có link thanh toán hoặc ảnh chứng từ), `TOPUP_CREDIT_CARD_INVALID`,
+  `TOPUP_SESSION_LIMIT`, `TOPUP_ALREADY_PAID` (đã trả bằng phương thức khác), `TUITION_CREDIT_INSUFFICIENT`,
+  `TUITION_CREDIT_INCONSISTENT`. HTTP 403 khi thiếu quyền hoặc ngoài phạm vi; 404 khi không thấy request.
+  Mất phản hồi hoặc 5xx: tải lại danh sách, không tự gửi lại.
+- Ví dụ request đã duyệt 5 buổi, `totalAmount=100.01`, `currencyCode="USD"`: POST không có body, kết quả
+  `sessions=5`, `amount=100.01`, `status="PAID"`. Frontend không tự quy đổi tiền tệ.
+
+### Chứng cứ phân bổ cho điều chỉnh điểm nạp (V110, 2026-10-26)
+
+Khoản trừ điểm nạp thủ công (`ADJUST`, `paid_delta < 0`) nay đi cùng đường chứng cứ phân bổ của `REDEEM`/`REFUND`: sổ
+dựng lại dừng ở dòng đó với `POINT_LOT_ALLOCATION_REQUIRED` (kể cả khi chỉ có một nguồn, vì điều chỉnh thủ công không có đơn để
+giải thích) và `POST .../allocation-reviews` nhận `debitLedgerId` của dòng `ADJUST`. V110 chỉ mở rộng trigger V98 cho thêm loại
+`ADJUST`; mọi ràng buộc khác giữ nguyên. `ADJUST` dương (cộng điểm nạp) không có nguồn tiền nên vẫn dừng ở
+`PAID_ADJUSTMENT_REQUIRES_EVIDENCE`. Kiểm bằng `LegacyPaidPointAccountingTest` (3 ca mới) và
+`LegacyPointAllocationMigrationIT` (trigger nhận `ADJUST` âm, từ chối `ADJUST` dương và loại khác).
 
 ### Sửa sau khi chạy integration thật (2026-10-26)
 
@@ -384,6 +432,45 @@ Spec: [tuition-credit-transfer/spec.md](../.specs/features/tuition-credit-transf
 Rà soát: [validation.md](../.specs/features/tuition-credit-transfer/validation.md).
 Hai khoảng trống test đã được vá: nguồn/người giữ tiền sau thay trigger, và
 ngân hàng/tham chiếu gửi riêng. Bộ cuối phát hiện đủ cả hai dạng lỗi.
+
+## Contract frontend CREDIT lịch sử — READY, 2026-10-26
+
+Chỉ `SYSTEM_ADMIN`; mọi route dưới đây cần đăng nhập, không mở cho chủ trung tâm. Đây là công cụ đối soát từng khoản,
+không có thao tác chuyển hàng loạt. Backend đã có controller, service và kiểm thử integration trong source; contract
+chưa được xác nhận bằng HTTP xuyên ứng dụng trong lượt này. Frontend chỉ cho chuyển khi preview hiện tại là `READY`.
+
+- `GET /api/admin/tenants/{rootId}/legacy-tuition-credits?page=0&size=50`: Spring `Page<Review>` với `content`,
+  `number`, `size`, `totalElements`, `totalPages`; `page >= 0`, `1 <= size <= 100`. Chỉ lấy `PointTopup.channel=CREDIT`
+  thuộc root đã chọn, sắp `topupId` tăng dần. Mỗi `Review` là `{topupId, exitId, studentId, status, reason, points,
+  amount, currencyCode, quoteHash}`. Không suy tổng tín dụng học viên từ trang này.
+- `GET /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}`: preview lại một khoản trước mọi thao tác.
+  `status=READY` mới có `quoteHash` và `points`/`amount` có thể chuyển **lần này**. `REVIEW_REQUIRED` có `reason`,
+  không cho chuyển; `NO_REMAINING` có `points=0`, `amount=0`; `MIGRATED` là biên nhận gần nhất, không nhất thiết là
+  tổng đã chuyển hoặc số dư tín dụng. Với `REVIEW_REQUIRED`, `points`/`amount` là giá trị lần nạp gốc, **không phải**
+  phần được phép chuyển. `exitId` và `studentId` có thể `null` ở các trạng thái này.
+- `GET /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}/point-history`: trả `{walletId, accounting,
+  reviewHash, reviews}`. `accounting` gồm `{remainingByTopup, reason, entryId, availableAtEntry}`; `reason=null` khi
+  dựng lại sổ hoàn tất. `reviews[]` gồm `{debitLedgerId, topupId, points, evidenceRef, actorUserId, createdAt}`.
+  Khi `reason=POINT_LOT_ALLOCATION_REQUIRED`, chỉ đối soát `entryId` mơ hồ đầu tiên; `availableAtEntry` là các nguồn
+  còn khả dụng tại dòng đó, không phải phân bổ đã được xác nhận.
+- `POST /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}/allocation-reviews`: body `{reviewHash,
+  evidenceRef, debitLedgerId, portions:[{topupId,points}]}`. Dùng `reviewHash` mới nhất từ `point-history`, `debitLedgerId`
+  bằng `accounting.entryId`. `evidenceRef` là tham chiếu chứng từ đã kiểm, tối đa 500 ký tự; tối đa 100 nguồn,
+  mỗi `points > 0`, không lặp `topupId`. Tổng điểm phải bằng dòng trừ; backend kiểm nguồn cùng ví/root, số dư tại dòng
+  đó và snapshot. Trả `{walletId, reviewHash, accounting, reviews}` mới. API này **chỉ ghi chứng cứ**, chưa chuyển
+  điểm hoặc cấp tín dụng. Gửi lại cùng nội dung trả kết quả hiện có; đổi chứng cứ đã ghi bị từ chối.
+- `POST /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}/migrate`: body `{quoteHash}` lấy từ preview
+  `READY` mới nhất, 64 ký tự hex chữ thường. Không gửi số tiền hoặc điểm từ client. Trả `Review` với `status=MIGRATED`
+  khi thành công; backend khoá và kiểm lại sổ trước khi chuyển. Gửi lại cùng quote đã chuyển trả biên nhận cũ;
+  `LEGACY_CREDIT_QUOTE_CHANGED` yêu cầu preview lại. Không tự gửi lại khi mất phản hồi hoặc 5xx: tải lại preview và
+  lịch sử trước khi cho người vận hành quyết định.
+- Lỗi HTTP 400 có `errorCode=LEGACY_CREDIT_REVIEW_REQUIRED` hoặc `LEGACY_CREDIT_QUOTE_CHANGED` khi chuyển;
+  `LEGACY_POINT_ALLOCATION_REVIEW` khi chứng cứ sai, đã có, snapshot đổi, hoặc chưa tới dòng cần đối soát.
+  Hiển thị `reason`/message để đối soát; không tự sửa hoặc bỏ qua chứng cứ. 403 thiếu role; 404 khi topup không thuộc
+  root hoặc không tồn tại. Báo cáo có tham số phân trang sai trả 400.
+- Ví dụ: CREDIT gốc 100 điểm trị giá 10,01 USD, đã tiêu có chứng cứ 40 điểm. Preview `READY` có thể cho chuyển
+  `points=60`, `amount=6.00`, `currencyCode="USD"`. `MIGRATED` sau đó có thể chỉ thể hiện 60 điểm/6,00 USD;
+  không suy rằng toàn bộ 100 điểm đã chuyển.
 
 ## Tiếp tục ngày 2026-10-22 — CREDIT lịch sử, V96
 

@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,6 +37,13 @@ public class MoovPassTopUpRequestController {
     @GetMapping("/pending")
     public ResponseEntity<List<TopUpRequestSummary>> listPending(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(topUpService.listPendingForPartner(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Yêu cầu đã duyệt, còn chờ thanh toán bằng tín dụng")
+    @GetMapping("/approved")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
+    public ResponseEntity<List<TopUpRequestSummary>> listApproved(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(topUpService.listApprovedForPartner(getPartnerId(user)));
     }
 
     @Operation(summary = "Duyệt — chốt số buổi + giá (có thể giảm giá), mở đường phụ huynh trả tiền")

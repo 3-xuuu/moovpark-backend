@@ -302,6 +302,11 @@ public class Endpoints {
             "/api/report-templates/{id}/skill-suggestions",
     };
 
+    /** Active receiving accounts for staff who may confirm tuition payments. */
+    public static final String[] BANK_ACCOUNT_PAYMENT_READ_ROUTES = {
+            "/api/partner/bank-accounts/for-payment",
+    };
+
     /** Financial configuration; kept separate from generic staff access. */
     public static final String[] TENANT_FINANCE_ROUTES = {
             "/api/partner/bank-accounts", "/api/partner/bank-accounts/**",
@@ -617,6 +622,11 @@ public class Endpoints {
     /** Payment of an approved top-up; finance permission still applies and key management stays separate. */
     public static final String[] TUITION_CREDIT_TOPUP_PAYMENT_ROUTES = {
             "/api/partner/moovpass-topup-requests/*/pay-with-credit",
+    };
+
+    /** Read-only payment queue; approval and rejection keep their narrower roles. */
+    public static final String[] TUITION_CREDIT_TOPUP_APPROVED_ROUTES = {
+            "/api/partner/moovpass-topup-requests/approved",
     };
 
     /**
