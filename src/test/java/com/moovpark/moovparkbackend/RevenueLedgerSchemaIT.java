@@ -120,15 +120,20 @@ class RevenueLedgerSchemaIT {
         saveLedger(root, null, RevenueSourceType.GUEST_ORDER, "999", root);             // root tự bán
 
         LocalDate today = LocalDate.now();
-        for (int viewer : List.of(root, branch)) {
-            var custody = revenueLedgerService.getSummaryForPartner(viewer, today, today).custody();
-            assertThat(custody).as("viewer %d", viewer).singleElement().satisfies(row -> {
-                assertThat(row.branchId()).isEqualTo(branch);
-                assertThat(row.heldByBranch()).isEqualByComparingTo("100");
-                assertThat(row.heldByRoot()).isEqualByComparingTo("300");
-                assertThat(row.unknown()).isEqualByComparingTo("50");
-                assertThat(row.collected()).isEqualByComparingTo("450");
-            });
+        commitFixture();
+        try {
+            for (int viewer : List.of(root, branch)) {
+                var custody = revenueLedgerService.getSummaryForPartner(viewer, today, today).custody();
+                assertThat(custody).as("viewer %d", viewer).singleElement().satisfies(row -> {
+                    assertThat(row.branchId()).isEqualTo(branch);
+                    assertThat(row.heldByBranch()).isEqualByComparingTo("100");
+                    assertThat(row.heldByRoot()).isEqualByComparingTo("300");
+                    assertThat(row.unknown()).isEqualByComparingTo("50");
+                    assertThat(row.collected()).isEqualByComparingTo("450");
+                });
+            }
+        } finally {
+            removeCommittedFixture(branch, root);
         }
     }
 
@@ -140,8 +145,13 @@ class RevenueLedgerSchemaIT {
         saveLedger(root, zone, RevenueSourceType.REGISTRATION_FEE, "300", root);
 
         LocalDate today = LocalDate.now();
-        assertThat(revenueLedgerService.getSummaryForPartner(root, today, today).custody()).isEmpty();
-        assertThat(revenueLedgerService.getSummaryForPartner(zone, today, today).custody()).isEmpty();
+        commitFixture();
+        try {
+            assertThat(revenueLedgerService.getSummaryForPartner(root, today, today).custody()).isEmpty();
+            assertThat(revenueLedgerService.getSummaryForPartner(zone, today, today).custody()).isEmpty();
+        } finally {
+            removeCommittedFixture(zone, root);
+        }
     }
 
     @Test
@@ -264,6 +274,7 @@ class RevenueLedgerSchemaIT {
                 .zoneNet(amount.subtract(rootCut))
                 .complexNet(rootCut)
                 .custodianNodeId(custodian)
+                .currencyCode("VND")
                 .build());
     }
 
@@ -280,6 +291,7 @@ class RevenueLedgerSchemaIT {
                 .zoneNet(zone != null ? amount : BigDecimal.ZERO)
                 .complexNet(zone != null ? BigDecimal.ZERO : amount)
                 .custodianNodeId(custodian)
+                .currencyCode("VND")
                 .build());
     }
 
@@ -294,6 +306,25 @@ class RevenueLedgerSchemaIT {
         return jdbc.queryForList(
                 "SELECT complex_id, zone_id, zone_net, complex_net, custodian_node_id FROM revenue_ledger "
                         + "WHERE source_type = ? AND source_ref_id = ?", type, refId);
+    }
+
+    /**
+     * getSummaryForPartner runs REQUIRES_NEW at REPEATABLE_READ (one consistent snapshot), so it cannot see rows that only
+     * exist inside this test's rolled-back transaction. Commit the fixture first and delete it by hand afterwards.
+     */
+    private void commitFixture() {
+        org.springframework.test.context.transaction.TestTransaction.flagForCommit();
+        org.springframework.test.context.transaction.TestTransaction.end();
+    }
+
+    /** Children before parents; runs outside any test transaction (autocommit). */
+    private void removeCommittedFixture(int... partnerIdsChildrenFirst) {
+        for (int id : partnerIdsChildrenFirst) {
+            jdbc.update("DELETE FROM revenue_ledger WHERE complex_id = ? OR zone_id = ?", id, id);
+        }
+        for (int id : partnerIdsChildrenFirst) {
+            jdbc.update("DELETE FROM partners WHERE id = ?", id);
+        }
     }
 
     private int insertPartner(String type, Integer parentId) {
