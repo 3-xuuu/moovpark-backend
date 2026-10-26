@@ -43,7 +43,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
               OR EXISTS (SELECT 1 FROM StudentClass sc WHERE sc.studentId = s.id
                          AND sc.status = com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.FROZEN)
               OR EXISTS (SELECT 1 FROM EnrollmentExit e WHERE e.studentId = s.id
-                         AND e.outcome = com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT
+                         AND e.outcome IN (com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT,
+                                           com.moovpark.moovparkbackend.models.enums.ExitOutcome.TUITION_CREDIT)
                          AND e.createdAt > :since)
               OR EXISTS (SELECT 1 FROM RenewalOffer o WHERE o.studentId = s.id
                          AND o.status = com.moovpark.moovparkbackend.models.enums.RenewalOfferStatus.OFFERED

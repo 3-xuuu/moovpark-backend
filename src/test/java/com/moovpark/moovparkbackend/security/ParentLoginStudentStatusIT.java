@@ -114,8 +114,22 @@ class ParentLoginStudentStatusIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Con rút lớp / bị huỷ lớp và được cộng tín dụng vào ví → phụ huynh đăng nhập được để dùng tín dụng")
+    @DisplayName("Con rút lớp và được cộng tín dụng học phí → phụ huynh đăng nhập được để dùng tín dụng")
     void parentWhoReceivedWithdrawalCreditCanLogIn() throws Exception {
+        assertCreditKeepsParentLoggedIn(com.moovpark.moovparkbackend.models.enums.ExitOutcome.TUITION_CREDIT);
+    }
+
+    @Test
+    @DisplayName("Tín dụng ví cũ (WALLET_CREDIT) vẫn cho phụ huynh đăng nhập")
+    void parentWhoReceivedLegacyWalletCreditCanLogIn() throws Exception {
+        assertCreditKeepsParentLoggedIn(com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT);
+    }
+
+    /**
+     * Huỷ lớp (CENTER_CANCELLED) không còn tự cấp tín dụng từ V100 (trigger guard_cancellation_exit chặn), nên ca này dùng
+     * rút lớp thường: đó là đường vẫn tạo exit có tín dụng.
+     */
+    private void assertCreditKeepsParentLoggedIn(com.moovpark.moovparkbackend.models.enums.ExitOutcome outcome) throws Exception {
         Partner root = rootCenter("LoginCredit" + uid());
         User parentUser = parentWithChild(root, StudentStatus.NO_LONGER_STUDYING);
         Student child = childOf(parentUser);
@@ -124,10 +138,10 @@ class ParentLoginStudentStatusIT extends RoleAuditTestSupport {
 
         enrollmentExitRepository.save(com.moovpark.moovparkbackend.models.EnrollmentExit.builder()
                 .partnerId(root.getId()).studentId(child.getId()).classId(clazz.getId())
-                .exitType(com.moovpark.moovparkbackend.models.enums.EnrollmentExitType.CENTER_CANCELLED)
-                .outcome(com.moovpark.moovparkbackend.models.enums.ExitOutcome.WALLET_CREDIT)
+                .exitType(com.moovpark.moovparkbackend.models.enums.EnrollmentExitType.WITHDRAWN)
+                .outcome(outcome)
                 .paidAmount(java.math.BigDecimal.TEN).suggestedAmount(java.math.BigDecimal.TEN)
-                .amountReturned(java.math.BigDecimal.TEN).reason("Class cancelled").build());
+                .amountReturned(java.math.BigDecimal.TEN).reason("Withdrawal with credit").build());
 
         assertThat(login(parentUser)).contains("\"success\":true");
     }
