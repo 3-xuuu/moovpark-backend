@@ -23,6 +23,66 @@ Hai API không nhận số tiền/root/student do client tự chọn. Response `
 
 API xem số dư từ V93 tiếp tục cộng cả dòng cấp dương và áp học phí âm, tách theo tiền tệ; không lộ chi tiết nguồn tiền cho gia đình.
 
+## Contract frontend C8 — 2026-10-26
+
+Dựa trên controller và service hiện tại; chưa kiểm HTTP thật (cùng giới hạn với các mục dưới). Chỉ mục `READY`
+được nối thật; mục `DRAFT` chưa có UI.
+
+### READY — phụ huynh trả khoản học phí bằng tín dụng (đã nối `moovpark-family-web`)
+
+- `GET /api/app/students/{studentId}/tuition-credits`: role PARENT, quyền PAY của học viên (thiếu thì 403). Trả
+  `[{currencyCode, amount}]`, mỗi tiền tệ một dòng; không có tín dụng thì mảng rỗng. Không quy đổi tiền tệ.
+- `POST /api/app/tuition-charges/{chargeId}/pay-with-credit`: không có body. Trả `{chargeId, invoiceId, status}`.
+  Trả **toàn bộ** khoản `DUE` từ số dư cùng học viên và cùng tiền tệ của khoản; không đủ thì từ chối cả khoản. Gửi lại
+  khoản đã `PAID` trả `status=PAID` và invoice cũ, không trừ lại.
+- Lỗi (HTTP 400, trường `errorCode`): `TUITION_CREDIT_INSUFFICIENT` (không đủ số dư cùng tiền tệ, chưa trừ gì),
+  `TUITION_CREDIT_INCONSISTENT` (lịch sử tín dụng cần đối soát, chưa trừ gì), `TUITION_CHARGE_NOT_DUE`,
+  `TUITION_REGISTRATION_NOT_PAYABLE` (khoản hoặc đăng ký không còn chờ trả). HTTP 403: thiếu quyền PAY. 404: không
+  thấy khoản. Mất phản hồi hoặc 5xx: chưa biết đã trừ hay chưa; tải lại khoản, không tự gửi lại.
+- Ví dụ: khoản 500.000 VND, số dư `[{"currencyCode":"VND","amount":600000}]` thì trả được và còn 100.000 VND.
+  Khoản 20 USD với số dư chỉ có VND thì không trả được; frontend không được tự quy đổi.
+
+### READY — nhân viên trả trọn khoản học phí bằng tín dụng (đã nối `moovpark-web`, trang Đăng ký)
+
+- `GET /api/partner/registrations/{registrationId}/tuition-credit-quote`: role CENTER/COMPLEX/PARTNER/RECEPTION/SALES/
+  ACCOUNTANT, đúng phạm vi nơi bán của khoản và có quyền xác nhận thanh toán trong cấu hình tài chính. Chỉ đọc, không giữ
+  hay trừ tín dụng. Trả `{chargeId, studentId, amount, currencyCode, availableCredit}`: khoản `DUE` của đơn và tổng tín dụng
+  cùng tiền tệ của khoản. Đơn không có khoản `DUE`: HTTP 400 `TUITION_CHARGE_NOT_DUE`.
+- `POST /api/partner/tuition-charges/{chargeId}/pay-with-credit`: không có body, response `{chargeId, invoiceId, status}`,
+  cùng quy tắc và mã lỗi với route phụ huynh ở trên (thiếu quyền hoặc ngoài phạm vi: 403).
+- `availableCredit` chỉ để hiển thị; BE vẫn kiểm lại khi trừ. Frontend chỉ cho trả khi `availableCredit >= amount` và
+  `amount > 0`, không tự quy đổi tiền tệ, không tự gửi lại khi 5xx.
+- Ví dụ: khoản 500.000 VND, `availableCredit` 600.000: trả được. `availableCredit` 100.000: UI khoá nút, nêu cần cách
+  thanh toán khác (trả kết hợp vẫn `DRAFT`).
+
+### DRAFT — chưa có UI
+
+- Nhân viên trả kết hợp: `POST /api/partner/tuition-charges/{chargeId}/pay-with-credit-and-cash` (body `creditAmount`,
+  `collectedAmount`, `paymentMethod`, `bankAccountIndex`, `paymentReference`; response `MixedResult`), xem V101.
+- Nạp buổi: hai route `pay-with-credit` ở V102, response `requestId`, `invoiceId`, `moovPassKeyId`, `sessions`,
+  `amount`, `currencyCode`, `status`.
+- Chuyển lớp: `POST /api/partner/enrollments/transfer` với `paymentMethod=TUITION_CREDIT`, V103.
+- Số dư cho nhân viên: `GET /api/partner/enrollments/students/{studentId}/tuition-credits`.
+- Báo cáo thu phân biệt invoice `TUITION_CREDIT`, màn CREDIT lịch sử quản trị: chưa có contract.
+
+### Sửa sau khi chạy integration thật (2026-10-26)
+
+Lần đầu các IT C8 chạy với Flyway/JPA/HTTP thật (trước đó ghi "bị chặn socket"), phát hiện và sửa:
+
+- **Route bị `denyAll()`**: `SecurityConfigCoverageTest` báo 7 route không khớp rule nào. Năm route
+  `/api/admin/tenants/*/legacy-tuition-credits/**` (công cụ CREDIT lịch sử) và hai route nhân viên
+  `/api/partner/tuition-charges/*/pay-with-credit` và `.../pay-with-credit-and-cash` đều trả 403 cho mọi vai trò. Đã đăng ký
+  trong `Endpoints.SYSTEM_ADMIN_ROUTES` và `Endpoints.TUITION_CREDIT_CHARGE_PAYMENT_ROUTES`
+  (CENTER/COMPLEX/PARTNER/RECEPTION/SALES/ACCOUNTANT, POST) cùng bản chép `SecurityRuleSnapshot`.
+- **V103 lỗi trigger**: tham số `transfer_ref` của `assert_credit_transfer_settlement` trùng tên cột `invoices.transfer_ref`
+  (V0), nên mọi trigger hoãn kiểm tra chuyển lớp bằng tín dụng ném `column reference "transfer_ref" is ambiguous` lúc commit
+  (HTTP 500). `V107__fix_credit_transfer_settlement_check.sql` đổi tên tham số thành `p_transfer_id`, thân hàm giữ nguyên.
+  V103 đã nằm trên origin nên sửa bằng migration mới, không sửa V103.
+- **Fixture `EnrollmentTransferIT`**: hoá đơn đăng ký mẫu thiếu `custodianNodeId` (khoản tín dụng mất người giữ tiền) và ca
+  trả bằng tín dụng rồi rút lớp thiếu stub `planQuotaValidator.isFeatureAllowed` nên không cấp thẻ MoovPass. Chỉ sửa test.
+
+`EnrollmentTransferIT` 20/20 và `LegacyTuitionCreditIT` 12/12 qua; trước đó 7 và 3 ca lỗi trên HEAD.
+
 ## Còn phải làm trước khi chốt C8/A5-02
 
 1. Đối soát và chuyển `PointTopup.channel=CREDIT` lịch sử. **V96–V98 có công cụ đối soát, chuyển phần còn lại và ghi nhận phân bổ có chứng cứ cho REDEEM/REFUND trộn nguồn**, xem bên dưới. Điều chỉnh điểm nạp ADJUST, bút toán mồ côi và lịch sử thiếu chứng từ vẫn cần xử lý riêng; chưa tự chuyển các trường hợp đó. Copy nguyên amount sẽ cấp lại phần đã tiêu và vẫn để điểm cũ dùng được.

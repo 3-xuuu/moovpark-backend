@@ -53,7 +53,7 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
             var sc=studentClassRepository.findByStudentIdAndClassId(child.getId(),from.getId()).orElseThrow();
             sc.setRegistrationRequestId(reg.getId());studentClassRepository.save(sc);
             var invoice=invoices.save(Invoice.builder().registrationRequestId(reg.getId()).partnerId(root.getId())
-                    .amount(new BigDecimal("1000000")).status(InvoiceStatus.CONFIRMED).build());
+                    .amount(new BigDecimal("1000000")).status(InvoiceStatus.CONFIRMED).custodianNodeId(root.getId()).build());
             revenues.recordRegistrationRevenue(reg,invoice);
             key=keys.save(MoovPassKey.builder().studentId(child.getId()).classId(from.getId()).partnerId(root.getId())
                     .registrationRequestId(reg.getId()).passType(3).passCategory(2).durationDays(0).totalSessions(10).remainingSessions(8)
@@ -234,6 +234,8 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
     @Test void transferCreditPaysNewTuitionOnceAndCanBeReturnedAsTuitionCredit() throws Exception {
         Setup s=new Setup("50000");var transfer=s.execute(s.quote(),s.owner);
         assertThat(transfer.getResponse().getStatus()).as(body(transfer)).isEqualTo(200);
+        // The mocked plan validator denies every feature by default, so no bundled MoovPass (and no priced lot) would be issued.
+        org.mockito.Mockito.when(planQuotaValidator.isFeatureAllowed(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any())).thenReturn(true);
         var next=classOf(s.root);
         var reg=registrationRequestRepository.save(RegistrationRequest.builder().partnerId(s.root.getId())
                 .studentId(s.child.getId()).parentId(s.parentId).classId(next.getId()).status(RegistrationStatus.PAID).build());

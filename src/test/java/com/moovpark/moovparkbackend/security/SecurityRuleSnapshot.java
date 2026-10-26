@@ -53,7 +53,9 @@ final class SecurityRuleSnapshot {
 
             new Rule(List.of("/api/key-configs/**", "/api/partners/admin/**", "/api/statistics/admin/**",
                     "/api/partner/teachers/admin/**", "/api/admin/talent/**", "/api/partner/affiliate/**",
-                    "/api/academy/admin/**", "/api/system/ai/**"), of("SYSTEM_ADMIN")),
+                    "/api/academy/admin/**", "/api/system/ai/**",
+                    "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**"),
+                    of("SYSTEM_ADMIN")),
 
             // L8: + ACCOUNTANT. L12: bỏ /api/statistics/center/revenue (endpoint đã xoá).
             new Rule(List.of("/api/partner/revenue", "/api/partner/revenue/**"),
@@ -166,6 +168,10 @@ final class SecurityRuleSnapshot {
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "GATE_SCANNER")),
 
             new Rule(HttpMethod.POST,List.of("/api/partner/moovpass-topup-requests/*/pay-with-credit"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
+            new Rule(HttpMethod.POST,List.of("/api/partner/tuition-charges/*/pay-with-credit",
+                    "/api/partner/tuition-charges/*/pay-with-credit-and-cash"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(List.of("/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",

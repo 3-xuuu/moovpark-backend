@@ -181,7 +181,9 @@ public class Endpoints {
             // /api/academy/** (authenticated) và /api/public/academy/** (permitAll).
             "/api/academy/admin/**",
             // Global KB cho Moov AI (partner_id 0) — MoovPark soạn chính sách chuỗi.
-            "/api/system/ai/**"
+            "/api/system/ai/**",
+            // C8: đối soát/chuyển CREDIT lịch sử là công cụ vận hành của MoovPark, không phải của chủ trung tâm.
+            "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**"
     };
 
     // Center or Partner
@@ -604,6 +606,12 @@ public class Endpoints {
     public static final String[] SCANNER_READ_ROUTES = {
             "/api/moovpass/scan-dashboard", "/api/moovpass/scan-dashboard/**",
             "/api/moovpass/lookup", "/api/moovpass/lookup/**",
+    };
+
+    /** Staff pay a due tuition charge with credit (full or mixed with cash); finance permission still applies in the service. */
+    public static final String[] TUITION_CREDIT_CHARGE_PAYMENT_ROUTES = {
+            "/api/partner/tuition-charges/*/pay-with-credit",
+            "/api/partner/tuition-charges/*/pay-with-credit-and-cash",
     };
 
     /** Payment of an approved top-up; finance permission still applies and key management stays separate. */

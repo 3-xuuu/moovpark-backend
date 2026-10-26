@@ -290,6 +290,8 @@ public class SecurityConfig {
                         // C8: payment for an approved request does not grant key-management or approval rights.
                         .requestMatchers(HttpMethod.POST,Endpoints.TUITION_CREDIT_TOPUP_PAYMENT_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
+                        .requestMatchers(HttpMethod.POST,Endpoints.TUITION_CREDIT_CHARGE_PAYMENT_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         // Quản trị key/audit tại quầy: owner + RECEPTION. Không mở cho
                         // SALES/ACADEMIC/ACCOUNTANT/HR dù họ thuộc STAFF_ROLES chung.
                         .requestMatchers(Endpoints.MOOVPASS_ADMIN_ROUTES)
