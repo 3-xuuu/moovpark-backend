@@ -428,6 +428,25 @@ SGD hoặc mã khác quốc gia với chứng từ giá gốc trước khi dùng
 cho key mới; khác quốc gia chỉ là dấu hiệu cần xem, không tự động là lỗi.
 
 
+### Royalty: key quầy giá 0 và thông báo lỗi (2026-10-26)
+
+`PlatformFeeCalculator.currencyOf` bỏ qua dòng key quầy có **giá bán ghi nhận bằng 0**
+(`FeeAccrual.noMoney`, lấy từ `issue_price = 0`): không có tiền thì không cần chứng cứ
+tiền tệ và không thể trộn tiền tệ. V106 chỉ nhận key `issue_price > 0`, nên trước đây
+key miễn phí cũ (tiền tệ NULL) làm royalty lỗi `ROYALTY_CURRENCY_REVIEW_REQUIRED` mà
+không có đường đối soát. Key chưa có giá ghi nhận (`issue_price` NULL) mà base tính ra 0
+**không** được bỏ qua, vì giá thật chưa biết. Key quầy giá > 0 thiếu tiền tệ và hoá đơn
+giá 0 thiếu tiền tệ vẫn bị chặn như cũ. Lỗi từ `computeAll` nay nêu `Complex #id`; lượt
+tính vẫn dừng toàn bộ (không bỏ sót complex nào).
+
+Phát hành key miễn phí (`issuePrice = 0`) không còn ném `STANDALONE_CURRENCY_REQUIRED`
+khi tiền tệ cấu hình rỗng hoặc sai dạng: lưu tiền tệ NULL, đúng spec V105. Key có giá > 0
+vẫn bắt buộc tiền tệ hợp lệ. 3 ca mới ở `PlatformFeeCurrencyTest` (ca key miễn phí fail
+khi bỏ dòng bỏ qua) và 4 ca ở `StandaloneCurrencyTest`; `StandaloneCurrency*`,
+`PlatformFeeCurrencyTest`, `RoyaltyCurrency*`, `SettlementCurrency*`,
+`SettlementServiceImplTest`, `AdminRevenueServiceTest` qua. DDL V105 giữ nguyên: Flyway chạy
+cả migration trong một transaction nên `NOT VALID` không giảm thời gian giữ khoá.
+
 ## Phần 8 — Guard công nợ và tỷ lệ chi phí nhân sự executive
 
 Ngày 2026-10-24, hai provider còn cộng tiền trong matrix có guard chứng cứ

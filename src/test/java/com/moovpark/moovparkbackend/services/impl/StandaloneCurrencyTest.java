@@ -112,6 +112,16 @@ class StandaloneCurrencyTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"", " ", "US", "U1D"})
+    void freeIssueWithMalformedConfigCurrencyStoresUnknownCurrency(String currency) {
+        config.setPrice(BigDecimal.ZERO); config.setCurrencyCode(currency);
+        service.generateKeys(entry(), 2);
+        var key = savedKeys(1).getFirst();
+        assertThat(key.getIssuePrice()).isZero(); assertThat(key.getIssueCurrencyCode()).isNull();
+        verify(sessions).recordPurchase(key, 1, "STANDALONE", 7, null, BigDecimal.ZERO, null);
+    }
+
+    @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"USD"})
     void standaloneRevenueUsesSnapshotAndPreservesCommissionScopeAndCustody(String currency) {

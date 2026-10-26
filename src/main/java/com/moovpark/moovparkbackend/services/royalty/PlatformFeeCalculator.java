@@ -98,6 +98,8 @@ public class PlatformFeeCalculator {
      * @param feeRate PHÂN SỐ (0.05), không phải percent — nhân thẳng với base
      * @param fee     base × feeRate
      * @param isKey   true nếu nguồn là MoovPass key (đếm volume key riêng)
+     * @param noMoney true nếu nguồn có giá bán ghi nhận bằng 0 (key quầy miễn phí): không cần chứng cứ tiền tệ.
+     *                Key chưa có giá ghi nhận mà base tính ra 0 KHÔNG thuộc nhóm này: giá thật chưa biết.
      */
     public record FeeAccrual(
             LocalDate date,
@@ -108,8 +110,14 @@ public class PlatformFeeCalculator {
             BigDecimal base,
             BigDecimal feeRate,
             BigDecimal fee,
-            boolean isKey
-    ) {}
+            boolean isKey,
+            boolean noMoney
+    ) {
+        public FeeAccrual(LocalDate date, String currency, Integer complexId, String complexName, String complexType,
+                          BigDecimal base, BigDecimal feeRate, BigDecimal fee, boolean isKey) {
+            this(date, currency, complexId, complexName, complexType, base, feeRate, fee, isKey, false);
+        }
+    }
 
     /**
      * COMPLEX luôn chịu phí; CENTER chỉ chịu khi ở gói Hyper License.
@@ -151,7 +159,11 @@ public class PlatformFeeCalculator {
             if (!chargesPlatformFee(complex)) continue;
             List<Integer> zoneIds = zonesByParent.getOrDefault(complex.getId(), List.of());
             List<FeeAccrual> accruals = accrualsForComplex(complex, zoneIds, from, to, cfgMap);
-            currencyOf(accruals);
+            try {
+                currencyOf(accruals);
+            } catch (BusinessException e) {
+                throw new BusinessException(e.getErrorCode(), e.getMessage() + " Complex #" + complex.getId() + ".");
+            }
             out.addAll(accruals);
         }
         return out;
@@ -174,10 +186,14 @@ public class PlatformFeeCalculator {
         return accrualsForComplex(partner, zoneIds, from, to, loadActiveKeyConfigs());
     }
 
-    /** One evidenced currency for a monetary total; an empty source has no currency. */
+    /**
+     * One evidenced currency for a monetary total; an empty source has no currency.
+     * A counter key sold at a recorded price of 0 carries no money, so it needs no currency evidence and cannot mix currencies.
+     */
     public static String currencyOf(List<FeeAccrual> accruals) {
         String currency = null;
         for (FeeAccrual accrual : accruals) {
+            if (accrual.noMoney()) continue;
             String source = accrual.currency();
             if (source == null || source.isBlank() || currency != null && !currency.equals(source)) {
                 throw new BusinessException("ROYALTY_CURRENCY_REVIEW_REQUIRED",
@@ -231,8 +247,9 @@ public class PlatformFeeCalculator {
                     ? k.getIssuePrice()
                     : calculateKeyRevenue(cfgMap.get(rootId + "_" + k.getPassType()), k);
             String currency = k.getIssuePrice() != null ? k.getIssueCurrencyCode() : null;
+            boolean recordedFree = k.getIssuePrice() != null && k.getIssuePrice().signum() == 0;
             out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), currency, rootId, name, type,
-                    base, feeRate, base.multiply(feeRate), true));
+                    base, feeRate, base.multiply(feeRate), true, recordedFree));
         }
 
         // SOURCE 3: hoàn tiền điểm khi đóng ví (§7.17) — dòng âm.

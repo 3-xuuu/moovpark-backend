@@ -96,6 +96,32 @@ class PlatformFeeCurrencyTest {
     }
 
     @Test
+    void freeCounterKeyWithoutCurrencyDoesNotBlockRoyalty() {
+        when(keys.findForRevenueByPartnerIds(List.of(2, 1), FROM, TO)).thenReturn(List.of(
+                freeKey(null), freeKey("USD")));
+        invoice("VND", "200");
+        assertThat(calculator.computeAll(FROM, TO)).hasSize(3);
+        assertThat(PlatformFeeCalculator.currencyOf(calculator.computeForPartner(1, FROM, TO))).isEqualTo("VND");
+    }
+
+    @Test
+    void paidKeyWithoutCurrencyStillBlocksEvenNextToFreeKey() {
+        when(keys.findForRevenueByPartnerIds(List.of(2, 1), FROM, TO)).thenReturn(List.of(
+                freeKey(null), key(MoovPassSource.STANDALONE_PURCHASE, null)));
+        review(() -> calculator.computeAll(FROM, TO));
+    }
+
+    @Test
+    void reviewErrorNamesTheComplexThatNeedsReconciling() {
+        invoice(null, "10");
+        assertThatThrownBy(() -> calculator.computeAll(FROM, TO))
+                .isInstanceOfSatisfying(BusinessException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo("ROYALTY_CURRENCY_REVIEW_REQUIRED");
+                    assertThat(error.getMessage()).contains("Complex #1");
+                });
+    }
+
+    @Test
     void differentRootsCanRetainDifferentKnownCurrencies() {
         var second = Partner.builder().id(3).type(PartnerType.COMPLEX).country("VN").build();
         when(partners.findAll()).thenReturn(List.of(root, branch(), second));
@@ -128,6 +154,11 @@ class PlatformFeeCurrencyTest {
     private MoovPassKey key(MoovPassSource source, Integer guestId) {
         return MoovPassKey.builder().partnerId(2).source(source).guestOrderId(guestId)
                 .issuePrice(new BigDecimal("70")).generatedAt(AT).build();
+    }
+
+    private MoovPassKey freeKey(String currency) {
+        return MoovPassKey.builder().partnerId(2).source(MoovPassSource.STANDALONE_PURCHASE)
+                .issuePrice(BigDecimal.ZERO).issueCurrencyCode(currency).generatedAt(AT).build();
     }
 
     private void review(org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
