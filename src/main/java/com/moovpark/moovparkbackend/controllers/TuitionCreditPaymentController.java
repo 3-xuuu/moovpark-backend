@@ -18,6 +18,12 @@ public class TuitionCreditPaymentController {
         return payments.pay(chargeId,user);
     }
 
+    @GetMapping("/api/partner/registrations/{registrationId}/tuition-credit-quote")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
+    public TuitionCreditPaymentService.Quote quote(@PathVariable Integer registrationId,@AuthenticationPrincipal User user) {
+        return payments.quote(registrationId,user);
+    }
+
     @PostMapping("/api/partner/tuition-charges/{chargeId}/pay-with-credit")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
     public TuitionCreditPaymentService.Result staff(@PathVariable Integer chargeId,@AuthenticationPrincipal User user) {

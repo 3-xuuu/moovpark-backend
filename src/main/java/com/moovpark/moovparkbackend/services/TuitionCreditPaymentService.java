@@ -29,6 +29,8 @@ public class TuitionCreditPaymentService {
     private final InvoiceRepository invoices;
 
     public record Result(Integer chargeId,Integer invoiceId,String status) {}
+    /** What staff may pay with credit for one registration: the DUE charge and the student's balance in its currency. */
+    public record Quote(Integer chargeId,Integer studentId,BigDecimal amount,String currencyCode,BigDecimal availableCredit) {}
     public record MixedResult(Integer chargeId,Integer invoiceId,String status,BigDecimal creditAmount,
                               BigDecimal collectedAmount,String currencyCode) {}
     public record MixedRequest(@NotNull @DecimalMin(value="0",inclusive=false) @Digits(integer=16,fraction=2) BigDecimal creditAmount,
@@ -105,6 +107,22 @@ public class TuitionCreditPaymentService {
                 +request.bankAccountIndex()+"|"+(reference==null?"-1:":reference.length()+":"+reference);
         try {return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));}
         catch (java.security.NoSuchAlgorithmException impossible) {throw new IllegalStateException(impossible);}
+    }
+
+    /** Read-only; same scope and financial permission as {@link #pay}. No credit is reserved or spent. */
+    @Transactional(readOnly=true)
+    public Quote quote(Integer registrationRequestId,User actor) {
+        var charge=charges.findByRegistrationRequestIdAndStatus(registrationRequestId,TuitionChargeStatus.DUE)
+                .orElseThrow(() -> new BusinessException("TUITION_CHARGE_NOT_DUE","Only a due tuition charge can use credit."));
+        var ctx=callers.resolve(actor);
+        var student=callers.requireStudent(ctx,charge.getStudentId());
+        callers.requireNodeInScope(ctx,charge.getPartnerId());
+        finance.assertCanConfirmPayments(actor);
+        BigDecimal available=BigDecimal.ZERO;
+        for (var entry:credits.findByRootTenantIdAndStudentIdOrderByIdAsc(student.getRootTenantId(),student.getId())) {
+            if (Objects.equals(entry.getCurrencyCode(),charge.getCurrencyCode())) available=available.add(entry.getAmount());
+        }
+        return new Quote(charge.getId(),student.getId(),charge.getTotalAmount(),charge.getCurrencyCode(),available);
     }
 
     @Transactional

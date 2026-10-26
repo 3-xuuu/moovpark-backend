@@ -69,6 +69,33 @@ class TuitionCreditPaymentServiceTest {
         when(callers.resolve(actor)).thenReturn(staff);when(callers.requireStudent(staff,5)).thenReturn(student);
         service.pay(20,actor);verify(callers).requireNodeInScope(staff,2);verify(finance).assertCanConfirmPayments(actor);
     }
+    @Test void staffQuoteSumsOnlyThePayableCurrencyAndSpendsNothing() {
+        var staff=new CallerContext(2,1,false,40,StaffRole.RECEPTION,false,"branch","root");
+        when(callers.resolve(actor)).thenReturn(staff);when(callers.requireStudent(staff,5)).thenReturn(student);
+        when(charges.findByRegistrationRequestIdAndStatus(30,TuitionChargeStatus.DUE)).thenReturn(Optional.of(charge));
+        when(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(1,5)).thenReturn(List.of(
+                TuitionCreditEntry.builder().id(10).currencyCode("USD").amount(new BigDecimal("120")).build(),
+                TuitionCreditEntry.builder().id(11).currencyCode("USD").amount(new BigDecimal("-20")).build(),
+                TuitionCreditEntry.builder().id(12).currencyCode("VND").amount(new BigDecimal("900000")).build()));
+        var quote=service.quote(30,actor);
+        assertThat(quote.chargeId()).isEqualTo(20);assertThat(quote.currencyCode()).isEqualTo("USD");
+        assertThat(quote.amount()).isEqualByComparingTo("100.01");assertThat(quote.availableCredit()).isEqualByComparingTo("100");
+        verify(callers).requireNodeInScope(staff,2);verify(finance).assertCanConfirmPayments(actor);
+        verifyNoInteractions(accounts,registrations);verify(credits,never()).save(any());
+    }
+    @Test void staffQuoteNeedsADueCharge() {
+        when(charges.findByRegistrationRequestIdAndStatus(30,TuitionChargeStatus.DUE)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.quote(30,actor)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo("TUITION_CHARGE_NOT_DUE"));
+    }
+    @Test void staffQuoteDoesNotLeakOutsideTheChargeScope() {
+        var staff=new CallerContext(2,1,false,40,StaffRole.RECEPTION,false,"branch","root");
+        when(callers.resolve(actor)).thenReturn(staff);when(callers.requireStudent(staff,5)).thenReturn(student);
+        when(charges.findByRegistrationRequestIdAndStatus(30,TuitionChargeStatus.DUE)).thenReturn(Optional.of(charge));
+        doThrow(new ForbiddenException("out of scope")).when(callers).requireNodeInScope(staff,2);
+        assertThatThrownBy(() -> service.quote(30,actor)).isInstanceOf(ForbiddenException.class);
+        verifyNoInteractions(credits);
+    }
     @Test void insufficientBalanceLeavesRegistrationUnpaid() {
         when(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(1,5)).thenReturn(List.of());
         assertThatThrownBy(() -> service.pay(20,actor)).isInstanceOf(BusinessException.class);
