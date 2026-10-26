@@ -413,6 +413,20 @@ DB tạm. Ca kiểm gồm thiếu review, mã review không khớp, key miễn p
 từ rỗng, đổi/xoá chứng cứ, đổi mã sau xác nhận, giữ giá và cập nhật số buổi.
 Chưa chạy Flyway/JPA/HTTP hoặc dữ liệu thật; chưa đủ điều kiện rollout.
 
+### Cấu hình giá vé mới — tiền tệ chọn rõ
+
+`saveConfig` trước đây bỏ qua `currencyCode` trong request và suy từ quốc gia;
+quốc gia thiếu hoặc không hỗ trợ rơi về SGD. Form admin lại hiển thị ô chọn
+tiền tệ, nên giá hiển thị trước khi lưu có thể khác giá lưu trong DB. Bản sửa
+đọc chính mã đã chọn, chuẩn hoá chữ hoa và chỉ nhận mã được hệ thống hỗ trợ;
+thiếu hoặc không hỗ trợ trả `KEY_CONFIG_CURRENCY_REQUIRED` trước khi lưu.
+Form admin không điền sẵn SGD. Ba unit test tập trung qua bằng JUnit trực tiếp;
+TypeScript form qua. Gradle vẫn bị chặn khi tìm wildcard IP trong sandbox.
+
+Cấu hình giá và key đã tồn tại không bị sửa. Cần đối chiếu từng cấu hình có
+SGD hoặc mã khác quốc gia với chứng từ giá gốc trước khi dùng làm chứng cứ
+cho key mới; khác quốc gia chỉ là dấu hiệu cần xem, không tự động là lỗi.
+
 
 ## Phần 8 — Guard công nợ và tỷ lệ chi phí nhân sự executive
 
