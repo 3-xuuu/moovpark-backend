@@ -55,10 +55,24 @@ Dựa trên controller và service hiện tại; chưa kiểm HTTP thật (cùng
 - Ví dụ: khoản 500.000 VND, `availableCredit` 600.000: trả được. `availableCredit` 100.000: UI khoá nút, nêu cần cách
   thanh toán khác (trả kết hợp vẫn `DRAFT`).
 
+### READY — nhân viên trả kết hợp tín dụng + tiền mặt (đã nối `moovpark-web`, chỉ `paymentMethod=CASH`)
+
+- `POST /api/partner/tuition-charges/{chargeId}/pay-with-credit-and-cash`, body `{creditAmount, collectedAmount, paymentMethod:"CASH"}`,
+  response `{chargeId, invoiceId, status, creditAmount, collectedAmount, currencyCode}`. Hai phần dương, đúng đơn vị nhỏ nhất của
+  tiền tệ (VND/IDR/JPY/KRW/ISK/XOF/XAF/GNF/CLP/PYG 0 chữ số, còn lại 2) và cộng đúng bằng khoản; tiền mặt không kèm
+  `bankAccountIndex`. Thiếu tín dụng thì từ chối cả giao dịch.
+- Lỗi (HTTP 400, `errorCode`): `TUITION_MIXED_AMOUNT` (không cộng đúng khoản hoặc sai đơn vị), `TUITION_MIXED_PAYMENT_MISMATCH`
+  (khoản đã tất toán với cách chia khác), `TUITION_COLLECTOR_MISSING` (chưa có nơi nhận tiền mặt), `TUITION_CREDIT_INSUFFICIENT`,
+  `TUITION_CHARGE_NOT_DUE`, `TUITION_REGISTRATION_NOT_PAYABLE`; 403 thiếu quyền hoặc ngoài phạm vi.
+- Gửi lại đúng body cho khoản đã `PAID` trả hoá đơn cũ; khác cách chia thì `TUITION_MIXED_PAYMENT_MISMATCH`. Vì vậy frontend
+  không tự gửi lại khi 5xx: tải lại báo giá rồi người vận hành quyết định.
+- Frontend chỉ dùng cho ca tín dụng chỉ đủ một phần: dùng hết tín dụng (làm tròn xuống đơn vị nhỏ nhất) và nhân viên xác nhận
+  đã thu phần còn lại bằng tiền mặt. Ví dụ khoản 500.000 VND, tín dụng 100.000: `{creditAmount:100000, collectedAmount:400000}`.
+
 ### DRAFT — chưa có UI
 
-- Nhân viên trả kết hợp: `POST /api/partner/tuition-charges/{chargeId}/pay-with-credit-and-cash` (body `creditAmount`,
-  `collectedAmount`, `paymentMethod`, `bankAccountIndex`, `paymentReference`; response `MixedResult`), xem V101.
+- Nhân viên trả kết hợp bằng chuyển khoản: cùng route, thêm `bankAccountIndex` (danh sách tài khoản nhận của `BankAccountService`)
+  và `paymentReference` không rỗng, tối đa 200 ký tự, mỗi tham chiếu chỉ dùng một lần cho cùng người giữ tiền.
 - Nạp buổi: hai route `pay-with-credit` ở V102, response `requestId`, `invoiceId`, `moovPassKeyId`, `sessions`,
   `amount`, `currencyCode`, `status`.
 - Chuyển lớp: `POST /api/partner/enrollments/transfer` với `paymentMethod=TUITION_CREDIT`, V103.
