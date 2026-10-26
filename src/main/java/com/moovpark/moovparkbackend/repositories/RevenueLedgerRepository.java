@@ -43,6 +43,19 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
     List<Object[]> settlementCurrencyGroupsComplex(@Param("complexId") Integer complexId,
             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+    /** Match executive revenue trend scope, retaining NULL and zero/negative evidence. */
+    @Query(value = """
+            SELECT r.currency_code, COUNT(*)
+            FROM revenue_ledger r
+            WHERE r.complex_id = :rootId
+              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+              AND r.occurred_at BETWEEN :from AND :to
+            GROUP BY r.currency_code
+            """, nativeQuery = true)
+    List<Object[]> currencyGroupsForExecutiveTrend(@Param("rootId") Integer rootId,
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RevenueLedger r WHERE r.id = :id")
     java.util.Optional<RevenueLedger> findByIdForUpdate(@Param("id") Integer id);

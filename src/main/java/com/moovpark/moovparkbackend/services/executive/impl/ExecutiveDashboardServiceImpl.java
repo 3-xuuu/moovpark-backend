@@ -35,6 +35,8 @@ import com.moovpark.moovparkbackend.config.CacheConfig;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -44,6 +46,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -104,7 +107,14 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 .toList();
 
         Map<MetricKey, Map<Integer, MetricCell>> raw = futures.stream()
-                .map(CompletableFuture::join)
+                .map(future -> {
+                    try {
+                        return future.join();
+                    } catch (CompletionException ex) {
+                        if (ex.getCause() instanceof BusinessException business) throw business;
+                        throw ex;
+                    }
+                })
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
 
         Map<Integer, String> branchNames = resolveBranchNames(branches, root);
@@ -196,6 +206,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     }
 
     @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     public TrendResponse getTrend(User caller, LocalDate from, LocalDate to, MetricKey metric, String granularity,
                                   List<Integer> requestedBranchIds) {
         if (metric != MetricKey.REVENUE && metric != MetricKey.SATISFACTION
@@ -217,8 +228,16 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         };
         Map<Integer, String> names = partnerRepository.findAllById(selected).stream()
                 .collect(Collectors.toMap(Partner::getId, Partner::getName));
+        String currency = CurrencyResolver.fromCountry(root == null ? null : root.getCountry());
         Map<Integer, List<TrendPoint>> points;
         if (metric == MetricKey.REVENUE) {
+            var currencyGroups = revenueLedgerRepository.currencyGroupsForExecutiveTrend(ctx.rootId(), selected,
+                    from.atStartOfDay(), to.plusDays(1).atStartOfDay().minusNanos(1));
+            if (currencyGroups.size() > 1 || !currencyGroups.isEmpty() && currencyGroups.get(0)[0] == null) {
+                throw new BusinessException("EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED",
+                        "Selected revenue contains mixed or unknown currencies. Reconcile currency evidence before viewing the trend.");
+            }
+            currency = currencyGroups.isEmpty() ? null : (String) currencyGroups.get(0)[0];
             points = revenueLedgerRepository.revenueTrend(ctx.rootId(), selected, from.atStartOfDay(),
                             to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
                     .collect(Collectors.groupingBy(RevenueLedgerRepository.BranchTrendRow::getBranchId,
@@ -235,8 +254,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         }
         List<TrendSeries> series = selected.stream().map(id -> new TrendSeries(id,
                 names.getOrDefault(id, "#" + id), points.getOrDefault(id, List.of()))).toList();
-        return new TrendResponse(metric, bucket.toUpperCase(),
-                CurrencyResolver.fromCountry(root == null ? null : root.getCountry()), from, to, series);
+        return new TrendResponse(metric, bucket.toUpperCase(), currency, from, to, series);
     }
 
     /** Payroll là sổ theo tháng, nên tỷ lệ luôn dùng doanh thu trọn tháng và chỉ lấy kỳ đã chốt. */

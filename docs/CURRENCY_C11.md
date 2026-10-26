@@ -1,7 +1,10 @@
 # C11 — Tiền tệ trên chứng từ và sổ doanh thu
 
-Ngày cập nhật: 2026-10-23. Trạng thái: đã có phần nền backend V104 và guard
-cho revenue summary/dashboard trung tâm, đối soát nội bộ root/chi nhánh;
+Ngày cập nhật: 2026-10-24. Trạng thái: đã có phần nền backend V104 và guard
+cho revenue summary/dashboard trung tâm, đối soát nội bộ root/chi nhánh,
+revenue trend executive, doanh thu matrix/overview/export executive và nguồn
+tiền tệ phí nền tảng/royalty, snapshot tiền tệ vé bán tại quầy V105 và guard
+công nợ/tỷ lệ chi phí nhân sự trong matrix;
 chưa hoàn tất C11/A14-02.
 
 `Invoice.currencyCode` và `RevenueLedger.currencyCode` lưu đơn vị tiền từ nguồn
@@ -66,15 +69,17 @@ và trigger; không xoá dữ liệu hoặc tắt kiểm tra để quay lui.
 ## Giới hạn và phần tiếp theo
 
 - Revenue summary chưa trả nhiều nhóm tiền tệ; guard ở phần 2 bên dưới chặn
-  các kỳ không đủ điều kiện dùng một mã. Executive, royalty, các statistics
-  và export cũ ngoài dashboard trung tâm vẫn cần sửa reader. Những reader đó
-  vẫn có thể cộng sai khi phạm vi chứa nhiều tiền tệ.
+  các kỳ không đủ điều kiện dùng một mã. Các statistics và reader tiền khác
+  vẫn cần rà tiếp. Executive revenue trend có guard ở phần 4;
+  doanh thu matrix/overview/export có guard ở phần 5; công nợ và tỷ lệ chi phí
+  nhân sự trong matrix có guard ở phần 8. Staff-cost trend và mục tiêu KPI
+  vẫn chưa được kiểm chứng tiền tệ nguồn, cần xử lý riêng.
 - Đối soát nội bộ đã có guard ở phần 3, chưa có response chia nhóm tiền tệ.
-  Phần royalty của `SettlementServiceImpl` vẫn cần sửa riêng; không suy diễn
-  guard nội bộ đã sửa cơ sở phí hoặc nhãn tiền tệ của royalty.
-- Sự kiện, vé standalone và đăng ký thủ công không có phiếu học phí chưa có
-  tiền tệ bất biến ở nguồn giá. Receipt/ledger của những đường này tiếp tục
-  NULL, chờ bổ sung hợp đồng giá và kiểm chứng riêng.
+  Phí nền tảng và royalty có guard riêng ở phần 6; chưa sửa chính sách cơ sở
+  phí khi dùng lại tín dụng, cách làm tròn royalty hoặc đối soát kỳ lịch sử.
+- Vé standalone mới có snapshot tiền tệ ở V105, xem phần 7. Vé cũ vẫn NULL;
+  không backfill theo bảng giá hiện tại. Sự kiện và đăng ký thủ công không có
+  phiếu học phí vẫn thiếu tiền tệ bất biến ở nguồn giá, cần xử lý riêng.
 - DTO/export/FE chưa được chuyển đồng bộ để hiển thị snapshot và trạng thái
   chưa rõ. Không suy diễn currency mới là đã sửa giao diện báo cáo.
 - Dữ liệu lịch sử chưa được đối soát. SQL offline không chứng minh Flyway,
@@ -193,3 +198,271 @@ nghiệm** trong bản sao tạm (13 Java, 6 SQL). Mã nguồn thật giữ nguy
 
 Tiêu chí: [spec đối soát](../.specs/features/settlement-currency-guard/spec.md),
 [báo cáo kiểm chứng](../.specs/features/settlement-currency-guard/validation.md).
+
+## Phần 4 — Guard cho revenue trend executive
+
+`GET /api/executive/trend?metric=REVENUE` lấy tiền tệ từ ledger trong đúng
+root, danh sách chi nhánh đã chọn và khoảng ngày của query cộng doanh thu.
+Ví dụ trung tâm quốc gia VN có thu 100 USD rồi đảo 40 USD thì series trả 60,
+`currencyCode=USD`. Thứ tự, tên chi nhánh, bucket ngày/tuần/tháng và series
+rỗng giữ nguyên. Không quy đổi tiền hoặc sửa dữ liệu lịch sử.
+
+Nhiều mã hoặc bất kỳ nhóm NULL nào trả **HTTP 400** với
+`errorCode=EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED` trước query cộng tiền.
+Dòng 0, dòng âm và lịch sử đã đảo hết vẫn là chứng cứ tiền tệ. Phạm vi rỗng
+trả `currencyCode=null`, giữ tên chi nhánh và danh sách điểm rỗng.
+
+Query dùng `COALESCE(zone_id, complex_id)` như query doanh thu: giao dịch
+root tự bán chỉ tham gia khi chọn root. Trụ sở CENTER có chi nhánh vẫn bị
+loại khỏi danh sách vận hành; COMPLEX là địa điểm bán nên vẫn có thể xuất
+hiện. Chi nhánh ngoài phạm vi, sibling không được chọn, root khác và ngày
+ngoài kỳ không ảnh hưởng tiền tệ trả về.
+
+Các metric hài lòng, ghi danh ròng và tỷ lệ chi phí nhân sự giữ cách tính,
+bucket và tiền tệ cấu hình hiện có. Phần này không xác nhận các báo cáo
+tiền khác đã an toàn với dữ liệu nhiều tiền tệ.
+
+Reader khai báo `REQUIRES_NEW`, `readOnly=true`, `REPEATABLE_READ` để hai
+query đọc cùng snapshot. Kiểm tra annotation không thay thế bằng chứng
+isolation qua Spring runtime. Không thêm migration hoặc thay quyền route.
+
+Kiểm chứng local: toàn bộ main/test Java compile, **266 unit test/24 lớp qua**,
+gồm 19 ca mới cho guard/scope/bucket và giữ hành vi metric khác. Fixture lấy
+query trực tiếp từ annotation chạy PostgreSQL 16.15 single-user, kiểm cả
+chứng cứ tiền tệ và tổng có dấu 60. Bộ unit chạy với JVM headless vì sandbox
+không có X11 cho ca xuất XLSX. Không bỏ qua test hoặc đổi assertion để chạy.
+Rà soát độc lập map đủ 6/6 tiêu chí, chạy lại 31/31 ca tập trung và phát hiện
+5/5 lỗi thử nghiệm trong bản sao tạm; mã nguồn thật không bị thay đổi.
+
+**16 integration test chưa chạy assertion** do socket PostgreSQL nhúng bị
+chặn (`Operation not permitted`), gồm 6 ca mới và 10 ca repository/summary
+hiện có. Gradle wrapper không chạy được vì file lock dưới `~/.gradle` chỉ
+đọc; số đo trên dùng `javac` và JUnit với dependency đã cache. HTTP, binding
+Hibernate và isolation runtime chưa được chứng minh. Chưa commit hoặc deploy.
+
+Tiêu chí và bằng chứng:
+[spec executive](../.specs/features/executive-revenue-currency/spec.md),
+[kiểm chứng executive](../.specs/features/executive-revenue-currency/validation.md).
+
+## Phần 5 — Guard doanh thu matrix, overview và export executive
+
+Matrix dùng một nhãn tiền tệ chung cho nhiều metric. Guard mới kiểm ledger
+của doanh thu phải cùng mã với nhãn đã cấu hình. Một nguồn USD trên matrix
+VND bị chặn, không tự đổi nhãn cả matrix sang USD vì chưa kiểm chứng đơn vị
+của công nợ và các metric tiền khác. Đây là giới hạn có chủ đích của phần này.
+
+`RevenueMetricProvider.compute` kiểm chứng cứ trong đúng root, chi nhánh
+được phép và toàn bộ khoảng ngoài của query cộng doanh thu: từ `prevFrom`
+đến `to`, gồm hai mốc. Kỳ trước có NULL, nhiều mã hoặc mã khác nhãn cũng
+chặn báo cáo, kể cả dòng 0, dòng âm và lịch sử đã đảo hết. Giữ nguyên phạm
+vi ngày của query hiện có, kể cả phần giây lẻ nằm giữa hai kỳ trong khoảng
+ngoài; không sửa cách FILTER kỳ trước/hiện tại hoặc restate số liệu.
+
+Lỗi dùng `EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED`. Matrix truyền nguyên
+BusinessException từ worker bất đồng bộ để HTTP advice trả 400. Overview,
+XLSX và PDF dùng cùng matrix nên cũng nhận lỗi trước khi có báo cáo hoặc file.
+Lỗi worker khác giữ CompletionException và nguyên nhân gốc.
+
+Chứng cứ khớp mã cấu hình giữ nguyên tiền có dấu và so sánh: VND 60 so với
+40 vẫn là 60, 40 và tăng 50%. Không có giao dịch vẫn là ô thiếu dữ liệu,
+không giả số 0; matrix giữ tên chi nhánh và nhãn cấu hình. Country guard,
+quyền, provider khác, cách xếp hạng, export và trend đã sửa ở phần 4 giữ nguyên.
+
+Provider doanh thu khai báo transaction riêng `REQUIRES_NEW`,
+`readOnly=true`, `REPEATABLE_READ` trên worker. Không thêm transaction chung
+cho các provider khác. Guard chạy khi tính lại matrix; cache thành công vẫn theo
+TTL và `asOf` hiện có. Không thêm migration, sửa tiền hoặc dữ liệu lịch sử.
+
+Kiểm chứng: toàn bộ main/test Java compile; **295 test/28 lớp qua**, gồm
+19 ca mới, 52 ca tập trung và các regression tài chính/executive/provider.
+52 ca tập trung nằm trong tổng 295, không cộng thêm. HTTP standalone chạy
+controller/service/advice thật và Java future thật với repository mock;
+giữ đúng HTTP 400 và mã lỗi cho matrix, overview, XLSX và PDF. Đây chưa phải
+kiểm chứng Spring security, proxy `@Async` hoặc giao dịch JPA.
+
+Query annotation thực tế qua fixture PostgreSQL 16.15 single-user, giữ scope,
+mốc ngày, kỳ trước, NULL, lịch sử triệt tiêu và tổng 60/40. **14 integration
+test chưa chạy assertion** vì socket PostgreSQL nhúng bị chặn, gồm 4 ca mới,
+6 ca trend và 4 ca repository. HTTP qua toàn bộ filter chain, Hibernate,
+async proxy và isolation runtime vẫn chưa được chứng minh. Gradle wrapper
+không ghi được lock trong thư mục chỉ đọc; phép đo dùng javac/JUnit đã cache,
+JVM headless cho test XLSX. Chưa commit hoặc deploy.
+
+Rà soát độc lập chạy lại 295/295 test, map đủ 8/8 tiêu chí và phát hiện 6/6
+lỗi thử nghiệm trong bản sao tạm. Hash toàn bộ source/test và trạng thái git
+không đổi trong lượt thử lỗi; không sửa code thật để chạy sensor.
+
+Tiêu chí: [spec matrix](../.specs/features/executive-matrix-currency/spec.md),
+[báo cáo kiểm chứng](../.specs/features/executive-matrix-currency/validation.md).
+
+## Phần 6 — Tiền tệ nguồn phí nền tảng và royalty
+
+Ngày 2026-10-24, `PlatformFeeCalculator` lấy mã từ `Invoice.currencyCode`
+và `RevenueLedger.currencyCode` cho hoàn điểm. Không suy theo quốc gia hiện
+hành. Giá, ngày, nguồn giao dịch, phạm vi root/chi nhánh, tỷ lệ phí và bộ lọc
+key giữ nguyên. Thu 100 USD, hoàn điểm 40 USD trên root VN vẫn có cơ sở 60 USD
+và phí 3 ở tỷ lệ 5%.
+
+Key bán lẻ tại quầy chưa có snapshot tiền tệ. Dù có `issuePrice`, accrual của
+key vẫn mang NULL; không dùng quốc gia hoặc bảng giá hiện tại để gán mã.
+Phương thức tính accrual thô giữ số tiền cũ. Các consumer tiền kiểm tra trước
+khi cộng; `computeAll` kiểm từng root để bảo vệ các báo cáo admin và thống kê
+phí nền tảng dùng chung nguồn này. Hai root riêng có USD và VND vẫn trả hai
+đơn vị riêng; một root có nhiều mã hoặc nguồn NULL/rỗng phải đối soát.
+
+Lỗi dùng `ROYALTY_CURRENCY_REVIEW_REQUIRED`, HTTP 400, kể cả dòng 0, dòng âm
+và lịch sử đã triệt tiêu. Ước tính của tenant lấy mã chứng từ, không tạo kỳ
+DRAFT; kỳ không có nguồn trả 0 và `currencyCode=null`. Kỳ đã lưu được đọc theo
+snapshot hiện có; CLOSED/COLLECTED không tính lại nguồn giao dịch.
+
+Tạo/refresh DRAFT chưa có điều chỉnh được cập nhật toàn bộ số tiền và mã theo
+nguồn. Khi đã có bất kỳ dòng điều chỉnh nào, mã nguồn phải khớp mã của kỳ;
+điều chỉnh +10 và -10 vẫn ràng buộc mã, dù tổng bằng 0. Kỳ DRAFT rỗng giữ mã
+đã lưu để đáp ứng schema. Quy tắc gross làm tròn HALF_UP và phí làm tròn DOWN
+về số nguyên giữ nguyên; chưa sửa giới hạn đơn vị nhỏ nhất của royalty.
+
+Không thêm migration, đổi dữ liệu cũ hoặc thay quyền route. Transaction và
+luồng affiliate khi COLLECTED giữ nguyên. Không tuyên bố tăng isolation hoặc
+chống trùng writer; rollback qua Spring cần integration thực thi thành công.
+
+Kiểm chứng local: toàn bộ main/test Java compile bằng `javac -parameters` với
+dependency đã cache; 88 test tập trung và **350 test/33 lớp** trong bộ tài
+chính/executive qua. Bộ 88 nằm trong 350, không cộng thêm. HTTP standalone
+kiểm tra controller/service/advice thật cho estimate, refresh, điều chỉnh và
+close; chưa thay thế security, JPA hoặc rollback qua transaction proxy.
+Gradle wrapper không ghi được file lock trong thư mục chỉ đọc.
+
+Tiêu chí: [spec royalty](../.specs/features/royalty-currency-guard/spec.md).
+Báo cáo độc lập: [kiểm chứng royalty](../.specs/features/royalty-currency-guard/validation.md).
+
+**13 integration test chưa chạy assertion** vì PostgreSQL nhúng không được mở
+socket (`java.net.SocketException: Operation not permitted`): 4 ca royalty mới
+và 9 ca settlement hiện có. Chưa chứng minh filter chain, Hibernate binding,
+rollback tạo kỳ/điều chỉnh hoặc transaction isolation. Không sửa hoặc bỏ test
+để vượt giới hạn môi trường. Chưa commit vì git metadata chỉ đọc; chưa deploy.
+
+Rà soát độc lập map đủ 6/6 tiêu chí, chạy lại 350/350 test và phát hiện
+9/9 lỗi thử nghiệm trong bản sao tạm. Hash toàn bộ source/test và Git status
+giữ nguyên sau thử lỗi. Chỉ đạt kiểm chứng offline; C11 vẫn chưa hoàn tất.
+
+
+## Phần 7 — Snapshot tiền tệ vé bán tại quầy V105
+
+Ngày 2026-10-24, hoàn tất code và kiểm chứng offline cho phần vé standalone.
+`MoovPassKey.issueCurrencyCode` chụp tiền tệ từ đúng `CenterKeyConfig` đã
+chọn để tính `issuePrice`. Không suy theo quốc gia trung tâm. Mã viết thường
+được chuẩn hoá bằng `Locale.ROOT`, gồm `idr` khi JVM dùng locale Thổ Nhĩ Kỳ.
+
+Vé có thu tiền thiếu mã hoặc có mã không hợp lệ bị chặn bằng
+`STANDALONE_CURRENCY_REQUIRED` trước khi lưu key, PURCHASE hoặc doanh thu.
+Vé miễn phí được giữ tiền tệ NULL. Nếu có mã, mã phải gồm ba chữ ASCII viết
+hoa. Giá, số lượng, cách phát theo lô và quyền phát hành giữ nguyên.
+
+PURCHASE dùng overload truyền rõ số tiền và tiền tệ. Doanh thu và phí nền
+tảng đọc snapshot trên key. Ví dụ, vé giá 100 USD tại chi nhánh VN vẫn ghi
+100 USD; hoa hồng 10% chia 10/90 và phí nền tảng 5% là 5, không đổi công thức.
+Key cũ thiếu mã vẫn chưa rõ; key thiếu `issuePrice` không được lấy bảng giá
+hiện tại làm chứng cứ tiền tệ, kể cả key có mã. Guard royalty ở phần 6 vẫn
+chặn tổng tiền thiếu chứng cứ.
+
+V105 chỉ thêm cột nullable, CHECK định dạng và trigger bất biến. Dữ liệu cũ
+không đổi; writer cũ bỏ cột mới vẫn INSERT được với NULL. Không được đổi mã,
+NULL sang có mã hoặc có mã sang NULL. Cập nhật số buổi và metadata khác vẫn
+được phép. Bất biến giá và quy trình sửa chứng cứ nằm ngoài phần này.
+
+Triển khai schema V105 trước binary mới; tạm dừng thao tác ghi tài chính khi
+đổi phiên bản. Quay lui giữ schema và chứng cứ; binary quay lui phải giữ writer
+hoàn/đảo tương thích V104. Binary cũ có thể tạo key NULL nhưng không có guard
+royalty mới, nên không coi chạy lẫn writer là an toàn. Chưa deploy hoặc chạy
+migration lên cơ sở dữ liệu thật.
+
+Kiểm chứng ngày 2026-10-24: toàn bộ main/test Java compile bằng Java 21,
+Lombok, `-parameters` và dependencies đã cache. **416 test/41 lớp qua**,
+không skip hoặc abort, gồm **17 ca standalone mới** cùng các regression
+phát thẻ kèm, quyền, nạp buổi, FIFO, tín dụng, doanh thu, đối soát và royalty.
+17 ca nằm trong 416, không cộng thêm. Migration V105 thật và fixture bảo toàn
+qua PostgreSQL 16.15 single-user trong schema tạm, rollback sau kiểm tra.
+
+Tự rà tiêu chí và thử lỗi trong bản sao tạm phát hiện **5/5 mutation Java**
+và **1/1 mutation SQL**; source thật giữ nguyên. Lượt này chưa có verifier
+độc lập. **Hai ca StandaloneCurrencyIT chưa chạy assertion** vì context không
+khởi tạo được: PostgreSQL nhúng bị chặn socket (`Operation not permitted`).
+Chưa chứng minh Flyway/JPA, HTTP/security, rollback hoặc isolation runtime.
+Không coi phần này đã đủ điều kiện deploy hoặc toàn bộ C11 đã hoàn tất.
+
+Tiêu chí: [spec vé quầy](../.specs/features/standalone-currency-snapshot/spec.md).
+Bằng chứng: [kiểm chứng V105](../.specs/features/standalone-currency-snapshot/validation.md).
+
+
+## Phần 8 — Guard công nợ và tỷ lệ chi phí nhân sự executive
+
+Ngày 2026-10-24, hai provider còn cộng tiền trong matrix có guard chứng cứ
+trước khi chạy query tổng. Không thêm migration, không đổi tiền hoặc dữ liệu
+lịch sử, không đổi route hay DTO thành công. Nhãn tiền tệ chung của matrix
+vẫn theo cấu hình; không dùng một metric để đổi nhãn cho các metric khác.
+
+Công nợ đọc `tuition_charges.currency_code` của đúng danh sách chi nhánh,
+`status=DUE` và `due_date` nhỏ hơn ngày cuối báo cáo. Đây là số dư quá hạn:
+phiếu trước ngày đầu vẫn tham gia; không lọc thành dòng tiền phát sinh trong
+kỳ. Phiếu PAID/DRAFT/CANCELLED, đến hạn đúng ngày cuối, tương lai hoặc NULL
+ngày hạn không có đóng góp tiền và không cung cấp chứng cứ. Phiếu quá hạn có
+số tiền 0/âm vẫn tham gia kiểm tiền tệ. Không thay query tổng hoặc tạo delta:
+công nợ tiếp tục trả snapshot, previousValue/deltaPercent NULL.
+
+Tỷ lệ chi phí nhân sự kiểm `payroll_items.currency` trong đúng chi nhánh,
+kỳ LOCKED/APPROVED/PAID và khoảng ngoài từ đầu kỳ trước đến hết kỳ hiện tại,
+gồm hai mốc. Không lấy tiền tệ của kỳ lương hoặc quốc gia thay cho mã trên
+dòng lương. Đồng thời kiểm tiền tệ ledger doanh thu trong đúng root/chi nhánh
+và khoảng ngoài tương ứng. Cả hai nguồn phải khớp mã cấu hình matrix trước
+khi chạy một trong hai query cộng tiền; không chia USD cho VND. Giữ công thức
+hiện có: 250/1000 = 25%, kỳ trước 100/500 = 20%, delta 25%; doanh thu không
+dương không sinh tỷ lệ giả. Không sửa công thức khấu trừ lương ở lát này.
+
+Một nguồn có nhiều mã, NULL, rỗng hoặc khác nhãn matrix trả HTTP 400. Không
+có dữ liệu vẫn giữ ô thiếu; nhánh có phiếu nhưng tổng quá hạn 0 vẫn giữ 0.
+Mỗi provider khai báo transaction read-only REQUIRES_NEW/REPEATABLE_READ;
+đây không phải snapshot chung giữa các worker và chưa chứng minh isolation
+qua proxy thật. Cache thành công giữ TTL/asOf hiện có; guard chạy khi tính lại.
+
+### Contract frontend — READY, 2026-10-24
+
+Các route hiện có `/api/executive/branch-matrix`, `/api/executive/overview`,
+`/api/executive/branch-matrix.xlsx` và `/api/executive/branch-matrix.pdf`
+giữ payload thành công, query ngày và quyền như cũ. Thêm hai errorCode cho
+nguồn cần đối soát, dùng HTTP 400 qua advice hiện có:
+
+| errorCode | Ý nghĩa |
+| --- | --- |
+| EXECUTIVE_RECEIVABLE_CURRENCY_REVIEW_REQUIRED | Chứng cứ tiền tệ công nợ không đủ điều kiện cho nhãn matrix. |
+| EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED | Tiền tệ lương hoặc doanh thu không đủ điều kiện tính tỷ lệ. |
+
+Claude hiển thị trạng thái cần trung tâm đối soát; không thay lỗi bằng 0,
+không đổi nhãn theo quốc gia, không tải file rỗng như export thành công.
+Luồng doanh thu giữ mã lỗi riêng ở phần 5. Lỗi BusinessException qua worker
+được truyền nguyên bằng xử lý đã có; lỗi bất đồng bộ khác giữ hành vi cũ.
+
+### Kiểm chứng
+
+Toàn bộ main/test Java compile; **437 test/42 lớp qua**, không skip hoặc
+abort. **21 ca mới** nằm trong tổng 437, gồm tám yêu cầu HTTP (hai lỗi trên
+bốn route) thực thi trong bốn ca tham số. HTTP standalone dùng controller,
+service, future và advice thật với repository/context mock; không thay thế
+filter chain, async proxy hoặc JPA. Các regression cũ về tỷ lệ, công nợ,
+country guard, thiếu dữ liệu, doanh thu và export vẫn chạy nguyên.
+
+Fixture PostgreSQL 16.15 single-user lấy query từ annotation thật, kiểm
+scope/date/status, tiền tệ NULL, zero/âm/lịch sử triệt tiêu và tổng công nợ
+150/100, lương 250/100. Chạy trong schema transaction tạm rồi rollback.
+**Ba integration test mới chưa chạy assertion** do PostgreSQL nhúng không
+mở được socket (`Operation not permitted`). Flyway/JPA, security, async proxy,
+rollback và isolation runtime chưa được chứng minh. Chưa commit/deploy.
+
+Rà soát độc lập chạy lại **437/437 test**, map tiêu chí vào assertion và phát
+hiện **6/6 mutation Java cùng 6/6 mutation SQL** trong bản sao tạm. Hash source
+và Git status thật không đổi trong lúc thử lỗi. Chỉ đạt kiểm chứng offline.
+
+Spec và báo cáo độc lập tại
+[guard tài chính executive](../.specs/features/executive-financial-currency/spec.md)
+và [kiểm chứng](../.specs/features/executive-financial-currency/validation.md).
+Staff-cost trend, KPI, nguồn giá khác, đối soát lịch sử và cash/custody C12
+vẫn còn mở; không coi phần 8 đã hoàn tất toàn bộ C11.

@@ -218,14 +218,19 @@ public class RoyaltyServiceImpl implements RoyaltyService {
 
         List<PlatformFeeCalculator.FeeAccrual> accruals =
                 platformFeeCalculator.computeForPartner(period.getPartnerId(), from, to);
+        String currency = PlatformFeeCalculator.currencyOf(accruals);
+        var adjustments = adjustmentRepository.findAllByPeriodIdOrderByCreatedAtDesc(period.getId());
+        if (currency != null && !adjustments.isEmpty() && !currency.equals(period.getCurrency())) {
+            throw new BusinessException("ROYALTY_CURRENCY_REVIEW_REQUIRED",
+                    "Royalty adjustments use a different currency from the fee sources. Reconcile currency evidence before recalculating the period.");
+        }
         long gross = accruals.stream()
                 .map(PlatformFeeCalculator.FeeAccrual::base)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(0, RoundingMode.HALF_UP)
                 .longValue();
 
-        long adjustmentTotal = adjustmentRepository.findAllByPeriodIdOrderByCreatedAtDesc(period.getId())
-                .stream().mapToLong(RoyaltyAdjustment::getAmount).sum();
+        long adjustmentTotal = adjustments.stream().mapToLong(RoyaltyAdjustment::getAmount).sum();
 
         BigDecimal feeRate = resolveFeeRate(period.getPartnerId(), LocalDateTime.now());
         long base = Math.max(0, gross + adjustmentTotal);
@@ -234,6 +239,7 @@ public class RoyaltyServiceImpl implements RoyaltyService {
                 .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
                 .longValue();
 
+        if (currency != null) period.setCurrency(currency);
         period.setGrossSnapshot(gross);
         period.setAdjustmentTotal(adjustmentTotal);
         period.setFeeRateSnapshot(feeRate);

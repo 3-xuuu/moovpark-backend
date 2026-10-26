@@ -151,6 +151,18 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
             @Param("asOfTo") java.time.LocalDate asOfTo
     );
 
+    /** Currency evidence for amounts contributing to the current overdue stock. */
+    @Query(value = """
+            SELECT c.currency_code, COUNT(*)
+            FROM tuition_charges c
+            WHERE c.partner_id IN (:branchIds)
+              AND c.status = 'DUE' AND c.due_date < :asOfTo
+            GROUP BY c.currency_code
+            """, nativeQuery = true)
+    List<Object[]> currencyGroupsForOverdueSnapshot(
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("asOfTo") java.time.LocalDate asOfTo);
+
     /** Projection tien te: [branchId, curValue, prevValue]. */
     interface BranchAmountRow {
         Integer getBranchId();

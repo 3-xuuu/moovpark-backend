@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.royalty;
 
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
@@ -18,7 +19,6 @@ import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlatformFeeRuleRepository;
 import com.moovpark.moovparkbackend.services.royalty.impl.RoyaltyServiceImpl;
-import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -150,7 +150,9 @@ public class PlatformFeeCalculator {
         for (Partner complex : all) {
             if (!chargesPlatformFee(complex)) continue;
             List<Integer> zoneIds = zonesByParent.getOrDefault(complex.getId(), List.of());
-            out.addAll(accrualsForComplex(complex, zoneIds, from, to, cfgMap));
+            List<FeeAccrual> accruals = accrualsForComplex(complex, zoneIds, from, to, cfgMap);
+            currencyOf(accruals);
+            out.addAll(accruals);
         }
         return out;
     }
@@ -172,6 +174,20 @@ public class PlatformFeeCalculator {
         return accrualsForComplex(partner, zoneIds, from, to, loadActiveKeyConfigs());
     }
 
+    /** One evidenced currency for a monetary total; an empty source has no currency. */
+    public static String currencyOf(List<FeeAccrual> accruals) {
+        String currency = null;
+        for (FeeAccrual accrual : accruals) {
+            String source = accrual.currency();
+            if (source == null || source.isBlank() || currency != null && !currency.equals(source)) {
+                throw new BusinessException("ROYALTY_CURRENCY_REVIEW_REQUIRED",
+                        "Platform fee sources contain mixed or unknown currencies. Reconcile currency evidence before calculating royalty.");
+            }
+            currency = source;
+        }
+        return currency;
+    }
+
     private Map<String, CenterKeyConfig> loadActiveKeyConfigs() {
         return keyConfigRepository.findByEffectiveToIsNull().stream()
                 .collect(Collectors.toMap(
@@ -184,7 +200,6 @@ public class PlatformFeeCalculator {
     private List<FeeAccrual> accrualsForComplex(Partner complex, List<Integer> zoneIds,
             LocalDateTime from, LocalDateTime to, Map<String, CenterKeyConfig> cfgMap) {
         Integer rootId = complex.getId();
-        String cur = CurrencyResolver.fromCountry(complex.getCountry());
         String name = complex.getName() != null ? complex.getName() : "Unknown";
         String type = complex.getType() != null ? complex.getType().name() : "UNKNOWN";
         BigDecimal feeRate = resolveFeeRateFraction(rootId);
@@ -204,7 +219,7 @@ public class PlatformFeeCalculator {
         for (Invoice inv : invoiceRepository.findConfirmedInRange(
                 poolIds, InvoiceStatus.CONFIRMED, from, to)) {
             BigDecimal base = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
-            out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
+            out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), inv.getCurrencyCode(), rootId, name, type,
                     base, feeRate, base.multiply(feeRate), false));
         }
 
@@ -215,7 +230,8 @@ public class PlatformFeeCalculator {
             BigDecimal base = k.getIssuePrice() != null
                     ? k.getIssuePrice()
                     : calculateKeyRevenue(cfgMap.get(rootId + "_" + k.getPassType()), k);
-            out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, type,
+            String currency = k.getIssuePrice() != null ? k.getIssueCurrencyCode() : null;
+            out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), currency, rootId, name, type,
                     base, feeRate, base.multiply(feeRate), true));
         }
 
@@ -223,7 +239,7 @@ public class PlatformFeeCalculator {
         for (RevenueLedger r : ledgerRepository.findByComplexIdAndSourceTypeInAndOccurredAtBetween(
                 rootId, POINT_SOURCES, from, to)) {
             BigDecimal base = r.getGrossAmount();
-            out.add(new FeeAccrual(r.getOccurredAt().toLocalDate(), cur, rootId, name, type,
+            out.add(new FeeAccrual(r.getOccurredAt().toLocalDate(), r.getCurrencyCode(), rootId, name, type,
                     base, feeRate, base.multiply(feeRate), false));
         }
 

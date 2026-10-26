@@ -168,7 +168,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 gross,
                 null,
                 // L5: ban le tai quay (khong qua invoice) → node phat hanh la node thu tien.
-                pass.getPartnerId()
+                pass.getPartnerId(),
+                pass.getIssueCurrencyCode()
         );
         ledgerRepository.save(entry);
 

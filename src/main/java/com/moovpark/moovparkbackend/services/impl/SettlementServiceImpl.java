@@ -404,11 +404,10 @@ public class SettlementServiceImpl implements SettlementService {
             return new RoyaltyReport(false, null, List.of());
         }
 
-        String currency = CurrencyResolver.fromCountry(root.getCountry());
         var existing = royaltyPeriodRepository.findByPartnerIdAndPeriod(rootId, ym.toString()).orElse(null);
         RoyaltyPeriodView current = existing != null
                 ? toView(existing)
-                : estimate(rootId, ym, currency);
+                : estimate(rootId, ym);
 
         // Lịch sử: chỉ các kỳ MoovPark ĐÃ mở, không tạm tính thêm kỳ nào.
         List<RoyaltyPeriodView> history = royaltyPeriodRepository
@@ -427,11 +426,13 @@ public class SettlementServiceImpl implements SettlementService {
      * <p><b>WHY không gọi {@code RoyaltyService.getOrRefreshDraft}:</b> hàm đó GHI (tạo
      * kỳ DRAFT). Tenant mở trang xem không được phép tạo kỳ đối soát của MoovPark.</p>
      */
-    private RoyaltyPeriodView estimate(Integer rootId, YearMonth ym, String currency) {
+    private RoyaltyPeriodView estimate(Integer rootId, YearMonth ym) {
         LocalDateTime from = ym.atDay(1).atStartOfDay();
         LocalDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay();
 
-        BigDecimal gross = platformFeeCalculator.computeForPartner(rootId, from, to).stream()
+        var accruals = platformFeeCalculator.computeForPartner(rootId, from, to);
+        String currency = PlatformFeeCalculator.currencyOf(accruals);
+        BigDecimal gross = accruals.stream()
                 .map(PlatformFeeCalculator.FeeAccrual::base)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(0, RoundingMode.HALF_UP);
