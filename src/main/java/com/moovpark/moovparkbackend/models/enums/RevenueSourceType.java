@@ -137,6 +137,7 @@ public enum RevenueSourceType {
      * repeat this list as JPQL literals, and {@code RevenueSourceTypeCashTest} keeps the two in step.
      * Every other source (registration, session top-up, transfer, exit, credit migration) must state its cash movement explicitly;
      * a NULL there is "not classified" and stops the custody readers.
+     * POINT_TOPUP channel CREDIT is a legacy exception: its writer overrides the default with zero cash movement.
      */
     public boolean cashEqualsGross() {
         return switch (this) {

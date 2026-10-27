@@ -54,6 +54,16 @@ public class BranchSettlementPeriod {
     @Builder.Default
     private BigDecimal heldByRoot = BigDecimal.ZERO;
 
+    /** NULL for periods closed before the C12 cash snapshot; never backfill from seller gross. */
+    @Column(name = "collected_cash", precision = 18, scale = 2)
+    private BigDecimal collectedCash;
+
+    @Column(name = "held_by_branch_cash", precision = 18, scale = 2)
+    private BigDecimal heldByBranchCash;
+
+    @Column(name = "unknown_custody_cash", precision = 18, scale = 2)
+    private BigDecimal unknownCustodyCash;
+
     /** {@code heldByRoot − commission} lúc chốt. Dương = root trả chi nhánh. */
     @Column(name = "net_transfer", nullable = false, precision = 18, scale = 2)
     @Builder.Default

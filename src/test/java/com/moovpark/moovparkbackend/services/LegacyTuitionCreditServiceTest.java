@@ -77,6 +77,7 @@ class LegacyTuitionCreditServiceTest {
                 && r.getComplexNet().compareTo(new BigDecimal("-10.01"))==0));
         verify(credits).save(argThat(c -> c.getSourceRevenueId()==40 && c.getExitId()==30 && c.getStudentId()==5
                 && c.getCustodianNodeId()==1 && "USD".equals(c.getCurrencyCode()) && c.getAmount().compareTo(amount)==0));
+        verify(migrations).save(argThat(m -> quote.quoteHash().equals(m.getQuoteHash())));
         var order=inOrder(topups,entityManager,walletService,migrations);
         order.verify(topups).findByIdForUpdate(10);order.verify(entityManager).refresh(wallet,LockModeType.PESSIMISTIC_WRITE);
         order.verify(entityManager).refresh(original,LockModeType.PESSIMISTIC_WRITE);
@@ -97,6 +98,17 @@ class LegacyTuitionCreditServiceTest {
         when(migrations.findById(10)).thenReturn(Optional.of(LegacyTuitionCreditMigration.builder()
                 .topupId(10).exitId(30).amount(amount).currencyCode("USD").points(100).build()));
         assertThat(service.migrate(1,10,"old",99).status()).isEqualTo("MIGRATED");
+        verifyNoInteractions(walletService,credits,revenue,accounts);
+    }
+    @Test void fullMigrationReplayRequiresItsRecordedQuote() {
+        when(migrations.findById(10)).thenReturn(Optional.of(LegacyTuitionCreditMigration.builder()
+                .topupId(10).exitId(30).amount(amount).currencyCode("USD").points(100)
+                .quoteHash("a".repeat(64)).build()));
+
+        assertThat(service.migrate(1,10,"a".repeat(64),99).status()).isEqualTo("MIGRATED");
+        assertThatThrownBy(() -> service.migrate(1,10,"b".repeat(64),99))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("LEGACY_CREDIT_QUOTE_CHANGED");
         verifyNoInteractions(walletService,credits,revenue,accounts);
     }
     @Test void wrongTenantCannotEvenReplay() {

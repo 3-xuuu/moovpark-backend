@@ -106,7 +106,6 @@ public class SettlementServiceImpl implements SettlementService {
         var commissionRows = ledgerRepository.settlementByBranchComplex(root.getId(), fromDt, toDt);
         // [zoneId, custodianNodeId, sumCash, unclassifiedRows] — tiền đang giữ theo cash movement (C12), loại dòng đảo (L5).
         var custodyRows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, fromDt, toDt);
-        RevenueLedgerServiceImpl.requireCashClassified(custodyRows, 3);
 
         Map<Integer, List<Object[]>> custodyByBranch = custodyRows.stream()
                 .collect(Collectors.groupingBy(r -> (Integer) r[0], LinkedHashMap::new, Collectors.toList()));
@@ -134,6 +133,9 @@ public class SettlementServiceImpl implements SettlementService {
         //   trang Doanh thu (theo khu).
         branchIds.removeIf(id -> branches.get(id) != null
                 && OperatingUnitService.isSelfOperatedZone(branches.get(id), root));
+        RevenueLedgerServiceImpl.requireCashClassified(custodyRows.stream()
+                .filter(r -> branchIds.contains((Integer) r[0]) && !closed.containsKey((Integer) r[0]))
+                .toList(), 3);
         // Frozen money keeps its stored unit even when later ledger evidence changes.
         List<String> currencies = new ArrayList<>();
         currencyGroups.stream()
@@ -239,16 +241,18 @@ public class SettlementServiceImpl implements SettlementService {
      * phải số tiền.
      */
     private BranchSettlementRow frozenRow(BranchSettlementPeriod p, String branchName, Partner branch) {
-        // Ba cột "tiền đang nằm ở đâu" không được đóng băng: lúc chốt chỉ cần biết root giữ
-        // hộ bao nhiêu (đó là thứ đem đi cấn trừ). Phần chi nhánh tự giữ suy ra từ chênh
-        // lệch để tổng vẫn khớp "đã thu".
+        // C12 đóng băng cả ba cột tiền giữ; kỳ cũ thiếu snapshot vẫn đọc theo
+        // phép suy gross đã dùng trước đây, không tự sửa dữ liệu lịch sử.
         BigDecimal heldByBranch = p.getSellerGross().subtract(p.getHeldByRoot()).max(BigDecimal.ZERO);
+        BigDecimal collected = p.getCollectedCash() != null ? p.getCollectedCash() : p.getSellerGross();
+        if (p.getHeldByBranchCash() != null) heldByBranch = p.getHeldByBranchCash();
+        BigDecimal unknownCustody = p.getUnknownCustodyCash() != null ? p.getUnknownCustodyCash() : BigDecimal.ZERO;
         return new BranchSettlementRow(
                 p.getBranchId(), branchName,
                 p.getSellerGross(), p.getCommission(),
                 branch != null && branch.getCommissionPercent() != null
                         ? branch.getCommissionPercent() : BigDecimal.ZERO,
-                p.getSellerGross(), heldByBranch, p.getHeldByRoot(), BigDecimal.ZERO,
+                collected, heldByBranch, p.getHeldByRoot(), unknownCustody,
                 p.getNetTransfer(), p.getDirection(), 0L,
                 p.getStatus() == BranchSettlementPeriod.Status.SETTLED
                         ? SettlementStatus.SETTLED : SettlementStatus.CLOSED,
@@ -329,6 +333,9 @@ public class SettlementServiceImpl implements SettlementService {
                 .sellerGross(live.sellerGross())
                 .commission(live.commission())
                 .heldByRoot(live.heldByRoot())
+                .collectedCash(live.collected())
+                .heldByBranchCash(live.heldByBranch())
+                .unknownCustodyCash(live.unknownCustody())
                 .netTransfer(live.netTransfer())
                 .direction(live.direction())
                 .currency(currency != null ? currency : CurrencyResolver.fromCountry(root.getCountry()))

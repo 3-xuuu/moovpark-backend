@@ -476,6 +476,10 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .orElseThrow(() -> new BusinessException("Root not found for point top-up: " + topup.getId()));
         var entry = buildEntry(topup.getPaidAt() != null ? topup.getPaidAt() : LocalDateTime.now(), root,
                 RevenueSourceType.POINT_TOPUP, topup.getId(), gross, "Point top-up #" + topup.getId(), root.getId(), topup.getCurrencyCode());
+        // Legacy withdrawal credit moves tuition value into points without collecting money again.
+        if (topup.getChannel() == com.moovpark.moovparkbackend.models.enums.PointTopupChannel.CREDIT) {
+            entry.setCashMovementAmount(BigDecimal.ZERO);
+        }
         ledgerRepository.save(entry);
         log.info("Ledger recorded POINT_TOPUP: topup={}, gross={}, complex={}", topup.getId(), gross, entry.getComplexId());
     }
@@ -826,7 +830,6 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     private List<RevenueResponses.CustodyRow> buildComplexCustody(
             Partner root, LocalDateTime fromDt, LocalDateTime toDt) {
         var rows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, fromDt, toDt);
-        requireCashClassified(rows, 3);
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -834,6 +837,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .collect(Collectors.groupingBy(r -> (Integer) r[0], java.util.LinkedHashMap::new, Collectors.toList()));
         Map<Integer, Partner> nodes = partnerRepository.findAllById(byBranch.keySet()).stream()
                 .collect(Collectors.toMap(Partner::getId, p -> p, (a, b) -> a));
+        requireCashClassified(rows.stream()
+                .filter(r -> {
+                    Partner node = nodes.get((Integer) r[0]);
+                    return node == null || !com.moovpark.moovparkbackend.services.OperatingUnitService.isSelfOperatedZone(node, root);
+                }).toList(), 3);
 
         List<RevenueResponses.CustodyRow> result = new ArrayList<>(byBranch.size());
         byBranch.forEach((branchId, groups) -> {

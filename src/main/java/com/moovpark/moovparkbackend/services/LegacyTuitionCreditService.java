@@ -75,7 +75,12 @@ public class LegacyTuitionCreditService {
         var wallet = wallets.findById(topup.getWalletId()).orElseThrow(() -> new ResourceNotFoundException("Wallet not found."));
         entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
         var existing = migrations.findById(topupId).orElse(null);
-        if (existing != null) return migrated(topup, existing);
+        if (existing != null) {
+            if (existing.getQuoteHash()!=null && !existing.getQuoteHash().equals(quoteHash)) {
+                throw new BusinessException("LEGACY_CREDIT_QUOTE_CHANGED", "This credit was converted with a different quote.");
+            }
+            return migrated(topup, existing);
+        }
         if (quoteHash!=null) {
             var replay=conversions.findByTopupIdAndQuoteHash(topupId,quoteHash).orElse(null);
             if (replay!=null) return converted(topup,replay);
@@ -124,7 +129,8 @@ public class LegacyTuitionCreditService {
         }
         var migration = migrations.save(LegacyTuitionCreditMigration.builder().topupId(topupId).exitId(evidence.exit().getId())
                 .pointLedgerId(debit.getId()).revenueLedgerId(reversal.getId()).creditEntryId(credit.getId())
-                .points(topup.getPaidPoints()).amount(topup.getAmount()).currencyCode(topup.getCurrencyCode()).actorUserId(actor).build());
+                .points(topup.getPaidPoints()).amount(topup.getAmount()).currencyCode(topup.getCurrencyCode())
+                .quoteHash(quoteHash).actorUserId(actor).build());
         return migrated(topup, migration);
     }
 

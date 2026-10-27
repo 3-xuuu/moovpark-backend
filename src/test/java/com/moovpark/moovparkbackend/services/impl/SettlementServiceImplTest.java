@@ -335,6 +335,39 @@ class SettlementServiceImplTest {
     }
 
     @Test
+    void closedPeriodPreservesCashBucketsWhenCreditMakesGrossHigherThanCash() {
+        rootCaller();
+        var branch = partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00");
+        when(partnerRepository.findById(BRANCH_A)).thenReturn(Optional.of(branch));
+        when(ledgerRepository.settlementForBranch(eq(BRANCH_A), any(), any())).thenReturn(List.<Object[]>of(
+                new Object[]{new BigDecimal("100"), new BigDecimal("7"), 2L}));
+        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any())).thenReturn(List.<Object[]>of(
+                new Object[]{ROOT_ID, new BigDecimal("40"), 0L},
+                new Object[]{BRANCH_A, new BigDecimal("20"), 0L},
+                new Object[]{null, new BigDecimal("10"), 0L}));
+        when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of());
+
+        service.closePeriod(caller, BRANCH_A, PERIOD);
+
+        var saved = org.mockito.ArgumentCaptor.forClass(BranchSettlementPeriod.class);
+        verify(settlementPeriodRepository).save(saved.capture());
+        var snapshot = saved.getValue();
+        assertThat(snapshot.getCollectedCash()).isEqualByComparingTo("70");
+        assertThat(snapshot.getHeldByBranchCash()).isEqualByComparingTo("20");
+        assertThat(snapshot.getHeldByRoot()).isEqualByComparingTo("40");
+        assertThat(snapshot.getUnknownCustodyCash()).isEqualByComparingTo("10");
+
+        when(settlementPeriodRepository.findAllByRootIdAndPeriod(ROOT_ID, PERIOD)).thenReturn(List.of(snapshot));
+        branches(branch);
+        var frozen = service.getBranchSettlement(caller, PERIOD).branches().get(0);
+        assertThat(frozen.sellerGross()).isEqualByComparingTo("100");
+        assertThat(frozen.collected()).isEqualByComparingTo("70");
+        assertThat(frozen.heldByBranch()).isEqualByComparingTo("20");
+        assertThat(frozen.unknownCustody()).isEqualByComparingTo("10");
+    }
+
+    @Test
     void closedPeriod_showsTheSnapshot_notTodaysRecomputation() {
         rootCaller();
         // Sổ đã đổi sau khi chốt (thêm giao dịch mới). Bảng vẫn phải hiện số ĐÃ CHỐT, nếu
@@ -351,6 +384,30 @@ class SettlementServiceImplTest {
         assertThat(row.status()).isEqualTo(SettlementStatus.CLOSED);
         assertThat(row.sellerGross()).isEqualByComparingTo("10000000");
         assertThat(row.netTransfer()).isEqualByComparingTo("9300000");
+    }
+
+    @Test
+    void closedBranchDoesNotRequireCurrentCashEvidenceButOpenBranchDoes() {
+        rootCaller();
+        branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"),
+                partner(BRANCH_B, PartnerType.PARTNER, ROOT_ID, "7.00"));
+        when(settlementPeriodRepository.findAllByRootIdAndPeriod(ROOT_ID, PERIOD)).thenReturn(List.of(
+                closedPeriod(BRANCH_A, "100", "7", "100", "93")));
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.<Object[]>of(
+                new Object[]{BRANCH_A, ROOT_ID, BigDecimal.ZERO, 1L},
+                new Object[]{BRANCH_B, ROOT_ID, BigDecimal.TEN, 0L}));
+
+        var report = service.getBranchSettlement(caller, PERIOD);
+        assertThat(report.branches()).hasSize(2);
+        assertThat(report.branches().stream().filter(row -> row.branchId().equals(BRANCH_A)).findFirst().orElseThrow()
+                .sellerGross()).isEqualByComparingTo("100");
+
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.<Object[]>of(
+                new Object[]{BRANCH_A, ROOT_ID, BigDecimal.ZERO, 1L},
+                new Object[]{BRANCH_B, ROOT_ID, BigDecimal.TEN, 1L}));
+        assertThatThrownBy(() -> service.getBranchSettlement(caller, PERIOD))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("cash-movement evidence");
     }
 
     @Test

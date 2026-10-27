@@ -63,6 +63,13 @@ Chủ sở hữu ghi nhận hoàn ngoài bằng
 `externalRef` bắt buộc, tối đa 200 ký tự; số tiền phải đúng lựa chọn. Đây là xác
 nhận của người vận hành rằng khoản hoàn đã xảy ra, không phải xác minh chứng từ
 ngân hàng tự động. Ngay cả số tiền 0 cũng cần tham chiếu xác nhận xử lý.
+Gửi lại cùng số tiền và `externalRef` đã ghi trả quyết định cũ; tham chiếu khác
+trả HTTP 400 `REFUND_REFERENCE_MISMATCH` và không ghi thêm chứng từ.
+Lượt gửi lại vẫn cần quyền xác nhận thanh toán hiện hành theo cấu hình tài chính.
+Nếu quyết định đã hoàn nhưng không tìm được chứng từ exit khớp lựa chọn/học viên/lớp,
+gửi lại trả HTTP 400 `REFUND_EVIDENCE_REVIEW_REQUIRED` để đối soát.
+Chứng từ khớp còn phải có outcome `REFUNDED_OUTSIDE`; exit cấp tín dụng không
+được hiển thị hoặc chấp nhận như bằng chứng đã hoàn ngoài.
 Response quyết định có `resolved`, `transferId`, `exitId`; chưa có lựa chọn thì
 `id`, `choice`, tiền và thời điểm là NULL. Không suy tiền bằng 0 từ số buổi hiển
 thị mặc định của dòng chưa chọn; luôn lấy báo giá trước khi xác nhận.

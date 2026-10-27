@@ -464,6 +464,8 @@ chưa được xác nhận bằng HTTP xuyên ứng dụng trong lượt này. F
   khi thành công; backend khoá và kiểm lại sổ trước khi chuyển. Gửi lại cùng quote đã chuyển trả biên nhận cũ;
   `LEGACY_CREDIT_QUOTE_CHANGED` yêu cầu preview lại. Không tự gửi lại khi mất phản hồi hoặc 5xx: tải lại preview và
   lịch sử trước khi cho người vận hành quyết định.
+  Từ V113, biên nhận chuyển toàn bộ mới lưu `quoteHash` để từ chối gửi lại bằng hash khác. Biên nhận tạo trước
+  V113 không có hash gốc nên vẫn trả trạng thái `MIGRATED` theo top-up; không thể xác minh hash lịch sử bằng suy đoán.
 - Lỗi HTTP 400 có `errorCode=LEGACY_CREDIT_REVIEW_REQUIRED` hoặc `LEGACY_CREDIT_QUOTE_CHANGED` khi chuyển;
   `LEGACY_POINT_ALLOCATION_REVIEW` khi chứng cứ sai, đã có, snapshot đổi, hoặc chưa tới dòng cần đối soát.
   Hiển thị `reason`/message để đối soát; không tự sửa hoặc bỏ qua chứng cứ. 403 thiếu role; 404 khi topup không thuộc

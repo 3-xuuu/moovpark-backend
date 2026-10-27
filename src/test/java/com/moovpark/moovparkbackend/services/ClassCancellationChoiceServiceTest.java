@@ -68,7 +68,7 @@ class ClassCancellationChoiceServiceTest {
     @Test void refundDecisionShowsOnlyEvidenceLinkedToItsChoice() {
         var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
         var evidence=EnrollmentExit.builder().id(50).cancellationChoiceId(12).studentId(5).classId(10)
-                .externalRef("receipt-50").actorUserId(99).build();
+                .outcome(ExitOutcome.REFUNDED_OUTSIDE).externalRef("receipt-50").actorUserId(99).build();
         when(exitRecords.findById(50)).thenReturn(Optional.of(evidence));
 
         var decision=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
@@ -80,14 +80,45 @@ class ClassCancellationChoiceServiceTest {
         var mismatched=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
         assertThat(mismatched.refundReference()).isNull();
         assertThat(mismatched.refundRecordedByUserId()).isNull();
+
+        evidence.setCancellationChoiceId(12);
+        evidence.setOutcome(ExitOutcome.TUITION_CREDIT);
+        assertThat(service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent).refundReference()).isNull();
     }
     @Test void ownerRecordsExactRefundOnceAndFinalizesClassAfterSettlement() {
         var row=chooseRefund();
         var result=service.recordRefund(5,10,"receipt",amount,owner);
         assertThat(result.resolved()).isTrue();assertThat(result.exitId()).isEqualTo(50);assertThat(row.getTransferId()).isNull();
+        when(exitRecords.findById(50)).thenReturn(Optional.of(EnrollmentExit.builder().id(50)
+                .cancellationChoiceId(12).studentId(5).classId(10)
+                .outcome(ExitOutcome.REFUNDED_OUTSIDE).externalRef("receipt").build()));
         clazz.close();service.recordRefund(5,10,"receipt",amount,owner);
+        assertThatThrownBy(() -> service.recordRefund(5,10,"different-receipt",amount,owner))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class)
+                .extracting("errorCode").isEqualTo("REFUND_REFERENCE_MISMATCH");
         verify(exits,times(1)).refundForCenterCancellation(5,10,1,99,"receipt",12,amount,7);
         verify(cancellations,times(2)).finishIfSettled(10,1);
+    }
+    @Test void resolvedRefundWithoutMatchingEvidenceRequiresReviewOnReplay() {
+        var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
+        when(exitRecords.findById(50)).thenReturn(Optional.of(EnrollmentExit.builder().id(50)
+                .cancellationChoiceId(12).studentId(5).classId(10)
+                .outcome(ExitOutcome.TUITION_CREDIT).externalRef("receipt").build()));
+
+        assertThatThrownBy(() -> service.recordRefund(5,10,"receipt",amount,owner))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class)
+                .extracting("errorCode").isEqualTo("REFUND_EVIDENCE_REVIEW_REQUIRED");
+        verifyNoInteractions(exits);
+    }
+    @Test void resolvedRefundReplayStillRequiresPaymentConfirmationPermission() {
+        var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
+        doThrow(new com.moovpark.moovparkbackend.exceptions.ForbiddenException("Payment confirmation disabled"))
+                .when(finance).assertCanConfirmPayments(owner);
+
+        assertThatThrownBy(() -> service.recordRefund(5,10,"receipt",amount,owner))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class)
+                .hasMessageContaining("Payment confirmation disabled");
+        verifyNoInteractions(exitRecords,exits);
     }
     @Test void parentChoiceReplayWorksAfterTransferOrRefundAndCannotChangeDecision() {
         var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);clazz.close();

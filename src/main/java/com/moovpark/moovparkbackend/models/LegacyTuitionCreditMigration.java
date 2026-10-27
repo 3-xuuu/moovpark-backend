@@ -19,5 +19,6 @@ public class LegacyTuitionCreditMigration {
     @Column(nullable = false, precision = 18, scale = 2) private BigDecimal amount;
     @Column(name = "currency_code", nullable = false, length = 3) private String currencyCode;
     @Column(name = "actor_user_id", nullable = false) private Integer actorUserId;
+    @Column(name = "quote_hash", length = 64) private String quoteHash;
     @Column(name = "created_at", nullable = false) @Builder.Default private LocalDateTime createdAt = LocalDateTime.now();
 }

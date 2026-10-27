@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.EnrollmentChangeRequests.Transfe
 import com.moovpark.moovparkbackend.exceptions.*;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.ClassCancellationChoice.Option;
+import com.moovpark.moovparkbackend.models.enums.ExitOutcome;
 import com.moovpark.moovparkbackend.repositories.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -160,9 +161,18 @@ public class ClassCancellationChoiceService {
             if (!ctx.rootId().equals(row.getRootTenantId())) throw new ResourceNotFoundException("Cancellation choice not found.");
             if (row.getChoice()!=Option.REFUND) throw new BusinessException("CANCELLATION_NOT_REFUND","The guardian chose transfer.");
             if (amount==null || amount.compareTo(row.getAmount())!=0) throw new BusinessException("REFUND_AMOUNT_MISMATCH","Confirm the exact agreed refund amount.");
-            // No second refund is performed or recorded on replay, including after final class closure.
-            if (row.getResolvedAt()!=null) return view(row,studentName(student));
             finance.assertCanConfirmPayments(user);
+            // No second refund is performed or recorded on replay, including after final class closure.
+            if (row.getResolvedAt()!=null) {
+                var recorded=view(row,studentName(student));
+                if (recorded.refundReference()==null) {
+                    throw new BusinessException("REFUND_EVIDENCE_REVIEW_REQUIRED","The recorded refund has no matching evidence. Reconcile it before replaying.");
+                }
+                if (!Objects.equals(reference==null?null:reference.strip(),recorded.refundReference())) {
+                    throw new BusinessException("REFUND_REFERENCE_MISMATCH","This refund was already recorded with a different reference.");
+                }
+                return recorded;
+            }
             var quote=quote(student,clazz,Option.REFUND,null,ctx.rootId(),true);
             if (!Objects.equals(row.getQuoteHash(),quote.quoteHash())) throw new BusinessException("CANCELLATION_QUOTE_CHANGED","Reconcile session changes before recording the agreed refund.");
             var refund=exits.refundForCenterCancellation(student,clazz,ctx.rootId(),user.getId(),reference,row.getId(),row.getAmount(),row.getSessions());
@@ -223,7 +233,8 @@ public class ClassCancellationChoiceService {
             refund=exitRecords.findById(row.getExitId())
                     .filter(exit -> Objects.equals(exit.getCancellationChoiceId(),row.getId())
                             && Objects.equals(exit.getStudentId(),row.getStudentId())
-                            && Objects.equals(exit.getClassId(),row.getClassId()))
+                            && Objects.equals(exit.getClassId(),row.getClassId())
+                            && exit.getOutcome()==ExitOutcome.REFUNDED_OUTSIDE)
                     .orElse(null);
         }
         return new Decision(row.getId(),row.getStudentId(),row.getClassId(),row.getChoice(),row.getDestinationClassId(),
