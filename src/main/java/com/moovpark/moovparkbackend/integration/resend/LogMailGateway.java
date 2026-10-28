@@ -24,4 +24,10 @@ public class LogMailGateway implements MailGateway {
                 mail.subject(), mail.idempotencyKey(), providerId);
         return new SendResult(providerId);
     }
+
+    /** Bản dev không có hộp thư đến thật, nên không lấy được thư. Test dùng mock gateway thay thế. */
+    @Override
+    public ReceivedMail fetchReceived(String providerEmailId) {
+        throw new MailGatewayException("Provider 'log' không nhận được thư đến", false);
+    }
 }

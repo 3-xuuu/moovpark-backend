@@ -71,6 +71,9 @@ dependencies {
     // WHY markdown thay vi cho MKT dan HTML tho: HTML tu do de vo layout tren Outlook/Gmail va mo duong cho
     //   script chen vao; markdown + EmailLayout.wrap cho ra thu dong nhat, an toan.
     implementation 'org.commonmark:commonmark:0.28.0'
+    // jsoup — loc HTML cua thu DEN (nguoi la gui) truoc khi luu/hien thi (InboundHtmlSanitizer).
+    // WHY lo loc o BE thay vi tin iframe sandbox: hai lop. Sandbox chan script neu loc sot, loc chan sot neu sandbox bi go.
+    implementation 'org.jsoup:jsoup:1.21.2'
     // OpenHTMLtoPDF — render Term Report PDF tu HTML/CSS thuan Java (khong can headless Chrome).
     // WHY: Term Report la document co cau truc (sections/criteria) + theme (logo/orientation/
     //   pageSize). Compose HTML server-side roi xuat PDF -> consistent, khong them ha tang.

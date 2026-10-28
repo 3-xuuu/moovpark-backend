@@ -36,6 +36,10 @@ public class CrmScoreService {
 
     /** Tên người gửi cố định của thư "đến" sinh ra từ form liên hệ (xem {@code CrmInquiryService}). */
     static final String FORM_SENDER = "contact-form";
+    /** Thư đến do người viết ({@code CrmInboundService}). */
+    static final String INBOUND_SENDER = "inbound";
+    /** Thư đến tự động (vắng mặt, bounce...): lưu để có vết nhưng KHÔNG tính là khách quan tâm. */
+    static final String AUTO_REPLY_SENDER = "inbound-auto";
 
     /** Tính lại và lưu điểm. Gọi trong transaction của người gọi. */
     public int recompute(CrmContact contact) {
@@ -43,7 +47,8 @@ public class CrmScoreService {
         long opens = messageRepository.countByContactIdAndDirectionAndOpenedAtIsNotNull(id, CrmMessageDirection.OUT);
         long clicks = messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);
         long forms = messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, FORM_SENDER);
-        long replies = messageRepository.countByContactIdAndDirectionAndFromAddressNot(id, CrmMessageDirection.IN, FORM_SENDER);
+        long replies = messageRepository.countByContactIdAndDirectionAndFromAddressNot(id, CrmMessageDirection.IN, FORM_SENDER)
+                - messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, AUTO_REPLY_SENDER);
 
         int score = (int) (Math.min(opens, OPEN_POINTS_CAP) * OPEN_POINTS
                 + clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);

@@ -15,6 +15,8 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.UUID;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,5 +94,38 @@ public class ResendMailGateway implements MailGateway {
             body.put("tags", tags);
         }
         return body;
+    }
+
+    /**
+     * {@code GET /emails/receiving/{id}}. Id đến từ webhook (đã xác thực chữ ký) nhưng vẫn kiểm đúng dạng UUID trước
+     * khi ghép vào đường dẫn, để payload lạ không chèn được ký tự đường dẫn.
+     *
+     * <p>Lỗi 404 coi là lỗi tạm: thư vừa đến có thể chưa kịp có trong API, webhook sẽ được Resend gửi lại.</p>
+     */
+    @Override
+    public ReceivedMail fetchReceived(String providerEmailId) {
+        try {
+            UUID.fromString(providerEmailId);
+        } catch (IllegalArgumentException notUuid) {
+            throw new MailGatewayException("Id thư đến không hợp lệ", false);
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(apiKey);
+        try {
+            JsonNode body = restTemplate.exchange(baseUrl + "/emails/receiving/" + providerEmailId,
+                    HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class).getBody();
+            if (body == null) throw new MailGatewayException("Resend trả về phản hồi rỗng", true);
+
+            Map<String, String> flat = new HashMap<>();
+            body.path("headers").fields().forEachRemaining(e -> flat.put(e.getKey().toLowerCase(), e.getValue().asText("")));
+            return new ReceivedMail(body.path("html").asText(null), body.path("text").asText(null),
+                    body.path("message_id").asText(null), flat);
+        } catch (HttpStatusCodeException ex) {
+            int code = ex.getStatusCode().value();
+            log.warn("[CRM-MAIL][resend] HTTP {} khi lấy thư đến", code);
+            throw new MailGatewayException("Resend HTTP " + code, code == 404 || code == 429 || ex.getStatusCode().is5xxServerError(), ex);
+        } catch (ResourceAccessException ex) {
+            throw new MailGatewayException("Không kết nối được Resend", true, ex);
+        }
     }
 }

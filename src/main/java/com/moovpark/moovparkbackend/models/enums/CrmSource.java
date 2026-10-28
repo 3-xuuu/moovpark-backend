@@ -6,5 +6,6 @@ public enum CrmSource {
     EMPLOYER_INQUIRY,   // Trung tâm đăng ký đăng tin tuyển gia sư trên Talent
     WEB_CONTACT,        // Form liên hệ trên website
     IMPORT,             // MKT nhập file Excel
-    MANUAL              // Nhân viên nhập tay
+    MANUAL,             // Nhân viên nhập tay
+    INBOUND             // Người lạ tự viết thư tới địa chỉ nhận của CRM (chưa xác minh)
 }
