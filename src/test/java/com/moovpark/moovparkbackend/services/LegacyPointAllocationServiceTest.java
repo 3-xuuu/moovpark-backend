@@ -22,6 +22,7 @@ class LegacyPointAllocationServiceTest {
     @Mock PointTopupRepository topups; @Mock PointWalletRepository wallets;
     @Mock PointLedgerEntryRepository points; @Mock LegacyPointAllocationReviewRepository reviews;
     @Mock LegacyPointAllocationDisputeService disputes;
+    @Mock LegacyPointAllocationCorrectionService corrections;
     @Mock EntityManager entityManager; @InjectMocks LegacyPointAllocationService service;
     PointWallet wallet=PointWallet.builder().id(20).rootPartnerId(1).paidBalance(120).build();
     PointTopup credit=PointTopup.builder().id(10).walletId(20).rootPartnerId(1).channel(PointTopupChannel.CREDIT).paidPoints(100).build();

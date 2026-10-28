@@ -66,7 +66,9 @@ public class LegacyPointAllocationDisputeService {
     @Transactional(readOnly=true)
     public boolean isDisputed(Integer walletId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM legacy_point_allocation_disputes WHERE wallet_id=?)",Boolean.class,walletId));
+                "SELECT EXISTS (SELECT 1 FROM legacy_point_allocation_disputes d "
+                        +"WHERE d.wallet_id=? AND NOT EXISTS (SELECT 1 FROM legacy_point_allocation_corrections c "
+                        +"WHERE c.wallet_id=d.wallet_id))",Boolean.class,walletId));
     }
 
     @Transactional(readOnly=true)

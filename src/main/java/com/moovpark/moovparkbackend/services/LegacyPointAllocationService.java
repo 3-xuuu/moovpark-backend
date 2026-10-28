@@ -24,6 +24,7 @@ public class LegacyPointAllocationService {
     private final PointLedgerEntryRepository points;
     private final LegacyPointAllocationReviewRepository reviews;
     private final LegacyPointAllocationDisputeService disputes;
+    private final LegacyPointAllocationCorrectionService corrections;
     private final EntityManager entityManager;
 
     public record Portion(@NotNull @Positive Integer topupId,@Positive int points) {}
@@ -57,10 +58,10 @@ public class LegacyPointAllocationService {
         if(!existing.isEmpty()) {
             if(existing.size()!=proposed.size() || existing.stream().anyMatch(r -> !Objects.equals(proposed.get(r.getSourceTopupId()),r.getPoints())
                     || !r.getEvidenceRef().equals(request.evidenceRef().strip()))) throw invalid("ALLOCATION_ALREADY_REVIEWED");
-            return snapshot(wallet,ledger,stored);
+            return snapshot(wallet,ledger,stored,corrections.current(wallet.getId()));
         }
         if(disputes.isDisputed(wallet.getId())) throw invalid("LEGACY_CREDIT_DISPUTED");
-        var before=snapshot(wallet,ledger,stored);
+        var before=snapshot(wallet,ledger,stored,corrections.current(wallet.getId()));
         if(!before.reviewHash().equals(request.reviewHash())) throw invalid("ALLOCATION_SNAPSHOT_CHANGED");
         if(!"POINT_LOT_ALLOCATION_REQUIRED".equals(before.accounting().reason())
                 || !Objects.equals(before.accounting().entryId(),request.debitLedgerId())) throw invalid("REVIEW_FIRST_AMBIGUOUS_DEBIT");
@@ -84,7 +85,7 @@ public class LegacyPointAllocationService {
         }
         reviews.saveAllAndFlush(added);
         var combined=new ArrayList<>(stored);combined.addAll(added);
-        return snapshot(wallet,ledger,combined);
+        return snapshot(wallet,ledger,combined,corrections.current(wallet.getId()));
     }
 
     public static Map<Integer,Map<Integer,Integer>> allocations(List<LegacyPointAllocationReview> rows) {
@@ -94,18 +95,24 @@ public class LegacyPointAllocationService {
     }
 
     public static Snapshot snapshot(PointWallet wallet,List<PointLedgerEntry> ledger,List<LegacyPointAllocationReview> rows) {
+        return snapshot(wallet,ledger,rows,null);
+    }
+
+    public static Snapshot snapshot(PointWallet wallet,List<PointLedgerEntry> ledger,List<LegacyPointAllocationReview> rows,
+                                    LegacyPointAllocationCorrectionService.Correction correction) {
+        var effective=LegacyPointAllocationCorrectionService.effectiveAllocations(rows,correction);
         StringBuilder input=new StringBuilder().append(wallet.getId()).append(':').append(wallet.getRootPartnerId())
                 .append(':').append(wallet.getPaidBalance()).append(':').append(wallet.getBonusBalance());
         for(var r:ledger) input.append('|').append(r.getId()).append(':').append(r.getEntryType()).append(':').append(r.getRefId())
                 .append(':').append(r.getPaidDelta()).append(':').append(r.getBonusDelta()).append(':').append(r.getPaidAfter()).append(':').append(r.getBonusAfter());
-        allocations(rows).forEach((debit,parts) -> parts.forEach((source,quantity) -> input.append('|').append(debit).append('/').append(source).append('/').append(quantity)));
+        effective.forEach((debit,parts) -> parts.forEach((source,quantity) -> input.append('|').append(debit).append('/').append(source).append('/').append(quantity)));
         String hash;
         try {hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.toString().getBytes(StandardCharsets.UTF_8)));}
         catch(NoSuchAlgorithmException ex) {throw new IllegalStateException(ex);}
         var evidence=rows.stream().sorted(Comparator.comparing(LegacyPointAllocationReview::getDebitLedgerId)
                 .thenComparing(LegacyPointAllocationReview::getSourceTopupId)).map(r -> new Evidence(r.getDebitLedgerId(),r.getSourceTopupId(),
                         r.getPoints(),r.getEvidenceRef(),r.getActorUserId(),r.getCreatedAt())).toList();
-        return new Snapshot(wallet.getId(),hash,LegacyPaidPointAccounting.replay(wallet,ledger,allocations(rows)),evidence);
+        return new Snapshot(wallet.getId(),hash,LegacyPaidPointAccounting.replay(wallet,ledger,effective),evidence);
     }
 
     private static BusinessException invalid(String reason) {return new BusinessException("LEGACY_POINT_ALLOCATION_REVIEW",reason);}

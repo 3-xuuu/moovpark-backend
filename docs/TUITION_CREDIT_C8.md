@@ -623,6 +623,25 @@ trên EmbeddedPostgres. `LegacyTuitionCreditIT` 13/13,
 `LegacyTuitionCreditServiceTest` 21/21 qua. Các ca này bao phủ quyền
 SYSTEM_ADMIN, replay cùng/khác nội dung, GET tranh chấp và chặn chuyển mới.
 
+#### Lát V116: sửa chứng cứ trước khi phát sinh biên nhận
+
+`V116__legacy_point_allocation_corrections.sql` thêm bản sửa append-only cho
+debit đang tranh chấp. Chỉ SYSTEM_ADMIN gọi
+`POST /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}/allocation-corrections`
+với `{reviewHash,evidenceRef,reason,portions:[{topupId,points}]}`. Request phải
+thay toàn bộ phân bổ của debit. `reviewHash` lấy từ `point-history` hiện tại.
+
+Chỉ ví chưa có bất kỳ biên nhận V96/V97 nào được sửa. Nếu đã có biên nhận,
+API trả `ALLOCATION_CORRECTION_REQUIRES_COMPENSATION` và giữ ví đóng băng.
+Quy tắc này áp dụng cho mọi top-up trong ví, không chỉ top-up trên URL.
+
+Bản sửa không đổi hoặc xoá review, dispute, điểm, doanh thu hay tín dụng cũ.
+Replay sau đó dùng portions mới cho debit bị tranh chấp. Gửi lại đúng nội dung
+trả bản đã lưu; nội dung khác trả `ALLOCATION_CORRECTION_ALREADY_RECORDED`.
+Sai snapshot trả `ALLOCATION_SNAPSHOT_CHANGED`; phân bổ không hợp lệ trả
+`INVALID_ALLOCATION_CORRECTION`. `point-history` trả thêm `correction` để UI
+hiển thị rõ chứng cứ cũ đã bị thay thế. UI chưa nối.
+
 ### Kiểm chứng trên nhánh audit
 
 Toàn bộ Java main/test biên dịch bằng dependency cache. **221 unit test qua** (19 ca thêm so với V97). **98 migration hiện có trên `audit/sprint1-p0`, từ V0 đến V98 và không có V95**, cùng fixture V96/V97/V98 qua PostgreSQL 16.15 single-user trong database mới. Các số 97/98 migration ở phần kiểm chứng V96/V97 trước đó bao gồm V95 của cây Talent lúc kiểm tra; lần này kiểm lại đúng nhánh audit. Chỉ mục CONCURRENTLY cũ được dựng thường trong DB scratch; V98 chạy nguyên văn.

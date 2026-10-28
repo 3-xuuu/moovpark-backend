@@ -28,6 +28,7 @@ class LegacyTuitionCreditServiceTest {
     @Mock LegacyTuitionCreditConversionRepository conversions;
     @Mock LegacyPointAllocationReviewRepository allocationReviews;
     @Mock LegacyPointAllocationDisputeService disputes;
+    @Mock LegacyPointAllocationCorrectionService corrections;
     @Mock PointWalletService walletService; @Mock EntityManager entityManager;
     @InjectMocks LegacyTuitionCreditService service;
     BigDecimal amount = new BigDecimal("10.01");
