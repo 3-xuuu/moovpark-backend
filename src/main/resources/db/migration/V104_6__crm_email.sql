@@ -1,9 +1,11 @@
--- V117 — CRM email nội bộ của Moov (MKT + sales bán cho trung tâm).
+-- V104_6 — CRM email nội bộ của Moov (MKT + sales bán cho trung tâm).
 --
 -- Khác hẳn phễu tuyển sinh `leads` (phụ huynh của MỘT tenant, scope partner_id): bảng crm_*
 -- không có tenant, chỉ người dùng nội bộ SYSTEM_ADMIN / SYSTEM_SALES / SYSTEM_MARKETING đọc.
 -- Gửi và nhận thư qua Resend; bảng ở đây chỉ giữ khách, thư, sự kiện webhook và việc của sales.
--- (Số V117: V116 đã thuộc về migration audit điểm học phí chạy song song trên cùng nhánh gốc.)
+-- (Số V104_6, không phải V117: main đánh số thập phân (V83_x, V104_x) để migration của main luôn xếp TRƯỚC
+-- các V105+ đang chờ ở nhánh audit/sprint1-p0. Dùng số lớn hơn thì khi audit vào main, Flyway thấy V105..V116
+-- thấp hơn bản đã chạy trên prod và từ chối khởi động.)
 -- Tạo đủ bảng cho cả 3 đợt (kể cả crm_campaigns) để đợt sau không phải migrate lại cột.
 
 -- 1) Vai trò mới SYSTEM_MARKETING. Danh sách phải khớp tuyệt đối enum UserRole (16 giá trị), xem V42.
