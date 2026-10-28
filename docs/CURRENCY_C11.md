@@ -413,6 +413,28 @@ DB tạm. Ca kiểm gồm thiếu review, mã review không khớp, key miễn p
 từ rỗng, đổi/xoá chứng cứ, đổi mã sau xác nhận, giữ giá và cập nhật số buổi.
 Chưa chạy Flyway/JPA/HTTP hoặc dữ liệu thật; chưa đủ điều kiện rollout.
 
+### Audit chứng cứ revenue lịch sử trước V114
+
+Chạy `scripts/postgresql/audit_legacy_revenue_currency_evidence.sql` trước khi
+ghi review V114. Script chỉ dùng `SELECT` trong transaction `READ ONLY` và
+tương thích từ V104. Nó liệt kê:
+
+- dòng currency NULL trước và sau V104;
+- nguồn revenue đã bị xoá;
+- reversal cũ thiếu `reverses_entry_id` và bản gốc ứng viên;
+- snapshot từ guest order, point top-up, MoovPass top-up và invoice đăng ký;
+- tính nhất quán của point wallet và sự hiện diện của top-up `CREDIT`.
+
+Kết quả chỉ là danh sách đối soát. Không dùng bản gốc ứng viên để tự nối
+reversal. Không dùng country, hình dạng số tiền hoặc cấu hình giá hiện tại để
+gán currency. Chỉ chạy `apply_legacy_revenue_currency_review.sql` sau khi chứng
+từ xác nhận một currency cho toàn bộ dòng lịch sử của root.
+
+Script chạy nguyên văn trên PostgreSQL 16.15 single-user với fixture V104 tối
+thiểu. Sáu assertion qua: dòng trước V104, nguồn mồ côi, reversal và bản gốc
+ứng viên, snapshot VND, cùng balance point wallet. Không có câu lệnh ghi ngoài
+`BEGIN TRANSACTION READ ONLY` và `COMMIT` trong script audit.
+
 ### Cấu hình giá vé mới — tiền tệ chọn rõ
 
 `saveConfig` trước đây bỏ qua `currencyCode` trong request và suy từ quốc gia;
