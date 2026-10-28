@@ -19,6 +19,17 @@ public interface MailGateway {
     SendResult send(OutboundMail mail);
 
     /**
+     * Lấy nội dung đầy đủ của một thư ĐẾN theo id nhà cung cấp. Webhook "đã nhận thư" chỉ báo metadata, không kèm
+     * nội dung, nên phải gọi thêm.
+     *
+     * @throws MailGatewayException khi không lấy được; {@link MailGatewayException#isRetryable()} cho biết có nên thử lại
+     */
+    ReceivedMail fetchReceived(String providerEmailId);
+
+    /** @param headers tên header viết thường (theo nhà cung cấp); có thể rỗng */
+    record ReceivedMail(String html, String text, String messageId, Map<String, String> headers) {}
+
+    /**
      * @param idempotencyKey khoá chống gửi trùng (id thư trong CRM): gọi lại cùng khoá thì nhà cung cấp
      *                       trả kết quả cũ thay vì gửi thêm một thư
      * @param headers        header tuỳ chỉnh, ví dụ {@code List-Unsubscribe}

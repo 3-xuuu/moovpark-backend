@@ -19,6 +19,12 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     List<CrmMessage> findByContactIdOrderByCreatedAtDesc(Integer contactId);
 
+    /** Ghép thư trả lời về thư gốc qua token trong địa chỉ {@code r+<token>@reply...}. */
+    Optional<CrmMessage> findByReplyToken(String replyToken);
+
+    /** Dự phòng khi địa chỉ Reply-To mất token: ghép qua header In-Reply-To. Chỉ xét thư ta GỬI. */
+    Optional<CrmMessage> findFirstByMessageIdAndDirection(String messageId, CrmMessageDirection direction);
+
     /** Thư OUT đến hạn gửi, cũ nhất trước — nguồn cho {@code CrmOutboxJob}. */
     @Query("""
             SELECT m.id FROM CrmMessage m

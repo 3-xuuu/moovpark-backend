@@ -135,21 +135,32 @@ public class CrmActivityService {
             boolean incoming = m.getDirection() == CrmMessageDirection.IN;
             items.add(new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
                     m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
-                    incoming ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name()));
+                    incoming ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId()));
         }
         noteRepository.findByContactIdOrderByOccurredAtDesc(contactId).forEach(n ->
                 items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
-                        n.getAuthorUserId(), null)));
+                        n.getAuthorUserId(), null, null)));
         stageEventRepository.findByContactIdOrderByCreatedAtDesc(contactId).forEach(e ->
                 items.add(new TimelineItem("STAGE", e.getCreatedAt(),
                         (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
-                        null, e.getActorUserId(), null)));
+                        null, e.getActorUserId(), null, null)));
         taskRepository.findByContactIdOrderByDueAtAsc(contactId).forEach(t ->
                 items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
-                        t.getDoneAt() == null ? "OPEN" : "DONE")));
+                        t.getDoneAt() == null ? "OPEN" : "DONE", null)));
 
         items.sort(Comparator.comparing(TimelineItem::at).reversed());
         return items;
+    }
+
+    /**
+     * HTML của một thư, để xem nguyên văn. Thư đến đã được lọc lúc lưu ({@code InboundHtmlSanitizer}); thư đi là bản ta tự
+     * dựng. Controller vẫn gắn CSP và hiển thị trong iframe sandbox ở web — hai lớp phòng thủ.
+     */
+    @Transactional(readOnly = true)
+    public String messageHtml(Integer messageId) {
+        CrmMessage m = messageRepository.findById(messageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thư " + messageId));
+        return m.getHtml() == null ? "" : m.getHtml();
     }
 
     /**

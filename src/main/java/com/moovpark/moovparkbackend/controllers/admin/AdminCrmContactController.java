@@ -28,7 +28,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -156,6 +158,22 @@ public class AdminCrmContactController {
     @GetMapping("/contacts/{id}/timeline")
     public ResponseEntity<List<TimelineItem>> timeline(@PathVariable Integer id) {
         return ResponseEntity.ok(activityService.timeline(id));
+    }
+
+    /**
+     * Nguyên văn HTML một thư. CSP {@code sandbox} + {@code default-src 'none'} chặn script, ảnh, font và form kể cả khi
+     * bộ lọc HTML sót; web còn đặt trong iframe sandbox. Cache bị tắt vì nội dung thư là dữ liệu khách.
+     */
+    @Operation(summary = "[CRM] Xem nguyên văn một thư (HTML đã lọc, kèm CSP chặt)")
+    @PreAuthorize(ALL_CRM)
+    @GetMapping(value = "/messages/{messageId}/html", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> messageHtml(@PathVariable Integer messageId) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/html;charset=UTF-8"))
+                .cacheControl(CacheControl.noStore())
+                .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(activityService.messageHtml(messageId));
     }
 
     @Operation(summary = "[CRM] Ghi chú, gồm cuộc gọi/Zalo/họp ghi tay")

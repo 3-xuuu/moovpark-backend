@@ -1,0 +1,233 @@
+package com.moovpark.moovparkbackend.services.crm;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.integration.resend.MailGateway.ReceivedMail;
+import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmEvent;
+import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
+import com.moovpark.moovparkbackend.repositories.CrmEventRepository;
+import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import com.moovpark.moovparkbackend.services.crm.CrmContactService.UpsertCommand;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Nhận thư khách trả lời (webhook {@code email.received} của Resend) và đặt vào đúng hồ sơ khách.
+ *
+ * <p>Địa chỉ nhận là {@code reply.moovpark.com}, MX của subdomain này trỏ Resend — MX của {@code moovpark.com} KHÔNG đổi
+ * nên 5 hộp thư Mắt Bão không bị ảnh hưởng. Thư tới địa chỉ KHÔNG thuộc subdomain này bị bỏ qua (Resend dùng chung với mail
+ * tự động của app).</p>
+ *
+ * <p>Ghép thư về khách, theo thứ tự tin cậy giảm dần:</p>
+ * <ol>
+ *   <li>token trong địa chỉ nhận {@code r+<token>@reply...} — ta tự cấp khi gửi, khách bấm Reply là có sẵn;</li>
+ *   <li>header {@code In-Reply-To} khớp {@code Message-ID} thư ta gửi — khi hộp thư của khách bỏ mất phần "+token";</li>
+ *   <li>địa chỉ người gửi khớp một khách đã có;</li>
+ *   <li>không khớp gì: tạo khách mới nguồn {@code INBOUND}, gắn tag chưa xác minh và chưa đồng ý nhận bản tin — thư của
+ *       người thật không được mất, nhưng cũng không được tự động thành người nhận chiến dịch.</li>
+ * </ol>
+ *
+ * <p>Nội dung thư là dữ liệu không tin cậy: HTML luôn qua {@link InboundHtmlSanitizer} trước khi lưu. Cột
+ * {@code from_address} chỉ ghi nhãn ("inbound"), không ghi email — email người gửi chỉ nằm trong cột đã mã hoá của khách.</p>
+ */
+@Slf4j
+@Service
+public class CrmInboundService {
+
+    /** Thẻ gắn cho khách mà ta chưa từng liên hệ nhưng tự viết thư tới. Marketing xem lại rồi gỡ nếu là khách thật. */
+    public static final String UNVERIFIED_TAG = "thu-den-chua-xac-minh";
+
+    private static final Pattern ANGLE_ADDRESS = Pattern.compile("<([^<>]+)>");
+    private static final Pattern EMAIL_ID = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    private static final Pattern REPLY_LOCAL = Pattern.compile("^r\\+([0-9a-f]{32})$");
+    private static final int SUBJECT_MAX = 255;
+    private static final int TEXT_MAX = 20_000;
+
+    private final CrmContactService contactService;
+    private final CrmContactRepository contactRepository;
+    private final CrmMessageRepository messageRepository;
+    private final CrmEventRepository eventRepository;
+    private final CrmScoreService scoreService;
+    private final InboundHtmlSanitizer sanitizer;
+    private final String replyDomain;
+
+    public CrmInboundService(CrmContactService contactService, CrmContactRepository contactRepository,
+                             CrmMessageRepository messageRepository, CrmEventRepository eventRepository,
+                             CrmScoreService scoreService, InboundHtmlSanitizer sanitizer,
+                             @Value("${app.crm.mail.reply-domain}") String replyDomain) {
+        this.contactService = contactService;
+        this.contactRepository = contactRepository;
+        this.messageRepository = messageRepository;
+        this.eventRepository = eventRepository;
+        this.scoreService = scoreService;
+        this.sanitizer = sanitizer;
+        this.replyDomain = replyDomain.toLowerCase(Locale.ROOT);
+    }
+
+    /** Thông tin lấy từ webhook (chưa có nội dung thư). */
+    public record Candidate(String emailId, String fromAddress, String fromName, String subject, String messageId,
+                            String replyToken, List<String> attachmentNames) {}
+
+    public enum Outcome { APPLIED, IGNORED, DUPLICATE }
+
+    /**
+     * @return thông tin thư nếu nó gửi tới subdomain nhận của CRM; null nếu không phải thư của CRM (bỏ qua)
+     */
+    public Candidate candidate(JsonNode data) {
+        String emailId = data.path("email_id").asText(null);
+        // Id Resend luôn là UUID. Bắt đúng dạng ngay từ đầu: id này được ghép vào URL API và vào JSON lưu vết.
+        if (emailId == null || !EMAIL_ID.matcher(emailId).matches()) return null;
+
+        String token = null;
+        boolean forCrm = false;
+        for (JsonNode to : data.path("to")) {
+            String address = addressOf(to.asText(""));
+            int at = address.lastIndexOf('@');
+            if (at <= 0 || !address.substring(at + 1).equals(replyDomain)) continue;
+            forCrm = true;
+            Matcher m = REPLY_LOCAL.matcher(address.substring(0, at));
+            if (m.matches()) token = m.group(1);
+        }
+        if (!forCrm) return null;
+
+        String from = data.path("from").asText("");
+        List<String> attachments = new ArrayList<>();
+        data.path("attachments").forEach(a -> attachments.add(a.path("filename").asText("(không tên)")));
+        return new Candidate(emailId, addressOf(from), displayNameOf(from), data.path("subject").asText(""),
+                data.path("message_id").asText(null), token, attachments);
+    }
+
+    /** Ghi thư vào hồ sơ khách. {@code mail} là nội dung đã lấy từ nhà cung cấp. */
+    @Transactional
+    public Outcome record(String svixId, Candidate c, ReceivedMail mail, LocalDateTime occurredAt) {
+        if (eventRepository.existsBySvixId(svixId) || messageRepository.findByProviderId(c.emailId()).isPresent()) {
+            return Outcome.DUPLICATE;
+        }
+        CrmContact contact = resolveContact(c, mail);
+        if (contact == null) {
+            log.warn("[CRM-INBOUND] bỏ qua thư {}: không có người gửi hợp lệ và không khớp khách nào", c.emailId());
+            return Outcome.IGNORED;
+        }
+
+        boolean auto = isAutomatic(mail);
+        String html = sanitizer.sanitize(mail.html());
+        String text = firstNonBlank(mail.text(), EmailLayout.toPlainText(html));
+        if (!c.attachmentNames().isEmpty()) {
+            text = text + "\n[Đính kèm, chưa hiển thị: " + String.join(", ", c.attachmentNames()) + "]";
+        }
+        LocalDateTime now = LocalDateTime.now();
+
+        CrmMessage saved = messageRepository.save(CrmMessage.builder()
+                .contactId(contact.getId())
+                .direction(CrmMessageDirection.IN)
+                .status(CrmMessageStatus.RECEIVED)
+                .fromAddress(auto ? CrmScoreService.AUTO_REPLY_SENDER : CrmScoreService.INBOUND_SENDER)
+                .subject(cut(c.subject().isBlank() ? "(không có tiêu đề)" : c.subject(), SUBJECT_MAX))
+                .html(html)
+                .textBody(cut(text, TEXT_MAX))
+                .providerId(c.emailId())
+                .messageId(firstNonBlank(mail.messageId(), c.messageId()))
+                .inReplyTo(header(mail, "in-reply-to"))
+                .sentAt(now)
+                .build());
+
+        contact.setLastActivityAt(now);
+        contactRepository.save(contact);
+        scoreService.recompute(contact);
+
+        // Chỉ lưu dấu vết tối thiểu: payload gốc chứa địa chỉ email người gửi/nhận (dữ liệu cá nhân).
+        eventRepository.save(CrmEvent.builder()
+                .svixId(svixId).type("email.received").messageId(saved.getId()).contactId(contact.getId())
+                .payload("{\"type\":\"email.received\",\"email_id\":\"" + c.emailId() + "\"}")
+                .occurredAt(occurredAt).build());
+        return Outcome.APPLIED;
+    }
+
+    // ───────────────────────── ghép khách ─────────────────────────
+
+    private CrmContact resolveContact(Candidate c, ReceivedMail mail) {
+        if (c.replyToken() != null) {
+            Optional<CrmMessage> byToken = messageRepository.findByReplyToken(c.replyToken());
+            if (byToken.isPresent()) return contactRepository.findById(byToken.get().getContactId()).orElse(null);
+        }
+        String inReplyTo = header(mail, "in-reply-to");
+        if (inReplyTo != null) {
+            Optional<CrmMessage> byHeader = messageRepository.findFirstByMessageIdAndDirection(inReplyTo.trim(), CrmMessageDirection.OUT);
+            if (byHeader.isPresent()) return contactRepository.findById(byHeader.get().getContactId()).orElse(null);
+        }
+        // Kiểm tra địa chỉ TRƯỚC khi gọi upsert, không bắt lỗi của nó: upsert chạy trong cùng transaction, một ngoại lệ đi
+        // qua nó đánh dấu transaction là rollback-only dù ta có catch — rồi commit vỡ với UnexpectedRollbackException.
+        String sender;
+        try {
+            sender = CrmContactService.normalizeEmail(c.fromAddress());
+        } catch (BusinessException invalidAddress) {
+            return null;
+        }
+        Optional<CrmContact> known = contactRepository.findByEmail(sender);
+        if (known.isPresent()) return known.get();
+
+        CrmContact created = contactService.upsert(new UpsertCommand(sender, null, c.fromName(), null, null, null,
+                CrmSource.INBOUND, null, null,
+                "Tự viết thư tới Moov — chưa xác minh, chưa đồng ý nhận bản tin")).contact();
+        created.getTags().add(UNVERIFIED_TAG);
+        created.getTags().add(CrmInquiryService.NO_NEWSLETTER_TAG);
+        return contactRepository.save(created);
+    }
+
+    /** Thư tự động (vắng mặt, bounce, danh sách thư): theo RFC 3834 và các header phổ biến. */
+    private boolean isAutomatic(ReceivedMail mail) {
+        String autoSubmitted = header(mail, "auto-submitted");
+        if (autoSubmitted != null && !autoSubmitted.trim().equalsIgnoreCase("no")) return true;
+        String precedence = header(mail, "precedence");
+        if (precedence != null && List.of("bulk", "junk", "auto_reply", "list").contains(precedence.trim().toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        return header(mail, "x-autoreply") != null || header(mail, "x-autorespond") != null;
+    }
+
+    // ───────────────────────── tiện ích ─────────────────────────
+
+    private static String header(ReceivedMail mail, String lowerName) {
+        if (mail.headers() == null) return null;
+        String v = mail.headers().get(lowerName);
+        return v == null || v.isBlank() ? null : v;
+    }
+
+    /** {@code "Chị Lan <lan@x.vn>"} → {@code lan@x.vn}; địa chỉ trần thì giữ nguyên. Luôn chữ thường. */
+    static String addressOf(String raw) {
+        Matcher m = ANGLE_ADDRESS.matcher(raw);
+        return (m.find() ? m.group(1) : raw).trim().toLowerCase(Locale.ROOT);
+    }
+
+    static String displayNameOf(String raw) {
+        int lt = raw.indexOf('<');
+        if (lt <= 0) return null;
+        String name = raw.substring(0, lt).trim().replaceAll("^\"|\"$", "").trim();
+        return name.isEmpty() ? null : name;
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        return a != null && !a.isBlank() ? a : (b == null ? "" : b);
+    }
+
+    private static String cut(String s, int max) {
+        String v = s == null ? "" : s.trim();
+        return v.length() <= max ? v : v.substring(0, max);
+    }
+}

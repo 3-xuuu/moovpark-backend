@@ -221,4 +221,27 @@ class CrmAccessIT extends RoleAuditTestSupport {
         mockMvc.perform(json(post("/api/admin/crm/campaigns/preview"), preview).header("Authorization", bearer(sysMarketing())))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    @DisplayName("Xem nguyên văn thư: 3 role CRM xem được kèm CSP chặt; người ngoài bị 403; không token bị 401")
+    void messageHtmlHasStrictCspAndIsRoleGated() throws Exception {
+        CrmContact c = contact();
+        var message = crmMessageRepository.save(com.moovpark.moovparkbackend.models.CrmMessage.builder()
+                .contactId(c.getId()).direction(com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.IN)
+                .status(com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.RECEIVED)
+                .fromAddress("inbound").subject("Re").html("<p>nội dung</p>").build());
+        String path = "/api/admin/crm/messages/" + message.getId() + "/html";
+
+        for (User u : new User[]{admin(), sysSales(), sysMarketing()}) {
+            mockMvc.perform(get(path).header("Authorization", bearer(u)))
+                    .andExpect(status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                            .string("Content-Security-Policy", org.hamcrest.Matchers.containsString("default-src 'none'")))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                            .string("Content-Security-Policy", org.hamcrest.Matchers.containsString("sandbox")));
+        }
+        mockMvc.perform(get(path).header("Authorization", bearer(user("crm-acct", UserRole.SYSTEM_ACCOUNTANT))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+    }
 }

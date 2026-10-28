@@ -2,7 +2,9 @@ package com.moovpark.moovparkbackend.services.crm;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.integration.resend.MailGateway;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmEvent;
 import com.moovpark.moovparkbackend.models.CrmMessage;
@@ -26,8 +28,9 @@ import java.time.ZoneId;
  * <p>Ba điểm cần nhớ:</p>
  * <ul>
  *   <li><b>Tài khoản Resend dùng chung</b> với mail tự động của app (mã đăng nhập Talent...). Webhook báo cả những
- *       thư đó, nên sự kiện nào không khớp một {@code crm_messages.provider_id} thì BỎ QUA và không lưu —
- *       payload chứa địa chỉ người nhận, không có lý do giữ.</li>
+ *       thư đó, nên sự kiện nào không khớp một {@code crm_messages.provider_id} thì BỎ QUA và không lưu.
+ *       Sự kiện khớp cũng chỉ lưu bản rút gọn (loại, id thư, chi tiết bounce): payload gốc chứa địa chỉ email người
+ *       nhận, là dữ liệu cá nhân không có lý do giữ ở dạng rõ.</li>
  *   <li><b>Chống xử lý hai lần:</b> Resend gửi lại cùng {@code svix-id} khi retry. {@code crm_events.svix_id} UNIQUE
  *       là chốt cuối; kiểm tra {@code existsBySvixId} chỉ để bỏ qua sớm.</li>
  *   <li><b>Thứ tự không đảm bảo:</b> {@code delivered} có thể tới sau {@code bounced}. Trạng thái xấu không bao giờ bị
@@ -44,16 +47,21 @@ public class CrmWebhookService {
     private final CrmContactRepository contactRepository;
     private final CrmEventRepository eventRepository;
     private final CrmScoreService scoreService;
+    private final CrmInboundService inboundService;
+    private final MailGateway mailGateway;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate tx;
 
     public CrmWebhookService(CrmMessageRepository messageRepository, CrmContactRepository contactRepository,
                              CrmEventRepository eventRepository, CrmScoreService scoreService,
+                             CrmInboundService inboundService, MailGateway mailGateway,
                              ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
         this.messageRepository = messageRepository;
         this.contactRepository = contactRepository;
         this.eventRepository = eventRepository;
         this.scoreService = scoreService;
+        this.inboundService = inboundService;
+        this.mailGateway = mailGateway;
         this.objectMapper = objectMapper;
         this.tx = new TransactionTemplate(transactionManager);
     }
@@ -65,15 +73,41 @@ public class CrmWebhookService {
         } catch (Exception e) {
             throw new BusinessException("CRM_WEBHOOK_BAD_JSON", "Webhook body không phải JSON hợp lệ");
         }
+        if ("email.received".equals(root.path("type").asText(""))) {
+            return handleReceived(svixId, root);
+        }
         try {
-            return tx.execute(status -> apply(svixId, rawBody, root));
+            return tx.execute(status -> apply(svixId, root));
         } catch (DataIntegrityViolationException duplicate) {
             // Hai lần giao đồng thời cùng svix-id: lần thua đụng UNIQUE. Lần thắng đã xử lý xong.
             return Outcome.DUPLICATE;
         }
     }
 
-    private Outcome apply(String svixId, String rawBody, JsonNode root) {
+    /**
+     * Thư khách gửi tới. Webhook chỉ báo metadata nên phải gọi API lấy nội dung — việc gọi mạng làm TRƯỚC khi mở
+     * transaction. Lấy lỗi tạm thì ném lỗi ra để trả 5xx: Resend sẽ gửi lại webhook (cùng svix-id nên không bị xử lý hai lần).
+     */
+    private Outcome handleReceived(String svixId, JsonNode root) {
+        if (eventRepository.existsBySvixId(svixId)) return Outcome.DUPLICATE;
+        CrmInboundService.Candidate candidate = inboundService.candidate(root.path("data"));
+        if (candidate == null) return Outcome.IGNORED; // gửi tới địa chỉ khác của tài khoản Resend, không phải thư của CRM
+
+        MailGateway.ReceivedMail mail = mailGateway.fetchReceived(candidate.emailId());
+        try {
+            CrmInboundService.Outcome result = inboundService.record(svixId, candidate, mail,
+                    parseTime(root.path("created_at").asText(null)));
+            return switch (result) {
+                case APPLIED -> Outcome.APPLIED;
+                case IGNORED -> Outcome.IGNORED;
+                case DUPLICATE -> Outcome.DUPLICATE;
+            };
+        } catch (DataIntegrityViolationException duplicate) {
+            return Outcome.DUPLICATE;
+        }
+    }
+
+    private Outcome apply(String svixId, JsonNode root) {
         if (eventRepository.existsBySvixId(svixId)) return Outcome.DUPLICATE;
 
         String type = root.path("type").asText("");
@@ -86,6 +120,11 @@ public class CrmWebhookService {
 
         LocalDateTime occurredAt = parseTime(root.path("created_at").asText(null));
         CrmContact contact = contactRepository.findById(message.getContactId()).orElseThrow();
+        // Message-ID do máy chủ gửi cấp, chỉ biết sau khi gửi. Lưu lại để ghép In-Reply-To khi khách trả lời.
+        String messageIdHeader = data.path("message_id").asText(null);
+        if (message.getMessageId() == null && messageIdHeader != null && !messageIdHeader.isBlank()) {
+            message.setMessageId(messageIdHeader);
+        }
 
         switch (type) {
             case "email.delivered" -> {
@@ -127,8 +166,15 @@ public class CrmWebhookService {
 
         eventRepository.save(CrmEvent.builder()
                 .svixId(svixId).type(type).messageId(message.getId()).contactId(contact.getId())
-                .payload(rawBody).occurredAt(occurredAt).build());
+                .payload(redact(type, emailId, data)).occurredAt(occurredAt).build());
         return Outcome.APPLIED;
+    }
+
+    /** Bản rút gọn để lưu: không có địa chỉ email. Giữ chi tiết bounce vì cần để tra nguyên nhân. */
+    private String redact(String type, String emailId, JsonNode data) {
+        ObjectNode node = objectMapper.createObjectNode().put("type", type).put("email_id", emailId);
+        if (data.has("bounce")) node.set("bounce", data.get("bounce"));
+        return node.toString();
     }
 
     private LocalDateTime parseTime(String iso) {

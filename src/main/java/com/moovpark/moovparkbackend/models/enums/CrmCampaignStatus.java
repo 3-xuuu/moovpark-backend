@@ -1,6 +1,6 @@
 package com.moovpark.moovparkbackend.models.enums;
 
-/** Khớp CHECK constraint của crm_campaigns.status (V116). */
+/** Khớp CHECK constraint của crm_campaigns.status (V117). */
 public enum CrmCampaignStatus {
     DRAFT,      // Dành chỗ cho bản nháp; hiện chưa dùng — tạo là xếp hàng luôn
     QUEUED,     // Còn thư chờ gửi

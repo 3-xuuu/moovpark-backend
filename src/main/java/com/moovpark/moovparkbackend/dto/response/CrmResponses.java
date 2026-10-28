@@ -43,7 +43,7 @@ public final class CrmResponses {
      */
     public record TimelineItem(
             String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
-            String status) {}
+            String status, Integer messageId) {}
 
     public record TemplateView(
             Integer id, String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
