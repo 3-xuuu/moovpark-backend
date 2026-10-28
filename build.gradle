@@ -67,6 +67,10 @@ dependencies {
     // Apache POI — doc/ghi file Excel (.xlsx) cho chuc nang import hoc vien hang loat.
     // WHY poi-ooxml (khong phai poi thuan): can XSSF cho dinh dang .xlsx (Office 2007+).
     implementation 'org.apache.poi:poi-ooxml:5.3.0'
+    // CommonMark — render body markdown cua template CRM email sang HTML (CrmTemplateRenderer).
+    // WHY markdown thay vi cho MKT dan HTML tho: HTML tu do de vo layout tren Outlook/Gmail va mo duong cho
+    //   script chen vao; markdown + EmailLayout.wrap cho ra thu dong nhat, an toan.
+    implementation 'org.commonmark:commonmark:0.28.0'
     // OpenHTMLtoPDF — render Term Report PDF tu HTML/CSS thuan Java (khong can headless Chrome).
     // WHY: Term Report la document co cau truc (sections/criteria) + theme (logo/orientation/
     //   pageSize). Compose HTML server-side roi xuat PDF -> consistent, khong them ha tang.

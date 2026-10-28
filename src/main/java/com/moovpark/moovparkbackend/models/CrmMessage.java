@@ -1,0 +1,101 @@
+package com.moovpark.moovparkbackend.models;
+
+import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.Nationalized;
+
+import java.time.LocalDateTime;
+
+/**
+ * Một thư trong CRM, gửi đi (OUT) hoặc nhận về (IN). Hàng OUT ở trạng thái QUEUED là hàng đợi gửi (outbox).
+ *
+ * <p>WHY {@code providerId} UNIQUE: id Resend trả về khi gửi, dùng để ghép webhook về đúng thư.
+ * {@code replyToken} nằm trong địa chỉ {@code r+<token>@reply.moovpark.com} để thư trả lời tự tìm về đúng khách.</p>
+ */
+@Entity
+@Table(name = "crm_messages")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class CrmMessage {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @Column(name = "contact_id", nullable = false)
+    private Integer contactId;
+
+    @Column(name = "campaign_id")
+    private Integer campaignId;
+
+    @Column(name = "template_id")
+    private Integer templateId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 5)
+    private CrmMessageDirection direction;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private CrmMessageStatus status;
+
+    @Column(name = "from_address", nullable = false)
+    private String fromAddress;
+
+    @Nationalized
+    @Column(nullable = false)
+    private String subject;
+
+    @Column(columnDefinition = "TEXT")
+    private String html;
+
+    @Column(name = "text_body", columnDefinition = "TEXT")
+    private String textBody;
+
+    @Column(name = "provider_id", length = 100)
+    private String providerId;
+
+    @Column(name = "message_id", length = 500)
+    private String messageId;
+
+    @Column(name = "in_reply_to", length = 500)
+    private String inReplyTo;
+
+    @Column(name = "reply_token", length = 40)
+    private String replyToken;
+
+    @Column(name = "sent_by_user_id")
+    private Integer sentByUserId;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer attempts = 0;
+
+    @Column(name = "next_attempt_at")
+    private LocalDateTime nextAttemptAt;
+
+    @Column(name = "last_error", length = 500)
+    private String lastError;
+
+    @Column(name = "opened_at")
+    private LocalDateTime openedAt;
+
+    @Column(name = "clicked_at")
+    private LocalDateTime clickedAt;
+
+    @Column(name = "sent_at")
+    private LocalDateTime sentAt;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdAt = LocalDateTime.now();
+    }
+}

@@ -1,0 +1,155 @@
+package com.moovpark.moovparkbackend.models;
+
+import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.models.enums.CrmStage;
+import com.moovpark.moovparkbackend.utils.EncryptedStringConverter;
+import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.Nationalized;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * Khách hàng của CRM email nội bộ Moov — thường là một trung tâm (hoặc người phụ trách trung tâm đó).
+ *
+ * <p>Khác {@link Lead} (phụ huynh của MỘT tenant, scope theo partner): bảng này không có tenant, chỉ
+ * SYSTEM_ADMIN / SYSTEM_SALES / SYSTEM_MARKETING đọc được. {@code partner_id} chỉ là liên kết tham khảo
+ * khi khách chính là một trung tâm đã có trên hệ thống.</p>
+ *
+ * <p>WHY email mã hoá + {@link #emailHash}: giống {@code leads}/{@code partners} — email không nằm plaintext
+ * trong DB; tra cứu và chống trùng đi qua blind index (exact match, không tìm theo chuỗi con).</p>
+ */
+@Entity
+@Table(name = "crm_contacts")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class CrmContact {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @Nationalized
+    @Column(name = "center_name")
+    private String centerName;
+
+    @Nationalized
+    @Column(name = "contact_name")
+    private String contactName;
+
+    @Column(name = "email", nullable = false, columnDefinition = "TEXT")
+    @Convert(converter = EncryptedStringConverter.class)
+    private String email;
+
+    /** HMAC-SHA256(email chuẩn hoá) — UNIQUE, là khoá chống trùng khi đồng bộ và nhập file. */
+    @Column(name = "email_hash", nullable = false, length = 64)
+    private String emailHash;
+
+    @Column(name = "phone", columnDefinition = "TEXT")
+    @Convert(converter = EncryptedStringConverter.class)
+    private String phone;
+
+    @Column(length = 120)
+    private String province;
+
+    @Column(length = 10)
+    private String country;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private CrmSource source;
+
+    /** Id bản ghi gốc (partners.id, employer_inquiries.id) để đồng bộ lại không tạo trùng. */
+    @Column(name = "source_ref_id")
+    private Integer sourceRefId;
+
+    @Column(name = "partner_id")
+    private Integer partnerId;
+
+    /** Nguồn/đồng ý nhận thư (NĐ 13/2023): bắt buộc khi nhập file, ghi lại để truy vết. */
+    @Column(name = "consent_note", length = 500)
+    private String consentNote;
+
+    /** Sales phụ trách. NULL = chưa gán. Mọi nhân viên CRM vẫn thấy khách này. */
+    @Column(name = "owner_user_id")
+    private Integer ownerUserId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private CrmStage stage = CrmStage.NEW;
+
+    @Nationalized
+    @Column(name = "lost_reason", length = 500)
+    private String lostReason;
+
+    @Column(name = "expected_value", nullable = false, precision = 14, scale = 2)
+    @Builder.Default
+    private BigDecimal expectedValue = BigDecimal.ZERO;
+
+    /** Điểm tiềm năng, cộng dồn theo hành vi (bấm link, trả lời). Tính ở bước 2. */
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer score = 0;
+
+    @Column(name = "next_follow_up_at")
+    private LocalDateTime nextFollowUpAt;
+
+    @Column(name = "last_activity_at")
+    private LocalDateTime lastActivityAt;
+
+    /** Ba mốc chặn gửi: khác NULL = không bao giờ gửi chiến dịch cho khách này nữa. */
+    @Column(name = "unsubscribed_at")
+    private LocalDateTime unsubscribedAt;
+
+    @Column(name = "bounced_at")
+    private LocalDateTime bouncedAt;
+
+    @Column(name = "complained_at")
+    private LocalDateTime complainedAt;
+
+    // BatchSize: danh sách 50-100 khách nạp tag bằng 1 câu IN thay vì 1 câu cho mỗi khách (N+1).
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 100)
+    @CollectionTable(name = "crm_contact_tags", joinColumns = @JoinColumn(name = "contact_id"))
+    @Column(name = "tag", length = 60)
+    @Builder.Default
+    private Set<String> tags = new HashSet<>();
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
+
+    /** Có được gửi thư hàng loạt cho khách này không. Thư 1-1 do nhân viên chủ động vẫn cho phép. */
+    public boolean canReceiveCampaign() {
+        return unsubscribedAt == null && bouncedAt == null && complainedAt == null;
+    }
+
+    @PrePersist
+    protected void onCreate() {
+        LocalDateTime now = LocalDateTime.now();
+        this.createdAt = now;
+        this.updatedAt = now;
+        syncEmailIndex();
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+        syncEmailIndex();
+    }
+
+    private void syncEmailIndex() {
+        var idIndex = IdentityBlindIndex.instance();
+        if (idIndex != null) this.emailHash = idIndex.hash(email);
+    }
+}

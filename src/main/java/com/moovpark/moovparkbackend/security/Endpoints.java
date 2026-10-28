@@ -97,6 +97,9 @@ public class Endpoints {
             // được tạo (sự cố 2026-09-15). Bảo mật = X-AI-Service-Key kiểm trong controller,
             // giống /api/public/ai-context/** ở PUBLIC_GET_ENDPOINTS.
             "/api/public/ai/**",
+            // Webhook Resend → CRM email: Resend gọi server-to-server nên không có JWT. Bảo mật = chữ ký
+            // Svix (svix-id/timestamp/signature) kiểm trong CrmWebhookController, thiếu secret thì từ chối hết.
+            "/api/public/webhooks/resend",
             "/api/auth/token",
             "/api/auth/token/refresh",
             "/api/auth/token/revoke",
@@ -184,6 +187,14 @@ public class Endpoints {
             "/api/system/ai/**",
             // C8: đối soát/chuyển CREDIT lịch sử là công cụ vận hành của MoovPark, không phải của chủ trung tâm.
             "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**"
+    };
+
+    // CRM email nội bộ của Moov (MKT + sales bán cho trung tâm). Cổng URL chỉ chọn "người nội bộ Moov";
+    // phân quyền chi tiết theo từng thao tác (MKT gửi hàng loạt, sales đổi giai đoạn bán) nằm ở
+    // @PreAuthorize trên method của controllers/admin/AdminCrm*Controller. Role SALES/CENTER của tenant
+    // KHÔNG nằm trong tập này nên bị 403 — khách CRM là trung tâm, không để chính trung tâm đọc.
+    public static final String[] CRM_ROUTES = {
+            "/api/admin/crm/**"
     };
 
     // Center or Partner

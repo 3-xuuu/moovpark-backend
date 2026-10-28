@@ -7,6 +7,7 @@ public enum UserRole {
     SYSTEM_ADMIN,       // MoovPark system admin — quản trị toàn bộ nền tảng
     SYSTEM_ACCOUNTANT,  // Kế toán hệ thống MoovPark — chỉ quản lý hóa đơn subscription
     SYSTEM_SALES,       // Sales hệ thống MoovPark — quản lý investment/deal portal (KHÁC role SALES = staff tenant)
+    SYSTEM_MARKETING,   // Marketing hệ thống MoovPark — CRM email: khách, template, chiến dịch (KHÔNG đụng investment/deal portal)
     CENTER,             // Center admin — quản lý chuỗi trung tâm nhỏ
     COMPLEX,            // Complex admin — quản lý tổ hợp Hyper
     PARTNER,            // Partner admin — sử dụng chức năng vận hành

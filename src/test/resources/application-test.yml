@@ -59,3 +59,8 @@ APP_CRYPTO_PII_INDEX_KEY: 7H6CUfQGgQ40iTxaFAyh5zkXmTsHvWx2SfREpbDJ6nE=
 app:
   points:
     customer-funds-enabled: true
+  # CRM email: tắt job outbox định kỳ trong test — test gọi CrmMessageService.processOutbox() bằng tay
+  # để kiểm soát thời điểm gửi, tránh job nền gửi mất thư mà test đang assert.
+  crm:
+    mail:
+      outbox-enabled: false

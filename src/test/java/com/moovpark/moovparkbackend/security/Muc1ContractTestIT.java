@@ -301,6 +301,7 @@ class Muc1ContractTestIT extends RoleAuditTestSupport {
         map.put("SYSTEM_ADMIN", user("m1-sysadmin", UserRole.SYSTEM_ADMIN));
         map.put("SYSTEM_ACCOUNTANT", user("m1-sysacct", UserRole.SYSTEM_ACCOUNTANT));
         map.put("SYSTEM_SALES", user("m1-syssales", UserRole.SYSTEM_SALES));
+        map.put("SYSTEM_MARKETING", user("m1-sysmkt", UserRole.SYSTEM_MARKETING));
 
         Partner center = rootCenter("Muc1Center");
         map.put("CENTER", ownerUserOf(center));

@@ -1,0 +1,48 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer> {
+
+    Optional<CrmMessage> findByProviderId(String providerId);
+
+    List<CrmMessage> findByContactIdOrderByCreatedAtDesc(Integer contactId);
+
+    /** Thư OUT đến hạn gửi, cũ nhất trước — nguồn cho {@code CrmOutboxJob}. */
+    @Query("""
+            SELECT m.id FROM CrmMessage m
+            WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
+            ORDER BY m.createdAt ASC
+            """)
+    List<Integer> findDueIds(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /**
+     * Giành quyền gửi một thư: chỉ một lần chạy thắng được dòng này (0 dòng = thư đã được lần chạy khác lấy).
+     * WHY UPDATE có điều kiện thay vì đọc rồi ghi: hai node chạy job cùng lúc không gửi trùng một thư,
+     * cùng cách {@code LeadRepository.claimIfUnassigned}. Đẩy {@code nextAttemptAt} ra sau 5 phút làm "khoá thuê":
+     * nếu tiến trình chết giữa chừng, thư tự được thử lại sau đó.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.nextAttemptAt = :leaseUntil, m.attempts = m.attempts + 1
+            WHERE m.id = :id
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
+            """)
+    int claimForSending(@Param("id") Integer id,
+                        @Param("now") LocalDateTime now,
+                        @Param("leaseUntil") LocalDateTime leaseUntil);
+
+    long countByStatus(CrmMessageStatus status);
+}

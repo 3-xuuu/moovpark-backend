@@ -179,6 +179,9 @@ public class SecurityConfig {
 
                         // Role-based endpoints
                         .requestMatchers(Endpoints.SYSTEM_ADMIN_ROUTES).hasRole("SYSTEM_ADMIN")
+                        // CRM email nội bộ: chỉ 3 role hệ thống Moov, role nào làm được thao tác nào do @PreAuthorize.
+                        .requestMatchers(Endpoints.CRM_ROUTES)
+                        .hasAnyRole("SYSTEM_ADMIN", "SYSTEM_SALES", "SYSTEM_MARKETING")
                         // ROLE-AUDIT P1-6 (22/09/2026): PHẢI đứng TRƯỚC CHAIN_MANAGEMENT_ROUTES —
                         //   requestMatchers khớp theo THỨ TỰ đăng ký (match đầu thắng, không theo độ
                         //   cụ thể). L8: thêm ACCOUNTANT; L12: bỏ /api/statistics/center/revenue.

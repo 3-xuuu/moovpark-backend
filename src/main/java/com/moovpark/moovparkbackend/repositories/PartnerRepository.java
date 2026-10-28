@@ -120,6 +120,10 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
      */
     List<Partner> findByType(PartnerType type);
 
+    /** Phân trang theo nhóm loại — CRM email đồng bộ trung tâm theo lô, không nạp cả bảng vào bộ nhớ. */
+    org.springframework.data.domain.Page<Partner> findByTypeIn(java.util.Collection<PartnerType> types,
+                                                               org.springframework.data.domain.Pageable pageable);
+
     /** WHY: Đếm partners theo status nhanh hơn load all rồi filter in-memory. */
     long countByTypeAndStatus(PartnerType type, PartnerStatus status);
 

@@ -28,9 +28,9 @@ final class SecurityRuleSnapshot {
 
     private SecurityRuleSnapshot() {}
 
-    /** Toàn bộ 15 vai trò hệ thống (UserRole enum) — dùng làm "PUBLIC/AUTHENTICATED = mọi vai trò". */
+    /** Toàn bộ 16 vai trò hệ thống (UserRole enum) — dùng làm "PUBLIC/AUTHENTICATED = mọi vai trò". */
     static final Set<String> ALL_ROLES = Set.of(
-            "SYSTEM_ADMIN", "SYSTEM_ACCOUNTANT", "SYSTEM_SALES", "CENTER", "COMPLEX", "PARTNER",
+            "SYSTEM_ADMIN", "SYSTEM_ACCOUNTANT", "SYSTEM_SALES", "SYSTEM_MARKETING", "CENTER", "COMPLEX", "PARTNER",
             "RECEPTION", "ACADEMIC", "SALES", "ACCOUNTANT", "HR", "GATE_SCANNER", "CASHIER", "TEACHER", "PARENT");
 
     static final String[] STAFF_ROLES =
@@ -56,6 +56,9 @@ final class SecurityRuleSnapshot {
                     "/api/academy/admin/**", "/api/system/ai/**",
                     "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**"),
                     of("SYSTEM_ADMIN")),
+
+            // CRM email nội bộ — đứng ngay sau SYSTEM_ADMIN_ROUTES như trong SecurityConfig.
+            new Rule(List.of("/api/admin/crm/**"), of("SYSTEM_ADMIN", "SYSTEM_SALES", "SYSTEM_MARKETING")),
 
             // L8: + ACCOUNTANT. L12: bỏ /api/statistics/center/revenue (endpoint đã xoá).
             new Rule(List.of("/api/partner/revenue", "/api/partner/revenue/**"),
