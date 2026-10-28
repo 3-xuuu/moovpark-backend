@@ -1,0 +1,75 @@
+package com.moovpark.moovparkbackend.controllers.admin;
+
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewTemplate;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.RenderedPreview;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateView;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.crm.CrmTemplateService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/** Mẫu thư của CRM. Mọi nhân viên CRM xem và dùng được; chỉ MKT và admin soạn/sửa. */
+@RestController
+@RequestMapping("/api/admin/crm/templates")
+@RequiredArgsConstructor
+@Tag(name = "CRM email", description = "Mẫu thư")
+public class AdminCrmTemplateController {
+
+    private static final String ALL_CRM = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_SALES','SYSTEM_MARKETING')";
+    private static final String MARKETING = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_MARKETING')";
+
+    private final CrmTemplateService templateService;
+
+    @Operation(summary = "[CRM] Danh sách template đang dùng")
+    @PreAuthorize(ALL_CRM)
+    @GetMapping
+    public ResponseEntity<List<TemplateView>> list() {
+        return ResponseEntity.ok(templateService.list());
+    }
+
+    @Operation(summary = "[MKT] Tạo template")
+    @PreAuthorize(MARKETING)
+    @PostMapping
+    public ResponseEntity<TemplateView> create(@AuthenticationPrincipal User user, @Valid @RequestBody SaveTemplate request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(templateService.create(request, user.getId()));
+    }
+
+    @Operation(summary = "[MKT] Sửa template")
+    @PreAuthorize(MARKETING)
+    @PutMapping("/{id}")
+    public ResponseEntity<TemplateView> update(@PathVariable Integer id, @Valid @RequestBody SaveTemplate request) {
+        return ResponseEntity.ok(templateService.update(id, request));
+    }
+
+    @Operation(summary = "[MKT] Lưu trữ template (không xoá hẳn)")
+    @PreAuthorize(MARKETING)
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> archive(@PathVariable Integer id) {
+        templateService.archive(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "[CRM] Xem trước thư đã điền biến (không gửi)")
+    @PreAuthorize(ALL_CRM)
+    @PostMapping("/preview")
+    public ResponseEntity<RenderedPreview> preview(@Valid @RequestBody PreviewTemplate request) {
+        return ResponseEntity.ok(templateService.preview(request));
+    }
+}

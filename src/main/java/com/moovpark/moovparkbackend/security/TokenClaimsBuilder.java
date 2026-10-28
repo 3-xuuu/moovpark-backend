@@ -68,6 +68,17 @@ public class TokenClaimsBuilder {
             return claims;
         }
 
+        // 0d. SYSTEM_MARKETING — marketing hệ thống MoovPark, dùng CRM email (/api/admin/crm/**).
+        // WHY block riêng thay vì gộp SystemSales: FE route theo claim "role" để chọn menu hẹp
+        //   (chỉ CRM), và BE @PreAuthorize cần phân biệt MKT (gửi hàng loạt) với sales (đổi giai đoạn bán).
+        // Cùng dạng user thuần như SystemSales — không Partner/Staff profile.
+        if (user.getRoles().contains(UserRole.SYSTEM_MARKETING)) {
+            claims.put("role", "SystemMarketing");
+            claims.put("profileId", user.getId());
+            claims.put("partnerId", 0);
+            return claims;
+        }
+
         // 1. Staff (Nhân viên trong Partner)
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {

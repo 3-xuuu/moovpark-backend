@@ -1,0 +1,269 @@
+package com.moovpark.moovparkbackend.services.crm;
+
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmStageEvent;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.models.enums.CrmStage;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
+import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
+import com.moovpark.moovparkbackend.repositories.CrmStageEventRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Khách hàng của CRM: tạo/đồng bộ không trùng, lọc, tag, giai đoạn bán, người phụ trách.
+ *
+ * <p>Quyền KHÔNG kiểm ở đây mà ở {@code @PreAuthorize} của controller: service này được cả job đồng bộ
+ * (không có người dùng) lẫn controller gọi.</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class CrmContactService {
+
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
+    private final CrmContactRepository contactRepository;
+    private final CrmStageEventRepository stageEventRepository;
+    private final UserRepository userRepository;
+
+    /** Điều kiện lọc danh sách. Tham số nào null/false thì bỏ qua. */
+    public record Filter(CrmStage stage, CrmSource source, Integer ownerId, boolean unassigned, String province,
+                         Integer minScore, Integer silentDays, String tag, String q) {}
+
+    /** Dữ liệu đưa vào khi tạo hoặc đồng bộ một khách. */
+    public record UpsertCommand(String email, String centerName, String contactName, String phone, String province,
+                                String country, CrmSource source, Integer sourceRefId, Integer partnerId,
+                                String consentNote) {}
+
+    public record UpsertOutcome(CrmContact contact, boolean created) {}
+
+    // ───────────────────────── ghi ─────────────────────────
+
+    /**
+     * Thêm khách mới, hoặc bổ sung chỗ còn trống của khách đã có (trùng theo email).
+     *
+     * <p>WHY chỉ điền chỗ trống, không ghi đè: nhân viên có thể đã sửa tên/số điện thoại bằng tay, đồng bộ
+     * đêm không được xoá công của họ. Giai đoạn bán, người phụ trách, tag cũng không bị đụng.</p>
+     */
+    @Transactional
+    public UpsertOutcome upsert(UpsertCommand cmd) {
+        String email = normalizeEmail(cmd.email());
+        var existing = contactRepository.findByEmail(email);
+        if (existing.isPresent()) {
+            CrmContact c = existing.get();
+            if (isBlank(c.getCenterName())) c.setCenterName(trimOrNull(cmd.centerName()));
+            if (isBlank(c.getContactName())) c.setContactName(trimOrNull(cmd.contactName()));
+            if (isBlank(c.getPhone())) c.setPhone(trimOrNull(cmd.phone()));
+            if (isBlank(c.getProvince())) c.setProvince(trimOrNull(cmd.province()));
+            if (isBlank(c.getCountry())) c.setCountry(trimOrNull(cmd.country()));
+            if (c.getPartnerId() == null) c.setPartnerId(cmd.partnerId());
+            return new UpsertOutcome(contactRepository.save(c), false);
+        }
+        CrmContact created = CrmContact.builder()
+                .email(email)
+                // emailHash được @PrePersist ghi đè; đặt trước để thoả NOT NULL khi Spring chưa khởi động xong (unit test).
+                .emailHash(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email))
+                .centerName(trimOrNull(cmd.centerName()))
+                .contactName(trimOrNull(cmd.contactName()))
+                .phone(trimOrNull(cmd.phone()))
+                .province(trimOrNull(cmd.province()))
+                .country(trimOrNull(cmd.country()))
+                .source(cmd.source())
+                .sourceRefId(cmd.sourceRefId())
+                .partnerId(cmd.partnerId())
+                .consentNote(trimOrNull(cmd.consentNote()))
+                .build();
+        return new UpsertOutcome(contactRepository.save(created), true);
+    }
+
+    @Transactional
+    public ContactDetail create(CreateContact request) {
+        UpsertOutcome outcome = upsert(new UpsertCommand(request.email(), request.centerName(), request.contactName(),
+                request.phone(), request.province(), request.country(), CrmSource.MANUAL, null, null,
+                request.consentNote()));
+        if (!outcome.created()) {
+            throw new BusinessException("CRM_CONTACT_EXISTS", "Email này đã có trong CRM");
+        }
+        return toDetail(outcome.contact());
+    }
+
+    @Transactional
+    public ContactDetail update(Integer id, UpdateContact request) {
+        CrmContact c = require(id);
+        c.setCenterName(trimOrNull(request.centerName()));
+        c.setContactName(trimOrNull(request.contactName()));
+        c.setPhone(trimOrNull(request.phone()));
+        c.setProvince(trimOrNull(request.province()));
+        c.setCountry(trimOrNull(request.country()));
+        return toDetail(contactRepository.save(c));
+    }
+
+    @Transactional
+    public ContactDetail setTags(Integer id, Set<String> tags) {
+        CrmContact c = require(id);
+        c.getTags().clear();
+        tags.stream().map(CrmContactService::normalizeTag).filter(t -> !t.isEmpty()).forEach(c.getTags()::add);
+        return toDetail(contactRepository.save(c));
+    }
+
+    @Transactional
+    public ContactDetail changeStage(Integer id, ChangeStage request, Integer actorUserId) {
+        CrmContact c = require(id);
+        CrmStage to = request.stage();
+        String reason = trimOrNull(request.lostReason());
+        if (to == CrmStage.LOST && reason == null) {
+            throw new BusinessException("CRM_LOST_REASON_REQUIRED", "Chuyển sang Mất phải ghi lý do");
+        }
+        if (to != c.getStage()) {
+            recordStage(c, to, actorUserId);
+        }
+        // Lý do mất chỉ có nghĩa khi đang ở LOST; mở lại khách thì xoá để không hiện lý do cũ.
+        c.setLostReason(to == CrmStage.LOST ? reason : null);
+        return toDetail(contactRepository.save(c));
+    }
+
+    /**
+     * Lần liên hệ đầu tiên tự đưa khách NEW sang CONTACTED, như phễu tuyển sinh. Gọi từ ghi chú cuộc gọi và từ gửi thư.
+     * Không làm gì nếu khách đã đi xa hơn NEW.
+     */
+    @Transactional
+    public void markContactedIfNew(CrmContact c, Integer actorUserId) {
+        if (c.getStage() == CrmStage.NEW) {
+            recordStage(c, CrmStage.CONTACTED, actorUserId);
+        }
+    }
+
+    @Transactional
+    public ContactDetail assignOwner(Integer id, Integer ownerUserId) {
+        CrmContact c = require(id);
+        if (ownerUserId != null) {
+            User owner = userRepository.findById(ownerUserId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng " + ownerUserId));
+            boolean canOwn = owner.isEnabled()
+                    && (owner.getRoles().contains(UserRole.SYSTEM_SALES) || owner.getRoles().contains(UserRole.SYSTEM_ADMIN));
+            if (!canOwn) {
+                throw new BusinessException("CRM_OWNER_INVALID", "Người phụ trách phải là sales hệ thống đang hoạt động");
+            }
+        }
+        c.setOwnerUserId(ownerUserId);
+        return toDetail(contactRepository.save(c));
+    }
+
+    private void recordStage(CrmContact c, CrmStage to, Integer actorUserId) {
+        stageEventRepository.save(CrmStageEvent.builder()
+                .contactId(c.getId()).fromStage(c.getStage()).toStage(to).actorUserId(actorUserId).build());
+        c.setStage(to);
+    }
+
+    // ───────────────────────── đọc ─────────────────────────
+
+    @Transactional(readOnly = true)
+    public PageResult<ContactSummary> search(Filter f, int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safePage = Math.max(page, 0);
+
+        // Email mã hoá nên không tìm theo chuỗi con; gõ nguyên một địa chỉ email thì tra chính xác qua blind index.
+        String q = trimOrNull(f.q());
+        if (q != null && q.contains("@")) {
+            var hit = contactRepository.findByEmail(q);
+            List<ContactSummary> items = hit.map(c -> List.of(toSummary(c))).orElse(List.of());
+            return new PageResult<>(items, 0, safeSize, items.size());
+        }
+
+        LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
+        var spec = CrmContactSpecs.matching(f.stage(), f.source(), f.ownerId(), f.unassigned(),
+                trimOrNull(f.province()), f.minScore(), silentBefore, f.tag() == null ? null : normalizeTag(f.tag()), q);
+        Page<CrmContact> result = contactRepository.findAll(spec,
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "updatedAt")));
+        return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
+                safePage, safeSize, result.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public ContactDetail detail(Integer id) {
+        return toDetail(require(id));
+    }
+
+    /** Nạp khách hoặc ném 404. Dùng chung cho các service CRM khác. */
+    public CrmContact require(Integer id) {
+        return contactRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách CRM " + id));
+    }
+
+    // ───────────────────────── ánh xạ ─────────────────────────
+
+    private ContactSummary toSummary(CrmContact c) {
+        return new ContactSummary(c.getId(), c.getCenterName(), c.getContactName(), maskEmail(c.getEmail()),
+                c.getProvince(), c.getSource(), c.getStage(), c.getOwnerUserId(), c.getScore(),
+                c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()));
+    }
+
+    private ContactDetail toDetail(CrmContact c) {
+        return new ContactDetail(c.getId(), c.getCenterName(), c.getContactName(), maskEmail(c.getEmail()),
+                maskPhone(c.getPhone()), c.getProvince(), c.getCountry(), c.getSource(), c.getPartnerId(),
+                c.getConsentNote(), c.getOwnerUserId(), c.getStage(), c.getLostReason(), c.getExpectedValue(),
+                c.getScore(), c.getNextFollowUpAt(), c.getLastActivityAt(), c.getUnsubscribedAt(), c.getBouncedAt(),
+                c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()));
+    }
+
+    /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */
+    static String maskEmail(String email) {
+        if (email == null) return null;
+        int at = email.indexOf('@');
+        if (at <= 0) return "***";
+        return email.charAt(0) + "***" + email.substring(at);
+    }
+
+    /** Chỉ giữ 3 số cuối. */
+    static String maskPhone(String phone) {
+        if (phone == null || phone.isBlank()) return null;
+        String digits = phone.replaceAll("\\D", "");
+        return digits.length() <= 3 ? "***" : "***" + digits.substring(digits.length() - 3);
+    }
+
+    // ───────────────────────── tiện ích ─────────────────────────
+
+    static String normalizeEmail(String raw) {
+        String email = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!EMAIL.matcher(email).matches()) {
+            throw new BusinessException("CRM_EMAIL_INVALID", "Email không hợp lệ");
+        }
+        return email;
+    }
+
+    static String normalizeTag(String raw) {
+        return raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String trimOrNull(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+}

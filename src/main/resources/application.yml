@@ -147,6 +147,27 @@ app:
     # Khach bam Reply tren mail tu dong → ve hop thu van hanh (co nguoi doc).
     reply-to: ${APP_MAIL_REPLY_TO:contact@moovpark.com}
 
+  # CRM email noi bo (MKT + sales cua Moov). Gui/nhan qua Resend HTTP API, KHONG qua SMTP o tren.
+  #   provider=log (mac dinh): khong gui that, chi ghi log — thieu cau hinh khong the vo tinh gui thu cho khach.
+  #   provider=resend: can RESEND_API_KEY; domain gui phai da xac thuc tren Resend (SPF/DKIM).
+  crm:
+    mail:
+      provider: ${APP_CRM_MAIL_PROVIDER:log}
+      resend:
+        base-url: https://api.resend.com
+        api-key: ${RESEND_API_KEY:}
+        webhook-secret: ${RESEND_WEBHOOK_SECRET:}
+      # Thu 1-1 cua sales: tu moovpark.com (da xac thuc tren Resend). Thu hang loat tach sang subdomain
+      #   rieng de neu bi bao spam thi ma dang nhap Talent (gui tu domain goc) khong bi anh huong.
+      one-to-one-from: ${APP_CRM_FROM_ONE_TO_ONE:MoovPark <sales@moovpark.com>}
+      campaign-from: ${APP_CRM_FROM_CAMPAIGN:MoovPark <news@news.moovpark.com>}
+      # Khach bam Reply -> r+<token>@reply-domain (MX cua subdomain nay tro Resend, khong dung MX moovpark.com).
+      reply-domain: ${APP_CRM_REPLY_DOMAIN:reply.moovpark.com}
+      outbox-enabled: true
+      outbox-delay-ms: 15000
+      outbox-batch-size: 20
+      max-attempts: 5
+
   # Vi diem (audit A12-01): CHUA nhan tien cua khach vao vi cho den khi co y kien luat su ve mo hinh vi
   # (ND 52/2024, Luat BVQLNTD 2023). Chi bat (true) sau ket luan; xem PointWalletLegalGate.
   points:

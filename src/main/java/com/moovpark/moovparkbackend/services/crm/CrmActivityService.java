@@ -1,0 +1,148 @@
+package com.moovpark.moovparkbackend.services.crm;
+
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.NoteView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.CrmNote;
+import com.moovpark.moovparkbackend.models.CrmTask;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
+import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
+import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import com.moovpark.moovparkbackend.repositories.CrmNoteRepository;
+import com.moovpark.moovparkbackend.repositories.CrmStageEventRepository;
+import com.moovpark.moovparkbackend.repositories.CrmTaskRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/** Ghi chú, việc cần làm và dòng thời gian của một khách. */
+@Service
+@RequiredArgsConstructor
+public class CrmActivityService {
+
+    /** Cho phép lệch đồng hồ giữa trình duyệt và máy chủ khi nhân viên chọn "bây giờ". */
+    private static final long CLOCK_SKEW_MINUTES = 5;
+    private static final int TIMELINE_DETAIL_MAX = 500;
+
+    private final CrmContactService contactService;
+    private final CrmContactRepository contactRepository;
+    private final CrmNoteRepository noteRepository;
+    private final CrmTaskRepository taskRepository;
+    private final CrmMessageRepository messageRepository;
+    private final CrmStageEventRepository stageEventRepository;
+    private final UserRepository userRepository;
+
+    @Transactional
+    public NoteView addNote(Integer contactId, AddNote request, Integer actorUserId) {
+        CrmContact contact = contactService.require(contactId);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime occurredAt = request.occurredAt() == null ? now : request.occurredAt();
+        if (occurredAt.isAfter(now.plusMinutes(CLOCK_SKEW_MINUTES))) {
+            throw new BusinessException("CRM_NOTE_IN_FUTURE", "Thời điểm ghi chú không được ở tương lai");
+        }
+
+        CrmNote note = noteRepository.save(CrmNote.builder()
+                .contactId(contactId).type(request.type()).content(request.content().trim())
+                .authorUserId(actorUserId).occurredAt(occurredAt).build());
+
+        // Mốc hoạt động chỉ đi tới: ghi bù một cuộc gọi hôm qua không được kéo "lần liên hệ cuối" lùi lại.
+        if (contact.getLastActivityAt() == null || occurredAt.isAfter(contact.getLastActivityAt())) {
+            contact.setLastActivityAt(occurredAt);
+        }
+        if (request.nextFollowUpAt() != null) {
+            contact.setNextFollowUpAt(request.nextFollowUpAt());
+        }
+        // Ghi chú thường (NOTE) không phải là liên hệ khách, nên không đẩy giai đoạn.
+        if (request.type() != CrmNoteType.NOTE) {
+            contactService.markContactedIfNew(contact, actorUserId);
+        }
+        contactRepository.save(contact);
+        return toView(note);
+    }
+
+    @Transactional
+    public TaskView createTask(Integer contactId, CreateTask request, Integer actorUserId) {
+        contactService.require(contactId);
+        Integer assigneeId = request.assigneeUserId() == null ? actorUserId : request.assigneeUserId();
+        User assignee = userRepository.findById(assigneeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng " + assigneeId));
+        boolean canAssign = assignee.isEnabled()
+                && (assignee.getRoles().contains(UserRole.SYSTEM_SALES) || assignee.getRoles().contains(UserRole.SYSTEM_ADMIN));
+        if (!canAssign) {
+            throw new BusinessException("CRM_ASSIGNEE_INVALID", "Việc chỉ giao được cho sales hệ thống đang hoạt động");
+        }
+        return toView(taskRepository.save(CrmTask.builder()
+                .contactId(contactId).title(request.title().trim()).dueAt(request.dueAt())
+                .assigneeUserId(assigneeId).createdByUserId(actorUserId).build()));
+    }
+
+    @Transactional
+    public TaskView completeTask(Integer taskId) {
+        CrmTask task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy việc " + taskId));
+        if (task.getDoneAt() == null) {
+            task.setDoneAt(LocalDateTime.now());
+        }
+        return toView(taskRepository.save(task));
+    }
+
+    @Transactional(readOnly = true)
+    public List<TimelineItem> timeline(Integer contactId) {
+        contactService.require(contactId);
+        List<TimelineItem> items = new ArrayList<>();
+
+        for (CrmMessage m : messageRepository.findByContactIdOrderByCreatedAtDesc(contactId)) {
+            boolean incoming = m.getDirection() == CrmMessageDirection.IN;
+            items.add(new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
+                    m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
+                    incoming ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name()));
+        }
+        noteRepository.findByContactIdOrderByOccurredAtDesc(contactId).forEach(n ->
+                items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
+                        n.getAuthorUserId(), null)));
+        stageEventRepository.findByContactIdOrderByCreatedAtDesc(contactId).forEach(e ->
+                items.add(new TimelineItem("STAGE", e.getCreatedAt(),
+                        (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
+                        null, e.getActorUserId(), null)));
+        taskRepository.findByContactIdOrderByDueAtAsc(contactId).forEach(t ->
+                items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
+                        t.getDoneAt() == null ? "OPEN" : "DONE")));
+
+        items.sort(Comparator.comparing(TimelineItem::at).reversed());
+        return items;
+    }
+
+    /**
+     * Thư đến do người lạ gửi: chỉ trả CHỮ THUẦN, cắt ngắn, không bao giờ trả HTML gốc ra API timeline.
+     * WHY: HTML của người lạ có thể chứa mã độc; hiển thị đầy đủ (đã lọc, trong iframe sandbox) làm ở bước 3.
+     */
+    private String plainPreview(CrmMessage m) {
+        String text = m.getTextBody() != null && !m.getTextBody().isBlank()
+                ? m.getTextBody() : EmailLayout.toPlainText(m.getHtml());
+        return text.length() <= TIMELINE_DETAIL_MAX ? text : text.substring(0, TIMELINE_DETAIL_MAX) + "…";
+    }
+
+    private NoteView toView(CrmNote n) {
+        return new NoteView(n.getId(), n.getType(), n.getContent(), n.getAuthorUserId(), n.getOccurredAt());
+    }
+
+    private TaskView toView(CrmTask t) {
+        return new TaskView(t.getId(), t.getContactId(), t.getTitle(), t.getDueAt(), t.getAssigneeUserId(), t.getDoneAt());
+    }
+}

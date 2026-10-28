@@ -1,0 +1,10 @@
+package com.moovpark.moovparkbackend.models.enums;
+
+/** Khách CRM đến từ đâu — dùng để lọc và để biết có thể đồng bộ lại từ bảng gốc hay không. */
+public enum CrmSource {
+    PARTNER,            // Trung tâm đã có trong hệ thống (partners)
+    EMPLOYER_INQUIRY,   // Trung tâm đăng ký đăng tin tuyển gia sư trên Talent
+    WEB_CONTACT,        // Form liên hệ trên website
+    IMPORT,             // MKT nhập file Excel
+    MANUAL              // Nhân viên nhập tay
+}
