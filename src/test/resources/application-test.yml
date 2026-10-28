@@ -64,3 +64,6 @@ app:
   crm:
     mail:
       outbox-enabled: false
+      # Khoá giả chỉ dùng cho test — token huỷ đăng ký cần khoá nên test chiến dịch phải có.
+      unsubscribe-secret: test-only-unsubscribe-secret-not-for-production
+      public-base-url: https://api.example.test

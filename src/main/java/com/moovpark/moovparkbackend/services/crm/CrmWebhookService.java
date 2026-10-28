@@ -43,15 +43,17 @@ public class CrmWebhookService {
     private final CrmMessageRepository messageRepository;
     private final CrmContactRepository contactRepository;
     private final CrmEventRepository eventRepository;
+    private final CrmScoreService scoreService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate tx;
 
     public CrmWebhookService(CrmMessageRepository messageRepository, CrmContactRepository contactRepository,
-                             CrmEventRepository eventRepository, ObjectMapper objectMapper,
-                             PlatformTransactionManager transactionManager) {
+                             CrmEventRepository eventRepository, CrmScoreService scoreService,
+                             ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
         this.messageRepository = messageRepository;
         this.contactRepository = contactRepository;
         this.eventRepository = eventRepository;
+        this.scoreService = scoreService;
         this.objectMapper = objectMapper;
         this.tx = new TransactionTemplate(transactionManager);
     }
@@ -118,6 +120,10 @@ public class CrmWebhookService {
         }
         messageRepository.save(message);
         contactRepository.save(contact);
+        // Chỉ mở/bấm làm đổi điểm; tính lại từ dữ liệu nên webhook lặp hay sai thứ tự cũng không làm lệch.
+        if (type.equals("email.opened") || type.equals("email.clicked")) {
+            scoreService.recompute(contact);
+        }
 
         eventRepository.save(CrmEvent.builder()
                 .svixId(svixId).type(type).messageId(message.getId()).contactId(contact.getId())

@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
@@ -57,5 +58,35 @@ public final class CrmResponses {
     public record TaskView(Integer id, Integer contactId, String title, LocalDateTime dueAt,
                            Integer assigneeUserId, LocalDateTime doneAt) {}
 
+    /** Việc cần làm kèm tên khách, để màn "việc của tôi" không phải gọi thêm từng khách. */
+    public record TaskWithContact(Integer taskId, Integer contactId, String centerName, String contactName,
+                                  String title, LocalDateTime dueAt) {}
+
     public record SyncResult(int created, int existing, int skippedNoEmail) {}
+
+    /** Một dòng file nhập bị bỏ qua. {@code row} đánh số như trong Excel (dòng tiêu đề là 1). */
+    public record ImportRowError(int row, String reason) {}
+
+    /**
+     * Kết quả nhập file. {@code dryRun = true}: chỉ xem trước, chưa ghi gì; số liệu là số SẼ xảy ra.
+     * {@code errors} bị cắt ở 50 dòng đầu, {@code errorCount} là tổng thật.
+     */
+    public record ImportReport(boolean dryRun, int totalRows, int created, int existing, int errorCount,
+                               List<ImportRowError> errors) {}
+
+    /** Một người nhận mẫu trong bản xem trước chiến dịch; email luôn che. */
+    public record SampleRecipient(String centerName, String contactName, String emailMasked) {}
+
+    /**
+     * Bản xem trước chiến dịch. {@code matching} = khớp bộ lọc; {@code eligible} = thực sự được gửi;
+     * {@code blocked} = bị loại vì đã huỷ đăng ký/bounce/báo spam; {@code noConsent} = bị loại vì chưa đồng ý nhận bản tin.
+     */
+    public record CampaignPreview(int matching, int eligible, int blocked, int noConsent, int maxRecipients,
+                                  List<SampleRecipient> sample) {}
+
+    public record CampaignStats(long total, long queued, long sent, long delivered, long bounced, long complained,
+                                long failed, long opened, long clicked, long unsubscribed) {}
+
+    public record CampaignView(Integer id, String name, Integer templateId, CrmCampaignStatus status,
+                               LocalDateTime createdAt, LocalDateTime queuedAt, CampaignStats stats) {}
 }

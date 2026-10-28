@@ -1,8 +1,10 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
+import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -76,4 +78,28 @@ public final class CrmRequests {
             @NotBlank @Size(max = 20000) String bodyMarkdown,
             /** Khách dùng để điền biến xem trước; null = dữ liệu mẫu. */
             Integer contactId) {}
+
+    /** Bộ lọc người nhận chiến dịch. Mọi trường tuỳ chọn; để trống hết = mọi khách đủ điều kiện nhận. */
+    public record CampaignFilter(
+            CrmStage stage,
+            CrmSource source,
+            @Size(max = 120) String province,
+            Integer minScore,
+            Integer silentDays,
+            @Size(max = 60) String tag,
+            @Size(max = 100) String q) {}
+
+    public record PreviewCampaign(
+            @NotNull Integer templateId,
+            @NotNull @Valid CampaignFilter filter) {}
+
+    /**
+     * {@code expectedCount} là số người nhận mà người dùng đã thấy ở bước xem trước. Lệch với số thật lúc tạo
+     * (danh sách đổi giữa chừng, hoặc bấm từ trang cũ) thì từ chối thay vì âm thầm gửi cho nhóm khác.
+     */
+    public record CreateCampaign(
+            @NotBlank @Size(max = 160) String name,
+            @NotNull Integer templateId,
+            @NotNull @Valid CampaignFilter filter,
+            @NotNull Integer expectedCount) {}
 }

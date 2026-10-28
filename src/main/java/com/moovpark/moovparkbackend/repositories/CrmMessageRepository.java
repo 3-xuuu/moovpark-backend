@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -45,4 +46,41 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
                         @Param("leaseUntil") LocalDateTime leaseUntil);
 
     long countByStatus(CrmMessageStatus status);
+
+    // Đếm cho chấm điểm khách (CrmScoreService): mỗi loại tín hiệu một con số, tính lại từ dữ liệu, không cộng dồn.
+    long countByContactIdAndDirectionAndOpenedAtIsNotNull(Integer contactId, CrmMessageDirection direction);
+
+    long countByContactIdAndDirectionAndClickedAtIsNotNull(Integer contactId, CrmMessageDirection direction);
+
+    long countByContactIdAndDirectionAndFromAddress(Integer contactId, CrmMessageDirection direction, String fromAddress);
+
+    long countByContactIdAndDirectionAndFromAddressNot(Integer contactId, CrmMessageDirection direction, String fromAddress);
+
+    List<CrmMessage> findByCampaignId(Integer campaignId);
+
+    long countByCampaignId(Integer campaignId);
+
+    long countByCampaignIdAndStatus(Integer campaignId, CrmMessageStatus status);
+
+    long countByCampaignIdAndOpenedAtIsNotNull(Integer campaignId);
+
+    long countByCampaignIdAndClickedAtIsNotNull(Integer campaignId);
+
+    /** Huỷ các thư chiến dịch chưa gửi. Trả về số thư bị huỷ. */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED,
+                   m.lastError = :reason, m.nextAttemptAt = NULL
+            WHERE m.campaignId = :campaignId
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+            """)
+    int failQueuedOfCampaign(@Param("campaignId") Integer campaignId, @Param("reason") String reason);
+
+    /** Số khách của chiến dịch đã huỷ đăng ký (tính hiện tại, kể cả huỷ từ thư của chiến dịch khác). */
+    @Query("""
+            SELECT COUNT(c) FROM CrmContact c
+            WHERE c.unsubscribedAt IS NOT NULL
+              AND c.id IN (SELECT m.contactId FROM CrmMessage m WHERE m.campaignId = :campaignId)
+            """)
+    long countUnsubscribedAmong(@Param("campaignId") Integer campaignId);
 }
