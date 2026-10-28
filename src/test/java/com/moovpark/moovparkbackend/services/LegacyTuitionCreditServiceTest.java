@@ -27,6 +27,7 @@ class LegacyTuitionCreditServiceTest {
     @Mock TuitionCreditAccountRepository accounts; @Mock LegacyTuitionCreditMigrationRepository migrations;
     @Mock LegacyTuitionCreditConversionRepository conversions;
     @Mock LegacyPointAllocationReviewRepository allocationReviews;
+    @Mock LegacyPointAllocationDisputeService disputes;
     @Mock PointWalletService walletService; @Mock EntityManager entityManager;
     @InjectMocks LegacyTuitionCreditService service;
     BigDecimal amount = new BigDecimal("10.01");
@@ -66,6 +67,18 @@ class LegacyTuitionCreditServiceTest {
     @Test void previewDoesNotWriteMoney() {
         assertThat(service.preview(1,10).status()).isEqualTo("READY");
         verifyNoInteractions(walletService, accounts);verify(credits,never()).save(any());verify(revenue,never()).save(any());
+    }
+    @Test void disputedWalletCannotReceiveAnotherConversion() {
+        when(disputes.isDisputed(20)).thenReturn(true);
+        var dispute=new LegacyPointAllocationDisputeService.Dispute(20,3,"archive/correction-1","Wrong source",99,
+                java.time.LocalDateTime.of(2026,10,27,10,0));
+        when(disputes.current(20)).thenReturn(dispute);
+        assertThat(service.pointHistory(1,10).dispute()).isEqualTo(dispute);
+        assertThat(service.preview(1,10).reason()).isEqualTo("LEGACY_CREDIT_DISPUTED");
+        assertThatThrownBy(() -> service.migrate(1,10,"a".repeat(64),99))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("LEGACY_CREDIT_DISPUTED");
+        verifyNoInteractions(walletService,credits,accounts);
     }
     @Test void convertsExactHistoricalAmountAndKeepsCustodian() {
         var quote=service.preview(1,10);

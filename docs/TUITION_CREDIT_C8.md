@@ -568,6 +568,61 @@ Sau khi đối soát, gọi preview/migrate cũ để chuyển tiền qua transa
 - Có thể lùi ứng dụng về V97 trong khi giữ schema/chứng cứ V98. Reader tín dụng vẫn đọc tiền đã cấp; writer V97 không hiểu chứng cứ mới sẽ dừng ở giao dịch trộn nguồn thay vì tự cấp lại. Không drop bảng hoặc xoá biên nhận/tín dụng đã tạo khi rollback.
 - C8 vẫn chưa chốt: còn xử lý dữ liệu thật, các trường hợp nêu trên, Q13, thanh toán kết hợp, FE/báo cáo và xác minh integration.
 
+### Đường sửa chứng cứ phân bổ — thiết kế và lát đóng băng
+
+Chứng cứ V98/V110 là bản ghi bất biến. Không UPDATE/DELETE hàng cũ, không sửa
+`point_ledger`, biên nhận chuyển hoặc tín dụng đã cấp. Một lần đánh dấu tranh
+chấp phải lưu debit, toàn bộ chứng cứ cũ, người thực hiện, thời điểm, lý do và
+tham chiếu tài liệu mới. `point-history` phải hiển thị cả bản cũ và trạng thái
+tranh chấp; người vận hành không được nhầm chứng cứ cũ còn hiệu lực.
+
+Quy tắc an toàn cho contract kế tiếp:
+
+1. Khi chứng cứ bị tranh chấp, chặn mọi lần chuyển CREDIT mới của **cả ví**.
+   Phân bổ của một debit có thể ảnh hưởng nhiều top-up trong cùng ví.
+2. Nếu ví chưa từng có biên nhận V96/V97, cho phép ghi bản sửa dạng append-only.
+   Dựng lại toàn bộ chuỗi điểm với phân bổ mới; chỉ mở chuyển khi mọi dòng đều
+   hợp lệ. Giữ bản cũ để kiểm toán, nhưng replay chỉ dùng bản đang có hiệu lực.
+3. Nếu ví đã có biên nhận V96/V97, không tự thay phân bổ hoặc hoàn tín dụng.
+   Cần đối soát tác động của tín dụng đã cấp, đã tiêu và doanh thu đã đảo trước
+   khi quyết định bút toán bù trừ riêng. Trong thời gian đó giữ chặn chuyển mới.
+4. Gửi lặp cùng quyết định phải trả kết quả cũ. Quyết định khác phải dùng hash
+   trạng thái mới và ghi lý do mới; không được âm thầm ghi đè người duyệt trước.
+
+Quy tắc thay phân bổ và bút toán bù trừ vẫn là đề xuất. V115 bên dưới chỉ ghi
+tranh chấp và chặn chuyển mới; chưa có đường sửa hoặc gỡ tranh chấp.
+
+#### Lát V115: ghi tranh chấp và đóng băng chuyển mới
+
+`V115__legacy_point_allocation_disputes.sql` thêm một biên bản bất biến cho mỗi
+ví. Chỉ SYSTEM_ADMIN được gọi
+`POST /api/admin/tenants/{rootId}/legacy-tuition-credits/{topupId}/allocation-disputes`
+với `{debitLedgerId, evidenceRef, reason}`. Debit phải có review phân bổ trong
+cùng ví. Lưu người ghi, thời điểm, lý do và tham chiếu chứng từ; không sửa
+review, điểm, doanh thu hay tín dụng. Gửi lại đúng nội dung trả biên bản cũ;
+nội dung khác trả `ALLOCATION_DISPUTE_ALREADY_RECORDED`. Debit chưa có review
+trả `ALLOCATION_REVIEW_NOT_FOUND`; thiếu hoặc sai dữ liệu trả
+`INVALID_ALLOCATION_DISPUTE`.
+
+Sau khi ví bị đánh dấu, preview trả `REVIEW_REQUIRED` với reason
+`LEGACY_CREDIT_DISPUTED`; migrate mới trả lỗi `LEGACY_CREDIT_DISPUTED`. Hai
+writer tranh chấp và chuyển dùng cùng thứ tự khoá top-up rồi ví, nên chúng
+không vượt qua nhau. Replay của biên nhận đã ghi vẫn trả biên nhận cũ. V115 chưa có
+đường gỡ đóng băng hoặc thay phân bổ; cần đối soát theo quy tắc phía trên trước
+khi mở bước kế tiếp. Contract này là backend mới, UI chưa nối.
+
+`GET .../{topupId}/point-history` trả thêm `dispute` (NULL nếu chưa tranh chấp),
+gồm `walletId`, `debitLedgerId`, `evidenceRef`, `reason`, `actorUserId`,
+`createdAt`. Bản cũ trong `reviews` vẫn hiển thị để đối soát. Khi ví bị đóng
+băng, POST review phân bổ mới trả `LEGACY_POINT_ALLOCATION_REVIEW` với message
+`LEGACY_CREDIT_DISPUTED`; gửi lại review đã ghi đúng nội dung vẫn trả bản cũ.
+
+Gate ngày 2026-10-27 chạy Flyway đủ 124 migration đến V115 và khởi tạo JPA
+trên EmbeddedPostgres. `LegacyTuitionCreditIT` 13/13,
+`LegacyPointAllocationServiceTest` 13/13 và
+`LegacyTuitionCreditServiceTest` 21/21 qua. Các ca này bao phủ quyền
+SYSTEM_ADMIN, replay cùng/khác nội dung, GET tranh chấp và chặn chuyển mới.
+
 ### Kiểm chứng trên nhánh audit
 
 Toàn bộ Java main/test biên dịch bằng dependency cache. **221 unit test qua** (19 ca thêm so với V97). **98 migration hiện có trên `audit/sprint1-p0`, từ V0 đến V98 và không có V95**, cùng fixture V96/V97/V98 qua PostgreSQL 16.15 single-user trong database mới. Các số 97/98 migration ở phần kiểm chứng V96/V97 trước đó bao gồm V95 của cây Talent lúc kiểm tra; lần này kiểm lại đúng nhánh audit. Chỉ mục CONCURRENTLY cũ được dựng thường trong DB scratch; V98 chạy nguyên văn.

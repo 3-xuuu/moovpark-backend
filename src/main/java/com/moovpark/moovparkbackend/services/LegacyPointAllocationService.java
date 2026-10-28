@@ -23,6 +23,7 @@ public class LegacyPointAllocationService {
     private final PointWalletRepository wallets;
     private final PointLedgerEntryRepository points;
     private final LegacyPointAllocationReviewRepository reviews;
+    private final LegacyPointAllocationDisputeService disputes;
     private final EntityManager entityManager;
 
     public record Portion(@NotNull @Positive Integer topupId,@Positive int points) {}
@@ -58,6 +59,7 @@ public class LegacyPointAllocationService {
                     || !r.getEvidenceRef().equals(request.evidenceRef().strip()))) throw invalid("ALLOCATION_ALREADY_REVIEWED");
             return snapshot(wallet,ledger,stored);
         }
+        if(disputes.isDisputed(wallet.getId())) throw invalid("LEGACY_CREDIT_DISPUTED");
         var before=snapshot(wallet,ledger,stored);
         if(!before.reviewHash().equals(request.reviewHash())) throw invalid("ALLOCATION_SNAPSHOT_CHANGED");
         if(!"POINT_LOT_ALLOCATION_REQUIRED".equals(before.accounting().reason())

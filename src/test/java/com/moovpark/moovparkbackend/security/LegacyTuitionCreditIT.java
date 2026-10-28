@@ -64,6 +64,12 @@ class LegacyTuitionCreditIT extends RoleAuditTestSupport {
                     .contentType(MediaType.APPLICATION_JSON).content("{\"quoteHash\":\""+hash+"\"}")).andReturn();
             assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
         }
+        String wrongHash=(hash.charAt(0)=='a'?'b':'a')+hash.substring(1);
+        var mismatched=mockMvc.perform(post(path(f)+"/migrate").header("Authorization",bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"quoteHash\":\""+wrongHash+"\"}")).andReturn();
+        assertThat(mismatched.getResponse().getStatus()).as(body(mismatched)).isEqualTo(400);
+        assertThat(body(mismatched)).contains("LEGACY_CREDIT_QUOTE_CHANGED");
+        assertThat(migrations.findById(f.topup().getId()).orElseThrow().getQuoteHash()).isEqualTo(hash);
         assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isZero();
         assertThat(points.findByWalletIdOrderByIdAsc(f.wallet().getId())).hasSize(2);
         assertThat(migrations.findById(f.topup().getId())).isPresent();
@@ -200,6 +206,43 @@ class LegacyTuitionCreditIT extends RoleAuditTestSupport {
         assertThat(second.points()).isEqualTo(30);assertThat(second.amount()).isEqualByComparingTo("3.01");
         service.migrate(f.root().getId(),f.topup().getId(),second.quoteHash(),admin.getId());
         assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(100);
+    }
+    @Test void disputedAllocationFreezesNewCreditButKeepsEvidenceAndPoints() throws Exception {
+        var mixed=mixedDebit();var f=mixed.original();var admin=user("dispute-admin",UserRole.SYSTEM_ADMIN);
+        var review=allocation(mixed);
+        var recorded=mockMvc.perform(post(path(f)+"/allocation-reviews").header("Authorization",bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON).content(new ObjectMapper().writeValueAsString(review))).andReturn();
+        assertThat(recorded.getResponse().getStatus()).as(body(recorded)).isEqualTo(200);
+        String quote=service.preview(f.root().getId(),f.topup().getId()).quoteHash();
+        String dispute="{\"debitLedgerId\":"+mixed.debit().getId()
+                +",\"evidenceRef\":\"archive/correction-1\",\"reason\":\"Allocation disputed\"}";
+        for(int i=0;i<2;i++) {
+            var result=mockMvc.perform(post(path(f)+"/allocation-disputes").header("Authorization",bearer(admin))
+                    .contentType(MediaType.APPLICATION_JSON).content(dispute)).andReturn();
+            assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
+        }
+        var owner=mockMvc.perform(post(path(f)+"/allocation-disputes")
+                .header("Authorization",bearer(ownerUserOf(f.root())))
+                .contentType(MediaType.APPLICATION_JSON).content(dispute)).andReturn();
+        assertThat(owner.getResponse().getStatus()).isEqualTo(403);
+        var changed=mockMvc.perform(post(path(f)+"/allocation-disputes").header("Authorization",bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON).content(dispute.replace("Allocation disputed","Different reason"))).andReturn();
+        assertThat(changed.getResponse().getStatus()).as(body(changed)).isEqualTo(400);
+        assertThat(body(changed)).contains("ALLOCATION_DISPUTE_ALREADY_RECORDED");
+        var history=mockMvc.perform(get(path(f)+"/point-history").header("Authorization",bearer(admin))).andReturn();
+        assertThat(history.getResponse().getStatus()).as(body(history)).isEqualTo(200);
+        var disputeRecord=new ObjectMapper().readTree(body(history)).get("dispute");
+        assertThat(disputeRecord.get("debitLedgerId").asInt()).isEqualTo(mixed.debit().getId());
+        assertThat(disputeRecord.get("evidenceRef").asText()).isEqualTo("archive/correction-1");
+        assertThat(disputeRecord.get("reason").asText()).isEqualTo("Allocation disputed");
+        assertThat(service.preview(f.root().getId(),f.topup().getId()).reason()).isEqualTo("LEGACY_CREDIT_DISPUTED");
+        var blocked=mockMvc.perform(post(path(f)+"/migrate").header("Authorization",bearer(admin))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"quoteHash\":\""+quote+"\"}")).andReturn();
+        assertThat(blocked.getResponse().getStatus()).as(body(blocked)).isEqualTo(400);
+        assertThat(body(blocked)).contains("LEGACY_CREDIT_DISPUTED");
+        assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(120);
+        assertThat(conversions.findByTopupIdOrderByPointLedgerIdAsc(f.topup().getId())).isEmpty();
+        assertThat(allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(f.wallet().getId())).hasSize(2);
     }
     @Test void ownerCannotAttestAllocation() throws Exception {
         var mixed=mixedDebit();var f=mixed.original();

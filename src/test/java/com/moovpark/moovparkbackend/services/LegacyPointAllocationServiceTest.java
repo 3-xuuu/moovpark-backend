@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.*;
 class LegacyPointAllocationServiceTest {
     @Mock PointTopupRepository topups; @Mock PointWalletRepository wallets;
     @Mock PointLedgerEntryRepository points; @Mock LegacyPointAllocationReviewRepository reviews;
+    @Mock LegacyPointAllocationDisputeService disputes;
     @Mock EntityManager entityManager; @InjectMocks LegacyPointAllocationService service;
     PointWallet wallet=PointWallet.builder().id(20).rootPartnerId(1).paidBalance(120).build();
     PointTopup credit=PointTopup.builder().id(10).walletId(20).rootPartnerId(1).channel(PointTopupChannel.CREDIT).paidPoints(100).build();
@@ -60,6 +61,12 @@ class LegacyPointAllocationServiceTest {
     @Test void staleSnapshotCannotWriteEvidence() {
         var req=new LegacyPointAllocationService.Request("a".repeat(64),"receipt",3,portions());
         assertThatThrownBy(() -> service.review(1,10,req,99)).hasMessage("ALLOCATION_SNAPSHOT_CHANGED");
+        verify(reviews,never()).saveAllAndFlush(any());
+    }
+    @Test void disputedWalletCannotRecordAnotherAllocation() {
+        when(disputes.isDisputed(20)).thenReturn(true);
+        assertThatThrownBy(() -> service.review(1,10,request(portions()),99))
+                .hasMessage("LEGACY_CREDIT_DISPUTED");
         verify(reviews,never()).saveAllAndFlush(any());
     }
     @Test void allocationMustEqualPaidDebit() {

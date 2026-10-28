@@ -31,6 +31,7 @@ public class LegacyTuitionCreditService {
     private final LegacyTuitionCreditMigrationRepository migrations;
     private final LegacyTuitionCreditConversionRepository conversions;
     private final LegacyPointAllocationReviewRepository allocationReviews;
+    private final LegacyPointAllocationDisputeService disputes;
     private final PointWalletService walletService;
     private final EntityManager entityManager;
 
@@ -40,7 +41,8 @@ public class LegacyTuitionCreditService {
                             boolean partial, BigDecimal previouslyConverted) {}
 
     public record PointHistory(Integer walletId, LegacyPaidPointAccounting.Result accounting,String reviewHash,
-                               List<LegacyPointAllocationService.Evidence> reviews) {}
+                               List<LegacyPointAllocationService.Evidence> reviews,
+                               LegacyPointAllocationDisputeService.Dispute dispute) {}
 
     @Transactional(readOnly = true)
     public PointHistory pointHistory(Integer root, Integer topupId) {
@@ -50,9 +52,10 @@ public class LegacyTuitionCreditService {
         var ledger=points.findByWalletIdOrderByIdAsc(wallet.getId());
         var snapshot=LegacyPointAllocationService.snapshot(wallet,ledger,
                 allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId()));
+        var dispute=disputes.current(wallet.getId());
         if (!pointReceiptsMatch(ledger)) return new PointHistory(wallet.getId(),new LegacyPaidPointAccounting.Result(
-                Map.of(),"POINT_CONVERSION_RECEIPT_MISMATCH",null,Map.of()),snapshot.reviewHash(),snapshot.reviews());
-        return new PointHistory(wallet.getId(),snapshot.accounting(),snapshot.reviewHash(),snapshot.reviews());
+                Map.of(),"POINT_CONVERSION_RECEIPT_MISMATCH",null,Map.of()),snapshot.reviewHash(),snapshot.reviews(),dispute);
+        return new PointHistory(wallet.getId(),snapshot.accounting(),snapshot.reviewHash(),snapshot.reviews(),dispute);
     }
 
     /** Bounded report; unknown and already voided rows remain visible for reconciliation. */
@@ -85,6 +88,8 @@ public class LegacyTuitionCreditService {
             var replay=conversions.findByTopupIdAndQuoteHash(topupId,quoteHash).orElse(null);
             if (replay!=null) return converted(topup,replay);
         }
+        if (disputes.isDisputed(wallet.getId()))
+            throw new BusinessException("LEGACY_CREDIT_DISPUTED","This wallet has disputed allocation evidence.");
         var evidence = inspect(topup, wallet);
         var review = evidence.review();
         if (!"READY".equals(review.status())) throw new BusinessException("LEGACY_CREDIT_REVIEW_REQUIRED", review.reason());
@@ -145,6 +150,7 @@ public class LegacyTuitionCreditService {
         if (migration != null) return new Evidence(migrated(topup, migration), null, null, null,false,BigDecimal.ZERO);
         var wallet = locked != null ? locked : wallets.findById(topup.getWalletId()).orElse(null);
         if (wallet == null) return blocked(topup, "WALLET_MISSING");
+        if (disputes.isDisputed(wallet.getId())) return blocked(topup,"LEGACY_CREDIT_DISPUTED");
         var ledger = points.findByWalletIdOrderByIdAsc(wallet.getId());
         String reason = LegacyTuitionCreditPolicy.reviewReason(topup, wallet, ledger);
         var previous=conversions.findByTopupIdOrderByPointLedgerIdAsc(topup.getId());
