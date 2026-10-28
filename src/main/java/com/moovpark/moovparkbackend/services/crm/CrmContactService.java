@@ -171,6 +171,16 @@ public class CrmContactService {
         return toDetail(contactRepository.save(c));
     }
 
+    /** Khách tự huỷ đăng ký nhận chiến dịch. Idempotent: bấm lại không đổi mốc đã ghi. */
+    @Transactional
+    public void unsubscribe(Integer id) {
+        CrmContact c = require(id);
+        if (c.getUnsubscribedAt() == null) {
+            c.setUnsubscribedAt(LocalDateTime.now());
+            contactRepository.save(c);
+        }
+    }
+
     private void recordStage(CrmContact c, CrmStage to, Integer actorUserId) {
         stageEventRepository.save(CrmStageEvent.builder()
                 .contactId(c.getId()).fromStage(c.getStage()).toStage(to).actorUserId(actorUserId).build());
@@ -197,6 +207,17 @@ public class CrmContactService {
                 trimOrNull(f.province()), f.minScore(), silentBefore, f.tag() == null ? null : normalizeTag(f.tag()), q);
         Page<CrmContact> result = contactRepository.findAll(spec,
                 PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "updatedAt")));
+        return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
+                safePage, safeSize, result.getTotalElements());
+    }
+
+    /** Khách đến hạn liên hệ lại, hẹn cũ nhất trước (quá hạn lâu nhất lên đầu). */
+    @Transactional(readOnly = true)
+    public PageResult<ContactSummary> followUps(Integer ownerId, int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safePage = Math.max(page, 0);
+        Page<CrmContact> result = contactRepository.findAll(CrmContactSpecs.followUpDue(LocalDateTime.now(), ownerId),
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "nextFollowUpAt")));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
                 safePage, safeSize, result.getTotalElements());
     }

@@ -54,6 +54,35 @@ public final class CrmContactSpecs {
         };
     }
 
+    /**
+     * Khách đến hạn liên hệ lại: có hẹn, hẹn đã tới (hoặc quá hạn) và chưa chốt/mất.
+     *
+     * @param ownerId chỉ lấy khách của người này; null = mọi khách
+     */
+    public static Specification<CrmContact> followUpDue(LocalDateTime now, Integer ownerId) {
+        return (root, query, cb) -> {
+            List<Predicate> all = new ArrayList<>();
+            all.add(cb.isNotNull(root.get("nextFollowUpAt")));
+            all.add(cb.lessThanOrEqualTo(root.<LocalDateTime>get("nextFollowUpAt"), now));
+            all.add(cb.not(root.get("stage").in(CrmStage.WON, CrmStage.LOST)));
+            if (ownerId != null) all.add(cb.equal(root.get("ownerUserId"), ownerId));
+            return cb.and(all.toArray(new Predicate[0]));
+        };
+    }
+
+    /** Khách đã huỷ đăng ký, bị bounce hoặc đã báo spam — tuyệt đối không gửi chiến dịch. */
+    public static Specification<CrmContact> blockedFromCampaigns() {
+        return (root, query, cb) -> cb.or(
+                cb.isNotNull(root.get("unsubscribedAt")),
+                cb.isNotNull(root.get("bouncedAt")),
+                cb.isNotNull(root.get("complainedAt")));
+    }
+
+    /** Khách mang tag này chưa đồng ý nhận bản tin (xem {@code CrmInquiryService}). */
+    public static Specification<CrmContact> withoutNewsletterConsent(String tag) {
+        return (root, query, cb) -> cb.isMember(tag, root.<java.util.Set<String>>get("tags"));
+    }
+
     /** Người dùng gõ % hoặc _ thì tìm đúng ký tự đó, không phải ký tự đại diện. */
     static String escapeLike(String s) {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");

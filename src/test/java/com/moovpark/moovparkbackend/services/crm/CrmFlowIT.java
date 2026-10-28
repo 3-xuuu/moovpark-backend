@@ -435,4 +435,62 @@ class CrmFlowIT {
                 new CrmContactService.Filter(null, null, null, false, null, null, null, null, null), 0, 1000).size(),
                 "kích thước trang bị chặn ở 100");
     }
+
+    @Test
+    @DisplayName("Cần theo dõi: chỉ khách của tôi, đã tới hạn, chưa chốt/mất; liên hệ xong thì hẹn quá hạn tự xoá, hẹn tương lai giữ")
+    void followUpQueue() {
+        User sales = salesUser();
+        User other = salesUser();
+        CrmContact due = newContact(freshEmail());
+        CrmContact future = newContact(freshEmail());
+        CrmContact won = newContact(freshEmail());
+        CrmContact notMine = newContact(freshEmail());
+        for (CrmContact c : new CrmContact[]{due, future, won}) contactService.assignOwner(c.getId(), sales.getId());
+        contactService.assignOwner(notMine.getId(), other.getId());
+        due = setFollowUp(due, LocalDateTime.now().minusDays(2));
+        future = setFollowUp(future, LocalDateTime.now().plusDays(2));
+        won = setFollowUp(won, LocalDateTime.now().minusDays(1));
+        notMine = setFollowUp(notMine, LocalDateTime.now().minusDays(1));
+        contactService.changeStage(won.getId(), new ChangeStage(CrmStage.WON, null), sales.getId());
+
+        Set<Integer> mine = contactService.followUps(sales.getId(), 0, 100).items().stream()
+                .map(com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary::id)
+                .collect(java.util.stream.Collectors.toSet());
+
+        assertEquals(Set.of(due.getId()), mine);
+
+        activityService.addNote(due.getId(), new AddNote(CrmNoteType.CALL, "đã gọi", null, null), sales.getId());
+        assertNull(contactRepository.findById(due.getId()).orElseThrow().getNextFollowUpAt(), "hẹn quá hạn được xoá sau khi liên hệ");
+        activityService.addNote(future.getId(), new AddNote(CrmNoteType.CALL, "gọi sớm", null, null), sales.getId());
+        assertNotNull(contactRepository.findById(future.getId()).orElseThrow().getNextFollowUpAt(), "hẹn tương lai giữ nguyên");
+        assertTrue(contactService.followUps(sales.getId(), 0, 100).items().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Việc của tôi: chỉ việc chưa xong của đúng người, hạn gần nhất trước, kèm tên khách")
+    void openTasksPerAssignee() {
+        User sales = salesUser();
+        User other = salesUser();
+        CrmContact c = newContact(freshEmail());
+        var soon = activityService.createTask(c.getId(),
+                new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask("Gọi lại", LocalDateTime.now().plusHours(1), sales.getId()), 1);
+        var later = activityService.createTask(c.getId(),
+                new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask("Gửi báo giá", LocalDateTime.now().plusDays(1), sales.getId()), 1);
+        activityService.createTask(c.getId(),
+                new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask("Việc người khác", LocalDateTime.now().plusHours(2), other.getId()), 1);
+        var done = activityService.createTask(c.getId(),
+                new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask("Đã xong", LocalDateTime.now().plusHours(3), sales.getId()), 1);
+        activityService.completeTask(done.id());
+
+        var tasks = activityService.openTasks(sales.getId());
+
+        assertEquals(java.util.List.of(soon.id(), later.id()), tasks.stream().map(t -> t.taskId()).toList());
+        assertEquals(c.getCenterName(), tasks.get(0).centerName());
+    }
+
+    private CrmContact setFollowUp(CrmContact c, LocalDateTime at) {
+        CrmContact fresh = contactRepository.findById(c.getId()).orElseThrow();
+        fresh.setNextFollowUpAt(at);
+        return contactRepository.save(fresh);
+    }
 }

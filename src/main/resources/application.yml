@@ -163,6 +163,10 @@ app:
       campaign-from: ${APP_CRM_FROM_CAMPAIGN:MoovPark <news@news.moovpark.com>}
       # Khach bam Reply -> r+<token>@reply-domain (MX cua subdomain nay tro Resend, khong dung MX moovpark.com).
       reply-domain: ${APP_CRM_REPLY_DOMAIN:reply.moovpark.com}
+      # Link huy dang ky trong thu chien dich tro ve URL CONG KHAI cua backend (khach bam tu hop thu cua ho).
+      public-base-url: ${APP_CRM_PUBLIC_BASE_URL:http://localhost:8080}
+      # Khoa ky token huy dang ky. KHONG co mac dinh: thieu thi chien dich bi tu choi. Sinh: openssl rand -base64 32
+      unsubscribe-secret: ${CRM_UNSUBSCRIBE_SECRET:}
       outbox-enabled: true
       outbox-delay-ms: 15000
       outbox-batch-size: 20

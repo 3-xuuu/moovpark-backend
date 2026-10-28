@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.NoteView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.SyncResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskWithContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
@@ -87,6 +88,24 @@ public class AdminCrmContactController {
         var filter = new CrmContactService.Filter(stage, source, effectiveOwner, unassigned, province, minScore,
                 silentDays, tag, q);
         return ResponseEntity.ok(contactService.search(filter, page, size));
+    }
+
+    @Operation(summary = "[CRM] Khách đến hạn liên hệ lại (mine = chỉ khách của tôi)")
+    @PreAuthorize(ALL_CRM)
+    @GetMapping("/follow-ups")
+    public ResponseEntity<PageResult<ContactSummary>> followUps(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "true") boolean mine,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        return ResponseEntity.ok(contactService.followUps(mine ? user.getId() : null, page, size));
+    }
+
+    @Operation(summary = "[SALES] Việc chưa xong của tôi")
+    @PreAuthorize(SALES)
+    @GetMapping("/tasks")
+    public ResponseEntity<List<TaskWithContact>> myTasks(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(activityService.openTasks(user.getId()));
     }
 
     @Operation(summary = "[CRM] Thêm khách thủ công")

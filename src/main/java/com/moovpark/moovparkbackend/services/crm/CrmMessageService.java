@@ -57,6 +57,7 @@ public class CrmMessageService {
     private final CrmTemplateRepository templateRepository;
     private final CrmTemplateRenderer renderer;
     private final MailGateway mailGateway;
+    private final UnsubscribeTokenService unsubscribeTokens;
     private final TransactionTemplate tx;
     private final SecureRandom random = new SecureRandom();
 
@@ -68,6 +69,7 @@ public class CrmMessageService {
     public CrmMessageService(CrmContactService contactService, CrmContactRepository contactRepository,
                              CrmMessageRepository messageRepository, CrmTemplateRepository templateRepository,
                              CrmTemplateRenderer renderer, MailGateway mailGateway,
+                             UnsubscribeTokenService unsubscribeTokens,
                              PlatformTransactionManager transactionManager,
                              @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom,
                              @Value("${app.crm.mail.reply-domain}") String replyDomain,
@@ -79,6 +81,7 @@ public class CrmMessageService {
         this.templateRepository = templateRepository;
         this.renderer = renderer;
         this.mailGateway = mailGateway;
+        this.unsubscribeTokens = unsubscribeTokens;
         this.tx = new TransactionTemplate(transactionManager);
         this.oneToOneFrom = oneToOneFrom;
         this.replyDomain = replyDomain;
@@ -112,7 +115,12 @@ public class CrmMessageService {
                     .sentByUserId(actorUserId)
                     .build());
 
-            contact.setLastActivityAt(LocalDateTime.now());
+            LocalDateTime now = LocalDateTime.now();
+            contact.setLastActivityAt(now);
+            // Gửi thư cho khách là một lần liên hệ: hẹn quá hạn coi như đã xử lý.
+            if (contact.getNextFollowUpAt() != null && !contact.getNextFollowUpAt().isAfter(now)) {
+                contact.setNextFollowUpAt(null);
+            }
             contactService.markContactedIfNew(contact, actorUserId);
             contactRepository.save(contact);
             return new MessageQueued(message.getId(), message.getStatus());
@@ -163,10 +171,26 @@ public class CrmMessageService {
         Prepared prepared = tx.execute(s -> {
             CrmMessage m = messageRepository.findById(id).orElseThrow();
             CrmContact c = contactService.require(m.getContactId());
+            Map<String, String> headers = Map.of();
+            if (m.getCampaignId() != null) {
+                // Kiểm tra LẠI lúc gửi: khách có thể huỷ đăng ký hay bị bounce sau khi chiến dịch đã xếp hàng.
+                // Người đã huỷ thì không bao giờ được gửi tiếp (Gmail/Yahoo và NĐ 91/2020).
+                if (!c.canReceiveCampaign()) {
+                    m.setStatus(CrmMessageStatus.FAILED);
+                    m.setNextAttemptAt(null);
+                    m.setLastError("Khách đã huỷ đăng ký hoặc bị chặn trước khi gửi");
+                    messageRepository.save(m);
+                    return null;
+                }
+                // RFC 8058: nút "Huỷ đăng ký" một chạm của Gmail/Yahoo gọi POST vào đúng link này.
+                headers = Map.of("List-Unsubscribe", "<" + unsubscribeTokens.url(c.getId()) + ">",
+                        "List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+            }
             return new Prepared(new OutboundMail("crm-msg-" + m.getId(), m.getFromAddress(), c.getEmail(),
                     "r+" + m.getReplyToken() + "@" + replyDomain, m.getSubject(), m.getHtml(), m.getTextBody(),
-                    Map.of(), Map.of("crm_message_id", String.valueOf(m.getId()))), m.getAttempts());
+                    headers, Map.of("crm_message_id", String.valueOf(m.getId()))), m.getAttempts());
         });
+        if (prepared == null) return false;
 
         try {
             MailGateway.SendResult result = mailGateway.send(prepared.mail());

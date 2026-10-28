@@ -21,6 +21,8 @@ public class Endpoints {
             //   KidsmoovController). Chức năng chuyển sang GET /api/partners/active.
             //   Whitelist trỏ vào path không còn handler → chỉ gây nhiễu.
             "/api/public/tenants/**",
+            // Trang xác nhận huỷ đăng ký chiến dịch CRM (GET chỉ hiện nút, không huỷ). Xem CrmUnsubscribeController.
+            "/api/public/crm/unsubscribe",
             "/api/public/certificates/**", // tra cứu chứng chỉ theo mã (L4) — chỉ tên, khoá, ngày, trung tâm
             "/api/public/report-cards/**", // tra cứu chữ ký và dấu vân tay; không trả điểm/nhận xét
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
@@ -101,6 +103,8 @@ public class Endpoints {
             // Webhook Resend → CRM email: Resend gọi server-to-server nên không có JWT. Bảo mật = chữ ký
             // Svix (svix-id/timestamp/signature) kiểm trong CrmWebhookController, thiếu secret thì từ chối hết.
             "/api/public/webhooks/resend",
+            // Huỷ đăng ký chiến dịch CRM: công khai (khách bấm từ thư), bảo mật bằng token HMAC trong link.
+            "/api/public/crm/unsubscribe",
             "/api/auth/token",
             "/api/auth/token/refresh",
             "/api/auth/token/revoke",

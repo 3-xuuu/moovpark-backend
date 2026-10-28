@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.NoteView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskWithContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -67,6 +68,9 @@ public class CrmActivityService {
         }
         if (request.nextFollowUpAt() != null) {
             contact.setNextFollowUpAt(request.nextFollowUpAt());
+        } else if (request.type() != CrmNoteType.NOTE) {
+            // Đã liên hệ thật mà không hẹn lại: hẹn cũ đã quá hạn thì coi như xong, kẻo khách nằm mãi trong "cần theo dõi".
+            clearDueFollowUp(contact, now);
         }
         // Ghi chú thường (NOTE) không phải là liên hệ khách, nên không đẩy giai đoạn.
         if (request.type() != CrmNoteType.NOTE) {
@@ -74,6 +78,26 @@ public class CrmActivityService {
         }
         contactRepository.save(contact);
         return toView(note);
+    }
+
+    /** Xoá hẹn liên hệ lại nếu đã tới hạn. Hẹn còn ở tương lai thì giữ nguyên. */
+    void clearDueFollowUp(CrmContact contact, LocalDateTime now) {
+        if (contact.getNextFollowUpAt() != null && !contact.getNextFollowUpAt().isAfter(now)) {
+            contact.setNextFollowUpAt(null);
+        }
+    }
+
+    /** Việc chưa xong của một người, hạn gần nhất trước. */
+    @Transactional(readOnly = true)
+    public List<TaskWithContact> openTasks(Integer assigneeUserId) {
+        List<CrmTask> tasks = taskRepository.findByAssigneeUserIdAndDoneAtIsNullOrderByDueAtAsc(assigneeUserId);
+        var contacts = contactRepository.findAllById(tasks.stream().map(CrmTask::getContactId).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(CrmContact::getId, c -> c));
+        return tasks.stream().map(t -> {
+            CrmContact c = contacts.get(t.getContactId());
+            return new TaskWithContact(t.getId(), t.getContactId(), c == null ? null : c.getCenterName(),
+                    c == null ? null : c.getContactName(), t.getTitle(), t.getDueAt());
+        }).toList();
     }
 
     @Transactional

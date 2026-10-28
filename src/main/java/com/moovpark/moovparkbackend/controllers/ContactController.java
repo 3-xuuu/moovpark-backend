@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.crm.CrmInquiryService;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,6 +25,7 @@ import java.util.Map;
 public class ContactController {
 
     private final EmailService emailService;
+    private final CrmInquiryService crmInquiryService;
 
     public record ContactRequest(
             @NotBlank(message = "fullName is required") String fullName,
@@ -54,6 +56,7 @@ public class ContactController {
                             + EmailLayout.callout(EmailLayout.esc(request.message()).replace("\n", "<br>")));
 
             emailService.sendEmail(adminEmail, subject, html);
+            saveToCrm(request);
 
             return ResponseEntity.ok(Map.of(
                     "success", true,
@@ -65,6 +68,19 @@ public class ContactController {
                     "success", false,
                     "message", "An error occurred while submitting your message. Please try again later."
             ));
+        }
+    }
+
+    /**
+     * Lưu khách vào CRM. Lỗi ở đây KHÔNG được làm hỏng form: khách đã được báo qua email vào contact@,
+     * CRM chỉ là bản sao để sales theo dõi. Không ghi email vào log.
+     */
+    private void saveToCrm(ContactRequest request) {
+        try {
+            crmInquiryService.recordWebInquiry(request.fullName(), request.email(), request.country(),
+                    request.company(), request.inquiryType(), request.message());
+        } catch (Exception ex) {
+            log.warn("Contact form saved to inbox but not to CRM: {}", ex.getClass().getSimpleName());
         }
     }
 }

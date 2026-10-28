@@ -30,7 +30,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CrmAccessIT extends RoleAuditTestSupport {
 
     @Autowired CrmContactService crmContactService;
+    @Autowired com.moovpark.moovparkbackend.services.crm.UnsubscribeTokenService unsubscribeTokens;
     @Autowired CrmContactRepository crmContactRepository;
+    @Autowired com.moovpark.moovparkbackend.repositories.CrmMessageRepository crmMessageRepository;
 
     private User admin() { return user("crm-admin", UserRole.SYSTEM_ADMIN); }
     private User sysSales() { return user("crm-sales", UserRole.SYSTEM_SALES); }
@@ -153,5 +155,70 @@ class CrmAccessIT extends RoleAuditTestSupport {
 
         User created = userRepository.findByEmail(email).orElseThrow();
         org.junit.jupiter.api.Assertions.assertEquals(Set.of(UserRole.SYSTEM_MARKETING), created.getRoles());
+    }
+
+    @Test
+    @DisplayName("Form liên hệ website: khách vào CRM kèm câu hỏi, gắn tag chưa đồng ý nhận bản tin; gửi lại không tạo trùng")
+    void contactFormFeedsCrm() throws Exception {
+        String email = "form-" + uid() + "@example.com";
+        String body = "{\"fullName\":\"Chị Hoa\",\"email\":\"" + email + "\",\"country\":\"VN\","
+                + "\"company\":\"Trung tâm Hoa Sen\",\"inquiryType\":\"Demo\",\"message\":\"Cho em xin báo giá\"}";
+
+        mockMvc.perform(json(post("/api/contact"), body)).andExpect(status().isOk());
+        mockMvc.perform(json(post("/api/contact"), body)).andExpect(status().isOk());
+
+        CrmContact c = crmContactRepository.findByEmail(email).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(CrmSource.WEB_CONTACT, c.getSource());
+        org.junit.jupiter.api.Assertions.assertEquals("Trung tâm Hoa Sen", c.getCenterName());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                crmContactService.detail(c.getId()).tags().contains("chua-dong-y-ban-tin"));
+        long inbound = crmMessageRepository.findByContactIdOrderByCreatedAtDesc(c.getId()).size();
+        org.junit.jupiter.api.Assertions.assertEquals(2, inbound, "mỗi lần gửi form là một thư đến trong hồ sơ");
+    }
+
+    @Test
+    @DisplayName("Form liên hệ vẫn trả 200 dù email không hợp lệ cho CRM (CRM lỗi không làm hỏng form)")
+    void contactFormSurvivesCrmFailure() throws Exception {
+        String body = "{\"fullName\":\"A\",\"email\":\"khong-hop-le\",\"country\":\"VN\","
+                + "\"inquiryType\":\"Demo\",\"message\":\"hi\"}";
+
+        mockMvc.perform(json(post("/api/contact"), body)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Huỷ đăng ký công khai: GET chỉ hiện trang xác nhận, POST mới huỷ, token sai bị 400")
+    void unsubscribeIsPublicAndNeedsPost() throws Exception {
+        CrmContact c = contact();
+        String token = unsubscribeTokens.sign(c.getId());
+
+        mockMvc.perform(get("/api/public/crm/unsubscribe").param("t", token))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
+                        org.hamcrest.Matchers.containsString("<form method=\"post\"")));
+        org.junit.jupiter.api.Assertions.assertNull(
+                crmContactRepository.findById(c.getId()).orElseThrow().getUnsubscribedAt(), "GET không được huỷ (máy quét link tự mở)");
+
+        mockMvc.perform(post("/api/public/crm/unsubscribe").param("t", token)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/public/crm/unsubscribe").param("t", token)).andExpect(status().isOk());
+        org.junit.jupiter.api.Assertions.assertNotNull(crmContactRepository.findById(c.getId()).orElseThrow().getUnsubscribedAt());
+
+        mockMvc.perform(post("/api/public/crm/unsubscribe").param("t", "gia.mao")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/public/crm/unsubscribe").param("t", "gia.mao")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Chiến dịch: marketing và admin tạo được, sales bị 403; sales vẫn xem được danh sách")
+    void campaignPermissions() throws Exception {
+        String preview = "{\"templateId\":1,\"filter\":{}}";
+
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/preview"), preview).header("Authorization", bearer(sysSales())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/crm/campaigns/1/cancel").header("Authorization", bearer(sysSales())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/crm/campaigns").header("Authorization", bearer(sysSales())))
+                .andExpect(status().isOk());
+        // Marketing qua được cổng quyền; template 1 không tồn tại nên nhận 404 — khác hẳn 403.
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/preview"), preview).header("Authorization", bearer(sysMarketing())))
+                .andExpect(status().isNotFound());
     }
 }

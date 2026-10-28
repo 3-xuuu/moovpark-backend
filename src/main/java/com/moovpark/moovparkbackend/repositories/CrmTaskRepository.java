@@ -8,4 +8,6 @@ import java.util.List;
 public interface CrmTaskRepository extends JpaRepository<CrmTask, Integer> {
 
     List<CrmTask> findByContactIdOrderByDueAtAsc(Integer contactId);
+
+    List<CrmTask> findByAssigneeUserIdAndDoneAtIsNullOrderByDueAtAsc(Integer assigneeUserId);
 }
