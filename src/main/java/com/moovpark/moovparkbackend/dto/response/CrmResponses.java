@@ -89,4 +89,19 @@ public final class CrmResponses {
 
     public record CampaignView(Integer id, String name, Integer templateId, CrmCampaignStatus status,
                                LocalDateTime createdAt, LocalDateTime queuedAt, CampaignStats stats) {}
+
+    /**
+     * Sức khoẻ gửi thư chiến dịch trong 7 ngày gần nhất. {@code paused = true}: chiến dịch tạm dừng gửi vì tỷ lệ bounce hoặc
+     * khiếu nại vượt ngưỡng an toàn (thấp hơn ngưỡng khoá tài khoản của Resend). {@code reason}: BOUNCE_RATE,
+     * COMPLAINT_RATE hoặc BOUNCE_AND_COMPLAINT; null khi không tạm dừng.
+     */
+    public record DeliverabilityHealth(long sent, long bounced, long complained, double bounceRate, double complaintRate,
+                                       double bounceRateMax, double complaintRateMax, boolean paused, String reason) {}
+
+    /** Bộ lọc danh sách khách đã lưu của một người dùng. */
+    public record SavedViewItem(Integer id, String name, SavedFilter filter) {}
+
+    /** Hình dạng bộ lọc lưu được — khớp các ô lọc trên màn danh sách khách. Mọi trường tuỳ chọn. */
+    public record SavedFilter(String q, CrmStage stage, CrmSource source, String province, String tag,
+                              Boolean mine, Boolean unassigned, Boolean silent) {}
 }

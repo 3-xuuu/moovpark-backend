@@ -58,6 +58,7 @@ public class CrmMessageService {
     private final CrmTemplateRenderer renderer;
     private final MailGateway mailGateway;
     private final UnsubscribeTokenService unsubscribeTokens;
+    private final CrmDeliverabilityGuard deliverabilityGuard;
     private final TransactionTemplate tx;
     private final SecureRandom random = new SecureRandom();
 
@@ -69,7 +70,7 @@ public class CrmMessageService {
     public CrmMessageService(CrmContactService contactService, CrmContactRepository contactRepository,
                              CrmMessageRepository messageRepository, CrmTemplateRepository templateRepository,
                              CrmTemplateRenderer renderer, MailGateway mailGateway,
-                             UnsubscribeTokenService unsubscribeTokens,
+                             UnsubscribeTokenService unsubscribeTokens, CrmDeliverabilityGuard deliverabilityGuard,
                              PlatformTransactionManager transactionManager,
                              @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom,
                              @Value("${app.crm.mail.reply-domain}") String replyDomain,
@@ -82,6 +83,7 @@ public class CrmMessageService {
         this.renderer = renderer;
         this.mailGateway = mailGateway;
         this.unsubscribeTokens = unsubscribeTokens;
+        this.deliverabilityGuard = deliverabilityGuard;
         this.tx = new TransactionTemplate(transactionManager);
         this.oneToOneFrom = oneToOneFrom;
         this.replyDomain = replyDomain;
@@ -147,7 +149,10 @@ public class CrmMessageService {
     /** Gửi các thư đến hạn. Trả về số thư gửi thành công. Gọi bởi {@code CrmOutboxJob}; test gọi trực tiếp. */
     public int processOutbox() {
         LocalDateTime now = LocalDateTime.now();
-        List<Integer> due = messageRepository.findDueIds(now, PageRequest.of(0, batchSize));
+        // Cầu dao: tỷ lệ bounce/khiếu nại cao thì CHỈ thư chiến dịch bị giữ lại; thư 1-1 vẫn đi bình thường.
+        List<Integer> due = deliverabilityGuard.campaignSendingAllowed()
+                ? messageRepository.findDueIds(now, PageRequest.of(0, batchSize))
+                : messageRepository.findDueOneToOneIds(now, PageRequest.of(0, batchSize));
         int sent = 0;
         for (Integer id : due) {
             try {

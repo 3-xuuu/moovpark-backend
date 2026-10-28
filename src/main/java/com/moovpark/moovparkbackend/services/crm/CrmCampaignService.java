@@ -65,6 +65,10 @@ public class CrmCampaignService {
     @Value("${app.crm.mail.campaign-from}")
     private String campaignFrom;
 
+    /** Tên công ty + địa chỉ in ở chân mọi thư chiến dịch. Resend yêu cầu; để trống thì không tạo được chiến dịch. */
+    @Value("${app.crm.mail.sender-identity:}")
+    private String senderIdentity;
+
     // ───────────────────────── xem trước ─────────────────────────
 
     @Transactional(readOnly = true)
@@ -88,6 +92,10 @@ public class CrmCampaignService {
 
     @Transactional
     public CampaignView create(CreateCampaign request, Integer actorUserId) {
+        if (senderIdentity == null || senderIdentity.isBlank()) {
+            throw new BusinessException("CRM_CAMPAIGN_NOT_CONFIGURED",
+                    "Chưa cấu hình tên và địa chỉ công ty (APP_CRM_SENDER_IDENTITY) để in ở chân thư chiến dịch");
+        }
         CrmTemplate template = requireCampaignTemplate(request.templateId());
         List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(baseSpec(request.filter())),
                 PageRequest.of(0, MAX_RECIPIENTS + 1)).getContent();
@@ -113,7 +121,7 @@ public class CrmCampaignService {
         List<CrmMessage> messages = new ArrayList<>(recipients.size());
         for (CrmContact c : recipients) {
             // Mỗi khách một token huỷ đăng ký riêng, ghi sẵn vào chân thư lúc xếp hàng.
-            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId()));
+            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId()), senderIdentity);
             messages.add(CrmMessage.builder()
                     .contactId(c.getId()).campaignId(campaign.getId()).templateId(template.getId())
                     .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.QUEUED)

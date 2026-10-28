@@ -4,8 +4,10 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateCampaign;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewCampaign;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignPreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.DeliverabilityHealth;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.crm.CrmCampaignService;
+import com.moovpark.moovparkbackend.services.crm.CrmDeliverabilityGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,12 +39,20 @@ public class AdminCrmCampaignController {
     private static final String MARKETING = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_MARKETING')";
 
     private final CrmCampaignService campaignService;
+    private final CrmDeliverabilityGuard deliverabilityGuard;
 
     @Operation(summary = "[CRM] Danh sách chiến dịch gần đây kèm số liệu")
     @PreAuthorize(ALL_CRM)
     @GetMapping
     public ResponseEntity<List<CampaignView>> list() {
         return ResponseEntity.ok(campaignService.list());
+    }
+
+    @Operation(summary = "[CRM] Tỷ lệ bounce/khiếu nại 7 ngày và chiến dịch có đang bị tạm dừng không")
+    @PreAuthorize(ALL_CRM)
+    @GetMapping("/health")
+    public ResponseEntity<DeliverabilityHealth> health() {
+        return ResponseEntity.ok(deliverabilityGuard.health());
     }
 
     @Operation(summary = "[CRM] Chi tiết và số liệu một chiến dịch")
