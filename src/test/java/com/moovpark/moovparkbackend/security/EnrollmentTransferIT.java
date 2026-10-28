@@ -73,8 +73,12 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
             return JSON.readTree(body(response)).get("quoteHash").asText();
         }
         org.springframework.test.web.servlet.MvcResult execute(String hash,User caller) throws Exception {
+            return executeWith(hash,caller,"\"paymentMethod\":\"CASH\"");
+        }
+        /** {@code payment} is the JSON fragment with the payment fields, e.g. {@code "paymentMethod":"CASH"}. */
+        org.springframework.test.web.servlet.MvcResult executeWith(String hash,User caller,String payment) throws Exception {
             String json="{\"studentId\":"+child.getId()+",\"fromClassId\":"+from.getId()+",\"toClassId\":"+to.getId()
-                    +",\"tuitionPlanId\":"+plan.getId()+",\"quoteHash\":\""+hash+"\",\"paymentMethod\":\"CASH\",\"reason\":\"New schedule\"}";
+                    +",\"tuitionPlanId\":"+plan.getId()+",\"quoteHash\":\""+hash+"\","+payment+",\"reason\":\"New schedule\"}";
             return mockMvc.perform(post("/api/partner/enrollments/transfer").header("Authorization",bearer(caller))
                     .contentType(MediaType.APPLICATION_JSON).content(json)).andReturn();
         }
@@ -96,11 +100,25 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
         final TuitionPlan plan;
         final String hash;
         NextTransfer() throws Exception {
-            setup=new Setup("50000");
-            assertThat(setup.execute(setup.quote(),setup.owner).getResponse().getStatus()).isEqualTo(200);
+            this("50000","100000",null);
+        }
+        /**
+         * A non-null {@code firstBankReference} makes the first transfer a bank transfer into the root's only account; it only
+         * leaves a receipt when {@code firstUnit} prices above the 100000 the source sessions were bought at.
+         */
+        NextTransfer(String firstUnit,String secondUnit,String firstBankReference) throws Exception {
+            setup=new Setup(firstUnit);
+            if (firstBankReference==null) {
+                assertThat(setup.execute(setup.quote(),setup.owner).getResponse().getStatus()).isEqualTo(200);
+            } else {
+                setup.root.setBankAccounts(new java.util.ArrayList<>(List.of(new BankAccount("0011","VCB","ROOT",null,true,"970436"))));
+                partnerRepository.save(setup.root);
+                var first=setup.executeWith(setup.quote(),setup.owner,bank(0,firstBankReference));
+                assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
+            }
             destination=classOf(setup.root);
             plan=plans.save(TuitionPlan.builder().partnerId(setup.root.getId()).name("Credit destination "+uid())
-                    .chargeType(TuitionChargeType.PER_SESSION).pricePerSession(new BigDecimal("100000"))
+                    .chargeType(TuitionChargeType.PER_SESSION).pricePerSession(new BigDecimal(secondUnit))
                     .currencyCode("VND").effectiveFrom(LocalDateTime.now()).build());
             links.save(ClassTuitionPlan.builder().classId(destination.getId()).tuitionPlanId(plan.getId()).build());
             var response=mockMvc.perform(get("/api/partner/enrollments/transfer-preview")
@@ -111,8 +129,11 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
             hash=JSON.readTree(body(response)).get("quoteHash").asText();
         }
         org.springframework.test.web.servlet.MvcResult pay(User caller,String method) throws Exception {
+            return payWith(caller,"\"paymentMethod\":\""+method+"\"");
+        }
+        org.springframework.test.web.servlet.MvcResult payWith(User caller,String payment) throws Exception {
             String json="{\"studentId\":"+setup.child.getId()+",\"fromClassId\":"+setup.to.getId()+",\"toClassId\":"+destination.getId()
-                    +",\"tuitionPlanId\":"+plan.getId()+",\"quoteHash\":\""+hash+"\",\"paymentMethod\":\""+method+"\",\"reason\":\"Credit transfer\"}";
+                    +",\"tuitionPlanId\":"+plan.getId()+",\"quoteHash\":\""+hash+"\","+payment+",\"reason\":\"Credit transfer\"}";
             return mockMvc.perform(post("/api/partner/enrollments/transfer").header("Authorization",bearer(caller))
                     .contentType(MediaType.APPLICATION_JSON).content(json)).andReturn();
         }
@@ -166,6 +187,48 @@ class EnrollmentTransferIT extends RoleAuditTestSupport {
         assertThat(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(s.root.getId(),s.child.getId())).isEmpty();
         assertThat(transfers.findByRootTenantIdAndQuoteHash(s.root.getId(),hash)).isEmpty();
         assertThat(s.execute(hash,s.owner).getResponse().getStatus()).isEqualTo(200);
+    }
+    private static String bank(int index,String reference) {
+        return "\"paymentMethod\":\"BANK_TRANSFER\",\"bankAccountIndex\":"+index+",\"paymentReference\":\""+reference+"\"";
+    }
+    @Test void bankTransferRecordsAccountAndReferenceAndRejectsReuse() throws Exception {
+        String used="FT"+uid(),fresh="FT"+uid();
+        var next=new NextTransfer("150000","300000",used);var s=next.setup;
+        assertThat(invoices.findAll()).filteredOn(i -> used.equals(i.getPaymentReference())).singleElement().satisfies(i -> {
+            assertThat(i.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.BANK_TRANSFER);
+            assertThat(i.getCustodianNodeId()).isEqualTo(s.root.getId());assertThat(i.getBankInfoSnapshot()).isNotNull();
+            assertThat(i.getEnrollmentTransferId()).isNotNull();
+        });
+        var reused=next.payWith(s.owner,bank(0,used));
+        assertThat(reused.getResponse().getStatus()).as(body(reused)).isEqualTo(400);
+        assertThat(body(reused)).contains("TRANSFER_PAYMENT_REFERENCE_USED");
+        assertThat(keys.findById(s.key.getId()).orElseThrow().getClassId()).isEqualTo(s.to.getId());
+        var response=next.payWith(s.owner,bank(0,fresh));
+        assertThat(response.getResponse().getStatus()).as(body(response)).isEqualTo(200);
+        var receipt=invoices.findById(JSON.readTree(body(response)).get("invoiceId").asInt()).orElseThrow();
+        assertThat(receipt.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.BANK_TRANSFER);
+        assertThat(receipt.getPaymentReference()).isEqualTo(fresh);assertThat(receipt.getCustodianNodeId()).isEqualTo(s.root.getId());
+        assertThat(receipt.getAmount()).isEqualByComparingTo("1200000");
+        assertThat(keys.findById(s.key.getId()).orElseThrow().getClassId()).isEqualTo(next.destination.getId());
+    }
+    @Test void invalidManualEvidenceChangesNothingThenCashStillWorks() throws Exception {
+        var next=new NextTransfer();var s=next.setup;
+        s.root.setBankAccounts(new java.util.ArrayList<>(List.of(new BankAccount("0011","VCB","ROOT",null,true,"970436"))));
+        partnerRepository.save(s.root);
+        String[][] rejected={
+                {"\"paymentMethod\":\"BANK_TRANSFER\"","TRANSFER_BANK_EVIDENCE_REQUIRED"},
+                {"\"paymentMethod\":\"BANK_TRANSFER\",\"bankAccountIndex\":0,\"paymentReference\":\"   \"","TRANSFER_BANK_EVIDENCE_REQUIRED"},
+                {bank(7,"FT"+uid()),"TRANSFER_BANK_INVALID"},
+                {bank(-1,"FT"+uid()),"TRANSFER_PAYMENT_EVIDENCE_INVALID"},
+                {bank(0,"X".repeat(201)),"size must be between 0 and 200"},
+                {"\"paymentMethod\":\"CASH\",\"bankAccountIndex\":0","TRANSFER_PAYMENT_EVIDENCE_INVALID"}};
+        for (var c:rejected) {
+            var response=next.payWith(s.owner,c[0]);
+            assertThat(response.getResponse().getStatus()).as(c[0]+" "+body(response)).isEqualTo(400);
+            assertThat(body(response)).contains(c[1]);
+        }
+        assertThat(keys.findById(s.key.getId()).orElseThrow().getClassId()).isEqualTo(s.to.getId());
+        assertThat(next.payWith(s.owner,"\"paymentMethod\":\"CASH\"").getResponse().getStatus()).isEqualTo(200);
     }
     @Test void concurrentSameCreditTransferUsesOneSettlement() throws Exception {
         var next=new NextTransfer();var pool=java.util.concurrent.Executors.newFixedThreadPool(2);

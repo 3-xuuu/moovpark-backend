@@ -103,6 +103,7 @@ public class EnrollmentTransferService {
             var account=accounts.lockAccount(request.studentId()).orElseThrow();
             if (!rootId.equals(account.getRootTenantId())) throw new BusinessException("Tuition credit tenant mismatch.");
         }
+        else assertManualEvidenceValid(request);
         // All transfers lock classes in the same order, before cards and enrollment rows.
         for (Integer id:new TreeSet<>(List.of(from.getId(),to.getId()))) {
             var locked=classes.findByIdForUpdate(id).orElseThrow();
@@ -243,6 +244,14 @@ public class EnrollmentTransferService {
                 value.remainingValue(),unit,cancellation?value.remainingValue():amounts.catalogValue(),
                 cancellation?value.remainingValue():amounts.destinationValue(),cancellation?BigDecimal.ZERO:amounts.difference(),currency,hash),
                 from,to,List.copyOf(live),value,agreed);
+    }
+
+    /** Same evidence limits as a mixed tuition payment. The 200-character reference limit is already enforced by {@code @Size} on the request DTO. */
+    private static void assertManualEvidenceValid(TransferRequest request) {
+        if (request.paymentMethod()==null) return;
+        if (request.bankAccountIndex()!=null && request.bankAccountIndex()<0
+                || request.paymentMethod()==InvoicePaymentMethod.CASH && request.bankAccountIndex()!=null)
+            throw new BusinessException("TRANSFER_PAYMENT_EVIDENCE_INVALID","Use a valid bank index; cash receipts do not use a bank account.");
     }
 
     private Invoice receipt(EnrollmentTransfer transfer,ClassEntity to,TransferRequest request,Integer actor,Integer collectingNode) {
