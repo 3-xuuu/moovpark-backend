@@ -167,6 +167,14 @@ app:
       public-base-url: ${APP_CRM_PUBLIC_BASE_URL:http://localhost:8080}
       # Khoa ky token huy dang ky. KHONG co mac dinh: thieu thi chien dich bi tu choi. Sinh: openssl rand -base64 32
       unsubscribe-secret: ${CRM_UNSUBSCRIBE_SECRET:}
+      # Ten cong ty + dia chi in o chan thu chien dich (Resend yeu cau). KHONG co mac dinh: thieu thi khong tao duoc chien dich.
+      sender-identity: ${APP_CRM_SENDER_IDENTITY:}
+      # Cau dao: dung CHIEN DICH khi ty le bounce/khieu nai gan nguong khoa tai khoan cua Resend (bounce 4%, khieu nai 0,08%).
+      guard:
+        enabled: true
+        bounce-rate-max: 0.03
+        complaint-rate-max: 0.0005
+        min-sample: 50
       outbox-enabled: true
       outbox-delay-ms: 15000
       outbox-batch-size: 20

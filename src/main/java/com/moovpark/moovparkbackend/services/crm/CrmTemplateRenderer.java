@@ -38,15 +38,25 @@ public class CrmTemplateRenderer {
      * @param unsubscribeUrl link huỷ đăng ký; bắt buộc với thư chiến dịch (Gmail/Yahoo và NĐ 91/2020), null với thư 1-1
      */
     public Rendered render(CrmTemplate template, CrmContact contact, String unsubscribeUrl) {
-        return render(template.getSubject(), template.getBodyMarkdown(), contact, unsubscribeUrl);
+        return render(template.getSubject(), template.getBodyMarkdown(), contact, unsubscribeUrl, null);
+    }
+
+    /** Thư chiến dịch: thêm dòng tên công ty + địa chỉ ở chân thư (điều kiện của Resend và luật thư quảng cáo). */
+    public Rendered render(CrmTemplate template, CrmContact contact, String unsubscribeUrl, String senderIdentity) {
+        return render(template.getSubject(), template.getBodyMarkdown(), contact, unsubscribeUrl, senderIdentity);
     }
 
     /** Dùng cho xem trước và cho thư soạn tay không qua template. */
     public Rendered render(String subject, String bodyMarkdown, CrmContact contact, String unsubscribeUrl) {
+        return render(subject, bodyMarkdown, contact, unsubscribeUrl, null);
+    }
+
+    private Rendered render(String subject, String bodyMarkdown, CrmContact contact, String unsubscribeUrl,
+                            String senderIdentity) {
         Node document = parser.parse(bodyMarkdown == null ? "" : bodyMarkdown);
         String body = substitute(htmlRenderer.render(document), contact, true);
 
-        String html = wrap(body, unsubscribeUrl);
+        String html = wrap(body, unsubscribeUrl, senderIdentity);
         return new Rendered(renderSubject(subject, contact), html, EmailLayout.toPlainText(html));
     }
 
@@ -64,12 +74,14 @@ public class CrmTemplateRenderer {
                 .replace(VAR_CONTACT, escapeValues ? EmailLayout.esc(name) : name);
     }
 
-    private String wrap(String body, String unsubscribeUrl) {
+    private String wrap(String body, String unsubscribeUrl, String senderIdentity) {
+        String identity = senderIdentity == null || senderIdentity.isBlank() ? ""
+                : "<br>" + EmailLayout.esc(senderIdentity.trim());
         String footer = unsubscribeUrl == null ? "" : """
                 <p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #e5e7eb;font-size:12px;line-height:1.6;color:#6b7280">
-                  Bạn nhận thư này vì đã để lại thông tin với MoovPark. <a href="%s" style="color:#6b7280">Huỷ đăng ký</a>
+                  Bạn nhận thư này vì đã để lại thông tin với MoovPark. <a href="%s" style="color:#6b7280">Huỷ đăng ký</a>%s
                 </p>
-                """.formatted(EmailLayout.esc(unsubscribeUrl).replace("\"", "&quot;"));
+                """.formatted(EmailLayout.esc(unsubscribeUrl).replace("\"", "&quot;"), identity);
 
         return """
                 <div style="margin:0;padding:24px 12px;background-color:#f1f3f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">

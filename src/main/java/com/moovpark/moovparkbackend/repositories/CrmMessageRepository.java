@@ -34,6 +34,26 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             """)
     List<Integer> findDueIds(@Param("now") LocalDateTime now, Pageable pageable);
 
+    /** Như {@link #findDueIds} nhưng bỏ thư chiến dịch — dùng khi chiến dịch đang bị tạm dừng vì tỷ lệ bounce/khiếu nại cao. */
+    @Query("""
+            SELECT m.id FROM CrmMessage m
+            WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND m.campaignId IS NULL
+              AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
+            ORDER BY m.createdAt ASC
+            """)
+    List<Integer> findDueOneToOneIds(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /** Số thư chiến dịch đã gửi từ mốc {@code since} có một trong các trạng thái đã cho. */
+    @Query("""
+            SELECT COUNT(m) FROM CrmMessage m
+            WHERE m.campaignId IS NOT NULL
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.sentAt >= :since
+              AND m.status IN :statuses
+            """)
+    long countCampaignMailSince(@Param("since") LocalDateTime since, @Param("statuses") java.util.Collection<CrmMessageStatus> statuses);
+
     /**
      * Giành quyền gửi một thư: chỉ một lần chạy thắng được dòng này (0 dòng = thư đã được lần chạy khác lấy).
      * WHY UPDATE có điều kiện thay vì đọc rồi ghi: hai node chạy job cùng lúc không gửi trùng một thư,

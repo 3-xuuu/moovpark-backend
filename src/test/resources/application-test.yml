@@ -67,3 +67,4 @@ app:
       # Khoá giả chỉ dùng cho test — token huỷ đăng ký cần khoá nên test chiến dịch phải có.
       unsubscribe-secret: test-only-unsubscribe-secret-not-for-production
       public-base-url: https://api.example.test
+      sender-identity: Cong ty MoovPark Test, 1 Duong Thu Nghiem, Ha Noi
