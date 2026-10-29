@@ -27,6 +27,7 @@ class TuitionCreditTopUpServiceTest {
     @Mock PartnerRepository partners;
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock FinanceSettingsService finance;
     @Mock TuitionCreditAccountRepository accounts; @Mock TuitionCreditEntryRepository credits;
+    @Mock TuitionCreditHoldService tuitionCreditHolds;
     @Mock TuitionPaymentIntentRepository intents; @Mock ManualPaymentProofRepository proofs;
     @Mock InvoiceRepository invoices; @Mock SessionLedgerService sessions; @Mock RevenueLedgerService revenue;
     @Mock jakarta.persistence.EntityManager entityManager;

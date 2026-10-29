@@ -30,6 +30,7 @@ import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
+import com.moovpark.moovparkbackend.services.TuitionCreditHoldService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
@@ -68,6 +69,7 @@ class TuitionChargeServiceImplTest {
     private RenewalOfferRepository renewalOfferRepository;
     private com.moovpark.moovparkbackend.services.TenantClock clock;
     private com.moovpark.moovparkbackend.services.CohortProration cohortProration;
+    private com.moovpark.moovparkbackend.services.TuitionCreditHoldService tuitionCreditHolds;
 
     private TuitionChargeServiceImpl service;
 
@@ -91,6 +93,7 @@ class TuitionChargeServiceImplTest {
         renewalOfferRepository = mock(RenewalOfferRepository.class);
         clock = mock(com.moovpark.moovparkbackend.services.TenantClock.class);
         cohortProration = mock(com.moovpark.moovparkbackend.services.CohortProration.class); // null = không theo buổi còn lại
+        tuitionCreditHolds = mock(com.moovpark.moovparkbackend.services.TuitionCreditHoldService.class);
         when(clock.today(any())).thenAnswer(inv -> java.time.LocalDate.now());
         when(clock.toServer(any(), any())).thenAnswer(inv -> inv.getArgument(1));
         // Mặc định caller = chủ trường (không giới hạn) — các test không liên quan tới
@@ -116,7 +119,7 @@ class TuitionChargeServiceImplTest {
                 mock(com.moovpark.moovparkbackend.services.NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 callerContextService, financeSettingsService,
-                renewalOfferRepository, clock, cohortProration);
+                renewalOfferRepository, clock, cohortProration, tuitionCreditHolds);
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -576,12 +579,80 @@ class TuitionChargeServiceImplTest {
         assertThat(intent.getStatus()).isEqualTo(TuitionPaymentIntentStatus.PAID);
     }
 
+    // ── applyOnlinePayment với hold tín dụng online (V119) ────────────────
+
+    private static TuitionCreditHoldService.Hold hold(long intentId, int chargeId, String status) {
+        return new TuitionCreditHoldService.Hold(intentId, chargeId, PARTNER_ID, 100, "VND",
+                BigDecimal.valueOf(300_000), "a".repeat(64), status,
+                LocalDateTime.now().plusMinutes(30), 7, List.of());
+    }
+
+    private TuitionPaymentIntent mixedIntent() {
+        var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PENDING)
+                .amount(BigDecimal.valueOf(700_000)).sourceRefId(1).gatewayPartnerId(42).build();
+        when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(dueCharge()));
+        return intent;
+    }
+
+    @Test
+    void applyOnlinePayment_holdConsumed_settlesMixedInvoiceWithCreditEvidence() {
+        var intent = mixedIntent();
+        var hold = hold(1L, 1, "ACTIVE");
+        when(tuitionCreditHolds.current(1L)).thenReturn(hold);
+        when(tuitionCreditHolds.consume(eq(intent), any(), eq(7))).thenReturn(hold);
+        var invoice = Invoice.builder().id(555).build();
+        when(registrationService.confirmChargePaymentMixed(any(), any(), any())).thenReturn(Optional.of(invoice));
+
+        assertThat(service.applyOnlinePayment(1L, 700_000L, "tx1", "PAYOS")).isTrue();
+
+        assertThat(intent.getStatus()).isEqualTo(TuitionPaymentIntentStatus.PAID);
+        // The credit path must not fall back to the cash-only invoice writer.
+        verify(registrationService, never()).confirmChargePayment(any(), any(), any(), any());
+    }
+
+    @Test
+    void applyOnlinePayment_mixedInvoiceMissing_throwsSoCreditRollsBack() {
+        var intent = mixedIntent();
+        var hold = hold(1L, 1, "ACTIVE");
+        when(tuitionCreditHolds.current(1L)).thenReturn(hold);
+        when(tuitionCreditHolds.consume(eq(intent), any(), eq(7))).thenReturn(hold);
+        when(registrationService.confirmChargePaymentMixed(any(), any(), any())).thenReturn(Optional.empty());
+
+        // Returning false would commit the credit debit with no invoice; the transaction must roll back instead.
+        assertThatThrownBy(() -> service.applyOnlinePayment(1L, 700_000L, "tx1", "PAYOS"))
+                .isInstanceOf(BusinessException.class);
+        assertThat(intent.getStatus()).isEqualTo(TuitionPaymentIntentStatus.PENDING);
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    @Test
+    void applyOnlinePayment_releasedHold_returnsFalseWithoutSettling() {
+        when(tuitionCreditHolds.current(1L)).thenReturn(hold(1L, 1, "RELEASED"));
+        mixedIntent();
+        when(tuitionCreditHolds.consume(any(), any(), any())).thenReturn(null);
+
+        assertThat(service.applyOnlinePayment(1L, 700_000L, "tx1", "PAYOS")).isFalse();
+        verify(registrationService, never()).confirmChargePaymentMixed(any(), any(), any());
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    @Test
+    void applyOnlinePayment_unknownProvider_keepsHoldActiveBeforeConsuming() {
+        mixedIntent();
+        when(tuitionCreditHolds.current(1L)).thenReturn(hold(1L, 1, "ACTIVE"));
+
+        assertThat(service.applyOnlinePayment(1L, 700_000L, "tx1", "SEPAY")).isFalse();
+        // Ordering matters: no credit may be debited before the invoice method is known.
+        verify(tuitionCreditHolds, never()).consume(any(), any(), any());
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
     /**
      * Mock gateway GIỮ NGUYÊN luật mặc định của interface: chỉ thu VND, quy đổi nguyên
      * đồng. Cố ý {@code thenCallRealMethod} thay vì stub cứng true/giá trị — hai hàm đó
      * chính là luật tiền đang test, stub cứng thì test chỉ còn kiểm tra chính cái stub.
-     */
-    private static TuitionPaymentGateway vndGateway() {
+     */    private static TuitionPaymentGateway vndGateway() {
         TuitionPaymentGateway g = mock(TuitionPaymentGateway.class);
         when(g.supportsCurrency(any())).thenCallRealMethod();
         when(g.toVendorAmount(any(), any())).thenCallRealMethod();

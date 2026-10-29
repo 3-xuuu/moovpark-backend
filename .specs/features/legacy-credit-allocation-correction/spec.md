@@ -69,12 +69,12 @@ whose evidence has not yet produced tuition-credit migration receipts.
 
 | Requirement ID | Story | Phase | Status |
 | --- | --- | --- | --- |
-| LCAC-01 | P1: immutable correction | Execute | Implementing |
-| LCAC-02 | P1: effective replay | Execute | Implementing |
-| LCAC-03 | P1: receipt guard | Execute | Implementing |
-| LCAC-04 | P1: validation and rollback | Execute | Implementing |
-| LCAC-05 | P1: idempotency and concurrency | Execute | Implementing |
-| LCAC-06 | P1: ledger immutability | Execute | Implementing |
+| LCAC-01 | P1: immutable correction | Execute | Implemented |
+| LCAC-02 | P1: effective replay | Execute | Implemented |
+| LCAC-03 | P1: receipt guard | Execute | Implemented |
+| LCAC-04 | P1: validation and rollback | Execute | Implemented |
+| LCAC-05 | P1: idempotency and concurrency | Execute | Implemented |
+| LCAC-06 | P1: ledger immutability | Execute | Implemented |
 
 **Coverage:** 6 total, 6 mapped to implementation, 0 unmapped.
 

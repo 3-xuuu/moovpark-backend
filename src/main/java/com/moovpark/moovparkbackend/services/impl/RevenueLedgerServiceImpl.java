@@ -77,6 +77,17 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
     // ──────────────────── REGISTRATION FEE ────────────────────
 
+    /**
+     * The part of a mixed tuition receipt that was not paid with credit still needs an audit trail:
+     * a counter method (CASH/BANK_TRANSFER) or a verified gateway transaction (PAYOS/VNPAY/STRIPE).
+     */
+    private static boolean hasMixedRemainderEvidence(Invoice invoice) {
+        var method = invoice.getPaymentMethod();
+        if (method == null || invoice.getCustodianNodeId() == null) return false;
+        if (method.isManual()) return invoice.getTuitionCreditPaymentHash() != null;
+        return invoice.getPaymentProvider() != null && invoice.getPaymentReference() != null;
+    }
+
     @Override
     @Transactional
     public void recordRegistrationRevenue(RegistrationRequest registration, Invoice invoice) {
@@ -105,8 +116,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             if (portions.isEmpty() || portions.stream().anyMatch(p -> p.getAmount().signum()>=0
                     || !java.util.Objects.equals(p.getStudentId(),registration.getStudentId())) || funded.compareTo(expected)!=0
                     || expected.signum()<=0 || expected.compareTo(gross)>0
-                    || expected.compareTo(gross)<0 && (invoice.getPaymentMethod()==null || !invoice.getPaymentMethod().isManual()
-                        || invoice.getCustodianNodeId()==null || invoice.getTuitionCreditPaymentHash()==null)) {
+                    || expected.compareTo(gross)<0 && !hasMixedRemainderEvidence(invoice)) {
                 throw new BusinessException("TUITION_CREDIT_FUNDING_MISMATCH","Credit funding does not match this tuition invoice.");
             }
             for (var portion:portions) {

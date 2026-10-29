@@ -27,6 +27,7 @@ public class TuitionCreditPaymentService {
     private final RegistrationService registrations;
     private final BankAccountService banks;
     private final InvoiceRepository invoices;
+    private final TuitionCreditHoldService holds;
 
     public record Result(Integer chargeId,Integer invoiceId,String status) {}
     /** What staff may pay with credit for one registration: the DUE charge and the student's balance in its currency. */
@@ -70,7 +71,7 @@ public class TuitionCreditPaymentService {
             throw new BusinessException("TUITION_PAYMENT_REFERENCE_USED","This bank reference has already settled a mixed tuition payment.");
         applyCredit(charge,student,request.creditAmount(),actor);
         var invoice=registrations.confirmChargePaymentMixed(charge,actor.getId(),new RegistrationService.MixedCreditEvidence(
-                request.creditAmount(),hash,request.paymentMethod(),custodian,snapshot,reference))
+                request.creditAmount(),hash,request.paymentMethod(),custodian,snapshot,reference,null))
                 .orElseThrow(() -> new BusinessException("TUITION_REGISTRATION_NOT_PAYABLE","The registration is no longer awaiting payment."));
         markPaid(charge,invoice);
         return new MixedResult(chargeId,invoice.getId(),"PAID",request.creditAmount(),request.collectedAmount(),charge.getCurrencyCode());
@@ -122,6 +123,9 @@ public class TuitionCreditPaymentService {
         for (var entry:credits.findByRootTenantIdAndStudentIdOrderByIdAsc(student.getRootTenantId(),student.getId())) {
             if (Objects.equals(entry.getCurrencyCode(),charge.getCurrencyCode())) available=available.add(entry.getAmount());
         }
+        // A pending online checkout has already reserved part of this credit.
+        for (var reserved:holds.activeHeldByCreditEntry(student.getRootTenantId(),student.getId(),charge.getCurrencyCode()).values())
+            available=available.subtract(reserved);
         return new Quote(charge.getId(),student.getId(),charge.getTotalAmount(),charge.getCurrencyCode(),available);
     }
 
@@ -154,7 +158,7 @@ public class TuitionCreditPaymentService {
         var account=accounts.lockAccount(student.getId()).orElseThrow();
         if (!Objects.equals(account.getRootTenantId(),root)) throw new BusinessException("Tuition credit tenant mismatch.");
         var portions=TuitionCreditService.allocate(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(root,student.getId()),
-                charge.getCurrencyCode(),amount);
+                charge.getCurrencyCode(),amount,holds.activeHeldByCreditEntry(root,student.getId(),charge.getCurrencyCode()));
         for (var p:portions) credits.save(TuitionCreditEntry.builder().rootTenantId(root).studentId(student.getId())
                 .chargeId(charge.getId()).creditEntryId(p.credit().getId()).sourceRevenueId(p.credit().getSourceRevenueId())
                 .custodianNodeId(p.credit().getCustodianNodeId()).currencyCode(charge.getCurrencyCode())

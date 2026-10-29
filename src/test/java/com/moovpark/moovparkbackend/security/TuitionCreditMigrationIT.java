@@ -72,4 +72,17 @@ class TuitionCreditMigrationIT extends RoleAuditTestSupport {
             } finally {connection.rollback();}
         }
     }
+
+    /** V119 keeps an online credit hold inside its issuance, charge scope and one terminal transition. */
+    @Test void onlineCreditHoldStaysWithinItsIssuanceScopeAndTerminalTransition() throws Exception {
+        String schema="credit_v119_"+java.util.UUID.randomUUID().toString().replace("-","");
+        try(var connection=dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try(var statement=connection.createStatement()) {
+                statement.execute(sql("tuition-credit/v119-fixture.sql").replace("tuition_hold_v119_fixture",schema));
+                statement.execute(sql("db/migration/V119__tuition_credit_online_holds.sql"));
+                statement.execute(sql("tuition-credit/v119-assert.sql"));
+            } finally {connection.rollback();}
+        }
+    }
 }

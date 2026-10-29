@@ -635,6 +635,13 @@ Chỉ ví chưa có bất kỳ biên nhận V96/V97 nào được sửa. Nếu �
 API trả `ALLOCATION_CORRECTION_REQUIRES_COMPENSATION` và giữ ví đóng băng.
 Quy tắc này áp dụng cho mọi top-up trong ví, không chỉ top-up trên URL.
 
+Hiện chưa có user hoặc dữ liệu thật cần bù trừ. Vì vậy không tạo trước cơ chế
+số dư tín dụng âm, khoản phải thu hoặc bút toán bù trừ suy đoán. Quy trình vận
+hành phải hoàn tất review và correction trước lần cấp tín dụng đầu tiên. Nếu
+tương lai phát hiện sai sau khi đã có biên nhận, hệ thống tiếp tục giữ ví đóng
+băng và yêu cầu một spec bù trừ dựa trên chứng từ thực tế; không tự thu hồi
+tín dụng đã dùng hoặc sửa các sổ cũ.
+
 Bản sửa không đổi hoặc xoá review, dispute, điểm, doanh thu hay tín dụng cũ.
 Replay sau đó dùng portions mới cho debit bị tranh chấp. Gửi lại đúng nội dung
 trả bản đã lưu; nội dung khác trả `ALLOCATION_CORRECTION_ALREADY_RECORDED`.
@@ -659,3 +666,142 @@ bash gradlew test --tests '*LegacyPointAllocation*' --tests '*LegacyTuitionCredi
 Main/test Java biên dịch bằng dependency cache; 153 unit test liên quan qua khi chạy JUnit trực tiếp. 30 Spring/Flyway/API integration test không khởi động được context vì EmbeddedPostgres gặp `java.net.SocketException: Operation not permitted`; chưa có assertion API nào được thực thi. SQL V0–V94 (95 migration) chạy trên PostgreSQL 16.15 single-user trong database mới; index `CONCURRENTLY` của migration cũ được dựng thường trong DB scratch offline. Fixture V94 kiểm tiền lẻ, trần số dư, sai tenant/học viên/tiền tệ/người giữ tiền và chống trùng nguồn. Đây là kiểm SQL/schema/constraint, không thay thế Flyway/JPA/API.
 
 Test tập trung: `TuitionCreditServiceTest`, `TuitionCreditPaymentServiceTest`, `TuitionCreditRevenueTest`, `EnrollmentExitCreditTest`, `SessionLotRefundTest`; API/SQL fixtures: `EnrollmentExitIT`, `EnrollmentTransferIT`, `TuitionCreditMigrationIT`, `PointTopupFlowIT`.
+
+## Giữ tín dụng khi trả online phần còn lại (V119)
+
+### Contract backend `READY` (2026-10-29)
+
+`POST /api/app/tuition-charges/{id}/mixed-payment-intent?parentId=...`
+— role `PARENT`, chỉ phụ huynh sở hữu khoản phí hoặc có quyền `PAY`.
+
+Request: `{"creditAmount": 30.00}`. Số tín dụng phải dương, nhỏ hơn tổng
+khoản phí, đúng số lẻ của tiền tệ và không vượt tín dụng chưa bị giữ.
+
+Response: `PaymentIntentResponse` hiện có (`intentId`, `checkoutUrl`, `qrCode`)
+cho phần tiền còn lại; ví dụ khoản 100.01 USD, giữ 30.00 USD thì cổng thu
+70.01 USD.
+
+| Mã lỗi | Khi nào |
+| --- | --- |
+| `TUITION_ONLINE_CREDIT_AMOUNT` | Số tín dụng không dương, không đúng số lẻ, hoặc không nhỏ hơn tổng khoản phí |
+| `TUITION_ONLINE_CREDIT_HOLD_MISMATCH` | Đã có checkout PENDING cho khoản phí với số tín dụng khác |
+| `TUITION_CREDIT_INSUFFICIENT` | Tín dụng khả dụng (đã trừ khoản đang giữ) không đủ |
+| `TUITION_ONLINE_CREDIT_SETTLEMENT_FAILED` | Hoá đơn không xác nhận được sau khi cổng báo thu tiền; transaction hoàn tác, hold giữ ACTIVE |
+| `LEGACY_CREDIT_DISPUTED` | Ví đang đóng băng do tranh chấp (áp dụng cho cả hold) |
+
+### Bất biến
+
+- Một hold ACTIVE chặn mọi đường tiêu tín dụng khác: trả toàn bộ bằng tín
+  dụng, trả kết hợp tại quầy, nạp buổi, chuyển lớp và số dư hiển thị đều trừ
+  phần đã giữ. Nếu không trừ, phụ huynh có thể vừa mở checkout vừa trả tại
+  quầy và tiêu cùng một khoản tín dụng hai lần.
+- `tuition_credit_holds` và `tuition_credit_hold_parts` bất biến sau khi tạo;
+  chỉ đúng một lần chuyển `ACTIVE` → `CONSUMED`/`RELEASED` kèm `settled_at`.
+- Tổng các phần phải bằng số giữ; mỗi phần phải thuộc đúng học viên, root,
+  tiền tệ và còn đủ chỗ trong nguồn cấp (đã trừ phần đã tiêu).
+- Hold chỉ áp cho intent `TUITION_CHARGE` đang PENDING với `intent.amount +
+  hold.amount = charge.total_amount` và cùng hạn dùng với intent.
+- Webhook thu đúng số còn lại: ghi `CHARGE_APPLICATION` bất biến, hoá đơn, và
+  chuyển intent/hold sang PAID/CONSUMED trong cùng transaction. Sai số tiền,
+  hold đã RELEASED hoặc hoá đơn không xác nhận được thì không ghi sổ.
+- Intent huỷ/hết hạn: job dọn link gọi `release`, không ghi bút toán nào.
+
+UI chưa nối; mobile/web cần thêm bước chọn số tín dụng trước khi mở checkout.
+
+### Kiểm chứng V119 (2026-10-29)
+
+`bash gradlew --offline test` (phải gọi qua `bash`: `gradlew` trong repo không
+có quyền thực thi): **2343 test, 2341 qua, 1 bỏ qua, 1 lỗi** ở
+`PointRewardsW6bFlowIT`; ca đó qua khi chạy riêng nên là flaky có sẵn, không
+liên quan tín dụng học phí. Flyway áp V119 và JPA khởi tạo qua trên
+EmbeddedPostgres.
+
+Test tập trung: `TuitionCreditHoldServiceTest` 4/4 (FIFO sau phần đã tiêu và
+hold ACTIVE, replay cùng/khác nội dung, thiếu tín dụng khả dụng),
+`TuitionChargeServiceImplTest` 33/33 (thêm 4 ca hold: consume + hoá đơn,
+hoá đơn thiếu → rollback, hold RELEASED, provider chưa map),
+`TuitionCreditServiceTest` (hold ACTIVE không khả dụng),
+`RegistrationPaymentCleanupTest` (release khi huỷ, không đụng intent PAID),
+`TuitionCreditMigrationIT` với `v119-fixture.sql` + `v119-assert.sql`.
+
+Chưa kiểm: HTTP checkout/webhook thật, hai intent tranh khoản tín dụng cuối,
+thử thiết bị thật. Không tính các ca đó là đã qua.
+
+### Hoá đơn trả kết hợp bằng cổng thanh toán (V120)
+
+Kiểm HTTP thật cho V119 phát hiện V101 chỉ cho hoá đơn trả kết hợp dùng
+`CASH`/`BANK_TRANSFER` và bắt `payment_provider IS NULL`. Vì vậy luồng "tín
+dụng + phần còn lại qua cổng" **không ghi được hoá đơn**: DB từ chối. Cùng
+lúc, `recordRegistrationRevenue` chỉ chấp nhận phần tiền còn lại là tiền mặt/
+chuyển khoản, và `MixedCreditEvidence` làm rơi mất `payment_provider`.
+
+`V120__mixed_tuition_online_receipts.sql` mở constraint theo hướng chỉ thêm:
+hoá đơn trả kết hợp được dùng `PAYOS`/`VNPAY`/`STRIPE` khi có
+`payment_provider`, `payment_reference` (mã giao dịch cổng), không có
+`bank_info_snapshot`, và thêm unique index `(payment_provider,
+payment_reference)` để một giao dịch cổng không thể settle hai hoá đơn.
+Nhánh `CASH`/`BANK_TRANSFER` giữ nguyên điều kiện cũ.
+
+Kèm theo: `MixedCreditEvidence` mang thêm `paymentProvider`;
+`hasMixedRemainderEvidence` chấp nhận chứng cứ cổng (provider + reference)
+bên cạnh chứng cứ quầy; `custodian_node_id` của hoá đơn đặt về root của học
+viên vì V101/V120 yêu cầu người giữ tiền thuộc tenant của học viên, còn
+merchant của cổng có thể nằm ở node khác.
+
+Kiểm chứng `TuitionCreditOnlineHoldIT` 5/5 trên HTTP + PostgreSQL thật:
+tạo checkout giữ 30.000 trong khoản 100.000, trả toàn bộ bằng tín dụng bị
+chặn `TUITION_CREDIT_INSUFFICIENT` (chỉ còn 20.000 khả dụng), replay cùng nội
+dung trả lại đúng intent, khác số tín dụng trả
+`TUITION_ONLINE_CREDIT_HOLD_MISMATCH`, webhook 70.000 ghi đúng một
+`CHARGE_APPLICATION` -30.000 + một hoá đơn và chuyển hold `CONSUMED`, webhook
+lặp không ghi thêm, huỷ intent chuyển hold `RELEASED` không ghi sổ, và webhook
+đến sau khi hold đã `RELEASED` để charge ở `DUE`.
+
+### Tranh chấp và hết hạn (2026-10-29)
+
+`TuitionCreditHoldRaceIT` buộc hai checkout của cùng một học viên tranh đúng
+khoản tín dụng cuối, chạy song song trong hai transaction thật: một bên giữ
+được, bên kia nhận `TUITION_CREDIT_INSUFFICIENT` trước khi gọi cổng; chỉ một
+hold ACTIVE tồn tại và tổng phần bằng đúng số giữ. Kết quả lặp lại 3/3 lần.
+
+Hold hết hạn **thôi giữ tín dụng ngay** (`activeHeldByCreditEntry` lọc
+`expires_at > now`), nên phụ huynh không bị chặn nếu job chưa chạy.
+`TuitionCreditHoldExpiryJob` chỉ dọn dòng: chuyển `ACTIVE` quá hạn sang
+`RELEASED` với `FOR UPDATE SKIP LOCKED` (không giành row mà webhook đang tiêu),
+batch 500, mặc định 5 phút/lần. Job **không** huỷ intent: link đã phát hành vẫn
+có thể được trả, và khi đó webhook trả `false` rồi ghi `unapplied_payments`
+(`NOT_APPLIED`, hoặc `INTENT_CANCELLED` nếu intent đã huỷ) để kế toán xử lý.
+
+Chưa làm: job hết hạn chưa có test theo lịch (`@Scheduled`) — chỉ test hàm
+`releaseExpired` và hành vi của hold; UI chọn tín dụng; công nợ nhiều đợt.
+
+### UI chọn tín dụng (2026-10-29)
+
+Hai app phụ huynh đã nối contract V119. Điều kiện hiện nút: khoản `DUE`, số dư
+tín dụng cùng tiền tệ **lớn hơn 0 nhưng nhỏ hơn tổng khoản** (đủ trọn khoản thì
+vẫn dùng nút "trả bằng tín dụng" cũ), và còn ít nhất 1 đơn vị tiền tệ cho cổng.
+
+Panel tại chỗ gồm: nhãn hiển thị + ô nhập số (bàn phím số, lọc ký tự, tối đa
+đúng số lẻ của tiền tệ), nút "Tối đa", dòng "Còn lại trả online" cập nhật ngay,
+lỗi tại ô nhập (`aria-describedby`/`accessibilityLabel`, `role=alert`/live
+region), CTA mở link cổng, và nút huỷ. Không đánh dấu đã trả tại client.
+
+Lỗi hiển thị theo mã: `TUITION_ONLINE_CREDIT_AMOUNT` (số không hợp lệ),
+`TUITION_CREDIT_INSUFFICIENT` (vượt khả dụng, tải lại),
+`TUITION_ONLINE_CREDIT_HOLD_MISMATCH` (đã có link khác, tải lại),
+`TUITION_ONLINE_CREDIT_SETTLEMENT_FAILED` và `LEGACY_CREDIT_DISPUTED`
+(cần đối soát), còn lại theo `paymentErrorMessage`.
+
+Đã kiểm: `tsc --noEmit`, `eslint`, `next build` (family-web); `tsc` family app
+chỉ còn lỗi có sẵn ở `navigation/index.tsx:252`. Browser thật cho family-web:
+`npm run verify:tuition-credit-panel` dựng `next start` + mock `/api/**` +
+Chromium, **14/14 check** — panel điền sẵn số tối đa, hiện khả dụng cạnh nhãn,
+"Còn lại trả online" đổi theo số gõ, số vượt tổng khoản bị chặn tại chỗ và
+không gửi request, submit gửi đúng một `POST .../mixed-payment-intent` với
+`{creditAmount:30000}` + `parentId`, mở link cổng ở tab mới.
+
+Chưa kiểm: panel trên máy thật/RN, lỗi mạng khi tạo hold. Finding a11y có sẵn
+toàn app đã sửa: `--mp-primary #b0d6f7` + chữ trắng chỉ 1.52:1; thêm
+`--mp-on-primary #0F172A` (11.7:1) cho chữ trên nền primary và
+`--mp-primary-text #1F6FB2` (5.3:1) cho primary làm chữ, dark `#8CC3EE`; harness
+đo contrast thật và giữ ≥ 4.5:1 ở cả light/dark.

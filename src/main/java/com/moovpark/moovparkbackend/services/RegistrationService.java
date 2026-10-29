@@ -197,7 +197,7 @@ public interface RegistrationService {
     record MixedCreditEvidence(java.math.BigDecimal creditAmount, String requestHash,
             com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod method,
             Integer custodianNodeId, com.moovpark.moovparkbackend.models.BankAccount bankSnapshot,
-            String paymentReference) {}
+            String paymentReference, String paymentProvider) {}
 
     /** Credit applications and manual collection belong to the caller's settlement transaction. */
     Optional<Invoice> confirmChargePaymentMixed(TuitionCharge charge, Integer actorUserId, MixedCreditEvidence evidence);

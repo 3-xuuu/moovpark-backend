@@ -22,6 +22,7 @@ class TuitionCreditPaymentServiceTest {
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock FinanceSettingsService finance;
     @Mock TuitionChargeRepository charges; @Mock TuitionCreditAccountRepository accounts;
     @Mock TuitionCreditEntryRepository credits; @Mock RegistrationService registrations;
+    @Mock TuitionCreditHoldService holds;
     @InjectMocks TuitionCreditPaymentService service;
     User actor=User.builder().id(99).build();
     Student student=Student.builder().id(5).rootTenantId(1).build();

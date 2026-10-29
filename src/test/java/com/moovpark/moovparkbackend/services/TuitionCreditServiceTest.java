@@ -27,6 +27,16 @@ class TuitionCreditServiceTest {
         assertThatThrownBy(() -> TuitionCreditService.allocate(List.of(row(1,"USD","100",null)),"VND",BigDecimal.ONE))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("not enough");
     }
+    /** A pending online checkout has already reserved the credit; a counter payment must not spend it twice. */
+    @Test void activeHoldIsNotAvailableToAnotherPayment() {
+        var issuance=row(1,"USD","10.00",null);
+        assertThatThrownBy(() -> TuitionCreditService.allocate(List.of(issuance),"USD",new BigDecimal("8.00"),
+                java.util.Map.of(1,new BigDecimal("5.00"))))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("not enough");
+        var result=TuitionCreditService.allocate(List.of(issuance),"USD",new BigDecimal("5.00"),
+                java.util.Map.of(1,new BigDecimal("5.00")));
+        assertThat(result).singleElement().satisfies(p -> assertThat(p.amount()).isEqualByComparingTo("5.00"));
+    }
     @Test void exhaustedIssuanceCannotBeSpentAgain() {
         assertThatThrownBy(() -> TuitionCreditService.allocate(List.of(row(1,"USD","10",null),row(2,"USD","-10",1)),"USD",BigDecimal.ONE))
                 .isInstanceOf(BusinessException.class);

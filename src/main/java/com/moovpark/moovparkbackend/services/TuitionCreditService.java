@@ -30,6 +30,15 @@ public class TuitionCreditService {
 
     /** FIFO by credit issuance; applications consume a specific issuance without changing it. */
     public static List<Portion> allocate(List<TuitionCreditEntry> ledger,String currency,BigDecimal amount) {
+        return allocate(ledger,currency,amount,Map.of());
+    }
+
+    /**
+     * Same FIFO rule, but credit already reserved by an ACTIVE online hold is not spendable.
+     * Without {@code held} a pending gateway checkout could be paid again by staff at the counter.
+     */
+    public static List<Portion> allocate(List<TuitionCreditEntry> ledger,String currency,BigDecimal amount,
+                                         Map<Integer,BigDecimal> held) {
         if (amount==null || amount.signum()<=0 || currency==null
                 || EnrollmentExitPolicy.roundMoney(amount,currency).compareTo(amount)!=0) {
             throw new BusinessException("TUITION_CREDIT_AMOUNT","Use a positive tuition amount in the currency's smallest unit.");
@@ -40,7 +49,9 @@ public class TuitionCreditService {
         BigDecimal remaining=amount;
         for (var e:ledger) {
             if (e.getAmount().signum()<=0 || !currency.equals(e.getCurrencyCode())) continue;
-            BigDecimal available=e.getAmount().subtract(spent.getOrDefault(e.getId(),BigDecimal.ZERO));
+            BigDecimal applied=spent.getOrDefault(e.getId(),BigDecimal.ZERO);
+            BigDecimal reserved=held.getOrDefault(e.getId(),BigDecimal.ZERO);
+            BigDecimal available=e.getAmount().subtract(applied).subtract(reserved);
             if (available.signum()<0) throw new BusinessException("TUITION_CREDIT_INCONSISTENT","Credit history needs reconciliation.");
             BigDecimal part=remaining.min(available);
             if (part.signum()>0) result.add(new Portion(e,part));

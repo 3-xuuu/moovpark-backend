@@ -35,6 +35,7 @@ public class RegistrationPaymentCleanup {
     private final TuitionPaymentIntentRepository intentRepository;
     private final TuitionChargeRepository chargeRepository;
     private final VendorLinkCanceller vendorLinkCanceller;
+    private final TuitionCreditHoldService tuitionCreditHolds;
 
     /**
      * Phụ huynh đang trong lúc trả tiền không (có link PENDING mới tạo sau {@code since})? Job hết hạn giữ chỗ dùng để
@@ -76,6 +77,7 @@ public class RegistrationPaymentCleanup {
         int cancelled = 0;
         for (TuitionPaymentIntent intent : pending) {
             if (intent.getStatus() != TuitionPaymentIntentStatus.PENDING) continue;
+            tuitionCreditHolds.release(intent.getId());
             intent.setStatus(TuitionPaymentIntentStatus.CANCELLED);
             cancelled++;
         }

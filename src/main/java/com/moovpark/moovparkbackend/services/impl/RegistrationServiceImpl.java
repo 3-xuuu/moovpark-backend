@@ -1184,9 +1184,9 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional
     public Optional<Invoice> confirmChargePaymentMixed(TuitionCharge charge, Integer actorUserId, MixedCreditEvidence mixed) {
-        return confirmChargePaymentWithEvidence(charge,new PaymentEvidence(null,mixed.bankSnapshot(),null,
-                mixed.paymentReference(),mixed.method(),null,actorUserId,mixed.custodianNodeId(),charge.getId(),
-                mixed.creditAmount(),mixed.requestHash()),true);
+        return confirmChargePaymentWithEvidence(charge,new PaymentEvidence(null,mixed.bankSnapshot(),
+                mixed.paymentProvider(),mixed.paymentReference(),mixed.method(),null,actorUserId,mixed.custodianNodeId(),
+                charge.getId(),mixed.creditAmount(),mixed.requestHash()),true);
     }
 
     private Optional<Invoice> confirmChargePaymentWithEvidence(TuitionCharge charge, PaymentEvidence evidence,

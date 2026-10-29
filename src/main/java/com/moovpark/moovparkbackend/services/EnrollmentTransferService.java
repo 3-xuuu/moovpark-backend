@@ -30,6 +30,7 @@ public class EnrollmentTransferService {
     private final ClassTuitionPlanRepository plans;
     private final EnrollmentTransferRepository transfers;
     private final TuitionCreditEntryRepository credits;
+    private final TuitionCreditHoldService tuitionCreditHolds;
     private final InvoiceRepository invoices;
     private final UserRepository users;
     private final SessionLedgerService sessions;
@@ -139,7 +140,8 @@ public class EnrollmentTransferService {
             if (!usesCredit) finance.assertCanConfirmPayments(paymentActor(actorUserId));
             if (usesCredit) {
                 var portions=TuitionCreditService.allocate(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(rootId,request.studentId()),
-                        view.currencyCode(),view.difference());
+                        view.currencyCode(),view.difference(),
+                        tuitionCreditHolds.activeHeldByCreditEntry(rootId,request.studentId(),view.currencyCode()));
                 for (var part:portions) {
                     credits.save(TuitionCreditEntry.builder().rootTenantId(rootId).studentId(request.studentId())
                             .appliedTransferId(transfer.getId()).creditEntryId(part.credit().getId())

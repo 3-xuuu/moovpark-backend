@@ -101,6 +101,29 @@ class LegacyPointAllocationCorrectionServiceTest {
         verify(jdbc,never()).update(anyString(),any(Object[].class));
     }
 
+    @Test void differentRetryCannotReplaceStoredCorrection() {
+        var request=request(40,40);
+        var saved=new LegacyPointAllocationCorrectionService.Correction(20,3,request.reviewHash(),request.evidenceRef(),
+                request.reason(),98,LocalDateTime.now(),request.portions());
+        doReturn(saved).when(service).current(20);
+        var changed=new LegacyPointAllocationCorrectionService.Request(request.reviewHash(),"archive/other",
+                request.reason(),request.portions());
+        assertThatThrownBy(() -> service.correct(1,10,changed,99))
+                .hasMessage("ALLOCATION_CORRECTION_ALREADY_RECORDED");
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+    }
+
+    @Test void staleReviewHashCannotWriteCorrection() {
+        doReturn(null).when(service).current(20);
+        when(jdbc.queryForObject(anyString(),eq(Boolean.class),eq(20))).thenReturn(false);
+        var request=request(40,40);
+        var stale=new LegacyPointAllocationCorrectionService.Request("0".repeat(64),request.evidenceRef(),
+                request.reason(),request.portions());
+        assertThatThrownBy(() -> service.correct(1,10,stale,99))
+                .hasMessage("ALLOCATION_SNAPSHOT_CHANGED");
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+    }
+
     private LegacyPointAllocationCorrectionService.Request request(int creditPoints,int cashPoints) {
         return new LegacyPointAllocationCorrectionService.Request(
                 LegacyPointAllocationService.snapshot(wallet,ledger,stored).reviewHash(),"archive/correction","Verified replacement",
