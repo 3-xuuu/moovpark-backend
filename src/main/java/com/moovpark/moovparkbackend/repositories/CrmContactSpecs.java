@@ -24,6 +24,7 @@ public final class CrmContactSpecs {
 
     /**
      * @param silentBefore chỉ lấy khách có mốc hoạt động cuối (hoặc ngày tạo, nếu chưa có) trước thời điểm này
+     * @param province     khớp một phần, không phân biệt hoa thường
      * @param tag          đã chuẩn hoá chữ thường
      * @param q            khớp một phần tên trung tâm / người liên hệ; email mã hoá nên không tìm theo email ở đây
      */
@@ -36,7 +37,12 @@ public final class CrmContactSpecs {
             if (source != null) all.add(cb.equal(root.get("source"), source));
             if (ownerId != null) all.add(cb.equal(root.get("ownerUserId"), ownerId));
             if (unassigned) all.add(cb.isNull(root.get("ownerUserId")));
-            if (province != null && !province.isBlank()) all.add(cb.equal(root.get("province"), province.trim()));
+            // Chứa + không phân biệt hoa thường, không so bằng: tỉnh do nhân viên gõ tay nên "huế", "Hue City" hay "Huế "
+            // phải cùng ra khách ở Huế; so bằng từng ký tự khiến ô lọc gần như không bao giờ ra kết quả.
+            if (province != null && !province.isBlank()) {
+                all.add(cb.like(cb.lower(root.get("province")),
+                        "%" + escapeLike(province.trim().toLowerCase(Locale.ROOT)) + "%", '\\'));
+            }
             if (minScore != null) all.add(cb.greaterThanOrEqualTo(root.get("score"), minScore));
             if (silentBefore != null) {
                 all.add(cb.lessThan(cb.coalesce(root.<LocalDateTime>get("lastActivityAt"), root.<LocalDateTime>get("createdAt")),
