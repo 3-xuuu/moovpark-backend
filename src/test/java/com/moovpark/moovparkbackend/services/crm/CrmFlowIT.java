@@ -407,6 +407,12 @@ class CrmFlowIT {
 
         assertEquals(Set.of(a.getId(), b.getId(), c.getId()),
                 ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, null, null, null)));
+        assertEquals(Set.of(a.getId(), b.getId(), c.getId()),
+                ids.apply(new CrmContactService.Filter(null, null, null, false, province.toLowerCase(), null, null, null, null)),
+                "tỉnh khớp không phân biệt hoa thường");
+        assertEquals(Set.of(a.getId(), b.getId(), c.getId()),
+                ids.apply(new CrmContactService.Filter(null, null, null, false, "  " + province.substring(2) + " ", null, null, null, null)),
+                "tỉnh khớp một phần, bỏ khoảng trắng hai đầu");
         assertEquals(Set.of(a.getId()),
                 ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, null, tag, null)),
                 "tag được chuẩn hoá chữ thường ở cả lúc lưu lẫn lúc lọc");
