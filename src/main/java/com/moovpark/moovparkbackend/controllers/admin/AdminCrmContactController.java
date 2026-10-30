@@ -28,6 +28,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -83,13 +84,15 @@ public class AdminCrmContactController {
             @RequestParam(required = false) Integer silentDays,
             @RequestParam(required = false) String tag,
             @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "UPDATED") CrmContactService.ContactSort sort,
+            @RequestParam(defaultValue = "DESC") Sort.Direction dir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         // "mine" là đường tắt của ownerId = chính mình, để FE khỏi phải biết id người dùng.
         Integer effectiveOwner = mine ? user.getId() : ownerId;
         var filter = new CrmContactService.Filter(stage, source, effectiveOwner, unassigned, province, minScore,
                 silentDays, tag, q);
-        return ResponseEntity.ok(contactService.search(filter, page, size));
+        return ResponseEntity.ok(contactService.search(filter, page, size, sort, dir));
     }
 
     @Operation(summary = "[CRM] Khách đến hạn liên hệ lại (mine = chỉ khách của tôi)")

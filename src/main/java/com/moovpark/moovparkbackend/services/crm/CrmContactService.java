@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +52,35 @@ public class CrmContactService {
     /** Điều kiện lọc danh sách. Tham số nào null/false thì bỏ qua. */
     public record Filter(CrmStage stage, CrmSource source, Integer ownerId, boolean unassigned, String province,
                          Integer minScore, Integer silentDays, String tag, String q) {}
+
+    /**
+     * Cột được phép sắp xếp danh sách. Là danh sách trắng vì giá trị đến từ URL: đưa thẳng vào {@code Sort.by} thì tên
+     * thuộc tính lạ gây lỗi 500, và cho sắp theo cả cột mã hoá (email) vốn không có nghĩa. Giai đoạn và nguồn không
+     * có trong danh sách: lưu dạng chữ nên sẽ sắp theo ABC, không theo thứ tự phễu bán hàng.
+     */
+    public enum ContactSort {
+        UPDATED("updatedAt", false),
+        CENTER("centerName", true),
+        PROVINCE("province", true),
+        SCORE("score", false),
+        LAST_ACTIVITY("lastActivityAt", false);
+
+        private final String property;
+        private final boolean ignoreCase;
+
+        ContactSort(String property, boolean ignoreCase) {
+            this.property = property;
+            this.ignoreCase = ignoreCase;
+        }
+
+        /**
+         * Giá trị trống (chưa có tỉnh, chưa từng liên hệ) luôn xuống cuối dù sắp tăng hay giảm, và id là khoá phụ để
+         * các khách cùng giá trị có thứ tự cố định giữa các trang. Xem {@link CrmContactSpecs#orderedBy}.
+         */
+        Specification<CrmContact> orderedBy(Sort.Direction direction) {
+            return CrmContactSpecs.orderedBy(property, ignoreCase, direction);
+        }
+    }
 
     /** Dữ liệu đưa vào khi tạo hoặc đồng bộ một khách. */
     public record UpsertCommand(String email, String centerName, String contactName, String phone, String province,
@@ -189,8 +219,14 @@ public class CrmContactService {
 
     // ───────────────────────── đọc ─────────────────────────
 
+    /** Thứ tự mặc định: khách mới cập nhật nhất trước. */
     @Transactional(readOnly = true)
     public PageResult<ContactSummary> search(Filter f, int page, int size) {
+        return search(f, page, size, ContactSort.UPDATED, Sort.Direction.DESC);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ContactSummary> search(Filter f, int page, int size, ContactSort sort, Sort.Direction direction) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
 
@@ -204,9 +240,10 @@ public class CrmContactService {
 
         LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
         var spec = CrmContactSpecs.matching(f.stage(), f.source(), f.ownerId(), f.unassigned(),
-                trimOrNull(f.province()), f.minScore(), silentBefore, f.tag() == null ? null : normalizeTag(f.tag()), q);
-        Page<CrmContact> result = contactRepository.findAll(spec,
-                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "updatedAt")));
+                trimOrNull(f.province()), f.minScore(), silentBefore, f.tag() == null ? null : normalizeTag(f.tag()), q)
+                .and(sort.orderedBy(direction));
+        // Pageable cố ý không có sort: thứ tự do Specification đặt (xem CrmContactSpecs#orderedBy).
+        Page<CrmContact> result = contactRepository.findAll(spec, PageRequest.of(safePage, safeSize));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
                 safePage, safeSize, result.getTotalElements());
     }
