@@ -18,12 +18,16 @@ import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -56,6 +60,7 @@ class CrmCampaignIT {
     @Autowired CrmMessageRepository messageRepository;
     @Autowired UserRepository userRepository;
     @Autowired UnsubscribeTokenService unsubscribeTokens;
+    @Autowired EntityManager entityManager;
 
     @MockBean MailGateway mailGateway;
 
@@ -214,6 +219,31 @@ class CrmCampaignIT {
         assertEquals(0, again.stats().queued());
         assertEquals(1, again.stats().failed());
         assertEquals(1, again.stats().sent());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("Danh sách chiến dịch gom thống kê trong số câu SQL cố định")
+    void listAggregatesStatisticsInBoundedQueries() {
+        String firstGroup = "g" + uid();
+        String secondGroup = "g" + uid();
+        contact(firstGroup);
+        contact(secondGroup);
+        Integer templateId = campaignTemplate("Tong-hop-" + uid());
+        CampaignView first = campaignService.create(new CreateCampaign("Đợt A", templateId, group(firstGroup), 1), 1);
+        CampaignView second = campaignService.create(new CreateCampaign("Đợt B", templateId, group(secondGroup), 1), 1);
+        entityManager.flush();
+        entityManager.clear();
+        Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+
+        List<CampaignView> campaigns = campaignService.list();
+
+        assertTrue(campaigns.stream().anyMatch(c -> c.id().equals(first.id()) && c.stats().total() == 1));
+        assertTrue(campaigns.stream().anyMatch(c -> c.id().equals(second.id()) && c.stats().total() == 1));
+        assertTrue(statistics.getPrepareStatementCount() <= 3,
+                "danh sách và thống kê phải dùng số câu SQL cố định, thực tế=" + statistics.getPrepareStatementCount());
     }
 
     @Test
