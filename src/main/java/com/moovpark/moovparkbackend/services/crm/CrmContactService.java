@@ -217,7 +217,8 @@ public class CrmContactService {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
         Page<CrmContact> result = contactRepository.findAll(CrmContactSpecs.followUpDue(LocalDateTime.now(), ownerId),
-                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "nextFollowUpAt")));
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "nextFollowUpAt")
+                        .and(Sort.by(Sort.Direction.ASC, "id"))));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
                 safePage, safeSize, result.getTotalElements());
     }

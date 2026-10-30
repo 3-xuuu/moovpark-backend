@@ -473,6 +473,30 @@ class CrmFlowIT {
     }
 
     @Test
+    @DisplayName("Cần theo dõi: phân trang ổn định khi nhiều khách có cùng giờ hẹn và trả tổng từ máy chủ")
+    void followUpPaginationIsStable() {
+        User sales = salesUser();
+        LocalDateTime dueAt = LocalDateTime.now().minusHours(1);
+        CrmContact first = newContact(freshEmail());
+        CrmContact second = newContact(freshEmail());
+        CrmContact third = newContact(freshEmail());
+        for (CrmContact contact : new CrmContact[]{first, second, third}) {
+            contactService.assignOwner(contact.getId(), sales.getId());
+            setFollowUp(contact, dueAt);
+        }
+
+        var firstPage = contactService.followUps(sales.getId(), 0, 2);
+        var secondPage = contactService.followUps(sales.getId(), 1, 2);
+
+        assertEquals(3, firstPage.total());
+        assertEquals(3, secondPage.total());
+        assertEquals(java.util.List.of(first.getId(), second.getId()),
+                firstPage.items().stream().map(item -> item.id()).toList());
+        assertEquals(java.util.List.of(third.getId()),
+                secondPage.items().stream().map(item -> item.id()).toList());
+    }
+
+    @Test
     @DisplayName("Việc của tôi: chỉ việc chưa xong của đúng người, hạn gần nhất trước, kèm tên khách")
     void openTasksPerAssignee() {
         User sales = salesUser();
