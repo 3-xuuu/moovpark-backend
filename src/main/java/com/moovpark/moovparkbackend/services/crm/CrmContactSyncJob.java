@@ -30,7 +30,8 @@ public class CrmContactSyncJob {
     private final CrmContactSyncService syncService;
     private final JdbcTemplate jdbcTemplate;
 
-    @Scheduled(cron = "${app.crm.sync.cron:0 0 2 * * *}")
+    // Có zone tường minh: không có thì cron chạy theo múi giờ máy chủ (thường UTC), "02:00" thành 09:00 giờ Việt Nam.
+    @Scheduled(cron = "${app.crm.sync.cron:0 0 2 * * *}", zone = "${app.crm.sync.zone:Asia/Ho_Chi_Minh}")
     public void run() {
         jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
             boolean locked;

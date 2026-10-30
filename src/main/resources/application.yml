@@ -184,6 +184,7 @@ app:
     sync:
       enabled: ${APP_CRM_SYNC_ENABLED:false}
       cron: ${APP_CRM_SYNC_CRON:0 0 2 * * *}
+      zone: ${APP_CRM_SYNC_ZONE:Asia/Ho_Chi_Minh}
 
   # Vi diem (audit A12-01): CHUA nhan tien cua khach vao vi cho den khi co y kien luat su ve mo hinh vi
   # (ND 52/2024, Luat BVQLNTD 2023). Chi bat (true) sau ket luan; xem PointWalletLegalGate.
