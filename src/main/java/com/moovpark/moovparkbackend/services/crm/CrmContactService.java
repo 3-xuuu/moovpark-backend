@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Khách hàng của CRM: tạo/đồng bộ không trùng, lọc, tag, giai đoạn bán, người phụ trách.
@@ -159,6 +160,33 @@ public class CrmContactService {
         c.getTags().clear();
         tags.stream().map(CrmContactService::normalizeTag).filter(t -> !t.isEmpty()).forEach(c.getTags()::add);
         return toDetail(contactRepository.save(c));
+    }
+
+    /**
+     * Thêm và/hoặc gỡ tag cho các khách đã chọn trong MỘT transaction: lỗi giữa chừng thì không khách nào bị đổi
+     * nửa vời. Id không tồn tại bị bỏ qua. Vừa thêm vừa gỡ cùng một tag thì gỡ thắng (gỡ chạy sau).
+     *
+     * @return số khách tìm thấy và đã áp tag
+     */
+    @Transactional
+    public int bulkTags(List<Integer> contactIds, Set<String> add, Set<String> remove) {
+        Set<String> toAdd = normalizeTags(add);
+        Set<String> toRemove = normalizeTags(remove);
+        if (toAdd.isEmpty() && toRemove.isEmpty()) {
+            throw new BusinessException("CRM_TAGS_REQUIRED", "Chọn ít nhất một tag để thêm hoặc gỡ");
+        }
+        List<CrmContact> contacts = contactRepository.findAllById(contactIds);
+        for (CrmContact c : contacts) {
+            c.getTags().addAll(toAdd);
+            c.getTags().removeAll(toRemove);
+        }
+        contactRepository.saveAll(contacts);
+        return contacts.size();
+    }
+
+    private static Set<String> normalizeTags(Set<String> raw) {
+        if (raw == null) return Set.of();
+        return raw.stream().map(CrmContactService::normalizeTag).filter(t -> !t.isEmpty()).collect(Collectors.toSet());
     }
 
     @Transactional

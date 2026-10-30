@@ -244,4 +244,30 @@ class CrmAccessIT extends RoleAuditTestSupport {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    @DisplayName("Tag hàng loạt: 3 role CRM được, người ngoài 403, không token 401; thiếu khách, quá 100 khách hoặc không có tag nào thì 4xx")
+    void bulkTagsRolesAndValidation() throws Exception {
+        CrmContact c = contact();
+        String path = "/api/admin/crm/contacts/bulk-tags";
+        String ok = "{\"contactIds\":[" + c.getId() + "],\"add\":[\"khach moi\"]}";
+
+        for (User u : new User[]{admin(), sysSales(), sysMarketing()}) {
+            mockMvc.perform(json(post(path), ok).header("Authorization", bearer(u)))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(json(post(path), ok).header("Authorization", bearer(user("crm-acct", UserRole.SYSTEM_ACCOUNTANT))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post(path), ok)).andExpect(status().isUnauthorized());
+
+        String manyIds = java.util.stream.IntStream.rangeClosed(1, 101).mapToObj(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","));
+        for (String bad : new String[]{
+                "{\"contactIds\":[],\"add\":[\"a\"]}",
+                "{\"contactIds\":[" + manyIds + "],\"add\":[\"a\"]}",
+                "{\"contactIds\":[" + c.getId() + "]}"}) {
+            mockMvc.perform(json(post(path), bad).header("Authorization", bearer(sysMarketing())))
+                    .andExpect(status().is4xxClientError());
+        }
+    }
 }

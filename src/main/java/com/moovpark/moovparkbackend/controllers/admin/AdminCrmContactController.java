@@ -2,12 +2,14 @@ package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.BulkTags;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SetTags;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.BulkTagResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessageQueued;
@@ -142,6 +144,14 @@ public class AdminCrmContactController {
     @PutMapping("/contacts/{id}/tags")
     public ResponseEntity<ContactDetail> setTags(@PathVariable Integer id, @Valid @RequestBody SetTags request) {
         return ResponseEntity.ok(contactService.setTags(id, request.tags()));
+    }
+
+    @Operation(summary = "[CRM] Thêm hoặc gỡ tag cho nhiều khách đã chọn (tối đa 100)")
+    @PreAuthorize(ALL_CRM)
+    @PostMapping("/contacts/bulk-tags")
+    public ResponseEntity<BulkTagResult> bulkTags(@Valid @RequestBody BulkTags request) {
+        return ResponseEntity.ok(new BulkTagResult(
+                contactService.bulkTags(request.contactIds(), request.add(), request.remove())));
     }
 
     @Operation(summary = "[SALES] Đổi giai đoạn bán (LOST bắt buộc có lý do)")

@@ -522,6 +522,28 @@ class CrmFlowIT {
     }
 
     @Test
+    @DisplayName("Tag hàng loạt: chỉ đổi khách đã chọn, thêm và gỡ chuẩn hoá chữ thường, gỡ thắng khi trùng, id lạ bị bỏ qua, không có tag thì lỗi")
+    void bulkTagsChangeOnlySelectedContacts() {
+        CrmContact a = newContact(freshEmail());
+        CrmContact b = newContact(freshEmail());
+        CrmContact untouched = newContact(freshEmail());
+        contactService.setTags(a.getId(), Set.of("cu", "giu"));
+        contactService.setTags(untouched.getId(), Set.of("cu"));
+
+        int updated = contactService.bulkTags(java.util.List.of(a.getId(), b.getId(), -1),
+                Set.of("  Khach Moi ", "xung dot"), Set.of("CU", "xung dot"));
+
+        assertEquals(2, updated, "id không tồn tại bị bỏ qua");
+        assertEquals(Set.of("giu", "khach moi"), contactService.detail(a.getId()).tags());
+        assertEquals(Set.of("khach moi"), contactService.detail(b.getId()).tags());
+        assertEquals(Set.of("cu"), contactService.detail(untouched.getId()).tags(), "khách không chọn không đổi");
+
+        BusinessException none = assertThrows(BusinessException.class,
+                () -> contactService.bulkTags(java.util.List.of(a.getId()), Set.of(" "), null));
+        assertEquals("CRM_TAGS_REQUIRED", none.getErrorCode());
+    }
+
+    @Test
     @DisplayName("Cần theo dõi: chỉ khách của tôi, đã tới hạn, chưa chốt/mất; liên hệ xong thì hẹn quá hạn tự xoá, hẹn tương lai giữ")
     void followUpQueue() {
         User sales = salesUser();
