@@ -7,10 +7,12 @@ import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
 /** Request DTO của CRM email nội bộ (/api/admin/crm/**). */
@@ -36,6 +38,15 @@ public final class CrmRequests {
             @Size(max = 10) String country) {}
 
     public record SetTags(@NotNull Set<@NotBlank @Size(max = 60) String> tags) {}
+
+    /**
+     * Thêm và/hoặc gỡ tag cho nhiều khách đã chọn. Tối đa 100 khách mỗi lần, bằng cỡ trang lớn nhất của danh sách:
+     * người dùng chỉ đổi được những khách họ đang nhìn thấy trên một trang.
+     */
+    public record BulkTags(
+            @NotEmpty @Size(max = 100) List<@NotNull Integer> contactIds,
+            Set<@NotBlank @Size(max = 60) String> add,
+            Set<@NotBlank @Size(max = 60) String> remove) {}
 
     public record ChangeStage(
             @NotNull CrmStage stage,

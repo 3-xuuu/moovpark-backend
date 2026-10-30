@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Khách hàng của CRM: tạo/đồng bộ không trùng, lọc, tag, giai đoạn bán, người phụ trách.
@@ -51,6 +53,38 @@ public class CrmContactService {
     /** Điều kiện lọc danh sách. Tham số nào null/false thì bỏ qua. */
     public record Filter(CrmStage stage, CrmSource source, Integer ownerId, boolean unassigned, String province,
                          Integer minScore, Integer silentDays, String tag, String q) {}
+
+    /**
+     * Cột được phép sắp xếp danh sách. Là danh sách trắng vì giá trị đến từ URL: đưa thẳng vào {@code Sort.by} thì tên
+     * thuộc tính lạ gây lỗi 500, và cho sắp theo cả cột mã hoá (email) vốn không có nghĩa. Giai đoạn và nguồn không
+     * có trong danh sách: lưu dạng chữ nên sẽ sắp theo ABC, không theo thứ tự phễu bán hàng.
+     */
+    public enum ContactSort {
+        UPDATED("updatedAt", false, false),
+        CENTER("centerName", true, true),
+        PROVINCE("province", true, true),
+        SCORE("score", false, false),
+        LAST_ACTIVITY("lastActivityAt", false, true);
+
+        private final String property;
+        private final boolean ignoreCase;
+        /** Cột có cho phép NULL không. Khớp {@code crm_contacts}: updated_at và score là NOT NULL. */
+        private final boolean nullable;
+
+        ContactSort(String property, boolean ignoreCase, boolean nullable) {
+            this.property = property;
+            this.ignoreCase = ignoreCase;
+            this.nullable = nullable;
+        }
+
+        /**
+         * Giá trị trống (chưa có tỉnh, chưa từng liên hệ) luôn xuống cuối dù sắp tăng hay giảm, và id là khoá phụ để
+         * các khách cùng giá trị có thứ tự cố định giữa các trang. Xem {@link CrmContactSpecs#orderedBy}.
+         */
+        Specification<CrmContact> orderedBy(Sort.Direction direction) {
+            return CrmContactSpecs.orderedBy(property, ignoreCase, nullable, direction);
+        }
+    }
 
     /** Dữ liệu đưa vào khi tạo hoặc đồng bộ một khách. */
     public record UpsertCommand(String email, String centerName, String contactName, String phone, String province,
@@ -128,6 +162,33 @@ public class CrmContactService {
         return toDetail(contactRepository.save(c));
     }
 
+    /**
+     * Thêm và/hoặc gỡ tag cho các khách đã chọn trong MỘT transaction: lỗi giữa chừng thì không khách nào bị đổi
+     * nửa vời. Id không tồn tại bị bỏ qua. Vừa thêm vừa gỡ cùng một tag thì gỡ thắng (gỡ chạy sau).
+     *
+     * @return số khách tìm thấy và đã áp tag
+     */
+    @Transactional
+    public int bulkTags(List<Integer> contactIds, Set<String> add, Set<String> remove) {
+        Set<String> toAdd = normalizeTags(add);
+        Set<String> toRemove = normalizeTags(remove);
+        if (toAdd.isEmpty() && toRemove.isEmpty()) {
+            throw new BusinessException("CRM_TAGS_REQUIRED", "Chọn ít nhất một tag để thêm hoặc gỡ");
+        }
+        List<CrmContact> contacts = contactRepository.findAllById(contactIds);
+        for (CrmContact c : contacts) {
+            c.getTags().addAll(toAdd);
+            c.getTags().removeAll(toRemove);
+        }
+        contactRepository.saveAll(contacts);
+        return contacts.size();
+    }
+
+    private static Set<String> normalizeTags(Set<String> raw) {
+        if (raw == null) return Set.of();
+        return raw.stream().map(CrmContactService::normalizeTag).filter(t -> !t.isEmpty()).collect(Collectors.toSet());
+    }
+
     @Transactional
     public ContactDetail changeStage(Integer id, ChangeStage request, Integer actorUserId) {
         CrmContact c = require(id);
@@ -189,8 +250,14 @@ public class CrmContactService {
 
     // ───────────────────────── đọc ─────────────────────────
 
+    /** Thứ tự mặc định: khách mới cập nhật nhất trước. */
     @Transactional(readOnly = true)
     public PageResult<ContactSummary> search(Filter f, int page, int size) {
+        return search(f, page, size, ContactSort.UPDATED, Sort.Direction.DESC);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ContactSummary> search(Filter f, int page, int size, ContactSort sort, Sort.Direction direction) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
 
@@ -204,9 +271,10 @@ public class CrmContactService {
 
         LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
         var spec = CrmContactSpecs.matching(f.stage(), f.source(), f.ownerId(), f.unassigned(),
-                trimOrNull(f.province()), f.minScore(), silentBefore, f.tag() == null ? null : normalizeTag(f.tag()), q);
-        Page<CrmContact> result = contactRepository.findAll(spec,
-                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "updatedAt")));
+                trimOrNull(f.province()), f.minScore(), silentBefore, f.tag() == null ? null : normalizeTag(f.tag()), q)
+                .and(sort.orderedBy(direction));
+        // Pageable cố ý không có sort: thứ tự do Specification đặt (xem CrmContactSpecs#orderedBy).
+        Page<CrmContact> result = contactRepository.findAll(spec, PageRequest.of(safePage, safeSize));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
                 safePage, safeSize, result.getTotalElements());
     }
@@ -217,7 +285,8 @@ public class CrmContactService {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
         Page<CrmContact> result = contactRepository.findAll(CrmContactSpecs.followUpDue(LocalDateTime.now(), ownerId),
-                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "nextFollowUpAt")));
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "nextFollowUpAt")
+                        .and(Sort.by(Sort.Direction.ASC, "id"))));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
                 safePage, safeSize, result.getTotalElements());
     }

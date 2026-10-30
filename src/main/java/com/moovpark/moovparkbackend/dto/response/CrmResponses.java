@@ -64,6 +64,9 @@ public final class CrmResponses {
 
     public record SyncResult(int created, int existing, int skippedNoEmail) {}
 
+    /** Số khách thật sự được đổi tag. Id không tồn tại bị bỏ qua, nên có thể nhỏ hơn số id gửi lên. */
+    public record BulkTagResult(int updated) {}
+
     /** Một dòng file nhập bị bỏ qua. {@code row} đánh số như trong Excel (dòng tiêu đề là 1). */
     public record ImportRowError(int row, String reason) {}
 

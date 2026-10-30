@@ -2,12 +2,14 @@ package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.BulkTags;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SetTags;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.BulkTagResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessageQueued;
@@ -28,6 +30,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -83,13 +86,15 @@ public class AdminCrmContactController {
             @RequestParam(required = false) Integer silentDays,
             @RequestParam(required = false) String tag,
             @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "UPDATED") CrmContactService.ContactSort sort,
+            @RequestParam(defaultValue = "DESC") Sort.Direction dir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         // "mine" là đường tắt của ownerId = chính mình, để FE khỏi phải biết id người dùng.
         Integer effectiveOwner = mine ? user.getId() : ownerId;
         var filter = new CrmContactService.Filter(stage, source, effectiveOwner, unassigned, province, minScore,
                 silentDays, tag, q);
-        return ResponseEntity.ok(contactService.search(filter, page, size));
+        return ResponseEntity.ok(contactService.search(filter, page, size, sort, dir));
     }
 
     @Operation(summary = "[CRM] Khách đến hạn liên hệ lại (mine = chỉ khách của tôi)")
@@ -106,8 +111,11 @@ public class AdminCrmContactController {
     @Operation(summary = "[SALES] Việc chưa xong của tôi")
     @PreAuthorize(SALES)
     @GetMapping("/tasks")
-    public ResponseEntity<List<TaskWithContact>> myTasks(@AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(activityService.openTasks(user.getId()));
+    public ResponseEntity<PageResult<TaskWithContact>> myTasks(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(activityService.openTasks(user.getId(), page, size));
     }
 
     @Operation(summary = "[CRM] Thêm khách thủ công")
@@ -138,6 +146,14 @@ public class AdminCrmContactController {
         return ResponseEntity.ok(contactService.setTags(id, request.tags()));
     }
 
+    @Operation(summary = "[CRM] Thêm hoặc gỡ tag cho nhiều khách đã chọn (tối đa 100)")
+    @PreAuthorize(ALL_CRM)
+    @PostMapping("/contacts/bulk-tags")
+    public ResponseEntity<BulkTagResult> bulkTags(@Valid @RequestBody BulkTags request) {
+        return ResponseEntity.ok(new BulkTagResult(
+                contactService.bulkTags(request.contactIds(), request.add(), request.remove())));
+    }
+
     @Operation(summary = "[SALES] Đổi giai đoạn bán (LOST bắt buộc có lý do)")
     @PreAuthorize(SALES)
     @PatchMapping("/contacts/{id}/stage")
@@ -156,8 +172,11 @@ public class AdminCrmContactController {
     @Operation(summary = "[CRM] Dòng thời gian: thư, ghi chú, đổi giai đoạn, việc")
     @PreAuthorize(ALL_CRM)
     @GetMapping("/contacts/{id}/timeline")
-    public ResponseEntity<List<TimelineItem>> timeline(@PathVariable Integer id) {
-        return ResponseEntity.ok(activityService.timeline(id));
+    public ResponseEntity<PageResult<TimelineItem>> timeline(
+            @PathVariable Integer id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(activityService.timeline(id, page, size));
     }
 
     /**

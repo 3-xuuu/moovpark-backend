@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.crm;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.NoteView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskWithContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
@@ -24,6 +25,8 @@ import com.moovpark.moovparkbackend.repositories.CrmTaskRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +42,7 @@ public class CrmActivityService {
 
     /** Cho phép lệch đồng hồ giữa trình duyệt và máy chủ khi nhân viên chọn "bây giờ". */
     private static final long CLOCK_SKEW_MINUTES = 5;
+    private static final int MAX_PAGE_SIZE = 100;
     private static final int TIMELINE_DETAIL_MAX = 500;
 
     private final CrmContactService contactService;
@@ -89,15 +93,20 @@ public class CrmActivityService {
 
     /** Việc chưa xong của một người, hạn gần nhất trước. */
     @Transactional(readOnly = true)
-    public List<TaskWithContact> openTasks(Integer assigneeUserId) {
-        List<CrmTask> tasks = taskRepository.findByAssigneeUserIdAndDoneAtIsNullOrderByDueAtAsc(assigneeUserId);
+    public PageResult<TaskWithContact> openTasks(Integer assigneeUserId, int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safePage = Math.max(page, 0);
+        var tasks = taskRepository.findByAssigneeUserIdAndDoneAtIsNull(assigneeUserId,
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "dueAt")
+                        .and(Sort.by(Sort.Direction.ASC, "id"))));
         var contacts = contactRepository.findAllById(tasks.stream().map(CrmTask::getContactId).distinct().toList())
                 .stream().collect(java.util.stream.Collectors.toMap(CrmContact::getId, c -> c));
-        return tasks.stream().map(t -> {
+        List<TaskWithContact> items = tasks.stream().map(t -> {
             CrmContact c = contacts.get(t.getContactId());
             return new TaskWithContact(t.getId(), t.getContactId(), c == null ? null : c.getCenterName(),
                     c == null ? null : c.getContactName(), t.getTitle(), t.getDueAt());
         }).toList();
+        return new PageResult<>(items, safePage, safeSize, tasks.getTotalElements());
     }
 
     @Transactional
@@ -126,30 +135,51 @@ public class CrmActivityService {
         return toView(taskRepository.save(task));
     }
 
+    /**
+     * Một trang dòng thời gian, mới nhất trước. Bốn nguồn (thư, ghi chú, đổi giai đoạn, việc) nằm ở bốn bảng nên không
+     * phân trang được bằng một câu SQL. Mỗi nguồn được sắp đúng theo mốc {@code at} của nó; dòng đứng thứ n trong bản
+     * gộp thì đứng thứ ≤ n trong nguồn của chính nó. Vì vậy lấy {@code (page+1)*size} dòng đầu của MỖI nguồn là đủ để
+     * dựng đúng trang này, và số dòng đọc ra bị chặn theo trang được xin, không theo tổng lịch sử của khách.
+     */
     @Transactional(readOnly = true)
-    public List<TimelineItem> timeline(Integer contactId) {
+    public PageResult<TimelineItem> timeline(Integer contactId, int page, int size) {
         contactService.require(contactId);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safePage = Math.max(page, 0);
+        long from = (long) safePage * safeSize;
+        int window = (int) Math.min(from + safeSize, Integer.MAX_VALUE);
+        // Hoà nhau về giờ thì id giảm dần, để hai lần gọi liền nhau không lặp hay mất dòng ở ranh giới trang.
+        Sort byId = Sort.by(Sort.Direction.DESC, "id");
         List<TimelineItem> items = new ArrayList<>();
 
-        for (CrmMessage m : messageRepository.findByContactIdOrderByCreatedAtDesc(contactId)) {
+        var messages = messageRepository.findTimelinePage(contactId, PageRequest.of(0, window));
+        for (CrmMessage m : messages) {
             boolean incoming = m.getDirection() == CrmMessageDirection.IN;
             items.add(new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
                     m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
                     incoming ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId()));
         }
-        noteRepository.findByContactIdOrderByOccurredAtDesc(contactId).forEach(n ->
-                items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
-                        n.getAuthorUserId(), null, null)));
-        stageEventRepository.findByContactIdOrderByCreatedAtDesc(contactId).forEach(e ->
-                items.add(new TimelineItem("STAGE", e.getCreatedAt(),
-                        (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
-                        null, e.getActorUserId(), null, null)));
-        taskRepository.findByContactIdOrderByDueAtAsc(contactId).forEach(t ->
-                items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
-                        t.getDoneAt() == null ? "OPEN" : "DONE", null)));
+        var notes = noteRepository.findByContactId(contactId,
+                PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "occurredAt").and(byId)));
+        notes.forEach(n -> items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
+                n.getAuthorUserId(), null, null)));
+        var stages = stageEventRepository.findByContactId(contactId,
+                PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "createdAt").and(byId)));
+        stages.forEach(e -> items.add(new TimelineItem("STAGE", e.getCreatedAt(),
+                (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
+                null, e.getActorUserId(), null, null)));
+        var tasks = taskRepository.findByContactId(contactId,
+                PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "dueAt").and(byId)));
+        tasks.forEach(t -> items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
+                t.getDoneAt() == null ? "OPEN" : "DONE", null)));
 
+        // List.sort ổn định: dòng cùng giờ giữ thứ tự nguồn đã nối ở trên, nên thứ tự gộp không đổi giữa các lần gọi.
         items.sort(Comparator.comparing(TimelineItem::at).reversed());
-        return items;
+        long total = messages.getTotalElements() + notes.getTotalElements()
+                + stages.getTotalElements() + tasks.getTotalElements();
+        List<TimelineItem> pageItems = from >= items.size()
+                ? List.of() : items.subList((int) from, (int) Math.min(from + safeSize, items.size()));
+        return new PageResult<>(List.copyOf(pageItems), safePage, safeSize, total);
     }
 
     /**

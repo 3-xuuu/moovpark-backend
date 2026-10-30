@@ -1,11 +1,11 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.CrmStageEvent;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-
-import java.util.List;
 
 public interface CrmStageEventRepository extends JpaRepository<CrmStageEvent, Integer> {
 
-    List<CrmStageEvent> findByContactIdOrderByCreatedAtDesc(Integer contactId);
+    Page<CrmStageEvent> findByContactId(Integer contactId, Pageable pageable);
 }

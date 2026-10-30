@@ -36,6 +36,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Chiến dịch gửi thư hàng loạt: xem trước người nhận, tạo (chụp người nhận thành hàng đợi), theo dõi, huỷ.
@@ -129,19 +132,21 @@ public class CrmCampaignService {
                     .replyToken(newReplyToken()).sentByUserId(actorUserId).build());
         }
         messageRepository.saveAll(messages);
-        return toView(campaign);
+        return toView(campaign, statsFor(List.of(campaign.getId())).get(campaign.getId()));
     }
 
     // ───────────────────────── đọc / huỷ ─────────────────────────
 
     @Transactional
     public List<CampaignView> list() {
-        return campaignRepository.findAllByOrderByCreatedAtDesc().stream().limit(LIST_LIMIT).map(this::toView).toList();
+        List<CrmCampaign> campaigns = campaignRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, LIST_LIMIT));
+        Map<Integer, CrmMessageRepository.CampaignStatsRow> stats = statsFor(campaigns.stream().map(CrmCampaign::getId).toList());
+        return campaigns.stream().map(c -> toView(c, stats.get(c.getId()))).toList();
     }
 
     @Transactional
     public CampaignView get(Integer id) {
-        return toView(require(id));
+        return toView(require(id), statsFor(List.of(id)).get(id));
     }
 
     /** Huỷ thư chưa gửi; thư đã gửi giữ nguyên (không thu hồi được). Huỷ lại một chiến dịch đã huỷ là không làm gì. */
@@ -153,7 +158,7 @@ public class CrmCampaignService {
             c.setStatus(CrmCampaignStatus.CANCELLED);
             campaignRepository.save(c);
         }
-        return toView(c);
+        return toView(c, statsFor(List.of(id)).get(id));
     }
 
     // ───────────────────────── nội bộ ─────────────────────────
@@ -189,23 +194,27 @@ public class CrmCampaignService {
     }
 
     /** Dựng số liệu; nếu không còn thư nào chờ gửi thì đánh dấu chiến dịch DONE (lazy, khỏi cần job riêng). */
-    private CampaignView toView(CrmCampaign c) {
+    private Map<Integer, CrmMessageRepository.CampaignStatsRow> statsFor(List<Integer> campaignIds) {
+        if (campaignIds.isEmpty()) return Map.of();
+        return messageRepository.summarizeCampaigns(campaignIds).stream()
+                .collect(Collectors.toMap(CrmMessageRepository.CampaignStatsRow::getCampaignId, Function.identity()));
+    }
+
+    private CampaignView toView(CrmCampaign c, CrmMessageRepository.CampaignStatsRow row) {
         Integer id = c.getId();
-        long queued = messageRepository.countByCampaignIdAndStatus(id, CrmMessageStatus.QUEUED);
+        long queued = row == null ? 0 : row.getQueued();
         if (c.getStatus() == CrmCampaignStatus.QUEUED && queued == 0) {
             c.setStatus(CrmCampaignStatus.DONE);
             campaignRepository.save(c);
         }
-        long delivered = messageRepository.countByCampaignIdAndStatus(id, CrmMessageStatus.DELIVERED);
-        long bounced = messageRepository.countByCampaignIdAndStatus(id, CrmMessageStatus.BOUNCED);
-        long complained = messageRepository.countByCampaignIdAndStatus(id, CrmMessageStatus.COMPLAINED);
-        long failed = messageRepository.countByCampaignIdAndStatus(id, CrmMessageStatus.FAILED);
-        long sentOnly = messageRepository.countByCampaignIdAndStatus(id, CrmMessageStatus.SENT);
-        CampaignStats stats = new CampaignStats(messageRepository.countByCampaignId(id), queued,
-                sentOnly + delivered + bounced + complained, delivered, bounced, complained, failed,
-                messageRepository.countByCampaignIdAndOpenedAtIsNotNull(id),
-                messageRepository.countByCampaignIdAndClickedAtIsNotNull(id),
-                messageRepository.countUnsubscribedAmong(id));
+        long delivered = row == null ? 0 : row.getDelivered();
+        long bounced = row == null ? 0 : row.getBounced();
+        long complained = row == null ? 0 : row.getComplained();
+        long sentOnly = row == null ? 0 : row.getSentOnly();
+        CampaignStats stats = new CampaignStats(row == null ? 0 : row.getTotal(), queued,
+                sentOnly + delivered + bounced + complained, delivered, bounced, complained,
+                row == null ? 0 : row.getFailed(), row == null ? 0 : row.getOpened(),
+                row == null ? 0 : row.getClicked(), row == null ? 0 : row.getUnsubscribed());
         return new CampaignView(id, c.getName(), c.getTemplateId(), c.getStatus(), c.getCreatedAt(), c.getQueuedAt(), stats);
     }
 

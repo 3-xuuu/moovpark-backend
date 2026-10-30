@@ -153,7 +153,7 @@ class CrmFlowIT {
         var reopened = contactService.changeStage(c.getId(), new ChangeStage(CrmStage.CONTACTED, null), sales.getId());
         assertNull(reopened.lostReason());
 
-        long stageRows = activityService.timeline(c.getId()).stream().filter(t -> t.kind().equals("STAGE")).count();
+        long stageRows = activityService.timeline(c.getId(), 0, 100).items().stream().filter(t -> t.kind().equals("STAGE")).count();
         assertEquals(2, stageRows);
     }
 
@@ -368,11 +368,41 @@ class CrmFlowIT {
         sentMessage(c, "re_tl_" + uid());
         activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú", null, null), 1);
 
-        var kinds = activityService.timeline(c.getId()).stream().map(TimelineItem::kind).toList();
+        var kinds = activityService.timeline(c.getId(), 0, 100).items().stream().map(TimelineItem::kind).toList();
 
         assertTrue(kinds.containsAll(java.util.List.of("MESSAGE_OUT", "NOTE", "STAGE")), kinds.toString());
-        var times = activityService.timeline(c.getId()).stream().map(TimelineItem::at).toList();
+        var times = activityService.timeline(c.getId(), 0, 100).items().stream().map(TimelineItem::at).toList();
         assertEquals(times.stream().sorted(java.util.Comparator.reverseOrder()).toList(), times);
+    }
+
+    @Test
+    @DisplayName("Dòng thời gian phân trang: các trang nối lại đúng bản đầy đủ, không lặp, không mất, kể cả dòng cùng giờ")
+    void timelinePagesJoinIntoFullTimeline() {
+        CrmContact c = newContact(freshEmail());
+        User sales = salesUser();
+        sentMessage(c, "re_page_" + uid());
+        LocalDateTime tie = LocalDateTime.now().minusHours(1);
+        // Hai ghi chú cùng giờ: thứ tự giữa chúng phải giống nhau ở mọi lần gọi.
+        activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú A", tie, null), sales.getId());
+        activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú B", tie, null), sales.getId());
+        activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú C", tie.minusMinutes(5), null), sales.getId());
+        for (int i = 1; i <= 2; i++) {
+            activityService.createTask(c.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask(
+                    "Việc " + i, LocalDateTime.now().plusDays(i), sales.getId()), 1);
+        }
+
+        var full = activityService.timeline(c.getId(), 0, 100);
+        java.util.List<TimelineItem> joined = new java.util.ArrayList<>();
+        for (int page = 0; page * 2 < full.total(); page++) {
+            var part = activityService.timeline(c.getId(), page, 2);
+            assertTrue(part.items().size() <= 2, "mỗi trang tối đa 2 dòng");
+            assertEquals(full.total(), part.total());
+            joined.addAll(part.items());
+        }
+
+        assertEquals(full.items().size(), full.total());
+        assertEquals(full.items(), joined);
+        assertTrue(activityService.timeline(c.getId(), 50, 2).items().isEmpty(), "trang quá cuối trả rỗng, không lỗi");
     }
 
     @Test
@@ -442,6 +472,77 @@ class CrmFlowIT {
                 "kích thước trang bị chặn ở 100");
     }
 
+    /** Khách mang một tag riêng của test, để mỗi test chỉ thấy khách do chính nó tạo. */
+    private CrmContact taggedContact(String tag, String centerName, String province, int score) {
+        CrmContact c = newContact(freshEmail());
+        contactService.setTags(c.getId(), Set.of(tag));
+        CrmContact stored = contactRepository.findById(c.getId()).orElseThrow();
+        stored.setCenterName(centerName);
+        stored.setProvince(province);
+        stored.setScore(score);
+        return contactRepository.save(stored);
+    }
+
+    @Test
+    @DisplayName("Sắp xếp danh sách: cột cho phép, tăng/giảm, không phân biệt hoa thường, giá trị trống luôn cuối, các trang nối lại không lặp không mất")
+    void searchSortsOnAllowedColumns() {
+        String tag = "s" + uid();
+        User sales = salesUser();
+        CrmContact x = taggedContact(tag, "bravo " + uid(), "Bravo", 10);
+        CrmContact y = taggedContact(tag, "Alpha " + uid(), "alpha", 30);
+        CrmContact z = taggedContact(tag, "Charlie " + uid(), null, 0);
+        activityService.addNote(x.getId(), new AddNote(CrmNoteType.CALL, "đã gọi", null, null), sales.getId());
+
+        var byTag = new CrmContactService.Filter(null, null, null, false, null, null, null, tag, null);
+        java.util.function.BiFunction<CrmContactService.ContactSort, org.springframework.data.domain.Sort.Direction,
+                java.util.List<Integer>> order = (sort, dir) -> contactService.search(byTag, 0, 100, sort, dir).items().stream()
+                .map(com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary::id).toList();
+        var asc = org.springframework.data.domain.Sort.Direction.ASC;
+        var desc = org.springframework.data.domain.Sort.Direction.DESC;
+
+        assertEquals(java.util.List.of(y.getId(), x.getId(), z.getId()), order.apply(CrmContactService.ContactSort.CENTER, asc),
+                "tên trung tâm sắp không phân biệt hoa thường");
+        assertEquals(java.util.List.of(z.getId(), x.getId(), y.getId()), order.apply(CrmContactService.ContactSort.CENTER, desc));
+        assertEquals(java.util.List.of(y.getId(), x.getId(), z.getId()), order.apply(CrmContactService.ContactSort.PROVINCE, asc));
+        assertEquals(java.util.List.of(x.getId(), y.getId(), z.getId()), order.apply(CrmContactService.ContactSort.PROVINCE, desc),
+                "tỉnh trống xuống cuối cả khi sắp giảm dần");
+        assertEquals(java.util.List.of(y.getId(), x.getId(), z.getId()), order.apply(CrmContactService.ContactSort.SCORE, desc));
+        assertEquals(java.util.List.of(z.getId(), x.getId(), y.getId()), order.apply(CrmContactService.ContactSort.SCORE, asc));
+        assertEquals(java.util.List.of(x.getId(), y.getId(), z.getId()), order.apply(CrmContactService.ContactSort.LAST_ACTIVITY, desc),
+                "khách chưa từng liên hệ ở cuối, hai khách trống giữ thứ tự id");
+        assertEquals(java.util.List.of(x.getId(), y.getId(), z.getId()), order.apply(CrmContactService.ContactSort.LAST_ACTIVITY, asc));
+
+        java.util.List<Integer> joined = new java.util.ArrayList<>();
+        for (int page = 0; page < 3; page++) {
+            joined.addAll(contactService.search(byTag, page, 1, CrmContactService.ContactSort.LAST_ACTIVITY, desc).items().stream()
+                    .map(com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary::id).toList());
+        }
+        assertEquals(order.apply(CrmContactService.ContactSort.LAST_ACTIVITY, desc), joined,
+                "các trang cỡ 1 nối lại đúng bản đầy đủ kể cả khi nhiều khách cùng giá trị");
+    }
+
+    @Test
+    @DisplayName("Tag hàng loạt: chỉ đổi khách đã chọn, thêm và gỡ chuẩn hoá chữ thường, gỡ thắng khi trùng, id lạ bị bỏ qua, không có tag thì lỗi")
+    void bulkTagsChangeOnlySelectedContacts() {
+        CrmContact a = newContact(freshEmail());
+        CrmContact b = newContact(freshEmail());
+        CrmContact untouched = newContact(freshEmail());
+        contactService.setTags(a.getId(), Set.of("cu", "giu"));
+        contactService.setTags(untouched.getId(), Set.of("cu"));
+
+        int updated = contactService.bulkTags(java.util.List.of(a.getId(), b.getId(), -1),
+                Set.of("  Khach Moi ", "xung dot"), Set.of("CU", "xung dot"));
+
+        assertEquals(2, updated, "id không tồn tại bị bỏ qua");
+        assertEquals(Set.of("giu", "khach moi"), contactService.detail(a.getId()).tags());
+        assertEquals(Set.of("khach moi"), contactService.detail(b.getId()).tags());
+        assertEquals(Set.of("cu"), contactService.detail(untouched.getId()).tags(), "khách không chọn không đổi");
+
+        BusinessException none = assertThrows(BusinessException.class,
+                () -> contactService.bulkTags(java.util.List.of(a.getId()), Set.of(" "), null));
+        assertEquals("CRM_TAGS_REQUIRED", none.getErrorCode());
+    }
+
     @Test
     @DisplayName("Cần theo dõi: chỉ khách của tôi, đã tới hạn, chưa chốt/mất; liên hệ xong thì hẹn quá hạn tự xoá, hẹn tương lai giữ")
     void followUpQueue() {
@@ -473,8 +574,32 @@ class CrmFlowIT {
     }
 
     @Test
-    @DisplayName("Việc của tôi: chỉ việc chưa xong của đúng người, hạn gần nhất trước, kèm tên khách")
-    void openTasksPerAssignee() {
+    @DisplayName("Cần theo dõi: phân trang ổn định khi nhiều khách có cùng giờ hẹn và trả tổng từ máy chủ")
+    void followUpPaginationIsStable() {
+        User sales = salesUser();
+        LocalDateTime dueAt = LocalDateTime.now().minusHours(1);
+        CrmContact first = newContact(freshEmail());
+        CrmContact second = newContact(freshEmail());
+        CrmContact third = newContact(freshEmail());
+        for (CrmContact contact : new CrmContact[]{first, second, third}) {
+            contactService.assignOwner(contact.getId(), sales.getId());
+            setFollowUp(contact, dueAt);
+        }
+
+        var firstPage = contactService.followUps(sales.getId(), 0, 2);
+        var secondPage = contactService.followUps(sales.getId(), 1, 2);
+
+        assertEquals(3, firstPage.total());
+        assertEquals(3, secondPage.total());
+        assertEquals(java.util.List.of(first.getId(), second.getId()),
+                firstPage.items().stream().map(item -> item.id()).toList());
+        assertEquals(java.util.List.of(third.getId()),
+                secondPage.items().stream().map(item -> item.id()).toList());
+    }
+
+    @Test
+    @DisplayName("Việc của tôi phân trang: chỉ việc chưa xong của đúng người, hạn gần nhất trước, kèm tổng server")
+    void openTasksArePagedAndOrdered() {
         User sales = salesUser();
         User other = salesUser();
         CrmContact c = newContact(freshEmail());
@@ -488,10 +613,14 @@ class CrmFlowIT {
                 new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask("Đã xong", LocalDateTime.now().plusHours(3), sales.getId()), 1);
         activityService.completeTask(done.id());
 
-        var tasks = activityService.openTasks(sales.getId());
+        var firstPage = activityService.openTasks(sales.getId(), 0, 1);
+        var secondPage = activityService.openTasks(sales.getId(), 1, 1);
 
-        assertEquals(java.util.List.of(soon.id(), later.id()), tasks.stream().map(t -> t.taskId()).toList());
-        assertEquals(c.getCenterName(), tasks.get(0).centerName());
+        assertEquals(2, firstPage.total());
+        assertEquals(2, secondPage.total());
+        assertEquals(java.util.List.of(soon.id()), firstPage.items().stream().map(t -> t.taskId()).toList());
+        assertEquals(java.util.List.of(later.id()), secondPage.items().stream().map(t -> t.taskId()).toList());
+        assertEquals(c.getCenterName(), firstPage.items().get(0).centerName());
     }
 
     private CrmContact setFollowUp(CrmContact c, LocalDateTime at) {

@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -15,9 +16,35 @@ import java.util.Optional;
 
 public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer> {
 
+    interface CampaignStatsRow {
+        Integer getCampaignId();
+        long getTotal();
+        long getQueued();
+        long getSentOnly();
+        long getDelivered();
+        long getBounced();
+        long getComplained();
+        long getFailed();
+        long getOpened();
+        long getClicked();
+        long getUnsubscribed();
+    }
+
     Optional<CrmMessage> findByProviderId(String providerId);
 
     List<CrmMessage> findByContactIdOrderByCreatedAtDesc(Integer contactId);
+
+    /**
+     * Một trang thư của khách cho dòng thời gian. Sắp theo đúng mốc timeline hiển thị (giờ gửi, chưa gửi thì giờ tạo);
+     * sắp theo {@code createdAt} sẽ lệch thứ tự khi gộp với ghi chú và việc.
+     */
+    @Query(value = """
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId
+            ORDER BY COALESCE(m.sentAt, m.createdAt) DESC, m.id DESC
+            """,
+            countQuery = "SELECT COUNT(m) FROM CrmMessage m WHERE m.contactId = :contactId")
+    Page<CrmMessage> findTimelinePage(@Param("contactId") Integer contactId, Pageable pageable);
 
     /** Ghép thư trả lời về thư gốc qua token trong địa chỉ {@code r+<token>@reply...}. */
     Optional<CrmMessage> findByReplyToken(String replyToken);
@@ -83,6 +110,26 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     long countByContactIdAndDirectionAndFromAddressNot(Integer contactId, CrmMessageDirection direction, String fromAddress);
 
     List<CrmMessage> findByCampaignId(Integer campaignId);
+
+    /** Gom số liệu của cả trang chiến dịch trong một câu SQL, tránh 9-10 COUNT cho từng chiến dịch. */
+    @Query(value = """
+            SELECT m.campaign_id AS "campaignId",
+                   COUNT(*) AS "total",
+                   COUNT(*) FILTER (WHERE m.status = 'QUEUED') AS "queued",
+                   COUNT(*) FILTER (WHERE m.status = 'SENT') AS "sentOnly",
+                   COUNT(*) FILTER (WHERE m.status = 'DELIVERED') AS "delivered",
+                   COUNT(*) FILTER (WHERE m.status = 'BOUNCED') AS "bounced",
+                   COUNT(*) FILTER (WHERE m.status = 'COMPLAINED') AS "complained",
+                   COUNT(*) FILTER (WHERE m.status = 'FAILED') AS "failed",
+                   COUNT(*) FILTER (WHERE m.opened_at IS NOT NULL) AS "opened",
+                   COUNT(*) FILTER (WHERE m.clicked_at IS NOT NULL) AS "clicked",
+                   COUNT(*) FILTER (WHERE c.unsubscribed_at IS NOT NULL) AS "unsubscribed"
+            FROM crm_messages m
+            JOIN crm_contacts c ON c.id = m.contact_id
+            WHERE m.campaign_id IN :campaignIds
+            GROUP BY m.campaign_id
+            """, nativeQuery = true)
+    List<CampaignStatsRow> summarizeCampaigns(@Param("campaignIds") java.util.Collection<Integer> campaignIds);
 
     long countByCampaignId(Integer campaignId);
 

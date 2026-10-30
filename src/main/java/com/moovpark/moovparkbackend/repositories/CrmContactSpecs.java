@@ -3,7 +3,10 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDateTime;
@@ -57,6 +60,33 @@ public final class CrmContactSpecs {
                         cb.like(cb.lower(root.get("contactName")), pattern, '\\')));
             }
             return cb.and(all.toArray(new Predicate[0]));
+        };
+    }
+
+    /**
+     * Thứ tự sắp xếp danh sách. Làm trong Specification vì {@code Sort.Order.nullsLast()} không dùng được với Criteria
+     * ("Applying Null Precedence using Criteria Queries is not yet supported"). Ghép với {@link #matching} bằng
+     * {@code and}, và truyền Pageable KHÔNG kèm sort: Spring Data chỉ ghi đè {@code orderBy} khi Pageable có sort.
+     *
+     * <p>Giá trị trống luôn xuống cuối dù sắp tăng hay giảm: khoá đầu là "có trống không", khoá hai là giá trị, khoá
+     * cuối là id để các dòng cùng giá trị có thứ tự cố định giữa các trang. Cột {@code NOT NULL} bỏ khoá đầu: nó vô
+     * ích và chặn Postgres đọc thẳng theo index của cột đó (ví dụ {@code idx_crm_contacts_updated}).</p>
+     */
+    public static Specification<CrmContact> orderedBy(String property, boolean ignoreCase, boolean nullable,
+                                                      Sort.Direction direction) {
+        return (root, query, cb) -> {
+            // Câu đếm tổng (kết quả Long) không cần, và không được có, ORDER BY.
+            if (query != null && !Long.class.equals(query.getResultType()) && !long.class.equals(query.getResultType())) {
+                Expression<?> value = ignoreCase ? cb.lower(root.<String>get(property)) : root.get(property);
+                List<Order> order = new ArrayList<>();
+                if (nullable) {
+                    order.add(cb.asc(cb.<Integer>selectCase().when(cb.isNull(root.get(property)), 1).otherwise(0)));
+                }
+                order.add(direction.isAscending() ? cb.asc(value) : cb.desc(value));
+                order.add(cb.asc(root.get("id")));
+                query.orderBy(order);
+            }
+            return null;
         };
     }
 
