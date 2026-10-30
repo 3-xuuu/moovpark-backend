@@ -59,18 +59,21 @@ public class CrmContactService {
      * có trong danh sách: lưu dạng chữ nên sẽ sắp theo ABC, không theo thứ tự phễu bán hàng.
      */
     public enum ContactSort {
-        UPDATED("updatedAt", false),
-        CENTER("centerName", true),
-        PROVINCE("province", true),
-        SCORE("score", false),
-        LAST_ACTIVITY("lastActivityAt", false);
+        UPDATED("updatedAt", false, false),
+        CENTER("centerName", true, true),
+        PROVINCE("province", true, true),
+        SCORE("score", false, false),
+        LAST_ACTIVITY("lastActivityAt", false, true);
 
         private final String property;
         private final boolean ignoreCase;
+        /** Cột có cho phép NULL không. Khớp {@code crm_contacts}: updated_at và score là NOT NULL. */
+        private final boolean nullable;
 
-        ContactSort(String property, boolean ignoreCase) {
+        ContactSort(String property, boolean ignoreCase, boolean nullable) {
             this.property = property;
             this.ignoreCase = ignoreCase;
+            this.nullable = nullable;
         }
 
         /**
@@ -78,7 +81,7 @@ public class CrmContactService {
          * các khách cùng giá trị có thứ tự cố định giữa các trang. Xem {@link CrmContactSpecs#orderedBy}.
          */
         Specification<CrmContact> orderedBy(Sort.Direction direction) {
-            return CrmContactSpecs.orderedBy(property, ignoreCase, direction);
+            return CrmContactSpecs.orderedBy(property, ignoreCase, nullable, direction);
         }
     }
 
