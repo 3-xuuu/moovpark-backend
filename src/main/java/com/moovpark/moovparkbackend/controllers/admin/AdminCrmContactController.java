@@ -159,8 +159,11 @@ public class AdminCrmContactController {
     @Operation(summary = "[CRM] Dòng thời gian: thư, ghi chú, đổi giai đoạn, việc")
     @PreAuthorize(ALL_CRM)
     @GetMapping("/contacts/{id}/timeline")
-    public ResponseEntity<List<TimelineItem>> timeline(@PathVariable Integer id) {
-        return ResponseEntity.ok(activityService.timeline(id));
+    public ResponseEntity<PageResult<TimelineItem>> timeline(
+            @PathVariable Integer id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(activityService.timeline(id, page, size));
     }
 
     /**

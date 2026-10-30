@@ -237,7 +237,7 @@ class CrmInboundIT {
         when(mailGateway.fetchReceived(emailId)).thenReturn(mail("<b>Đậm</b><script>x</script>", null, Map.of()));
         webhookService.handle("msg_" + uid(), receivedPayload(emailId, email, "inbox@" + DOMAIN));
 
-        var item = activityService.timeline(c.getId()).stream().filter(t -> t.kind().equals("MESSAGE_IN")).findFirst().orElseThrow();
+        var item = activityService.timeline(c.getId(), 0, 100).items().stream().filter(t -> t.kind().equals("MESSAGE_IN")).findFirst().orElseThrow();
 
         assertNotNull(item.messageId());
         assertFalse(item.detail().contains("<"), "timeline chỉ chứa chữ thuần: " + item.detail());

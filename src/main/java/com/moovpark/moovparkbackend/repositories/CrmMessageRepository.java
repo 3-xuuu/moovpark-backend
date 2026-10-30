@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -32,6 +33,18 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     Optional<CrmMessage> findByProviderId(String providerId);
 
     List<CrmMessage> findByContactIdOrderByCreatedAtDesc(Integer contactId);
+
+    /**
+     * Một trang thư của khách cho dòng thời gian. Sắp theo đúng mốc timeline hiển thị (giờ gửi, chưa gửi thì giờ tạo);
+     * sắp theo {@code createdAt} sẽ lệch thứ tự khi gộp với ghi chú và việc.
+     */
+    @Query(value = """
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId
+            ORDER BY COALESCE(m.sentAt, m.createdAt) DESC, m.id DESC
+            """,
+            countQuery = "SELECT COUNT(m) FROM CrmMessage m WHERE m.contactId = :contactId")
+    Page<CrmMessage> findTimelinePage(@Param("contactId") Integer contactId, Pageable pageable);
 
     /** Ghép thư trả lời về thư gốc qua token trong địa chỉ {@code r+<token>@reply...}. */
     Optional<CrmMessage> findByReplyToken(String replyToken);

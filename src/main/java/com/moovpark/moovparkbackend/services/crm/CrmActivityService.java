@@ -135,30 +135,51 @@ public class CrmActivityService {
         return toView(taskRepository.save(task));
     }
 
+    /**
+     * Một trang dòng thời gian, mới nhất trước. Bốn nguồn (thư, ghi chú, đổi giai đoạn, việc) nằm ở bốn bảng nên không
+     * phân trang được bằng một câu SQL. Mỗi nguồn được sắp đúng theo mốc {@code at} của nó; dòng đứng thứ n trong bản
+     * gộp thì đứng thứ ≤ n trong nguồn của chính nó. Vì vậy lấy {@code (page+1)*size} dòng đầu của MỖI nguồn là đủ để
+     * dựng đúng trang này, và số dòng đọc ra bị chặn theo trang được xin, không theo tổng lịch sử của khách.
+     */
     @Transactional(readOnly = true)
-    public List<TimelineItem> timeline(Integer contactId) {
+    public PageResult<TimelineItem> timeline(Integer contactId, int page, int size) {
         contactService.require(contactId);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safePage = Math.max(page, 0);
+        long from = (long) safePage * safeSize;
+        int window = (int) Math.min(from + safeSize, Integer.MAX_VALUE);
+        // Hoà nhau về giờ thì id giảm dần, để hai lần gọi liền nhau không lặp hay mất dòng ở ranh giới trang.
+        Sort byId = Sort.by(Sort.Direction.DESC, "id");
         List<TimelineItem> items = new ArrayList<>();
 
-        for (CrmMessage m : messageRepository.findByContactIdOrderByCreatedAtDesc(contactId)) {
+        var messages = messageRepository.findTimelinePage(contactId, PageRequest.of(0, window));
+        for (CrmMessage m : messages) {
             boolean incoming = m.getDirection() == CrmMessageDirection.IN;
             items.add(new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
                     m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
                     incoming ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId()));
         }
-        noteRepository.findByContactIdOrderByOccurredAtDesc(contactId).forEach(n ->
-                items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
-                        n.getAuthorUserId(), null, null)));
-        stageEventRepository.findByContactIdOrderByCreatedAtDesc(contactId).forEach(e ->
-                items.add(new TimelineItem("STAGE", e.getCreatedAt(),
-                        (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
-                        null, e.getActorUserId(), null, null)));
-        taskRepository.findByContactIdOrderByDueAtAsc(contactId).forEach(t ->
-                items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
-                        t.getDoneAt() == null ? "OPEN" : "DONE", null)));
+        var notes = noteRepository.findByContactId(contactId,
+                PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "occurredAt").and(byId)));
+        notes.forEach(n -> items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
+                n.getAuthorUserId(), null, null)));
+        var stages = stageEventRepository.findByContactId(contactId,
+                PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "createdAt").and(byId)));
+        stages.forEach(e -> items.add(new TimelineItem("STAGE", e.getCreatedAt(),
+                (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
+                null, e.getActorUserId(), null, null)));
+        var tasks = taskRepository.findByContactId(contactId,
+                PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "dueAt").and(byId)));
+        tasks.forEach(t -> items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
+                t.getDoneAt() == null ? "OPEN" : "DONE", null)));
 
+        // List.sort ổn định: dòng cùng giờ giữ thứ tự nguồn đã nối ở trên, nên thứ tự gộp không đổi giữa các lần gọi.
         items.sort(Comparator.comparing(TimelineItem::at).reversed());
-        return items;
+        long total = messages.getTotalElements() + notes.getTotalElements()
+                + stages.getTotalElements() + tasks.getTotalElements();
+        List<TimelineItem> pageItems = from >= items.size()
+                ? List.of() : items.subList((int) from, (int) Math.min(from + safeSize, items.size()));
+        return new PageResult<>(List.copyOf(pageItems), safePage, safeSize, total);
     }
 
     /**

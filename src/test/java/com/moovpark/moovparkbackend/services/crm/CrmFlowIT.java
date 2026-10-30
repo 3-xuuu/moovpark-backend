@@ -153,7 +153,7 @@ class CrmFlowIT {
         var reopened = contactService.changeStage(c.getId(), new ChangeStage(CrmStage.CONTACTED, null), sales.getId());
         assertNull(reopened.lostReason());
 
-        long stageRows = activityService.timeline(c.getId()).stream().filter(t -> t.kind().equals("STAGE")).count();
+        long stageRows = activityService.timeline(c.getId(), 0, 100).items().stream().filter(t -> t.kind().equals("STAGE")).count();
         assertEquals(2, stageRows);
     }
 
@@ -368,11 +368,41 @@ class CrmFlowIT {
         sentMessage(c, "re_tl_" + uid());
         activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú", null, null), 1);
 
-        var kinds = activityService.timeline(c.getId()).stream().map(TimelineItem::kind).toList();
+        var kinds = activityService.timeline(c.getId(), 0, 100).items().stream().map(TimelineItem::kind).toList();
 
         assertTrue(kinds.containsAll(java.util.List.of("MESSAGE_OUT", "NOTE", "STAGE")), kinds.toString());
-        var times = activityService.timeline(c.getId()).stream().map(TimelineItem::at).toList();
+        var times = activityService.timeline(c.getId(), 0, 100).items().stream().map(TimelineItem::at).toList();
         assertEquals(times.stream().sorted(java.util.Comparator.reverseOrder()).toList(), times);
+    }
+
+    @Test
+    @DisplayName("Dòng thời gian phân trang: các trang nối lại đúng bản đầy đủ, không lặp, không mất, kể cả dòng cùng giờ")
+    void timelinePagesJoinIntoFullTimeline() {
+        CrmContact c = newContact(freshEmail());
+        User sales = salesUser();
+        sentMessage(c, "re_page_" + uid());
+        LocalDateTime tie = LocalDateTime.now().minusHours(1);
+        // Hai ghi chú cùng giờ: thứ tự giữa chúng phải giống nhau ở mọi lần gọi.
+        activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú A", tie, null), sales.getId());
+        activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú B", tie, null), sales.getId());
+        activityService.addNote(c.getId(), new AddNote(CrmNoteType.NOTE, "ghi chú C", tie.minusMinutes(5), null), sales.getId());
+        for (int i = 1; i <= 2; i++) {
+            activityService.createTask(c.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask(
+                    "Việc " + i, LocalDateTime.now().plusDays(i), sales.getId()), 1);
+        }
+
+        var full = activityService.timeline(c.getId(), 0, 100);
+        java.util.List<TimelineItem> joined = new java.util.ArrayList<>();
+        for (int page = 0; page * 2 < full.total(); page++) {
+            var part = activityService.timeline(c.getId(), page, 2);
+            assertTrue(part.items().size() <= 2, "mỗi trang tối đa 2 dòng");
+            assertEquals(full.total(), part.total());
+            joined.addAll(part.items());
+        }
+
+        assertEquals(full.items().size(), full.total());
+        assertEquals(full.items(), joined);
+        assertTrue(activityService.timeline(c.getId(), 50, 2).items().isEmpty(), "trang quá cuối trả rỗng, không lỗi");
     }
 
     @Test
