@@ -106,8 +106,11 @@ public class AdminCrmContactController {
     @Operation(summary = "[SALES] Việc chưa xong của tôi")
     @PreAuthorize(SALES)
     @GetMapping("/tasks")
-    public ResponseEntity<List<TaskWithContact>> myTasks(@AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(activityService.openTasks(user.getId()));
+    public ResponseEntity<PageResult<TaskWithContact>> myTasks(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(activityService.openTasks(user.getId(), page, size));
     }
 
     @Operation(summary = "[CRM] Thêm khách thủ công")

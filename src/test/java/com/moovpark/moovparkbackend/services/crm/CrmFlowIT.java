@@ -497,8 +497,8 @@ class CrmFlowIT {
     }
 
     @Test
-    @DisplayName("Việc của tôi: chỉ việc chưa xong của đúng người, hạn gần nhất trước, kèm tên khách")
-    void openTasksPerAssignee() {
+    @DisplayName("Việc của tôi phân trang: chỉ việc chưa xong của đúng người, hạn gần nhất trước, kèm tổng server")
+    void openTasksArePagedAndOrdered() {
         User sales = salesUser();
         User other = salesUser();
         CrmContact c = newContact(freshEmail());
@@ -512,10 +512,14 @@ class CrmFlowIT {
                 new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask("Đã xong", LocalDateTime.now().plusHours(3), sales.getId()), 1);
         activityService.completeTask(done.id());
 
-        var tasks = activityService.openTasks(sales.getId());
+        var firstPage = activityService.openTasks(sales.getId(), 0, 1);
+        var secondPage = activityService.openTasks(sales.getId(), 1, 1);
 
-        assertEquals(java.util.List.of(soon.id(), later.id()), tasks.stream().map(t -> t.taskId()).toList());
-        assertEquals(c.getCenterName(), tasks.get(0).centerName());
+        assertEquals(2, firstPage.total());
+        assertEquals(2, secondPage.total());
+        assertEquals(java.util.List.of(soon.id()), firstPage.items().stream().map(t -> t.taskId()).toList());
+        assertEquals(java.util.List.of(later.id()), secondPage.items().stream().map(t -> t.taskId()).toList());
+        assertEquals(c.getCenterName(), firstPage.items().get(0).centerName());
     }
 
     private CrmContact setFollowUp(CrmContact c, LocalDateTime at) {
