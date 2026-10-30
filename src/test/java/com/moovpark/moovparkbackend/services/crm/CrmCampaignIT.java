@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignView;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.integration.resend.MailGateway;
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmCampaign;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
@@ -16,6 +17,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
+import com.moovpark.moovparkbackend.repositories.CrmCampaignRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import jakarta.persistence.EntityManager;
@@ -57,6 +59,7 @@ class CrmCampaignIT {
     @Autowired CrmMessageService messageService;
     @Autowired CrmWebhookService webhookService;
     @Autowired CrmContactRepository contactRepository;
+    @Autowired CrmCampaignRepository campaignRepository;
     @Autowired CrmMessageRepository messageRepository;
     @Autowired UserRepository userRepository;
     @Autowired UnsubscribeTokenService unsubscribeTokens;
@@ -244,6 +247,29 @@ class CrmCampaignIT {
         assertTrue(campaigns.stream().anyMatch(c -> c.id().equals(second.id()) && c.stats().total() == 1));
         assertTrue(statistics.getPrepareStatementCount() <= 3,
                 "danh sách và thống kê phải dùng số câu SQL cố định, thực tế=" + statistics.getPrepareStatementCount());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("Danh sách chiến dịch chỉ nạp 50 dòng mới nhất từ database")
+    void listLimitsCampaignRowsAtDatabase() {
+        Integer templateId = campaignTemplate("Gioi-han-" + uid());
+        List<CrmCampaign> seeded = java.util.stream.IntStream.range(0, 55)
+                .mapToObj(i -> CrmCampaign.builder().name("Đợt " + i).templateId(templateId).filters("{}")
+                        .status(CrmCampaignStatus.DONE).createdByUserId(1).queuedAt(LocalDateTime.now()).build())
+                .toList();
+        campaignRepository.saveAll(seeded);
+        entityManager.flush();
+        entityManager.clear();
+        Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+
+        List<CampaignView> campaigns = campaignService.list();
+
+        assertEquals(50, campaigns.size());
+        assertTrue(statistics.getEntityLoadCount() <= 50,
+                "không được nạp toàn bộ lịch sử rồi mới cắt, số entity=" + statistics.getEntityLoadCount());
     }
 
     @Test

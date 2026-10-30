@@ -139,7 +139,7 @@ public class CrmCampaignService {
 
     @Transactional
     public List<CampaignView> list() {
-        List<CrmCampaign> campaigns = campaignRepository.findAllByOrderByCreatedAtDesc().stream().limit(LIST_LIMIT).toList();
+        List<CrmCampaign> campaigns = campaignRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, LIST_LIMIT));
         Map<Integer, CrmMessageRepository.CampaignStatsRow> stats = statsFor(campaigns.stream().map(CrmCampaign::getId).toList());
         return campaigns.stream().map(c -> toView(c, stats.get(c.getId()))).toList();
     }
