@@ -183,31 +183,48 @@ public class CrmCampaignReportService {
         }
     }
 
+    /** Không có phạm vi: dành cho test. Controller phải truyền phạm vi của người dùng. */
+    @Transactional(readOnly = true)
+    RecipientPage recipients(Integer campaignId, RecipientStatus status, String reason, String domain, String q,
+                             int page, int size) {
+        return recipients(campaignId, status, reason, domain, q, page, size, CrmScope.global(null));
+    }
+
+    /**
+     * @param scope chỉ trả người nhận mà người xem được thấy (cùng điều kiện với danh sách khách): sales mở báo cáo chiến
+     *              dịch không được đọc tên khách của vùng khác qua đường này.
+     */
     @Transactional(readOnly = true)
     public RecipientPage recipients(Integer campaignId, RecipientStatus status, String reason, String domain, String q,
-                                    int page, int size) {
+                                    int page, int size, CrmScope scope) {
         requireCampaign(campaignId);
         domainBackfill.fillFor(campaignId);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
-        return fetchRecipients(campaignId, status, reason, domain, q, safePage * safeSize, safeSize, safePage, safeSize);
+        return fetchRecipients(campaignId, status, reason, domain, q, safePage * safeSize, safeSize, safePage, safeSize, scope);
     }
 
     /** Toàn bộ danh sách khớp bộ lọc (tối đa {@link #CSV_MAX_ROWS}) cho file CSV. */
     @Transactional(readOnly = true)
-    public List<RecipientRow> recipientsForExport(Integer campaignId, RecipientStatus status, String reason, String domain, String q) {
+    List<RecipientRow> recipientsForExport(Integer campaignId, RecipientStatus status, String reason, String domain, String q) {
+        return recipientsForExport(campaignId, status, reason, domain, q, CrmScope.global(null));
+    }
+
+    @Transactional(readOnly = true)
+    public List<RecipientRow> recipientsForExport(Integer campaignId, RecipientStatus status, String reason, String domain, String q,
+                                                  CrmScope scope) {
         requireCampaign(campaignId);
         domainBackfill.fillFor(campaignId);
-        return fetchRecipients(campaignId, status, reason, domain, q, 0, CSV_MAX_ROWS, 0, CSV_MAX_ROWS).items();
+        return fetchRecipients(campaignId, status, reason, domain, q, 0, CSV_MAX_ROWS, 0, CSV_MAX_ROWS, scope).items();
     }
 
     private RecipientPage fetchRecipients(Integer campaignId, RecipientStatus status, String reason, String domain, String q,
-                                          int offset, int limit, int page, int size) {
+                                          int offset, int limit, int page, int size, CrmScope scope) {
         var p = new MapSqlParameterSource("cid", campaignId).addValue("limit", limit).addValue("offset", offset);
         String search = blankToNull(q);
         if (search != null) p.addValue("q", "%" + escapeLike(search.toLowerCase(Locale.ROOT)) + "%");
 
-        if (status == RecipientStatus.EXCLUDED) return fetchExcluded(p, reason, domain, search != null, page, size);
+        if (status == RecipientStatus.EXCLUDED) return fetchExcluded(p, reason, domain, search != null, page, size, scope);
 
         StringBuilder where = new StringBuilder(" WHERE m.campaign_id = :cid");
         if (status.condition != null) where.append(" AND ").append(status.condition);
@@ -220,6 +237,7 @@ public class CrmCampaignReportService {
             p.addValue("domain", domain.trim().toLowerCase(Locale.ROOT));
         }
         if (search != null) where.append(" AND (lower(c.center_name) LIKE :q ESCAPE '\\' OR lower(c.contact_name) LIKE :q ESCAPE '\\')");
+        where.append(scopeClause(scope, p, "c"));
 
         String from = " FROM crm_messages m JOIN crm_contacts c ON c.id = m.contact_id" + where;
         long total = jdbc.queryForObject("SELECT COUNT(*)" + from, p, Long.class);
@@ -241,7 +259,8 @@ public class CrmCampaignReportService {
         return new RecipientPage(items, page, size, total);
     }
 
-    private RecipientPage fetchExcluded(MapSqlParameterSource p, String reason, String domain, boolean hasSearch, int page, int size) {
+    private RecipientPage fetchExcluded(MapSqlParameterSource p, String reason, String domain, boolean hasSearch, int page, int size,
+                                        CrmScope scope) {
         StringBuilder where = new StringBuilder(" WHERE x.campaign_id = :cid");
         if (blankToNull(reason) != null) {
             where.append(" AND x.reason_code = :reason");
@@ -252,6 +271,7 @@ public class CrmCampaignReportService {
             p.addValue("domain", domain.trim().toLowerCase(Locale.ROOT));
         }
         if (hasSearch) where.append(" AND (lower(c.center_name) LIKE :q ESCAPE '\\' OR lower(c.contact_name) LIKE :q ESCAPE '\\')");
+        where.append(scopeClause(scope, p, "c"));
         String from = " FROM crm_campaign_exclusions x JOIN crm_contacts c ON c.id = x.contact_id" + where;
         long total = jdbc.queryForObject("SELECT COUNT(*)" + from, p, Long.class);
         record Raw(int contactId, String centerName, String contactName, String reason, String domain) {}
@@ -263,6 +283,45 @@ public class CrmCampaignReportService {
         List<RecipientRow> items = rows.stream().map(r -> new RecipientRow(r.contactId(), null, r.centerName(), r.contactName(),
                 emails.get(r.contactId()), "EXCLUDED", r.reason(), null, r.domain(), null, null, null, null, null, null, null)).toList();
         return new RecipientPage(items, page, size, total);
+    }
+
+    /**
+     * Điều kiện SQL tương đương {@code CrmContactSpecs.visibleTo}: nước mình phụ trách, khách của mình, hoặc chưa gán trong kho
+     * vùng của mình. WHY viết lại bằng SQL thay vì dùng Specification: báo cáo là SQL gom nhóm, không đi qua entity.
+     * Hai nơi phải luôn khớp nhau; {@code CrmScopeIT} so sánh kết quả của cả hai.
+     *
+     * @param alias bí danh của bảng {@code crm_contacts} trong câu truy vấn
+     */
+    static String scopeClause(CrmScope scope, MapSqlParameterSource p, String alias) {
+        if (scope == null) return " AND FALSE";
+        if (scope.isGlobal()) return "";
+        List<String> any = new ArrayList<>();
+        if (!scope.countries().isEmpty()) {
+            any.add(alias + ".country IN (:scCountries)");
+            p.addValue("scCountries", scope.countries());
+        }
+        if (scope.userId() != null) {
+            any.add(alias + ".owner_user_id = :scUser");
+            p.addValue("scUser", scope.userId());
+        }
+        List<String> covered = new ArrayList<>();
+        int i = 0;
+        for (CrmScope.Coverage cov : scope.coverage()) {
+            String country = "scCovCountry" + i;
+            p.addValue(country, cov.country());
+            if (cov.subdivisionCode() == null) {
+                covered.add(alias + ".country = :" + country);
+            } else {
+                String sub = "scCovSub" + i;
+                p.addValue(sub, cov.subdivisionCode());
+                covered.add("(" + alias + ".country = :" + country + " AND " + alias + ".subdivision_code = :" + sub + ")");
+            }
+            i++;
+        }
+        if (!covered.isEmpty()) {
+            any.add("(" + alias + ".owner_user_id IS NULL AND (" + String.join(" OR ", covered) + "))");
+        }
+        return any.isEmpty() ? " AND FALSE" : " AND (" + String.join(" OR ", any) + ")";
     }
 
     /** Email đã che của các khách, trong MỘT câu truy vấn (email mã hoá nên không lấy được bằng SQL thuần). */
@@ -283,8 +342,14 @@ public class CrmCampaignReportService {
      * Danh sách người nhận là dữ liệu cá nhân (dù email đã che), nên mọi lần tải đều phải truy ra được ai tải, lúc nào.
      */
     @Transactional
-    public String exportCsv(Integer campaignId, RecipientStatus status, String reason, String domain, String q, Integer actorUserId) {
-        List<RecipientRow> rows = recipientsForExport(campaignId, status, reason, domain, q);
+    String exportCsv(Integer campaignId, RecipientStatus status, String reason, String domain, String q, Integer actorUserId) {
+        return exportCsv(campaignId, status, reason, domain, q, actorUserId, CrmScope.global(actorUserId));
+    }
+
+    @Transactional
+    public String exportCsv(Integer campaignId, RecipientStatus status, String reason, String domain, String q, Integer actorUserId,
+                            CrmScope scope) {
+        List<RecipientRow> rows = recipientsForExport(campaignId, status, reason, domain, q, scope);
         auditService.record(CrmAuditService.CONTACTS_EXPORT, actorUserId, null, campaignId,
                 Map.of("rows", rows.size(), "status", status.name(), "scope", "campaign_recipients"));
         return toCsv(rows);

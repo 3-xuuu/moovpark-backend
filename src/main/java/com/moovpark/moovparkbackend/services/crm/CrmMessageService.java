@@ -119,6 +119,9 @@ public class CrmMessageService {
             CrmContact contact = contactService.require(contactId);
             // Địa chỉ đã bounce/complaint: gửi tiếp chỉ làm hỏng uy tín domain. Huỷ đăng ký marketing thì KHÔNG chặn:
             // thư 1-1 do nhân viên chủ động viết không phải thư marketing.
+            if (contact.getErasedAt() != null) {
+                throw new BusinessException("CRM_CONTACT_ERASED", "Khách này đã xoá dữ liệu theo yêu cầu GDPR, không gửi thư được");
+            }
             if (contact.getBouncedAt() != null || contact.getComplainedAt() != null) {
                 throw new BusinessException("CRM_CONTACT_BLOCKED", "Địa chỉ email này đã bị trả về hoặc báo spam, không gửi được");
             }

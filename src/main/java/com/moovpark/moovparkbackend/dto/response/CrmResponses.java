@@ -30,7 +30,8 @@ public final class CrmResponses {
             Integer id, String centerName, String contactName, String emailMasked, String province,
             CrmSource source, CrmStage stage, Integer ownerUserId, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt, boolean canReceiveCampaign,
-            Set<String> tags, LocalDateTime createdAt) {}
+            Set<String> tags, LocalDateTime createdAt, String country, String subdivisionCode,
+            LocalDateTime ownerAssignedAt) {}
 
     /** Số khách ở từng tab của danh sách: Mới, Chưa gán, Của tôi, Tất cả. */
     public record ContactCounts(long fresh, long unassigned, long mine, long all) {}
@@ -42,7 +43,8 @@ public final class CrmResponses {
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt,
             LocalDateTime unsubscribedAt, LocalDateTime bouncedAt, LocalDateTime complainedAt,
             LocalDateTime createdAt, Set<String> tags,
-            CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt) {}
+            CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt,
+            String subdivisionCode, LocalDateTime ownerAssignedAt, LocalDateTime erasedAt) {}
 
     /**
      * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ
@@ -156,11 +158,14 @@ public final class CrmResponses {
      * lệch nhau giữa web và backend không làm vỡ màn hình.
      */
     public record CrmConfigView(String zone, List<StageInfo> stages, List<String> lostReasons, List<String> callOutcomes,
-                                int undoSeconds, CrmLimits limits, Map<String, Boolean> features) {}
+                                int undoSeconds, CrmLimits limits, Map<String, Boolean> features,
+                                String defaultCountry, List<CrmScopeResponses.MarketView> markets,
+                                Map<String, List<String>> regions, List<String> gdprCountries) {}
 
     /** Người đang đăng nhập và những việc họ được làm trong CRM, để web ẩn nút thay vì để người dùng bấm rồi nhận 403. */
     public record CrmMeView(Integer id, String fullName, List<String> roles, boolean canViewTeam, boolean canReveal,
-                            boolean canExport, boolean canResume, boolean canGrantConsent, boolean canOwn) {}
+                            boolean canExport, boolean canResume, boolean canGrantConsent, boolean canOwn,
+                            CrmScopeResponses.CrmScopeView scope) {}
 
     /** Một người trong danh bạ CRM (để chọn người phụ trách, người nhận việc). {@code canOwn}: được giao khách/việc. */
     public record CrmUserView(Integer id, String fullName, List<String> roles, boolean canOwn) {}

@@ -151,6 +151,27 @@ app:
   #   provider=log (mac dinh): khong gui that, chi ghi log — thieu cau hinh khong the vo tinh gui thu cho khach.
   #   provider=resend: can RESEND_API_KEY; domain gui phai da xac thuc tren Resend (SPF/DKIM).
   crm:
+    # Phase A: phan quyen du lieu theo vung. TAT mac dinh (ai cung thay moi khach nhu truoc); bat sau khi da nhap vung tren prod.
+    scope-enabled: ${APP_CRM_SCOPE_ENABLED:false}
+    # Nuoc mac dinh cho khach khong ghi nuoc; nuoc nay dung lich goc (zone/workday/holidays ben duoi).
+    default-country: ${APP_CRM_DEFAULT_COUNTRY:VN}
+    # Khu vuc -> nuoc (ISO-2), de giam doc khu vuc va loc theo khu vuc.
+    regions:
+      APAC: VN,SG,TH,MY,ID,PH,KH,LA,MM,JP,KR,TW,HK,AU,NZ,IN
+      EU: AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE
+      EMEA: GB,CH,NO,IS,AE,SA,QA,ZA,TR
+    # Thi truong theo nuoc: mui gio, gio lam, nguoi gui thu, SLA, ngon ngu, GDPR. Nuoc khong khai bao dung lich goc.
+    markets:
+      VN:
+        locale: vi
+        sla-hours: 6
+      SG:
+        zone: Asia/Singapore
+        workday:
+          start: "09:00"
+          end: "18:00"
+        locale: en
+        sla-hours: 6
     # Mui gio nghiep vu: "hom nay", gio lam viec va moc warm-up tinh theo mui gio nay (khong theo may chu).
     zone: ${APP_CRM_ZONE:Asia/Ho_Chi_Minh}
     workday:

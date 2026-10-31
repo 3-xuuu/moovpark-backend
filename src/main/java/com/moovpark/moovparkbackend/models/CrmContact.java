@@ -65,8 +65,27 @@ public class CrmContact {
     @Column(length = 120)
     private String province;
 
+    /** ISO-2 chữ hoa (VN, SG...). Chuẩn hoá lúc ghi bằng {@code CrmCountries}; khoá của phạm vi dữ liệu và chia lead. */
     @Column(length = 10)
     private String country;
+
+    /**
+     * Mã tỉnh/thành trong {@code crm_subdivisions}, suy từ {@code province}. Trống khi không khớp: khách đó chia theo cả
+     * nước thay vì rơi vào khoảng không.
+     */
+    @Column(name = "subdivision_code", length = 40)
+    private String subdivisionCode;
+
+    /**
+     * Đã xoá dữ liệu cá nhân theo yêu cầu (GDPR Điều 17): dòng chỉ còn là bản ghi ẩn danh, giữ {@code emailHash} để chặn
+     * nhập lại. Không được sửa hay gửi thư cho khách đã xoá.
+     */
+    @Column(name = "erased_at")
+    private LocalDateTime erasedAt;
+
+    /** Lúc giao cho người phụ trách hiện tại: gốc của hạn nhận lead và SLA. Null khi chưa gán. */
+    @Column(name = "owner_assigned_at")
+    private LocalDateTime ownerAssignedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
@@ -191,6 +210,8 @@ public class CrmContact {
     }
 
     private void syncEmailIndex() {
+        // Khách đã xoá theo GDPR: email_hash là khoá chặn nhập lại, giữ nguyên hash gốc dù email đã thành chuỗi giả.
+        if (erasedAt != null) return;
         var idIndex = IdentityBlindIndex.instance();
         if (idIndex != null) this.emailHash = idIndex.hash(email);
     }

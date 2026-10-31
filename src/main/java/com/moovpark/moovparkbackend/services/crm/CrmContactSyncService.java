@@ -94,7 +94,8 @@ public class CrmContactSyncService {
             return contactService.upsert(cmd).created();
         } catch (BusinessException invalidEmail) {
             // Không ghi email vào log (PII), chỉ ghi nguồn và id bản ghi gốc.
-            log.warn("[CRM-SYNC] bỏ qua {} #{}: email không hợp lệ", cmd.source(), cmd.sourceRefId());
+            log.warn("[CRM-SYNC] bỏ qua {} #{}: {}", cmd.source(), cmd.sourceRefId(),
+                    "CRM_CONTACT_ERASED".equals(invalidEmail.getErrorCode()) ? "địa chỉ đã xoá theo GDPR" : "email không hợp lệ");
             return null;
         }
     }

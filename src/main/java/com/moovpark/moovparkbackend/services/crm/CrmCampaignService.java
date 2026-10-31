@@ -72,6 +72,7 @@ public class CrmCampaignService {
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbc;
     private final EntityManager em;
+    private final CrmMarkets markets;
 
     @Value("${app.crm.mail.campaign-from}")
     private String campaignFrom;
@@ -82,10 +83,16 @@ public class CrmCampaignService {
 
     // ───────────────────────── xem trước ─────────────────────────
 
+    /** Không có phạm vi: dành cho test. Controller phải truyền phạm vi của người dùng. */
     @Transactional(readOnly = true)
-    public CampaignPreview preview(PreviewCampaign request) {
+    CampaignPreview preview(PreviewCampaign request) {
+        return preview(request, null, CrmScope.global(null));
+    }
+
+    @Transactional(readOnly = true)
+    public CampaignPreview preview(PreviewCampaign request, Integer actorUserId, CrmScope scope) {
         requireCampaignTemplate(request.templateId());
-        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), null);
+        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId, scope);
 
         long matching = contactRepository.count(base);
         long blocked = contactRepository.count(base.and(CrmContactSpecs.blockedFromCampaigns()));
@@ -101,14 +108,20 @@ public class CrmCampaignService {
 
     // ───────────────────────── tạo ─────────────────────────
 
+    /** Không có phạm vi: dành cho test. Controller phải truyền phạm vi của người dùng. */
     @Transactional
-    public CampaignView create(CreateCampaign request, Integer actorUserId) {
+    CampaignView create(CreateCampaign request, Integer actorUserId) {
+        return create(request, actorUserId, CrmScope.global(actorUserId));
+    }
+
+    @Transactional
+    public CampaignView create(CreateCampaign request, Integer actorUserId, CrmScope scope) {
         if (senderIdentity == null || senderIdentity.isBlank()) {
             throw new BusinessException("CRM_CAMPAIGN_NOT_CONFIGURED",
                     "Chưa cấu hình tên và địa chỉ công ty (APP_CRM_SENDER_IDENTITY) để in ở chân thư chiến dịch");
         }
         CrmTemplate template = requireCampaignTemplate(request.templateId());
-        List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId)),
+        List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId, scope)),
                 PageRequest.of(0, MAX_RECIPIENTS + 1)).getContent();
 
         if (recipients.isEmpty()) {
@@ -125,7 +138,7 @@ public class CrmCampaignService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId);
+        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId, scope);
         // Số khớp bộ lọc và số bị loại ghi một lần lúc tạo: báo cáo chiến dịch cần "đã chọn bao nhiêu, loại bao nhiêu, vì sao".
         int matching = (int) contactRepository.count(base);
         CrmCampaign campaign = campaignRepository.save(CrmCampaign.builder()
@@ -198,15 +211,18 @@ public class CrmCampaignService {
     }
 
     /** Khách đủ điều kiện nhận chiến dịch: không bị chặn và đã có căn cứ đồng ý. Phần bù của nó là khách bị loại. */
-    private static Specification<CrmContact> eligibleOnly() {
-        return Specification.not(CrmContactSpecs.blockedFromCampaigns()).and(CrmContactSpecs.consentGranted());
+    private Specification<CrmContact> eligibleOnly() {
+        return Specification.not(CrmContactSpecs.blockedFromCampaigns()).and(CrmContactSpecs.consentGranted(markets.gdprCountries()));
     }
 
-    /** Lý do một khách bị loại. Thứ tự: báo spam > đã huỷ đăng ký > bounce vĩnh viễn > rút đồng ý > chưa từng đồng ý. */
+    /** Lý do một khách bị loại. Thứ tự: báo spam > đã huỷ đăng ký > bounce vĩnh viễn > đồng ý thiếu căn cứ (GDPR) > rút đồng ý > chưa từng đồng ý. */
     static String exclusionReason(CrmContact c) {
         if (c.getComplainedAt() != null) return "COMPLAINED";
         if (c.getUnsubscribedAt() != null) return "UNSUBSCRIBED";
         if (c.getBouncedAt() != null) return "HARD_BOUNCED";
+        // GRANTED mà vẫn bị loại chỉ có thể do nước GDPR thiếu căn cứ/thời điểm đồng ý: nói rõ để nhân viên biết cần bổ sung
+        // căn cứ, thay vì hiểu nhầm là khách chưa từng đồng ý.
+        if (c.getMarketingConsent() == CrmConsent.GRANTED) return "CONSENT_UNDOCUMENTED";
         return c.getMarketingConsent() == CrmConsent.WITHDRAWN ? "CONSENT_WITHDRAWN" : "NO_CONSENT";
     }
 

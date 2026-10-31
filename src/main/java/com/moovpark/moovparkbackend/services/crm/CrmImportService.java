@@ -120,13 +120,14 @@ public class CrmImportService {
             }
             try {
                 String normalized = CrmContactService.normalizeEmail(email);
-                boolean alreadyKnown = !seenInFile.add(IdentityBlindIndex.hashOf(normalized))
-                        || contactRepository.findByEmail(normalized).isPresent();
-                if (alreadyKnown) {
-                    existing++;
-                } else {
-                    created++;
+                var known = contactRepository.findByEmail(normalized);
+                // Địa chỉ đã xoá theo GDPR bị chặn: báo ngay cả ở chế độ xem trước để kết quả xem trước khớp với lần nhập thật.
+                if (known.isPresent() && known.get().getErasedAt() != null) {
+                    errorCount++;
+                    addError(errors, excelRow, "Địa chỉ đã bị xoá theo yêu cầu của chủ dữ liệu (GDPR), bị chặn nhập lại");
+                    continue;
                 }
+                boolean alreadyKnown = !seenInFile.add(IdentityBlindIndex.hashOf(normalized)) || known.isPresent();
                 if (!dryRun) {
                     contactService.upsert(new UpsertCommand(normalized,
                             ExcelImportSupport.cell(row, columns.get(Col.CENTER), formatter),
@@ -136,12 +137,28 @@ public class CrmImportService {
                             ExcelImportSupport.cell(row, columns.get(Col.COUNTRY), formatter),
                             CrmSource.IMPORT, null, null, note));
                 }
+                // Đếm SAU khi upsert thành công: upsert có thể từ chối dòng (đã xoá, thiếu căn cứ GDPR) và không được vừa
+                // tính là "mới" vừa tính là lỗi.
+                if (alreadyKnown) {
+                    existing++;
+                } else {
+                    created++;
+                }
             } catch (BusinessException invalid) {
                 errorCount++;
-                addError(errors, excelRow, "Email không hợp lệ");
+                addError(errors, excelRow, importReason(invalid));
             }
         }
         return new ImportReport(dryRun, total, created, existing, errorCount, errors);
+    }
+
+    /** Lý do hiện cho người nhập file: phân biệt email hỏng với các từ chối theo GDPR thay vì báo chung "Email không hợp lệ". */
+    private static String importReason(BusinessException e) {
+        return switch (e.getErrorCode() == null ? "" : e.getErrorCode()) {
+            case "CRM_CONTACT_ERASED" -> "Địa chỉ đã bị xoá theo yêu cầu của chủ dữ liệu (GDPR), bị chặn nhập lại";
+            case "CRM_GDPR_BASIS_REQUIRED" -> "Khách ở nước GDPR cần ghi cơ sở pháp lý (nguồn dữ liệu và căn cứ đồng ý)";
+            default -> "Email không hợp lệ";
+        };
     }
 
     private Map<Col, Integer> readHeader(Row header, DataFormatter formatter) {

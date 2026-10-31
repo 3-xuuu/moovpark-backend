@@ -29,7 +29,11 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.security.CrmAccess;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
+import com.moovpark.moovparkbackend.services.crm.CrmAccessGuard;
 import com.moovpark.moovparkbackend.services.crm.CrmActivityService;
+import com.moovpark.moovparkbackend.services.crm.CrmGdprService;
+import com.moovpark.moovparkbackend.services.crm.CrmMarkets;
+import com.moovpark.moovparkbackend.services.crm.CrmRoutingService;
 import com.moovpark.moovparkbackend.services.crm.CrmContactService;
 import com.moovpark.moovparkbackend.services.crm.CrmContactSyncService;
 import com.moovpark.moovparkbackend.services.crm.CrmMessageService;
@@ -60,8 +64,8 @@ import org.springframework.web.bind.annotation.RestController;
  * CRM email nội bộ — khách, giai đoạn bán, ghi chú, việc, gửi thư 1-1.
  *
  * <p>Cổng URL ({@code Endpoints.CRM_ROUTES}) chỉ cho 3 role hệ thống; ở đây {@code @PreAuthorize} phân nhỏ theo việc:
- * MKT gửi/sửa thông tin, sales mới được đổi giai đoạn bán và giao việc. Mọi nhân viên CRM đều thấy mọi khách
- * (đã chốt với sếp), nên không có lọc theo người ở tầng này.</p>
+ * MKT gửi/sửa thông tin, sales mới được đổi giai đoạn bán và giao việc. Phạm vi dữ liệu theo vùng (Phase A):
+ * mọi route có id khách đi qua {@link CrmAccessGuard}, ngoài phạm vi trả 404; danh sách và số đếm nhận {@code CrmScope}.</p>
  */
 @RestController
 @RequestMapping("/api/admin/crm")
@@ -75,6 +79,10 @@ public class AdminCrmContactController {
     private final CrmMessageService messageService;
     private final CrmRevealService revealService;
     private final CrmContactSyncService syncService;
+    private final CrmAccessGuard guard;
+    private final CrmRoutingService routingService;
+    private final CrmGdprService gdprService;
+    private final CrmMarkets markets;
 
     @Operation(summary = "[CRM] Danh sách khách có lọc, phân trang")
     @PreAuthorize(CrmAccess.ALL_CRM)
@@ -92,14 +100,29 @@ public class AdminCrmContactController {
             @RequestParam(required = false) String tag,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Integer createdWithinDays,
+            @RequestParam(required = false) String country,
+            @RequestParam(required = false) String region,
             @RequestParam(defaultValue = "UPDATED") CrmContactService.ContactSort sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction dir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         // "mine" là đường tắt của ownerId = chính mình, để FE khỏi phải biết id người dùng.
         var filter = new ContactFilter(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag,
-                createdWithinDays);
-        return ResponseEntity.ok(contactService.search(filter, user.getId(), page, size, sort, dir));
+                createdWithinDays, countriesOf(country, region));
+        return ResponseEntity.ok(contactService.search(filter, user.getId(), guard.scopeOf(user), page, size, sort, dir));
+    }
+
+    /** Nước chọn trực tiếp, hoặc các nước của một khu vực (APAC, EU...); null khi không lọc. */
+    private java.util.Set<String> countriesOf(String country, String region) {
+        if (country != null && !country.isBlank()) {
+            return java.util.Set.of(country.trim().toUpperCase(java.util.Locale.ROOT));
+        }
+        if (region != null && !region.isBlank()) {
+            var countries = markets.countriesOfRegion(region);
+            // Khu vực không tồn tại: trả tập rỗng-không-khớp thay vì bỏ lọc (bỏ lọc sẽ hiện mọi khách khi gõ sai tên khu vực).
+            return countries.isEmpty() ? java.util.Set.of("--") : new java.util.HashSet<>(countries);
+        }
+        return null;
     }
 
     @Operation(summary = "[CRM] Số khách ở từng tab của danh sách (Mới, Chưa gán, Của tôi, Tất cả)")
@@ -108,7 +131,7 @@ public class AdminCrmContactController {
     public ResponseEntity<ContactCounts> counts(
             @AuthenticationPrincipal User user,
             @RequestParam(defaultValue = "30") int newWithinDays) {
-        return ResponseEntity.ok(contactService.counts(user.getId(), Math.max(newWithinDays, 0)));
+        return ResponseEntity.ok(contactService.counts(user.getId(), guard.scopeOf(user), Math.max(newWithinDays, 0)));
     }
 
     @Operation(summary = "[CRM] Khách đến hạn liên hệ lại (mine = chỉ khách của tôi)")
@@ -119,7 +142,7 @@ public class AdminCrmContactController {
             @RequestParam(defaultValue = "true") boolean mine,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
-        return ResponseEntity.ok(contactService.followUps(mine ? user.getId() : null, page, size));
+        return ResponseEntity.ok(contactService.followUps(mine ? user.getId() : null, guard.scopeOf(user), page, size));
     }
 
     @Operation(summary = "[SALES] Việc chưa xong của tôi")
@@ -139,17 +162,48 @@ public class AdminCrmContactController {
         return ResponseEntity.status(HttpStatus.CREATED).body(contactService.create(request));
     }
 
+    @Operation(summary = "[GĐ] Chia lại khách chưa có người phụ trách trong phạm vi của mình (tối đa 1.000)")
+    @PreAuthorize(CrmAccess.SALES)
+    @PostMapping("/contacts/route")
+    public ResponseEntity<CrmRoutingService.RouteResult> route(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(routingService.rerouteUnassigned(user, guard.scopeOf(user)));
+    }
+
+    /** Lý do xoá do admin nhập; ghi vào nhật ký (không chứa dữ liệu cá nhân của khách). */
+    public record EraseRequest(@jakarta.validation.constraints.NotBlank String reason) {
+    }
+
+    @Operation(summary = "[ADMIN] Xoá dữ liệu cá nhân của một khách theo yêu cầu GDPR (ẩn danh, giữ khoá chặn nhập lại)")
+    @PreAuthorize(CrmAccess.ADMIN)
+    @PostMapping("/contacts/{id}/erase")
+    public ResponseEntity<CrmGdprService.ErasureResult> erase(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                              @Valid @RequestBody EraseRequest request) {
+        guard.requireVisible(id, user);
+        return ResponseEntity.ok(gdprService.erase(id, request.reason(), user.getId()));
+    }
+
+    @Operation(summary = "[ADMIN] Xuất toàn bộ dữ liệu của một khách (JSON, có email/SĐT đầy đủ; ghi nhật ký)")
+    @PreAuthorize(CrmAccess.ADMIN)
+    @GetMapping("/contacts/{id}/export.json")
+    public ResponseEntity<java.util.Map<String, Object>> exportData(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        guard.requireVisible(id, user);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(gdprService.export(id, user.getId()));
+    }
+
     @Operation(summary = "[CRM] Chi tiết khách")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/contacts/{id}")
-    public ResponseEntity<ContactDetail> detail(@PathVariable Integer id) {
+    public ResponseEntity<ContactDetail> detail(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        guard.requireVisible(id, user);
         return ResponseEntity.ok(contactService.detail(id));
     }
 
     @Operation(summary = "[CRM] Sửa thông tin liên hệ (JSON merge patch: trường vắng = giữ, null = xoá)")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @PatchMapping("/contacts/{id}")
-    public ResponseEntity<ContactDetail> update(@PathVariable Integer id, @RequestBody JsonNode body) {
+    public ResponseEntity<ContactDetail> update(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                @RequestBody JsonNode body) {
+        guard.requireWritable(id, user);
         return ResponseEntity.ok(contactService.patch(id, body));
     }
 
@@ -158,6 +212,7 @@ public class AdminCrmContactController {
     @PatchMapping("/contacts/{id}/consent")
     public ResponseEntity<ContactDetail> changeConsent(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                         @Valid @RequestBody ChangeConsent request) {
+        guard.requireWritable(id, user);
         return ResponseEntity.ok(contactService.changeConsent(id, request, user.getId(), CrmAccess.canGrantConsent(user)));
     }
 
@@ -165,6 +220,7 @@ public class AdminCrmContactController {
     @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/{id}/reveal")
     public ResponseEntity<RevealedContact> reveal(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        guard.requireVisible(id, user);
         // no-store: thông tin liên hệ đầy đủ không được nằm trong cache của trình duyệt hay proxy.
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(revealService.reveal(id, user.getId()));
     }
@@ -172,14 +228,17 @@ public class AdminCrmContactController {
     @Operation(summary = "[CRM] Đặt lại toàn bộ tag của khách")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @PutMapping("/contacts/{id}/tags")
-    public ResponseEntity<ContactDetail> setTags(@PathVariable Integer id, @Valid @RequestBody SetTags request) {
+    public ResponseEntity<ContactDetail> setTags(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                 @Valid @RequestBody SetTags request) {
+        guard.requireWritable(id, user);
         return ResponseEntity.ok(contactService.setTags(id, request.tags()));
     }
 
     @Operation(summary = "[CRM] Thêm hoặc gỡ tag cho nhiều khách đã chọn (tối đa 100)")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/bulk-tags")
-    public ResponseEntity<BulkTagResult> bulkTags(@Valid @RequestBody BulkTags request) {
+    public ResponseEntity<BulkTagResult> bulkTags(@AuthenticationPrincipal User user, @Valid @RequestBody BulkTags request) {
+        guard.requireAllVisible(request.contactIds(), user);
         return ResponseEntity.ok(new BulkTagResult(
                 contactService.bulkTags(request.contactIds(), request.add(), request.remove())));
     }
@@ -189,23 +248,28 @@ public class AdminCrmContactController {
     @PatchMapping("/contacts/{id}/stage")
     public ResponseEntity<ContactDetail> changeStage(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                      @Valid @RequestBody ChangeStage request) {
+        guard.requireWritable(id, user);
         return ResponseEntity.ok(contactService.changeStage(id, request, user.getId()));
     }
 
     @Operation(summary = "[SALES] Gán hoặc bỏ gán người phụ trách")
     @PreAuthorize(CrmAccess.SALES)
     @PatchMapping("/contacts/{id}/owner")
-    public ResponseEntity<ContactDetail> assignOwner(@PathVariable Integer id, @RequestBody AssignOwner request) {
-        return ResponseEntity.ok(contactService.assignOwner(id, request));
+    public ResponseEntity<ContactDetail> assignOwner(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                     @RequestBody AssignOwner request) {
+        guard.requireWritable(id, user);
+        return ResponseEntity.ok(contactService.assignOwner(id, request, user, guard.scopeOf(user)));
     }
 
     @Operation(summary = "[CRM] Dòng thời gian: thư, ghi chú, đổi giai đoạn, việc")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/contacts/{id}/timeline")
     public ResponseEntity<PageResult<TimelineItem>> timeline(
+            @AuthenticationPrincipal User user,
             @PathVariable Integer id,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
+        guard.requireVisible(id, user);
         return ResponseEntity.ok(activityService.timeline(id, page, size));
     }
 
@@ -216,7 +280,8 @@ public class AdminCrmContactController {
     @Operation(summary = "[CRM] Xem nguyên văn một thư (HTML đã lọc, kèm CSP chặt)")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping(value = "/messages/{messageId}/html", produces = MediaType.TEXT_HTML_VALUE)
-    public ResponseEntity<String> messageHtml(@PathVariable Integer messageId) {
+    public ResponseEntity<String> messageHtml(@AuthenticationPrincipal User user, @PathVariable Integer messageId) {
+        guard.requireVisibleMessage(messageId, user);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("text/html;charset=UTF-8"))
                 .cacheControl(CacheControl.noStore())
@@ -230,6 +295,7 @@ public class AdminCrmContactController {
     @PostMapping("/contacts/{id}/notes")
     public ResponseEntity<NoteView> addNote(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                             @Valid @RequestBody AddNote request) {
+        guard.requireWritable(id, user);
         return ResponseEntity.status(HttpStatus.CREATED).body(activityService.addNote(id, request, user.getId()));
     }
 
@@ -238,13 +304,15 @@ public class AdminCrmContactController {
     @PostMapping("/contacts/{id}/tasks")
     public ResponseEntity<TaskView> createTask(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                @Valid @RequestBody CreateTask request) {
+        guard.requireWritable(id, user);
         return ResponseEntity.status(HttpStatus.CREATED).body(activityService.createTask(id, request, user.getId()));
     }
 
     @Operation(summary = "[SALES] Đánh dấu việc đã xong")
     @PreAuthorize(CrmAccess.SALES)
     @PatchMapping("/tasks/{taskId}/done")
-    public ResponseEntity<TaskView> completeTask(@PathVariable Integer taskId) {
+    public ResponseEntity<TaskView> completeTask(@AuthenticationPrincipal User user, @PathVariable Integer taskId) {
+        guard.requireVisibleTask(taskId, user);
         return ResponseEntity.ok(activityService.completeTask(taskId));
     }
 
@@ -253,6 +321,7 @@ public class AdminCrmContactController {
     @PostMapping("/contacts/{id}/messages")
     public ResponseEntity<MessageQueued> sendMessage(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                      @Valid @RequestBody SendMessage request) {
+        guard.requireWritable(id, user);
         // 202: thư mới được xếp hàng, chưa gửi. Trạng thái thật theo dõi qua dòng thời gian.
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(messageService.queueOneToOne(id, request, user.getId()));
     }
@@ -262,6 +331,7 @@ public class AdminCrmContactController {
     @PostMapping("/contacts/{id}/messages/preview")
     public ResponseEntity<MessagePreview> previewMessage(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                          @Valid @RequestBody SendMessage request) {
+        guard.requireVisible(id, user);
         return ResponseEntity.ok(messageService.preview(id, request, user.getId()));
     }
 
@@ -270,6 +340,7 @@ public class AdminCrmContactController {
     @PostMapping("/contacts/{id}/messages/test")
     public ResponseEntity<TestSent> sendTestMessage(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                     @Valid @RequestBody SendMessage request) {
+        guard.requireWritable(id, user);
         return ResponseEntity.ok(messageService.sendTest(id, request, user.getId(), user.getEmail()));
     }
 

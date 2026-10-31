@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /** Danh sách có lọc đi qua {@link CrmContactSpecs} + {@code findAll(spec, pageable)}. */
@@ -70,11 +71,29 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
                              @Param("lostReason") String lostReason, @Param("now") LocalDateTime now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId = :expected")
+    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.ownerAssignedAt = :assignedAt, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId = :expected")
     int assignOwnerIfCurrent(@Param("id") Integer id, @Param("expected") Integer expected,
-                             @Param("owner") Integer owner, @Param("now") LocalDateTime now);
+                             @Param("owner") Integer owner, @Param("assignedAt") LocalDateTime assignedAt,
+                             @Param("now") LocalDateTime now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId IS NULL")
-    int assignOwnerIfUnassigned(@Param("id") Integer id, @Param("owner") Integer owner, @Param("now") LocalDateTime now);
+    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.ownerAssignedAt = :assignedAt, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId IS NULL")
+    int assignOwnerIfUnassigned(@Param("id") Integer id, @Param("owner") Integer owner,
+                                @Param("assignedAt") LocalDateTime assignedAt, @Param("now") LocalDateTime now);
+
+    /** Một dòng của {@link #openLoadByOwner}. */
+    interface OwnerLoad {
+        Integer getOwnerUserId();
+
+        long getOpen();
+    }
+
+    /** Số khách ĐANG MỞ (chưa chốt, chưa mất) của từng người: tiêu chí "ít việc nhất" khi chia lead mới. */
+    @Query("""
+            SELECT c.ownerUserId AS ownerUserId, COUNT(c) AS open FROM CrmContact c
+            WHERE c.ownerUserId IN :ids AND c.stage NOT IN (com.moovpark.moovparkbackend.models.enums.CrmStage.WON,
+                                                            com.moovpark.moovparkbackend.models.enums.CrmStage.LOST)
+            GROUP BY c.ownerUserId
+            """)
+    List<OwnerLoad> openLoadByOwner(@Param("ids") java.util.Collection<Integer> ids);
 }

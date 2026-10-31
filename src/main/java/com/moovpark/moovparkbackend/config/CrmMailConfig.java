@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.config;
 
 import com.moovpark.moovparkbackend.services.crm.CrmBusinessCalendar;
+import com.moovpark.moovparkbackend.services.crm.CrmMarkets;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,7 +42,16 @@ public class CrmMailConfig {
     }
 
     @Bean
-    public CrmBusinessCalendar crmBusinessCalendar(CrmProperties properties) {
-        return CrmBusinessCalendar.from(properties, Clock.systemDefaultZone());
+    public CrmMarkets crmMarkets(CrmProperties properties) {
+        return new CrmMarkets(properties, Clock.systemDefaultZone());
+    }
+
+    /**
+     * Lịch của nước mặc định. WHY vẫn là một bean riêng: throttle, nút Hiện và các job hiện có chỉ cần "hôm nay theo giờ
+     * CRM" và không biết đến nước; chúng giữ nguyên, còn mọi hạn theo khách phải hỏi {@link CrmMarkets#calendarFor}.
+     */
+    @Bean
+    public CrmBusinessCalendar crmBusinessCalendar(CrmMarkets markets) {
+        return markets.defaultCalendar();
     }
 }

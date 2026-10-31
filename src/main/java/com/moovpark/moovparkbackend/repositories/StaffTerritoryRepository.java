@@ -15,6 +15,8 @@ public interface StaffTerritoryRepository extends JpaRepository<StaffTerritory, 
 
     List<StaffTerritory> findByRole(String role);
 
+    List<StaffTerritory> findByUserId(Long userId);
+
     boolean existsByUserIdAndCountryAndRole(Long userId, String country, String role);
 
     void deleteByUserIdAndCountryAndRole(Long userId, String country, String role);

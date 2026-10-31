@@ -175,7 +175,19 @@ public final class CrmRequests {
             Integer minScore,
             Integer silentDays,
             @Size(max = 60) String tag,
-            Integer createdWithinDays) {
+            Integer createdWithinDays,
+            /** Chỉ khách ở các nước này (ISO-2); null/rỗng = mọi nước. Web đổi "khu vực" thành danh sách nước trước khi gọi. */
+            java.util.Set<String> countries) {
+
+        /**
+         * Dạng 11 tham số có trước khi thêm {@code countries}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ không phải
+         * sửa từng chỗ gọi; thiếu nghĩa là không lọc theo nước.
+         */
+        public ContactFilter(String q, CrmStage stage, CrmSource source, Integer ownerId, Boolean mine,
+                             Boolean unassigned, String province, Integer minScore, Integer silentDays, String tag,
+                             Integer createdWithinDays) {
+            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, createdWithinDays, null);
+        }
 
         /**
          * Dạng 10 tham số có trước khi thêm {@code createdWithinDays}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ
@@ -183,7 +195,7 @@ public final class CrmRequests {
          */
         public ContactFilter(String q, CrmStage stage, CrmSource source, Integer ownerId, Boolean mine,
                              Boolean unassigned, String province, Integer minScore, Integer silentDays, String tag) {
-            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, null);
+            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, null, null);
         }
 
         /** Số ngày mà cờ "im lặng" của bộ lọc đã lưu đời cũ (chỉ có true/false) từng có nghĩa. */

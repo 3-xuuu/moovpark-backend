@@ -43,8 +43,9 @@ public class AdminStaffTerritoryController {
 
     private final StaffTerritoryRepository territoryRepository;
     private final UserRepository userRepository;
+    private final com.moovpark.moovparkbackend.services.StaffTerritoryService territoryService;
 
-    public record TerritoryItem(Long userId, String staffName, String staffEmail, String country, String role) {}
+    public record TerritoryItem(Long userId, String staffName, String staffEmail, String country, String role, boolean isManager) {}
 
     @GetMapping
     public ResponseEntity<List<TerritoryItem>> list() {
@@ -60,12 +61,13 @@ public class AdminStaffTerritoryController {
                     staff != null ? staff.getFullName() : null,
                     staff != null ? staff.getEmail() : null,
                     t.getCountry(),
-                    t.getRole());
+                    t.getRole(),
+                    t.isManager());
         }).toList();
         return ResponseEntity.ok(items);
     }
 
-    public record AddTerritoryRequest(@NotNull Long userId, @NotBlank String country, @NotBlank String role) {}
+    public record AddTerritoryRequest(@NotNull Long userId, @NotBlank String country, @NotBlank String role, Boolean isManager) {}
 
     @PostMapping
     public ResponseEntity<?> add(@jakarta.validation.Valid @RequestBody AddTerritoryRequest request) {
@@ -86,16 +88,35 @@ public class AdminStaffTerritoryController {
         if (!staff.isEnabled()) {
             throw new BusinessException("TERRITORY_USER_LOCKED", "This account is locked.");
         }
+        boolean manager = Boolean.TRUE.equals(request.isManager());
+        if (manager) {
+            territoryService.requireManagerRole(role);
+        }
         if (territoryRepository.existsByUserIdAndCountryAndRole(request.userId(), country, role)) {
+            // Thêm lại dòng đã có thì chỉ cập nhật cờ giám đốc khi client gửi rõ (null = giữ nguyên).
+            if (request.isManager() != null) {
+                territoryService.setManager(request.userId(), country, role, manager);
+            }
             return ResponseEntity.ok(Map.of("success", true));
         }
         territoryRepository.save(StaffTerritory.builder()
                 .userId(request.userId())
                 .country(country)
                 .role(role)
+                .manager(manager)
                 .createdAt(LocalDateTime.now())
                 .build());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("success", true));
+    }
+
+    public record SetManagerRequest(@NotNull Boolean manager) {}
+
+    /** Đánh dấu hoặc bỏ đánh dấu "Giám đốc nước" cho một dòng vùng có sẵn. */
+    @PatchMapping("/{userId}/{country}/{role}/manager")
+    public ResponseEntity<?> setManager(@PathVariable Long userId, @PathVariable String country, @PathVariable String role,
+                                        @jakarta.validation.Valid @RequestBody SetManagerRequest request) {
+        territoryService.setManager(userId, country, role, request.manager());
+        return ResponseEntity.ok(Map.of("success", true));
     }
 
     @DeleteMapping("/{userId}/{country}/{role}")

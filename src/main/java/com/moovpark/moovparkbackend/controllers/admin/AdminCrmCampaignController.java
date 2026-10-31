@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.DeliverabilityHealth;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.security.CrmAccess;
+import com.moovpark.moovparkbackend.services.crm.CrmAccessGuard;
 import com.moovpark.moovparkbackend.services.crm.CrmCampaignReportService;
 import com.moovpark.moovparkbackend.services.crm.CrmCampaignService;
 import com.moovpark.moovparkbackend.services.crm.CrmDeliverabilityGuard;
@@ -46,6 +47,7 @@ public class AdminCrmCampaignController {
     private final CrmCampaignService campaignService;
     private final CrmDeliverabilityGuard deliverabilityGuard;
     private final CrmCampaignReportService reportService;
+    private final CrmAccessGuard guard;
 
     @Operation(summary = "[CRM] Danh sách chiến dịch gần đây kèm số liệu")
     @PreAuthorize(CrmAccess.ALL_CRM)
@@ -86,6 +88,7 @@ public class AdminCrmCampaignController {
     @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/{id}/recipients")
     public ResponseEntity<RecipientPage> recipients(
+            @AuthenticationPrincipal User user,
             @PathVariable Integer id,
             @RequestParam(defaultValue = "ALL") CrmCampaignReportService.RecipientStatus status,
             @RequestParam(required = false) String reason,
@@ -93,7 +96,7 @@ public class AdminCrmCampaignController {
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
-        return ResponseEntity.ok(reportService.recipients(id, status, reason, domain, q, page, size));
+        return ResponseEntity.ok(reportService.recipients(id, status, reason, domain, q, page, size, guard.scopeOf(user)));
     }
 
     @Operation(summary = "[MKT] Tải CSV người nhận (email đã che), ghi nhật ký CONTACTS_EXPORT")
@@ -106,7 +109,7 @@ public class AdminCrmCampaignController {
             @RequestParam(required = false) String reason,
             @RequestParam(required = false) String domain,
             @RequestParam(required = false) String q) {
-        String csv = reportService.exportCsv(id, status, reason, domain, q, user.getId());
+        String csv = reportService.exportCsv(id, status, reason, domain, q, user.getId(), guard.scopeOf(user));
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"campaign-" + id + "-recipients.csv\"")
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
@@ -116,15 +119,15 @@ public class AdminCrmCampaignController {
     @Operation(summary = "[MKT] Xem trước người nhận: bao nhiêu khách đủ điều kiện, bao nhiêu bị loại và vì sao")
     @PreAuthorize(CrmAccess.MARKETING)
     @PostMapping("/preview")
-    public ResponseEntity<CampaignPreview> preview(@Valid @RequestBody PreviewCampaign request) {
-        return ResponseEntity.ok(campaignService.preview(request));
+    public ResponseEntity<CampaignPreview> preview(@AuthenticationPrincipal User user, @Valid @RequestBody PreviewCampaign request) {
+        return ResponseEntity.ok(campaignService.preview(request, user.getId(), guard.scopeOf(user)));
     }
 
     @Operation(summary = "[MKT] Tạo chiến dịch và xếp hàng thư (job nền gửi dần)")
     @PreAuthorize(CrmAccess.MARKETING)
     @PostMapping
     public ResponseEntity<CampaignView> create(@AuthenticationPrincipal User user, @Valid @RequestBody CreateCampaign request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(campaignService.create(request, user.getId()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(campaignService.create(request, user.getId(), guard.scopeOf(user)));
     }
 
     @Operation(summary = "[MKT] Huỷ các thư chưa gửi của chiến dịch")

@@ -36,6 +36,14 @@ public class StaffTerritory {
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
+    /**
+     * Giám đốc nước: thấy mọi khách của nước này trong CRM và được đổi người phụ trách. Mặc định false để dòng cũ giữ
+     * nguyên nghĩa (sales/kế toán/marketing thường).
+     */
+    @Column(name = "is_manager", nullable = false)
+    @Builder.Default
+    private boolean manager = false;
+
     @EqualsAndHashCode
     @NoArgsConstructor
     @AllArgsConstructor

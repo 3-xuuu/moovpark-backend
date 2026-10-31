@@ -197,6 +197,8 @@ public class CrmInboundService {
             return null;
         }
         Optional<CrmContact> known = contactRepository.findByEmail(sender);
+        // Thư từ địa chỉ đã xoá theo GDPR: bỏ, không lưu lại nội dung và không tạo lại khách.
+        if (known.isPresent() && known.get().getErasedAt() != null) return null;
         if (known.isPresent()) return known.get();
 
         CrmContact created = contactService.upsert(new UpsertCommand(sender, null, c.fromName(), null, null, null,

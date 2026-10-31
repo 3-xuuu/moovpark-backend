@@ -95,4 +95,69 @@ class CrmBusinessCalendarTest {
         assertFalse(cal.isWorkingTime(Instant.parse("2026-10-30T10:30:00Z")), "17:30 Việt Nam");
         assertFalse(cal.isWorkingTime(Instant.parse("2026-10-31T03:00:00Z")), "10:00 thứ 7 Việt Nam");
     }
+
+    // ───────────── plusWorkingTime / workingTimeBetween (Phase A: hạn nhận lead và SLA) ─────────────
+
+    private static Instant vn(String localDateTime) {
+        return LocalDateTime.parse(localDateTime).atZone(VN).toInstant();
+    }
+
+    @Test
+    @DisplayName("plusWorkingTime: 16:30 thứ 6 + 2 giờ → qua cuối tuần, 09:00 thứ 2")
+    void plusWorkingTimeSkipsWeekend() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-30T00:00:00Z"));
+        assertEquals(vn("2026-11-02T09:00:00"), cal.plusWorkingTime(vn("2026-10-30T16:30:00"), java.time.Duration.ofHours(2)));
+    }
+
+    @Test
+    @DisplayName("plusWorkingTime: qua đêm, 17:00 + 1 giờ → 08:30 hôm sau")
+    void plusWorkingTimeCrossesNight() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-11-02T00:00:00Z"));
+        assertEquals(vn("2026-11-03T08:30:00"), cal.plusWorkingTime(vn("2026-11-02T17:00:00"), java.time.Duration.ofHours(1)));
+    }
+
+    @Test
+    @DisplayName("plusWorkingTime: ngày lễ không tính (thứ 2 nghỉ thì 17:00 thứ 6 + 1 giờ → 08:30 thứ 3)")
+    void plusWorkingTimeSkipsHoliday() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-30T00:00:00Z"), LocalDate.of(2026, 11, 2));
+        assertEquals(vn("2026-11-03T08:30:00"), cal.plusWorkingTime(vn("2026-10-30T17:00:00"), java.time.Duration.ofHours(1)));
+    }
+
+    @Test
+    @DisplayName("plusWorkingTime: bắt đầu ngoài giờ thì đồng hồ chạy từ đầu giờ làm kế tiếp, kể cả khi cộng 0")
+    void plusWorkingTimeStartsAtNextWorkStart() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-31T00:00:00Z"));
+        assertEquals(vn("2026-11-02T09:00:00"), cal.plusWorkingTime(vn("2026-10-31T10:00:00"), java.time.Duration.ofHours(1)), "thứ 7");
+        assertEquals(vn("2026-11-02T08:00:00"), cal.plusWorkingTime(vn("2026-11-02T06:00:00"), java.time.Duration.ZERO), "trước giờ làm");
+        assertEquals(vn("2026-11-02T10:00:00"), cal.plusWorkingTime(vn("2026-11-02T10:00:00"), java.time.Duration.ZERO), "trong giờ làm giữ nguyên");
+    }
+
+    @Test
+    @DisplayName("plusWorkingTime: vừa hết giờ làm thì mốc là 17:30 hôm đó, không nhảy sang hôm sau")
+    void plusWorkingTimeEndsExactlyAtClosing() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-11-02T00:00:00Z"));
+        assertEquals(vn("2026-11-02T17:30:00"), cal.plusWorkingTime(vn("2026-11-02T16:30:00"), java.time.Duration.ofHours(1)));
+    }
+
+    @Test
+    @DisplayName("Lịch Singapore là UTC+8: 18:15 giờ SG (10:15Z) đã hết giờ làm, trong khi ở Việt Nam mới 17:15")
+    void singaporeCalendarUsesItsOwnZone() {
+        CrmBusinessCalendar sg = new CrmBusinessCalendar(ZoneId.of("Asia/Singapore"), LocalTime.of(9, 0), LocalTime.of(18, 0),
+                Set.of(), Clock.fixed(Instant.parse("2026-11-02T00:00:00Z"), ZoneId.of("UTC")));
+        CrmBusinessCalendar vnCal = calendar(Instant.parse("2026-11-02T00:00:00Z"));
+        Instant t = Instant.parse("2026-11-02T10:15:00Z");
+
+        assertTrue(vnCal.isWorkingTime(t));
+        assertFalse(sg.isWorkingTime(t));
+        assertEquals(Instant.parse("2026-11-03T01:00:00Z"), sg.plusWorkingTime(t, java.time.Duration.ZERO), "09:00 SG hôm sau = 01:00Z");
+    }
+
+    @Test
+    @DisplayName("workingTimeBetween: 16:00 thứ 6 → 09:00 thứ 2 = 1,5 giờ + 1 giờ; đảo chiều thì 0")
+    void workingTimeBetweenIgnoresWeekend() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-30T00:00:00Z"));
+        assertEquals(java.time.Duration.ofMinutes(150), cal.workingTimeBetween(vn("2026-10-30T16:00:00"), vn("2026-11-02T09:00:00")));
+        assertEquals(java.time.Duration.ZERO, cal.workingTimeBetween(vn("2026-11-02T09:00:00"), vn("2026-10-30T16:00:00")));
+        assertEquals(java.time.Duration.ofHours(1), cal.workingTimeBetween(vn("2026-11-02T08:00:00"), vn("2026-11-02T09:00:00")));
+    }
 }

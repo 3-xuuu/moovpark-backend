@@ -32,6 +32,12 @@ public class CrmAuditService {
     public static final String CONTACTS_EXPORT = "CONTACTS_EXPORT";
     public static final String BULK_ACTION = "BULK_ACTION";
     public static final String TEST_SEND = "TEST_SEND";
+    /** Khách mới (hoặc chưa gán) được hệ thống chia cho một sales theo quy tắc vùng. */
+    public static final String ROUTED = "ROUTED";
+    /** Xoá dữ liệu cá nhân theo yêu cầu GDPR (Điều 17). */
+    public static final String ERASED = "ERASED";
+    /** Xuất toàn bộ dữ liệu của một khách theo yêu cầu GDPR (Điều 15, 20). */
+    public static final String DATA_EXPORTED = "DATA_EXPORTED";
 
     private final CrmAuditEventRepository repository;
     private final ObjectMapper objectMapper;

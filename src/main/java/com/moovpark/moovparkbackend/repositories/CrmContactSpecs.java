@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.services.crm.CrmScope;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import jakarta.persistence.criteria.Expression;
@@ -35,9 +36,11 @@ public final class CrmContactSpecs {
      * lọc có thể chọn hai tập khách khác nhau giữa màn hình và chiến dịch.
      *
      * @param viewerId người đang gọi, để hiểu {@code mine}; null khi không có người dùng (job nền)
+     * @param scope    phạm vi dữ liệu của người gọi; ghép vào mọi bộ lọc nên danh sách, đếm, xuất file và chiến dịch tự đúng.
+     *                 Job nền truyền {@code CrmScope.global(null)} một cách tường minh, không có đường mặc định "thấy hết".
      * @throws BusinessException CRM_FILTER_INVALID khi {@code minScore}/{@code silentDays} âm, hoặc {@code mine} mà không biết người gọi
      */
-    public static Specification<CrmContact> fromFilter(ContactFilter f, Integer viewerId) {
+    public static Specification<CrmContact> fromFilter(ContactFilter f, Integer viewerId, CrmScope scope) {
         if (f.minScore() != null && f.minScore() < 0) {
             throw new BusinessException("CRM_FILTER_INVALID", "Điểm tối thiểu không được âm");
         }
@@ -55,7 +58,49 @@ public final class CrmContactSpecs {
         LocalDateTime createdAfter = f.createdWithinDays() == null ? null : LocalDateTime.now().minusDays(f.createdWithinDays());
         String tag = f.tag() == null ? null : f.tag().trim().toLowerCase(Locale.ROOT);
         return matching(f.stage(), f.source(), mine ? viewerId : f.ownerId(), Boolean.TRUE.equals(f.unassigned()),
-                blankToNull(f.province()), f.minScore(), silentBefore, createdAfter, tag, blankToNull(f.q()));
+                blankToNull(f.province()), f.minScore(), silentBefore, createdAfter, tag, blankToNull(f.q()))
+                .and(inCountries(f.countries()))
+                .and(visibleTo(scope));
+    }
+
+    /** Lọc theo nước (người dùng chọn). Khác {@link #visibleTo}: đây là bộ lọc tuỳ chọn, không phải ranh giới quyền. */
+    private static Specification<CrmContact> inCountries(java.util.Set<String> countries) {
+        if (countries == null || countries.isEmpty()) return (root, query, cb) -> cb.conjunction();
+        return (root, query, cb) -> root.get("country").in(countries);
+    }
+
+    /**
+     * Khách mà {@code scope} được thấy: ở nước mình phụ trách, do chính mình phụ trách, hoặc chưa gán và nằm trong kho vùng
+     * của mình. GLOBAL không thêm điều kiện nào.
+     */
+    public static Specification<CrmContact> visibleTo(CrmScope scope) {
+        if (scope == null) {
+            // Quên truyền phạm vi là lỗi lập trình: đóng (không thấy gì) còn hơn mở.
+            return (root, query, cb) -> cb.disjunction();
+        }
+        if (scope.isGlobal()) {
+            return (root, query, cb) -> cb.conjunction();
+        }
+        return (root, query, cb) -> {
+            List<Predicate> any = new ArrayList<>();
+            if (!scope.countries().isEmpty()) {
+                any.add(root.get("country").in(scope.countries()));
+            }
+            if (scope.userId() != null) {
+                any.add(cb.equal(root.get("ownerUserId"), scope.userId()));
+            }
+            List<Predicate> covered = new ArrayList<>();
+            for (CrmScope.Coverage c : scope.coverage()) {
+                Predicate inCountry = cb.equal(root.get("country"), c.country());
+                covered.add(c.subdivisionCode() == null
+                        ? inCountry
+                        : cb.and(inCountry, cb.equal(root.get("subdivisionCode"), c.subdivisionCode())));
+            }
+            if (!covered.isEmpty()) {
+                any.add(cb.and(cb.isNull(root.get("ownerUserId")), cb.or(covered.toArray(new Predicate[0]))));
+            }
+            return any.isEmpty() ? cb.disjunction() : cb.or(any.toArray(new Predicate[0]));
+        };
     }
 
     private static String blankToNull(String s) {
@@ -164,7 +209,20 @@ public final class CrmContactSpecs {
 
     /** Khách có căn cứ đồng ý nhận thư marketing. Chiến dịch chỉ gửi cho nhóm này. */
     public static Specification<CrmContact> consentGranted() {
-        return (root, query, cb) -> cb.equal(root.get("marketingConsent"), CrmConsent.GRANTED);
+        return consentGranted(java.util.Set.of());
+    }
+
+    /**
+     * Như {@link #consentGranted()}, và với khách ở nước GDPR còn đòi có căn cứ ghi lại và thời điểm đồng ý: GDPR Điều 7
+     * bắt người gửi chứng minh được đồng ý, nên "GRANTED" trơn không đủ.
+     */
+    public static Specification<CrmContact> consentGranted(java.util.Set<String> gdprCountries) {
+        return (root, query, cb) -> {
+            Predicate granted = cb.equal(root.get("marketingConsent"), CrmConsent.GRANTED);
+            if (gdprCountries.isEmpty()) return granted;
+            Predicate documented = cb.and(cb.isNotNull(root.get("consentBasis")), cb.isNotNull(root.get("consentAt")));
+            return cb.and(granted, cb.or(cb.not(root.get("country").in(gdprCountries)), documented));
+        };
     }
 
     /** Người dùng gõ % hoặc _ thì tìm đúng ký tự đó, không phải ký tự đại diện. */
