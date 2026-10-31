@@ -61,6 +61,7 @@ class CrmFlowIT {
     @Autowired CrmContactService contactService;
     @Autowired CrmActivityService activityService;
     @Autowired CrmMessageService messageService;
+    @Autowired CrmOutboxService outboxService;
     @Autowired CrmWebhookService webhookService;
     @Autowired CrmContactSyncService syncService;
     @Autowired CrmContactRepository contactRepository;
@@ -103,7 +104,7 @@ class CrmFlowIT {
     private CrmMessage sentMessage(CrmContact contact, String providerId) {
         when(mailGateway.send(any())).thenReturn(new MailGateway.SendResult(providerId));
         var queued = messageService.queueOneToOne(contact.getId(), new SendMessage(null, "Chào", "Nội dung"), 1);
-        messageService.processOutbox();
+        outboxService.processOutbox();
         return messageRepository.findById(queued.messageId()).orElseThrow();
     }
 
@@ -194,7 +195,7 @@ class CrmFlowIT {
         assertNotNull(m.getProviderId());
         assertNotNull(m.getSentAt());
         assertEquals(CrmStage.CONTACTED, contactRepository.findById(c.getId()).orElseThrow().getStage());
-        assertEquals(0, messageService.processOutbox(), "không còn thư đến hạn");
+        assertEquals(0, outboxService.processOutbox(), "không còn thư đến hạn");
     }
 
     @Test
@@ -206,15 +207,15 @@ class CrmFlowIT {
                 .thenReturn(new MailGateway.SendResult("re_ok_" + uid()));
         var queued = messageService.queueOneToOne(c.getId(), new SendMessage(null, "Chào", "Nội dung"), 1);
 
-        assertEquals(0, messageService.processOutbox());
+        assertEquals(0, outboxService.processOutbox());
         CrmMessage afterFail = messageRepository.findById(queued.messageId()).orElseThrow();
         assertEquals(CrmMessageStatus.QUEUED, afterFail.getStatus());
         assertTrue(afterFail.getNextAttemptAt().isAfter(LocalDateTime.now()), "chưa tới giờ thử lại");
-        assertEquals(0, messageService.processOutbox(), "chưa tới hạn thì không gửi");
+        assertEquals(0, outboxService.processOutbox(), "chưa tới hạn thì không gửi");
 
         afterFail.setNextAttemptAt(LocalDateTime.now().minusSeconds(1));
         messageRepository.save(afterFail);
-        assertEquals(1, messageService.processOutbox());
+        assertEquals(1, outboxService.processOutbox());
         assertEquals(CrmMessageStatus.SENT, messageRepository.findById(queued.messageId()).orElseThrow().getStatus());
     }
 
@@ -225,7 +226,7 @@ class CrmFlowIT {
         when(mailGateway.send(any())).thenThrow(new MailGatewayException("Resend HTTP 422", false));
         var queued = messageService.queueOneToOne(c.getId(), new SendMessage(null, "Chào", "Nội dung"), 1);
 
-        messageService.processOutbox();
+        outboxService.processOutbox();
 
         CrmMessage m = messageRepository.findById(queued.messageId()).orElseThrow();
         assertEquals(CrmMessageStatus.FAILED, m.getStatus());

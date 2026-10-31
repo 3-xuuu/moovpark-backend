@@ -82,6 +82,14 @@ public class CrmMessage {
     @Column(name = "last_error", length = 500)
     private String lastError;
 
+    /** Lúc outbox giành thư để gửi; còn trong hạn thuê nghĩa là thư đang được gửi (huỷ chiến dịch không đụng tới). */
+    @Column(name = "claimed_at")
+    private LocalDateTime claimedAt;
+
+    /** Mã lý do khi FAILED, xem {@code CrmOutboxService.FailureCode}. */
+    @Column(name = "failure_code", length = 40)
+    private String failureCode;
+
     @Column(name = "opened_at")
     private LocalDateTime openedAt;
 

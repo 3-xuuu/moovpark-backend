@@ -1,0 +1,299 @@
+package com.moovpark.moovparkbackend.services.crm;
+
+import com.moovpark.moovparkbackend.integration.resend.MailGateway;
+import com.moovpark.moovparkbackend.integration.resend.MailGateway.OutboundMail;
+import com.moovpark.moovparkbackend.integration.resend.MailGatewayException;
+import com.moovpark.moovparkbackend.models.CrmCampaign;
+import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import com.moovpark.moovparkbackend.repositories.CrmCampaignRepository;
+import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Xử lý hàng đợi gửi thư CRM (outbox). {@code CrmMessageService.queueOneToOne} và {@code CrmCampaignService.create}
+ * chỉ GHI hàng QUEUED; class này mới gọi Resend, nên Resend chậm hay sập không làm treo màn hình của nhân viên.
+ *
+ * <p>Hai luồng, luồng ưu tiên chạy trước: (1) thư không thuộc chiến dịch ({@code campaign_id IS NULL}: thư 1-1, sau này
+ * là chuỗi tự động) gửi ngay, không phải xếp sau cả nghìn thư chiến dịch; (2) thư chiến dịch đi theo
+ * {@link CrmCampaignThrottle} (trần mỗi phút và mỗi ngày). Cầu dao deliverability chỉ chặn luồng (2).</p>
+ *
+ * <p>Không dùng {@code @Transactional} cho cả lần chạy: gọi HTTP bên trong transaction DB sẽ giữ kết nối DB suốt thời
+ * gian chờ mạng. Mỗi bước DB dùng {@link TransactionTemplate} riêng, việc gọi Resend nằm ngoài transaction.</p>
+ */
+@Slf4j
+@Service
+public class CrmOutboxService {
+
+    /** Thời gian "thuê" một thư khi bắt đầu gửi; quá hạn mà chưa xong (tiến trình chết) thì thư được lấy lại. */
+    static final Duration LEASE = Duration.ofMinutes(5);
+    /**
+     * Một lần chạy dừng sau chừng này thời gian dù còn việc. WHY: lần chạy giữ luồng gửi và một kết nối DB (khoá
+     * advisory); nếu để chạy mãi, một hàng đợi dài sẽ chặn luôn lần chạy sau. Việc còn lại để tick kế tiếp làm.
+     */
+    private static final Duration RUN_BUDGET = Duration.ofSeconds(45);
+    private static final Duration BACKOFF_BASE = Duration.ofMinutes(1);
+    private static final Duration BACKOFF_MAX = Duration.ofHours(1);
+    private static final int ERROR_MAX = 500;
+
+    /** Mã lý do thư FAILED (cột {@code crm_messages.failure_code}); {@code last_error} giữ câu chữ cho người đọc. */
+    public enum FailureCode {
+        /** Hết lượt thử vì lỗi tạm (mạng, 429, 5xx, lỗi không lường trước). */
+        MAX_ATTEMPTS,
+        /** Nhà cung cấp từ chối vĩnh viễn (sai khoá, domain chưa xác thực, địa chỉ không hợp lệ). */
+        PROVIDER_REJECTED,
+        CAMPAIGN_CANCELLED,
+        /** Khách bị chặn (huỷ đăng ký với thư chiến dịch, bounce, báo spam) sau khi thư đã xếp hàng. */
+        SUPPRESSED
+    }
+
+    /** Kết quả xử lý một thư, để vòng lặp biết khi nào nên dừng luồng chiến dịch. */
+    private enum Outcome { SENT, SKIPPED, PROVIDER_TROUBLE }
+
+    private final CrmContactService contactService;
+    private final CrmMessageRepository messageRepository;
+    private final CrmCampaignRepository campaignRepository;
+    private final MailGateway mailGateway;
+    private final UnsubscribeTokenService unsubscribeTokens;
+    private final CrmDeliverabilityGuard deliverabilityGuard;
+    private final CrmCampaignThrottle throttle;
+    private final TransactionTemplate tx;
+
+    private final String replyDomain;
+    private final int batchSize;
+    private final int maxAttempts;
+
+    public CrmOutboxService(CrmContactService contactService, CrmMessageRepository messageRepository,
+                            CrmCampaignRepository campaignRepository, MailGateway mailGateway,
+                            UnsubscribeTokenService unsubscribeTokens, CrmDeliverabilityGuard deliverabilityGuard,
+                            CrmCampaignThrottle throttle, PlatformTransactionManager transactionManager,
+                            @Value("${app.crm.mail.reply-domain}") String replyDomain,
+                            @Value("${app.crm.mail.outbox-batch-size:20}") int batchSize,
+                            @Value("${app.crm.mail.max-attempts:5}") int maxAttempts) {
+        this.contactService = contactService;
+        this.messageRepository = messageRepository;
+        this.campaignRepository = campaignRepository;
+        this.mailGateway = mailGateway;
+        this.unsubscribeTokens = unsubscribeTokens;
+        this.deliverabilityGuard = deliverabilityGuard;
+        this.throttle = throttle;
+        this.tx = new TransactionTemplate(transactionManager);
+        this.replyDomain = replyDomain;
+        this.batchSize = batchSize;
+        this.maxAttempts = maxAttempts;
+    }
+
+    /** Gửi các thư đến hạn. Trả về số thư gửi thành công. Gọi bởi {@code CrmOutboxJob}; test gọi trực tiếp. */
+    public int processOutbox() {
+        long deadline = System.nanoTime() + RUN_BUDGET.toNanos();
+
+        tx.executeWithoutResult(s -> releaseExpiredLeases(LocalDateTime.now()));
+        int sent = drainPriority(deadline);
+        // Cầu dao: tỷ lệ bounce/khiếu nại cao thì CHỈ thư chiến dịch bị giữ lại; thư 1-1 vẫn đi bình thường.
+        if (deliverabilityGuard.campaignSendingAllowed()) {
+            sent += drainCampaigns(deadline);
+        }
+        // WHY ở đây chứ không ở API đọc như bản cũ: chiến dịch không ai mở xem thì sẽ kẹt mãi, và GET không nên ghi dữ liệu.
+        tx.executeWithoutResult(s -> campaignRepository.completeFinished(LocalDateTime.now()));
+        return sent;
+    }
+
+    private int drainPriority(long deadline) {
+        Set<Integer> attempted = new HashSet<>();
+        int sent = 0;
+        while (System.nanoTime() < deadline) {
+            List<Integer> due = notYetAttempted(
+                    messageRepository.findDuePriorityIds(LocalDateTime.now(), PageRequest.of(0, batchSize)), attempted);
+            if (due.isEmpty()) break;
+            for (Integer id : due) {
+                if (sendGuarded(id) == Outcome.SENT) sent++;
+            }
+        }
+        return sent;
+    }
+
+    private int drainCampaigns(long deadline) {
+        Set<Integer> attempted = new HashSet<>();
+        int sent = 0;
+        while (System.nanoTime() < deadline) {
+            LocalDateTime now = LocalDateTime.now();
+            int allowance = throttle.allowance(now);
+            if (allowance <= 0) break;
+            List<Integer> due = notYetAttempted(
+                    messageRepository.findDueCampaignIds(now, PageRequest.of(0, Math.min(batchSize, allowance))), attempted);
+            if (due.isEmpty()) break;
+
+            tx.executeWithoutResult(s -> campaignRepository.markStarted(due, now));
+            for (Integer id : due) {
+                Outcome outcome = sendGuarded(id);
+                if (outcome == Outcome.SENT) sent++;
+                // Nhà cung cấp đang lỗi: dừng luồng chiến dịch tới tick sau. Nếu cứ duyệt tiếp, cả hàng nghìn thư sẽ
+                // mỗi thư tốn một lượt thử trong vài giây và cùng chạm MAX_ATTEMPTS chỉ vì một sự cố vài phút.
+                if (outcome == Outcome.PROVIDER_TROUBLE) return sent;
+            }
+        }
+        return sent;
+    }
+
+    /**
+     * Bỏ các id đã xử lý trong lần chạy này. WHY: nếu một thư không rời khỏi tập "đến hạn" sau khi xử lý (lỗi DB lúc
+     * ghi kết quả chẳng hạn), vòng lặp sẽ lấy lại đúng thư đó mãi mãi.
+     */
+    private static List<Integer> notYetAttempted(List<Integer> ids, Set<Integer> attempted) {
+        return ids.stream().filter(attempted::add).toList();
+    }
+
+    /** Một thư lỗi bất ngờ không được chặn các thư còn lại. */
+    private Outcome sendGuarded(Integer id) {
+        try {
+            return sendOne(id);
+        } catch (RuntimeException ex) {
+            // Chỉ ghi tên lớp lỗi: thông điệp của Hibernate/JDBC có thể chứa giá trị cột như email người nhận.
+            log.error("[CRM-MAIL] outbox: lỗi không lường trước ở thư {}: {}", id, ex.getClass().getSimpleName());
+            log.debug("[CRM-MAIL] chi tiết lỗi thư {}", id, ex);
+            return Outcome.SKIPPED;
+        }
+    }
+
+    private Outcome sendOne(Integer id) {
+        LocalDateTime now = LocalDateTime.now();
+        // Bước 1 (transaction ngắn): giành quyền gửi. 0 dòng = node khác đã lấy thư này.
+        Integer claimed = tx.execute(s -> messageRepository.claimForSending(id, now, now.plus(LEASE)));
+        if (claimed == null || claimed == 0) return Outcome.SKIPPED;
+
+        try {
+            // Bước 2 (transaction ngắn): đọc dữ liệu cần gửi và kiểm tra LẠI điều kiện gửi.
+            Prepared prepared = tx.execute(s -> prepare(id));
+            if (prepared == null) return Outcome.SKIPPED;
+
+            // Bước 3 (không transaction): gọi Resend.
+            MailGateway.SendResult result = mailGateway.send(prepared.mail());
+
+            // Nếu bước ghi này lỗi sau khi thư đã đi, thư được thử lại; Idempotency-Key "crm-msg-<id>" của Resend (giữ
+            // 24 giờ) làm lần gửi lại trả về cùng một thư thay vì tạo thư thứ hai.
+            tx.executeWithoutResult(s -> markSent(id, result.providerId()));
+            return Outcome.SENT;
+        } catch (MailGatewayException ex) {
+            recordFailure(id, ex.getMessage(), ex.isRetryable());
+            return ex.isRetryable() ? Outcome.PROVIDER_TROUBLE : Outcome.SKIPPED;
+        } catch (RuntimeException ex) {
+            // Lỗi lạ (NPE, lỗi đọc phản hồi, DB...) cũng phải đi qua đường lỗi để thư không kẹt QUEUED mãi mà
+            // không bao giờ chạm MAX_ATTEMPTS. Không đưa ex.getMessage() vào last_error vì có thể chứa PII.
+            recordFailure(id, "Lỗi không lường trước: " + ex.getClass().getSimpleName(), true);
+            log.debug("[CRM-MAIL] chi tiết lỗi thư {}", id, ex);
+            return Outcome.PROVIDER_TROUBLE;
+        }
+    }
+
+    private record Prepared(OutboundMail mail) {}
+
+    /**
+     * Trả null nếu thư không được gửi nữa (đã tự đánh dấu FAILED). WHY kiểm lại ngay trước khi gửi: giữa lúc xếp hàng
+     * và lúc gửi, chiến dịch có thể bị huỷ, khách có thể huỷ đăng ký hay bị bounce. Người đã huỷ thì không bao giờ được
+     * gửi tiếp (Gmail/Yahoo và NĐ 91/2020).
+     */
+    private Prepared prepare(Integer id) {
+        CrmMessage m = messageRepository.findById(id).orElseThrow();
+        if (m.getStatus() != CrmMessageStatus.QUEUED) return null;
+        CrmContact c = contactService.require(m.getContactId());
+        Map<String, String> headers = Map.of();
+
+        if (m.getCampaignId() != null) {
+            CrmCampaign campaign = campaignRepository.findById(m.getCampaignId()).orElseThrow();
+            if (campaign.getStatus() == CrmCampaignStatus.CANCELLED) {
+                // Thư này được giành ngay trước lúc huỷ nên lệnh huỷ đã để yên; ta tự đóng nó ở đây.
+                fail(m, FailureCode.CAMPAIGN_CANCELLED, "Chiến dịch đã bị huỷ");
+                return null;
+            }
+            if (!c.canReceiveCampaign()) {
+                fail(m, FailureCode.SUPPRESSED, "Khách đã huỷ đăng ký hoặc bị chặn trước khi gửi");
+                return null;
+            }
+            // RFC 8058: nút "Huỷ đăng ký" một chạm của Gmail/Yahoo gọi POST vào đúng link này.
+            headers = Map.of("List-Unsubscribe", "<" + unsubscribeTokens.url(c.getId()) + ">",
+                    "List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        } else if (c.getBouncedAt() != null || c.getComplainedAt() != null) {
+            // Thư 1-1 vẫn gửi được cho khách đã huỷ đăng ký marketing (do nhân viên chủ động viết), nhưng không gửi
+            // tới địa chỉ đã bounce/báo spam: chỉ làm hỏng uy tín domain.
+            fail(m, FailureCode.SUPPRESSED, "Địa chỉ email đã bị trả về hoặc báo spam trước khi gửi");
+            return null;
+        }
+        return new Prepared(new OutboundMail("crm-msg-" + m.getId(), m.getFromAddress(), c.getEmail(),
+                "r+" + m.getReplyToken() + "@" + replyDomain, m.getSubject(), m.getHtml(), m.getTextBody(),
+                headers, Map.of("crm_message_id", String.valueOf(m.getId()))));
+    }
+
+    private void markSent(Integer id, String providerId) {
+        CrmMessage m = messageRepository.findById(id).orElseThrow();
+        m.setStatus(CrmMessageStatus.SENT);
+        m.setProviderId(providerId);
+        m.setSentAt(LocalDateTime.now());
+        m.setNextAttemptAt(null);
+        m.setClaimedAt(null);
+        m.setLastError(null);
+        messageRepository.save(m);
+    }
+
+    private void recordFailure(Integer id, String error, boolean retryable) {
+        tx.executeWithoutResult(s -> {
+            CrmMessage m = messageRepository.findById(id).orElseThrow();
+            boolean exhausted = m.getAttempts() >= maxAttempts;
+            if (!retryable) {
+                fail(m, FailureCode.PROVIDER_REJECTED, error);
+            } else if (exhausted) {
+                fail(m, FailureCode.MAX_ATTEMPTS, error);
+            } else {
+                m.setLastError(truncate(error));
+                m.setClaimedAt(null);
+                m.setNextAttemptAt(LocalDateTime.now().plus(backoff(m.getAttempts())));
+                messageRepository.save(m);
+            }
+            log.warn("[CRM-MAIL] thư {} gửi lỗi (lần {}), {}", id, m.getAttempts(),
+                    !retryable || exhausted ? "bỏ cuộc" : "sẽ thử lại");
+        });
+    }
+
+    private void fail(CrmMessage m, FailureCode code, String error) {
+        m.setStatus(CrmMessageStatus.FAILED);
+        m.setFailureCode(code.name());
+        m.setLastError(truncate(error));
+        m.setNextAttemptAt(null);
+        m.setClaimedAt(null);
+        messageRepository.save(m);
+    }
+
+    private void releaseExpiredLeases(LocalDateTime now) {
+        LocalDateTime cutoff = now.minus(LEASE);
+        int released = messageRepository.releaseExpiredLeases(cutoff, maxAttempts);
+        int failed = messageRepository.failExpiredLeases(cutoff, maxAttempts, "Quá hạn gửi: tiến trình gửi bị ngắt giữa chừng");
+        if (released + failed > 0) {
+            log.warn("[CRM-MAIL] outbox: {} thư quá hạn thuê được nhả lại, {} thư hết lượt thử", released, failed);
+        }
+    }
+
+    /** 1, 2, 4, 8 phút... tối đa 1 giờ. */
+    static Duration backoff(int attempts) {
+        long multiplier = 1L << Math.min(Math.max(attempts - 1, 0), 10);
+        Duration d = BACKOFF_BASE.multipliedBy(multiplier);
+        return d.compareTo(BACKOFF_MAX) > 0 ? BACKOFF_MAX : d;
+    }
+
+    private static String truncate(String s) {
+        if (s == null) return null;
+        return s.length() <= ERROR_MAX ? s : s.substring(0, ERROR_MAX);
+    }
+}

@@ -52,24 +52,29 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     /** Dự phòng khi địa chỉ Reply-To mất token: ghép qua header In-Reply-To. Chỉ xét thư ta GỬI. */
     Optional<CrmMessage> findFirstByMessageIdAndDirection(String messageId, CrmMessageDirection direction);
 
-    /** Thư OUT đến hạn gửi, cũ nhất trước — nguồn cho {@code CrmOutboxJob}. */
-    @Query("""
-            SELECT m.id FROM CrmMessage m
-            WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
-              AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
-            ORDER BY m.createdAt ASC
-            """)
-    List<Integer> findDueIds(@Param("now") LocalDateTime now, Pageable pageable);
-
-    /** Như {@link #findDueIds} nhưng bỏ thư chiến dịch — dùng khi chiến dịch đang bị tạm dừng vì tỷ lệ bounce/khiếu nại cao. */
+    /**
+     * Luồng ưu tiên của outbox: thư 1-1 (và sau này thư của chuỗi) đến hạn gửi, id nhỏ trước.
+     * WHY sắp theo id thay vì createdAt: id tăng theo thời gian tạo, và khớp thứ tự của chỉ mục từng phần
+     * {@code idx_crm_messages_outbox_priority}, nên lấy lô tiếp theo không phải sắp xếp lại cả hàng đợi.
+     */
     @Query("""
             SELECT m.id FROM CrmMessage m
             WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
               AND m.campaignId IS NULL
               AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
-            ORDER BY m.createdAt ASC
+            ORDER BY m.id ASC
             """)
-    List<Integer> findDueOneToOneIds(@Param("now") LocalDateTime now, Pageable pageable);
+    List<Integer> findDuePriorityIds(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /** Luồng chiến dịch của outbox (đi qua {@code CrmCampaignThrottle}). Cùng lý do sắp theo id như luồng ưu tiên. */
+    @Query("""
+            SELECT m.id FROM CrmMessage m
+            WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND m.campaignId IS NOT NULL
+              AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
+            ORDER BY m.id ASC
+            """)
+    List<Integer> findDueCampaignIds(@Param("now") LocalDateTime now, Pageable pageable);
 
     /** Số thư chiến dịch đã gửi từ mốc {@code since} có một trong các trạng thái đã cho. */
     @Query("""
@@ -85,11 +90,12 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
      * Giành quyền gửi một thư: chỉ một lần chạy thắng được dòng này (0 dòng = thư đã được lần chạy khác lấy).
      * WHY UPDATE có điều kiện thay vì đọc rồi ghi: hai node chạy job cùng lúc không gửi trùng một thư,
      * cùng cách {@code LeadRepository.claimIfUnassigned}. Đẩy {@code nextAttemptAt} ra sau 5 phút làm "khoá thuê":
-     * nếu tiến trình chết giữa chừng, thư tự được thử lại sau đó.
+     * nếu tiến trình chết giữa chừng, thư tự được thử lại sau đó. {@code claimedAt} cho biết thư đang được gửi thật
+     * (huỷ chiến dịch không đụng tới những thư này); outbox xoá nó khi gửi xong hoặc thất bại.
      */
     @Modifying(clearAutomatically = true)
     @Query("""
-            UPDATE CrmMessage m SET m.nextAttemptAt = :leaseUntil, m.attempts = m.attempts + 1
+            UPDATE CrmMessage m SET m.nextAttemptAt = :leaseUntil, m.claimedAt = :now, m.attempts = m.attempts + 1
             WHERE m.id = :id
               AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
               AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
@@ -139,15 +145,48 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     long countByCampaignIdAndClickedAtIsNotNull(Integer campaignId);
 
-    /** Huỷ các thư chiến dịch chưa gửi. Trả về số thư bị huỷ. */
+    /**
+     * Huỷ các thư chiến dịch chưa gửi. Trả về số thư bị huỷ.
+     *
+     * <p>WHY bỏ qua thư vừa được outbox giành ({@code claimedAt} còn trong hạn thuê): thư đó có thể đã nằm trên đường
+     * tới Resend. Đánh dấu "đã huỷ" cho một thư thật ra đã đi sẽ làm báo cáo nói sai. Outbox tự kiểm lại trạng thái
+     * chiến dịch ngay trước khi gọi Resend và tự đánh dấu những thư đó, nên không thư nào bị bỏ sót.</p>
+     */
     @Modifying(clearAutomatically = true)
     @Query("""
             UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED,
-                   m.lastError = :reason, m.nextAttemptAt = NULL
+                   m.lastError = :reason, m.failureCode = 'CAMPAIGN_CANCELLED', m.nextAttemptAt = NULL
             WHERE m.campaignId = :campaignId
               AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND (m.claimedAt IS NULL OR m.claimedAt <= :leaseCutoff)
             """)
-    int failQueuedOfCampaign(@Param("campaignId") Integer campaignId, @Param("reason") String reason);
+    int failQueuedOfCampaign(@Param("campaignId") Integer campaignId, @Param("reason") String reason,
+                             @Param("leaseCutoff") LocalDateTime leaseCutoff);
+
+    /**
+     * Thư đã được giành nhưng quá hạn thuê mà chưa có kết quả (tiến trình gửi chết giữa chừng) và còn lượt thử:
+     * nhả ra để gửi lại. Idempotency-Key của Resend giữ 24 giờ nên gửi lại không tạo thư trùng.
+     */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.claimedAt = NULL
+            WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND m.claimedAt IS NOT NULL AND m.claimedAt <= :leaseCutoff
+              AND m.attempts < :maxAttempts
+            """)
+    int releaseExpiredLeases(@Param("leaseCutoff") LocalDateTime leaseCutoff, @Param("maxAttempts") int maxAttempts);
+
+    /** Như {@link #releaseExpiredLeases} nhưng đã hết lượt thử: đánh dấu FAILED thay vì để kẹt mãi. */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED,
+                   m.failureCode = 'MAX_ATTEMPTS', m.lastError = :reason, m.nextAttemptAt = NULL, m.claimedAt = NULL
+            WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND m.claimedAt IS NOT NULL AND m.claimedAt <= :leaseCutoff
+              AND m.attempts >= :maxAttempts
+            """)
+    int failExpiredLeases(@Param("leaseCutoff") LocalDateTime leaseCutoff, @Param("maxAttempts") int maxAttempts,
+                          @Param("reason") String reason);
 
     /** Số khách của chiến dịch đã huỷ đăng ký (tính hiện tại, kể cả huỷ từ thư của chiến dịch khác). */
     @Query("""

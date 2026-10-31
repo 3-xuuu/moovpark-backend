@@ -15,7 +15,6 @@ import com.moovpark.moovparkbackend.models.CrmCampaign;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
-import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -45,7 +44,7 @@ import java.util.stream.Collectors;
  *
  * <p>Ba lớp chặn gửi nhầm người, theo thứ tự: (1) lúc xem trước/tạo chỉ chọn khách đủ điều kiện — không huỷ đăng ký,
  * không bounce, không báo spam, và không mang tag "chưa đồng ý nhận bản tin"; (2) {@code expectedCount} chặn tạo từ
- * bản xem trước đã cũ; (3) lúc gửi {@code CrmMessageService} kiểm tra lại từng khách.</p>
+ * bản xem trước đã cũ; (3) lúc gửi {@code CrmOutboxService} kiểm tra lại từng khách.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -137,28 +136,34 @@ public class CrmCampaignService {
 
     // ───────────────────────── đọc / huỷ ─────────────────────────
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<CampaignView> list() {
         List<CrmCampaign> campaigns = campaignRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, LIST_LIMIT));
         Map<Integer, CrmMessageRepository.CampaignStatsRow> stats = statsFor(campaigns.stream().map(CrmCampaign::getId).toList());
         return campaigns.stream().map(c -> toView(c, stats.get(c.getId()))).toList();
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public CampaignView get(Integer id) {
         return toView(require(id), statsFor(List.of(id)).get(id));
     }
 
-    /** Huỷ thư chưa gửi; thư đã gửi giữ nguyên (không thu hồi được). Huỷ lại một chiến dịch đã huỷ là không làm gì. */
+    /**
+     * Huỷ thư chưa gửi; thư đã gửi giữ nguyên (không thu hồi được). Huỷ lại một chiến dịch đã huỷ hoặc đã xong là không làm gì.
+     *
+     * <p>WHY UPDATE có điều kiện thay vì đọc rồi ghi: outbox có thể chuyển chiến dịch sang DONE ngay lúc người dùng bấm
+     * huỷ; đọc-rồi-ghi sẽ ghi đè DONE bằng CANCELLED. Thư vừa được outbox giành thì {@code failQueuedOfCampaign} để yên,
+     * outbox tự đóng nó khi thấy chiến dịch đã huỷ.</p>
+     */
     @Transactional
-    public CampaignView cancel(Integer id) {
-        CrmCampaign c = require(id);
-        if (c.getStatus() == CrmCampaignStatus.QUEUED) {
-            messageRepository.failQueuedOfCampaign(id, "Chiến dịch đã bị huỷ");
-            c.setStatus(CrmCampaignStatus.CANCELLED);
-            campaignRepository.save(c);
+    public CampaignView cancel(Integer id, Integer actorUserId) {
+        require(id); // 404 nếu không có
+        LocalDateTime now = LocalDateTime.now();
+        if (campaignRepository.cancelIfActive(id, now, actorUserId) > 0) {
+            messageRepository.failQueuedOfCampaign(id, "Chiến dịch đã bị huỷ", now.minus(CrmOutboxService.LEASE));
         }
-        return toView(c, statsFor(List.of(id)).get(id));
+        // Các UPDATE trên xoá persistence context, nên đọc lại để có trạng thái mới nhất.
+        return toView(require(id), statsFor(List.of(id)).get(id));
     }
 
     // ───────────────────────── nội bộ ─────────────────────────
@@ -193,7 +198,7 @@ public class CrmCampaignService {
                 .and(Specification.not(CrmContactSpecs.withoutNewsletterConsent(CrmInquiryService.NO_NEWSLETTER_TAG)));
     }
 
-    /** Dựng số liệu; nếu không còn thư nào chờ gửi thì đánh dấu chiến dịch DONE (lazy, khỏi cần job riêng). */
+    /** Số liệu của các chiến dịch trong một câu SQL. Chỉ đọc: chuyển sang DONE do {@code CrmOutboxService} làm. */
     private Map<Integer, CrmMessageRepository.CampaignStatsRow> statsFor(List<Integer> campaignIds) {
         if (campaignIds.isEmpty()) return Map.of();
         return messageRepository.summarizeCampaigns(campaignIds).stream()
@@ -203,10 +208,6 @@ public class CrmCampaignService {
     private CampaignView toView(CrmCampaign c, CrmMessageRepository.CampaignStatsRow row) {
         Integer id = c.getId();
         long queued = row == null ? 0 : row.getQueued();
-        if (c.getStatus() == CrmCampaignStatus.QUEUED && queued == 0) {
-            c.setStatus(CrmCampaignStatus.DONE);
-            campaignRepository.save(c);
-        }
         long delivered = row == null ? 0 : row.getDelivered();
         long bounced = row == null ? 0 : row.getBounced();
         long complained = row == null ? 0 : row.getComplained();

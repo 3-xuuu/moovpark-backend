@@ -25,8 +25,8 @@ import java.util.List;
 public class CrmDeliverabilityGuard {
 
     private static final int WINDOW_DAYS = 7;
-    /** Thư đã rời hệ thống ta: đây là mẫu số của tỷ lệ. */
-    private static final List<CrmMessageStatus> SENT_FAMILY = List.of(
+    /** Thư đã rời hệ thống ta: mẫu số của tỷ lệ bounce/khiếu nại, và cũng là thứ {@code CrmCampaignThrottle} đếm. */
+    static final List<CrmMessageStatus> SENT_FAMILY = List.of(
             CrmMessageStatus.SENT, CrmMessageStatus.DELIVERED, CrmMessageStatus.BOUNCED, CrmMessageStatus.COMPLAINED);
 
     private final CrmMessageRepository messageRepository;

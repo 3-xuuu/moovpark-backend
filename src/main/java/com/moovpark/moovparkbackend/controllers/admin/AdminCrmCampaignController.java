@@ -79,7 +79,7 @@ public class AdminCrmCampaignController {
     @Operation(summary = "[MKT] Huỷ các thư chưa gửi của chiến dịch")
     @PreAuthorize(MARKETING)
     @PostMapping("/{id}/cancel")
-    public ResponseEntity<CampaignView> cancel(@PathVariable Integer id) {
-        return ResponseEntity.ok(campaignService.cancel(id));
+    public ResponseEntity<CampaignView> cancel(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        return ResponseEntity.ok(campaignService.cancel(id, user.getId()));
     }
 }

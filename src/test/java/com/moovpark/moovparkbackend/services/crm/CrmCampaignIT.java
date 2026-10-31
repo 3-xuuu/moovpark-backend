@@ -57,6 +57,7 @@ class CrmCampaignIT {
     @Autowired CrmTemplateService templateService;
     @Autowired CrmCampaignService campaignService;
     @Autowired CrmMessageService messageService;
+    @Autowired CrmOutboxService outboxService;
     @Autowired CrmWebhookService webhookService;
     @Autowired CrmContactRepository contactRepository;
     @Autowired CrmCampaignRepository campaignRepository;
@@ -180,7 +181,7 @@ class CrmCampaignIT {
         var sent = capture();
 
         contactService.unsubscribe(leaves.getId());
-        messageService.processOutbox();
+        outboxService.processOutbox();
 
         var mine = sent.stream().filter(m -> subject.equals(m.subject())).toList();
         assertEquals(1, mine.size(), "chỉ khách còn đăng ký được gửi");
@@ -214,8 +215,8 @@ class CrmCampaignIT {
         alreadySent.setStatus(CrmMessageStatus.SENT);
         messageRepository.save(alreadySent);
 
-        CampaignView cancelled = campaignService.cancel(view.id());
-        CampaignView again = campaignService.cancel(view.id());
+        CampaignView cancelled = campaignService.cancel(view.id(), 1);
+        CampaignView again = campaignService.cancel(view.id(), 1);
 
         assertEquals(CrmCampaignStatus.CANCELLED, cancelled.status());
         assertEquals(CrmCampaignStatus.CANCELLED, again.status());
@@ -280,7 +281,7 @@ class CrmCampaignIT {
         Integer templateId = campaignTemplate("Diem-" + uid());
         CampaignView view = campaignService.create(new CreateCampaign("Đợt điểm", templateId, group(g), 1), 1);
         capture();
-        messageService.processOutbox();
+        outboxService.processOutbox();
         CrmMessage m = messageRepository.findByCampaignId(view.id()).get(0);
         String providerId = m.getProviderId();
         assertNotNull(providerId);

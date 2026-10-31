@@ -57,6 +57,7 @@ class CrmGuardAndViewsIT {
     @Autowired CrmTemplateService templateService;
     @Autowired CrmCampaignService campaignService;
     @Autowired CrmMessageService messageService;
+    @Autowired CrmOutboxService outboxService;
     @Autowired CrmSavedViewService savedViewService;
     @Autowired CrmContactRepository contactRepository;
     @Autowired CrmMessageRepository messageRepository;
@@ -121,7 +122,7 @@ class CrmGuardAndViewsIT {
             assertTrue(guard.health().paused(), "tỷ lệ bounce phải kích hoạt cầu dao");
             assertTrue(guard.health().reason().startsWith("BOUNCE"), guard.health().reason());
 
-            messageService.processOutbox();
+            outboxService.processOutbox();
 
             assertTrue(sent.stream().anyMatch(m -> oneToOneSubject.equals(m.subject())), "thư 1-1 vẫn đi");
             assertFalse(sent.stream().anyMatch(m -> campaignSubject.equals(m.subject())), "thư chiến dịch bị giữ lại");
@@ -130,7 +131,7 @@ class CrmGuardAndViewsIT {
             bad.forEach(m -> { m.setSentAt(LocalDateTime.now().minusDays(30)); messageRepository.save(m); });
         }
 
-        messageService.processOutbox();
+        outboxService.processOutbox();
         assertTrue(sent.stream().anyMatch(m -> campaignSubject.equals(m.subject())), "hết cửa sổ thì chiến dịch được gửi tiếp");
     }
 
