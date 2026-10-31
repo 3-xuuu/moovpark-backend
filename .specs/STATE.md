@@ -14,13 +14,13 @@
 ## Handoff
 
 - **Feature**: tuition-installment-debt
-- **Phase / Task**: Execute / persistence foundation complete; service slice next.
-- **Completed**: product decisions, specification, design, V121 append-only allocation table,
-  deferred scope/total checks, immutable receipt evidence, and PostgreSQL fixture.
-- **Focused gate**: `TuitionCreditMigrationIT` 6/6 passed on embedded PostgreSQL.
-- **Commit**: `407a7a89 feat(tuition): add installment allocation foundation`.
-- **Next step**: add allocation entity/repository and `TuitionInstallmentService` balance and
-  idempotent collection logic with spec-derived unit tests.
+- **Phase / Task**: Execute / allocation service complete; staff API slice next.
+- **Completed**: V121 persistence and PostgreSQL fixture, JPA mapping, locked outstanding
+  calculation, exact close-to-PAID behavior, receipt scope validation, and idempotent replay.
+- **Focused gates**: `TuitionInstallmentServiceTest` 7/7 and `TuitionCreditMigrationIT` 6/6.
+- **Commits**: `beba5ed1` persistence foundation, `d6d99691` JPA mapping; service commit is current HEAD.
+- **Next step**: create a staff cash/bank receipt in the same transaction, call allocation service,
+  expose the authorized endpoint, then add HTTP and concurrent-collection tests.
 - **Blockers**: none. Gradle needs a writable temporary user home and runs outside the sandbox.
-- **Uncommitted files**: only this handoff update.
+- **Uncommitted files**: none after the service commit.
 - **Branch**: audit/installment-debt
