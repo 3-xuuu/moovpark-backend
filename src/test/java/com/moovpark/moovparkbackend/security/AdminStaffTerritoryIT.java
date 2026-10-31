@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -72,5 +73,31 @@ class AdminStaffTerritoryIT extends RoleAuditTestSupport {
         User mkt = user("mkt", UserRole.SYSTEM_MARKETING);
 
         assertEquals(403, add(bearer(mkt), mkt.getId(), "VN", "SYSTEM_MARKETING"));
+    }
+
+    @Test
+    @DisplayName("Giám đốc nước: bật/tắt cờ qua PATCH .../manager (đi qua filter chain); kế toán không được làm giám đốc; người không phải admin bị chặn")
+    void adminCanToggleCountryManager() throws Exception {
+        String admin = bearer(user("admin", UserRole.SYSTEM_ADMIN));
+        User sales = user("sales", UserRole.SYSTEM_SALES);
+        User accountant = user("acc", UserRole.SYSTEM_ACCOUNTANT);
+        assertEquals(201, add(admin, sales.getId(), "VN", "SYSTEM_SALES"));
+        assertEquals(201, add(admin, accountant.getId(), "VN", "SYSTEM_ACCOUNTANT"));
+        String url = URL + "/" + sales.getId() + "/VN/SYSTEM_SALES/manager";
+        String body = "{\"manager\":true}";
+
+        assertEquals(200, mockMvc.perform(patch(url).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().getResponse().getStatus());
+        assertTrue(territoryRepository.findById(new com.moovpark.moovparkbackend.models.StaffTerritory.Key(
+                sales.getId().longValue(), "VN", "SYSTEM_SALES")).orElseThrow().isManager());
+        assertEquals(200, mockMvc.perform(patch(url).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"manager\":false}")).andReturn().getResponse().getStatus());
+        assertTrue(!territoryRepository.findById(new com.moovpark.moovparkbackend.models.StaffTerritory.Key(
+                sales.getId().longValue(), "VN", "SYSTEM_SALES")).orElseThrow().isManager());
+
+        assertEquals(400, mockMvc.perform(patch(URL + "/" + accountant.getId() + "/VN/SYSTEM_ACCOUNTANT/manager")
+                .header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus());
+        assertEquals(403, mockMvc.perform(patch(url).header("Authorization", bearer(sales)).contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andReturn().getResponse().getStatus());
     }
 }
