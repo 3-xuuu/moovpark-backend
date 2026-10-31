@@ -107,13 +107,41 @@ public final class CrmRequests {
             @NotBlank @Size(max = 120) String name,
             @NotNull CrmTemplateKind kind,
             @NotBlank @Size(max = 255) String subject,
-            @NotBlank @Size(max = 20000) String bodyMarkdown) {}
+            @NotBlank @Size(max = 20000) String bodyMarkdown,
+            /** Null = khung mặc định theo loại mẫu (chiến dịch là bản tin, 1-1 là thư tay). */
+            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout,
+            @Size(max = 10) String locale,
+            @Size(max = 60) String groupKey,
+            @Size(max = 160) String preheader,
+            @Size(max = 500) String heroImageUrl,
+            @Size(max = 200) String heroAlt,
+            @Size(max = 80) String ctaLabel,
+            @Size(max = 500) String ctaUrl) {
+
+        /** Dạng 4 tham số có trước khi mẫu thư có khung thương hiệu: các trường khung để trống. */
+        public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown) {
+            this(name, kind, subject, bodyMarkdown, null, null, null, null, null, null, null, null);
+        }
+    }
 
     public record PreviewTemplate(
             @NotBlank @Size(max = 255) String subject,
             @NotBlank @Size(max = 20000) String bodyMarkdown,
             /** Khách dùng để điền biến xem trước; null = dữ liệu mẫu. */
-            Integer contactId) {}
+            Integer contactId,
+            // Các trường khung (tuỳ chọn): xem trước mẫu đang soạn đúng như khi lưu rồi gửi.
+            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout,
+            @Size(max = 10) String locale,
+            @Size(max = 160) String preheader,
+            @Size(max = 500) String heroImageUrl,
+            @Size(max = 200) String heroAlt,
+            @Size(max = 80) String ctaLabel,
+            @Size(max = 500) String ctaUrl) {
+
+        public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId) {
+            this(subject, bodyMarkdown, contactId, null, null, null, null, null, null, null);
+        }
+    }
 
     /**
      * Bộ lọc khách DUY NHẤT của CRM: danh sách, bộ lọc đã lưu, người nhận chiến dịch và các thao tác hàng loạt đều dựng

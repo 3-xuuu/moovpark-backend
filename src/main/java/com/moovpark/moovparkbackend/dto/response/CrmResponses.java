@@ -60,9 +60,21 @@ public final class CrmResponses {
 
     public record TemplateView(
             Integer id, String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
-            LocalDateTime updatedAt) {}
+            LocalDateTime updatedAt,
+            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale, String groupKey,
+            String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl) {}
 
-    public record RenderedPreview(String subject, String html) {}
+    /** @param missing tên các biến không có giá trị và không có chữ dự phòng: nên điền hoặc thêm chữ dự phòng trước khi gửi */
+    public record RenderedPreview(String subject, String html, java.util.List<String> missing) {}
+
+    /** Xem trước thư 1-1 với dữ liệu của chính khách này. Cùng dạng với {@link RenderedPreview}. */
+    public record MessagePreview(String subject, String html, java.util.List<String> missing) {}
+
+    /** Kết quả cài bộ mẫu khởi đầu: {@code skipped} là số mẫu đã có (cùng nhóm và ngôn ngữ) nên bỏ qua. */
+    public record StarterPackResult(int created, int skipped) {}
+
+    /** @param realMail false khi hệ thống đang ở chế độ ghi log (chưa gửi thật): thư thử chỉ được ghi vào log */
+    public record TestSent(String to, boolean realMail) {}
 
     public record MessageQueued(Integer messageId, CrmMessageStatus status) {}
 

@@ -65,6 +65,7 @@ public class CrmCampaignService {
     private final CrmMessageRepository messageRepository;
     private final CrmTemplateService templateService;
     private final CrmTemplateRenderer renderer;
+    private final CrmUserNames userNames;
     private final UnsubscribeTokenService unsubscribeTokens;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbc;
@@ -129,10 +130,16 @@ public class CrmCampaignService {
                 .matchingCount(matching).excludedCount(Math.max(0, matching - recipients.size()))
                 .createdByUserId(actorUserId).queuedAt(now).build());
 
+        // Một câu truy vấn tên cho cả chiến dịch; người gửi là người tạo chiến dịch, người phụ trách theo từng khách.
+        var ids = new ArrayList<Integer>();
+        ids.add(actorUserId);
+        recipients.forEach(c -> ids.add(c.getOwnerUserId()));
+        var names = userNames.namesOf(ids);
         List<CrmMessage> messages = new ArrayList<>(recipients.size());
         for (CrmContact c : recipients) {
             // Mỗi khách một token huỷ đăng ký riêng, ghi sẵn vào chân thư lúc xếp hàng.
-            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId(), campaign.getId()), senderIdentity);
+            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId(), campaign.getId()), senderIdentity,
+                    CrmUserNames.context(names, actorUserId, c.getOwnerUserId()));
             messages.add(CrmMessage.builder()
                     .contactId(c.getId()).campaignId(campaign.getId()).templateId(template.getId())
                     .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.QUEUED)

@@ -32,19 +32,21 @@ public class CrmMessageService {
     private final CrmMessageRepository messageRepository;
     private final CrmTemplateService templateService;
     private final CrmTemplateRenderer renderer;
+    private final CrmUserNames userNames;
     private final TransactionTemplate tx;
 
     private final String oneToOneFrom;
 
     public CrmMessageService(CrmContactService contactService, CrmContactRepository contactRepository,
                              CrmMessageRepository messageRepository, CrmTemplateService templateService,
-                             CrmTemplateRenderer renderer, PlatformTransactionManager transactionManager,
+                             CrmTemplateRenderer renderer, CrmUserNames userNames, PlatformTransactionManager transactionManager,
                              @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom) {
         this.contactService = contactService;
         this.contactRepository = contactRepository;
         this.messageRepository = messageRepository;
         this.templateService = templateService;
         this.renderer = renderer;
+        this.userNames = userNames;
         this.tx = new TransactionTemplate(transactionManager);
         this.oneToOneFrom = oneToOneFrom;
     }
@@ -61,7 +63,7 @@ public class CrmMessageService {
                 throw new BusinessException("CRM_CONTACT_BLOCKED", "Địa chỉ email này đã bị trả về hoặc báo spam, không gửi được");
             }
 
-            Rendered mail = compose(request, contact);
+            Rendered mail = compose(request, contact, actorUserId);
             CrmMessage message = messageRepository.save(CrmMessage.builder()
                     .contactId(contactId)
                     .templateId(request.templateId())
@@ -85,14 +87,16 @@ public class CrmMessageService {
         });
     }
 
-    private Rendered compose(SendMessage request, CrmContact contact) {
+    private Rendered compose(SendMessage request, CrmContact contact, Integer actorUserId) {
+        var names = userNames.namesOf(java.util.Arrays.asList(actorUserId, contact.getOwnerUserId()));
+        var context = CrmUserNames.context(names, actorUserId, contact.getOwnerUserId());
         if (request.templateId() != null) {
-            return renderer.render(templateService.requireUsable(request.templateId()), contact, null);
+            return renderer.render(templateService.requireUsable(request.templateId()), contact, null, null, context);
         }
         if (isBlank(request.subject()) || isBlank(request.bodyMarkdown())) {
             throw new BusinessException("CRM_MESSAGE_EMPTY", "Cần chọn template hoặc nhập cả tiêu đề lẫn nội dung");
         }
-        return renderer.render(request.subject(), request.bodyMarkdown(), contact, null);
+        return renderer.render(request.subject(), request.bodyMarkdown(), contact, null, context);
     }
 
     private static boolean isBlank(String s) {
