@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.repositories;
 
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
@@ -27,12 +29,41 @@ public final class CrmContactSpecs {
     private CrmContactSpecs() {}
 
     /**
+     * Dựng điều kiện từ bộ lọc DUY NHẤT của CRM. Danh sách, bộ lọc đã lưu, chiến dịch và thao tác hàng loạt đều đi qua
+     * đây: trước đây mỗi nơi tự ghép một bản và hai bản lệch nhau (tên trường, cách hiểu "im lặng"), nên cùng một bộ
+     * lọc có thể chọn hai tập khách khác nhau giữa màn hình và chiến dịch.
+     *
+     * @param viewerId người đang gọi, để hiểu {@code mine}; null khi không có người dùng (job nền)
+     * @throws BusinessException CRM_FILTER_INVALID khi {@code minScore}/{@code silentDays} âm, hoặc {@code mine} mà không biết người gọi
+     */
+    public static Specification<CrmContact> fromFilter(ContactFilter f, Integer viewerId) {
+        if (f.minScore() != null && f.minScore() < 0) {
+            throw new BusinessException("CRM_FILTER_INVALID", "Điểm tối thiểu không được âm");
+        }
+        if (f.silentDays() != null && f.silentDays() < 0) {
+            throw new BusinessException("CRM_FILTER_INVALID", "Số ngày im lặng không được âm");
+        }
+        boolean mine = Boolean.TRUE.equals(f.mine());
+        if (mine && viewerId == null) {
+            throw new BusinessException("CRM_FILTER_INVALID", "Bộ lọc \"của tôi\" cần biết người dùng");
+        }
+        LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
+        String tag = f.tag() == null ? null : f.tag().trim().toLowerCase(Locale.ROOT);
+        return matching(f.stage(), f.source(), mine ? viewerId : f.ownerId(), Boolean.TRUE.equals(f.unassigned()),
+                blankToNull(f.province()), f.minScore(), silentBefore, tag, blankToNull(f.q()));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /**
      * @param silentBefore chỉ lấy khách có mốc hoạt động cuối (hoặc ngày tạo, nếu chưa có) trước thời điểm này
      * @param province     khớp một phần, không phân biệt hoa thường
      * @param tag          đã chuẩn hoá chữ thường
      * @param q            khớp một phần tên trung tâm / người liên hệ; email mã hoá nên không tìm theo email ở đây
      */
-    public static Specification<CrmContact> matching(CrmStage stage, CrmSource source, Integer ownerId,
+    private static Specification<CrmContact> matching(CrmStage stage, CrmSource source, Integer ownerId,
                                                      boolean unassigned, String province, Integer minScore,
                                                      LocalDateTime silentBefore, String tag, String q) {
         return (root, query, cb) -> {

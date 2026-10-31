@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers.admin;
 import com.moovpark.moovparkbackend.dto.request.SystemSalesRequests.CreateSystemSales;
 import com.moovpark.moovparkbackend.dto.response.SystemSalesResponses.SystemSalesItem;
 import com.moovpark.moovparkbackend.services.impl.SystemMarketingService;
+import com.moovpark.moovparkbackend.security.CrmAccess;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -29,7 +30,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/crm/marketing-staff")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('SYSTEM_ADMIN')")
+@PreAuthorize(CrmAccess.ADMIN)
 @Tag(name = "CRM email", description = "Tài khoản marketing hệ thống (SYSTEM_ADMIN only)")
 public class AdminCrmStaffController {
 

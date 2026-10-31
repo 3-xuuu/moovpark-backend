@@ -22,7 +22,6 @@ import com.moovpark.moovparkbackend.repositories.CrmCampaignRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
-import com.moovpark.moovparkbackend.repositories.CrmTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -30,10 +29,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -58,11 +55,10 @@ public class CrmCampaignService {
     private final CrmCampaignRepository campaignRepository;
     private final CrmContactRepository contactRepository;
     private final CrmMessageRepository messageRepository;
-    private final CrmTemplateRepository templateRepository;
+    private final CrmTemplateService templateService;
     private final CrmTemplateRenderer renderer;
     private final UnsubscribeTokenService unsubscribeTokens;
     private final ObjectMapper objectMapper;
-    private final SecureRandom random = new SecureRandom();
 
     @Value("${app.crm.mail.campaign-from}")
     private String campaignFrom;
@@ -76,7 +72,7 @@ public class CrmCampaignService {
     @Transactional(readOnly = true)
     public CampaignPreview preview(PreviewCampaign request) {
         requireCampaignTemplate(request.templateId());
-        Specification<CrmContact> base = baseSpec(request.filter());
+        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), null);
 
         long matching = contactRepository.count(base);
         long blocked = contactRepository.count(base.and(CrmContactSpecs.blockedFromCampaigns()));
@@ -99,7 +95,7 @@ public class CrmCampaignService {
                     "Chưa cấu hình tên và địa chỉ công ty (APP_CRM_SENDER_IDENTITY) để in ở chân thư chiến dịch");
         }
         CrmTemplate template = requireCampaignTemplate(request.templateId());
-        List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(baseSpec(request.filter())),
+        List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId)),
                 PageRequest.of(0, MAX_RECIPIENTS + 1)).getContent();
 
         if (recipients.isEmpty()) {
@@ -128,7 +124,7 @@ public class CrmCampaignService {
                     .contactId(c.getId()).campaignId(campaign.getId()).templateId(template.getId())
                     .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.QUEUED)
                     .fromAddress(campaignFrom).subject(mail.subject()).html(mail.html()).textBody(mail.text())
-                    .replyToken(newReplyToken()).sentByUserId(actorUserId).build());
+                    .replyToken(CrmTokens.newReplyToken()).sentByUserId(actorUserId).build());
         }
         messageRepository.saveAll(messages);
         return toView(campaign, statsFor(List.of(campaign.getId())).get(campaign.getId()));
@@ -174,22 +170,12 @@ public class CrmCampaignService {
     }
 
     private CrmTemplate requireCampaignTemplate(Integer templateId) {
-        CrmTemplate t = templateRepository.findById(templateId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy template " + templateId));
-        if (t.getArchivedAt() != null) {
-            throw new BusinessException("CRM_TEMPLATE_ARCHIVED", "Template này đã được lưu trữ");
-        }
+        CrmTemplate t = templateService.requireUsable(templateId);
         if (t.getKind() != CrmTemplateKind.CAMPAIGN) {
             // Template 1-1 không có chân thư huỷ đăng ký; chỉ template loại Chiến dịch mới dùng cho gửi hàng loạt.
             throw new BusinessException("CRM_TEMPLATE_NOT_CAMPAIGN", "Chỉ template loại Chiến dịch mới gửi hàng loạt được");
         }
         return t;
-    }
-
-    private Specification<CrmContact> baseSpec(CampaignFilter f) {
-        LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
-        String tag = f.tag() == null ? null : CrmContactService.normalizeTag(f.tag());
-        return CrmContactSpecs.matching(f.stage(), f.source(), null, false, f.province(), f.minScore(), silentBefore, tag, f.q());
     }
 
     private Specification<CrmContact> eligibleSpec(Specification<CrmContact> base) {
@@ -225,11 +211,5 @@ public class CrmCampaignService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Không ghi được bộ lọc chiến dịch", e);
         }
-    }
-
-    private String newReplyToken() {
-        byte[] bytes = new byte[16];
-        random.nextBytes(bytes);
-        return HexFormat.of().formatHex(bytes);
     }
 }

@@ -161,6 +161,16 @@ public class CrmContact {
         return !isBlockedFromCampaigns() && marketingConsent == CrmConsent.GRANTED;
     }
 
+    /**
+     * Hẹn liên hệ lại đã tới hạn mà nhân viên vừa liên hệ khách thì coi như đã xử lý: xoá hẹn để khách không nằm mãi trong
+     * "cần theo dõi". Hẹn còn ở tương lai thì giữ.
+     */
+    public void clearFollowUpIfDue(LocalDateTime now) {
+        if (nextFollowUpAt != null && !nextFollowUpAt.isAfter(now)) {
+            nextFollowUpAt = null;
+        }
+    }
+
     /** Ba mốc chặn cứng, không phụ thuộc đồng ý. */
     public boolean isBlockedFromCampaigns() {
         return unsubscribedAt != null || bouncedAt != null || complainedAt != null;

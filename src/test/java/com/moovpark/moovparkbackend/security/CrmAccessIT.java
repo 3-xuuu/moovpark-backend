@@ -11,9 +11,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -118,5 +120,65 @@ class CrmAccessIT extends RoleAuditTestSupport {
                 + "\"company\":\"TT Sao Mai\",\"inquiryType\":\"Hỏi giá\",\"message\":\"Lần " + n + "\"}";
         return mockMvc.perform(post("/api/contact").contentType(MediaType.APPLICATION_JSON).content(json))
                 .andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    @DisplayName("GET /config: mọi nhân viên CRM đọc được; có giai đoạn kèm xác suất, múi giờ, hạn mức và cờ tính năng; người ngoài bị chặn")
+    void configIsReadableByCrmStaffOnly() throws Exception {
+        var ok = mockMvc.perform(get("/api/admin/crm/config").header("Authorization", bearer(user("sales", UserRole.SYSTEM_SALES)))).andReturn();
+
+        assertEquals(200, ok.getResponse().getStatus());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body(ok));
+        assertEquals("Asia/Ho_Chi_Minh", json.path("zone").asText());
+        assertEquals(6, json.path("stages").size());
+        assertEquals(50, json.path("stages").get(2).path("probability").asInt(), "DEMO");
+        assertEquals("DEMO", json.path("stages").get(2).path("stage").asText());
+        assertTrue(json.path("stages").get(4).path("rottingDays").isNull(), "WON đã đóng nên không có số ngày nguội");
+        assertEquals(10, json.path("undoSeconds").asInt());
+        assertEquals(5000, json.path("limits").path("maxCampaignRecipients").asInt());
+        assertTrue(json.path("features").path("reveal").asBoolean());
+        assertFalse(json.path("features").path("sequences").asBoolean(), "tính năng của phase sau chưa bật");
+        assertTrue(json.path("lostReasons").size() > 0 && json.path("callOutcomes").size() > 0);
+
+        assertEquals(403, mockMvc.perform(get("/api/admin/crm/config").header("Authorization", bearer(user("center", UserRole.CENTER)))).andReturn().getResponse().getStatus());
+        assertTrue(Set.of(401, 403).contains(mockMvc.perform(get("/api/admin/crm/config")).andReturn().getResponse().getStatus()));
+    }
+
+    @Test
+    @DisplayName("GET /me: trả đúng quyền theo vai trò để web ẩn nút thay vì để người dùng nhận 403")
+    void meReflectsRole() throws Exception {
+        var admin = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body(mockMvc.perform(
+                get("/api/admin/crm/me").header("Authorization", bearer(user("admin", UserRole.SYSTEM_ADMIN)))).andReturn()));
+        var sales = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body(mockMvc.perform(
+                get("/api/admin/crm/me").header("Authorization", bearer(user("sales", UserRole.SYSTEM_SALES)))).andReturn()));
+
+        assertTrue(admin.path("canResume").asBoolean() && admin.path("canExport").asBoolean() && admin.path("canViewTeam").asBoolean());
+        assertFalse(sales.path("canResume").asBoolean() || sales.path("canExport").asBoolean() || sales.path("canViewTeam").asBoolean());
+        assertTrue(sales.path("canReveal").asBoolean() && sales.path("canOwn").asBoolean());
+        assertFalse(sales.path("canGrantConsent").asBoolean());
+        assertEquals("SYSTEM_SALES", sales.path("roles").get(0).asText());
+    }
+
+    @Test
+    @DisplayName("GET /users: chỉ nhân viên CRM đang hoạt động, không lộ email; marketing xuất hiện nhưng canOwn = false")
+    void usersListsActiveCrmStaffOnly() throws Exception {
+        var sales = user("sales", UserRole.SYSTEM_SALES);
+        var marketing = user("mkt", UserRole.SYSTEM_MARKETING);
+        var outsider = user("outsider", UserRole.CENTER);
+        var locked = userRepository.save(com.moovpark.moovparkbackend.models.User.builder()
+                .username("locked-" + uid() + "@test.local").email("locked-" + uid() + "@test.local").password("{noop}x")
+                .fullName("locked").isActive(false).roles(Set.of(UserRole.SYSTEM_SALES)).build());
+
+        var result = mockMvc.perform(get("/api/admin/crm/users").header("Authorization", bearer(sales))).andReturn();
+
+        assertEquals(200, result.getResponse().getStatus());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body(result));
+        java.util.Map<Integer, com.fasterxml.jackson.databind.JsonNode> byId = new java.util.HashMap<>();
+        json.forEach(n -> byId.put(n.path("id").asInt(), n));
+        assertTrue(byId.get(sales.getId()).path("canOwn").asBoolean());
+        assertFalse(byId.get(marketing.getId()).path("canOwn").asBoolean());
+        assertFalse(byId.containsKey(outsider.getId()));
+        assertFalse(byId.containsKey(locked.getId()));
+        assertFalse(body(result).contains("@test.local"), "danh bạ không trả email");
     }
 }

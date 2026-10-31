@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
@@ -18,12 +19,12 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
-import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.repositories.CrmStageEventRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.security.CrmAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -54,7 +55,8 @@ public class CrmContactService {
     /** Tag phản chiếu trạng thái đồng ý (có tag = chưa đồng ý). Giữ để bản app cũ còn đọc được khi rollback. */
     static final String CONSENT_TAG = CrmInquiryService.NO_NEWSLETTER_TAG;
 
-    private static final int MAX_PAGE_SIZE = 100;
+    /** Cỡ trang lớn nhất của mọi danh sách CRM. */
+    public static final int MAX_PAGE_SIZE = 100;
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     private final CrmContactRepository contactRepository;
@@ -62,10 +64,6 @@ public class CrmContactService {
     private final CrmMessageRepository messageRepository;
     private final CrmAuditService auditService;
     private final UserRepository userRepository;
-
-    /** Điều kiện lọc danh sách. Tham số nào null/false thì bỏ qua. */
-    public record Filter(CrmStage stage, CrmSource source, Integer ownerId, boolean unassigned, String province,
-                         Integer minScore, Integer silentDays, String tag, String q) {}
 
     /**
      * Cột được phép sắp xếp danh sách. Là danh sách trắng vì giá trị đến từ URL: đưa thẳng vào {@code Sort.by} thì tên
@@ -325,9 +323,7 @@ public class CrmContactService {
         if (ownerUserId != null) {
             User owner = userRepository.findById(ownerUserId)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng " + ownerUserId));
-            boolean canOwn = owner.isEnabled()
-                    && (owner.getRoles().contains(UserRole.SYSTEM_SALES) || owner.getRoles().contains(UserRole.SYSTEM_ADMIN));
-            if (!canOwn) {
+            if (!CrmAccess.canOwn(owner)) {
                 throw new BusinessException("CRM_OWNER_INVALID", "Người phụ trách phải là sales hệ thống đang hoạt động");
             }
         }
@@ -425,12 +421,13 @@ public class CrmContactService {
 
     /** Thứ tự mặc định: khách mới cập nhật nhất trước. */
     @Transactional(readOnly = true)
-    public PageResult<ContactSummary> search(Filter f, int page, int size) {
-        return search(f, page, size, ContactSort.UPDATED, Sort.Direction.DESC);
+    public PageResult<ContactSummary> search(ContactFilter f, Integer viewerId, int page, int size) {
+        return search(f, viewerId, page, size, ContactSort.UPDATED, Sort.Direction.DESC);
     }
 
     @Transactional(readOnly = true)
-    public PageResult<ContactSummary> search(Filter f, int page, int size, ContactSort sort, Sort.Direction direction) {
+    public PageResult<ContactSummary> search(ContactFilter f, Integer viewerId, int page, int size, ContactSort sort,
+                                             Sort.Direction direction) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
 
@@ -442,10 +439,7 @@ public class CrmContactService {
             return new PageResult<>(items, 0, safeSize, items.size());
         }
 
-        LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
-        var spec = CrmContactSpecs.matching(f.stage(), f.source(), f.ownerId(), f.unassigned(),
-                trimOrNull(f.province()), f.minScore(), silentBefore, f.tag() == null ? null : normalizeTag(f.tag()), q)
-                .and(sort.orderedBy(direction));
+        var spec = CrmContactSpecs.fromFilter(f, viewerId).and(sort.orderedBy(direction));
         // Pageable cố ý không có sort: thứ tự do Specification đặt (xem CrmContactSpecs#orderedBy).
         Page<CrmContact> result = contactRepository.findAll(spec, PageRequest.of(safePage, safeSize));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),

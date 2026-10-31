@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.crm;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewTemplate;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RenderedPreview;
@@ -23,6 +24,19 @@ public class CrmTemplateService {
     private final CrmTemplateRepository templateRepository;
     private final CrmTemplateRenderer renderer;
     private final CrmContactService contactService;
+
+    /**
+     * Nạp mẫu thư để DÙNG (gửi 1-1 hoặc làm chiến dịch): 404 nếu không có, 400 nếu đã lưu trữ. Mẫu đã lưu trữ vẫn đọc
+     * được ở màn quản lý nhưng không được gửi thêm. Gom về một chỗ để hai đường gửi không lệch quy tắc.
+     */
+    public CrmTemplate requireUsable(Integer templateId) {
+        CrmTemplate template = templateRepository.findById(templateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy template " + templateId));
+        if (template.getArchivedAt() != null) {
+            throw new BusinessException("CRM_TEMPLATE_ARCHIVED", "Template này đã được lưu trữ");
+        }
+        return template;
+    }
 
     @Transactional(readOnly = true)
     public List<TemplateView> list() {

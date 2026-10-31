@@ -40,7 +40,8 @@ class CrmCampaignThrottleTest {
 
     private CrmCampaignThrottle throttle(int perMinute, String warmupStart) {
         var campaign = new CrmProperties.Campaign(perMinute, warmupStart, CAPS);
-        var props = new CrmProperties("Asia/Ho_Chi_Minh", new CrmProperties.Workday("08:00", "17:30"), List.of(), campaign);
+        var props = new CrmProperties("Asia/Ho_Chi_Minh", new CrmProperties.Workday("08:00", "17:30"), List.of(), campaign,
+                new CrmProperties.Meta(List.of(), List.of(), 10));
         return new CrmCampaignThrottle(messages, calendar, props);
     }
 

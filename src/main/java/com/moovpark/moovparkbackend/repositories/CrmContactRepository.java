@@ -1,7 +1,6 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.CrmContact;
-import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -22,8 +21,6 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
     default Optional<CrmContact> findByEmail(String email) {
         return findByEmailHash(IdentityBlindIndex.hashOf(email));
     }
-
-    Optional<CrmContact> findBySourceAndSourceRefId(CrmSource source, Integer sourceRefId);
 
     // ───────── UPDATE có mục tiêu ─────────
     // Mỗi hàm chỉ ghi đúng cột của mình, kèm điều kiện chặn lùi. Dùng cho luồng không sở hữu hồ sơ khách (webhook,

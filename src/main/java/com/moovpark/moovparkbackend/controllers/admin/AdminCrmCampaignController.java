@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignPreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.DeliverabilityHealth;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.security.CrmAccess;
 import com.moovpark.moovparkbackend.services.crm.CrmCampaignService;
 import com.moovpark.moovparkbackend.services.crm.CrmDeliverabilityGuard;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,56 +37,54 @@ import java.util.List;
 @Tag(name = "CRM email", description = "Chiến dịch gửi thư hàng loạt")
 public class AdminCrmCampaignController {
 
-    private static final String ALL_CRM = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_SALES','SYSTEM_MARKETING')";
-    private static final String MARKETING = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_MARKETING')";
 
     private final CrmCampaignService campaignService;
     private final CrmDeliverabilityGuard deliverabilityGuard;
 
     @Operation(summary = "[CRM] Danh sách chiến dịch gần đây kèm số liệu")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping
     public ResponseEntity<List<CampaignView>> list() {
         return ResponseEntity.ok(campaignService.list());
     }
 
     @Operation(summary = "[CRM] Tỷ lệ bounce/khiếu nại 7 ngày và chiến dịch có đang bị tạm dừng không")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/health")
     public ResponseEntity<DeliverabilityHealth> health() {
         return ResponseEntity.ok(deliverabilityGuard.health());
     }
 
     @Operation(summary = "[ADMIN] Mở lại gửi chiến dịch sau khi cầu dao tạm dừng; bắt buộc ghi lý do (vào nhật ký CRM)")
-    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PreAuthorize(CrmAccess.ADMIN)
     @PostMapping("/health/resume")
     public ResponseEntity<DeliverabilityHealth> resume(@AuthenticationPrincipal User user, @Valid @RequestBody ResumeSending request) {
         return ResponseEntity.ok(deliverabilityGuard.resume(user.getId(), request.reason()));
     }
 
     @Operation(summary = "[CRM] Chi tiết và số liệu một chiến dịch")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/{id}")
     public ResponseEntity<CampaignView> get(@PathVariable Integer id) {
         return ResponseEntity.ok(campaignService.get(id));
     }
 
     @Operation(summary = "[MKT] Xem trước người nhận: bao nhiêu khách đủ điều kiện, bao nhiêu bị loại và vì sao")
-    @PreAuthorize(MARKETING)
+    @PreAuthorize(CrmAccess.MARKETING)
     @PostMapping("/preview")
     public ResponseEntity<CampaignPreview> preview(@Valid @RequestBody PreviewCampaign request) {
         return ResponseEntity.ok(campaignService.preview(request));
     }
 
     @Operation(summary = "[MKT] Tạo chiến dịch và xếp hàng thư (job nền gửi dần)")
-    @PreAuthorize(MARKETING)
+    @PreAuthorize(CrmAccess.MARKETING)
     @PostMapping
     public ResponseEntity<CampaignView> create(@AuthenticationPrincipal User user, @Valid @RequestBody CreateCampaign request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(campaignService.create(request, user.getId()));
     }
 
     @Operation(summary = "[MKT] Huỷ các thư chưa gửi của chiến dịch")
-    @PreAuthorize(MARKETING)
+    @PreAuthorize(CrmAccess.MARKETING)
     @PostMapping("/{id}/cancel")
     public ResponseEntity<CampaignView> cancel(@AuthenticationPrincipal User user, @PathVariable Integer id) {
         return ResponseEntity.ok(campaignService.cancel(id, user.getId()));

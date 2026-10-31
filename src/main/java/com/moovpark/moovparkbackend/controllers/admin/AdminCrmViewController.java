@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.SavedFilter;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.SavedViewItem;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.crm.CrmSavedViewService;
+import com.moovpark.moovparkbackend.security.CrmAccess;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -29,7 +30,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/crm/views")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('SYSTEM_ADMIN','SYSTEM_SALES','SYSTEM_MARKETING')")
+@PreAuthorize(CrmAccess.ALL_CRM)
 @Tag(name = "CRM email", description = "Bộ lọc khách đã lưu")
 public class AdminCrmViewController {
 

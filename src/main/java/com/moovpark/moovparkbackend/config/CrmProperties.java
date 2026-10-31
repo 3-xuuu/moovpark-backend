@@ -21,10 +21,24 @@ public record CrmProperties(
         @DefaultValue Workday workday,
         /** Ngày nghỉ (ISO yyyy-MM-dd), ví dụ các ngày Tết. Thứ 7 và Chủ nhật luôn là ngày nghỉ. */
         @DefaultValue List<String> holidays,
-        @DefaultValue Campaign campaign) {
+        @DefaultValue Campaign campaign,
+        @DefaultValue Meta meta) {
 
     /** Giờ làm việc dạng HH:mm trong múi giờ CRM. */
     public record Workday(@DefaultValue("08:00") String start, @DefaultValue("17:30") String end) {
+    }
+
+    /**
+     * Danh mục dùng chung cho các màn hình, trả qua {@code GET /config} để web không phải tự chép.
+     *
+     * @param lostReasons  gợi ý lý do mất khách (văn bản tự do vẫn được; đây chỉ là lựa chọn nhanh)
+     * @param callOutcomes mã kết quả cuộc gọi cho ghi nhanh (web dịch ra nhãn)
+     * @param undoSeconds  số giây được hoàn tác sau khi bấm gửi thư 1-1
+     */
+    public record Meta(
+            @DefaultValue({"Chọn đối thủ", "Giá cao", "Chưa có nhu cầu", "Không liên lạc được", "Tự làm nội bộ"}) List<String> lostReasons,
+            @DefaultValue({"CONNECTED", "NO_ANSWER", "VOICEMAIL", "WRONG_NUMBER", "CALL_BACK_LATER"}) List<String> callOutcomes,
+            @DefaultValue("10") int undoSeconds) {
     }
 
     /**

@@ -42,6 +42,11 @@ public class CrmRevealService {
         this.dailyLimit = dailyLimit;
     }
 
+    /** Số lần tối đa mỗi người được hiện thông tin liên hệ mỗi ngày (web hiển thị trong {@code GET /config}). */
+    public int dailyLimit() {
+        return dailyLimit;
+    }
+
     @Transactional
     public RevealedContact reveal(Integer contactId, Integer actorUserId) {
         CrmContact contact = contactService.require(contactId);

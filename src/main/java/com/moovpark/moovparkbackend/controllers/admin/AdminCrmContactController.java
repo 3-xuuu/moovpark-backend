@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SetTags;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.BulkTagResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RevealedContact;
@@ -22,7 +23,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskWithContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.security.CrmAccess;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.services.crm.CrmActivityService;
@@ -51,7 +52,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 /**
  * CRM email nội bộ — khách, giai đoạn bán, ghi chú, việc, gửi thư 1-1.
@@ -66,9 +66,6 @@ import java.util.List;
 @Tag(name = "CRM email", description = "Khách, giai đoạn bán, ghi chú, gửi thư — nội bộ Moov")
 public class AdminCrmContactController {
 
-    private static final String ALL_CRM = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_SALES','SYSTEM_MARKETING')";
-    private static final String MARKETING = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_MARKETING')";
-    private static final String SALES = "hasAnyRole('SYSTEM_ADMIN','SYSTEM_SALES')";
 
     private final CrmContactService contactService;
     private final CrmActivityService activityService;
@@ -77,7 +74,7 @@ public class AdminCrmContactController {
     private final CrmContactSyncService syncService;
 
     @Operation(summary = "[CRM] Danh sách khách có lọc, phân trang")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/contacts")
     public ResponseEntity<PageResult<ContactSummary>> list(
             @AuthenticationPrincipal User user,
@@ -96,14 +93,12 @@ public class AdminCrmContactController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         // "mine" là đường tắt của ownerId = chính mình, để FE khỏi phải biết id người dùng.
-        Integer effectiveOwner = mine ? user.getId() : ownerId;
-        var filter = new CrmContactService.Filter(stage, source, effectiveOwner, unassigned, province, minScore,
-                silentDays, tag, q);
-        return ResponseEntity.ok(contactService.search(filter, page, size, sort, dir));
+        var filter = new ContactFilter(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag);
+        return ResponseEntity.ok(contactService.search(filter, user.getId(), page, size, sort, dir));
     }
 
     @Operation(summary = "[CRM] Khách đến hạn liên hệ lại (mine = chỉ khách của tôi)")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/follow-ups")
     public ResponseEntity<PageResult<ContactSummary>> followUps(
             @AuthenticationPrincipal User user,
@@ -114,7 +109,7 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[SALES] Việc chưa xong của tôi")
-    @PreAuthorize(SALES)
+    @PreAuthorize(CrmAccess.SALES)
     @GetMapping("/tasks")
     public ResponseEntity<PageResult<TaskWithContact>> myTasks(
             @AuthenticationPrincipal User user,
@@ -124,37 +119,36 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[CRM] Thêm khách thủ công")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts")
     public ResponseEntity<ContactDetail> create(@Valid @RequestBody CreateContact request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(contactService.create(request));
     }
 
     @Operation(summary = "[CRM] Chi tiết khách")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/contacts/{id}")
     public ResponseEntity<ContactDetail> detail(@PathVariable Integer id) {
         return ResponseEntity.ok(contactService.detail(id));
     }
 
     @Operation(summary = "[CRM] Sửa thông tin liên hệ (JSON merge patch: trường vắng = giữ, null = xoá)")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PatchMapping("/contacts/{id}")
     public ResponseEntity<ContactDetail> update(@PathVariable Integer id, @RequestBody JsonNode body) {
         return ResponseEntity.ok(contactService.patch(id, body));
     }
 
     @Operation(summary = "[CRM] Đổi trạng thái đồng ý nhận thư marketing (ghi GRANTED chỉ marketing/admin, cần căn cứ)")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PatchMapping("/contacts/{id}/consent")
     public ResponseEntity<ContactDetail> changeConsent(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                         @Valid @RequestBody ChangeConsent request) {
-        boolean mayGrant = user.getRoles().contains(UserRole.SYSTEM_ADMIN) || user.getRoles().contains(UserRole.SYSTEM_MARKETING);
-        return ResponseEntity.ok(contactService.changeConsent(id, request, user.getId(), mayGrant));
+        return ResponseEntity.ok(contactService.changeConsent(id, request, user.getId(), CrmAccess.canGrantConsent(user)));
     }
 
     @Operation(summary = "[CRM] Hiện email và số điện thoại đầy đủ (ghi nhật ký, giới hạn mỗi ngày)")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/{id}/reveal")
     public ResponseEntity<RevealedContact> reveal(@AuthenticationPrincipal User user, @PathVariable Integer id) {
         // no-store: thông tin liên hệ đầy đủ không được nằm trong cache của trình duyệt hay proxy.
@@ -162,14 +156,14 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[CRM] Đặt lại toàn bộ tag của khách")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PutMapping("/contacts/{id}/tags")
     public ResponseEntity<ContactDetail> setTags(@PathVariable Integer id, @Valid @RequestBody SetTags request) {
         return ResponseEntity.ok(contactService.setTags(id, request.tags()));
     }
 
     @Operation(summary = "[CRM] Thêm hoặc gỡ tag cho nhiều khách đã chọn (tối đa 100)")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/bulk-tags")
     public ResponseEntity<BulkTagResult> bulkTags(@Valid @RequestBody BulkTags request) {
         return ResponseEntity.ok(new BulkTagResult(
@@ -177,7 +171,7 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[SALES] Đổi giai đoạn bán (LOST bắt buộc có lý do)")
-    @PreAuthorize(SALES)
+    @PreAuthorize(CrmAccess.SALES)
     @PatchMapping("/contacts/{id}/stage")
     public ResponseEntity<ContactDetail> changeStage(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                      @Valid @RequestBody ChangeStage request) {
@@ -185,14 +179,14 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[SALES] Gán hoặc bỏ gán người phụ trách")
-    @PreAuthorize(SALES)
+    @PreAuthorize(CrmAccess.SALES)
     @PatchMapping("/contacts/{id}/owner")
     public ResponseEntity<ContactDetail> assignOwner(@PathVariable Integer id, @RequestBody AssignOwner request) {
         return ResponseEntity.ok(contactService.assignOwner(id, request));
     }
 
     @Operation(summary = "[CRM] Dòng thời gian: thư, ghi chú, đổi giai đoạn, việc")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/contacts/{id}/timeline")
     public ResponseEntity<PageResult<TimelineItem>> timeline(
             @PathVariable Integer id,
@@ -206,7 +200,7 @@ public class AdminCrmContactController {
      * bộ lọc HTML sót; web còn đặt trong iframe sandbox. Cache bị tắt vì nội dung thư là dữ liệu khách.
      */
     @Operation(summary = "[CRM] Xem nguyên văn một thư (HTML đã lọc, kèm CSP chặt)")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping(value = "/messages/{messageId}/html", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> messageHtml(@PathVariable Integer messageId) {
         return ResponseEntity.ok()
@@ -218,7 +212,7 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[CRM] Ghi chú, gồm cuộc gọi/Zalo/họp ghi tay")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/{id}/notes")
     public ResponseEntity<NoteView> addNote(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                             @Valid @RequestBody AddNote request) {
@@ -226,7 +220,7 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[SALES] Tạo việc cần làm cho khách")
-    @PreAuthorize(SALES)
+    @PreAuthorize(CrmAccess.SALES)
     @PostMapping("/contacts/{id}/tasks")
     public ResponseEntity<TaskView> createTask(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                @Valid @RequestBody CreateTask request) {
@@ -234,14 +228,14 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[SALES] Đánh dấu việc đã xong")
-    @PreAuthorize(SALES)
+    @PreAuthorize(CrmAccess.SALES)
     @PatchMapping("/tasks/{taskId}/done")
     public ResponseEntity<TaskView> completeTask(@PathVariable Integer taskId) {
         return ResponseEntity.ok(activityService.completeTask(taskId));
     }
 
     @Operation(summary = "[CRM] Xếp hàng một thư 1-1 (job nền gửi qua Resend)")
-    @PreAuthorize(ALL_CRM)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/{id}/messages")
     public ResponseEntity<MessageQueued> sendMessage(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                      @Valid @RequestBody SendMessage request) {
@@ -250,7 +244,7 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[MKT] Đồng bộ khách từ trung tâm có sẵn và đăng ký tuyển dụng Talent")
-    @PreAuthorize(MARKETING)
+    @PreAuthorize(CrmAccess.MARKETING)
     @PostMapping("/sync")
     public ResponseEntity<SyncResult> sync() {
         return ResponseEntity.ok(syncService.syncAll());

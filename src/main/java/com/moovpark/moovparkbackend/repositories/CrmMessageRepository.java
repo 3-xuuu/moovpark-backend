@@ -134,14 +134,6 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             """, nativeQuery = true)
     List<CampaignStatsRow> summarizeCampaigns(@Param("campaignIds") java.util.Collection<Integer> campaignIds);
 
-    long countByCampaignId(Integer campaignId);
-
-    long countByCampaignIdAndStatus(Integer campaignId, CrmMessageStatus status);
-
-    long countByCampaignIdAndOpenedAtIsNotNull(Integer campaignId);
-
-    long countByCampaignIdAndClickedAtIsNotNull(Integer campaignId);
-
     /**
      * Huỷ các thư chiến dịch chưa gửi. Trả về số thư bị huỷ.
      *
@@ -184,14 +176,6 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             """)
     int failExpiredLeases(@Param("leaseCutoff") LocalDateTime leaseCutoff, @Param("maxAttempts") int maxAttempts,
                           @Param("reason") String reason);
-
-    /** Số khách của chiến dịch đã huỷ đăng ký (tính hiện tại, kể cả huỷ từ thư của chiến dịch khác). */
-    @Query("""
-            SELECT COUNT(c) FROM CrmContact c
-            WHERE c.unsubscribedAt IS NOT NULL
-              AND c.id IN (SELECT m.contactId FROM CrmMessage m WHERE m.campaignId = :campaignId)
-            """)
-    long countUnsubscribedAmong(@Param("campaignId") Integer campaignId);
 
     // ───────── UPDATE có mục tiêu cho webhook ─────────
     // Webhook không được lưu cả entity: outbox có thể đang ghi trạng thái gửi cho cùng thư, và webhook lặp/sai thứ tự

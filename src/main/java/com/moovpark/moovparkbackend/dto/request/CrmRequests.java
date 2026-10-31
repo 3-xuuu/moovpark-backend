@@ -19,6 +19,9 @@ import java.util.Set;
 /** Request DTO của CRM email nội bộ (/api/admin/crm/**). */
 public final class CrmRequests {
 
+    /** Số khách tối đa mỗi lần thao tác hàng loạt: bằng cỡ trang lớn nhất của danh sách. */
+    public static final int BULK_MAX_IDS = 100;
+
     private CrmRequests() {}
 
     public record CreateContact(
@@ -44,7 +47,7 @@ public final class CrmRequests {
      * người dùng chỉ đổi được những khách họ đang nhìn thấy trên một trang.
      */
     public record BulkTags(
-            @NotEmpty @Size(max = 100) List<@NotNull Integer> contactIds,
+            @NotEmpty @Size(max = BULK_MAX_IDS) List<@NotNull Integer> contactIds,
             Set<@NotBlank @Size(max = 60) String> add,
             Set<@NotBlank @Size(max = 60) String> remove) {}
 
@@ -112,6 +115,31 @@ public final class CrmRequests {
             /** Khách dùng để điền biến xem trước; null = dữ liệu mẫu. */
             Integer contactId) {}
 
+    /**
+     * Bộ lọc khách DUY NHẤT của CRM: danh sách, bộ lọc đã lưu, người nhận chiến dịch và các thao tác hàng loạt đều dựng
+     * điều kiện từ {@code CrmContactSpecs#fromFilter}, nên cùng một bộ lọc luôn ra cùng một tập khách ở mọi nơi. Mọi
+     * trường tuỳ chọn; để trống hết = mọi khách.
+     *
+     * @param mine        chỉ khách của người đang gọi (đường tắt của {@code ownerId}, thắng {@code ownerId} nếu có cả hai)
+     * @param silentDays  chưa có hoạt động trong chừng này ngày (≥ 0)
+     * @param minScore    điểm tối thiểu (≥ 0)
+     */
+    public record ContactFilter(
+            @Size(max = 100) String q,
+            CrmStage stage,
+            CrmSource source,
+            Integer ownerId,
+            Boolean mine,
+            Boolean unassigned,
+            @Size(max = 120) String province,
+            Integer minScore,
+            Integer silentDays,
+            @Size(max = 60) String tag) {
+
+        /** Số ngày mà cờ "im lặng" của bộ lọc đã lưu đời cũ (chỉ có true/false) từng có nghĩa. */
+        public static final int LEGACY_SILENT_DAYS = 7;
+    }
+
     /** Bộ lọc người nhận chiến dịch. Mọi trường tuỳ chọn; để trống hết = mọi khách đủ điều kiện nhận. */
     public record CampaignFilter(
             CrmStage stage,
@@ -120,7 +148,12 @@ public final class CrmRequests {
             Integer minScore,
             Integer silentDays,
             @Size(max = 60) String tag,
-            @Size(max = 100) String q) {}
+            @Size(max = 100) String q) {
+
+        public ContactFilter toContactFilter() {
+            return new ContactFilter(q, stage, source, null, null, null, province, minScore, silentDays, tag);
+        }
+    }
 
     public record PreviewCampaign(
             @NotNull Integer templateId,
