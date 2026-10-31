@@ -123,7 +123,7 @@ public class CrmCampaignService {
         List<CrmMessage> messages = new ArrayList<>(recipients.size());
         for (CrmContact c : recipients) {
             // Mỗi khách một token huỷ đăng ký riêng, ghi sẵn vào chân thư lúc xếp hàng.
-            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId()), senderIdentity);
+            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId(), campaign.getId()), senderIdentity);
             messages.add(CrmMessage.builder()
                     .contactId(c.getId()).campaignId(campaign.getId()).templateId(template.getId())
                     .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.QUEUED)

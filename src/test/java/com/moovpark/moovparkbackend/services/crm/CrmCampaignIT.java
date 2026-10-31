@@ -274,7 +274,7 @@ class CrmCampaignIT {
     }
 
     @Test
-    @DisplayName("Điểm: mở thư tối đa +3, bấm link +5; webhook lặp không cộng thêm")
+    @DisplayName("Điểm: mở thư không có điểm (Apple Mail tự mở), bấm link +5; webhook lặp không cộng thêm")
     void scoreIsRecomputedFromSignals() {
         String g = "g" + uid();
         CrmContact c = contact(g);
@@ -289,10 +289,10 @@ class CrmCampaignIT {
         String svixOpen = "msg_" + uid();
         webhookService.handle(svixOpen, "{\"type\":\"email.opened\",\"created_at\":\"2026-10-28T05:00:00Z\",\"data\":{\"email_id\":\"" + providerId + "\"}}");
         webhookService.handle(svixOpen, "{\"type\":\"email.opened\",\"created_at\":\"2026-10-28T05:00:00Z\",\"data\":{\"email_id\":\"" + providerId + "\"}}");
-        assertEquals(1, contactRepository.findById(c.getId()).orElseThrow().getScore(), "mở một thư +1, lặp không cộng thêm");
+        assertEquals(0, contactRepository.findById(c.getId()).orElseThrow().getScore(), "lượt mở không có điểm");
 
         webhookService.handle("msg_" + uid(), "{\"type\":\"email.clicked\",\"created_at\":\"2026-10-28T05:01:00Z\",\"data\":{\"email_id\":\"" + providerId + "\"}}");
-        assertEquals(6, contactRepository.findById(c.getId()).orElseThrow().getScore(), "+1 mở, +5 bấm");
+        assertEquals(5, contactRepository.findById(c.getId()).orElseThrow().getScore(), "+5 bấm");
     }
 
     @Test

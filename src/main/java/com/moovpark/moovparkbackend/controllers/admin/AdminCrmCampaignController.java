@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateCampaign;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewCampaign;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ResumeSending;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignPreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.DeliverabilityHealth;
@@ -53,6 +54,13 @@ public class AdminCrmCampaignController {
     @GetMapping("/health")
     public ResponseEntity<DeliverabilityHealth> health() {
         return ResponseEntity.ok(deliverabilityGuard.health());
+    }
+
+    @Operation(summary = "[ADMIN] Mở lại gửi chiến dịch sau khi cầu dao tạm dừng; bắt buộc ghi lý do (vào nhật ký CRM)")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PostMapping("/health/resume")
+    public ResponseEntity<DeliverabilityHealth> resume(@AuthenticationPrincipal User user, @Valid @RequestBody ResumeSending request) {
+        return ResponseEntity.ok(deliverabilityGuard.resume(user.getId(), request.reason()));
     }
 
     @Operation(summary = "[CRM] Chi tiết và số liệu một chiến dịch")

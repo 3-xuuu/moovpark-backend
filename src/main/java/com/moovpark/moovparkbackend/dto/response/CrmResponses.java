@@ -94,12 +94,15 @@ public final class CrmResponses {
                                LocalDateTime createdAt, LocalDateTime queuedAt, CampaignStats stats) {}
 
     /**
-     * Sức khoẻ gửi thư chiến dịch trong 7 ngày gần nhất. {@code paused = true}: chiến dịch tạm dừng gửi vì tỷ lệ bounce hoặc
-     * khiếu nại vượt ngưỡng an toàn (thấp hơn ngưỡng khoá tài khoản của Resend). {@code reason}: BOUNCE_RATE,
-     * COMPLAINT_RATE hoặc BOUNCE_AND_COMPLAINT; null khi không tạm dừng.
+     * Sức khoẻ gửi thư trong cửa sổ trượt 7 ngày (mọi thư đã gửi, kể cả 1:1; chỉ bounce vĩnh viễn được đếm vào
+     * {@code bounced}). {@code level}: OK, WARN (đã quá 60% ngưỡng) hoặc PAUSED. {@code paused = true}: chiến dịch tạm
+     * dừng gửi vì tỷ lệ vượt ngưỡng an toàn (thấp hơn ngưỡng khoá tài khoản của Resend). {@code reason}: BOUNCE_RATE,
+     * COMPLAINT_RATE hoặc BOUNCE_AND_COMPLAINT; null ở mức OK. {@code resumedAt}: lần admin mở lại gần nhất, nếu có;
+     * cửa sổ tính từ mốc đó khi nó mới hơn 7 ngày trước.
      */
     public record DeliverabilityHealth(long sent, long bounced, long complained, double bounceRate, double complaintRate,
-                                       double bounceRateMax, double complaintRateMax, boolean paused, String reason) {}
+                                       double bounceRateMax, double complaintRateMax, boolean paused, String reason,
+                                       String level, int windowDays, LocalDateTime resumedAt) {}
 
     /** Bộ lọc danh sách khách đã lưu của một người dùng. */
     public record SavedViewItem(Integer id, String name, SavedFilter filter) {}

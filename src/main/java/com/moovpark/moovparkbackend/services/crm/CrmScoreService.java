@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -19,9 +20,11 @@ import java.time.LocalDateTime;
  * <ul>
  *   <li>trả lời thư +20 (tín hiệu mạnh nhất: khách chủ động viết);</li>
  *   <li>gửi form liên hệ +10;</li>
- *   <li>bấm link +5 mỗi thư;</li>
- *   <li>mở thư +1 mỗi thư, tối đa 3 — Apple Mail tự mở mọi thư nên lượt mở không phản ánh sự quan tâm thật.</li>
+ *   <li>bấm link +5 mỗi thư (không tính link huỷ đăng ký).</li>
  * </ul>
+ *
+ * <p>Lượt MỞ thư không có điểm: Apple Mail Privacy Protection tải trước mọi thư nên lượt mở không phản ánh sự quan tâm
+ * thật và làm điểm sai lệch.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -30,11 +33,10 @@ public class CrmScoreService {
     static final int REPLY_POINTS = 20;
     static final int FORM_POINTS = 10;
     static final int CLICK_POINTS = 5;
-    static final int OPEN_POINTS = 1;
-    static final int OPEN_POINTS_CAP = 3;
 
     private final CrmMessageRepository messageRepository;
     private final CrmContactRepository contactRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     /** Tên người gửi cố định của thư "đến" sinh ra từ form liên hệ (xem {@code CrmInquiryService}). */
     static final String FORM_SENDER = "contact-form";
@@ -55,15 +57,42 @@ public class CrmScoreService {
      * cả giai đoạn và người phụ trách mà sales vừa đổi trong lúc đó.
      */
     public int recompute(Integer id) {
-        long opens = messageRepository.countByContactIdAndDirectionAndOpenedAtIsNotNull(id, CrmMessageDirection.OUT);
         long clicks = messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);
         long forms = messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, FORM_SENDER);
         long replies = messageRepository.countByContactIdAndDirectionAndFromAddressNot(id, CrmMessageDirection.IN, FORM_SENDER)
                 - messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, AUTO_REPLY_SENDER);
 
-        int score = (int) (Math.min(opens, OPEN_POINTS_CAP) * OPEN_POINTS
-                + clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);
+        int score = (int) (clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);
         contactRepository.updateScore(id, score, LocalDateTime.now());
         return score;
+    }
+
+    /**
+     * Tính lại điểm của MỌI khách bằng một câu UPDATE theo tập hợp, chỉ ghi dòng có điểm đổi, không đụng
+     * {@code updated_at} (việc nền ban đêm không được xáo thứ tự danh sách của sales).
+     *
+     * <p>WHY có bản này ngoài {@link #recompute(Integer)}: webhook chỉ tính lại khi có mở/bấm, nên đổi trọng số (như
+     * bỏ điểm mở thư) hay sửa tay dữ liệu thư làm điểm cũ lệch mãi. Tính từng khách thì mỗi người 3 câu COUNT; hàng chục
+     * nghìn khách thì chạy quá lâu. Hằng số trọng số lấy từ cùng chỗ nên hai bản không lệch nhau (có test đối chiếu).</p>
+     *
+     * @return số khách bị đổi điểm
+     */
+    public int recomputeAll() {
+        String sql = """
+                UPDATE crm_contacts c SET score = s.new_score
+                FROM (
+                    SELECT c2.id,
+                           COALESCE(clicks.n, 0) * %d + COALESCE(forms.n, 0) * %d + COALESCE(replies.n, 0) * %d AS new_score
+                    FROM crm_contacts c2
+                    LEFT JOIN (SELECT contact_id, COUNT(*) AS n FROM crm_messages
+                               WHERE direction = 'OUT' AND clicked_at IS NOT NULL GROUP BY contact_id) clicks ON clicks.contact_id = c2.id
+                    LEFT JOIN (SELECT contact_id, COUNT(*) AS n FROM crm_messages
+                               WHERE direction = 'IN' AND from_address = '%s' GROUP BY contact_id) forms ON forms.contact_id = c2.id
+                    LEFT JOIN (SELECT contact_id, COUNT(*) AS n FROM crm_messages
+                               WHERE direction = 'IN' AND from_address NOT IN ('%s', '%s') GROUP BY contact_id) replies ON replies.contact_id = c2.id
+                ) s
+                WHERE c.id = s.id AND c.score <> s.new_score
+                """.formatted(CLICK_POINTS, FORM_POINTS, REPLY_POINTS, FORM_SENDER, FORM_SENDER, AUTO_REPLY_SENDER);
+        return jdbcTemplate.update(sql);
     }
 }

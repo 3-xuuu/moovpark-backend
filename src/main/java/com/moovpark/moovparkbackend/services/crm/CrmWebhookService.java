@@ -7,9 +7,11 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.integration.resend.MailGateway;
 import com.moovpark.moovparkbackend.models.CrmEvent;
 import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.CrmMessageClick;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmEventRepository;
+import com.moovpark.moovparkbackend.repositories.CrmMessageClickRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.utils.SqlConstraints;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +45,8 @@ public class CrmWebhookService {
 
     public enum Outcome { APPLIED, IGNORED, DUPLICATE }
 
+    private static final String UNSUBSCRIBE_PATH = "/api/public/crm/unsubscribe";
+    private static final int URL_MAX = 500;
     private static final String UQ_EVENTS_SVIX_ID = "uq_crm_events_svix_id";
     private static final String UQ_MESSAGES_PROVIDER_ID = "uq_crm_messages_provider_id";
     private static final String UQ_CONTACTS_EMAIL_HASH = "uq_crm_contacts_email_hash";
@@ -50,6 +54,7 @@ public class CrmWebhookService {
     private final CrmMessageRepository messageRepository;
     private final CrmContactRepository contactRepository;
     private final CrmEventRepository eventRepository;
+    private final CrmMessageClickRepository clickRepository;
     private final CrmScoreService scoreService;
     private final CrmInboundService inboundService;
     private final MailGateway mailGateway;
@@ -57,12 +62,14 @@ public class CrmWebhookService {
     private final TransactionTemplate tx;
 
     public CrmWebhookService(CrmMessageRepository messageRepository, CrmContactRepository contactRepository,
-                             CrmEventRepository eventRepository, CrmScoreService scoreService,
+                             CrmEventRepository eventRepository, CrmMessageClickRepository clickRepository,
+                             CrmScoreService scoreService,
                              CrmInboundService inboundService, MailGateway mailGateway,
                              ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
         this.messageRepository = messageRepository;
         this.contactRepository = contactRepository;
         this.eventRepository = eventRepository;
+        this.clickRepository = clickRepository;
         this.scoreService = scoreService;
         this.inboundService = inboundService;
         this.mailGateway = mailGateway;
@@ -163,15 +170,18 @@ public class CrmWebhookService {
         switch (type) {
             case "email.delivered" -> messageRepository.markDelivered(messageId);
             case "email.bounced" -> {
-                messageRepository.overwriteStatus(messageId, CrmMessageStatus.BOUNCED);
+                // Loại bounce được lưu lại: cầu dao chỉ đếm bounce vĩnh viễn, hộp thư đầy tạm thời không làm hỏng uy tín.
+                String bounceType = normalizeBounceType(data.path("bounce").path("type").asText(""));
+                messageRepository.markBounced(messageId, bounceType);
                 // Chỉ bounce vĩnh viễn (hộp thư không tồn tại) mới chặn khách; hộp thư đầy tạm thời thì không.
-                if ("Permanent".equalsIgnoreCase(data.path("bounce").path("type").asText(""))) {
+                if (BOUNCE_PERMANENT.equals(bounceType)) {
                     contactRepository.markBounced(contactId, occurredAt);
                 }
             }
             case "email.suppressed" -> {
-                // Resend từ chối gửi vì địa chỉ nằm trong danh sách chặn của chính họ.
-                messageRepository.overwriteStatus(messageId, CrmMessageStatus.BOUNCED);
+                // Resend từ chối gửi vì địa chỉ nằm trong danh sách chặn của chính họ (thư chưa tới nhà cung cấp hộp
+                // thư nên không tính vào tỷ lệ bounce vĩnh viễn, nhưng khách vẫn bị chặn).
+                messageRepository.markBounced(messageId, "Suppressed");
                 contactRepository.markBounced(contactId, occurredAt);
             }
             case "email.complained" -> {
@@ -180,7 +190,7 @@ public class CrmWebhookService {
             }
             case "email.failed" -> messageRepository.overwriteStatus(messageId, CrmMessageStatus.FAILED);
             case "email.opened" -> messageRepository.markOpened(messageId, occurredAt);
-            case "email.clicked" -> messageRepository.markClicked(messageId, occurredAt);
+            case "email.clicked" -> recordClick(messageId, data.path("click").path("link").asText(null), occurredAt);
             default -> {
                 // sent, scheduled, delivery_delayed...: không đổi gì, vẫn ghi lại bên dưới để có vết.
             }
@@ -194,6 +204,43 @@ public class CrmWebhookService {
                 .svixId(svixId).type(type).messageId(messageId).contactId(contactId)
                 .payload(redact(type, emailId, data)).occurredAt(occurredAt).build());
         return Outcome.APPLIED;
+    }
+
+    private static final String BOUNCE_PERMANENT = "Permanent";
+
+    private static String normalizeBounceType(String raw) {
+        if ("permanent".equalsIgnoreCase(raw)) return BOUNCE_PERMANENT;
+        if ("transient".equalsIgnoreCase(raw)) return "Transient";
+        return "Undetermined";
+    }
+
+    /**
+     * Ghi một lượt bấm link. WHY bỏ query string và fragment: token, email người nhận hay mã theo dõi nằm ở đó; chỉ
+     * giữ phần đủ để biết khách bấm link nào.
+     *
+     * <p>Lượt bấm link huỷ đăng ký được ghi nhưng KHÔNG đặt {@code clicked_at}: không phải dấu hiệu quan tâm, nên
+     * không được cộng điểm; và nhiều phần mềm quét thư cũng tự bấm mọi link.</p>
+     */
+    private void recordClick(Integer messageId, String link, LocalDateTime occurredAt) {
+        String url = stripQueryAndFragment(link);
+        boolean unsubscribe = url != null && url.contains(UNSUBSCRIBE_PATH);
+        if (url != null) {
+            clickRepository.save(CrmMessageClick.builder()
+                    .messageId(messageId).url(url).unsubscribe(unsubscribe).clickedAt(occurredAt).build());
+        }
+        if (!unsubscribe) messageRepository.markClicked(messageId, occurredAt);
+    }
+
+    static String stripQueryAndFragment(String link) {
+        if (link == null || link.isBlank()) return null;
+        String s = link.trim();
+        int cut = s.length();
+        for (char marker : new char[]{'?', '#'}) {
+            int i = s.indexOf(marker);
+            if (i >= 0 && i < cut) cut = i;
+        }
+        s = s.substring(0, cut);
+        return s.length() > URL_MAX ? s.substring(0, URL_MAX) : s;
     }
 
     /** Bản rút gọn để lưu: không có địa chỉ email. Giữ chi tiết bounce vì cần để tra nguyên nhân. */

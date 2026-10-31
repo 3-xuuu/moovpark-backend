@@ -48,6 +48,9 @@ public final class CrmRequests {
             Set<@NotBlank @Size(max = 60) String> add,
             Set<@NotBlank @Size(max = 60) String> remove) {}
 
+    /** Lý do mở lại gửi chiến dịch; ghi vào nhật ký. */
+    public record ResumeSending(@NotBlank @Size(min = 10, max = 500) String reason) {}
+
     public record ChangeStage(
             @NotNull CrmStage stage,
             /** Bắt buộc khi stage = LOST. */

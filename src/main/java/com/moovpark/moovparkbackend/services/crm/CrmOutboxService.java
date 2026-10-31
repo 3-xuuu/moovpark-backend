@@ -224,7 +224,7 @@ public class CrmOutboxService {
                 return null;
             }
             // RFC 8058: nút "Huỷ đăng ký" một chạm của Gmail/Yahoo gọi POST vào đúng link này.
-            headers = Map.of("List-Unsubscribe", "<" + unsubscribeTokens.url(c.getId()) + ">",
+            headers = Map.of("List-Unsubscribe", "<" + unsubscribeTokens.url(c.getId(), m.getCampaignId()) + ">",
                     "List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
         } else if (c.getBouncedAt() != null || c.getComplainedAt() != null) {
             // Thư 1-1 vẫn gửi được cho khách đã huỷ đăng ký marketing (do nhân viên chủ động viết), nhưng không gửi

@@ -36,6 +36,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -62,6 +63,7 @@ class CrmGuardAndViewsIT {
     @Autowired CrmContactRepository contactRepository;
     @Autowired CrmMessageRepository messageRepository;
     @Autowired UserRepository userRepository;
+    @Autowired com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository auditRepository;
 
     @MockBean MailGateway mailGateway;
 
@@ -115,7 +117,7 @@ class CrmGuardAndViewsIT {
         List<CrmMessage> bad = new java.util.ArrayList<>();
         for (int i = 0; i < 10; i++) {
             bad.add(messageRepository.save(CrmMessage.builder().contactId(contact("g" + uid()).getId()).campaignId(campaign.id())
-                    .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.BOUNCED).fromAddress("x")
+                    .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.BOUNCED).bounceType("Permanent").fromAddress("x")
                     .subject("old").sentAt(LocalDateTime.now()).build()));
         }
         try {
@@ -133,6 +135,53 @@ class CrmGuardAndViewsIT {
 
         outboxService.processOutbox();
         assertTrue(sent.stream().anyMatch(m -> campaignSubject.equals(m.subject())), "hết cửa sổ thì chiến dịch được gửi tiếp");
+    }
+
+    /** Mười thư chiến dịch đã gửi đều bounce loại {@code bounceType}, mỗi thư một khách riêng (UNIQUE campaign+contact). */
+    private List<CrmMessage> bouncedHistory(String bounceType) {
+        String g = "g" + uid();
+        contact(g);
+        Integer templateId = templateService.create(new SaveTemplate("T " + uid(), CrmTemplateKind.CAMPAIGN, "S " + uid(), "Chào"), 1).id();
+        var campaign = campaignService.create(new CreateCampaign("Đợt", templateId, new CampaignFilter(null, null, null, null, null, g, null), 1), 1);
+        List<CrmMessage> history = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            history.add(messageRepository.save(CrmMessage.builder().contactId(contact("g" + uid()).getId()).campaignId(campaign.id())
+                    .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.BOUNCED).bounceType(bounceType).fromAddress("x")
+                    .subject("old").sentAt(LocalDateTime.now()).build()));
+        }
+        return history;
+    }
+
+    @Test
+    @DisplayName("Bounce tạm thời (hộp thư đầy) không kích hoạt cầu dao: chỉ bounce vĩnh viễn được đếm")
+    void transientBouncesDoNotPause() {
+        List<CrmMessage> history = bouncedHistory("Transient");
+        try {
+            assertFalse(guard.health().paused(), guard.health().toString());
+        } finally {
+            history.forEach(m -> { m.setSentAt(LocalDateTime.now().minusDays(30)); messageRepository.save(m); });
+        }
+    }
+
+    @Test
+    @DisplayName("Mở lại: bắt buộc lý do, ghi nhật ký cùng transaction, và cửa sổ đếm bắt đầu lại từ mốc mở")
+    void resumeRestartsWindowAndWritesAudit() {
+        List<CrmMessage> history = bouncedHistory("Permanent");
+        Integer admin = newUserId();
+        assertTrue(guard.health().paused());
+
+        assertThrows(BusinessException.class, () -> guard.resume(admin, "ngắn"));
+        var after = guard.resume(admin, "Đã lọc danh sách địa chỉ xấu");
+
+        assertFalse(after.paused(), "số bounce cũ nằm trước mốc mở lại nên không còn được đếm");
+        assertNotNull(after.resumedAt());
+        var event = auditRepository.findAll().stream()
+                .filter(e -> CrmAuditService.GUARD_RESUME.equals(e.getAction()) && admin.equals(e.getActorUserId())).findFirst().orElseThrow();
+        assertTrue(event.getDetail().contains("Đã lọc danh sách địa chỉ xấu"), event.getDetail());
+        assertTrue(event.getDetail().contains("BOUNCE_RATE"), event.getDetail());
+        assertThrows(BusinessException.class, () -> guard.resume(admin, "Lần hai nhưng không còn bị dừng"),
+                "không bị dừng thì không mở lại được");
+        history.forEach(m -> { m.setSentAt(LocalDateTime.now().minusDays(30)); messageRepository.save(m); });
     }
 
     @Test

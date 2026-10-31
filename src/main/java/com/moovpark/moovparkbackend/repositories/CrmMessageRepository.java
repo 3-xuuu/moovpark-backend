@@ -107,8 +107,6 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     long countByStatus(CrmMessageStatus status);
 
     // Đếm cho chấm điểm khách (CrmScoreService): mỗi loại tín hiệu một con số, tính lại từ dữ liệu, không cộng dồn.
-    long countByContactIdAndDirectionAndOpenedAtIsNotNull(Integer contactId, CrmMessageDirection direction);
-
     long countByContactIdAndDirectionAndClickedAtIsNotNull(Integer contactId, CrmMessageDirection direction);
 
     long countByContactIdAndDirectionAndFromAddress(Integer contactId, CrmMessageDirection direction, String fromAddress);
@@ -129,9 +127,8 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
                    COUNT(*) FILTER (WHERE m.status = 'FAILED') AS "failed",
                    COUNT(*) FILTER (WHERE m.opened_at IS NOT NULL) AS "opened",
                    COUNT(*) FILTER (WHERE m.clicked_at IS NOT NULL) AS "clicked",
-                   COUNT(*) FILTER (WHERE c.unsubscribed_at IS NOT NULL) AS "unsubscribed"
+                   COUNT(*) FILTER (WHERE m.unsubscribed_at IS NOT NULL) AS "unsubscribed"
             FROM crm_messages m
-            JOIN crm_contacts c ON c.id = m.contact_id
             WHERE m.campaign_id IN :campaignIds
             GROUP BY m.campaign_id
             """, nativeQuery = true)
@@ -212,6 +209,15 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     @Query("UPDATE CrmMessage m SET m.status = :status WHERE m.id = :id")
     int overwriteStatus(@Param("id") Integer id, @Param("status") CrmMessageStatus status);
 
+    /** Như {@link #overwriteStatus} cho bounce, kèm loại bounce để cầu dao chỉ đếm bounce vĩnh viễn. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
+                   m.bounceType = :bounceType
+            WHERE m.id = :id
+            """)
+    int markBounced(@Param("id") Integer id, @Param("bounceType") String bounceType);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE CrmMessage m SET m.openedAt = :at WHERE m.id = :id AND m.openedAt IS NULL")
     int markOpened(@Param("id") Integer id, @Param("at") LocalDateTime at);
@@ -224,4 +230,52 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE CrmMessage m SET m.messageId = :messageId WHERE m.id = :id AND m.messageId IS NULL")
     int adoptMessageId(@Param("id") Integer id, @Param("messageId") String messageId);
+
+    /**
+     * Ghi nhận huỷ đăng ký vào thư chiến dịch {@code campaignId} của khách (chỉ lần đầu). Số liệu huỷ của chiến dịch
+     * đếm theo cột này chứ không theo "khách nào đang huỷ", nếu không một khách huỷ sau chiến dịch A bị tính cho cả B.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.unsubscribedAt = :at
+            WHERE m.contactId = :contactId AND m.campaignId = :campaignId AND m.unsubscribedAt IS NULL
+            """)
+    int markUnsubscribedInCampaign(@Param("contactId") Integer contactId, @Param("campaignId") Integer campaignId,
+                                   @Param("at") LocalDateTime at);
+
+    /**
+     * Link huỷ đời cũ (v1) và huỷ trực tiếp không mang mã chiến dịch: ghi vào thư chiến dịch GẦN NHẤT của khách, vì đó
+     * là thư nhiều khả năng đã gây ra việc huỷ. Chỉ khi khách chưa có thư nào mang dấu huỷ, để bấm lại không đổi gì.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            UPDATE crm_messages SET unsubscribed_at = :at
+            WHERE id = (SELECT id FROM crm_messages
+                        WHERE contact_id = :contactId AND campaign_id IS NOT NULL
+                        ORDER BY created_at DESC, id DESC LIMIT 1)
+              AND NOT EXISTS (SELECT 1 FROM crm_messages WHERE contact_id = :contactId AND unsubscribed_at IS NOT NULL)
+            """, nativeQuery = true)
+    int markUnsubscribedInLatestCampaign(@Param("contactId") Integer contactId, @Param("at") LocalDateTime at);
+
+    interface WindowCounts {
+        long getSent();
+        long getHardBounced();
+        long getComplained();
+    }
+
+    /**
+     * Số thư OUT đã rời hệ thống từ mốc {@code since} (cả 1:1 lẫn chiến dịch), trong đó bao nhiêu bounce VĨNH VIỄN và
+     * bao nhiêu bị báo spam. Một câu SQL cho cả ba số; cầu dao gọi mỗi vài giây.
+     */
+    @Query("""
+            SELECT COUNT(m) AS sent,
+                   COUNT(CASE WHEN m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED
+                                   AND m.bounceType = 'Permanent' THEN 1 END) AS hardBounced,
+                   COUNT(CASE WHEN m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED THEN 1 END) AS complained
+            FROM CrmMessage m
+            WHERE m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.sentAt >= :since
+              AND m.status IN :statuses
+            """)
+    WindowCounts windowCounts(@Param("since") LocalDateTime since, @Param("statuses") java.util.Collection<CrmMessageStatus> statuses);
 }

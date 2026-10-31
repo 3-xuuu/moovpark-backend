@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
+import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.repositories.CrmStageEventRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +51,7 @@ public class CrmContactService {
 
     private final CrmContactRepository contactRepository;
     private final CrmStageEventRepository stageEventRepository;
+    private final CrmMessageRepository messageRepository;
     private final UserRepository userRepository;
 
     /** Điều kiện lọc danh sách. Tham số nào null/false thì bỏ qua. */
@@ -264,11 +266,28 @@ public class CrmContactService {
         return toDetail(contactRepository.save(c));
     }
 
-    /** Khách tự huỷ đăng ký nhận chiến dịch. Idempotent: bấm lại không đổi mốc đã ghi. */
+    /** Huỷ đăng ký không rõ chiến dịch nào (link đời cũ, hoặc nhân viên huỷ hộ): ghi vào thư chiến dịch gần nhất. */
     @Transactional
     public void unsubscribe(Integer id) {
+        unsubscribe(id, null);
+    }
+
+    /**
+     * Khách tự huỷ đăng ký nhận chiến dịch. Idempotent: bấm lại không đổi mốc đã ghi.
+     *
+     * @param campaignId chiến dịch chứa link khách vừa bấm (từ token v2), null nếu không biết
+     */
+    @Transactional
+    public void unsubscribe(Integer id, Integer campaignId) {
         require(id); // 404 nếu không có
-        contactRepository.markUnsubscribed(id, LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        contactRepository.markUnsubscribed(id, now);
+        // Ghi cả vào thư chiến dịch để số liệu huỷ đúng chiến dịch, không tính cho mọi chiến dịch khách từng nhận.
+        if (campaignId != null) {
+            messageRepository.markUnsubscribedInCampaign(id, campaignId, now);
+        } else {
+            messageRepository.markUnsubscribedInLatestCampaign(id, now);
+        }
     }
 
     private void recordStage(CrmContact c, CrmStage to, Integer actorUserId) {

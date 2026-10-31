@@ -94,6 +94,14 @@ public class CrmMessage {
     @Column(name = "failure_code", length = 40)
     private String failureCode;
 
+    /** Permanent / Transient / Undetermined / Suppressed (chỉ thư bounce). Cầu dao chỉ tính Permanent. */
+    @Column(name = "bounce_type", length = 20)
+    private String bounceType;
+
+    /** Lúc khách huỷ đăng ký sau thư chiến dịch này: số liệu huỷ tính đúng chiến dịch. */
+    @Column(name = "unsubscribed_at")
+    private LocalDateTime unsubscribedAt;
+
     @Column(name = "opened_at")
     private LocalDateTime openedAt;
 
