@@ -185,8 +185,8 @@ public class CrmInboundService {
         CrmContact created = contactService.upsert(new UpsertCommand(sender, null, c.fromName(), null, null, null,
                 CrmSource.INBOUND, null, null,
                 "Tự viết thư tới Moov — chưa xác minh, chưa đồng ý nhận bản tin")).contact();
+        // Đồng ý đã được upsert đặt NOT_GIVEN (nguồn INBOUND); chỉ thêm thẻ "chưa xác minh" để marketing xem lại.
         created.getTags().add(UNVERIFIED_TAG);
-        created.getTags().add(CrmInquiryService.NO_NEWSLETTER_TAG);
         return contactRepository.save(created);
     }
 

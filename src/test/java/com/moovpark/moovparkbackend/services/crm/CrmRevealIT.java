@@ -102,4 +102,37 @@ class CrmRevealIT {
                 .filter(e -> CrmAuditService.CONTACT_REVEAL.equals(e.getAction()) && first.equals(e.getActorUserId())).count();
         assertEquals(2, firstEvents);
     }
+
+    @Test
+    @DisplayName("Gọi song song: hạn mức không bị vượt (6 request cùng lúc, hạn 2 -> đúng 2 thành công, đúng 2 dòng nhật ký)")
+    void parallelRevealsCannotExceedTheLimit() throws Exception {
+        Integer user = salesId();
+        CrmContact c = contact("0901234567");
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        try {
+            java.util.List<java.util.concurrent.Future<Boolean>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                results.add(pool.submit(() -> {
+                    go.await();
+                    try {
+                        revealService.reveal(c.getId(), user);
+                        return true;
+                    } catch (RateLimitedException limited) {
+                        return false;
+                    }
+                }));
+            }
+            go.countDown();
+            long ok = 0;
+            for (var f : results) if (f.get()) ok++;
+
+            assertEquals(2, ok, "đúng bằng hạn mức, dù chạy song song");
+        } finally {
+            pool.shutdown();
+        }
+        long events = auditRepository.findAll().stream()
+                .filter(e -> CrmAuditService.CONTACT_REVEAL.equals(e.getAction()) && user.equals(e.getActorUserId())).count();
+        assertEquals(2, events);
+    }
 }

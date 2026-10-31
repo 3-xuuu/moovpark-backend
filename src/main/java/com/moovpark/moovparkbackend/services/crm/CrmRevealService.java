@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
 import com.moovpark.moovparkbackend.utils.PhoneCanonicalizer;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,19 +27,25 @@ import java.util.Map;
 @Service
 public class CrmRevealService {
 
+    /** Không gian khoá advisory của việc hiện thông tin liên hệ ("CRMR"); phần thứ hai của khoá là id người dùng. */
+    private static final int REVEAL_LOCK_NAMESPACE = 0x43524D52;
+
     private final CrmContactService contactService;
     private final CrmAuditService auditService;
     private final CrmAuditEventRepository auditRepository;
     private final CrmBusinessCalendar calendar;
+    private final JdbcTemplate jdbcTemplate;
     private final int dailyLimit;
 
     public CrmRevealService(CrmContactService contactService, CrmAuditService auditService,
                             CrmAuditEventRepository auditRepository, CrmBusinessCalendar calendar,
+                            JdbcTemplate jdbcTemplate,
                             @Value("${app.crm.limits.reveal-per-day:200}") int dailyLimit) {
         this.contactService = contactService;
         this.auditService = auditService;
         this.auditRepository = auditRepository;
         this.calendar = calendar;
+        this.jdbcTemplate = jdbcTemplate;
         this.dailyLimit = dailyLimit;
     }
 
@@ -50,6 +57,11 @@ public class CrmRevealService {
     @Transactional
     public RevealedContact reveal(Integer contactId, Integer actorUserId) {
         CrmContact contact = contactService.require(contactId);
+
+        // Khoá theo người gọi tới hết transaction. WHY: đếm rồi mới ghi là hai bước; chạy song song, mọi request cùng thấy
+        // "còn hạn mức" trước khi request nào commit, và hạn mức bị vượt đúng bằng số request song song. Khoá làm các lần
+        // hiện của CÙNG một người nối đuôi nhau (người khác không bị chặn), nên người đến sau đếm thấy dòng của người trước.
+        jdbcTemplate.query("SELECT pg_advisory_xact_lock(?, ?)", rs -> { }, REVEAL_LOCK_NAMESPACE, actorUserId);
 
         // "Hôm nay" theo múi giờ CRM, không theo giờ máy chủ: máy chủ UTC sẽ đặt lại hạn mức lúc 07:00 sáng giờ Việt Nam.
         LocalDateTime startOfDay = calendar.startOfDay(calendar.today());

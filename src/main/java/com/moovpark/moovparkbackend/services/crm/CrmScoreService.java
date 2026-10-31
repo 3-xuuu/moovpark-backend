@@ -45,16 +45,13 @@ public class CrmScoreService {
     /** Thư đến tự động (vắng mặt, bounce...): lưu để có vết nhưng KHÔNG tính là khách quan tâm. */
     static final String AUTO_REPLY_SENDER = "inbound-auto";
 
-    /** Tính lại và lưu điểm. Gọi trong transaction của người gọi. */
-    public int recompute(CrmContact contact) {
-        int score = recompute(contact.getId());
-        contact.setScore(score);
-        return score;
-    }
-
     /**
      * WHY một UPDATE có mục tiêu thay vì lưu cả entity: điểm do webhook/thư đến tính lại ở nền; lưu entity sẽ ghi đè
      * cả giai đoạn và người phụ trách mà sales vừa đổi trong lúc đó.
+     *
+     * <p>Gọi trong transaction của người gọi. UPDATE xoá persistence context, nên mọi entity người gọi đang giữ bị tách
+     * ra: lưu hay sửa chúng sau lệnh này sẽ hỏng. Vì vậy chỉ nhận id, không nhận entity, để không ai tưởng đưa entity
+     * vào là an toàn. Flush các thay đổi chưa ghi TRƯỚC khi gọi (UPDATE tự flush) và nạp lại entity nếu cần sau đó.</p>
      */
     public int recompute(Integer id) {
         long clicks = messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);

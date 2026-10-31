@@ -8,6 +8,8 @@ import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -83,14 +85,21 @@ public class CrmDeliverabilityGuard {
     public DeliverabilityHealth health() {
         Cached snapshot = cached;
         if (snapshot != null && System.nanoTime() < snapshot.expiresAtNanos()) return snapshot.health();
-        DeliverabilityHealth fresh = compute();
+        DeliverabilityHealth fresh = compute(null);
         cached = new Cached(System.nanoTime() + cacheNanos, fresh);
         return fresh;
     }
 
-    private DeliverabilityHealth compute() {
+    /**
+     * Tính từ DB, không ghi vào bộ nhớ đệm.
+     *
+     * @param resumedAtOverride mốc mở lại để dùng thay cho mốc trong nhật ký; chỉ {@link #resume} truyền (lúc đó dòng nhật ký
+     *                          vừa ghi chưa commit nên chưa đọc được)
+     */
+    private DeliverabilityHealth compute(LocalDateTime resumedAtOverride) {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime resumedAt = auditRepository.latestAt(CrmAuditService.GUARD_RESUME).orElse(null);
+        LocalDateTime resumedAt = resumedAtOverride != null ? resumedAtOverride
+                : auditRepository.latestAt(CrmAuditService.GUARD_RESUME).orElse(null);
         LocalDateTime windowStart = now.minusDays(WINDOW_DAYS);
         LocalDateTime since = resumedAt != null && resumedAt.isAfter(windowStart) ? resumedAt : windowStart;
 
@@ -139,15 +148,33 @@ public class CrmDeliverabilityGuard {
                     "Cần ghi lý do mở lại gửi chiến dịch (ít nhất " + MIN_REASON_LENGTH + " ký tự)");
         }
         // Đọc số liệu mới, không dùng bản đã nhớ: quyết định mở lại phải dựa trên trạng thái hiện tại.
-        cached = null;
-        DeliverabilityHealth before = health();
+        DeliverabilityHealth before = compute(null);
         if (!before.paused()) {
             throw new BusinessException("CRM_NOT_PAUSED", "Chiến dịch không đang bị tạm dừng nên không cần mở lại");
         }
         auditService.record(CrmAuditService.GUARD_RESUME, actorUserId, null, null, Map.of(
                 "reason", trimmed, "pausedBy", before.reason(),
                 "sent", before.sent(), "bounced", before.bounced(), "complained", before.complained()));
-        cached = null;
-        return health();
+
+        // WHY xoá bộ nhớ đệm SAU khi commit, và không ghi gì vào nó trong transaction: dòng nhật ký chỉ có hiệu lực khi
+        // commit. Xoá/ghi đệm trước đó thì (a) nếu commit lỗi, node này vẫn nhớ "không dừng" tới 60 giây mà không có dấu
+        // vết mở lại; (b) luồng outbox đọc xen giữa sẽ thấy DB chưa có dòng mở lại, tính ra PAUSED rồi nhớ kết quả đó,
+        // và node vẫn dừng thêm tới 60 giây dù admin vừa mở xong.
+        clearCacheAfterCommit();
+        // Trả trạng thái SAU khi mở lại: cửa sổ bắt đầu từ bây giờ nên chưa có thư nào, mức OK.
+        return compute(LocalDateTime.now());
+    }
+
+    private void clearCacheAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cached = null;
+                }
+            });
+        } else {
+            cached = null; // không có transaction (gọi trực tiếp, ví dụ test đơn vị): không có gì để chờ commit
+        }
     }
 }

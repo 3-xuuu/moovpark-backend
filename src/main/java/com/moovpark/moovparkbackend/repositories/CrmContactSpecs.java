@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Order;
@@ -61,7 +62,7 @@ public final class CrmContactSpecs {
      * @param silentBefore chỉ lấy khách có mốc hoạt động cuối (hoặc ngày tạo, nếu chưa có) trước thời điểm này
      * @param province     khớp một phần, không phân biệt hoa thường
      * @param tag          đã chuẩn hoá chữ thường
-     * @param q            khớp một phần tên trung tâm / người liên hệ; email mã hoá nên không tìm theo email ở đây
+     * @param q            khớp một phần tên trung tâm / người liên hệ; nếu có "@" thì là địa chỉ email đầy đủ, tra chính xác qua blind index (email mã hoá nên không tìm theo chuỗi con)
      */
     private static Specification<CrmContact> matching(CrmStage stage, CrmSource source, Integer ownerId,
                                                      boolean unassigned, String province, Integer minScore,
@@ -86,10 +87,18 @@ public final class CrmContactSpecs {
             // isMember sinh EXISTS trên bảng tag, không JOIN: khách nhiều tag không bị nhân bản dòng làm sai tổng trang.
             if (tag != null && !tag.isBlank()) all.add(cb.isMember(tag, root.<java.util.Set<String>>get("tags")));
             if (q != null && !q.isBlank()) {
-                String pattern = "%" + escapeLike(q.trim().toLowerCase(Locale.ROOT)) + "%";
-                all.add(cb.or(
-                        cb.like(cb.lower(root.get("centerName")), pattern, '\\'),
-                        cb.like(cb.lower(root.get("contactName")), pattern, '\\')));
+                String needle = q.trim().toLowerCase(Locale.ROOT);
+                if (needle.contains("@")) {
+                    // Email mã hoá nên không tìm theo chuỗi con; gõ nguyên một địa chỉ thì tra chính xác qua blind index.
+                    // Là một điều kiện như các điều kiện khác (không phải đường tắt riêng) nên vẫn kết hợp với giai đoạn,
+                    // người phụ trách... và danh sách với chiến dịch luôn chọn cùng một tập khách.
+                    all.add(cb.equal(root.get("emailHash"), IdentityBlindIndex.hashOf(needle)));
+                } else {
+                    String pattern = "%" + escapeLike(needle) + "%";
+                    all.add(cb.or(
+                            cb.like(cb.lower(root.get("centerName")), pattern, '\\'),
+                            cb.like(cb.lower(root.get("contactName")), pattern, '\\')));
+                }
             }
             return cb.and(all.toArray(new Predicate[0]));
         };

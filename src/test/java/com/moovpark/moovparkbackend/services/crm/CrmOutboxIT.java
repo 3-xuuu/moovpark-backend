@@ -263,4 +263,47 @@ class CrmOutboxIT {
         assertNull(dead.getClaimedAt());
         verify(mailGateway, never()).send(argThat(forMessage(exhausted)));
     }
+
+    @Test
+    @DisplayName("Resend lỗi tạm: luồng ưu tiên dừng sau thư đầu, không thử hết lô (các thư còn lại để tick sau)")
+    void priorityLaneStopsWhenProviderIsTroubled() {
+        when(mailGateway.send(any())).thenThrow(new MailGatewayException("Resend HTTP 503", true));
+        Integer a = queueOneToOne(contact("g" + uid()));
+        Integer b = queueOneToOne(contact("g" + uid()));
+        Integer c = queueOneToOne(contact("g" + uid()));
+
+        outboxService.processOutbox();
+
+        long attempted = List.of(a, b, c).stream().filter(id -> reload(id).getAttempts() > 0).count();
+        assertEquals(1, attempted, "chỉ thư đầu bị thử; thư sau không tốn thêm lượt thử trong một sự cố nhà cung cấp");
+        for (Integer id : List.of(a, b, c)) assertEquals(CrmMessageStatus.QUEUED, reload(id).getStatus());
+    }
+
+    @Test
+    @DisplayName("Lỗi riêng của MỘT thư chiến dịch (không phải lỗi nhà cung cấp) không dừng luồng: các thư lành phía sau vẫn đi")
+    void poisonedCampaignMessageDoesNotStopTheLane() {
+        String g = "g" + uid();
+        contact(g);
+        contact(g);
+        contact(g);
+        CampaignView view = campaignOf(g, 3);
+        List<CrmMessage> messages = messageRepository.findByCampaignId(view.id());
+        // Thư có id nhỏ nhất đi trước: làm nó hỏng bằng một lỗi không phải MailGatewayException.
+        CrmMessage poisoned = messages.stream().min(java.util.Comparator.comparing(CrmMessage::getId)).orElseThrow();
+        when(mailGateway.send(any())).thenAnswer(inv -> {
+            MailGateway.OutboundMail mail = inv.getArgument(0);
+            if (("crm-msg-" + poisoned.getId()).equals(mail.idempotencyKey())) throw new IllegalStateException("hỏng riêng thư này");
+            return new MailGateway.SendResult("re_" + UUID.randomUUID());
+        });
+
+        int sent = outboxService.processOutbox();
+
+        assertEquals(2, messages.stream().filter(m -> !m.getId().equals(poisoned.getId()))
+                .filter(m -> reload(m.getId()).getStatus() == CrmMessageStatus.SENT).count(), "hai thư lành vẫn đi");
+        assertTrue(sent >= 2);
+        CrmMessage after = reload(poisoned.getId());
+        assertEquals(CrmMessageStatus.QUEUED, after.getStatus(), "thư hỏng chờ thử lại, không FAILED ngay");
+        assertEquals(1, after.getAttempts());
+        assertNotNull(after.getNextAttemptAt());
+    }
 }

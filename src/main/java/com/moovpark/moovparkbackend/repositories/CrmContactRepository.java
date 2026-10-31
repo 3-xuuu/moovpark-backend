@@ -40,7 +40,7 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
     @Query("""
             UPDATE CrmContact c SET c.unsubscribedAt = :at, c.updatedAt = :at,
                    c.marketingConsent = com.moovpark.moovparkbackend.models.enums.CrmConsent.WITHDRAWN,
-                   c.consentAt = :at, c.consentBasis = 'Khách huỷ đăng ký'
+                   c.consentAt = :at, c.consentBasis = 'Khách huỷ đăng ký', c.consentByUserId = NULL
             WHERE c.id = :id AND c.unsubscribedAt IS NULL
             """)
     int markUnsubscribed(@Param("id") Integer id, @Param("at") LocalDateTime at);

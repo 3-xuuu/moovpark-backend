@@ -188,17 +188,35 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             """)
     int markDelivered(@Param("id") Integer id);
 
-    /** Bounced / complained / failed ghi đè trạng thái cũ vô điều kiện: trạng thái xấu không bị trạng thái tốt đến muộn ghi đè. */
+    /**
+     * Khiếu nại spam là trạng thái xấu nhất nên ghi vô điều kiện. Các trạng thái xấu KHÁC không được đè lên nó:
+     * cầu dao đếm khiếu nại theo {@code status = COMPLAINED}, nên một sự kiện bounce đến muộn mà đè mất COMPLAINED sẽ
+     * làm khiếu nại tụt khỏi tỷ lệ và cầu dao có thể đóng dù thật sự có người báo spam.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmMessage m SET m.status = :status WHERE m.id = :id")
-    int overwriteStatus(@Param("id") Integer id, @Param("status") CrmMessageStatus status);
+    @Query("UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED WHERE m.id = :id")
+    int markComplained(@Param("id") Integer id);
 
-    /** Như {@link #overwriteStatus} cho bounce, kèm loại bounce để cầu dao chỉ đếm bounce vĩnh viễn. */
+    /** Thư không gửi được (phía nhà cung cấp). Không đè lên BOUNCED hay COMPLAINED: hai trạng thái đó nói nhiều hơn. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED
+            WHERE m.id = :id
+              AND m.status NOT IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
+                                   com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED)
+            """)
+    int markFailed(@Param("id") Integer id);
+
+    /**
+     * Bounce, kèm loại bounce để cầu dao chỉ đếm bounce vĩnh viễn. Không đè lên COMPLAINED (xem {@link #markComplained});
+     * loại bounce cũng không bị ghi, vì thư đó không còn là thư bounce.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
                    m.bounceType = :bounceType
             WHERE m.id = :id
+              AND m.status <> com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED
             """)
     int markBounced(@Param("id") Integer id, @Param("bounceType") String bounceType);
 

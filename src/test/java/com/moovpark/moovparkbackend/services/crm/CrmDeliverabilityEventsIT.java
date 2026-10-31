@@ -200,4 +200,33 @@ class CrmDeliverabilityEventsIT {
         Integer perContact = new TransactionTemplate(transactionManager).execute(s -> scoreService.recompute(c.getId()));
         assertEquals(expected, perContact.intValue(), "tính từng khách phải ra cùng số với tính hàng loạt");
     }
+
+    @Test
+    @DisplayName("Thứ hạng trạng thái: sự kiện đến muộn không đè mất COMPLAINED (cầu dao đếm theo nó); FAILED không đè BOUNCED; bounce được đè FAILED")
+    void laterEventsCannotEraseAWorseStatus() {
+        String g = "g" + uid();
+        CrmContact complainedC = contact(g);
+        CrmContact bouncedC = contact(g);
+        CrmContact failedC = contact(g);
+        CampaignView campaign = sentCampaign(g, 3);
+
+        String complainedId = messageOf(campaign, complainedC).getProviderId();
+        event("email.complained", complainedId, "");
+        event("email.bounced", complainedId, ",\"bounce\":{\"type\":\"Permanent\"}");
+        event("email.failed", complainedId, "");
+        assertEquals(CrmMessageStatus.COMPLAINED, messageOf(campaign, complainedC).getStatus(), "khiếu nại không bị bounce/failed đè");
+        assertNull(messageOf(campaign, complainedC).getBounceType(), "thư vẫn là thư bị khiếu nại, không phải thư bounce");
+
+        String bouncedId = messageOf(campaign, bouncedC).getProviderId();
+        event("email.bounced", bouncedId, ",\"bounce\":{\"type\":\"Permanent\"}");
+        event("email.failed", bouncedId, "");
+        assertEquals(CrmMessageStatus.BOUNCED, messageOf(campaign, bouncedC).getStatus(), "FAILED không đè BOUNCED");
+        event("email.complained", bouncedId, "");
+        assertEquals(CrmMessageStatus.COMPLAINED, messageOf(campaign, bouncedC).getStatus(), "khiếu nại thì được đè bounce");
+
+        String failedId = messageOf(campaign, failedC).getProviderId();
+        event("email.failed", failedId, "");
+        event("email.bounced", failedId, ",\"bounce\":{\"type\":\"Transient\"}");
+        assertEquals(CrmMessageStatus.BOUNCED, messageOf(campaign, failedC).getStatus(), "bounce được đè FAILED");
+    }
 }

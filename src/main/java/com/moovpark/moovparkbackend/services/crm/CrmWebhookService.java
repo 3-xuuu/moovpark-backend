@@ -185,10 +185,10 @@ public class CrmWebhookService {
                 contactRepository.markBounced(contactId, occurredAt);
             }
             case "email.complained" -> {
-                messageRepository.overwriteStatus(messageId, CrmMessageStatus.COMPLAINED);
+                messageRepository.markComplained(messageId);
                 contactRepository.markComplained(contactId, occurredAt);
             }
-            case "email.failed" -> messageRepository.overwriteStatus(messageId, CrmMessageStatus.FAILED);
+            case "email.failed" -> messageRepository.markFailed(messageId);
             case "email.opened" -> messageRepository.markOpened(messageId, occurredAt);
             case "email.clicked" -> recordClick(messageId, data.path("click").path("link").asText(null), occurredAt);
             default -> {

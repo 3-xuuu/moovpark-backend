@@ -140,4 +140,28 @@ class CrmContactFilterIT {
         assertEquals(Set.of(fresh.getId(), quiet.getId()),
                 ids(new SavedFilter(null, null, null, null, g, null, null, false).toContactFilter(), null));
     }
+
+    @Test
+    @DisplayName("Gõ nguyên một email: là một điều kiện như các điều kiện khác, vẫn kết hợp với giai đoạn; danh sách và chiến dịch cùng kết quả")
+    void exactEmailCombinesWithOtherFilters() {
+        String g = "g" + uid();
+        CrmContact c = contact(g, "Hà Nội");
+        String email = c.getEmail();
+        Integer templateId = templateService.create(new SaveTemplate("Em " + uid(), CrmTemplateKind.CAMPAIGN, "S", "B"), 1).id();
+
+        assertEquals(Set.of(c.getId()), ids(new ContactFilter(email, null, null, null, null, null, null, null, null, null), null));
+        assertEquals(Set.of(c.getId()), ids(new ContactFilter(email.toUpperCase(), null, null, null, null, null, null, null, null, null), null),
+                "email không phân biệt hoa thường");
+        assertEquals(Set.of(), ids(new ContactFilter(email, CrmStage.WON, null, null, null, null, null, null, null, null), null),
+                "email khớp nhưng khách không ở giai đoạn WON nên không được trả về");
+        assertEquals(Set.of(), ids(new ContactFilter(email, null, null, null, true, null, null, null, null, null), 999_999),
+                "email khớp nhưng khách không phải của người gọi");
+
+        var matching = new CampaignFilter(null, null, null, null, null, null, email);
+        assertEquals(contactService.search(matching.toContactFilter(), null, 0, 100).total(),
+                campaignService.preview(new PreviewCampaign(templateId, matching)).matching(),
+                "xem trước chiến dịch và danh sách cùng một tập khách");
+        var notWon = new CampaignFilter(CrmStage.WON, null, null, null, null, null, email);
+        assertEquals(0, campaignService.preview(new PreviewCampaign(templateId, notWon)).matching());
+    }
 }

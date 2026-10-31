@@ -41,11 +41,6 @@ public class CrmOutboxService {
 
     /** Thời gian "thuê" một thư khi bắt đầu gửi; quá hạn mà chưa xong (tiến trình chết) thì thư được lấy lại. */
     static final Duration LEASE = Duration.ofMinutes(5);
-    /**
-     * Một lần chạy dừng sau chừng này thời gian dù còn việc. WHY: lần chạy giữ luồng gửi và một kết nối DB (khoá
-     * advisory); nếu để chạy mãi, một hàng đợi dài sẽ chặn luôn lần chạy sau. Việc còn lại để tick kế tiếp làm.
-     */
-    private static final Duration RUN_BUDGET = Duration.ofSeconds(45);
     private static final Duration BACKOFF_BASE = Duration.ofMinutes(1);
     private static final Duration BACKOFF_MAX = Duration.ofHours(1);
     private static final int ERROR_MAX = 500;
@@ -76,6 +71,11 @@ public class CrmOutboxService {
     private final String replyDomain;
     private final int batchSize;
     private final int maxAttempts;
+    /**
+     * Một lần chạy dừng sau chừng này thời gian dù còn việc (mặc định 45 giây). WHY: lần chạy giữ luồng gửi và một kết nối
+     * DB (khoá advisory); nếu để chạy mãi, một hàng đợi dài sẽ chặn luôn lần chạy sau. Việc còn lại để tick kế tiếp làm.
+     */
+    private final Duration runBudget;
 
     public CrmOutboxService(CrmContactService contactService, CrmMessageRepository messageRepository,
                             CrmCampaignRepository campaignRepository, MailGateway mailGateway,
@@ -83,7 +83,8 @@ public class CrmOutboxService {
                             CrmCampaignThrottle throttle, PlatformTransactionManager transactionManager,
                             @Value("${app.crm.mail.reply-domain}") String replyDomain,
                             @Value("${app.crm.mail.outbox-batch-size:20}") int batchSize,
-                            @Value("${app.crm.mail.max-attempts:5}") int maxAttempts) {
+                            @Value("${app.crm.mail.max-attempts:5}") int maxAttempts,
+                            @Value("${app.crm.mail.outbox-run-budget-ms:45000}") long runBudgetMs) {
         this.contactService = contactService;
         this.messageRepository = messageRepository;
         this.campaignRepository = campaignRepository;
@@ -95,11 +96,12 @@ public class CrmOutboxService {
         this.replyDomain = replyDomain;
         this.batchSize = batchSize;
         this.maxAttempts = maxAttempts;
+        this.runBudget = Duration.ofMillis(runBudgetMs);
     }
 
     /** Gửi các thư đến hạn. Trả về số thư gửi thành công. Gọi bởi {@code CrmOutboxJob}; test gọi trực tiếp. */
     public int processOutbox() {
-        long deadline = System.nanoTime() + RUN_BUDGET.toNanos();
+        long deadline = System.nanoTime() + runBudget.toNanos();
 
         tx.executeWithoutResult(s -> releaseExpiredLeases(LocalDateTime.now()));
         int sent = drainPriority(deadline);
@@ -120,7 +122,13 @@ public class CrmOutboxService {
                     messageRepository.findDuePriorityIds(LocalDateTime.now(), PageRequest.of(0, batchSize)), attempted);
             if (due.isEmpty()) break;
             for (Integer id : due) {
-                if (sendGuarded(id) == Outcome.SENT) sent++;
+                // Kiểm hạn TỪNG thư, không chỉ giữa các lô: Resend treo thì mỗi thư chờ tới 25 giây (5 kết nối + 20 đọc),
+                // một lô 20 thư sẽ vượt hạn 45 giây hàng chục lần và giữ khoá advisory cùng kết nối DB suốt thời gian đó.
+                if (System.nanoTime() >= deadline) return sent;
+                Outcome outcome = sendGuarded(id);
+                if (outcome == Outcome.SENT) sent++;
+                // Nhà cung cấp đang lỗi thì thư sau cũng sẽ lỗi: dừng lượt này, các thư còn lại để tick sau (đã có hẹn thử lại).
+                if (outcome == Outcome.PROVIDER_TROUBLE) return sent;
             }
         }
         return sent;
@@ -139,6 +147,7 @@ public class CrmOutboxService {
 
             tx.executeWithoutResult(s -> campaignRepository.markStarted(due, now));
             for (Integer id : due) {
+                if (System.nanoTime() >= deadline) return sent; // xem giải thích ở drainPriority
                 Outcome outcome = sendGuarded(id);
                 if (outcome == Outcome.SENT) sent++;
                 // Nhà cung cấp đang lỗi: dừng luồng chiến dịch tới tick sau. Nếu cứ duyệt tiếp, cả hàng nghìn thư sẽ
@@ -191,11 +200,15 @@ public class CrmOutboxService {
             recordFailure(id, ex.getMessage(), ex.isRetryable());
             return ex.isRetryable() ? Outcome.PROVIDER_TROUBLE : Outcome.SKIPPED;
         } catch (RuntimeException ex) {
-            // Lỗi lạ (NPE, lỗi đọc phản hồi, DB...) cũng phải đi qua đường lỗi để thư không kẹt QUEUED mãi mà
-            // không bao giờ chạm MAX_ATTEMPTS. Không đưa ex.getMessage() vào last_error vì có thể chứa PII.
+            // Lỗi lạ (khách đã bị xoá, chiến dịch mất dòng, thiếu khoá huỷ đăng ký, NPE...) cũng phải đi qua đường lỗi để
+            // thư không kẹt QUEUED mãi mà không bao giờ chạm MAX_ATTEMPTS. Không đưa ex.getMessage() vào last_error vì
+            // có thể chứa PII.
             recordFailure(id, "Lỗi không lường trước: " + ex.getClass().getSimpleName(), true);
             log.debug("[CRM-MAIL] chi tiết lỗi thư {}", id, ex);
-            return Outcome.PROVIDER_TROUBLE;
+            // SKIPPED chứ không phải PROVIDER_TROUBLE: lỗi này gắn với MỘT thư (và Resend lỗi đã thành MailGatewayException ở
+            // trên). Coi nó là sự cố nhà cung cấp thì mỗi thư hỏng dừng cả luồng chiến dịch một tick, và các thư lành
+            // phía sau phải chờ qua từng thư hỏng.
+            return Outcome.SKIPPED;
         }
     }
 

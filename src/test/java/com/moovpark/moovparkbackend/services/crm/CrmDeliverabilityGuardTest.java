@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -155,5 +157,46 @@ class CrmDeliverabilityGuardTest {
         guard(0).health();
         verify(messages, times(2)).windowCounts(since.capture(), any());
         assertTrue(since.getValue().isAfter(LocalDateTime.now().minusDays(8)));
+    }
+
+    @Test
+    @DisplayName("Mở lại trong transaction: bộ nhớ đệm chỉ bị xoá SAU commit; trước commit node vẫn thấy trạng thái đã commit (PAUSED)")
+    void resumeClearsCacheOnlyAfterCommit() {
+        window(1000, 50, 0); // PAUSED
+        CrmDeliverabilityGuard guard = guard(60_000);
+        assertTrue(guard.health().paused()); // đã nhớ PAUSED
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            DeliverabilityHealth after = guard.resume(7, "Đã lọc danh sách xấu");
+            window(0, 0, 0); // từ đây DB đã có dòng mở lại (sau commit), cửa sổ mới chưa có thư nào
+
+            assertTrue(guard.health().paused(), "trước commit: vẫn là bản đã nhớ, không bị ghi đè bởi trạng thái chưa commit");
+            TransactionSynchronizationUtils.triggerAfterCommit();
+            assertFalse(guard.health().paused(), "sau commit: bộ nhớ đệm đã xoá nên đọc lại số liệu mới");
+            assertNotNull(after.resumedAt());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("Commit lỗi (rollback): bộ nhớ đệm không bị đụng tới")
+    void rolledBackResumeLeavesCacheAlone() {
+        window(1000, 50, 0);
+        CrmDeliverabilityGuard guard = guard(60_000);
+        assertTrue(guard.health().paused());
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            guard.resume(7, "Đã lọc danh sách xấu");
+            window(0, 0, 0);
+            TransactionSynchronizationUtils.triggerAfterCompletion(
+                    org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+
+            assertTrue(guard.health().paused(), "rollback: không có dòng mở lại nên vẫn PAUSED");
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 }

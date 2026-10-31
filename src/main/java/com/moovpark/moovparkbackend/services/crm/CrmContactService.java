@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.crm;
 
+import static com.moovpark.moovparkbackend.services.crm.CrmInquiryService.NO_NEWSLETTER_TAG;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
@@ -51,9 +53,6 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CrmContactService {
-
-    /** Tag phản chiếu trạng thái đồng ý (có tag = chưa đồng ý). Giữ để bản app cũ còn đọc được khi rollback. */
-    static final String CONSENT_TAG = CrmInquiryService.NO_NEWSLETTER_TAG;
 
     /** Cỡ trang lớn nhất của mọi danh sách CRM. */
     public static final int MAX_PAGE_SIZE = 100;
@@ -234,7 +233,7 @@ public class CrmContactService {
         CrmContact c = require(id);
         Set<String> wanted = normalizeTags(tags);
         // Tag đồng ý do hệ thống giữ theo trạng thái đồng ý: thêm hay gỡ tay sẽ làm hai nơi nói hai điều khác nhau.
-        if (wanted.contains(CONSENT_TAG) != c.getTags().contains(CONSENT_TAG)) throw reservedTag();
+        if (wanted.contains(NO_NEWSLETTER_TAG) != c.getTags().contains(NO_NEWSLETTER_TAG)) throw reservedTag();
         c.getTags().clear();
         c.getTags().addAll(wanted);
         return toDetail(contactRepository.save(c));
@@ -250,7 +249,7 @@ public class CrmContactService {
     public int bulkTags(List<Integer> contactIds, Set<String> add, Set<String> remove) {
         Set<String> toAdd = normalizeTags(add);
         Set<String> toRemove = normalizeTags(remove);
-        if (toAdd.contains(CONSENT_TAG) || toRemove.contains(CONSENT_TAG)) throw reservedTag();
+        if (toAdd.contains(NO_NEWSLETTER_TAG) || toRemove.contains(NO_NEWSLETTER_TAG)) throw reservedTag();
         if (toAdd.isEmpty() && toRemove.isEmpty()) {
             throw new BusinessException("CRM_TAGS_REQUIRED", "Chọn ít nhất một tag để thêm hoặc gỡ");
         }
@@ -265,7 +264,7 @@ public class CrmContactService {
 
     private static BusinessException reservedTag() {
         return new BusinessException("CRM_TAG_RESERVED",
-                "Tag \"" + CONSENT_TAG + "\" do hệ thống quản lý theo trạng thái đồng ý. Hãy đổi ở mục Đồng ý nhận thư");
+                "Tag \"" + NO_NEWSLETTER_TAG + "\" do hệ thống quản lý theo trạng thái đồng ý. Hãy đổi ở mục Đồng ý nhận thư");
     }
 
     private static Set<String> normalizeTags(Set<String> raw) {
@@ -383,8 +382,8 @@ public class CrmContactService {
         c.setConsentBasis(basis);
         c.setConsentAt(LocalDateTime.now());
         c.setConsentByUserId(actorUserId);
-        if (status == CrmConsent.GRANTED) c.getTags().remove(CONSENT_TAG);
-        else c.getTags().add(CONSENT_TAG);
+        if (status == CrmConsent.GRANTED) c.getTags().remove(NO_NEWSLETTER_TAG);
+        else c.getTags().add(NO_NEWSLETTER_TAG);
     }
 
     /** Huỷ đăng ký không rõ chiến dịch nào (link đời cũ, hoặc nhân viên huỷ hộ): ghi vào thư chiến dịch gần nhất. */
@@ -430,14 +429,6 @@ public class CrmContactService {
                                              Sort.Direction direction) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
-
-        // Email mã hoá nên không tìm theo chuỗi con; gõ nguyên một địa chỉ email thì tra chính xác qua blind index.
-        String q = trimOrNull(f.q());
-        if (q != null && q.contains("@")) {
-            var hit = contactRepository.findByEmail(q);
-            List<ContactSummary> items = hit.map(c -> List.of(toSummary(c))).orElse(List.of());
-            return new PageResult<>(items, 0, safeSize, items.size());
-        }
 
         var spec = CrmContactSpecs.fromFilter(f, viewerId).and(sort.orderedBy(direction));
         // Pageable cố ý không có sort: thứ tự do Specification đặt (xem CrmContactSpecs#orderedBy).

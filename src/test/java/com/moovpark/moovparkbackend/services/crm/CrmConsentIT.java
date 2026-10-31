@@ -194,12 +194,15 @@ class CrmConsentIT {
     @DisplayName("Huỷ đăng ký đặt đồng ý thành WITHDRAWN")
     void unsubscribeWithdrawsConsent() {
         CrmContact c = manual();
+        contactService.changeConsent(c.getId(), GRANT, 1, true); // người ghi đồng ý là user 1
+        assertEquals(1, reload(c).getConsentByUserId());
 
         contactService.unsubscribe(c.getId());
 
         CrmContact after = reload(c);
         assertEquals(CrmConsent.WITHDRAWN, after.getMarketingConsent());
         assertNotNull(after.getUnsubscribedAt());
+        assertNull(after.getConsentByUserId(), "khách tự huỷ thì không được ghi là do người ghi đồng ý trước đó làm");
     }
 
     @Test

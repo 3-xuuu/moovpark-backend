@@ -202,6 +202,8 @@ app:
       outbox-enabled: true
       outbox-delay-ms: 15000
       outbox-batch-size: 20
+      # Mot lan chay outbox dung sau chung nay ms du con viec (giu luong gui va ket noi DB cua khoa advisory).
+      outbox-run-budget-ms: 45000
       max-attempts: 5
     # Dong bo khach hang dem tu trung tam co san va dang ky tuyen dung (CrmContactSyncJob). MAC DINH TAT: khach dong bo ve
     # du dieu kien nhan chien dich, nen bat la tu dua them nguoi vao danh sach gui thu. Chi bat sau khi da kiem soat.
