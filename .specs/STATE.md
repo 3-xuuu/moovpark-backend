@@ -13,26 +13,14 @@
 
 ## Handoff
 
-- **Feature**: tuition-credit-online-hold
-- **Phase / Task**: Verify / online hold core (done); next slice is expiry-race and UI
-- **Completed**: specification, design, V119, V120 (online mixed receipts), hold service,
-  mixed checkout endpoint, webhook consume, cleanup release, expiry sweep job, availability
-  exclusion across credit spend paths, unit tests, V119 PostgreSQL fixture, HTTP + PostgreSQL
-  end-to-end (`TuitionCreditOnlineHoldIT` 7/7) and the two-checkout race
-  (`TuitionCreditHoldRaceIT`).
-- **In-progress** (file:line): `src/main/java/com/moovpark/moovparkbackend/services/TuitionCreditHoldService.java:1`
-- **Focused gates**: `TuitionCreditHoldServiceTest`, `TuitionChargeServiceImplTest`,
-  `TuitionCreditServiceTest`, `TuitionCreditPaymentServiceTest`, `TuitionCreditMixedPaymentTest`,
-  `TuitionCreditTopUpServiceTest`, `EnrollmentTransferServiceTest`,
-  `RegistrationPaymentCleanupTest`, `TuitionCreditMigrationIT` — all green.
-- **Full gate**: `bash gradlew --offline test` → 2343 tests, 2341 passed, 1 skipped,
-  1 failed (`PointRewardsW6bFlowIT`, passes when run alone → pre-existing flake, unrelated to
-  this feature).
-- **Next step**: browser/device verification of the credit picker just added in family-web and
-  the family app, then representative data and rollout evidence.
-- **Blockers**: none for Gradle. Run it as `bash gradlew` — `gradlew` is not executable here.
-  The old "wildcard IP" and "socket blocked" blockers did not reproduce on 2026-10-29;
-  EmbeddedPostgres starts and HTTP MockMvc suites run.
-- **Uncommitted files**: online-hold spec/design/source/tests/V119/V120/fixtures; V116
-  review tests/spec/docs; unrelated CRM files owned by existing work.
-- **Branch**: feat/email-crm
+- **Feature**: tuition-installment-debt
+- **Phase / Task**: Execute / persistence foundation complete; service slice next.
+- **Completed**: product decisions, specification, design, V121 append-only allocation table,
+  deferred scope/total checks, immutable receipt evidence, and PostgreSQL fixture.
+- **Focused gate**: `TuitionCreditMigrationIT` 6/6 passed on embedded PostgreSQL.
+- **Commit**: `407a7a89 feat(tuition): add installment allocation foundation`.
+- **Next step**: add allocation entity/repository and `TuitionInstallmentService` balance and
+  idempotent collection logic with spec-derived unit tests.
+- **Blockers**: none. Gradle needs a writable temporary user home and runs outside the sandbox.
+- **Uncommitted files**: only this handoff update.
+- **Branch**: audit/installment-debt

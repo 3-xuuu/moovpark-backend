@@ -85,4 +85,17 @@ class TuitionCreditMigrationIT extends RoleAuditTestSupport {
             } finally {connection.rollback();}
         }
     }
+
+    /** V121 preserves every installment receipt and never lets allocations exceed the debt. */
+    @Test void tuitionInstallmentsAreScopedImmutableAndNeverExceedTheCharge() throws Exception {
+        String schema="installment_v121_"+java.util.UUID.randomUUID().toString().replace("-","");
+        try(var connection=dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try(var statement=connection.createStatement()) {
+                statement.execute(sql("tuition-credit/v121-fixture.sql").replace("tuition_installment_v121_fixture",schema));
+                statement.execute(sql("db/migration/V121__tuition_charge_installments.sql"));
+                statement.execute(sql("tuition-credit/v121-assert.sql"));
+            } finally {connection.rollback();}
+        }
+    }
 }
