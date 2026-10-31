@@ -14,7 +14,9 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.BulkTagResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactCounts;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessagePreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RevealedContact;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TestSent;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessageQueued;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.NoteView;
@@ -253,6 +255,22 @@ public class AdminCrmContactController {
                                                      @Valid @RequestBody SendMessage request) {
         // 202: thư mới được xếp hàng, chưa gửi. Trạng thái thật theo dõi qua dòng thời gian.
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(messageService.queueOneToOne(id, request, user.getId()));
+    }
+
+    @Operation(summary = "[CRM] Xem trước thư 1-1 với dữ liệu của khách này (không gửi, không ghi)")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @PostMapping("/contacts/{id}/messages/preview")
+    public ResponseEntity<MessagePreview> previewMessage(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                         @Valid @RequestBody SendMessage request) {
+        return ResponseEntity.ok(messageService.preview(id, request, user.getId()));
+    }
+
+    @Operation(summary = "[CRM] Gửi thử thư 1-1 tới email của chính người bấm (tối đa 20 lần/ngày)")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @PostMapping("/contacts/{id}/messages/test")
+    public ResponseEntity<TestSent> sendTestMessage(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                    @Valid @RequestBody SendMessage request) {
+        return ResponseEntity.ok(messageService.sendTest(id, request, user.getId(), user.getEmail()));
     }
 
     @Operation(summary = "[MKT] Đồng bộ khách từ trung tâm có sẵn và đăng ký tuyển dụng Talent")

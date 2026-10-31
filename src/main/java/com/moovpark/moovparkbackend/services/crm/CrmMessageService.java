@@ -1,12 +1,16 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessagePreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessageQueued;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TestSent;
+import com.moovpark.moovparkbackend.integration.resend.MailGateway;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.services.crm.CrmTemplateRenderer.Rendered;
@@ -15,7 +19,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Soạn và xếp hàng thư 1-1 từ CRM.
@@ -34,13 +41,22 @@ public class CrmMessageService {
     private final CrmTemplateRenderer renderer;
     private final CrmUserNames userNames;
     private final TransactionTemplate tx;
+    private final MailGateway mailGateway;
+    private final CrmAuditService auditService;
+    private final CrmAuditEventRepository auditRepository;
 
     private final String oneToOneFrom;
+    private final String mailProvider;
+
+    /** Số thư thử tối đa mỗi người mỗi ngày: đủ để soát mẫu, không biến nút "Gửi thử" thành đường gửi hàng loạt. */
+    static final int TEST_SENDS_PER_DAY = 20;
 
     public CrmMessageService(CrmContactService contactService, CrmContactRepository contactRepository,
                              CrmMessageRepository messageRepository, CrmTemplateService templateService,
                              CrmTemplateRenderer renderer, CrmUserNames userNames, PlatformTransactionManager transactionManager,
-                             @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom) {
+                             MailGateway mailGateway, CrmAuditService auditService, CrmAuditEventRepository auditRepository,
+                             @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom,
+                             @Value("${app.crm.mail.provider:log}") String mailProvider) {
         this.contactService = contactService;
         this.contactRepository = contactRepository;
         this.messageRepository = messageRepository;
@@ -48,7 +64,51 @@ public class CrmMessageService {
         this.renderer = renderer;
         this.userNames = userNames;
         this.tx = new TransactionTemplate(transactionManager);
+        this.mailGateway = mailGateway;
+        this.auditService = auditService;
+        this.auditRepository = auditRepository;
         this.oneToOneFrom = oneToOneFrom;
+        this.mailProvider = mailProvider;
+    }
+
+    // ───────────────────────── xem trước và gửi thử ─────────────────────────
+
+    /**
+     * Dựng thư đúng như khi gửi (cùng khung, cùng biến) cho khách này nhưng không ghi gì. {@code missing} liệt kê biến
+     * không có giá trị và không có chữ dự phòng: màn gửi dùng nó để chặn gửi thư có chỗ trống.
+     */
+    public MessagePreview preview(Integer contactId, SendMessage request, Integer actorUserId) {
+        CrmContact contact = contactService.require(contactId);
+        Rendered mail = compose(request, contact, actorUserId);
+        return new MessagePreview(mail.subject(), mail.html(), mail.missing());
+    }
+
+    /**
+     * Gửi bản thử tới CHÍNH email của người bấm, để xem thư thật trong hộp thư. Không tạo dòng thư, không vào dòng thời
+     * gian của khách, không kiểm tra đồng ý (người nhận là nhân viên). Ghi nhật ký TEST_SEND và giới hạn mỗi ngày.
+     */
+    public TestSent sendTest(Integer contactId, SendMessage request, Integer actorUserId, String actorEmail) {
+        if (actorEmail == null || actorEmail.isBlank()) {
+            throw new BusinessException("CRM_TEST_NO_EMAIL", "Tài khoản của bạn chưa có email để nhận thư thử");
+        }
+        CrmContact contact = contactService.require(contactId);
+        Rendered mail = compose(request, contact, actorUserId);
+
+        // Đếm và ghi nhật ký trong một transaction trước khi gửi: bấm liên tục cũng không vượt trần.
+        tx.executeWithoutResult(status -> {
+            long today = auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                    actorUserId, CrmAuditService.TEST_SEND, LocalDate.now().atStartOfDay());
+            if (today >= TEST_SENDS_PER_DAY) {
+                throw new BusinessException("CRM_TEST_LIMIT", "Hôm nay bạn đã gửi thử " + TEST_SENDS_PER_DAY + " thư, hãy thử lại vào ngày mai");
+            }
+            auditService.record(CrmAuditService.TEST_SEND, actorUserId, contactId, null,
+                    Map.of("templateId", request.templateId() == null ? "custom" : request.templateId()));
+        });
+
+        mailGateway.send(new MailGateway.OutboundMail("test-" + UUID.randomUUID(), oneToOneFrom, actorEmail.trim(), null,
+                "[TEST] " + mail.subject(), mail.html(), mail.text(), Map.of(), Map.of()));
+        // Chế độ log chỉ ghi dòng log, không có thư thật nào đi ra: nói thẳng để người dùng không chờ thư vô ích.
+        return new TestSent(CrmContactService.maskEmail(actorEmail), !"log".equalsIgnoreCase(mailProvider));
     }
 
     // ───────────────────────── xếp hàng ─────────────────────────
