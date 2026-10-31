@@ -43,7 +43,7 @@ import java.util.stream.Collectors;
  * Chiến dịch gửi thư hàng loạt: xem trước người nhận, tạo (chụp người nhận thành hàng đợi), theo dõi, huỷ.
  *
  * <p>Ba lớp chặn gửi nhầm người, theo thứ tự: (1) lúc xem trước/tạo chỉ chọn khách đủ điều kiện — không huỷ đăng ký,
- * không bounce, không báo spam, và không mang tag "chưa đồng ý nhận bản tin"; (2) {@code expectedCount} chặn tạo từ
+ * không bounce, không báo spam, và đã có căn cứ đồng ý nhận thư marketing; (2) {@code expectedCount} chặn tạo từ
  * bản xem trước đã cũ; (3) lúc gửi {@code CrmOutboxService} kiểm tra lại từng khách.</p>
  */
 @Service
@@ -195,7 +195,7 @@ public class CrmCampaignService {
     private Specification<CrmContact> eligibleSpec(Specification<CrmContact> base) {
         return base
                 .and(Specification.not(CrmContactSpecs.blockedFromCampaigns()))
-                .and(Specification.not(CrmContactSpecs.withoutNewsletterConsent(CrmInquiryService.NO_NEWSLETTER_TAG)));
+                .and(CrmContactSpecs.consentGranted());
     }
 
     /** Số liệu của các chiến dịch trong một câu SQL. Chỉ đọc: chuyển sang DONE do {@code CrmOutboxService} làm. */

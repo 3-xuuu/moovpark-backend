@@ -40,7 +40,12 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
 
     /** Idempotent: bấm lại link huỷ không đổi mốc đã ghi. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmContact c SET c.unsubscribedAt = :at, c.updatedAt = :at WHERE c.id = :id AND c.unsubscribedAt IS NULL")
+    @Query("""
+            UPDATE CrmContact c SET c.unsubscribedAt = :at, c.updatedAt = :at,
+                   c.marketingConsent = com.moovpark.moovparkbackend.models.enums.CrmConsent.WITHDRAWN,
+                   c.consentAt = :at, c.consentBasis = 'Khách huỷ đăng ký'
+            WHERE c.id = :id AND c.unsubscribedAt IS NULL
+            """)
     int markUnsubscribed(@Param("id") Integer id, @Param("at") LocalDateTime at);
 
     /** Mốc hoạt động chỉ đi tới: ghi bù một việc cũ không kéo "lần liên hệ cuối" lùi lại. */

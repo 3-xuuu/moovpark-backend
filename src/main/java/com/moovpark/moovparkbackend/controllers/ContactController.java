@@ -1,10 +1,13 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
 import com.moovpark.moovparkbackend.services.crm.CrmInquiryService;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +29,7 @@ public class ContactController {
 
     private final EmailService emailService;
     private final CrmInquiryService crmInquiryService;
+    private final LeadIntakeRateLimiter rateLimiter;
 
     public record ContactRequest(
             @NotBlank(message = "fullName is required") String fullName,
@@ -38,7 +42,11 @@ public class ContactController {
 
     @Operation(summary = "[WEB] Submit contact inquiry form")
     @PostMapping
-    public ResponseEntity<?> submitContact(@Valid @RequestBody ContactRequest request) {
+    public ResponseEntity<?> submitContact(@Valid @RequestBody ContactRequest request, HttpServletRequest http) {
+        // Ngoài try/catch: lỗi 429 phải tới được GlobalExceptionHandler, không bị đổi thành 500 bởi catch bên dưới.
+        if (!rateLimiter.tryAcquireContactForm(clientIp(http))) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
+        }
         try {
             // Send Email to Admin/Sales
             String adminEmail = "contact@moovpark.com";
@@ -69,6 +77,13 @@ public class ContactController {
                     "message", "An error occurred while submitting your message. Please try again later."
             ));
         }
+    }
+
+    /** Sau reverse proxy, {@code getRemoteAddr()} là IP của proxy: lấy hop đầu của XFF (cùng cách với form lead). */
+    private static String clientIp(HttpServletRequest http) {
+        String xff = http.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
+        return http.getRemoteAddr();
     }
 
     /**

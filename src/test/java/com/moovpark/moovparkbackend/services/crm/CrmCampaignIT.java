@@ -77,13 +77,25 @@ class CrmCampaignIT {
                 .password("{noop}x").fullName("mkt").isActive(true).roles(Set.of(UserRole.SYSTEM_MARKETING)).build());
     }
 
-    /** Khách với tag nhóm riêng của test để bộ lọc chỉ chọn đúng nhóm này, không lẫn dữ liệu test khác. */
+    /**
+     * Khách với tag nhóm riêng của test để bộ lọc chỉ chọn đúng nhóm này, không lẫn dữ liệu test khác. Truyền
+     * {@link CrmInquiryService#NO_NEWSLETTER_TAG} để tạo khách chưa đồng ý nhận bản tin: tag đó do hệ thống giữ theo
+     * trạng thái đồng ý nên phải đặt qua {@code changeConsent}, không qua {@code setTags}.
+     */
     private CrmContact contact(String group, String... extraTags) {
         var detail = contactService.create(new CreateContact("camp-" + uid() + "@example.com", "TT " + uid(), "Lan",
                 null, "Hà Nội", "VN", "test"));
         Set<String> tags = new java.util.HashSet<>(Set.of(group));
-        tags.addAll(Set.of(extraTags));
+        boolean noConsent = false;
+        for (String t : extraTags) {
+            if (CrmInquiryService.NO_NEWSLETTER_TAG.equals(t)) noConsent = true;
+            else tags.add(t);
+        }
         contactService.setTags(detail.id(), tags);
+        if (noConsent) {
+            contactService.changeConsent(detail.id(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent(
+                    com.moovpark.moovparkbackend.models.enums.CrmConsent.NOT_GIVEN, null), 1, true);
+        }
         return contactRepository.findById(detail.id()).orElseThrow();
     }
 

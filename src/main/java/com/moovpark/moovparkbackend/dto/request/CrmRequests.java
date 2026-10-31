@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import jakarta.validation.Valid;
@@ -30,12 +31,11 @@ public final class CrmRequests {
             /** Nguồn/đồng ý nhận thư — bắt buộc để truy vết theo NĐ 13/2023. */
             @NotBlank @Size(max = 500) String consentNote) {}
 
-    public record UpdateContact(
-            @Size(max = 255) String centerName,
-            @Size(max = 255) String contactName,
-            @Size(max = 40) String phone,
-            @Size(max = 120) String province,
-            @Size(max = 10) String country) {}
+    /**
+     * Đổi trạng thái đồng ý nhận thư marketing. GRANTED cần căn cứ ({@code basis}, từ 10 ký tự: khách đồng ý ở đâu,
+     * khi nào, bằng cách nào) và chỉ marketing/admin được ghi nhận.
+     */
+    public record ChangeConsent(@NotNull CrmConsent status, @Size(max = 500) String basis) {}
 
     public record SetTags(@NotNull Set<@NotBlank @Size(max = 60) String> tags) {}
 

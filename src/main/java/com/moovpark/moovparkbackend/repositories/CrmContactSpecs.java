@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import jakarta.persistence.criteria.Expression;
@@ -114,9 +115,9 @@ public final class CrmContactSpecs {
                 cb.isNotNull(root.get("complainedAt")));
     }
 
-    /** Khách mang tag này chưa đồng ý nhận bản tin (xem {@code CrmInquiryService}). */
-    public static Specification<CrmContact> withoutNewsletterConsent(String tag) {
-        return (root, query, cb) -> cb.isMember(tag, root.<java.util.Set<String>>get("tags"));
+    /** Khách có căn cứ đồng ý nhận thư marketing. Chiến dịch chỉ gửi cho nhóm này. */
+    public static Specification<CrmContact> consentGranted() {
+        return (root, query, cb) -> cb.equal(root.get("marketingConsent"), CrmConsent.GRANTED);
     }
 
     /** Người dùng gõ % hoặc _ thì tìm đúng ký tự đó, không phải ký tự đại diện. */

@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.BulkTags;
@@ -8,9 +9,10 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateTask;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SetTags;
-import com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.BulkTagResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.RevealedContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessageQueued;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.NoteView;
@@ -20,12 +22,14 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskWithContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.services.crm.CrmActivityService;
 import com.moovpark.moovparkbackend.services.crm.CrmContactService;
 import com.moovpark.moovparkbackend.services.crm.CrmContactSyncService;
 import com.moovpark.moovparkbackend.services.crm.CrmMessageService;
+import com.moovpark.moovparkbackend.services.crm.CrmRevealService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -69,6 +73,7 @@ public class AdminCrmContactController {
     private final CrmContactService contactService;
     private final CrmActivityService activityService;
     private final CrmMessageService messageService;
+    private final CrmRevealService revealService;
     private final CrmContactSyncService syncService;
 
     @Operation(summary = "[CRM] Danh sách khách có lọc, phân trang")
@@ -132,11 +137,28 @@ public class AdminCrmContactController {
         return ResponseEntity.ok(contactService.detail(id));
     }
 
-    @Operation(summary = "[CRM] Sửa thông tin liên hệ")
+    @Operation(summary = "[CRM] Sửa thông tin liên hệ (JSON merge patch: trường vắng = giữ, null = xoá)")
     @PreAuthorize(ALL_CRM)
     @PatchMapping("/contacts/{id}")
-    public ResponseEntity<ContactDetail> update(@PathVariable Integer id, @Valid @RequestBody UpdateContact request) {
-        return ResponseEntity.ok(contactService.update(id, request));
+    public ResponseEntity<ContactDetail> update(@PathVariable Integer id, @RequestBody JsonNode body) {
+        return ResponseEntity.ok(contactService.patch(id, body));
+    }
+
+    @Operation(summary = "[CRM] Đổi trạng thái đồng ý nhận thư marketing (ghi GRANTED chỉ marketing/admin, cần căn cứ)")
+    @PreAuthorize(ALL_CRM)
+    @PatchMapping("/contacts/{id}/consent")
+    public ResponseEntity<ContactDetail> changeConsent(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                        @Valid @RequestBody ChangeConsent request) {
+        boolean mayGrant = user.getRoles().contains(UserRole.SYSTEM_ADMIN) || user.getRoles().contains(UserRole.SYSTEM_MARKETING);
+        return ResponseEntity.ok(contactService.changeConsent(id, request, user.getId(), mayGrant));
+    }
+
+    @Operation(summary = "[CRM] Hiện email và số điện thoại đầy đủ (ghi nhật ký, giới hạn mỗi ngày)")
+    @PreAuthorize(ALL_CRM)
+    @PostMapping("/contacts/{id}/reveal")
+    public ResponseEntity<RevealedContact> reveal(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        // no-store: thông tin liên hệ đầy đủ không được nằm trong cache của trình duyệt hay proxy.
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(revealService.reveal(id, user.getId()));
     }
 
     @Operation(summary = "[CRM] Đặt lại toàn bộ tag của khách")

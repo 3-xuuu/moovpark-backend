@@ -1,18 +1,21 @@
 package com.moovpark.moovparkbackend.services.crm;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
-import com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ConflictException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmStageEvent;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -29,9 +32,11 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -46,12 +51,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class CrmContactService {
 
+    /** Tag phản chiếu trạng thái đồng ý (có tag = chưa đồng ý). Giữ để bản app cũ còn đọc được khi rollback. */
+    static final String CONSENT_TAG = CrmInquiryService.NO_NEWSLETTER_TAG;
+
     private static final int MAX_PAGE_SIZE = 100;
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     private final CrmContactRepository contactRepository;
     private final CrmStageEventRepository stageEventRepository;
     private final CrmMessageRepository messageRepository;
+    private final CrmAuditService auditService;
     private final UserRepository userRepository;
 
     /** Điều kiện lọc danh sách. Tham số nào null/false thì bỏ qua. */
@@ -133,6 +142,11 @@ public class CrmContactService {
                 .partnerId(cmd.partnerId())
                 .consentNote(trimOrNull(cmd.consentNote()))
                 .build();
+        // Người điền form hay tự viết thư tới chỉ hỏi thông tin, chưa đồng ý nhận bản tin. Các nguồn còn lại là dữ liệu
+        // nhân viên nhập/nhập file/đồng bộ kèm căn cứ (consentNote), giữ đúng hành vi cũ là đủ điều kiện vào chiến dịch.
+        boolean askedOnly = cmd.source() == CrmSource.WEB_CONTACT || cmd.source() == CrmSource.INBOUND;
+        applyConsent(created, askedOnly ? CrmConsent.NOT_GIVEN : CrmConsent.GRANTED,
+                askedOnly ? null : firstNonBlank(trimOrNull(cmd.consentNote()), "Nguồn " + cmd.source()), null);
         return new UpsertOutcome(contactRepository.save(created), true);
     }
 
@@ -147,22 +161,84 @@ public class CrmContactService {
         return toDetail(outcome.contact());
     }
 
+    private static final Map<String, Integer> PATCH_TEXT_LIMITS = Map.of(
+            "centerName", 255, "contactName", 255, "phone", 40, "province", 120, "country", 10);
+    private static final BigDecimal EXPECTED_VALUE_MAX = new BigDecimal("999999999999.99");
+
+    /**
+     * Sửa thông tin khách theo kiểu JSON merge patch (RFC 7386): trường VẮNG = giữ nguyên, {@code null} = xoá.
+     *
+     * <p>WHY không dùng một record như trước: record không phân biệt được "vắng" với "null", nên client chỉ muốn đổi số
+     * điện thoại lại xoá luôn tên trung tâm. Mọi trường được kiểm tra TRƯỚC khi ghi bất cứ gì, nên một trường sai
+     * không để lại bản sửa nửa vời. Trường lạ bị từ chối thay vì lặng lẽ bỏ qua (gõ sai tên trường sẽ không "thành công
+     * giả"); email, giai đoạn, người phụ trách, tag và đồng ý có API riêng nên không sửa được ở đây.</p>
+     */
     @Transactional
-    public ContactDetail update(Integer id, UpdateContact request) {
+    public ContactDetail patch(Integer id, JsonNode body) {
+        if (body == null || !body.isObject()) {
+            throw new BusinessException("CRM_PATCH_INVALID", "Nội dung sửa phải là một đối tượng JSON");
+        }
         CrmContact c = require(id);
-        c.setCenterName(trimOrNull(request.centerName()));
-        c.setContactName(trimOrNull(request.contactName()));
-        c.setPhone(trimOrNull(request.phone()));
-        c.setProvince(trimOrNull(request.province()));
-        c.setCountry(trimOrNull(request.country()));
+        Map<String, Object> changes = new java.util.LinkedHashMap<>();
+        body.fields().forEachRemaining(entry -> changes.put(entry.getKey(), parsePatchValue(entry.getKey(), entry.getValue())));
+
+        changes.forEach((field, value) -> {
+            switch (field) {
+                case "centerName" -> c.setCenterName((String) value);
+                case "contactName" -> c.setContactName((String) value);
+                case "phone" -> c.setPhone((String) value);
+                case "province" -> c.setProvince((String) value);
+                case "country" -> c.setCountry((String) value);
+                case "expectedValue" -> c.setExpectedValue((BigDecimal) value);
+                case "nextFollowUpAt" -> c.setNextFollowUpAt((LocalDateTime) value);
+                default -> throw new IllegalStateException("đã kiểm tra ở parsePatchValue: " + field);
+            }
+        });
         return toDetail(contactRepository.save(c));
+    }
+
+    private Object parsePatchValue(String field, JsonNode node) {
+        Integer textLimit = PATCH_TEXT_LIMITS.get(field);
+        if (textLimit != null) {
+            if (node.isNull()) return null;
+            if (!node.isTextual()) throw invalidPatch(field, "phải là chuỗi hoặc null");
+            String text = trimOrNull(node.asText());
+            if (text != null && text.length() > textLimit) throw invalidPatch(field, "tối đa " + textLimit + " ký tự");
+            return text;
+        }
+        return switch (field) {
+            case "expectedValue" -> {
+                if (node.isNull()) yield BigDecimal.ZERO; // cột NOT NULL: xoá = 0
+                if (!node.isNumber()) throw invalidPatch(field, "phải là số hoặc null");
+                BigDecimal value = node.decimalValue();
+                if (value.signum() < 0 || value.compareTo(EXPECTED_VALUE_MAX) > 0) throw invalidPatch(field, "ngoài khoảng cho phép");
+                yield value.setScale(2, java.math.RoundingMode.HALF_UP);
+            }
+            case "nextFollowUpAt" -> {
+                if (node.isNull()) yield null;
+                if (!node.isTextual()) throw invalidPatch(field, "phải là ngày giờ ISO hoặc null");
+                try {
+                    yield LocalDateTime.parse(node.asText());
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw invalidPatch(field, "không phải ngày giờ ISO (yyyy-MM-ddTHH:mm)");
+                }
+            }
+            default -> throw new BusinessException("CRM_PATCH_UNKNOWN_FIELD", "Không sửa được trường \"" + field + "\" ở đây");
+        };
+    }
+
+    private static BusinessException invalidPatch(String field, String why) {
+        return new BusinessException("CRM_PATCH_INVALID", "Trường \"" + field + "\" " + why);
     }
 
     @Transactional
     public ContactDetail setTags(Integer id, Set<String> tags) {
         CrmContact c = require(id);
+        Set<String> wanted = normalizeTags(tags);
+        // Tag đồng ý do hệ thống giữ theo trạng thái đồng ý: thêm hay gỡ tay sẽ làm hai nơi nói hai điều khác nhau.
+        if (wanted.contains(CONSENT_TAG) != c.getTags().contains(CONSENT_TAG)) throw reservedTag();
         c.getTags().clear();
-        tags.stream().map(CrmContactService::normalizeTag).filter(t -> !t.isEmpty()).forEach(c.getTags()::add);
+        c.getTags().addAll(wanted);
         return toDetail(contactRepository.save(c));
     }
 
@@ -176,6 +252,7 @@ public class CrmContactService {
     public int bulkTags(List<Integer> contactIds, Set<String> add, Set<String> remove) {
         Set<String> toAdd = normalizeTags(add);
         Set<String> toRemove = normalizeTags(remove);
+        if (toAdd.contains(CONSENT_TAG) || toRemove.contains(CONSENT_TAG)) throw reservedTag();
         if (toAdd.isEmpty() && toRemove.isEmpty()) {
             throw new BusinessException("CRM_TAGS_REQUIRED", "Chọn ít nhất một tag để thêm hoặc gỡ");
         }
@@ -186,6 +263,11 @@ public class CrmContactService {
         }
         contactRepository.saveAll(contacts);
         return contacts.size();
+    }
+
+    private static BusinessException reservedTag() {
+        return new BusinessException("CRM_TAG_RESERVED",
+                "Tag \"" + CONSENT_TAG + "\" do hệ thống quản lý theo trạng thái đồng ý. Hãy đổi ở mục Đồng ý nhận thư");
     }
 
     private static Set<String> normalizeTags(Set<String> raw) {
@@ -264,6 +346,49 @@ public class CrmContactService {
         }
         c.setOwnerUserId(ownerUserId);
         return toDetail(contactRepository.save(c));
+    }
+
+    /**
+     * Ghi nhận đồng ý nhận thư marketing. Chỉ marketing/admin được ghi GRANTED vì đó là lời khẳng định pháp lý rằng
+     * khách đã đồng ý; sales vẫn ghi được việc khách rút lại đồng ý (WITHDRAWN) hay chưa đồng ý (NOT_GIVEN) vì đó là
+     * hướng an toàn. Khách đã huỷ đăng ký, bounce hoặc báo spam không thể được đặt lại GRANTED: phải để khách tự đăng
+     * ký lại, không phải nhân viên gõ tay.
+     */
+    @Transactional
+    public ContactDetail changeConsent(Integer id, ChangeConsent request, Integer actorUserId, boolean actorMayGrant) {
+        CrmContact c = require(id);
+        CrmConsent to = request.status();
+        String basis = trimOrNull(request.basis());
+        if (to == CrmConsent.GRANTED) {
+            if (!actorMayGrant) {
+                throw new ForbiddenException("Chỉ marketing hoặc admin được ghi nhận khách đã đồng ý nhận thư");
+            }
+            if (basis == null || basis.length() < MIN_CONSENT_BASIS) {
+                throw new BusinessException("CRM_CONSENT_BASIS_REQUIRED",
+                        "Cần ghi căn cứ khách đồng ý (ở đâu, khi nào, bằng cách nào), ít nhất " + MIN_CONSENT_BASIS + " ký tự");
+            }
+            if (c.isBlockedFromCampaigns()) {
+                throw new BusinessException("CRM_CONSENT_BLOCKED",
+                        "Khách đã huỷ đăng ký, bounce hoặc báo spam; chỉ khách tự đăng ký lại mới đồng ý nhận thư được");
+            }
+        }
+        CrmConsent from = c.getMarketingConsent();
+        applyConsent(c, to, basis, actorUserId);
+        // Căn cứ là văn bản người nhập về việc khách đồng ý như thế nào, không phải email/SĐT của khách.
+        auditService.record(CrmAuditService.CONSENT_CHANGE, actorUserId, id, null,
+                Map.of("from", from.name(), "to", to.name(), "basis", basis == null ? "" : basis));
+        return toDetail(contactRepository.save(c));
+    }
+
+    private static final int MIN_CONSENT_BASIS = 10;
+
+    private static void applyConsent(CrmContact c, CrmConsent status, String basis, Integer actorUserId) {
+        c.setMarketingConsent(status);
+        c.setConsentBasis(basis);
+        c.setConsentAt(LocalDateTime.now());
+        c.setConsentByUserId(actorUserId);
+        if (status == CrmConsent.GRANTED) c.getTags().remove(CONSENT_TAG);
+        else c.getTags().add(CONSENT_TAG);
     }
 
     /** Huỷ đăng ký không rõ chiến dịch nào (link đời cũ, hoặc nhân viên huỷ hộ): ghi vào thư chiến dịch gần nhất. */
@@ -363,7 +488,8 @@ public class CrmContactService {
                 maskPhone(c.getPhone()), c.getProvince(), c.getCountry(), c.getSource(), c.getPartnerId(),
                 c.getConsentNote(), c.getOwnerUserId(), c.getStage(), c.getLostReason(), c.getExpectedValue(),
                 c.getScore(), c.getNextFollowUpAt(), c.getLastActivityAt(), c.getUnsubscribedAt(), c.getBouncedAt(),
-                c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()));
+                c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()),
+                c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt());
     }
 
     /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */
@@ -399,6 +525,10 @@ public class CrmContactService {
         if (s == null) return null;
         String t = s.trim();
         return t.isEmpty() ? null : t;
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        return a != null && !a.isBlank() ? a : b;
     }
 
     private static boolean isBlank(String s) {

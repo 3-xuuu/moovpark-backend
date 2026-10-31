@@ -80,6 +80,16 @@ class CrmFlowIT {
         return UUID.randomUUID().toString().substring(0, 8);
     }
 
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
+    private void patch(CrmContact c, String json) {
+        try {
+            contactService.patch(c.getId(), objectMapper.readTree(json));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException(e);
+        }
+    }
+
     private User salesUser() {
         return userRepository.save(User.builder()
                 .username("crm-sales-" + uid() + "@test.local").email("crm-sales-" + uid() + "@test.local")
@@ -415,8 +425,7 @@ class CrmFlowIT {
         User sales = salesUser();
 
         CrmContact a = newContact(freshEmail());
-        contactService.update(a.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact(
-                "Alpha " + uid(), "Lan", null, province, "VN"));
+        patch(a, "{\"centerName\":\"Alpha " + uid() + "\",\"contactName\":\"Lan\",\"province\":\"" + province + "\",\"country\":\"VN\"}");
         contactService.setTags(a.getId(), Set.of(tag.toUpperCase()));
         contactService.assignOwner(a.getId(), new AssignOwner(sales.getId()));
         contactService.changeStage(a.getId(), new ChangeStage(CrmStage.DEMO, null), sales.getId());
@@ -425,12 +434,10 @@ class CrmFlowIT {
         contactRepository.save(stored);
 
         CrmContact b = newContact(freshEmail());
-        contactService.update(b.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact(
-                "Beta " + uid(), "Mai", null, province, "VN"));
+        patch(b, "{\"centerName\":\"Beta " + uid() + "\",\"contactName\":\"Mai\",\"province\":\"" + province + "\",\"country\":\"VN\"}");
 
         CrmContact c = newContact(freshEmail());
-        contactService.update(c.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact(
-                "Gamma100%_" + uid(), "Hoa", null, province, "VN"));
+        patch(c, "{\"centerName\":\"Gamma100%_" + uid() + "\",\"contactName\":\"Hoa\",\"province\":\"" + province + "\",\"country\":\"VN\"}");
 
         java.util.function.Function<CrmContactService.Filter, Set<Integer>> ids = f ->
                 contactService.search(f, 0, 100).items().stream()

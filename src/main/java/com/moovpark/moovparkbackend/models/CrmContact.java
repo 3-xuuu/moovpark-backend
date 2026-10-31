@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.utils.EncryptedStringConverter;
@@ -82,6 +83,24 @@ public class CrmContact {
     @Column(name = "consent_note", length = 500)
     private String consentNote;
 
+    /**
+     * Đồng ý nhận thư MARKETING (chiến dịch). Thư 1-1 do nhân viên chủ động viết không cần đồng ý này. Chỉ GRANTED mới
+     * vào chiến dịch. Đổi qua {@code CrmContactService#changeConsent} để có căn cứ và nhật ký.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "marketing_consent", nullable = false, length = 20)
+    @Builder.Default
+    private CrmConsent marketingConsent = CrmConsent.NOT_GIVEN;
+
+    @Column(name = "consent_basis", length = 500)
+    private String consentBasis;
+
+    @Column(name = "consent_at")
+    private LocalDateTime consentAt;
+
+    @Column(name = "consent_by_user_id")
+    private Integer consentByUserId;
+
     /** Sales phụ trách. NULL = chưa gán. Mọi nhân viên CRM vẫn thấy khách này. */
     @Column(name = "owner_user_id")
     private Integer ownerUserId;
@@ -134,9 +153,17 @@ public class CrmContact {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    /** Có được gửi thư hàng loạt cho khách này không. Thư 1-1 do nhân viên chủ động vẫn cho phép. */
+    /**
+     * Có được gửi thư hàng loạt cho khách này không: không bị chặn (huỷ đăng ký, bounce, báo spam) VÀ có đồng ý.
+     * Thư 1-1 do nhân viên chủ động vẫn cho phép.
+     */
     public boolean canReceiveCampaign() {
-        return unsubscribedAt == null && bouncedAt == null && complainedAt == null;
+        return !isBlockedFromCampaigns() && marketingConsent == CrmConsent.GRANTED;
+    }
+
+    /** Ba mốc chặn cứng, không phụ thuộc đồng ý. */
+    public boolean isBlockedFromCampaigns() {
+        return unsubscribedAt != null || bouncedAt != null || complainedAt != null;
     }
 
     @PrePersist

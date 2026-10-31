@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.dto.response;
 import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -35,7 +36,14 @@ public final class CrmResponses {
             Integer ownerUserId, CrmStage stage, String lostReason, BigDecimal expectedValue, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt,
             LocalDateTime unsubscribedAt, LocalDateTime bouncedAt, LocalDateTime complainedAt,
-            LocalDateTime createdAt, Set<String> tags) {}
+            LocalDateTime createdAt, Set<String> tags,
+            CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt) {}
+
+    /**
+     * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ
+     * chữ số kèm mã nước (không dấu +), null nếu số không chuẩn hoá được; {@code telUri} và {@code zaloUri} dựng từ nó.
+     */
+    public record RevealedContact(String email, String phone, String phoneE164, String telUri, String zaloUri) {}
 
     /**
      * Một dòng của dòng thời gian khách. {@code kind}: MESSAGE_OUT, MESSAGE_IN, NOTE, STAGE, TASK.
