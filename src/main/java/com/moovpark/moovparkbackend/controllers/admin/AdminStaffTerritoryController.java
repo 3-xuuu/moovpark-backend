@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.StaffTerritory;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -15,12 +16,16 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Quản lý lãnh thổ nhân sự (sales + accountant) — mỗi người ↔ multi quốc gia — chỉ
+ * Quản lý lãnh thổ nhân sự (sales + accountant + marketing) — mỗi người ↔ multi quốc gia — chỉ
  * SYSTEM_ADMIN. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P1.
+ *
+ * <p>Marketing chỉ được lưu vùng ở bước này; CRM mới dùng vùng đó để giới hạn dữ liệu từ Phase A
+ * (docs/CRM_EMAIL_PLAN.md).</p>
  */
 @RestController
 @RequestMapping("/api/admin/staff-territories")
@@ -28,7 +33,13 @@ import java.util.Set;
 @PreAuthorize("hasRole('SYSTEM_ADMIN')")
 public class AdminStaffTerritoryController {
 
-    private static final Set<String> ALLOWED_ROLES = Set.of("SYSTEM_SALES", "SYSTEM_ACCOUNTANT");
+    private static final Set<String> ALLOWED_ROLES = Set.of("SYSTEM_SALES", "SYSTEM_ACCOUNTANT", "SYSTEM_MARKETING");
+
+    /**
+     * Mã nước hợp lệ (ISO 3166-1 alpha-2). WHY kiểm: country là chữ tự do, gõ "VNM" hay "XX" sẽ tạo vùng không
+     * khớp khách nào mà không báo lỗi, dẫn tới lead không bao giờ được chia cho người đó.
+     */
+    private static final Set<String> ISO_COUNTRIES = Set.of(Locale.getISOCountries());
 
     private final StaffTerritoryRepository territoryRepository;
     private final UserRepository userRepository;
@@ -60,14 +71,21 @@ public class AdminStaffTerritoryController {
     public ResponseEntity<?> add(@jakarta.validation.Valid @RequestBody AddTerritoryRequest request) {
         String role = request.role().trim().toUpperCase();
         if (!ALLOWED_ROLES.contains(role)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid role."));
+            throw new BusinessException("TERRITORY_ROLE_INVALID", "Invalid role.");
+        }
+        String country = request.country().trim().toUpperCase();
+        if (!ISO_COUNTRIES.contains(country)) {
+            throw new BusinessException("TERRITORY_COUNTRY_INVALID", "Country must be an ISO 3166-1 alpha-2 code, e.g. VN.");
         }
         User staff = userRepository.findById(Math.toIntExact(request.userId())).orElse(null);
         UserRole requiredRole = UserRole.valueOf(role);
         if (staff == null || !staff.getRoles().contains(requiredRole)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "This account does not have the role " + role + "."));
+            throw new BusinessException("TERRITORY_ROLE_MISSING", "This account does not have the role " + role + ".");
         }
-        String country = request.country().trim().toUpperCase();
+        // Tài khoản đã khoá không nhận được lead: gán vùng cho họ chỉ làm routing chọn nhầm người.
+        if (!staff.isEnabled()) {
+            throw new BusinessException("TERRITORY_USER_LOCKED", "This account is locked.");
+        }
         if (territoryRepository.existsByUserIdAndCountryAndRole(request.userId(), country, role)) {
             return ResponseEntity.ok(Map.of("success", true));
         }
