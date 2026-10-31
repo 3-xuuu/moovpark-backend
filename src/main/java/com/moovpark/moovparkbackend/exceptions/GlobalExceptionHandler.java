@@ -2,8 +2,8 @@ package com.moovpark.moovparkbackend.exceptions;
 
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
-import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
+import com.moovpark.moovparkbackend.utils.SqlConstraints;
 import org.springframework.beans.ConversionNotSupportedException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -126,6 +126,17 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    @ExceptionHandler(ConflictException.class)
+    public ProblemDetail handleConflictException(ConflictException ex) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problemDetail.setTitle("Data Conflict");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/conflict"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", ex.getMessage());
+        problemDetail.setProperty("errorCode", ex.getErrorCode());
+        return problemDetail;
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
@@ -136,8 +147,6 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
-    /** SQLState chuẩn SQL (lớp 23) — chỉ mã này là "người dùng đến sau", các mã khác là bug. */
-    private static final String SQLSTATE_UNIQUE_VIOLATION = "23505";
     private static final String CONSTRAINT_USERS_EMAIL_HASH = "uq_users_email_hash";
     private static final String CONSTRAINT_USERS_USERNAME_HASH = "uq_users_username_hash";
 
@@ -169,13 +178,13 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
-        SQLException sql = findSqlException(ex);
-        if (sql == null || !SQLSTATE_UNIQUE_VIOLATION.equals(sql.getSQLState())) {
+        SQLException sql = SqlConstraints.findSqlException(ex);
+        if (sql == null || !SqlConstraints.SQLSTATE_UNIQUE_VIOLATION.equals(sql.getSQLState())) {
             // FK / NOT NULL / CHECK / không phải lỗi SQL: đúng đường cũ — 500 + stack trace.
             return handleGlobalException(ex);
         }
 
-        String constraint = constraintNameOf(sql);
+        String constraint = SqlConstraints.constraintNameOf(sql);
         String message;
         if (CONSTRAINT_USERS_EMAIL_HASH.equals(constraint)) {
             message = "Email already exists.";
@@ -193,32 +202,6 @@ public class GlobalExceptionHandler {
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", message);
         return problemDetail;
-    }
-
-    /**
-     * {@link SQLException} đầu tiên trong chuỗi cause (Spring → Hibernate
-     * ConstraintViolationException → PSQLException). Có chặn vòng lặp — một số exception
-     * trả chính nó làm cause.
-     */
-    private static SQLException findSqlException(Throwable ex) {
-        Throwable current = ex;
-        for (int depth = 0; current != null && depth < 32; depth++) {
-            if (current instanceof SQLException sqlException) {
-                return sqlException;
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-            current = current.getCause();
-        }
-        return null;
-    }
-
-    private static String constraintNameOf(SQLException sql) {
-        if (sql instanceof PSQLException psql && psql.getServerErrorMessage() != null) {
-            return psql.getServerErrorMessage().getConstraint();
-        }
-        return null;
     }
 
     @ExceptionHandler(IllegalStateException.class)

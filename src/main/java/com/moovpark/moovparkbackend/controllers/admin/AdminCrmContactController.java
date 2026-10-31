@@ -166,7 +166,7 @@ public class AdminCrmContactController {
     @PreAuthorize(SALES)
     @PatchMapping("/contacts/{id}/owner")
     public ResponseEntity<ContactDetail> assignOwner(@PathVariable Integer id, @RequestBody AssignOwner request) {
-        return ResponseEntity.ok(contactService.assignOwner(id, request.ownerUserId()));
+        return ResponseEntity.ok(contactService.assignOwner(id, request));
     }
 
     @Operation(summary = "[CRM] Dòng thời gian: thư, ghi chú, đổi giai đoạn, việc")

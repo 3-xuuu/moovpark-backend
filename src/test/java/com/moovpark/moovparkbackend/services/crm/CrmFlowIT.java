@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
@@ -417,7 +418,7 @@ class CrmFlowIT {
         contactService.update(a.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact(
                 "Alpha " + uid(), "Lan", null, province, "VN"));
         contactService.setTags(a.getId(), Set.of(tag.toUpperCase()));
-        contactService.assignOwner(a.getId(), sales.getId());
+        contactService.assignOwner(a.getId(), new AssignOwner(sales.getId()));
         contactService.changeStage(a.getId(), new ChangeStage(CrmStage.DEMO, null), sales.getId());
         CrmContact stored = contactRepository.findById(a.getId()).orElseThrow();
         stored.setScore(50);
@@ -553,8 +554,8 @@ class CrmFlowIT {
         CrmContact future = newContact(freshEmail());
         CrmContact won = newContact(freshEmail());
         CrmContact notMine = newContact(freshEmail());
-        for (CrmContact c : new CrmContact[]{due, future, won}) contactService.assignOwner(c.getId(), sales.getId());
-        contactService.assignOwner(notMine.getId(), other.getId());
+        for (CrmContact c : new CrmContact[]{due, future, won}) contactService.assignOwner(c.getId(), new AssignOwner(sales.getId()));
+        contactService.assignOwner(notMine.getId(), new AssignOwner(other.getId()));
         due = setFollowUp(due, LocalDateTime.now().minusDays(2));
         future = setFollowUp(future, LocalDateTime.now().plusDays(2));
         won = setFollowUp(won, LocalDateTime.now().minusDays(1));
@@ -583,7 +584,7 @@ class CrmFlowIT {
         CrmContact second = newContact(freshEmail());
         CrmContact third = newContact(freshEmail());
         for (CrmContact contact : new CrmContact[]{first, second, third}) {
-            contactService.assignOwner(contact.getId(), sales.getId());
+            contactService.assignOwner(contact.getId(), new AssignOwner(sales.getId()));
             setFollowUp(contact, dueAt);
         }
 

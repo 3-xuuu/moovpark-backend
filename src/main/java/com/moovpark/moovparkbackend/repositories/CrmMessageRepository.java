@@ -195,4 +195,33 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
               AND c.id IN (SELECT m.contactId FROM CrmMessage m WHERE m.campaignId = :campaignId)
             """)
     long countUnsubscribedAmong(@Param("campaignId") Integer campaignId);
+
+    // ───────── UPDATE có mục tiêu cho webhook ─────────
+    // Webhook không được lưu cả entity: outbox có thể đang ghi trạng thái gửi cho cùng thư, và webhook lặp/sai thứ tự
+    // phải cho cùng kết quả. Mỗi hàm chỉ đổi đúng một cột (hoặc trạng thái) và chỉ khi điều kiện còn đúng.
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED
+            WHERE m.id = :id AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT
+            """)
+    int markDelivered(@Param("id") Integer id);
+
+    /** Bounced / complained / failed ghi đè trạng thái cũ vô điều kiện: trạng thái xấu không bị trạng thái tốt đến muộn ghi đè. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.status = :status WHERE m.id = :id")
+    int overwriteStatus(@Param("id") Integer id, @Param("status") CrmMessageStatus status);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.openedAt = :at WHERE m.id = :id AND m.openedAt IS NULL")
+    int markOpened(@Param("id") Integer id, @Param("at") LocalDateTime at);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.clickedAt = :at WHERE m.id = :id AND m.clickedAt IS NULL")
+    int markClicked(@Param("id") Integer id, @Param("at") LocalDateTime at);
+
+    /** Message-ID do máy chủ gửi cấp, chỉ biết sau khi gửi; lưu một lần để ghép In-Reply-To khi khách trả lời. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.messageId = :messageId WHERE m.id = :id AND m.messageId IS NULL")
+    int adoptMessageId(@Param("id") Integer id, @Param("messageId") String messageId);
 }

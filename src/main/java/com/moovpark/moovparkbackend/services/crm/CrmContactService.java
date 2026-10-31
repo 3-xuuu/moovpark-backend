@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.crm;
 
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact;
@@ -7,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmStageEvent;
@@ -197,11 +199,27 @@ public class CrmContactService {
         if (to == CrmStage.LOST && reason == null) {
             throw new BusinessException("CRM_LOST_REASON_REQUIRED", "Chuyển sang Mất phải ghi lý do");
         }
+        // Lý do mất chỉ có nghĩa khi đang ở LOST; mở lại khách thì xoá để không hiện lý do cũ.
+        String lostReason = to == CrmStage.LOST ? reason : null;
+
+        CrmStage expected = request.expectedStage();
+        if (expected != null) {
+            // WHY một UPDATE có điều kiện chứ không so sánh trong bộ nhớ rồi ghi: hai người kéo cùng một thẻ cùng lúc
+            // đều đọc thấy giai đoạn cũ; chỉ UPDATE có điều kiện mới cho đúng một người thắng.
+            if (contactRepository.changeStageIfCurrent(id, expected, to, lostReason, LocalDateTime.now()) == 0) {
+                throw new ConflictException("CRM_CONFLICT", "Khách vừa được người khác chuyển giai đoạn. Hãy tải lại rồi thử lại");
+            }
+            if (to != expected) {
+                stageEventRepository.save(CrmStageEvent.builder()
+                        .contactId(id).fromStage(expected).toStage(to).actorUserId(actorUserId).build());
+            }
+            return toDetail(require(id)); // UPDATE đã xoá persistence context: đọc lại bản mới
+        }
+
         if (to != c.getStage()) {
             recordStage(c, to, actorUserId);
         }
-        // Lý do mất chỉ có nghĩa khi đang ở LOST; mở lại khách thì xoá để không hiện lý do cũ.
-        c.setLostReason(to == CrmStage.LOST ? reason : null);
+        c.setLostReason(lostReason);
         return toDetail(contactRepository.save(c));
     }
 
@@ -217,8 +235,9 @@ public class CrmContactService {
     }
 
     @Transactional
-    public ContactDetail assignOwner(Integer id, Integer ownerUserId) {
+    public ContactDetail assignOwner(Integer id, AssignOwner request) {
         CrmContact c = require(id);
+        Integer ownerUserId = request.ownerUserId();
         if (ownerUserId != null) {
             User owner = userRepository.findById(ownerUserId)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng " + ownerUserId));
@@ -228,6 +247,19 @@ public class CrmContactService {
                 throw new BusinessException("CRM_OWNER_INVALID", "Người phụ trách phải là sales hệ thống đang hoạt động");
             }
         }
+
+        boolean expectUnassigned = Boolean.TRUE.equals(request.expectUnassigned());
+        if (request.expectedOwnerUserId() != null || expectUnassigned) {
+            // Cùng lý do với changeStage: so sánh và ghi phải là một câu UPDATE.
+            LocalDateTime now = LocalDateTime.now();
+            int changed = expectUnassigned
+                    ? contactRepository.assignOwnerIfUnassigned(id, ownerUserId, now)
+                    : contactRepository.assignOwnerIfCurrent(id, request.expectedOwnerUserId(), ownerUserId, now);
+            if (changed == 0) {
+                throw new ConflictException("CRM_CONFLICT", "Người phụ trách vừa được đổi. Hãy tải lại rồi thử lại");
+            }
+            return toDetail(require(id));
+        }
         c.setOwnerUserId(ownerUserId);
         return toDetail(contactRepository.save(c));
     }
@@ -235,11 +267,8 @@ public class CrmContactService {
     /** Khách tự huỷ đăng ký nhận chiến dịch. Idempotent: bấm lại không đổi mốc đã ghi. */
     @Transactional
     public void unsubscribe(Integer id) {
-        CrmContact c = require(id);
-        if (c.getUnsubscribedAt() == null) {
-            c.setUnsubscribedAt(LocalDateTime.now());
-            contactRepository.save(c);
-        }
+        require(id); // 404 nếu không có
+        contactRepository.markUnsubscribed(id, LocalDateTime.now());
     }
 
     private void recordStage(CrmContact c, CrmStage to, Integer actorUserId) {

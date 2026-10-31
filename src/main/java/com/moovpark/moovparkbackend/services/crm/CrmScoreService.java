@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+
 /**
  * Điểm tiềm năng của khách, TÍNH LẠI từ dữ liệu mỗi lần thay vì cộng dồn từng sự kiện.
  *
@@ -43,7 +45,16 @@ public class CrmScoreService {
 
     /** Tính lại và lưu điểm. Gọi trong transaction của người gọi. */
     public int recompute(CrmContact contact) {
-        Integer id = contact.getId();
+        int score = recompute(contact.getId());
+        contact.setScore(score);
+        return score;
+    }
+
+    /**
+     * WHY một UPDATE có mục tiêu thay vì lưu cả entity: điểm do webhook/thư đến tính lại ở nền; lưu entity sẽ ghi đè
+     * cả giai đoạn và người phụ trách mà sales vừa đổi trong lúc đó.
+     */
+    public int recompute(Integer id) {
         long opens = messageRepository.countByContactIdAndDirectionAndOpenedAtIsNotNull(id, CrmMessageDirection.OUT);
         long clicks = messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);
         long forms = messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, FORM_SENDER);
@@ -52,10 +63,7 @@ public class CrmScoreService {
 
         int score = (int) (Math.min(opens, OPEN_POINTS_CAP) * OPEN_POINTS
                 + clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);
-        if (score != contact.getScore()) {
-            contact.setScore(score);
-            contactRepository.save(contact);
-        }
+        contactRepository.updateScore(id, score, LocalDateTime.now());
         return score;
     }
 }

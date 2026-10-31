@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Nationalized;
 
 import java.time.LocalDateTime;
@@ -14,6 +15,9 @@ import java.time.LocalDateTime;
  * <p>WHY {@code providerId} UNIQUE: id Resend trả về khi gửi, dùng để ghép webhook về đúng thư.
  * {@code replyToken} nằm trong địa chỉ {@code r+<token>@reply.moovpark.com} để thư trả lời tự tìm về đúng khách.</p>
  */
+// WHY DynamicUpdate: outbox ghi trạng thái gửi còn webhook ghi mở/bấm/bounce cho cùng một thư; chỉ ghi cột đã đổi để
+// hai bên không xoá kết quả của nhau.
+@DynamicUpdate
 @Entity
 @Table(name = "crm_messages")
 @Getter

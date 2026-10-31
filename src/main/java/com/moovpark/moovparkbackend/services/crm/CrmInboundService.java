@@ -147,9 +147,9 @@ public class CrmInboundService {
                 .sentAt(now)
                 .build());
 
-        contact.setLastActivityAt(now);
-        contactRepository.save(contact);
-        scoreService.recompute(contact);
+        // UPDATE có mục tiêu: lưu cả entity sẽ ghi đè giai đoạn/người phụ trách mà sales vừa đổi.
+        contactRepository.touchActivity(contact.getId(), now, now);
+        scoreService.recompute(contact.getId());
 
         // Chỉ lưu dấu vết tối thiểu: payload gốc chứa địa chỉ email người gửi/nhận (dữ liệu cá nhân).
         eventRepository.save(CrmEvent.builder()

@@ -51,10 +51,29 @@ public final class CrmRequests {
     public record ChangeStage(
             @NotNull CrmStage stage,
             /** Bắt buộc khi stage = LOST. */
-            @Size(max = 500) String lostReason) {}
+            @Size(max = 500) String lostReason,
+            /**
+             * Tuỳ chọn. Giai đoạn client đang thấy: nếu khách đã ở giai đoạn khác (người khác vừa kéo thẻ) thì trả 409
+             * CRM_CONFLICT thay vì ghi đè lặng lẽ. Vắng = không kiểm tra.
+             */
+            CrmStage expectedStage) {
 
-    /** ownerUserId null = bỏ gán. */
-    public record AssignOwner(Integer ownerUserId) {}
+        public ChangeStage(CrmStage stage, String lostReason) {
+            this(stage, lostReason, null);
+        }
+    }
+
+    /**
+     * ownerUserId null = bỏ gán. {@code expectedOwnerUserId} / {@code expectUnassigned} (tuỳ chọn, chọn một) là người
+     * phụ trách client đang thấy; khác với hiện tại thì trả 409 CRM_CONFLICT. Cần cờ riêng cho "đang chưa gán" vì JSON
+     * không phân biệt được null với vắng mặt trong record.
+     */
+    public record AssignOwner(Integer ownerUserId, Integer expectedOwnerUserId, Boolean expectUnassigned) {
+
+        public AssignOwner(Integer ownerUserId) {
+            this(ownerUserId, null, null);
+        }
+    }
 
     public record AddNote(
             @NotNull CrmNoteType type,

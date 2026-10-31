@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.utils.EncryptedStringConverter;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Nationalized;
 
 import java.math.BigDecimal;
@@ -23,6 +24,10 @@ import java.util.Set;
  * <p>WHY email mã hoá + {@link #emailHash}: giống {@code leads}/{@code partners} — email không nằm plaintext
  * trong DB; tra cứu và chống trùng đi qua blind index (exact match, không tìm theo chuỗi con).</p>
  */
+// WHY DynamicUpdate: mặc định Hibernate ghi TẤT CẢ cột khi lưu một khách. Một luồng đọc khách, làm việc lâu rồi lưu sẽ
+// ghi đè cả những cột luồng khác vừa đổi (webhook ghi bounced_at, sales đổi giai đoạn). Chỉ ghi cột đã đổi thì hai việc
+// khác cột không đè nhau. Các luồng không sở hữu cột (webhook, thư đến, điểm) còn dùng UPDATE có mục tiêu ở repository.
+@DynamicUpdate
 @Entity
 @Table(name = "crm_contacts")
 @Getter
