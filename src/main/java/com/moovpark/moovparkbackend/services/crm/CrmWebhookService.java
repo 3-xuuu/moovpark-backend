@@ -168,11 +168,17 @@ public class CrmWebhookService {
         // WHY UPDATE có mục tiêu thay vì sửa entity rồi save: outbox và sales có thể đang ghi cùng thư/khách; lưu cả
         // entity sẽ ghi đè kết quả của họ bằng bản đọc cũ. Mỗi nhánh chỉ đổi đúng cột của sự kiện này.
         switch (type) {
-            case "email.delivered" -> messageRepository.markDelivered(messageId);
+            case "email.delivered" -> messageRepository.markDelivered(messageId, occurredAt);
+            case "email.delivery_delayed" -> messageRepository.markDelayed(messageId, occurredAt);
             case "email.bounced" -> {
                 // Loại bounce được lưu lại: cầu dao chỉ đếm bounce vĩnh viễn, hộp thư đầy tạm thời không làm hỏng uy tín.
-                String bounceType = normalizeBounceType(data.path("bounce").path("type").asText(""));
-                messageRepository.markBounced(messageId, bounceType);
+                JsonNode bounce = data.path("bounce");
+                String bounceType = normalizeBounceType(bounce.path("type").asText(""));
+                String subType = limit(bounce.path("subType").asText(null), SUBTYPE_MAX);
+                // Lý do chi tiết để báo cáo chiến dịch nói được "vì sao chưa nhận" (hộp thư không tồn tại, đầy, bị chặn...).
+                String detail = bounceDetail(bounce);
+                String reason = CrmDeliveryReasonClassifier.forBounce(bounceType, subType, detail);
+                messageRepository.markBounced(messageId, bounceType, subType, reason, detail, occurredAt);
                 // Chỉ bounce vĩnh viễn (hộp thư không tồn tại) mới chặn khách; hộp thư đầy tạm thời thì không.
                 if (BOUNCE_PERMANENT.equals(bounceType)) {
                     contactRepository.markBounced(contactId, occurredAt);
@@ -181,14 +187,20 @@ public class CrmWebhookService {
             case "email.suppressed" -> {
                 // Resend từ chối gửi vì địa chỉ nằm trong danh sách chặn của chính họ (thư chưa tới nhà cung cấp hộp
                 // thư nên không tính vào tỷ lệ bounce vĩnh viễn, nhưng khách vẫn bị chặn).
-                messageRepository.markBounced(messageId, "Suppressed");
+                messageRepository.markBounced(messageId, "Suppressed", null, CrmDeliveryReasonClassifier.SUPPRESSED,
+                        "Địa chỉ nằm trong danh sách chặn của nhà cung cấp gửi thư", occurredAt);
                 contactRepository.markBounced(contactId, occurredAt);
             }
             case "email.complained" -> {
-                messageRepository.markComplained(messageId);
+                messageRepository.markComplained(messageId, occurredAt);
                 contactRepository.markComplained(contactId, occurredAt);
             }
-            case "email.failed" -> messageRepository.markFailed(messageId);
+            case "email.failed" -> {
+                // Trước đây thư lỗi mất luôn lý do. Resend báo lý do ở data.failed.reason (ví dụ reached_daily_quota).
+                String failedReason = data.path("failed").path("reason").asText(null);
+                messageRepository.markFailed(messageId, occurredAt, CrmDeliveryReasonClassifier.forFailed(failedReason),
+                        limit(redactEmails(failedReason), DETAIL_MAX));
+            }
             case "email.opened" -> messageRepository.markOpened(messageId, occurredAt);
             case "email.clicked" -> recordClick(messageId, data.path("click").path("link").asText(null), occurredAt);
             default -> {
@@ -207,6 +219,40 @@ public class CrmWebhookService {
     }
 
     private static final String BOUNCE_PERMANENT = "Permanent";
+    private static final int SUBTYPE_MAX = 40;
+    private static final int DETAIL_MAX = 500;
+    /** Địa chỉ email trong chữ của nhà cung cấp hộp thư (họ hay nhắc lại địa chỉ bị từ chối). */
+    private static final java.util.regex.Pattern EMAIL_IN_TEXT = java.util.regex.Pattern.compile("[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+");
+
+    /**
+     * Chữ chẩn đoán của bounce: câu {@code message} cộng các đoạn {@code diagnosticCode} (Resend có thể trả mảng chuỗi SMTP).
+     * Che địa chỉ email: chữ này hiện cho người vận hành và không được làm lộ email đã mã hoá ở nơi khác.
+     */
+    static String bounceDetail(JsonNode bounce) {
+        StringBuilder sb = new StringBuilder();
+        String message = bounce.path("message").asText(null);
+        if (message != null && !message.isBlank()) sb.append(message.trim());
+        JsonNode diagnostic = bounce.path("diagnosticCode");
+        if (diagnostic.isArray()) {
+            for (JsonNode part : diagnostic) {
+                String text = part.asText("").trim();
+                if (!text.isEmpty()) sb.append(sb.length() > 0 ? " | " : "").append(text);
+            }
+        } else if (diagnostic.isTextual() && !diagnostic.asText().isBlank()) {
+            sb.append(sb.length() > 0 ? " | " : "").append(diagnostic.asText().trim());
+        }
+        return sb.length() == 0 ? null : limit(redactEmails(sb.toString()), DETAIL_MAX);
+    }
+
+    static String redactEmails(String text) {
+        return text == null ? null : EMAIL_IN_TEXT.matcher(text).replaceAll("***@***");
+    }
+
+    private static String limit(String text, int max) {
+        if (text == null || text.isBlank()) return null;
+        String t = text.trim();
+        return t.length() > max ? t.substring(0, max) : t;
+    }
 
     private static String normalizeBounceType(String raw) {
         if ("permanent".equalsIgnoreCase(raw)) return BOUNCE_PERMANENT;

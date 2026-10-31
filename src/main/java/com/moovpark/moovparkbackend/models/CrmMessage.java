@@ -111,6 +111,32 @@ public class CrmMessage {
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
 
+    // Mốc thời gian từng bước gửi (V104_12): báo cáo chiến dịch đọc thẳng từ đây thay vì lục nhật ký sự kiện.
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
+    @Column(name = "delayed_at")
+    private LocalDateTime delayedAt;
+    @Column(name = "bounced_at")
+    private LocalDateTime bouncedAt;
+    @Column(name = "complained_at")
+    private LocalDateTime complainedAt;
+    @Column(name = "failed_at")
+    private LocalDateTime failedAt;
+    /** Lúc khách trả lời thư này; thư tự động (vắng mặt) không tính. */
+    @Column(name = "replied_at")
+    private LocalDateTime repliedAt;
+    /** Mã lý do không nhận được, xem {@link com.moovpark.moovparkbackend.services.crm.CrmDeliveryReasonClassifier}. */
+    @Column(name = "reason_code", length = 40)
+    private String reasonCode;
+    @Column(name = "bounce_subtype", length = 40)
+    private String bounceSubtype;
+    /** Câu chữ nhà cung cấp trả về, đã che email. Chỉ để tra, không dùng để phân loại. */
+    @Column(name = "provider_detail", length = 500)
+    private String providerDetail;
+    /** Phần sau @ của người nhận; email mã hoá nên ghi sẵn lúc xếp hàng để báo cáo nhóm theo domain được. */
+    @Column(name = "recipient_domain", length = 255)
+    private String recipientDomain;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

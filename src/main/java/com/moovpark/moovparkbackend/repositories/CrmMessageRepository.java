@@ -183,10 +183,28 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED,
+                   m.deliveredAt = :at
             WHERE m.id = :id AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT
             """)
-    int markDelivered(@Param("id") Integer id);
+    int markDelivered(@Param("id") Integer id, @Param("at") LocalDateTime at);
+
+    /**
+     * Resend báo thư bị trễ (nhà cung cấp hộp thư chưa nhận, Resend thử lại tới 14 giờ rồi mới bounce). Chỉ ghi mốc, không
+     * đổi trạng thái: thư vẫn là SENT. Chỉ khi thư chưa có kết quả nào, để sự kiện đến muộn không đè lên DELIVERED.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.delayedAt = :at
+            WHERE m.id = :id AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT
+              AND m.delayedAt IS NULL
+            """)
+    int markDelayed(@Param("id") Integer id, @Param("at") LocalDateTime at);
+
+    /** Khách trả lời thư này (chỉ lần đầu). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.repliedAt = :at WHERE m.id = :id AND m.repliedAt IS NULL")
+    int markReplied(@Param("id") Integer id, @Param("at") LocalDateTime at);
 
     /**
      * Khiếu nại spam là trạng thái xấu nhất nên ghi vô điều kiện. Các trạng thái xấu KHÁC không được đè lên nó:
@@ -194,18 +212,24 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
      * làm khiếu nại tụt khỏi tỷ lệ và cầu dao có thể đóng dù thật sự có người báo spam.
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED WHERE m.id = :id")
-    int markComplained(@Param("id") Integer id);
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED,
+                   m.complainedAt = :at
+            WHERE m.id = :id
+            """)
+    int markComplained(@Param("id") Integer id, @Param("at") LocalDateTime at);
 
     /** Thư không gửi được (phía nhà cung cấp). Không đè lên BOUNCED hay COMPLAINED: hai trạng thái đó nói nhiều hơn. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED,
+                   m.failedAt = :at, m.reasonCode = :reason, m.providerDetail = :detail
             WHERE m.id = :id
               AND m.status NOT IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
                                    com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED)
             """)
-    int markFailed(@Param("id") Integer id);
+    int markFailed(@Param("id") Integer id, @Param("at") LocalDateTime at, @Param("reason") String reason,
+                   @Param("detail") String detail);
 
     /**
      * Bounce, kèm loại bounce để cầu dao chỉ đếm bounce vĩnh viễn. Không đè lên COMPLAINED (xem {@link #markComplained});
@@ -214,11 +238,13 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
-                   m.bounceType = :bounceType
+                   m.bounceType = :bounceType, m.bounceSubtype = :subType, m.reasonCode = :reason,
+                   m.providerDetail = :detail, m.bouncedAt = :at
             WHERE m.id = :id
               AND m.status <> com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED
             """)
-    int markBounced(@Param("id") Integer id, @Param("bounceType") String bounceType);
+    int markBounced(@Param("id") Integer id, @Param("bounceType") String bounceType, @Param("subType") String subType,
+                    @Param("reason") String reason, @Param("detail") String detail, @Param("at") LocalDateTime at);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE CrmMessage m SET m.openedAt = :at WHERE m.id = :id AND m.openedAt IS NULL")

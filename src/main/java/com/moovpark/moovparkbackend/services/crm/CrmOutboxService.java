@@ -282,6 +282,7 @@ public class CrmOutboxService {
 
     private void fail(CrmMessage m, FailureCode code, String error) {
         m.setStatus(CrmMessageStatus.FAILED);
+        m.setFailedAt(LocalDateTime.now());
         m.setFailureCode(code.name());
         m.setLastError(truncate(error));
         m.setNextAttemptAt(null);

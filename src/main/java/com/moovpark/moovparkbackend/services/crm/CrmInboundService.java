@@ -147,6 +147,10 @@ public class CrmInboundService {
                 .sentAt(now)
                 .build());
 
+        // Ghi "đã trả lời" vào thư gốc để báo cáo chiến dịch đếm được số người trả lời. Thư tự động (vắng mặt) không phải trả lời.
+        if (!auto) {
+            originalOf(c, mail).ifPresent(original -> messageRepository.markReplied(original.getId(), now));
+        }
         // UPDATE có mục tiêu: lưu cả entity sẽ ghi đè giai đoạn/người phụ trách mà sales vừa đổi.
         contactRepository.touchActivity(contact.getId(), now, now);
         scoreService.recompute(contact.getId());
@@ -160,6 +164,19 @@ public class CrmInboundService {
     }
 
     // ───────────────────────── ghép khách ─────────────────────────
+
+    /** Thư gửi đi mà thư đến này trả lời: khớp theo token trong địa chỉ trả lời, rồi theo header In-Reply-To. */
+    private Optional<CrmMessage> originalOf(Candidate c, ReceivedMail mail) {
+        if (c.replyToken() != null) {
+            Optional<CrmMessage> byToken = messageRepository.findByReplyToken(c.replyToken());
+            if (byToken.isPresent()) return byToken;
+        }
+        String inReplyTo = header(mail, "in-reply-to");
+        if (inReplyTo != null) {
+            return messageRepository.findFirstByMessageIdAndDirection(inReplyTo.trim(), CrmMessageDirection.OUT);
+        }
+        return Optional.empty();
+    }
 
     private CrmContact resolveContact(Candidate c, ReceivedMail mail) {
         if (c.replyToken() != null) {

@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.models.CrmCampaign;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -26,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +53,12 @@ public class CrmCampaignService {
     public static final int MAX_RECIPIENTS = 5000;
     private static final int SAMPLE_SIZE = 5;
     private static final int LIST_LIMIT = 50;
+    /**
+     * Trần số khách không được gửi mà ta ghi lại từng người. Danh sách khách lớn + bộ lọc rỗng có thể khớp hàng trăm nghìn
+     * người không đủ điều kiện; con số tổng vẫn đúng (cột {@code excluded_count}), chỉ danh sách chi tiết bị cắt.
+     */
+    static final int MAX_RECORDED_EXCLUSIONS = 20_000;
+    private static final int EXCLUSION_BATCH = 500;
 
     private final CrmCampaignRepository campaignRepository;
     private final CrmContactRepository contactRepository;
@@ -59,6 +67,7 @@ public class CrmCampaignService {
     private final CrmTemplateRenderer renderer;
     private final UnsubscribeTokenService unsubscribeTokens;
     private final ObjectMapper objectMapper;
+    private final JdbcTemplate jdbc;
 
     @Value("${app.crm.mail.campaign-from}")
     private String campaignFrom;
@@ -112,8 +121,12 @@ public class CrmCampaignService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId);
+        // Số khớp bộ lọc và số bị loại ghi một lần lúc tạo: báo cáo chiến dịch cần "đã chọn bao nhiêu, loại bao nhiêu, vì sao".
+        int matching = (int) contactRepository.count(base);
         CrmCampaign campaign = campaignRepository.save(CrmCampaign.builder()
                 .name(request.name().trim()).templateId(template.getId()).filters(toJson(request.filter()))
+                .matchingCount(matching).excludedCount(Math.max(0, matching - recipients.size()))
                 .createdByUserId(actorUserId).queuedAt(now).build());
 
         List<CrmMessage> messages = new ArrayList<>(recipients.size());
@@ -124,10 +137,40 @@ public class CrmCampaignService {
                     .contactId(c.getId()).campaignId(campaign.getId()).templateId(template.getId())
                     .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.QUEUED)
                     .fromAddress(campaignFrom).subject(mail.subject()).html(mail.html()).textBody(mail.text())
+                    .recipientDomain(CrmContactService.domainOf(c.getEmail()))
                     .replyToken(CrmTokens.newReplyToken()).sentByUserId(actorUserId).build());
         }
         messageRepository.saveAll(messages);
+        recordExclusions(campaign.getId(), base);
         return toView(campaign, statsFor(List.of(campaign.getId())).get(campaign.getId()));
+    }
+
+    /**
+     * Ghi lại từng khách khớp bộ lọc nhưng KHÔNG được gửi, kèm lý do, cùng transaction với việc tạo chiến dịch. Trước đây
+     * chỉ đếm ở bước xem trước rồi mất, nên không ai trả lời được "tại sao anh A không nhận thư".
+     */
+    private void recordExclusions(Integer campaignId, Specification<CrmContact> base) {
+        Specification<CrmContact> eligibleOnly = Specification.not(CrmContactSpecs.blockedFromCampaigns())
+                .and(CrmContactSpecs.consentGranted());
+        List<CrmContact> excluded = contactRepository.findAll(base.and(Specification.not(eligibleOnly)),
+                PageRequest.of(0, MAX_RECORDED_EXCLUSIONS)).getContent();
+        for (int from = 0; from < excluded.size(); from += EXCLUSION_BATCH) {
+            List<CrmContact> chunk = excluded.subList(from, Math.min(from + EXCLUSION_BATCH, excluded.size()));
+            jdbc.batchUpdate("INSERT INTO crm_campaign_exclusions (campaign_id, contact_id, reason_code) VALUES (?, ?, ?)",
+                    chunk, chunk.size(), (ps, c) -> {
+                        ps.setInt(1, campaignId);
+                        ps.setInt(2, c.getId());
+                        ps.setString(3, exclusionReason(c));
+                    });
+        }
+    }
+
+    /** Lý do một khách bị loại. Thứ tự: báo spam > đã huỷ đăng ký > bounce vĩnh viễn > rút đồng ý > chưa từng đồng ý. */
+    static String exclusionReason(CrmContact c) {
+        if (c.getComplainedAt() != null) return "COMPLAINED";
+        if (c.getUnsubscribedAt() != null) return "UNSUBSCRIBED";
+        if (c.getBouncedAt() != null) return "HARD_BOUNCED";
+        return c.getMarketingConsent() == CrmConsent.WITHDRAWN ? "CONSENT_WITHDRAWN" : "NO_CONSENT";
     }
 
     // ───────────────────────── đọc / huỷ ─────────────────────────

@@ -54,6 +54,12 @@ public class CrmCampaign {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    /** Số khách khớp bộ lọc lúc tạo (kể cả người không được gửi). Null ở chiến dịch tạo trước V104_12. */
+    @Column(name = "matching_count")
+    private Integer matchingCount;
+    /** Số khách khớp bộ lọc nhưng không được đưa vào chiến dịch (chưa đồng ý, đã huỷ, bounce, báo spam). */
+    @Column(name = "excluded_count")
+    private Integer excludedCount;
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
