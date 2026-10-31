@@ -124,6 +124,12 @@ public class CrmMessageService {
             }
 
             Rendered mail = compose(request, contact, actorUserId);
+            // Chặn ở server, không chỉ ở nút Gửi trên web: gọi API trực tiếp hoặc xem trước lỗi thì web không chặn được.
+            if (!mail.missing().isEmpty()) {
+                throw new BusinessException("CRM_MESSAGE_MISSING_VARIABLES",
+                        "Thư còn chỗ trống vì khách thiếu dữ liệu cho: " + String.join(", ", mail.missing())
+                                + ". Điền dữ liệu cho khách hoặc thêm chữ dự phòng dạng {{biến|chữ dự phòng}}");
+            }
             CrmMessage message = messageRepository.save(CrmMessage.builder()
                     .contactId(contactId)
                     .templateId(request.templateId())

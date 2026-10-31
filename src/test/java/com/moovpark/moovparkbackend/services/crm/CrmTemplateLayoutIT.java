@@ -11,6 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -80,5 +81,16 @@ class CrmTemplateLayoutIT {
             assertEquals(java.util.List.of(), out.missing(), s.groupKey() + "/" + s.locale() + " có biến thiếu chữ dự phòng");
             assertTrue(out.html().length() < 100_000, s.groupKey() + " vượt 100 KB, Gmail sẽ cắt thư");
         }
+    }
+
+    @Test
+    void oneToOnePreviewHasNoUnsubscribeFooterButCampaignPreviewHasIt() {
+        var oneToOne = templateService.preview(new PreviewTemplate("s", "Nội dung", null, CrmTemplateLayout.LETTER, "vi",
+                null, null, null, null, null, CrmTemplateKind.ONE_TO_ONE), 1);
+        var campaign = templateService.preview(new PreviewTemplate("s", "Nội dung", null, CrmTemplateLayout.LETTER, "vi",
+                null, null, null, null, null, CrmTemplateKind.CAMPAIGN), 1);
+
+        assertFalse(oneToOne.html().contains("unsubscribe"), "thư 1-1 gửi thật không có chân huỷ đăng ký");
+        assertTrue(campaign.html().contains("unsubscribe"));
     }
 }

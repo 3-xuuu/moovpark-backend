@@ -131,4 +131,18 @@ class CrmMessagePreviewIT {
         assertEquals("CRM_TEST_NO_EMAIL", ex.getErrorCode());
         verify(mailGateway, never()).send(any());
     }
+
+    @Test
+    void queueOneToOneRejectsMailWithMissingVariablesOnTheServer() {
+        User rep = sales("Minh");
+        Integer contactId = contact();
+        Integer templateId = template("s", "Người phụ trách {{owner_name}}");
+        long before = messageRepository.count();
+
+        var ex = assertThrows(BusinessException.class,
+                () -> messageService.queueOneToOne(contactId, new SendMessage(templateId, null, null), rep.getId()));
+
+        assertEquals("CRM_MESSAGE_MISSING_VARIABLES", ex.getErrorCode());
+        assertEquals(before, messageRepository.count(), "không xếp hàng thư còn chỗ trống");
+    }
 }

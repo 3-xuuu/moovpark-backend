@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateView;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
+import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout;
 import com.moovpark.moovparkbackend.repositories.CrmTemplateRepository;
 import lombok.RequiredArgsConstructor;
@@ -137,9 +138,11 @@ public class CrmTemplateService {
         // Xem trước dùng đúng khung và chân thư như thư thật; người gửi là người đang xem, người phụ trách theo khách.
         var context = new CrmTemplateRenderer.Context(userNames.nameOf(actorUserId), userNames.nameOf(contact.getOwnerUserId()));
         CrmTemplateLayout layout = request.layout() != null ? request.layout() : CrmTemplateLayout.LETTER;
+        // Thư 1-1 gửi thật không có chân huỷ đăng ký (xem CrmMessageService), nên xem trước 1-1 cũng không được có.
+        String unsubscribeUrl = request.kind() == CrmTemplateKind.ONE_TO_ONE ? null : PREVIEW_UNSUBSCRIBE_URL;
         CrmTemplateRenderer.Rendered out = renderer.render(layout, request.subject(), request.bodyMarkdown(),
                 request.preheader(), request.heroImageUrl(), request.heroAlt(), request.ctaLabel(), request.ctaUrl(),
-                request.locale(), contact, PREVIEW_UNSUBSCRIBE_URL, null, context);
+                request.locale(), contact, unsubscribeUrl, null, context);
         return new RenderedPreview(out.subject(), out.html(), out.missing());
     }
 

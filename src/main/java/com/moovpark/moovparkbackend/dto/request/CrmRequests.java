@@ -136,10 +136,21 @@ public final class CrmRequests {
             @Size(max = 500) String heroImageUrl,
             @Size(max = 200) String heroAlt,
             @Size(max = 80) String ctaLabel,
-            @Size(max = 500) String ctaUrl) {
+            @Size(max = 500) String ctaUrl,
+            /**
+             * Loại mẫu đang soạn. Chỉ CAMPAIGN có chân thư huỷ đăng ký; thư 1-1 gửi đi không có, nên xem trước 1-1 cũng không
+             * được hiện. Null (client cũ) = CAMPAIGN, đúng hành vi trước đây.
+             */
+            CrmTemplateKind kind) {
+
+        public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId,
+                               com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale,
+                               String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl) {
+            this(subject, bodyMarkdown, contactId, layout, locale, preheader, heroImageUrl, heroAlt, ctaLabel, ctaUrl, null);
+        }
 
         public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId) {
-            this(subject, bodyMarkdown, contactId, null, null, null, null, null, null, null);
+            this(subject, bodyMarkdown, contactId, null, null, null, null, null, null, null, null);
         }
     }
 

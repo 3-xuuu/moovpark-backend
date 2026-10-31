@@ -67,4 +67,14 @@ class CrmTemplateRendererTest {
 
         assertEquals("Chào !", out.subject());
     }
+
+    @Test
+    void doubleQuoteInVariableCannotBreakOutOfLinkAttribute() {
+        // Biến nằm trong URL của link markdown: dấu " trong tên trung tâm không được đóng thuộc tính href.
+        var out = renderer.render("s", "[Xem](https://moovpark.com/c?n={{center_name}})",
+                contact("x\" onmouseover=\"alert(1)", "b"), null);
+
+        assertFalse(out.html().contains("\" onmouseover=\""), out.html());
+        assertTrue(out.html().contains("&quot; onmouseover=&quot;"), out.html());
+    }
 }

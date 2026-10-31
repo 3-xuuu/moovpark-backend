@@ -53,13 +53,20 @@ public class CrmCampaignReportService {
 
     /** Điều kiện "đã sent": thư đã rời hệ thống. */
     private static final String COND_SENT = "m.status IN ('SENT','DELIVERED','BOUNCED','COMPLAINED')";
-    /** Điều kiện "đã nhận": máy chủ nhận xác nhận. Thư bị khiếu nại thì chắc chắn đã tới. */
-    private static final String COND_RECEIVED = "(m.status IN ('DELIVERED','COMPLAINED') OR m.delivered_at IS NOT NULL)";
+    /**
+     * Điều kiện "đã nhận": máy chủ nhận xác nhận. Thư bị khiếu nại thì chắc chắn đã tới.
+     *
+     * <p>{@code delivered_at} được giữ khi thư bounce trễ (email.delivered rồi mới email.bounced), nên phải loại BOUNCED/FAILED:
+     * nếu không một thư bị đếm cả "đã nhận" lẫn "bounce", hai tab chồng nhau và tỷ lệ nhận bị phồng.</p>
+     */
+    private static final String COND_RECEIVED =
+            "(m.status IN ('DELIVERED','COMPLAINED') OR (m.delivered_at IS NOT NULL AND m.status NOT IN ('BOUNCED','FAILED')))";
 
     private final NamedParameterJdbcTemplate jdbc;
     private final CrmCampaignRepository campaignRepository;
     private final CrmContactRepository contactRepository;
     private final CrmAuditService auditService;
+    private final CrmRecipientDomainBackfill domainBackfill;
 
     // ───────────────────────── báo cáo tổng ─────────────────────────
 
@@ -67,6 +74,8 @@ public class CrmCampaignReportService {
     public CampaignReport report(Integer campaignId) {
         CrmCampaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chiến dịch " + campaignId));
+        // Chiến dịch tạo trước khi ghi recipient_domain: điền một lần để bảng theo domain không gom hết vào "không rõ".
+        domainBackfill.fillFor(campaignId);
         var p = new MapSqlParameterSource("cid", campaignId);
 
         Counts counts = jdbc.queryForObject("""
@@ -178,6 +187,7 @@ public class CrmCampaignReportService {
     public RecipientPage recipients(Integer campaignId, RecipientStatus status, String reason, String domain, String q,
                                     int page, int size) {
         requireCampaign(campaignId);
+        domainBackfill.fillFor(campaignId);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
         return fetchRecipients(campaignId, status, reason, domain, q, safePage * safeSize, safeSize, safePage, safeSize);
@@ -187,6 +197,7 @@ public class CrmCampaignReportService {
     @Transactional(readOnly = true)
     public List<RecipientRow> recipientsForExport(Integer campaignId, RecipientStatus status, String reason, String domain, String q) {
         requireCampaign(campaignId);
+        domainBackfill.fillFor(campaignId);
         return fetchRecipients(campaignId, status, reason, domain, q, 0, CSV_MAX_ROWS, 0, CSV_MAX_ROWS).items();
     }
 
@@ -196,7 +207,7 @@ public class CrmCampaignReportService {
         String search = blankToNull(q);
         if (search != null) p.addValue("q", "%" + escapeLike(search.toLowerCase(Locale.ROOT)) + "%");
 
-        if (status == RecipientStatus.EXCLUDED) return fetchExcluded(p, reason, search != null, page, size);
+        if (status == RecipientStatus.EXCLUDED) return fetchExcluded(p, reason, domain, search != null, page, size);
 
         StringBuilder where = new StringBuilder(" WHERE m.campaign_id = :cid");
         if (status.condition != null) where.append(" AND ").append(status.condition);
@@ -230,22 +241,27 @@ public class CrmCampaignReportService {
         return new RecipientPage(items, page, size, total);
     }
 
-    private RecipientPage fetchExcluded(MapSqlParameterSource p, String reason, boolean hasSearch, int page, int size) {
+    private RecipientPage fetchExcluded(MapSqlParameterSource p, String reason, String domain, boolean hasSearch, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE x.campaign_id = :cid");
         if (blankToNull(reason) != null) {
             where.append(" AND x.reason_code = :reason");
             p.addValue("reason", reason.trim());
         }
+        if (blankToNull(domain) != null) {
+            where.append(" AND x.recipient_domain = :domain");
+            p.addValue("domain", domain.trim().toLowerCase(Locale.ROOT));
+        }
         if (hasSearch) where.append(" AND (lower(c.center_name) LIKE :q ESCAPE '\\' OR lower(c.contact_name) LIKE :q ESCAPE '\\')");
         String from = " FROM crm_campaign_exclusions x JOIN crm_contacts c ON c.id = x.contact_id" + where;
         long total = jdbc.queryForObject("SELECT COUNT(*)" + from, p, Long.class);
-        record Raw(int contactId, String centerName, String contactName, String reason) {}
-        List<Raw> rows = jdbc.query("SELECT x.contact_id, c.center_name, c.contact_name, x.reason_code" + from
+        record Raw(int contactId, String centerName, String contactName, String reason, String domain) {}
+        List<Raw> rows = jdbc.query("SELECT x.contact_id, c.center_name, c.contact_name, x.reason_code, x.recipient_domain" + from
                         + " ORDER BY x.contact_id LIMIT :limit OFFSET :offset", p,
-                (rs, i) -> new Raw(rs.getInt("contact_id"), rs.getString("center_name"), rs.getString("contact_name"), rs.getString("reason_code")));
+                (rs, i) -> new Raw(rs.getInt("contact_id"), rs.getString("center_name"), rs.getString("contact_name"),
+                        rs.getString("reason_code"), rs.getString("recipient_domain")));
         Map<Integer, String> emails = maskedEmails(rows.stream().map(Raw::contactId).toList());
         List<RecipientRow> items = rows.stream().map(r -> new RecipientRow(r.contactId(), null, r.centerName(), r.contactName(),
-                emails.get(r.contactId()), "EXCLUDED", r.reason(), null, null, null, null, null, null, null, null, null)).toList();
+                emails.get(r.contactId()), "EXCLUDED", r.reason(), null, r.domain(), null, null, null, null, null, null, null)).toList();
         return new RecipientPage(items, page, size, total);
     }
 

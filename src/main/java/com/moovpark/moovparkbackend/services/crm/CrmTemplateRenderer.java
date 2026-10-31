@@ -158,11 +158,21 @@ public class CrmTemplateRenderer {
             }
             // Chỉ escape giá trị lấy từ dữ liệu khách: chữ dự phòng nằm trong markdown nên commonmark đã escape rồi,
             // escape thêm lần nữa sẽ hiện "&amp;" ra cho khách.
-            String piece = fromData && escapeValues ? EmailLayout.esc(v) : v;
+            String piece = fromData && escapeValues ? escValue(v) : v;
             m.appendReplacement(out, Matcher.quoteReplacement(piece));
         }
         m.appendTail(out);
         return out.toString();
+    }
+
+    /**
+     * Escape giá trị khách để chèn vào HTML đã render. {@link EmailLayout#esc} chỉ escape {@code & < >}, không đủ khi biến
+     * nằm trong thuộc tính (vd link markdown {@code [Xem](https://x.vn/c?n={{center_name}})} thành {@code href="..."}):
+     * dấu {@code "} trong tên trung tâm (nhập qua form công khai) sẽ đóng thuộc tính và chèn thêm thuộc tính vào thẻ {@code <a>}.
+     * Bản text vẫn đọc đúng vì {@code toPlainText} đổi {@code &quot;} về dấu nháy.
+     */
+    private static String escValue(String v) {
+        return EmailLayout.esc(v).replace("\"", "&quot;");
     }
 
     private static String value(String name, CrmContact contact, Context context) {

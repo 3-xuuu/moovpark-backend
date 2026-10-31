@@ -42,6 +42,8 @@ CREATE TABLE crm_campaign_exclusions (
     campaign_id INTEGER NOT NULL REFERENCES crm_campaigns(id) ON DELETE CASCADE,
     contact_id  INTEGER NOT NULL REFERENCES crm_contacts(id) ON DELETE CASCADE,
     reason_code VARCHAR(40) NOT NULL,
+    -- Email lưu mã hoá nên không lọc theo domain bằng SQL được; ghi domain lúc tạo chiến dịch để báo cáo lọc và xuất CSV.
+    recipient_domain VARCHAR(255),
     created_at  TIMESTAMP NOT NULL DEFAULT now(),
     PRIMARY KEY (campaign_id, contact_id)
 );

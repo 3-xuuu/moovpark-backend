@@ -59,6 +59,23 @@ class CrmCampaignReportIT {
 
     @MockBean MailGateway mailGateway;
 
+    /** Chiến dịch do test tạo qua {@link #scenario()}, để dọn sau mỗi test (xem {@link #releaseSentMessages()}). */
+    private final java.util.List<Integer> scenarioCampaigns = new java.util.ArrayList<>();
+
+    /**
+     * DB test dùng chung giữa các lớp test. {@code CrmDeliverabilityGuard} tính tỷ lệ bounce trên mọi thư đã gửi 7 ngày
+     * gần nhất và chỉ đánh giá khi có từ 50 thư (min-sample); quá ngưỡng 3% thì tạm dừng mọi chiến dịch. Vài thư bounce của
+     * các test ở đây cộng với thư gửi thêm đủ để vượt mốc 50 và làm CrmOutboxIT (chạy sau) không gửi được. Đưa thư của
+     * từng test về FAILED (không thuộc nhóm đã gửi) để mỗi test không đổi mẫu số hay tử số của guard.
+     */
+    @org.junit.jupiter.api.AfterEach
+    void releaseSentMessages() {
+        for (Integer id : scenarioCampaigns) {
+            sql("UPDATE crm_messages SET status = 'FAILED' WHERE campaign_id = ? AND status IN ('SENT','DELIVERED','BOUNCED','COMPLAINED')", id);
+        }
+        scenarioCampaigns.clear();
+    }
+
     private static String uid() {
         return UUID.randomUUID().toString().substring(0, 8);
     }
@@ -106,6 +123,7 @@ class CrmCampaignReportIT {
                 new CampaignFilter(null, null, null, null, null, g, null), 3), 1);
         when(mailGateway.send(any())).thenAnswer(inv -> new MailGateway.SendResult("re_" + UUID.randomUUID()));
         outboxService.processOutbox();
+        scenarioCampaigns.add(campaign.id());
         return new Scenario(g, campaign, a, b, c);
     }
 
@@ -222,5 +240,67 @@ class CrmCampaignReportIT {
         long after = auditRepository.findAll().stream().filter(e -> CrmAuditService.CONTACTS_EXPORT.equals(e.getAction())
                 && campaign.id().equals(e.getCampaignId())).count();
         assertEquals(before + 1, after);
+    }
+
+    @Test
+    @DisplayName("Tạo chiến dịch bị chặn khi có khách thiếu dữ liệu cho biến không có chữ dự phòng; không lưu gì")
+    void campaignCreateRejectsRecipientsMissingVariable() {
+        String g = "g" + uid();
+        CrmContact withProvince = contact(g, "TT Có tỉnh " + uid());
+        CrmContact noProvince = contact(g, "TT Thiếu tỉnh " + uid());
+        sql("UPDATE crm_contacts SET province = NULL WHERE id = ?", noProvince.getId());
+        Integer templateId = templateService.create(new SaveTemplate("Mv " + uid(), CrmTemplateKind.CAMPAIGN,
+                "Chiến dịch " + uid(), "Tỉnh {{province}}"), 1).id();
+        long before = jdbc.queryForObject("SELECT COUNT(*) FROM crm_campaigns", Long.class);
+
+        var ex = org.junit.jupiter.api.Assertions.assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                () -> campaignService.create(new CreateCampaign("Đợt " + uid(), templateId,
+                        new CampaignFilter(null, null, null, null, null, g, null), 2), 1));
+
+        assertEquals("CRM_CAMPAIGN_MISSING_VARIABLES", ex.getErrorCode());
+        assertTrue(ex.getMessage().contains("{{province}}: 1 khách"), ex.getMessage());
+        assertEquals(before, jdbc.queryForObject("SELECT COUNT(*) FROM crm_campaigns", Long.class), "transaction rollback, không còn chiến dịch");
+        assertNotNull(withProvince);
+    }
+
+    @Test
+    @DisplayName("Thư đã delivered rồi bounce trễ chỉ tính là bounce, không tính là đã nhận")
+    void lateBounceIsNotCountedAsReceived() {
+        Scenario s = scenario();
+        String providerId = messageOf(s.campaign(), s.a()).getProviderId();
+        event("email.delivered", providerId, "");
+        event("email.bounced", providerId, ",\"bounce\":{\"type\":\"Permanent\",\"subType\":\"NoEmail\"}");
+        CampaignReport report = reportService.report(s.campaign().id());
+
+        assertEquals(0, report.counts().received(), "đã bounce thì không phải đã nhận");
+        assertEquals(1, report.counts().bounced());
+        RecipientPage received = reportService.recipients(s.campaign().id(), RecipientStatus.RECEIVED, null, null, null, 0, 25);
+        assertEquals(0, received.total());
+    }
+
+    @Test
+    @DisplayName("Chiến dịch cũ chưa có recipient_domain được điền lại khi mở báo cáo")
+    void missingRecipientDomainIsBackfilledOnReport() {
+        Scenario s = scenario();
+        sql("UPDATE crm_messages SET recipient_domain = NULL WHERE campaign_id = ?", s.campaign().id());
+
+        CampaignReport report = reportService.report(s.campaign().id());
+
+        assertEquals("example.com", report.domains().get(0).domain());
+        assertEquals(3, report.domains().get(0).total());
+        assertEquals(3, reportService.recipients(s.campaign().id(), RecipientStatus.ALL, null, "example.com", null, 0, 25).total());
+    }
+
+    @Test
+    @DisplayName("Lọc domain áp cả cho khách bị loại, và dòng bị loại có cột domain")
+    void excludedListHonoursDomainFilter() {
+        Scenario s = scenario();
+        Integer id = s.campaign().id();
+
+        RecipientPage hit = reportService.recipients(id, RecipientStatus.EXCLUDED, null, "example.com", null, 0, 25);
+        assertEquals(4, hit.total());
+        assertTrue(hit.items().stream().allMatch(r -> "example.com".equals(r.domain())));
+        assertEquals(0, reportService.recipients(id, RecipientStatus.EXCLUDED, null, "gmail.com", null, 0, 25).total());
+        assertTrue(reportService.toCsv(hit.items()).contains("\"example.com\""));
     }
 }
