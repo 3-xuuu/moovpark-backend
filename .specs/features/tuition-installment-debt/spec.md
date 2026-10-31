@@ -90,7 +90,7 @@ remain safe so that one debt cannot be collected twice.
 
 | Requirement ID | Story | Phase | Status |
 | --- | --- | --- | --- |
-| TID-01 | Record a partial collection | Execute | Persistence done; service and API pending. |
+| TID-01 | Record a partial collection | Execute | Persistence and JPA mapping done; service and API pending. |
 | TID-02 | Retry and concurrency safety | Execute | DB idempotency uniqueness done; service replay and race pending. |
 | TID-03 | Database integrity | Execute | V121 fixture passes PostgreSQL integration gate. |
 | TID-04 | Legacy compatibility | Execute | V121 does not backfill or rewrite legacy charges. |
