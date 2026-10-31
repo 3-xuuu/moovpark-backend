@@ -1,0 +1,55 @@
+package com.moovpark.moovparkbackend.services.crm;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.models.CrmAuditEvent;
+import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+
+/**
+ * Nhật ký thao tác nhạy cảm của CRM: hiện thông tin liên hệ, đổi đồng ý, xuất file, thao tác hàng loạt, mở lại cầu dao,
+ * gửi thử.
+ *
+ * <p>WHY {@code MANDATORY}: nhật ký phải nằm trong CÙNG transaction với thao tác nó mô tả. Gọi ngoài transaction thì
+ * lỗi ngay thay vì ghi riêng: nếu ghi riêng, thao tác có thể thành công mà nhật ký mất (hoặc ngược lại), và nhật ký
+ * không còn đáng tin để trả lời "ai đã xem số điện thoại này". {@code AuditLogService} của app không thay được vì nó
+ * chỉ ghi request HTTP, bất đồng bộ và được phép rơi bản ghi khi hàng đợi đầy.</p>
+ *
+ * <p>{@code detail} KHÔNG được chứa email/SĐT; chỉ lý do, số lượng, giá trị cũ/mới của trường không nhạy cảm.</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class CrmAuditService {
+
+    public static final String GUARD_RESUME = "GUARD_RESUME";
+    public static final String CONTACT_REVEAL = "CONTACT_REVEAL";
+    public static final String CONSENT_CHANGE = "CONSENT_CHANGE";
+    public static final String CONTACTS_EXPORT = "CONTACTS_EXPORT";
+    public static final String BULK_ACTION = "BULK_ACTION";
+    public static final String TEST_SEND = "TEST_SEND";
+
+    private final CrmAuditEventRepository repository;
+    private final ObjectMapper objectMapper;
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CrmAuditEvent record(String action, Integer actorUserId, Integer contactId, Integer campaignId,
+                                Map<String, ?> detail) {
+        return repository.save(CrmAuditEvent.builder()
+                .action(action).actorUserId(actorUserId).contactId(contactId).campaignId(campaignId)
+                .detail(toJson(detail)).build());
+    }
+
+    private String toJson(Map<String, ?> detail) {
+        if (detail == null || detail.isEmpty()) return null;
+        try {
+            return objectMapper.writeValueAsString(detail);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Không ghi được chi tiết nhật ký CRM", e);
+        }
+    }
+}

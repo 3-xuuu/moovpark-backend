@@ -1,11 +1,13 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.utils.EncryptedStringConverter;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Nationalized;
 
 import java.math.BigDecimal;
@@ -23,6 +25,10 @@ import java.util.Set;
  * <p>WHY email mã hoá + {@link #emailHash}: giống {@code leads}/{@code partners} — email không nằm plaintext
  * trong DB; tra cứu và chống trùng đi qua blind index (exact match, không tìm theo chuỗi con).</p>
  */
+// WHY DynamicUpdate: mặc định Hibernate ghi TẤT CẢ cột khi lưu một khách. Một luồng đọc khách, làm việc lâu rồi lưu sẽ
+// ghi đè cả những cột luồng khác vừa đổi (webhook ghi bounced_at, sales đổi giai đoạn). Chỉ ghi cột đã đổi thì hai việc
+// khác cột không đè nhau. Các luồng không sở hữu cột (webhook, thư đến, điểm) còn dùng UPDATE có mục tiêu ở repository.
+@DynamicUpdate
 @Entity
 @Table(name = "crm_contacts")
 @Getter
@@ -77,6 +83,24 @@ public class CrmContact {
     @Column(name = "consent_note", length = 500)
     private String consentNote;
 
+    /**
+     * Đồng ý nhận thư MARKETING (chiến dịch). Thư 1-1 do nhân viên chủ động viết không cần đồng ý này. Chỉ GRANTED mới
+     * vào chiến dịch. Đổi qua {@code CrmContactService#changeConsent} để có căn cứ và nhật ký.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "marketing_consent", nullable = false, length = 20)
+    @Builder.Default
+    private CrmConsent marketingConsent = CrmConsent.NOT_GIVEN;
+
+    @Column(name = "consent_basis", length = 500)
+    private String consentBasis;
+
+    @Column(name = "consent_at")
+    private LocalDateTime consentAt;
+
+    @Column(name = "consent_by_user_id")
+    private Integer consentByUserId;
+
     /** Sales phụ trách. NULL = chưa gán. Mọi nhân viên CRM vẫn thấy khách này. */
     @Column(name = "owner_user_id")
     private Integer ownerUserId;
@@ -129,9 +153,27 @@ public class CrmContact {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    /** Có được gửi thư hàng loạt cho khách này không. Thư 1-1 do nhân viên chủ động vẫn cho phép. */
+    /**
+     * Có được gửi thư hàng loạt cho khách này không: không bị chặn (huỷ đăng ký, bounce, báo spam) VÀ có đồng ý.
+     * Thư 1-1 do nhân viên chủ động vẫn cho phép.
+     */
     public boolean canReceiveCampaign() {
-        return unsubscribedAt == null && bouncedAt == null && complainedAt == null;
+        return !isBlockedFromCampaigns() && marketingConsent == CrmConsent.GRANTED;
+    }
+
+    /**
+     * Hẹn liên hệ lại đã tới hạn mà nhân viên vừa liên hệ khách thì coi như đã xử lý: xoá hẹn để khách không nằm mãi trong
+     * "cần theo dõi". Hẹn còn ở tương lai thì giữ.
+     */
+    public void clearFollowUpIfDue(LocalDateTime now) {
+        if (nextFollowUpAt != null && !nextFollowUpAt.isAfter(now)) {
+            nextFollowUpAt = null;
+        }
+    }
+
+    /** Ba mốc chặn cứng, không phụ thuộc đồng ý. */
+    public boolean isBlockedFromCampaigns() {
+        return unsubscribedAt != null || bouncedAt != null || complainedAt != null;
     }
 
     @PrePersist

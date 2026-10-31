@@ -46,6 +46,7 @@ class CrmInboundIT {
 
     @Autowired CrmContactService contactService;
     @Autowired CrmMessageService messageService;
+    @Autowired CrmOutboxService outboxService;
     @Autowired CrmWebhookService webhookService;
     @Autowired CrmActivityService activityService;
     @Autowired CrmContactRepository contactRepository;
@@ -71,7 +72,7 @@ class CrmInboundIT {
     private CrmMessage sentOut(CrmContact c) {
         when(mailGateway.send(any())).thenReturn(new MailGateway.SendResult("re_out_" + uid()));
         var queued = messageService.queueOneToOne(c.getId(), new SendMessage(null, "Chào", "Nội dung"), 1);
-        messageService.processOutbox();
+        outboxService.processOutbox();
         return messageRepository.findById(queued.messageId()).orElseThrow();
     }
 

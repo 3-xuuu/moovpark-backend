@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ImportReport;
 import com.moovpark.moovparkbackend.services.crm.CrmImportService;
+import com.moovpark.moovparkbackend.security.CrmAccess;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/admin/crm/import")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('SYSTEM_ADMIN','SYSTEM_MARKETING')")
+@PreAuthorize(CrmAccess.MARKETING)
 @Tag(name = "CRM email", description = "Nhập khách từ file Excel")
 public class AdminCrmImportController {
 

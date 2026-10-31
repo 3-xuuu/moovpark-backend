@@ -51,6 +51,15 @@ public class LeadIntakeRateLimiter {
                 () -> log.warn("Lead form rate limit hit: ip={} tenant={}", clientIp, tenantSlug));
     }
 
+    /**
+     * Form liên hệ chung trên website (không thuộc trường nào). Khoá theo IP: form này gửi email cho đội sales và tạo
+     * khách trong CRM nên là đích của bot gửi spam hàng loạt.
+     */
+    public boolean tryAcquireContactForm(String clientIp) {
+        return tryAcquire("contact|" + clientIp, MAX_FORM_PER_WINDOW,
+                () -> log.warn("Contact form rate limit hit: ip={}", clientIp));
+    }
+
     public boolean tryAcquireVerification(String clientIp, String documentType) {
         return tryAcquire("verify|" + clientIp + "|" + documentType, MAX_VERIFICATION_PER_WINDOW,
                 () -> log.warn("Document verification rate limit hit: ip={} type={}", clientIp, documentType));

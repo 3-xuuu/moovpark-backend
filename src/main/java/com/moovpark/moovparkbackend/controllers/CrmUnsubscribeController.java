@@ -14,8 +14,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.OptionalInt;
-
 /**
  * Huỷ đăng ký nhận thư chiến dịch — công khai, bảo mật bằng token ký trong link.
  *
@@ -51,9 +49,9 @@ public class CrmUnsubscribeController {
     @Operation(summary = "[PUBLIC] Huỷ đăng ký (cũng là đích của nút huỷ một chạm)")
     @PostMapping(produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> unsubscribe(@RequestParam("t") String token) {
-        OptionalInt contactId = tokens.verify(token);
-        if (contactId.isEmpty()) return invalid();
-        contactService.unsubscribe(contactId.getAsInt());
+        var parsed = tokens.parse(token);
+        if (parsed.isEmpty()) return invalid();
+        contactService.unsubscribe(parsed.get().contactId(), parsed.get().campaignId());
         return html(HttpStatus.OK, page(
                 "Đã huỷ đăng ký",
                 "<p>Bạn sẽ không nhận thêm thư giới thiệu từ MoovPark.<br>"

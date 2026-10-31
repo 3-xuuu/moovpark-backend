@@ -46,6 +46,20 @@ public class CrmCampaign {
     @Column(name = "queued_at")
     private LocalDateTime queuedAt;
 
+    /** Lúc outbox gửi thư đầu tiên của chiến dịch (chưa có = còn chờ tới lượt). */
+    @Column(name = "started_at")
+    private LocalDateTime startedAt;
+
+    /** Lúc outbox thấy không còn thư nào chờ gửi và chuyển chiến dịch sang DONE. */
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    @Column(name = "cancelled_by_user_id")
+    private Integer cancelledByUserId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

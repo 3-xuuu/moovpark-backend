@@ -151,12 +151,32 @@ app:
   #   provider=log (mac dinh): khong gui that, chi ghi log — thieu cau hinh khong the vo tinh gui thu cho khach.
   #   provider=resend: can RESEND_API_KEY; domain gui phai da xac thuc tren Resend (SPF/DKIM).
   crm:
+    # Mui gio nghiep vu: "hom nay", gio lam viec va moc warm-up tinh theo mui gio nay (khong theo may chu).
+    zone: ${APP_CRM_ZONE:Asia/Ho_Chi_Minh}
+    workday:
+      start: "08:00"
+      end: "17:30"
+    # Ngay nghi (yyyy-MM-dd), vi du Tet. Thu 7 va Chu nhat luon la ngay nghi. Vi du: APP_CRM_HOLIDAYS=2027-02-05,2027-02-06
+    holidays: ${APP_CRM_HOLIDAYS:}
+    # Toc do gui thu CHIEN DICH (thu 1-1 khong bi gioi han). Domain gui moi can lam nong tu tu: tang dan theo ngay ke tu
+    #   warmup-start. Chua dat warmup-start thi chay muc thap nhat (150/ngay) va ghi WARN luc khoi dong.
+    campaign:
+      per-minute: ${APP_CRM_CAMPAIGN_PER_MINUTE:40}
+      warmup-start: ${APP_CRM_CAMPAIGN_WARMUP_START:}
+      daily-caps: 150,250,400,700,1000,1500,2000
+    # Tinh lai diem moi khach moi dem tu du lieu thu (CrmScoreRecomputeJob). Idempotent nen bat mac dinh.
+    score-recompute:
+      enabled: true
+      cron: "0 30 2 * * *"
     mail:
       provider: ${APP_CRM_MAIL_PROVIDER:log}
       resend:
         base-url: https://api.resend.com
         api-key: ${RESEND_API_KEY:}
         webhook-secret: ${RESEND_WEBHOOK_SECRET:}
+        # Timeout bat buoc: khong co thi mot lan Resend treo ket noi se giu mai luong gui thu (chi co 1 luong).
+        connect-timeout-ms: 5000
+        read-timeout-ms: 20000
       # Thu 1-1 cua sales: tu moovpark.com (da xac thuc tren Resend). Thu hang loat tach sang subdomain
       #   rieng de neu bi bao spam thi ma dang nhap Talent (gui tu domain goc) khong bi anh huong.
       one-to-one-from: ${APP_CRM_FROM_ONE_TO_ONE:MoovPark <sales@moovpark.com>}
@@ -175,9 +195,15 @@ app:
         bounce-rate-max: 0.03
         complaint-rate-max: 0.0005
         min-sample: 50
+        # Muc WARN: ty le da vuot chung nay cua nguong (chua dung gui, chi canh bao tren man hinh).
+        warn-ratio: 0.6
+        # Outbox hoi moi vai giay; nho ket qua chung nay de khong dem lai 7 ngay thu moi lan.
+        cache-ms: 60000
       outbox-enabled: true
       outbox-delay-ms: 15000
       outbox-batch-size: 20
+      # Mot lan chay outbox dung sau chung nay ms du con viec (giu luong gui va ket noi DB cua khoa advisory).
+      outbox-run-budget-ms: 45000
       max-attempts: 5
     # Dong bo khach hang dem tu trung tam co san va dang ky tuyen dung (CrmContactSyncJob). MAC DINH TAT: khach dong bo ve
     # du dieu kien nhan chien dich, nen bat la tu dua them nguoi vao danh sach gui thu. Chi bat sau khi da kiem soat.

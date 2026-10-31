@@ -57,6 +57,7 @@ class CrmCampaignIT {
     @Autowired CrmTemplateService templateService;
     @Autowired CrmCampaignService campaignService;
     @Autowired CrmMessageService messageService;
+    @Autowired CrmOutboxService outboxService;
     @Autowired CrmWebhookService webhookService;
     @Autowired CrmContactRepository contactRepository;
     @Autowired CrmCampaignRepository campaignRepository;
@@ -76,13 +77,25 @@ class CrmCampaignIT {
                 .password("{noop}x").fullName("mkt").isActive(true).roles(Set.of(UserRole.SYSTEM_MARKETING)).build());
     }
 
-    /** Khách với tag nhóm riêng của test để bộ lọc chỉ chọn đúng nhóm này, không lẫn dữ liệu test khác. */
+    /**
+     * Khách với tag nhóm riêng của test để bộ lọc chỉ chọn đúng nhóm này, không lẫn dữ liệu test khác. Truyền
+     * {@link CrmInquiryService#NO_NEWSLETTER_TAG} để tạo khách chưa đồng ý nhận bản tin: tag đó do hệ thống giữ theo
+     * trạng thái đồng ý nên phải đặt qua {@code changeConsent}, không qua {@code setTags}.
+     */
     private CrmContact contact(String group, String... extraTags) {
         var detail = contactService.create(new CreateContact("camp-" + uid() + "@example.com", "TT " + uid(), "Lan",
                 null, "Hà Nội", "VN", "test"));
         Set<String> tags = new java.util.HashSet<>(Set.of(group));
-        tags.addAll(Set.of(extraTags));
+        boolean noConsent = false;
+        for (String t : extraTags) {
+            if (CrmInquiryService.NO_NEWSLETTER_TAG.equals(t)) noConsent = true;
+            else tags.add(t);
+        }
         contactService.setTags(detail.id(), tags);
+        if (noConsent) {
+            contactService.changeConsent(detail.id(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent(
+                    com.moovpark.moovparkbackend.models.enums.CrmConsent.NOT_GIVEN, null), 1, true);
+        }
         return contactRepository.findById(detail.id()).orElseThrow();
     }
 
@@ -180,7 +193,7 @@ class CrmCampaignIT {
         var sent = capture();
 
         contactService.unsubscribe(leaves.getId());
-        messageService.processOutbox();
+        outboxService.processOutbox();
 
         var mine = sent.stream().filter(m -> subject.equals(m.subject())).toList();
         assertEquals(1, mine.size(), "chỉ khách còn đăng ký được gửi");
@@ -214,8 +227,8 @@ class CrmCampaignIT {
         alreadySent.setStatus(CrmMessageStatus.SENT);
         messageRepository.save(alreadySent);
 
-        CampaignView cancelled = campaignService.cancel(view.id());
-        CampaignView again = campaignService.cancel(view.id());
+        CampaignView cancelled = campaignService.cancel(view.id(), 1);
+        CampaignView again = campaignService.cancel(view.id(), 1);
 
         assertEquals(CrmCampaignStatus.CANCELLED, cancelled.status());
         assertEquals(CrmCampaignStatus.CANCELLED, again.status());
@@ -273,14 +286,14 @@ class CrmCampaignIT {
     }
 
     @Test
-    @DisplayName("Điểm: mở thư tối đa +3, bấm link +5; webhook lặp không cộng thêm")
+    @DisplayName("Điểm: mở thư không có điểm (Apple Mail tự mở), bấm link +5; webhook lặp không cộng thêm")
     void scoreIsRecomputedFromSignals() {
         String g = "g" + uid();
         CrmContact c = contact(g);
         Integer templateId = campaignTemplate("Diem-" + uid());
         CampaignView view = campaignService.create(new CreateCampaign("Đợt điểm", templateId, group(g), 1), 1);
         capture();
-        messageService.processOutbox();
+        outboxService.processOutbox();
         CrmMessage m = messageRepository.findByCampaignId(view.id()).get(0);
         String providerId = m.getProviderId();
         assertNotNull(providerId);
@@ -288,10 +301,10 @@ class CrmCampaignIT {
         String svixOpen = "msg_" + uid();
         webhookService.handle(svixOpen, "{\"type\":\"email.opened\",\"created_at\":\"2026-10-28T05:00:00Z\",\"data\":{\"email_id\":\"" + providerId + "\"}}");
         webhookService.handle(svixOpen, "{\"type\":\"email.opened\",\"created_at\":\"2026-10-28T05:00:00Z\",\"data\":{\"email_id\":\"" + providerId + "\"}}");
-        assertEquals(1, contactRepository.findById(c.getId()).orElseThrow().getScore(), "mở một thư +1, lặp không cộng thêm");
+        assertEquals(0, contactRepository.findById(c.getId()).orElseThrow().getScore(), "lượt mở không có điểm");
 
         webhookService.handle("msg_" + uid(), "{\"type\":\"email.clicked\",\"created_at\":\"2026-10-28T05:01:00Z\",\"data\":{\"email_id\":\"" + providerId + "\"}}");
-        assertEquals(6, contactRepository.findById(c.getId()).orElseThrow().getScore(), "+1 mở, +5 bấm");
+        assertEquals(5, contactRepository.findById(c.getId()).orElseThrow().getScore(), "+5 bấm");
     }
 
     @Test

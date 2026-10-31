@@ -5,13 +5,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.integration.resend.MailGateway;
-import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmEvent;
 import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.CrmMessageClick;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmEventRepository;
+import com.moovpark.moovparkbackend.repositories.CrmMessageClickRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import com.moovpark.moovparkbackend.utils.SqlConstraints;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -43,9 +45,16 @@ public class CrmWebhookService {
 
     public enum Outcome { APPLIED, IGNORED, DUPLICATE }
 
+    private static final String UNSUBSCRIBE_PATH = "/api/public/crm/unsubscribe";
+    private static final int URL_MAX = 500;
+    private static final String UQ_EVENTS_SVIX_ID = "uq_crm_events_svix_id";
+    private static final String UQ_MESSAGES_PROVIDER_ID = "uq_crm_messages_provider_id";
+    private static final String UQ_CONTACTS_EMAIL_HASH = "uq_crm_contacts_email_hash";
+
     private final CrmMessageRepository messageRepository;
     private final CrmContactRepository contactRepository;
     private final CrmEventRepository eventRepository;
+    private final CrmMessageClickRepository clickRepository;
     private final CrmScoreService scoreService;
     private final CrmInboundService inboundService;
     private final MailGateway mailGateway;
@@ -53,12 +62,14 @@ public class CrmWebhookService {
     private final TransactionTemplate tx;
 
     public CrmWebhookService(CrmMessageRepository messageRepository, CrmContactRepository contactRepository,
-                             CrmEventRepository eventRepository, CrmScoreService scoreService,
+                             CrmEventRepository eventRepository, CrmMessageClickRepository clickRepository,
+                             CrmScoreService scoreService,
                              CrmInboundService inboundService, MailGateway mailGateway,
                              ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
         this.messageRepository = messageRepository;
         this.contactRepository = contactRepository;
         this.eventRepository = eventRepository;
+        this.clickRepository = clickRepository;
         this.scoreService = scoreService;
         this.inboundService = inboundService;
         this.mailGateway = mailGateway;
@@ -78,10 +89,22 @@ public class CrmWebhookService {
         }
         try {
             return tx.execute(status -> apply(svixId, root));
-        } catch (DataIntegrityViolationException duplicate) {
+        } catch (DataIntegrityViolationException ex) {
             // Hai lần giao đồng thời cùng svix-id: lần thua đụng UNIQUE. Lần thắng đã xử lý xong.
-            return Outcome.DUPLICATE;
+            if (isDuplicateDelivery(ex)) return Outcome.DUPLICATE;
+            throw ex; // lỗi DB khác: trả 5xx để Resend gửi lại, đừng nuốt thành "trùng"
         }
+    }
+
+    /**
+     * WHY phân biệt theo tên constraint: trước đây mọi lỗi toàn vẹn dữ liệu đều bị coi là "gửi trùng" và trả 200. Một
+     * lỗi khác (FK, NOT NULL, hay hai thư trả lời cùng lúc của một người lạ) làm sự kiện bị Resend coi là đã nhận và
+     * mất vĩnh viễn mà không ai biết.
+     */
+    private static boolean isDuplicateDelivery(DataIntegrityViolationException ex) {
+        String constraint = SqlConstraints.constraintName(ex);
+        return SqlConstraints.isUniqueViolation(ex)
+                && (UQ_EVENTS_SVIX_ID.equals(constraint) || UQ_MESSAGES_PROVIDER_ID.equals(constraint));
     }
 
     /**
@@ -94,17 +117,32 @@ public class CrmWebhookService {
         if (candidate == null) return Outcome.IGNORED; // gửi tới địa chỉ khác của tài khoản Resend, không phải thư của CRM
 
         MailGateway.ReceivedMail mail = mailGateway.fetchReceived(candidate.emailId());
+        LocalDateTime occurredAt = parseTime(root.path("created_at").asText(null));
         try {
-            CrmInboundService.Outcome result = inboundService.record(svixId, candidate, mail,
-                    parseTime(root.path("created_at").asText(null)));
-            return switch (result) {
-                case APPLIED -> Outcome.APPLIED;
-                case IGNORED -> Outcome.IGNORED;
-                case DUPLICATE -> Outcome.DUPLICATE;
-            };
-        } catch (DataIntegrityViolationException duplicate) {
-            return Outcome.DUPLICATE;
+            return toOutcome(inboundService.record(svixId, candidate, mail, occurredAt));
+        } catch (DataIntegrityViolationException ex) {
+            if (isDuplicateDelivery(ex)) return Outcome.DUPLICATE;
+            if (SqlConstraints.isUniqueViolation(ex) && UQ_CONTACTS_EMAIL_HASH.equals(SqlConstraints.constraintName(ex))) {
+                // Hai thư của CÙNG một người lạ đến cùng lúc: cả hai thấy "chưa có khách" rồi cùng tạo, lần thua đụng
+                // UNIQUE(email_hash). Khách giờ đã có (lần thắng đã commit), nên ghi lại một lần là ghép được vào đó.
+                // Không retry vô hạn: lần hai vẫn lỗi thì để 5xx cho Resend gửi lại sau.
+                try {
+                    return toOutcome(inboundService.record(svixId, candidate, mail, occurredAt));
+                } catch (DataIntegrityViolationException again) {
+                    if (isDuplicateDelivery(again)) return Outcome.DUPLICATE;
+                    throw again;
+                }
+            }
+            throw ex;
         }
+    }
+
+    private static Outcome toOutcome(CrmInboundService.Outcome result) {
+        return switch (result) {
+            case APPLIED -> Outcome.APPLIED;
+            case IGNORED -> Outcome.IGNORED;
+            case DUPLICATE -> Outcome.DUPLICATE;
+        };
     }
 
     private Outcome apply(String svixId, JsonNode root) {
@@ -119,55 +157,90 @@ public class CrmWebhookService {
         if (message == null) return Outcome.IGNORED; // thư của app, không phải của CRM
 
         LocalDateTime occurredAt = parseTime(root.path("created_at").asText(null));
-        CrmContact contact = contactRepository.findById(message.getContactId()).orElseThrow();
+        Integer messageId = message.getId();
+        Integer contactId = message.getContactId();
         // Message-ID do máy chủ gửi cấp, chỉ biết sau khi gửi. Lưu lại để ghép In-Reply-To khi khách trả lời.
         String messageIdHeader = data.path("message_id").asText(null);
         if (message.getMessageId() == null && messageIdHeader != null && !messageIdHeader.isBlank()) {
-            message.setMessageId(messageIdHeader);
+            messageRepository.adoptMessageId(messageId, messageIdHeader);
         }
 
+        // WHY UPDATE có mục tiêu thay vì sửa entity rồi save: outbox và sales có thể đang ghi cùng thư/khách; lưu cả
+        // entity sẽ ghi đè kết quả của họ bằng bản đọc cũ. Mỗi nhánh chỉ đổi đúng cột của sự kiện này.
         switch (type) {
-            case "email.delivered" -> {
-                if (message.getStatus() == CrmMessageStatus.SENT) message.setStatus(CrmMessageStatus.DELIVERED);
-            }
+            case "email.delivered" -> messageRepository.markDelivered(messageId);
             case "email.bounced" -> {
-                message.setStatus(CrmMessageStatus.BOUNCED);
+                // Loại bounce được lưu lại: cầu dao chỉ đếm bounce vĩnh viễn, hộp thư đầy tạm thời không làm hỏng uy tín.
+                String bounceType = normalizeBounceType(data.path("bounce").path("type").asText(""));
+                messageRepository.markBounced(messageId, bounceType);
                 // Chỉ bounce vĩnh viễn (hộp thư không tồn tại) mới chặn khách; hộp thư đầy tạm thời thì không.
-                if ("Permanent".equalsIgnoreCase(data.path("bounce").path("type").asText(""))) {
-                    contact.setBouncedAt(occurredAt);
+                if (BOUNCE_PERMANENT.equals(bounceType)) {
+                    contactRepository.markBounced(contactId, occurredAt);
                 }
             }
             case "email.suppressed" -> {
-                // Resend từ chối gửi vì địa chỉ nằm trong danh sách chặn của chính họ.
-                message.setStatus(CrmMessageStatus.BOUNCED);
-                contact.setBouncedAt(occurredAt);
+                // Resend từ chối gửi vì địa chỉ nằm trong danh sách chặn của chính họ (thư chưa tới nhà cung cấp hộp
+                // thư nên không tính vào tỷ lệ bounce vĩnh viễn, nhưng khách vẫn bị chặn).
+                messageRepository.markBounced(messageId, "Suppressed");
+                contactRepository.markBounced(contactId, occurredAt);
             }
             case "email.complained" -> {
-                message.setStatus(CrmMessageStatus.COMPLAINED);
-                contact.setComplainedAt(occurredAt);
+                messageRepository.markComplained(messageId);
+                contactRepository.markComplained(contactId, occurredAt);
             }
-            case "email.failed" -> message.setStatus(CrmMessageStatus.FAILED);
-            case "email.opened" -> {
-                if (message.getOpenedAt() == null) message.setOpenedAt(occurredAt);
-            }
-            case "email.clicked" -> {
-                if (message.getClickedAt() == null) message.setClickedAt(occurredAt);
-            }
+            case "email.failed" -> messageRepository.markFailed(messageId);
+            case "email.opened" -> messageRepository.markOpened(messageId, occurredAt);
+            case "email.clicked" -> recordClick(messageId, data.path("click").path("link").asText(null), occurredAt);
             default -> {
                 // sent, scheduled, delivery_delayed...: không đổi gì, vẫn ghi lại bên dưới để có vết.
             }
         }
-        messageRepository.save(message);
-        contactRepository.save(contact);
         // Chỉ mở/bấm làm đổi điểm; tính lại từ dữ liệu nên webhook lặp hay sai thứ tự cũng không làm lệch.
         if (type.equals("email.opened") || type.equals("email.clicked")) {
-            scoreService.recompute(contact);
+            scoreService.recompute(contactId);
         }
 
         eventRepository.save(CrmEvent.builder()
-                .svixId(svixId).type(type).messageId(message.getId()).contactId(contact.getId())
+                .svixId(svixId).type(type).messageId(messageId).contactId(contactId)
                 .payload(redact(type, emailId, data)).occurredAt(occurredAt).build());
         return Outcome.APPLIED;
+    }
+
+    private static final String BOUNCE_PERMANENT = "Permanent";
+
+    private static String normalizeBounceType(String raw) {
+        if ("permanent".equalsIgnoreCase(raw)) return BOUNCE_PERMANENT;
+        if ("transient".equalsIgnoreCase(raw)) return "Transient";
+        return "Undetermined";
+    }
+
+    /**
+     * Ghi một lượt bấm link. WHY bỏ query string và fragment: token, email người nhận hay mã theo dõi nằm ở đó; chỉ
+     * giữ phần đủ để biết khách bấm link nào.
+     *
+     * <p>Lượt bấm link huỷ đăng ký được ghi nhưng KHÔNG đặt {@code clicked_at}: không phải dấu hiệu quan tâm, nên
+     * không được cộng điểm; và nhiều phần mềm quét thư cũng tự bấm mọi link.</p>
+     */
+    private void recordClick(Integer messageId, String link, LocalDateTime occurredAt) {
+        String url = stripQueryAndFragment(link);
+        boolean unsubscribe = url != null && url.contains(UNSUBSCRIBE_PATH);
+        if (url != null) {
+            clickRepository.save(CrmMessageClick.builder()
+                    .messageId(messageId).url(url).unsubscribe(unsubscribe).clickedAt(occurredAt).build());
+        }
+        if (!unsubscribe) messageRepository.markClicked(messageId, occurredAt);
+    }
+
+    static String stripQueryAndFragment(String link) {
+        if (link == null || link.isBlank()) return null;
+        String s = link.trim();
+        int cut = s.length();
+        for (char marker : new char[]{'?', '#'}) {
+            int i = s.indexOf(marker);
+            if (i >= 0 && i < cut) cut = i;
+        }
+        s = s.substring(0, cut);
+        return s.length() > URL_MAX ? s.substring(0, URL_MAX) : s;
     }
 
     /** Bản rút gọn để lưu: không có địa chỉ email. Giữ chi tiết bounce vì cần để tra nguyên nhân. */

@@ -15,7 +15,6 @@ import com.moovpark.moovparkbackend.models.CrmCampaign;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
-import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -23,7 +22,6 @@ import com.moovpark.moovparkbackend.repositories.CrmCampaignRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
-import com.moovpark.moovparkbackend.repositories.CrmTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -31,10 +29,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -44,8 +40,8 @@ import java.util.stream.Collectors;
  * Chiến dịch gửi thư hàng loạt: xem trước người nhận, tạo (chụp người nhận thành hàng đợi), theo dõi, huỷ.
  *
  * <p>Ba lớp chặn gửi nhầm người, theo thứ tự: (1) lúc xem trước/tạo chỉ chọn khách đủ điều kiện — không huỷ đăng ký,
- * không bounce, không báo spam, và không mang tag "chưa đồng ý nhận bản tin"; (2) {@code expectedCount} chặn tạo từ
- * bản xem trước đã cũ; (3) lúc gửi {@code CrmMessageService} kiểm tra lại từng khách.</p>
+ * không bounce, không báo spam, và đã có căn cứ đồng ý nhận thư marketing; (2) {@code expectedCount} chặn tạo từ
+ * bản xem trước đã cũ; (3) lúc gửi {@code CrmOutboxService} kiểm tra lại từng khách.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -59,11 +55,10 @@ public class CrmCampaignService {
     private final CrmCampaignRepository campaignRepository;
     private final CrmContactRepository contactRepository;
     private final CrmMessageRepository messageRepository;
-    private final CrmTemplateRepository templateRepository;
+    private final CrmTemplateService templateService;
     private final CrmTemplateRenderer renderer;
     private final UnsubscribeTokenService unsubscribeTokens;
     private final ObjectMapper objectMapper;
-    private final SecureRandom random = new SecureRandom();
 
     @Value("${app.crm.mail.campaign-from}")
     private String campaignFrom;
@@ -77,7 +72,7 @@ public class CrmCampaignService {
     @Transactional(readOnly = true)
     public CampaignPreview preview(PreviewCampaign request) {
         requireCampaignTemplate(request.templateId());
-        Specification<CrmContact> base = baseSpec(request.filter());
+        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), null);
 
         long matching = contactRepository.count(base);
         long blocked = contactRepository.count(base.and(CrmContactSpecs.blockedFromCampaigns()));
@@ -100,7 +95,7 @@ public class CrmCampaignService {
                     "Chưa cấu hình tên và địa chỉ công ty (APP_CRM_SENDER_IDENTITY) để in ở chân thư chiến dịch");
         }
         CrmTemplate template = requireCampaignTemplate(request.templateId());
-        List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(baseSpec(request.filter())),
+        List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId)),
                 PageRequest.of(0, MAX_RECIPIENTS + 1)).getContent();
 
         if (recipients.isEmpty()) {
@@ -124,12 +119,12 @@ public class CrmCampaignService {
         List<CrmMessage> messages = new ArrayList<>(recipients.size());
         for (CrmContact c : recipients) {
             // Mỗi khách một token huỷ đăng ký riêng, ghi sẵn vào chân thư lúc xếp hàng.
-            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId()), senderIdentity);
+            CrmTemplateRenderer.Rendered mail = renderer.render(template, c, unsubscribeTokens.url(c.getId(), campaign.getId()), senderIdentity);
             messages.add(CrmMessage.builder()
                     .contactId(c.getId()).campaignId(campaign.getId()).templateId(template.getId())
                     .direction(CrmMessageDirection.OUT).status(CrmMessageStatus.QUEUED)
                     .fromAddress(campaignFrom).subject(mail.subject()).html(mail.html()).textBody(mail.text())
-                    .replyToken(newReplyToken()).sentByUserId(actorUserId).build());
+                    .replyToken(CrmTokens.newReplyToken()).sentByUserId(actorUserId).build());
         }
         messageRepository.saveAll(messages);
         return toView(campaign, statsFor(List.of(campaign.getId())).get(campaign.getId()));
@@ -137,28 +132,34 @@ public class CrmCampaignService {
 
     // ───────────────────────── đọc / huỷ ─────────────────────────
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<CampaignView> list() {
         List<CrmCampaign> campaigns = campaignRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, LIST_LIMIT));
         Map<Integer, CrmMessageRepository.CampaignStatsRow> stats = statsFor(campaigns.stream().map(CrmCampaign::getId).toList());
         return campaigns.stream().map(c -> toView(c, stats.get(c.getId()))).toList();
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public CampaignView get(Integer id) {
         return toView(require(id), statsFor(List.of(id)).get(id));
     }
 
-    /** Huỷ thư chưa gửi; thư đã gửi giữ nguyên (không thu hồi được). Huỷ lại một chiến dịch đã huỷ là không làm gì. */
+    /**
+     * Huỷ thư chưa gửi; thư đã gửi giữ nguyên (không thu hồi được). Huỷ lại một chiến dịch đã huỷ hoặc đã xong là không làm gì.
+     *
+     * <p>WHY UPDATE có điều kiện thay vì đọc rồi ghi: outbox có thể chuyển chiến dịch sang DONE ngay lúc người dùng bấm
+     * huỷ; đọc-rồi-ghi sẽ ghi đè DONE bằng CANCELLED. Thư vừa được outbox giành thì {@code failQueuedOfCampaign} để yên,
+     * outbox tự đóng nó khi thấy chiến dịch đã huỷ.</p>
+     */
     @Transactional
-    public CampaignView cancel(Integer id) {
-        CrmCampaign c = require(id);
-        if (c.getStatus() == CrmCampaignStatus.QUEUED) {
-            messageRepository.failQueuedOfCampaign(id, "Chiến dịch đã bị huỷ");
-            c.setStatus(CrmCampaignStatus.CANCELLED);
-            campaignRepository.save(c);
+    public CampaignView cancel(Integer id, Integer actorUserId) {
+        require(id); // 404 nếu không có
+        LocalDateTime now = LocalDateTime.now();
+        if (campaignRepository.cancelIfActive(id, now, actorUserId) > 0) {
+            messageRepository.failQueuedOfCampaign(id, "Chiến dịch đã bị huỷ", now.minus(CrmOutboxService.LEASE));
         }
-        return toView(c, statsFor(List.of(id)).get(id));
+        // Các UPDATE trên xoá persistence context, nên đọc lại để có trạng thái mới nhất.
+        return toView(require(id), statsFor(List.of(id)).get(id));
     }
 
     // ───────────────────────── nội bộ ─────────────────────────
@@ -169,11 +170,7 @@ public class CrmCampaignService {
     }
 
     private CrmTemplate requireCampaignTemplate(Integer templateId) {
-        CrmTemplate t = templateRepository.findById(templateId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy template " + templateId));
-        if (t.getArchivedAt() != null) {
-            throw new BusinessException("CRM_TEMPLATE_ARCHIVED", "Template này đã được lưu trữ");
-        }
+        CrmTemplate t = templateService.requireUsable(templateId);
         if (t.getKind() != CrmTemplateKind.CAMPAIGN) {
             // Template 1-1 không có chân thư huỷ đăng ký; chỉ template loại Chiến dịch mới dùng cho gửi hàng loạt.
             throw new BusinessException("CRM_TEMPLATE_NOT_CAMPAIGN", "Chỉ template loại Chiến dịch mới gửi hàng loạt được");
@@ -181,19 +178,13 @@ public class CrmCampaignService {
         return t;
     }
 
-    private Specification<CrmContact> baseSpec(CampaignFilter f) {
-        LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
-        String tag = f.tag() == null ? null : CrmContactService.normalizeTag(f.tag());
-        return CrmContactSpecs.matching(f.stage(), f.source(), null, false, f.province(), f.minScore(), silentBefore, tag, f.q());
-    }
-
     private Specification<CrmContact> eligibleSpec(Specification<CrmContact> base) {
         return base
                 .and(Specification.not(CrmContactSpecs.blockedFromCampaigns()))
-                .and(Specification.not(CrmContactSpecs.withoutNewsletterConsent(CrmInquiryService.NO_NEWSLETTER_TAG)));
+                .and(CrmContactSpecs.consentGranted());
     }
 
-    /** Dựng số liệu; nếu không còn thư nào chờ gửi thì đánh dấu chiến dịch DONE (lazy, khỏi cần job riêng). */
+    /** Số liệu của các chiến dịch trong một câu SQL. Chỉ đọc: chuyển sang DONE do {@code CrmOutboxService} làm. */
     private Map<Integer, CrmMessageRepository.CampaignStatsRow> statsFor(List<Integer> campaignIds) {
         if (campaignIds.isEmpty()) return Map.of();
         return messageRepository.summarizeCampaigns(campaignIds).stream()
@@ -203,10 +194,6 @@ public class CrmCampaignService {
     private CampaignView toView(CrmCampaign c, CrmMessageRepository.CampaignStatsRow row) {
         Integer id = c.getId();
         long queued = row == null ? 0 : row.getQueued();
-        if (c.getStatus() == CrmCampaignStatus.QUEUED && queued == 0) {
-            c.setStatus(CrmCampaignStatus.DONE);
-            campaignRepository.save(c);
-        }
         long delivered = row == null ? 0 : row.getDelivered();
         long bounced = row == null ? 0 : row.getBounced();
         long complained = row == null ? 0 : row.getComplained();
@@ -224,11 +211,5 @@ public class CrmCampaignService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Không ghi được bộ lọc chiến dịch", e);
         }
-    }
-
-    private String newReplyToken() {
-        byte[] bytes = new byte[16];
-        random.nextBytes(bytes);
-        return HexFormat.of().formatHex(bytes);
     }
 }

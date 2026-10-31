@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
@@ -61,6 +63,7 @@ class CrmFlowIT {
     @Autowired CrmContactService contactService;
     @Autowired CrmActivityService activityService;
     @Autowired CrmMessageService messageService;
+    @Autowired CrmOutboxService outboxService;
     @Autowired CrmWebhookService webhookService;
     @Autowired CrmContactSyncService syncService;
     @Autowired CrmContactRepository contactRepository;
@@ -76,6 +79,23 @@ class CrmFlowIT {
 
     private String uid() {
         return UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
+    /** Cùng thứ tự tham số với bộ lọc đời cũ của danh sách (giai đoạn, nguồn, phụ trách, chưa gán, tỉnh, điểm, im lặng, tag, q). */
+    private static ContactFilter filter(CrmStage stage, com.moovpark.moovparkbackend.models.enums.CrmSource source,
+                                        Integer ownerId, boolean unassigned, String province, Integer minScore,
+                                        Integer silentDays, String tag, String q) {
+        return new ContactFilter(q, stage, source, ownerId, null, unassigned, province, minScore, silentDays, tag);
+    }
+
+    private void patch(CrmContact c, String json) {
+        try {
+            contactService.patch(c.getId(), objectMapper.readTree(json));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException(e);
+        }
     }
 
     private User salesUser() {
@@ -103,7 +123,7 @@ class CrmFlowIT {
     private CrmMessage sentMessage(CrmContact contact, String providerId) {
         when(mailGateway.send(any())).thenReturn(new MailGateway.SendResult(providerId));
         var queued = messageService.queueOneToOne(contact.getId(), new SendMessage(null, "Chào", "Nội dung"), 1);
-        messageService.processOutbox();
+        outboxService.processOutbox();
         return messageRepository.findById(queued.messageId()).orElseThrow();
     }
 
@@ -194,7 +214,7 @@ class CrmFlowIT {
         assertNotNull(m.getProviderId());
         assertNotNull(m.getSentAt());
         assertEquals(CrmStage.CONTACTED, contactRepository.findById(c.getId()).orElseThrow().getStage());
-        assertEquals(0, messageService.processOutbox(), "không còn thư đến hạn");
+        assertEquals(0, outboxService.processOutbox(), "không còn thư đến hạn");
     }
 
     @Test
@@ -206,15 +226,15 @@ class CrmFlowIT {
                 .thenReturn(new MailGateway.SendResult("re_ok_" + uid()));
         var queued = messageService.queueOneToOne(c.getId(), new SendMessage(null, "Chào", "Nội dung"), 1);
 
-        assertEquals(0, messageService.processOutbox());
+        assertEquals(0, outboxService.processOutbox());
         CrmMessage afterFail = messageRepository.findById(queued.messageId()).orElseThrow();
         assertEquals(CrmMessageStatus.QUEUED, afterFail.getStatus());
         assertTrue(afterFail.getNextAttemptAt().isAfter(LocalDateTime.now()), "chưa tới giờ thử lại");
-        assertEquals(0, messageService.processOutbox(), "chưa tới hạn thì không gửi");
+        assertEquals(0, outboxService.processOutbox(), "chưa tới hạn thì không gửi");
 
         afterFail.setNextAttemptAt(LocalDateTime.now().minusSeconds(1));
         messageRepository.save(afterFail);
-        assertEquals(1, messageService.processOutbox());
+        assertEquals(1, outboxService.processOutbox());
         assertEquals(CrmMessageStatus.SENT, messageRepository.findById(queued.messageId()).orElseThrow().getStatus());
     }
 
@@ -225,7 +245,7 @@ class CrmFlowIT {
         when(mailGateway.send(any())).thenThrow(new MailGatewayException("Resend HTTP 422", false));
         var queued = messageService.queueOneToOne(c.getId(), new SendMessage(null, "Chào", "Nội dung"), 1);
 
-        messageService.processOutbox();
+        outboxService.processOutbox();
 
         CrmMessage m = messageRepository.findById(queued.messageId()).orElseThrow();
         assertEquals(CrmMessageStatus.FAILED, m.getStatus());
@@ -353,7 +373,7 @@ class CrmFlowIT {
         String email = freshEmail();
         CrmContact c = newContact(email);
 
-        var page = contactService.search(new CrmContactService.Filter(null, null, null, false, null, null, null, null, email), 0, 25);
+        var page = contactService.search(filter(null, null, null, false, null, null, null, null, email), null, 0, 25);
 
         assertEquals(1, page.total());
         assertEquals(c.getId(), page.items().get(0).id());
@@ -413,62 +433,59 @@ class CrmFlowIT {
         User sales = salesUser();
 
         CrmContact a = newContact(freshEmail());
-        contactService.update(a.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact(
-                "Alpha " + uid(), "Lan", null, province, "VN"));
+        patch(a, "{\"centerName\":\"Alpha " + uid() + "\",\"contactName\":\"Lan\",\"province\":\"" + province + "\",\"country\":\"VN\"}");
         contactService.setTags(a.getId(), Set.of(tag.toUpperCase()));
-        contactService.assignOwner(a.getId(), sales.getId());
+        contactService.assignOwner(a.getId(), new AssignOwner(sales.getId()));
         contactService.changeStage(a.getId(), new ChangeStage(CrmStage.DEMO, null), sales.getId());
         CrmContact stored = contactRepository.findById(a.getId()).orElseThrow();
         stored.setScore(50);
         contactRepository.save(stored);
 
         CrmContact b = newContact(freshEmail());
-        contactService.update(b.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact(
-                "Beta " + uid(), "Mai", null, province, "VN"));
+        patch(b, "{\"centerName\":\"Beta " + uid() + "\",\"contactName\":\"Mai\",\"province\":\"" + province + "\",\"country\":\"VN\"}");
 
         CrmContact c = newContact(freshEmail());
-        contactService.update(c.getId(), new com.moovpark.moovparkbackend.dto.request.CrmRequests.UpdateContact(
-                "Gamma100%_" + uid(), "Hoa", null, province, "VN"));
+        patch(c, "{\"centerName\":\"Gamma100%_" + uid() + "\",\"contactName\":\"Hoa\",\"province\":\"" + province + "\",\"country\":\"VN\"}");
 
-        java.util.function.Function<CrmContactService.Filter, Set<Integer>> ids = f ->
-                contactService.search(f, 0, 100).items().stream()
+        java.util.function.Function<ContactFilter, Set<Integer>> ids = f ->
+                contactService.search(f, null, 0, 100).items().stream()
                         .map(com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary::id)
                         .collect(java.util.stream.Collectors.toSet());
 
         assertEquals(Set.of(a.getId(), b.getId(), c.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, null, null, null)));
+                ids.apply(filter(null, null, null, false, province, null, null, null, null)));
         assertEquals(Set.of(a.getId(), b.getId(), c.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province.toLowerCase(), null, null, null, null)),
+                ids.apply(filter(null, null, null, false, province.toLowerCase(), null, null, null, null)),
                 "tỉnh khớp không phân biệt hoa thường");
         assertEquals(Set.of(a.getId(), b.getId(), c.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, "  " + province.substring(2) + " ", null, null, null, null)),
+                ids.apply(filter(null, null, null, false, "  " + province.substring(2) + " ", null, null, null, null)),
                 "tỉnh khớp một phần, bỏ khoảng trắng hai đầu");
         assertEquals(Set.of(a.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, null, tag, null)),
+                ids.apply(filter(null, null, null, false, province, null, null, tag, null)),
                 "tag được chuẩn hoá chữ thường ở cả lúc lưu lẫn lúc lọc");
         assertEquals(Set.of(b.getId(), c.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, true, province, null, null, null, null)));
+                ids.apply(filter(null, null, null, true, province, null, null, null, null)));
         assertEquals(Set.of(a.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, sales.getId(), false, province, null, null, null, null)));
+                ids.apply(filter(null, null, sales.getId(), false, province, null, null, null, null)));
         assertEquals(Set.of(a.getId()),
-                ids.apply(new CrmContactService.Filter(CrmStage.DEMO, null, null, false, province, null, null, null, null)));
+                ids.apply(filter(CrmStage.DEMO, null, null, false, province, null, null, null, null)));
         assertEquals(Set.of(a.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, 40, null, null, null)));
+                ids.apply(filter(null, null, null, false, province, 40, null, null, null)));
         assertEquals(Set.of(a.getId(), b.getId(), c.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, 0, null, null)),
+                ids.apply(filter(null, null, null, false, province, null, 0, null, null)),
                 "im lặng từ 0 ngày: mọi khách tạo trước bây giờ");
         assertEquals(Set.of(),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, 1, null, null)),
+                ids.apply(filter(null, null, null, false, province, null, 1, null, null)),
                 "khách vừa tạo chưa im lặng quá 1 ngày");
         assertEquals(Set.of(b.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, null, null, "bEtA")));
+                ids.apply(filter(null, null, null, false, province, null, null, null, "bEtA")));
         assertEquals(Set.of(c.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, null, null, "100%_")),
+                ids.apply(filter(null, null, null, false, province, null, null, null, "100%_")),
                 "% và _ khớp đúng ký tự, không phải ký tự đại diện");
         assertEquals(Set.of(c.getId()),
-                ids.apply(new CrmContactService.Filter(null, null, null, false, province, null, null, null, "%")));
+                ids.apply(filter(null, null, null, false, province, null, null, null, "%")));
         assertEquals(100, contactService.search(
-                new CrmContactService.Filter(null, null, null, false, null, null, null, null, null), 0, 1000).size(),
+                filter(null, null, null, false, null, null, null, null, null), null, 0, 1000).size(),
                 "kích thước trang bị chặn ở 100");
     }
 
@@ -493,9 +510,9 @@ class CrmFlowIT {
         CrmContact z = taggedContact(tag, "Charlie " + uid(), null, 0);
         activityService.addNote(x.getId(), new AddNote(CrmNoteType.CALL, "đã gọi", null, null), sales.getId());
 
-        var byTag = new CrmContactService.Filter(null, null, null, false, null, null, null, tag, null);
+        var byTag = filter(null, null, null, false, null, null, null, tag, null);
         java.util.function.BiFunction<CrmContactService.ContactSort, org.springframework.data.domain.Sort.Direction,
-                java.util.List<Integer>> order = (sort, dir) -> contactService.search(byTag, 0, 100, sort, dir).items().stream()
+                java.util.List<Integer>> order = (sort, dir) -> contactService.search(byTag, null, 0, 100, sort, dir).items().stream()
                 .map(com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary::id).toList();
         var asc = org.springframework.data.domain.Sort.Direction.ASC;
         var desc = org.springframework.data.domain.Sort.Direction.DESC;
@@ -514,7 +531,7 @@ class CrmFlowIT {
 
         java.util.List<Integer> joined = new java.util.ArrayList<>();
         for (int page = 0; page < 3; page++) {
-            joined.addAll(contactService.search(byTag, page, 1, CrmContactService.ContactSort.LAST_ACTIVITY, desc).items().stream()
+            joined.addAll(contactService.search(byTag, null, page, 1, CrmContactService.ContactSort.LAST_ACTIVITY, desc).items().stream()
                     .map(com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary::id).toList());
         }
         assertEquals(order.apply(CrmContactService.ContactSort.LAST_ACTIVITY, desc), joined,
@@ -552,8 +569,8 @@ class CrmFlowIT {
         CrmContact future = newContact(freshEmail());
         CrmContact won = newContact(freshEmail());
         CrmContact notMine = newContact(freshEmail());
-        for (CrmContact c : new CrmContact[]{due, future, won}) contactService.assignOwner(c.getId(), sales.getId());
-        contactService.assignOwner(notMine.getId(), other.getId());
+        for (CrmContact c : new CrmContact[]{due, future, won}) contactService.assignOwner(c.getId(), new AssignOwner(sales.getId()));
+        contactService.assignOwner(notMine.getId(), new AssignOwner(other.getId()));
         due = setFollowUp(due, LocalDateTime.now().minusDays(2));
         future = setFollowUp(future, LocalDateTime.now().plusDays(2));
         won = setFollowUp(won, LocalDateTime.now().minusDays(1));
@@ -582,7 +599,7 @@ class CrmFlowIT {
         CrmContact second = newContact(freshEmail());
         CrmContact third = newContact(freshEmail());
         for (CrmContact contact : new CrmContact[]{first, second, third}) {
-            contactService.assignOwner(contact.getId(), sales.getId());
+            contactService.assignOwner(contact.getId(), new AssignOwner(sales.getId()));
             setFollowUp(contact, dueAt);
         }
 

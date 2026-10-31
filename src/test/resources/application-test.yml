@@ -59,11 +59,22 @@ APP_CRYPTO_PII_INDEX_KEY: 7H6CUfQGgQ40iTxaFAyh5zkXmTsHvWx2SfREpbDJ6nE=
 app:
   points:
     customer-funds-enabled: true
-  # CRM email: tắt job outbox định kỳ trong test — test gọi CrmMessageService.processOutbox() bằng tay
+  # CRM email: tắt job outbox định kỳ trong test — test gọi CrmOutboxService.processOutbox() bằng tay
   # để kiểm soát thời điểm gửi, tránh job nền gửi mất thư mà test đang assert.
   crm:
+    # Test gui nhieu thu lien tiep tren cung mot DB (du lieu commit that), nen tran gui phai du lon de khong lam
+    #   test khac dung nhau. Hanh vi tran duoc kiem rieng o CrmCampaignThrottleTest va CrmOutboxIT.
+    campaign:
+      per-minute: 100000
+      daily-caps: 1000000
+    # Job dem khong duoc chay nen trong test; test goi CrmScoreService.recomputeAll() bang tay.
+    score-recompute:
+      enabled: false
     mail:
       outbox-enabled: false
+      # Khong nho ket qua cau dao: test dung so lieu roi hoi ngay.
+      guard:
+        cache-ms: 0
       # Khoá giả chỉ dùng cho test — token huỷ đăng ký cần khoá nên test chiến dịch phải có.
       unsubscribe-secret: test-only-unsubscribe-secret-not-for-production
       public-base-url: https://api.example.test

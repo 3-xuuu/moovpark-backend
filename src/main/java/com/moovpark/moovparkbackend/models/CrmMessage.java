@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Nationalized;
 
 import java.time.LocalDateTime;
@@ -14,6 +15,9 @@ import java.time.LocalDateTime;
  * <p>WHY {@code providerId} UNIQUE: id Resend trả về khi gửi, dùng để ghép webhook về đúng thư.
  * {@code replyToken} nằm trong địa chỉ {@code r+<token>@reply.moovpark.com} để thư trả lời tự tìm về đúng khách.</p>
  */
+// WHY DynamicUpdate: outbox ghi trạng thái gửi còn webhook ghi mở/bấm/bounce cho cùng một thư; chỉ ghi cột đã đổi để
+// hai bên không xoá kết quả của nhau.
+@DynamicUpdate
 @Entity
 @Table(name = "crm_messages")
 @Getter
@@ -81,6 +85,22 @@ public class CrmMessage {
 
     @Column(name = "last_error", length = 500)
     private String lastError;
+
+    /** Lúc outbox giành thư để gửi; còn trong hạn thuê nghĩa là thư đang được gửi (huỷ chiến dịch không đụng tới). */
+    @Column(name = "claimed_at")
+    private LocalDateTime claimedAt;
+
+    /** Mã lý do khi FAILED, xem {@code CrmOutboxService.FailureCode}. */
+    @Column(name = "failure_code", length = 40)
+    private String failureCode;
+
+    /** Permanent / Transient / Undetermined / Suppressed (chỉ thư bounce). Cầu dao chỉ tính Permanent. */
+    @Column(name = "bounce_type", length = 20)
+    private String bounceType;
+
+    /** Lúc khách huỷ đăng ký sau thư chiến dịch này: số liệu huỷ tính đúng chiến dịch. */
+    @Column(name = "unsubscribed_at")
+    private LocalDateTime unsubscribedAt;
 
     @Column(name = "opened_at")
     private LocalDateTime openedAt;

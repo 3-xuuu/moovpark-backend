@@ -8,9 +8,17 @@ on:
   workflow_call:
 
 jobs:
-  # Job chính: toàn bộ suite trừ tag known-vulnerabilities. Đỏ = chặn merge.
-  test:
+  # Suite chính (mọi test trừ tag known-vulnerabilities) chia thành các shard chạy SONG SONG trên nhiều runner.
+  # Số shard = số phần tử của matrix bên dưới; `strategy.job-total` tự đếm nên chỉ có MỘT chỗ để sửa, không thể lệch
+  # (matrix 4 mà chia cho 5 sẽ âm thầm bỏ sót 1/5 test). Cách chia: xem `testShard` trong build.gradle.
+  test-shard:
+    name: test-shard (${{ strategy.job-index }})
     runs-on: ubuntu-latest
+    strategy:
+      # false: một shard đỏ không huỷ các shard khác, để một lần chạy cho thấy đủ test hỏng.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -19,12 +27,34 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
-      - run: ./gradlew test --no-daemon
+      - run: ./gradlew test --no-daemon -PtestShard=${{ strategy.job-index }}/${{ strategy.job-total }}
+      - name: Summary
+        if: always()
+        run: |
+          # Số test mỗi shard; cộng lại phải bằng số test của cả suite (so với một lần chạy `./gradlew test` đầy đủ).
+          tests=$(cat build/test-results/test/*.xml 2>/dev/null | grep -o '<testsuite [^>]*>' | sed -n 's/.* tests="\([0-9]*\)".*/\1/p' | awk '{s+=$1} END {print s+0}')
+          classes=$(ls build/test-results/test/*.xml 2>/dev/null | wc -l)
+          echo "shard ${{ strategy.job-index }}/${{ strategy.job-total }}: ${tests} test, ${classes} class" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-results
+          name: test-results-${{ strategy.job-index }}
           path: build/reports/tests/test
+
+  # Cổng gộp. GIỮ TÊN `test`: check bắt buộc của branch protection là "Test / test" và deploy.yml `needs: test`.
+  # Đổi tên hoặc bỏ job này thì PR không bao giờ nhận được check đó và bị chặn mãi.
+  # `if: always()` để khi shard đỏ/bị huỷ job này vẫn chạy và báo đỏ, thay vì bị bỏ qua (skipped được coi như "chưa có").
+  test:
+    needs: test-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mọi shard phải xanh
+        run: |
+          if [ "${{ needs.test-shard.result }}" != "success" ]; then
+            echo "test-shard: ${{ needs.test-shard.result }}"
+            exit 1
+          fi
 
   # Job riêng, được phép đỏ: lỗ hổng phân quyền CHƯA vá (docs/ROLE-FIX-LOG.md).
   # Hiển thị còn bao nhiêu test đỏ; vá xong thì test chuyển sang job chính.

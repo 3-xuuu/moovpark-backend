@@ -1,0 +1,47 @@
+package com.moovpark.moovparkbackend.config;
+
+import com.moovpark.moovparkbackend.services.crm.CrmBusinessCalendar;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+
+import java.time.Clock;
+
+@Configuration
+@EnableConfigurationProperties(CrmProperties.class)
+public class CrmMailConfig {
+
+    /**
+     * Một luồng riêng để gửi thư CRM.
+     *
+     * <p>WHY không chạy thẳng trên luồng {@code @Scheduled}: 47 job của app dùng chung một pool lập lịch (kích thước bằng
+     * số CPU, do {@code @EnableWebSocketMessageBroker} dựng). Một lần gửi thư treo vài chục giây vì Resend chậm sẽ chiếm
+     * một luồng của pool đó và làm các job khác trễ. Job CRM chỉ đẩy việc sang đây rồi trả luồng ngay.</p>
+     *
+     * <p>WHY không khai báo thêm bean {@code TaskScheduler}: sẽ làm scheduler mặc định của cả app thành mơ hồ. Một
+     * {@code TaskExecutor} có tên thì an toàn (cùng mẫu với các executor trong {@code AppConfig}).</p>
+     *
+     * <p>Chỉ 1 luồng vì thứ tự và tốc độ gửi do {@code CrmCampaignThrottle} kiểm soát; thêm luồng chỉ làm vượt trần.
+     * Hàng đợi 1 chỗ: job đã tự bỏ tick khi lần trước chưa xong nên hàng đợi gần như luôn trống.</p>
+     */
+    @Bean(name = "crmMailExecutor")
+    public TaskExecutor crmMailExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(1);
+        executor.setThreadNamePrefix("crm-mail-");
+        // Tắt app giữa lúc đang gửi: đợi thư hiện tại xong để không bỏ lửng giữa "đã gọi Resend" và "ghi SENT".
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
+    @Bean
+    public CrmBusinessCalendar crmBusinessCalendar(CrmProperties properties) {
+        return CrmBusinessCalendar.from(properties, Clock.systemDefaultZone());
+    }
+}

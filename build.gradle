@@ -123,6 +123,36 @@ tasks.named('test') {
     //   được phần còn tích luỹ giữa các lần fork.
     maxHeapSize = '3g'
     forkEvery = 60
+
+    // CHIA SUITE cho CI chạy song song: `./gradlew test -PtestShard=<chỉ số>/<tổng>` (chỉ số từ 0), ví dụ 0/4.
+    // Không truyền thì chạy cả suite như cũ (máy dev, `./gradlew test`).
+    //
+    // WHY chia theo hash tên class chứ không liệt kê tay theo package: class mới tự rơi vào đúng MỘT shard, không ai
+    //   phải nhớ cập nhật danh sách, và không thể có class bị bỏ sót hay chạy hai lần (mỗi tên cho đúng một số dư).
+    //   Hash thay vì chia theo thứ tự file để kết quả không đổi giữa các máy và các lần chạy.
+    // WHY lấy tên class NGOÀI (cắt từ dấu $): class lồng (`Outer$Inner`, @Nested) phải cùng shard với class cha vì
+    //   JUnit chạy chúng như một khối; tách ra thì bị chạy hai nơi hoặc không chạy.
+    // WHY chấp nhận mỗi shard tự dựng lại Spring context: các IT dùng chung một cấu hình context bị tách sang shard khác
+    //   sẽ khởi động context riêng ở mỗi nơi, nhưng đổi lại thời gian tường thuật giảm gần theo số shard.
+    def shardSpec = project.findProperty('testShard')
+    if (shardSpec) {
+        def parts = shardSpec.toString().split('/')
+        if (parts.length != 2 || !parts.every { it.isInteger() }) {
+            throw new GradleException("testShard phải có dạng <chỉ số>/<tổng>, ví dụ 0/4 (nhận được '${shardSpec}')")
+        }
+        int shardIndex = parts[0].toInteger()
+        int shardTotal = parts[1].toInteger()
+        if (shardTotal < 1 || shardIndex < 0 || shardIndex >= shardTotal) {
+            throw new GradleException("testShard ${shardSpec} không hợp lệ: cần 0 <= chỉ số < tổng và tổng >= 1")
+        }
+        include { FileTreeElement element ->
+            if (element.directory) return true // thư mục phải qua được, không thì Gradle không duyệt vào trong
+            String path = element.relativePath.pathString
+            String outer = (path.endsWith('.class') ? path.substring(0, path.length() - 6) : path).split('\\$')[0]
+            return Math.floorMod(outer.hashCode(), shardTotal) == shardIndex
+        }
+        logger.lifecycle("Test shard ${shardIndex}/${shardTotal}")
+    }
 }
 
 // Job riêng, được phép đỏ: các test trong RoleAuditVerificationIT assert hành vi AN TOÀN

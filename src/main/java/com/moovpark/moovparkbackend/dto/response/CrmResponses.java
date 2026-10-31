@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.dto.response;
 import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -10,6 +12,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Response DTO của CRM email nội bộ. Entity không bao giờ ra khỏi controller. */
@@ -35,7 +38,14 @@ public final class CrmResponses {
             Integer ownerUserId, CrmStage stage, String lostReason, BigDecimal expectedValue, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt,
             LocalDateTime unsubscribedAt, LocalDateTime bouncedAt, LocalDateTime complainedAt,
-            LocalDateTime createdAt, Set<String> tags) {}
+            LocalDateTime createdAt, Set<String> tags,
+            CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt) {}
+
+    /**
+     * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ
+     * chữ số kèm mã nước (không dấu +), null nếu số không chuẩn hoá được; {@code telUri} và {@code zaloUri} dựng từ nó.
+     */
+    public record RevealedContact(String email, String phone, String phoneE164, String telUri, String zaloUri) {}
 
     /**
      * Một dòng của dòng thời gian khách. {@code kind}: MESSAGE_OUT, MESSAGE_IN, NOTE, STAGE, TASK.
@@ -94,17 +104,49 @@ public final class CrmResponses {
                                LocalDateTime createdAt, LocalDateTime queuedAt, CampaignStats stats) {}
 
     /**
-     * Sức khoẻ gửi thư chiến dịch trong 7 ngày gần nhất. {@code paused = true}: chiến dịch tạm dừng gửi vì tỷ lệ bounce hoặc
-     * khiếu nại vượt ngưỡng an toàn (thấp hơn ngưỡng khoá tài khoản của Resend). {@code reason}: BOUNCE_RATE,
-     * COMPLAINT_RATE hoặc BOUNCE_AND_COMPLAINT; null khi không tạm dừng.
+     * Sức khoẻ gửi thư trong cửa sổ trượt 7 ngày (mọi thư đã gửi, kể cả 1:1; chỉ bounce vĩnh viễn được đếm vào
+     * {@code bounced}). {@code level}: OK, WARN (đã quá 60% ngưỡng) hoặc PAUSED. {@code paused = true}: chiến dịch tạm
+     * dừng gửi vì tỷ lệ vượt ngưỡng an toàn (thấp hơn ngưỡng khoá tài khoản của Resend). {@code reason}: BOUNCE_RATE,
+     * COMPLAINT_RATE hoặc BOUNCE_AND_COMPLAINT; null ở mức OK. {@code resumedAt}: lần admin mở lại gần nhất, nếu có;
+     * cửa sổ tính từ mốc đó khi nó mới hơn 7 ngày trước.
      */
     public record DeliverabilityHealth(long sent, long bounced, long complained, double bounceRate, double complaintRate,
-                                       double bounceRateMax, double complaintRateMax, boolean paused, String reason) {}
+                                       double bounceRateMax, double complaintRateMax, boolean paused, String reason,
+                                       String level, int windowDays, LocalDateTime resumedAt) {}
 
     /** Bộ lọc danh sách khách đã lưu của một người dùng. */
     public record SavedViewItem(Integer id, String name, SavedFilter filter) {}
 
     /** Hình dạng bộ lọc lưu được — khớp các ô lọc trên màn danh sách khách. Mọi trường tuỳ chọn. */
     public record SavedFilter(String q, CrmStage stage, CrmSource source, String province, String tag,
-                              Boolean mine, Boolean unassigned, Boolean silent) {}
+                              Boolean mine, Boolean unassigned, Boolean silent) {
+
+        /** {@code silent: true} của bộ lọc đã lưu đời cũ nghĩa là "im lặng {@value ContactFilter#LEGACY_SILENT_DAYS} ngày". */
+        public ContactFilter toContactFilter() {
+            return new ContactFilter(q, stage, source, null, mine, unassigned, province, null,
+                    Boolean.TRUE.equals(silent) ? ContactFilter.LEGACY_SILENT_DAYS : null, tag);
+        }
+    }
+
+    // ───────── siêu dữ liệu cho web ─────────
+
+    /** Một giai đoạn của phễu: cơ hội chốt (%) và số ngày ở lại tối đa trước khi bị coi là nguội (null nếu đã đóng). */
+    public record StageInfo(CrmStage stage, int probability, Integer rottingDays, boolean closed) {}
+
+    public record CrmLimits(int maxCampaignRecipients, int revealPerDay, int bulkMaxContacts, int pageSizeMax) {}
+
+    /**
+     * Cấu hình CRM cho web. {@code zone}: múi giờ nghiệp vụ (ngày "hôm nay" của web phải cùng múi giờ với backend).
+     * {@code features}: cờ bật từng tính năng; web chỉ hiện menu/nút của tính năng mà backend đã sẵn sàng, nên deploy
+     * lệch nhau giữa web và backend không làm vỡ màn hình.
+     */
+    public record CrmConfigView(String zone, List<StageInfo> stages, List<String> lostReasons, List<String> callOutcomes,
+                                int undoSeconds, CrmLimits limits, Map<String, Boolean> features) {}
+
+    /** Người đang đăng nhập và những việc họ được làm trong CRM, để web ẩn nút thay vì để người dùng bấm rồi nhận 403. */
+    public record CrmMeView(Integer id, String fullName, List<String> roles, boolean canViewTeam, boolean canReveal,
+                            boolean canExport, boolean canResume, boolean canGrantConsent, boolean canOwn) {}
+
+    /** Một người trong danh bạ CRM (để chọn người phụ trách, người nhận việc). {@code canOwn}: được giao khách/việc. */
+    public record CrmUserView(Integer id, String fullName, List<String> roles, boolean canOwn) {}
 }

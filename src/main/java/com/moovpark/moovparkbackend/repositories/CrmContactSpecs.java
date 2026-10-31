@@ -1,7 +1,11 @@
 package com.moovpark.moovparkbackend.repositories;
 
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Order;
@@ -26,12 +30,41 @@ public final class CrmContactSpecs {
     private CrmContactSpecs() {}
 
     /**
+     * Dựng điều kiện từ bộ lọc DUY NHẤT của CRM. Danh sách, bộ lọc đã lưu, chiến dịch và thao tác hàng loạt đều đi qua
+     * đây: trước đây mỗi nơi tự ghép một bản và hai bản lệch nhau (tên trường, cách hiểu "im lặng"), nên cùng một bộ
+     * lọc có thể chọn hai tập khách khác nhau giữa màn hình và chiến dịch.
+     *
+     * @param viewerId người đang gọi, để hiểu {@code mine}; null khi không có người dùng (job nền)
+     * @throws BusinessException CRM_FILTER_INVALID khi {@code minScore}/{@code silentDays} âm, hoặc {@code mine} mà không biết người gọi
+     */
+    public static Specification<CrmContact> fromFilter(ContactFilter f, Integer viewerId) {
+        if (f.minScore() != null && f.minScore() < 0) {
+            throw new BusinessException("CRM_FILTER_INVALID", "Điểm tối thiểu không được âm");
+        }
+        if (f.silentDays() != null && f.silentDays() < 0) {
+            throw new BusinessException("CRM_FILTER_INVALID", "Số ngày im lặng không được âm");
+        }
+        boolean mine = Boolean.TRUE.equals(f.mine());
+        if (mine && viewerId == null) {
+            throw new BusinessException("CRM_FILTER_INVALID", "Bộ lọc \"của tôi\" cần biết người dùng");
+        }
+        LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
+        String tag = f.tag() == null ? null : f.tag().trim().toLowerCase(Locale.ROOT);
+        return matching(f.stage(), f.source(), mine ? viewerId : f.ownerId(), Boolean.TRUE.equals(f.unassigned()),
+                blankToNull(f.province()), f.minScore(), silentBefore, tag, blankToNull(f.q()));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /**
      * @param silentBefore chỉ lấy khách có mốc hoạt động cuối (hoặc ngày tạo, nếu chưa có) trước thời điểm này
      * @param province     khớp một phần, không phân biệt hoa thường
      * @param tag          đã chuẩn hoá chữ thường
-     * @param q            khớp một phần tên trung tâm / người liên hệ; email mã hoá nên không tìm theo email ở đây
+     * @param q            khớp một phần tên trung tâm / người liên hệ; nếu có "@" thì là địa chỉ email đầy đủ, tra chính xác qua blind index (email mã hoá nên không tìm theo chuỗi con)
      */
-    public static Specification<CrmContact> matching(CrmStage stage, CrmSource source, Integer ownerId,
+    private static Specification<CrmContact> matching(CrmStage stage, CrmSource source, Integer ownerId,
                                                      boolean unassigned, String province, Integer minScore,
                                                      LocalDateTime silentBefore, String tag, String q) {
         return (root, query, cb) -> {
@@ -54,10 +87,18 @@ public final class CrmContactSpecs {
             // isMember sinh EXISTS trên bảng tag, không JOIN: khách nhiều tag không bị nhân bản dòng làm sai tổng trang.
             if (tag != null && !tag.isBlank()) all.add(cb.isMember(tag, root.<java.util.Set<String>>get("tags")));
             if (q != null && !q.isBlank()) {
-                String pattern = "%" + escapeLike(q.trim().toLowerCase(Locale.ROOT)) + "%";
-                all.add(cb.or(
-                        cb.like(cb.lower(root.get("centerName")), pattern, '\\'),
-                        cb.like(cb.lower(root.get("contactName")), pattern, '\\')));
+                String needle = q.trim().toLowerCase(Locale.ROOT);
+                if (needle.contains("@")) {
+                    // Email mã hoá nên không tìm theo chuỗi con; gõ nguyên một địa chỉ thì tra chính xác qua blind index.
+                    // Là một điều kiện như các điều kiện khác (không phải đường tắt riêng) nên vẫn kết hợp với giai đoạn,
+                    // người phụ trách... và danh sách với chiến dịch luôn chọn cùng một tập khách.
+                    all.add(cb.equal(root.get("emailHash"), IdentityBlindIndex.hashOf(needle)));
+                } else {
+                    String pattern = "%" + escapeLike(needle) + "%";
+                    all.add(cb.or(
+                            cb.like(cb.lower(root.get("centerName")), pattern, '\\'),
+                            cb.like(cb.lower(root.get("contactName")), pattern, '\\')));
+                }
             }
             return cb.and(all.toArray(new Predicate[0]));
         };
@@ -114,9 +155,9 @@ public final class CrmContactSpecs {
                 cb.isNotNull(root.get("complainedAt")));
     }
 
-    /** Khách mang tag này chưa đồng ý nhận bản tin (xem {@code CrmInquiryService}). */
-    public static Specification<CrmContact> withoutNewsletterConsent(String tag) {
-        return (root, query, cb) -> cb.isMember(tag, root.<java.util.Set<String>>get("tags"));
+    /** Khách có căn cứ đồng ý nhận thư marketing. Chiến dịch chỉ gửi cho nhóm này. */
+    public static Specification<CrmContact> consentGranted() {
+        return (root, query, cb) -> cb.equal(root.get("marketingConsent"), CrmConsent.GRANTED);
     }
 
     /** Người dùng gõ % hoặc _ thì tìm đúng ký tự đó, không phải ký tự đại diện. */

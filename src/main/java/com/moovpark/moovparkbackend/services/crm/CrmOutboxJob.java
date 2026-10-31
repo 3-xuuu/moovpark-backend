@@ -1,15 +1,21 @@
 package com.moovpark.moovparkbackend.services.crm;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
- * Định kỳ gửi các thư CRM đang chờ trong hàng đợi.
+ * Định kỳ đánh thức outbox gửi thư CRM.
+ *
+ * <p>Luồng {@code @Scheduled} chỉ đẩy việc sang {@code crmMailExecutor} rồi trả về ngay, xem {@code CrmMailConfig}.
+ * {@code running} làm một lần chạy kéo dài hơn chu kỳ (hàng đợi dài, Resend chậm) không bị chồng thêm một lần nữa.</p>
  *
  * <p>WHY khoá advisory ở mức session: nhiều node chạy cùng lúc thì chỉ một node xử lý đợt này. Khoá chỉ là lớp
  * giảm tranh chấp; chống gửi trùng thật sự nằm ở {@code CrmMessageRepository#claimForSending} (UPDATE có điều kiện).
@@ -17,17 +23,48 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 @ConditionalOnProperty(name = "app.crm.mail.outbox-enabled", havingValue = "true", matchIfMissing = true)
 public class CrmOutboxJob {
 
     private static final long JOB_LOCK_KEY = 0x43524D4F55544258L; // "CRMOUTBX"
 
-    private final CrmMessageService messageService;
+    private final CrmOutboxService outboxService;
     private final JdbcTemplate jdbcTemplate;
+    private final TaskExecutor executor;
+    private final AtomicBoolean running = new AtomicBoolean(false);
+
+    public CrmOutboxJob(CrmOutboxService outboxService, JdbcTemplate jdbcTemplate,
+                        @Qualifier("crmMailExecutor") TaskExecutor executor) {
+        this.outboxService = outboxService;
+        this.jdbcTemplate = jdbcTemplate;
+        this.executor = executor;
+    }
 
     @Scheduled(fixedDelayString = "${app.crm.mail.outbox-delay-ms:15000}")
     public void run() {
+        if (!running.compareAndSet(false, true)) {
+            log.debug("CRM outbox skipped: previous run is still going");
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                try {
+                    runLocked();
+                } catch (RuntimeException ex) {
+                    // Không để lỗi thoát ra luồng của executor: tick sau vẫn chạy bình thường.
+                    log.error("CRM outbox run failed: {}", ex.getClass().getSimpleName());
+                    log.debug("CRM outbox run failure detail", ex);
+                } finally {
+                    running.set(false);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            // Executor từ chối (đang tắt app): nhả cờ để không kẹt "đang chạy" mãi.
+            running.set(false);
+        }
+    }
+
+    private void runLocked() {
         jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
             boolean locked;
             try (var statement = connection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
@@ -42,7 +79,7 @@ public class CrmOutboxJob {
                 return null;
             }
             try {
-                int sent = messageService.processOutbox();
+                int sent = outboxService.processOutbox();
                 if (sent > 0) log.info("CRM outbox: {} mail(s) sent", sent);
             } finally {
                 try (var statement = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {

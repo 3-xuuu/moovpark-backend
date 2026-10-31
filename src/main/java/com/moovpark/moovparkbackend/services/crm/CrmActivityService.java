@@ -16,13 +16,13 @@ import com.moovpark.moovparkbackend.models.CrmTask;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
-import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.repositories.CrmNoteRepository;
 import com.moovpark.moovparkbackend.repositories.CrmStageEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmTaskRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.security.CrmAccess;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -74,7 +74,7 @@ public class CrmActivityService {
             contact.setNextFollowUpAt(request.nextFollowUpAt());
         } else if (request.type() != CrmNoteType.NOTE) {
             // Đã liên hệ thật mà không hẹn lại: hẹn cũ đã quá hạn thì coi như xong, kẻo khách nằm mãi trong "cần theo dõi".
-            clearDueFollowUp(contact, now);
+            contact.clearFollowUpIfDue(now);
         }
         // Ghi chú thường (NOTE) không phải là liên hệ khách, nên không đẩy giai đoạn.
         if (request.type() != CrmNoteType.NOTE) {
@@ -82,13 +82,6 @@ public class CrmActivityService {
         }
         contactRepository.save(contact);
         return toView(note);
-    }
-
-    /** Xoá hẹn liên hệ lại nếu đã tới hạn. Hẹn còn ở tương lai thì giữ nguyên. */
-    void clearDueFollowUp(CrmContact contact, LocalDateTime now) {
-        if (contact.getNextFollowUpAt() != null && !contact.getNextFollowUpAt().isAfter(now)) {
-            contact.setNextFollowUpAt(null);
-        }
     }
 
     /** Việc chưa xong của một người, hạn gần nhất trước. */
@@ -115,9 +108,7 @@ public class CrmActivityService {
         Integer assigneeId = request.assigneeUserId() == null ? actorUserId : request.assigneeUserId();
         User assignee = userRepository.findById(assigneeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng " + assigneeId));
-        boolean canAssign = assignee.isEnabled()
-                && (assignee.getRoles().contains(UserRole.SYSTEM_SALES) || assignee.getRoles().contains(UserRole.SYSTEM_ADMIN));
-        if (!canAssign) {
+        if (!CrmAccess.canOwn(assignee)) {
             throw new BusinessException("CRM_ASSIGNEE_INVALID", "Việc chỉ giao được cho sales hệ thống đang hoạt động");
         }
         return toView(taskRepository.save(CrmTask.builder()
