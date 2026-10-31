@@ -30,7 +30,10 @@ public final class CrmResponses {
             Integer id, String centerName, String contactName, String emailMasked, String province,
             CrmSource source, CrmStage stage, Integer ownerUserId, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt, boolean canReceiveCampaign,
-            Set<String> tags) {}
+            Set<String> tags, LocalDateTime createdAt) {}
+
+    /** Số khách ở từng tab của danh sách: Mới, Chưa gán, Của tôi, Tất cả. */
+    public record ContactCounts(long fresh, long unassigned, long mine, long all) {}
 
     public record ContactDetail(
             Integer id, String centerName, String contactName, String emailMasked, String phoneMasked,

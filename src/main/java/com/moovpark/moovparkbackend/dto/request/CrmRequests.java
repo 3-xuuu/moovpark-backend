@@ -123,6 +123,7 @@ public final class CrmRequests {
      * @param mine        chỉ khách của người đang gọi (đường tắt của {@code ownerId}, thắng {@code ownerId} nếu có cả hai)
      * @param silentDays  chưa có hoạt động trong chừng này ngày (≥ 0)
      * @param minScore    điểm tối thiểu (≥ 0)
+     * @param createdWithinDays chỉ khách tạo trong chừng này ngày gần đây (≥ 0); tab "Mới" của danh sách dùng
      */
     public record ContactFilter(
             @Size(max = 100) String q,
@@ -134,7 +135,17 @@ public final class CrmRequests {
             @Size(max = 120) String province,
             Integer minScore,
             Integer silentDays,
-            @Size(max = 60) String tag) {
+            @Size(max = 60) String tag,
+            Integer createdWithinDays) {
+
+        /**
+         * Dạng 10 tham số có trước khi thêm {@code createdWithinDays}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ
+         * không phải sửa từng chỗ gọi; thiếu ngày tạo nghĩa là không lọc theo ngày tạo.
+         */
+        public ContactFilter(String q, CrmStage stage, CrmSource source, Integer ownerId, Boolean mine,
+                             Boolean unassigned, String province, Integer minScore, Integer silentDays, String tag) {
+            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, null);
+        }
 
         /** Số ngày mà cờ "im lặng" của bộ lọc đã lưu đời cũ (chỉ có true/false) từng có nghĩa. */
         public static final int LEGACY_SILENT_DAYS = 7;

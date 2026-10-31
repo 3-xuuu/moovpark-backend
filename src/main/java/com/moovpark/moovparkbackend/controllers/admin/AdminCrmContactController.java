@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.SetTags;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.BulkTagResult;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactCounts;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RevealedContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
@@ -88,13 +89,24 @@ public class AdminCrmContactController {
             @RequestParam(required = false) Integer silentDays,
             @RequestParam(required = false) String tag,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer createdWithinDays,
             @RequestParam(defaultValue = "UPDATED") CrmContactService.ContactSort sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction dir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         // "mine" là đường tắt của ownerId = chính mình, để FE khỏi phải biết id người dùng.
-        var filter = new ContactFilter(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag);
+        var filter = new ContactFilter(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag,
+                createdWithinDays);
         return ResponseEntity.ok(contactService.search(filter, user.getId(), page, size, sort, dir));
+    }
+
+    @Operation(summary = "[CRM] Số khách ở từng tab của danh sách (Mới, Chưa gán, Của tôi, Tất cả)")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/contacts/counts")
+    public ResponseEntity<ContactCounts> counts(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "30") int newWithinDays) {
+        return ResponseEntity.ok(contactService.counts(user.getId(), Math.max(newWithinDays, 0)));
     }
 
     @Operation(summary = "[CRM] Khách đến hạn liên hệ lại (mine = chỉ khách của tôi)")

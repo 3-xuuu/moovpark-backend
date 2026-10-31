@@ -44,14 +44,18 @@ public final class CrmContactSpecs {
         if (f.silentDays() != null && f.silentDays() < 0) {
             throw new BusinessException("CRM_FILTER_INVALID", "Số ngày im lặng không được âm");
         }
+        if (f.createdWithinDays() != null && f.createdWithinDays() < 0) {
+            throw new BusinessException("CRM_FILTER_INVALID", "Số ngày tạo không được âm");
+        }
         boolean mine = Boolean.TRUE.equals(f.mine());
         if (mine && viewerId == null) {
             throw new BusinessException("CRM_FILTER_INVALID", "Bộ lọc \"của tôi\" cần biết người dùng");
         }
         LocalDateTime silentBefore = f.silentDays() == null ? null : LocalDateTime.now().minusDays(f.silentDays());
+        LocalDateTime createdAfter = f.createdWithinDays() == null ? null : LocalDateTime.now().minusDays(f.createdWithinDays());
         String tag = f.tag() == null ? null : f.tag().trim().toLowerCase(Locale.ROOT);
         return matching(f.stage(), f.source(), mine ? viewerId : f.ownerId(), Boolean.TRUE.equals(f.unassigned()),
-                blankToNull(f.province()), f.minScore(), silentBefore, tag, blankToNull(f.q()));
+                blankToNull(f.province()), f.minScore(), silentBefore, createdAfter, tag, blankToNull(f.q()));
     }
 
     private static String blankToNull(String s) {
@@ -60,13 +64,15 @@ public final class CrmContactSpecs {
 
     /**
      * @param silentBefore chỉ lấy khách có mốc hoạt động cuối (hoặc ngày tạo, nếu chưa có) trước thời điểm này
+     * @param createdAfter chỉ lấy khách tạo từ thời điểm này trở đi
      * @param province     khớp một phần, không phân biệt hoa thường
      * @param tag          đã chuẩn hoá chữ thường
      * @param q            khớp một phần tên trung tâm / người liên hệ; nếu có "@" thì là địa chỉ email đầy đủ, tra chính xác qua blind index (email mã hoá nên không tìm theo chuỗi con)
      */
     private static Specification<CrmContact> matching(CrmStage stage, CrmSource source, Integer ownerId,
                                                      boolean unassigned, String province, Integer minScore,
-                                                     LocalDateTime silentBefore, String tag, String q) {
+                                                     LocalDateTime silentBefore, LocalDateTime createdAfter,
+                                                     String tag, String q) {
         return (root, query, cb) -> {
             List<Predicate> all = new ArrayList<>();
             if (stage != null) all.add(cb.equal(root.get("stage"), stage));
@@ -84,6 +90,7 @@ public final class CrmContactSpecs {
                 all.add(cb.lessThan(cb.coalesce(root.<LocalDateTime>get("lastActivityAt"), root.<LocalDateTime>get("createdAt")),
                         silentBefore));
             }
+            if (createdAfter != null) all.add(cb.greaterThanOrEqualTo(root.<LocalDateTime>get("createdAt"), createdAfter));
             // isMember sinh EXISTS trên bảng tag, không JOIN: khách nhiều tag không bị nhân bản dòng làm sai tổng trang.
             if (tag != null && !tag.isBlank()) all.add(cb.isMember(tag, root.<java.util.Set<String>>get("tags")));
             if (q != null && !q.isBlank()) {

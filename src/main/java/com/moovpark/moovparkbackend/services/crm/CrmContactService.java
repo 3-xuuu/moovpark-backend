@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactCounts;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
@@ -71,6 +72,7 @@ public class CrmContactService {
      */
     public enum ContactSort {
         UPDATED("updatedAt", false, false),
+        CREATED("createdAt", false, false),
         CENTER("centerName", true, true),
         PROVINCE("province", true, true),
         SCORE("score", false, false),
@@ -437,6 +439,25 @@ public class CrmContactService {
                 safePage, safeSize, result.getTotalElements());
     }
 
+    /**
+     * Số khách của từng tab trên danh sách (Mới, Chưa gán, Của tôi, Tất cả). Bốn phép đếm cùng đi qua bộ lọc duy nhất nên
+     * con số trên tab luôn bằng tổng của danh sách khi bấm vào tab đó.
+     *
+     * @param newWithinDays "mới" = giai đoạn Mới và tạo trong chừng này ngày
+     */
+    @Transactional(readOnly = true)
+    public ContactCounts counts(Integer viewerId, int newWithinDays) {
+        var none = new ContactFilter(null, null, null, null, null, null, null, null, null, null, null);
+        var fresh = new ContactFilter(null, CrmStage.NEW, null, null, null, null, null, null, null, null, newWithinDays);
+        var unassigned = new ContactFilter(null, null, null, null, null, true, null, null, null, null, null);
+        var mine = new ContactFilter(null, null, null, null, true, null, null, null, null, null, null);
+        return new ContactCounts(
+                contactRepository.count(CrmContactSpecs.fromFilter(fresh, viewerId)),
+                contactRepository.count(CrmContactSpecs.fromFilter(unassigned, viewerId)),
+                contactRepository.count(CrmContactSpecs.fromFilter(mine, viewerId)),
+                contactRepository.count(CrmContactSpecs.fromFilter(none, viewerId)));
+    }
+
     /** Khách đến hạn liên hệ lại, hẹn cũ nhất trước (quá hạn lâu nhất lên đầu). */
     @Transactional(readOnly = true)
     public PageResult<ContactSummary> followUps(Integer ownerId, int page, int size) {
@@ -465,7 +486,8 @@ public class CrmContactService {
     private ContactSummary toSummary(CrmContact c) {
         return new ContactSummary(c.getId(), c.getCenterName(), c.getContactName(), maskEmail(c.getEmail()),
                 c.getProvince(), c.getSource(), c.getStage(), c.getOwnerUserId(), c.getScore(),
-                c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()));
+                c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()),
+                c.getCreatedAt());
     }
 
     private ContactDetail toDetail(CrmContact c) {
