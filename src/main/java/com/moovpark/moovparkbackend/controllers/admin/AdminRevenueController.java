@@ -8,6 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.finance.AccountingScopeService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -36,10 +39,13 @@ import java.time.LocalDate;
 public class AdminRevenueController {
 
     private final AdminRevenueService adminRevenueService;
+    private final AccountingScopeService scopeService;
 
     @Operation(summary = "Báo cáo doanh thu nền tảng: phí nền tảng + subscription − hoa hồng")
     @GetMapping
     public ResponseEntity<AdminRevenueReport> getReport(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String country,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
 
@@ -47,6 +53,6 @@ public class AdminRevenueController {
         if (fromDate == null) fromDate = LocalDate.now().minusDays(30);
         if (toDate == null) toDate = LocalDate.now();
 
-        return ResponseEntity.ok(adminRevenueService.build(fromDate, toDate));
+        return ResponseEntity.ok(adminRevenueService.build(fromDate, toDate, scopeService.of(user).narrowedTo(country)));
     }
 }

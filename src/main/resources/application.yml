@@ -150,6 +150,9 @@ app:
   # CRM email noi bo (MKT + sales cua Moov). Gui/nhan qua Resend HTTP API, KHONG qua SMTP o tren.
   #   provider=log (mac dinh): khong gui that, chi ghi log — thieu cau hinh khong the vo tinh gui thu cho khach.
   #   provider=resend: can RESEND_API_KEY; domain gui phai da xac thuc tren Resend (SPF/DKIM).
+  # Phase K: ke toan chi thay hoa don va doanh thu cua nuoc co dong vung SYSTEM_ACCOUNTANT. TAT mac dinh (nhu cu); bat sau khi da nhap vung.
+  accounting:
+    scope-enabled: ${APP_ACCOUNTING_SCOPE_ENABLED:false}
   crm:
     # Phase A: phan quyen du lieu theo vung. TAT mac dinh (ai cung thay moi khach nhu truoc); bat sau khi da nhap vung tren prod.
     scope-enabled: ${APP_CRM_SCOPE_ENABLED:false}
