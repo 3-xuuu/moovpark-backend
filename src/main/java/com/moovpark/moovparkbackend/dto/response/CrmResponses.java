@@ -196,7 +196,12 @@ public final class CrmResponses {
                                        String level, int windowDays, LocalDateTime resumedAt) {}
 
     /** Bộ lọc danh sách khách đã lưu của một người dùng. */
-    public record SavedViewItem(Integer id, String name, SavedFilter filter) {}
+    public record SavedViewItem(Integer id, String name, SavedFilter filter,
+                                /** Chia sẻ cho cả đội. */
+                                boolean shared,
+                                /** Của chính người xem (sửa/xoá được); false = của đồng nghiệp chia sẻ. */
+                                boolean owned,
+                                LocalDateTime updatedAt) {}
 
     /** Hình dạng bộ lọc lưu được — khớp các ô lọc trên màn danh sách khách. Mọi trường tuỳ chọn. */
     public record SavedFilter(String q, CrmStage stage, CrmSource source, String province, String tag,

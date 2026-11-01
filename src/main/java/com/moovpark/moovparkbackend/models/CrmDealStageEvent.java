@@ -34,6 +34,18 @@ public class CrmDealStageEvent {
     @Column(name = "actor_user_id")
     private Integer actorUserId;
 
+    /** Mã lý do (lý do mất deal); null với các bước khác. */
+    @Column(name = "reason_code", length = 40)
+    private String reasonCode;
+
+    /** Giá trị của deal lúc đổi giai đoạn: nguồn cho báo cáo "giá trị chốt" và "giá trị mất". */
+    @Column(precision = 14, scale = 2)
+    private java.math.BigDecimal value;
+
+    /** DEAL (API deal), CONTACT (đường cũ của khách), SYSTEM (backfill). */
+    @Column(length = 12)
+    private String via;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

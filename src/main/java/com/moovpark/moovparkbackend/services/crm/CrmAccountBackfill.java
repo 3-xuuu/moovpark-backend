@@ -142,6 +142,7 @@ public class CrmAccountBackfill {
                 .lostReasonCode(stage == CrmStage.LOST ? "OTHER" : null)
                 .lostNote(stage == CrmStage.LOST ? c.getLostReason() : null)
                 .build());
-        dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).toStage(stage).build());
+        dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).toStage(stage)
+                .reasonCode(deal.getLostReasonCode()).value(deal.getValue()).via("SYSTEM").build());
     }
 }

@@ -8,7 +8,8 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
-public interface CrmAuditEventRepository extends JpaRepository<CrmAuditEvent, Long> {
+public interface CrmAuditEventRepository extends JpaRepository<CrmAuditEvent, Long>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<CrmAuditEvent> {
 
     /** Số lần một người đã làm một thao tác từ mốc {@code since}: nền cho giới hạn mỗi ngày (reveal, export). */
     long countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(Integer actorUserId, String action, LocalDateTime since);

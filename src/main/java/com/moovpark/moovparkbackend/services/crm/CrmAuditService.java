@@ -31,6 +31,8 @@ public class CrmAuditService {
     public static final String CONSENT_CHANGE = "CONSENT_CHANGE";
     public static final String CONTACTS_EXPORT = "CONTACTS_EXPORT";
     public static final String BULK_ACTION = "BULK_ACTION";
+    /** Phase 4: xuất danh sách khách che email/SĐT (mọi nhân viên CRM); bản đầy đủ dùng {@link #CONTACTS_EXPORT}. */
+    public static final String CONTACTS_EXPORT_MASKED = "CONTACTS_EXPORT_MASKED";
     public static final String TEST_SEND = "TEST_SEND";
     /** Khách mới (hoặc chưa gán) được hệ thống chia cho một sales theo quy tắc vùng. */
     public static final String ROUTED = "ROUTED";

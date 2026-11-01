@@ -127,7 +127,8 @@ public class CrmDealService {
                 .country(account.getCountry()).currency(currencyFor(account.getCountry()))
                 .value(request.value() == null ? BigDecimal.ZERO : request.value())
                 .expectedCloseOn(request.expectedCloseOn()).build());
-        dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).toStage(CrmStage.NEW).actorUserId(actorUserId).build());
+        dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).toStage(CrmStage.NEW).actorUserId(actorUserId)
+                .value(deal.getValue()).via("DEAL").build());
         auditService.record(CrmAuditService.DEAL_CREATED, actorUserId, deal.getPrimaryContactId(), null,
                 Map.of("dealId", deal.getId(), "accountId", account.getId()));
         if (primary != null) {
@@ -160,7 +161,7 @@ public class CrmDealService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy deal " + dealId));
         requireNotErased(deal);
         CrmStage expected = request.expectedStage() != null ? request.expectedStage() : deal.getStage();
-        if (!applyStage(deal, expected, request.stage(), request.lostReasonCode(), request.lostNote(), actorUserId)) {
+        if (!applyStage(deal, expected, request.stage(), request.lostReasonCode(), request.lostNote(), actorUserId, "DEAL")) {
             throw new ConflictException("CRM_CONFLICT", "Deal vừa được người khác chuyển giai đoạn. Hãy tải lại rồi thử lại");
         }
         // UPDATE có điều kiện không đi qua entity nên phải nạp lại bản vừa ghi. Nhánh WON còn có UPDATE xoá persistence
@@ -185,7 +186,7 @@ public class CrmDealService {
      * Ghi giai đoạn mới lên deal và lịch sử. Trả false khi deal không còn ở {@code expected}. KHÔNG ghi lên khách: người
      * gọi chọn chiều đồng bộ (xem mô tả lớp).
      */
-    private boolean applyStage(CrmDeal deal, CrmStage expected, CrmStage to, String lostCode, String lostNote, Integer actorUserId) {
+    private boolean applyStage(CrmDeal deal, CrmStage expected, CrmStage to, String lostCode, String lostNote, Integer actorUserId, String via) {
         // Cùng giai đoạn (bấm đúp, thử lại): không ghi gì. Ghi lại sẽ dời closed_at/stage_entered_at sang hiện tại, làm deal
         // nhảy kỳ báo cáo và đồng hồ "ở giai đoạn" chạy lại. Vẫn là xung đột nếu client tưởng deal đang ở giai đoạn khác.
         if (to == expected) return deal.getStage() == to;
@@ -204,7 +205,8 @@ public class CrmDealService {
             return false;
         }
         if (to != expected) {
-            dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).fromStage(expected).toStage(to).actorUserId(actorUserId).build());
+            dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).fromStage(expected).toStage(to).actorUserId(actorUserId)
+                    .reasonCode(code).value(deal.getValue()).via(via).build());
         }
         if (to == CrmStage.WON) {
             // Chốt deal: cả trung tâm là khách hàng, không riêng người liên hệ chính.
@@ -256,7 +258,7 @@ public class CrmDealService {
             CrmDeal d = open.get();
             if (d.getStage() != to) {
                 // Lý do mất của đường cũ là chữ tự do: mã OTHER, chữ giữ ở lost_note.
-                applyStage(d, d.getStage(), to, "OTHER", lostReason, actorUserId);
+                applyStage(d, d.getStage(), to, "OTHER", lostReason, actorUserId, "CONTACT");
             }
             return;
         }
@@ -271,7 +273,8 @@ public class CrmDealService {
                 .stage(to).stageEnteredAt(now).closedAt(to.isClosed() ? now : null)
                 .lostReasonCode(to == CrmStage.LOST ? "OTHER" : null).lostNote(to == CrmStage.LOST ? lostReason : null)
                 .build());
-        dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).toStage(to).actorUserId(actorUserId).build());
+        dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).toStage(to).actorUserId(actorUserId)
+                .reasonCode(deal.getLostReasonCode()).value(deal.getValue()).via("CONTACT").build());
         if (to == CrmStage.WON) {
             contactRepository.raiseLifecycleByAccount(account.getId(), CrmLifecycle.CUSTOMER, CrmLifecycle.below(CrmLifecycle.CUSTOMER));
         }
