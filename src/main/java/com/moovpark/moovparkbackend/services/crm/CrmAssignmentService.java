@@ -127,9 +127,59 @@ public class CrmAssignmentService {
      */
     @Transactional
     public LeadState offerByActor(CrmContact contact, Integer toUserId, User actor) {
+        return offerByActor(contact, toUserId, actor, null, false);
+    }
+
+    /**
+     * Như trên, kèm kiểm "người phụ trách vừa đổi" (khoá lạc quan của web): {@code expectedOwner} hoặc
+     * {@code expectUnassigned}. WHY khoá dòng khách rồi đọc lại: so sánh với bản đọc từ trước thì hai giám đốc cùng giao một
+     * lead đều qua kiểm và người sau ghi đè người trước; khoá {@code FOR UPDATE} và làm mới entity đặt hai lần giao vào hàng
+     * nối tiếp, lần sau thấy chủ mới và nhận 409.
+     */
+    @Transactional
+    public LeadState offerByActor(CrmContact contact, Integer toUserId, User actor, Integer expectedOwner, boolean expectUnassigned) {
+        lockFresh(contact);
+        checkExpectation(contact, expectedOwner, expectUnassigned);
+        if (toUserId.equals(contact.getOwnerUserId())) {
+            return state(contact);
+        }
         boolean claim = actor != null && toUserId.equals(actor.getId()) && contact.getOwnerUserId() == null;
         offer(contact, toUserId, claim ? CrmLeadAssignment.VIA_CLAIM : CrmLeadAssignment.VIA_MANAGER,
                 actor == null ? null : actor.getId(), 1);
+        return state(contact);
+    }
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
+    private void lockFresh(CrmContact contact) {
+        entityManager.refresh(contact, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    private static void checkExpectation(CrmContact contact, Integer expectedOwner, boolean expectUnassigned) {
+        boolean ownerChanged = expectedOwner != null && !expectedOwner.equals(contact.getOwnerUserId());
+        if (ownerChanged || (expectUnassigned && contact.getOwnerUserId() != null)) {
+            throw new ConflictException("CRM_CONFLICT", "Người phụ trách vừa được đổi. Hãy tải lại rồi thử lại");
+        }
+    }
+
+    /**
+     * Bỏ người phụ trách theo yêu cầu qua {@code assignOwner(null)}. Người đang giữ lead CHƯA nhận không được nhả lặng lẽ:
+     * phải Từ chối để có lý do, báo giám đốc và chia lại cho người kế tiếp. Giám đốc và HQ thu hồi thì được.
+     */
+    @Transactional
+    public LeadState releaseByActor(CrmContact contact, User actor, CrmScope scope, Integer expectedOwner, boolean expectUnassigned) {
+        lockFresh(contact);
+        checkExpectation(contact, expectedOwner, expectUnassigned);
+        if (contact.getOwnerUserId() == null) {
+            return state(contact);
+        }
+        boolean pendingOwner = actor != null && actor.getId().equals(contact.getOwnerUserId())
+                && CrmLeadAssignment.PENDING.equals(contact.getAssignmentStatus());
+        if (pendingOwner && !scope.canReassignIn(contact.getCountry())) {
+            throw new BusinessException("CRM_LEAD_USE_DECLINE", "Lead chưa nhận: hãy bấm Từ chối và chọn lý do");
+        }
+        clear(contact, actor == null ? null : actor.getId(), CrmAuditService.RECLAIMED);
         return state(contact);
     }
 
@@ -205,6 +255,10 @@ public class CrmAssignmentService {
             return false;
         }
         CrmContact contact = requireContact(a.getContactId());
+        if (contact.getErasedAt() != null) {
+            // Khách đã bị xoá theo GDPR: không chia lại, không thông báo. Dòng đã được đóng ở trên.
+            return true;
+        }
         auditService.record(CrmAuditService.EXPIRED, null, contact.getId(), null,
                 Map.of("toUserId", a.getToUserId(), "attempt", a.getAttempt()));
         Set<Integer> told = new LinkedHashSet<>(managersOf(contact.getCountry(), null));
@@ -244,10 +298,19 @@ public class CrmAssignmentService {
         if (toUserId.equals(contact.getOwnerUserId())) {
             throw new BusinessException("CRM_TRANSFER_SAME_OWNER", "Lead đang thuộc người này rồi");
         }
+        String cleanNote = note == null || note.isBlank() ? null : note.trim();
+        if (cleanNote != null && cleanNote.length() > 500) {
+            throw new BusinessException("CRM_TRANSFER_NOTE_TOO_LONG", "Ghi chú tối đa 500 ký tự");
+        }
         Integer from = contact.getOwnerUserId();
-        offer(contact, toUserId, CrmLeadAssignment.VIA_TRANSFER, actor.getId(), 1);
+        CrmLeadAssignment row = offer(contact, toUserId, CrmLeadAssignment.VIA_TRANSFER, actor.getId(), 1);
+        // Ghi chú đi cùng lần gán để người nhận đọc được (nhật ký gán); nhật ký audit chỉ giữ cờ có/không để khỏi chứa chữ tự do.
+        if (cleanNote != null) {
+            row.setReasonText(cleanNote);
+            assignmentRepository.save(row);
+        }
         auditService.record(CrmAuditService.TRANSFERRED, actor.getId(), contactId, null,
-                mapOf("fromUserId", from, "toUserId", toUserId, "hasNote", note != null && !note.isBlank()));
+                mapOf("fromUserId", from, "toUserId", toUserId, "hasNote", cleanNote != null));
         Set<Integer> told = new LinkedHashSet<>(managersOf(contact.getCountry(), actor.getId()));
         told.remove(toUserId);
         notificationService.notifyAll(told, CrmNotificationService.LEAD_TRANSFERRED, contactId,
@@ -333,13 +396,15 @@ public class CrmAssignmentService {
         int created = 0;
         int afterId = 0;
         int seen = 0;
+        // Giám đốc theo nước: vài nước phân biệt cho hàng nghìn lead, tra một lần mỗi nước thay vì mỗi lead (3 truy vấn).
+        Map<String, Set<Integer>> managerCache = new HashMap<>();
         while (seen < maxLeads) {
             List<CrmContact> page = contactRepository.findStale(cutoff, afterId, PageRequest.of(0, 200));
             if (page.isEmpty()) break;
             for (CrmContact c : page) {
                 afterId = c.getId();
                 seen++;
-                for (Integer manager : managersOf(c.getCountry(), null)) {
+                for (Integer manager : managerCache.computeIfAbsent(String.valueOf(c.getCountry()), k -> managersOf(c.getCountry(), null))) {
                     if (notificationService.notify(manager, CrmNotificationService.LEAD_STALE, c.getId(),
                             Map.of("country", String.valueOf(c.getCountry()), "ownerUserId", c.getOwnerUserId()),
                             "stale:" + c.getId() + ":" + week + ":u" + manager) != null) {
@@ -371,6 +436,11 @@ public class CrmAssignmentService {
             offer(contact, next, CrmLeadAssignment.VIA_ROUTING, null, attempt);
             return;
         }
+        // Lần gán đang chờ (nếu có, ví dụ giám đốc trả lead về khi nó còn PENDING) phải huỷ: nếu không người cũ vẫn bấm Nhận
+        // được và job quá hạn sau đó chia lại lần nữa.
+        assignmentRepository.findFirstByContactIdAndStatus(contact.getId(), CrmLeadAssignment.PENDING)
+                .ifPresent(p -> assignmentRepository.decideIfPending(p.getId(), CrmLeadAssignment.CANCELLED, LocalDateTime.now(),
+                        null, null, null));
         contact.setOwnerUserId(null);
         contact.setOwnerAssignedAt(null);
         contact.setAssignmentStatus("ESCALATED");
@@ -386,7 +456,7 @@ public class CrmAssignmentService {
         requireEnabled();
         return assignmentRepository.findFirstByContactIdAndStatus(contactId, CrmLeadAssignment.PENDING)
                 .filter(a -> a.getToUserId().equals(actor.getId()))
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lead cần nhận"));
+                .orElseThrow(() -> new ResourceNotFoundException("Lead này không còn chờ bạn nhận (đã được nhận, thu hồi hoặc quá hạn)"));
     }
 
     private CrmContact requireContact(Integer id) {

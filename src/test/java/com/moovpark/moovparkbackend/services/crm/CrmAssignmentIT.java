@@ -51,6 +51,7 @@ class CrmAssignmentIT extends CrmScopeTestSupport {
     @Autowired CrmLeadAssignmentRepository assignmentRepository;
     @Autowired CrmAuditEventRepository auditRepository;
     @Autowired CrmUserSettingsRepository settingsRepository;
+    @Autowired CrmGdprService gdprService;
 
     private Integer create(String country) {
         return contactService.create(new CreateContact("ls-" + uid() + "@example.com", "TT " + uid(), "Lan", null, null, country,
@@ -287,6 +288,81 @@ class CrmAssignmentIT extends CrmScopeTestSupport {
         assertNull(c.getOwnerUserId());
         assertNull(c.getAssignmentStatus());
         assertEquals("CANCELLED", latest(id).getStatus());
+    }
+
+    @Test
+    @DisplayName("Trả lead về khi hết người để chia: ESCALATED và lần gán đang chờ bị huỷ, người cũ không nhận được nữa")
+    void returnWithNobodyLeftCancelsPending() {
+        User manager = user("GĐ", UserRole.SYSTEM_SALES);
+        territory(manager, "CC", UserRole.SYSTEM_MARKETING, true);
+        User only = sales("Duy nhất", "CC", false);
+        Integer id = create("CC");
+        assertEquals(only.getId(), contactOf(id).getOwnerUserId());
+
+        assignmentService.transfer(id, manager, CrmScope.global(manager.getId()), null, null);
+
+        CrmContact c = contactOf(id);
+        assertEquals("ESCALATED", c.getAssignmentStatus());
+        assertNull(c.getOwnerUserId());
+        assertEquals("CANCELLED", latest(id).getStatus());
+        assertThrows(ResourceNotFoundException.class, () -> assignmentService.accept(id, only));
+    }
+
+    @Test
+    @DisplayName("Giao lead có kỳ vọng sai (đã có chủ trong khi mong chưa gán) → 409; người đang giữ lead chưa nhận không nhả lặng lẽ được")
+    void assignOwnerKeepsConflictCheckAndPendingRelease() {
+        User manager = user("GĐ", UserRole.SYSTEM_SALES);
+        territory(manager, "CD", UserRole.SYSTEM_MARKETING, true); // ngoài nhóm sales được chia, để chủ lead luôn là rep thường
+        User rep = sales("Rep", "CD", false);
+        Integer id = create("CD");
+        User holder = userRepository.findById(contactOf(id).getOwnerUserId()).orElseThrow();
+
+        var conflict = assertThrows(com.moovpark.moovparkbackend.exceptions.ConflictException.class,
+                () -> contactService.assignOwner(id, new com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner(
+                        rep.getId(), null, true), manager, guard.scopeOf(manager)));
+        assertEquals("CRM_CONFLICT", conflict.getErrorCode());
+
+        var release = assertThrows(BusinessException.class,
+                () -> contactService.assignOwner(id, new com.moovpark.moovparkbackend.dto.request.CrmRequests.AssignOwner(null),
+                        holder, guard.scopeOf(holder)));
+        assertEquals("CRM_LEAD_USE_DECLINE", release.getErrorCode());
+        assertEquals("PENDING", contactOf(id).getAssignmentStatus());
+    }
+
+    @Test
+    @DisplayName("Xoá GDPR: ghi chú từ chối bị xoá, lần gán đang chờ bị huỷ và job quá hạn không chia lại khách đã xoá")
+    void gdprErasureScrubsAssignments() {
+        sales("A", "CG", false);
+        sales("B", "CG", false);
+        Integer id = create("CG");
+        User first = userRepository.findById(contactOf(id).getOwnerUserId()).orElseThrow();
+        assignmentService.decline(id, first, "OTHER", "khách tên Nguyễn Văn A, 0901234567");
+        Long pendingId = latest(id).getId();
+
+        gdprService.erase(id, "Yêu cầu của chủ dữ liệu qua email", null);
+
+        assertEquals(0L, jdbc.queryForObject("SELECT count(*) FROM crm_lead_assignments WHERE contact_id = ? AND reason_text IS NOT NULL",
+                Long.class, id));
+        assertEquals("CANCELLED", assignmentRepository.findById(pendingId).orElseThrow().getStatus());
+        assertNull(contactOf(id).getAcceptExpiresAt());
+    }
+
+    @Test
+    @DisplayName("Ghi chú khi chuyển lead được lưu cho người nhận và bị chặn nếu quá 500 ký tự")
+    void transferNoteIsStoredAndBounded() {
+        User owner = sales("Chủ", "CF", false);
+        User colleague = sales("Đồng nghiệp", "CF", false);
+        Integer id = create("CF");
+        jdbc.update("UPDATE crm_contacts SET assignment_status = 'ACCEPTED', accept_expires_at = NULL, owner_user_id = ? WHERE id = ?", owner.getId(), id);
+        jdbc.update("UPDATE crm_lead_assignments SET status = 'CANCELLED' WHERE contact_id = ? AND status = 'PENDING'", id);
+
+        assertThrows(BusinessException.class, () -> assignmentService.transfer(id, owner, guard.scopeOf(owner), colleague.getId(), "x".repeat(501)));
+
+        assignmentService.transfer(id, owner, guard.scopeOf(owner), colleague.getId(), "khách thích tiếng Anh");
+        assertEquals("khách thích tiếng Anh", latest(id).getReasonText());
+        // Nhận xong ghi chú vẫn còn: câu cập nhật trạng thái không xoá nó.
+        assignmentService.accept(id, colleague);
+        assertEquals("khách thích tiếng Anh", latest(id).getReasonText());
     }
 
     private static void assertNotEquals(Object a, Object b, String message) {

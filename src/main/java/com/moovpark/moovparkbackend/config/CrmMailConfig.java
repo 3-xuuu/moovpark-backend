@@ -48,9 +48,11 @@ public class CrmMailConfig {
     @Bean(name = "crmLeadExecutor")
     public TaskExecutor crmLeadExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(1);
-        executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(1);
+        // 2 luồng: quét lead ngâm có thể kéo dài, không được làm job quá hạn (hạn nhận) phải xếp hàng sau nó. Mỗi job có cờ
+        // running riêng nên vẫn không chồng lên chính nó.
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(2);
         executor.setThreadNamePrefix("crm-lead-");
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);

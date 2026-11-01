@@ -136,10 +136,20 @@ public class CrmLeadBoardService {
      * mình là người nhận hoặc người giao.
      */
     @Transactional(readOnly = true)
-    public Page<AssignmentRow> assignments(Integer userId, CrmScope scope, Integer contactId, String country, int page, int size) {
+    public Page<AssignmentRow> assignments(Integer userId, CrmScope scope, Integer contactId, String country, LocalDate from,
+                                           LocalDate to, int page, int size) {
         Specification<CrmLeadAssignment> spec = (root, q, cb) -> cb.conjunction();
         if (contactId != null) {
             spec = spec.and((root, q, cb) -> cb.equal(root.get("contactId"), contactId));
+        }
+        if (from != null) {
+            Timestamp t0 = Timestamp.valueOf(from.atStartOfDay());
+            spec = spec.and((root, q, cb) -> cb.greaterThanOrEqualTo(root.<java.time.LocalDateTime>get("createdAt"), t0.toLocalDateTime()));
+        }
+        if (to != null) {
+            // Ngày kết thúc tính trọn ngày: nhỏ hơn 00:00 của ngày kế tiếp.
+            LocalDateTime t1 = to.plusDays(1).atStartOfDay();
+            spec = spec.and((root, q, cb) -> cb.lessThan(root.<java.time.LocalDateTime>get("createdAt"), t1));
         }
         boolean manages = scope.admin() || scope.manager();
         if (manages) {

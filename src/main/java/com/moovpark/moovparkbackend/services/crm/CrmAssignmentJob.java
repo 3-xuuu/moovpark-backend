@@ -27,7 +27,7 @@ public class CrmAssignmentJob {
     private static final long EXPIRY_LOCK_KEY = 0x43524D4C45414431L; // "CRMLEAD1"
     private static final long STALE_LOCK_KEY = 0x43524D4C45414432L;  // "CRMLEAD2"
     /** Trần số lead ngâm duyệt mỗi lần, để một lần chạy không giữ luồng quá lâu. */
-    private static final int STALE_MAX_LEADS = 5_000;
+    private static final int STALE_MAX_LEADS = 20_000;
 
     private final CrmAssignmentService assignmentService;
     private final CrmLeadConfig config;
@@ -74,6 +74,9 @@ public class CrmAssignmentJob {
                     // Một lead lỗi không chặn các lead còn lại; lần chạy sau thử lại.
                     log.error("CRM lead expiry failed for assignment {}: {}", id, ex.getClass().getSimpleName());
                     log.debug("CRM lead expiry failure detail", ex);
+                    // Dời hạn dòng lỗi 15 phút: nếu không, các dòng lỗi (cũ nhất) chiếm mãi lô đầu và chặn các lead khoẻ phía sau.
+                    jdbcTemplate.update("UPDATE crm_lead_assignments SET expires_at = ? WHERE id = ? AND status = 'PENDING'",
+                            java.sql.Timestamp.valueOf(LocalDateTime.now().plusMinutes(15)), id);
                 }
             }
             done += doneInRound;

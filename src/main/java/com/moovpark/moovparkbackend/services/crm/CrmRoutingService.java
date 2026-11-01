@@ -3,7 +3,6 @@ package com.moovpark.moovparkbackend.services.crm;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmLeadAssignment;
-import com.moovpark.moovparkbackend.models.CrmUserSettings;
 import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import com.moovpark.moovparkbackend.models.CrmTerritoryRule;
 import com.moovpark.moovparkbackend.models.StaffTerritory;
@@ -191,9 +190,8 @@ public class CrmRoutingService {
         Set<Integer> pool = new LinkedHashSet<>(candidates);
         pool.removeAll(excluded);
         if (leadConfig.enabled() && !pool.isEmpty()) {
-            LocalDateTime now = LocalDateTime.now();
-            settingsRepository.findAllById(pool).stream().filter(st -> st.awayAt(now)).map(CrmUserSettings::getUserId)
-                    .forEach(pool::remove);
+            // Người vắng mặt: một truy vấn cho cả lượt chia (nhớ trong cùng bộ nhớ đệm với ứng viên), không một truy vấn mỗi khách.
+            pool.removeAll(awayCache(candidateCache));
         }
         if (pool.isEmpty()) {
             return null;
@@ -220,6 +218,12 @@ public class CrmRoutingService {
             loads.merge(chosen, 1L, Long::sum);
         }
         return chosen;
+    }
+
+    private static final String AWAY_KEY = "__away__";
+
+    private Set<Integer> awayCache(Map<String, Set<Integer>> cache) {
+        return cache.computeIfAbsent(AWAY_KEY, k -> new LinkedHashSet<>(settingsRepository.awayUserIds(LocalDateTime.now())));
     }
 
     private Set<Integer> candidatesFromRules(String country, String subdivisionCode) {

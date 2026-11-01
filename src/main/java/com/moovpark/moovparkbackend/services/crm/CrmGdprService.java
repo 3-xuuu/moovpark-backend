@@ -86,6 +86,12 @@ public class CrmGdprService {
         // Payload webhook chứa địa chỉ người nhận.
         int events = jdbc.update("UPDATE crm_events SET payload = '{}' WHERE contact_id = ?", contactId);
         jdbc.update("UPDATE crm_campaign_exclusions SET recipient_domain = NULL WHERE contact_id = ?", contactId);
+        // Phase L: ghi chú từ chối/chuyển lead là chữ tự do, có thể chứa thông tin khách; lần gán đang chờ nhận bị huỷ để job
+        // quá hạn không chia lại và không bắn thông báo cho khách đã xoá.
+        jdbc.update("UPDATE crm_lead_assignments SET reason_text = NULL WHERE contact_id = ?", contactId);
+        jdbc.update("UPDATE crm_lead_assignments SET status = 'CANCELLED', decided_at = ? WHERE contact_id = ? AND status = 'PENDING'",
+                now, contactId);
+        jdbc.update("UPDATE crm_contacts SET accept_expires_at = NULL WHERE id = ?", contactId);
 
         // Nhật ký chỉ ghi lý do (do admin nhập) và số lượng, không có dữ liệu cá nhân của khách.
         auditService.record(CrmAuditService.ERASED, actorUserId, contactId, null,

@@ -404,18 +404,10 @@ public class CrmContactService {
         if (assignmentService.enabled()) {
             // Phase L: gán đi qua CrmAssignmentService (PENDING, hạn nhận, nhật ký, thông báo). Kiểm "người phụ trách vừa
             // đổi" ở đây theo bản vừa đọc; chống hai người cùng giành khách do chỉ mục duy nhất một dòng PENDING lo.
-            boolean ownerChanged = request.expectedOwnerUserId() != null
-                    && !java.util.Objects.equals(c.getOwnerUserId(), request.expectedOwnerUserId());
-            if (ownerChanged || (expectUnassigned && c.getOwnerUserId() != null)) {
-                throw new ConflictException("CRM_CONFLICT", "Người phụ trách vừa được đổi. Hãy tải lại rồi thử lại");
-            }
-            if (java.util.Objects.equals(c.getOwnerUserId(), ownerUserId)) {
-                return toDetail(c);
-            }
             if (ownerUserId == null) {
-                assignmentService.clear(c, actor == null ? null : actor.getId(), CrmAuditService.RECLAIMED);
+                assignmentService.releaseByActor(c, actor, scope, request.expectedOwnerUserId(), expectUnassigned);
             } else {
-                assignmentService.offerByActor(c, ownerUserId, actor);
+                assignmentService.offerByActor(c, ownerUserId, actor, request.expectedOwnerUserId(), expectUnassigned);
             }
             return toDetail(c);
         }

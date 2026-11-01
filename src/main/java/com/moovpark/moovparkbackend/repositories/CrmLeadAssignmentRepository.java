@@ -20,8 +20,15 @@ public interface CrmLeadAssignmentRepository extends JpaRepository<CrmLeadAssign
 
     List<CrmLeadAssignment> findByContactIdOrderByCreatedAtDescIdDesc(Integer contactId);
 
-    /** Người đã từ chối hoặc để quá hạn lead này: không chia lại cho họ trong chuỗi hiện tại. */
-    @Query("SELECT DISTINCT a.toUserId FROM CrmLeadAssignment a WHERE a.contactId = :contactId AND a.status IN ('DECLINED', 'EXPIRED')")
+    /**
+     * Người đã từ chối hoặc để quá hạn lead này TRONG CHUỖI HIỆN TẠI. Chuỗi bắt đầu ở lần gán {@code attempt = 1} gần nhất
+     * (giám đốc giao lại, chuyển, hoặc chia lần đầu); từ chối từ chuỗi cũ không chặn người đó mãi mãi.
+     */
+    @Query("""
+            SELECT DISTINCT a.toUserId FROM CrmLeadAssignment a
+            WHERE a.contactId = :contactId AND a.status IN ('DECLINED', 'EXPIRED')
+              AND a.createdAt >= (SELECT MAX(b.createdAt) FROM CrmLeadAssignment b WHERE b.contactId = :contactId AND b.attempt = 1)
+            """)
     List<Integer> refusedBy(@Param("contactId") Integer contactId);
 
     /** Số lần đã tự chia cho khách này (mọi dòng ROUTING hoặc có từ chối/quá hạn): gốc của {@code attempt}. */
@@ -38,7 +45,7 @@ public interface CrmLeadAssignmentRepository extends JpaRepository<CrmLeadAssign
     // KHÔNG clearAutomatically: người gọi còn giữ CrmContact đang được quản lý (ví dụ CrmRoutingService trong transaction tạo
     // khách); xoá persistence context sẽ làm entity đó rời quản lý và mất các sửa đổi chưa flush.
     @Modifying(flushAutomatically = true)
-    @Query("UPDATE CrmLeadAssignment a SET a.status = :to, a.decidedAt = :now, a.decidedBy = :by, a.reasonCode = :code, a.reasonText = :text "
+    @Query("UPDATE CrmLeadAssignment a SET a.status = :to, a.decidedAt = :now, a.decidedBy = :by, a.reasonCode = COALESCE(:code, a.reasonCode), a.reasonText = COALESCE(:text, a.reasonText) "
             + "WHERE a.id = :id AND a.status = 'PENDING'")
     int decideIfPending(@Param("id") Long id, @Param("to") String to, @Param("now") LocalDateTime now, @Param("by") Integer by,
                         @Param("code") String code, @Param("text") String text);

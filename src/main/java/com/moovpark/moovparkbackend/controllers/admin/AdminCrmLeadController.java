@@ -128,12 +128,14 @@ public class AdminCrmLeadController {
     public Page<CrmLeadBoardService.AssignmentRow> assignments(@AuthenticationPrincipal User user,
                                                                 @RequestParam(required = false) Integer contactId,
                                                                 @RequestParam(required = false) String country,
+                                                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                                                 @RequestParam(defaultValue = "0") int page,
                                                                 @RequestParam(defaultValue = "20") int size) {
         if (contactId != null) {
             guard.requireVisible(contactId, user);
         }
-        return boardService.assignments(user.getId(), guard.scopeOf(user), contactId, country, page, size);
+        return boardService.assignments(user.getId(), guard.scopeOf(user), contactId, country, from, to, page, size);
     }
 
     @Operation(summary = "[GĐ] Điều phối lead: số liệu, bảng theo sales, hàng chờ")
