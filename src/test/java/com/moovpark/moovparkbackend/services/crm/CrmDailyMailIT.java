@@ -34,7 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -54,6 +56,9 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
     @Autowired CrmInboundService inboundService;
     @Autowired CrmInboxService inboxService;
     @Autowired CrmReminderService reminderService;
+    @Autowired CrmOutboxService outboxService;
+    @Autowired CrmGdprService gdprService;
+    @Autowired CrmTaskService taskService;
     @Autowired CrmMessageRepository messageRepository;
     @Autowired CrmUserSettingsRepository settingsRepository;
 
@@ -246,6 +251,12 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
         assertEquals(inId, out.getInReplyTo());
         assertTrue(out.getReferencesHeader().endsWith(inId), out.getReferencesHeader());
         assertEquals("Re: Báo giá", out.getSubject());
+        // Hệ quả chỉ áp khi thư THẬT SỰ được gửi: đang chờ trong cửa sổ Hoàn tác thì thư gốc vẫn cần xử lý.
+        assertNull(message(in.getId()).getDoneAt());
+        when(mailGateway.send(any())).thenReturn(new MailGateway.SendResult("re_" + uid()));
+        jdbc.update("UPDATE crm_messages SET next_attempt_at = NULL WHERE id = ?", queued.messageId());
+        outboxService.processOutbox();
+        assertEquals(CrmMessageStatus.SENT, message(queued.messageId()).getStatus());
         assertNotNull(message(in.getId()).getDoneAt());
         assertNotNull(jdbc.queryForObject("SELECT done_at FROM crm_tasks WHERE source = 'REPLY' AND source_message_id = ?", Timestamp.class, in.getId()));
 
@@ -269,6 +280,87 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
         assertNull(contactRepository.findById(contact).orElseThrow().getLastRepliedAt());
     }
 
+    @Test
+    @DisplayName("Huỷ thư trả lời (Hoàn tác) không để lại dấu vết: thư gốc vẫn cần xử lý, khách chưa bị coi là đã liên hệ")
+    void undoLeavesNoSideEffects() {
+        User me = sales("A");
+        Integer contact = contactOf(me);
+        CrmMessage in = receive(contact, "<in-" + uid() + "@khach>", null);
+        String stageBefore = jdbc.queryForObject("SELECT stage FROM crm_contacts WHERE id = ?", String.class, contact);
+
+        var queued = messageService.queueOneToOne(contact, new SendMessage(null, "Báo giá", "Dạ", null, null, in.getId()), me.getId());
+        messageService.cancel(queued.messageId(), me.getId());
+
+        assertNull(message(in.getId()).getDoneAt());
+        assertNull(jdbc.queryForObject("SELECT done_at FROM crm_tasks WHERE source = 'REPLY' AND source_message_id = ?", Timestamp.class, in.getId()));
+        assertEquals(stageBefore, jdbc.queryForObject("SELECT stage FROM crm_contacts WHERE id = ?", String.class, contact));
+    }
+
+    @Test
+    @DisplayName("Thư hẹn giờ không đổi giai đoạn khách lúc xếp hàng; danh sách 'đã hẹn' trả thư chờ và biến mất sau khi huỷ")
+    void scheduledMailListAndNoEarlyContact() {
+        User me = sales("A");
+        Integer contact = contactOf(me);
+        String stageBefore = jdbc.queryForObject("SELECT stage FROM crm_contacts WHERE id = ?", String.class, contact);
+
+        var queued = messageService.queueOneToOne(contact, plain(null, LocalDateTime.now().plusDays(2), null), me.getId());
+
+        assertEquals(stageBefore, jdbc.queryForObject("SELECT stage FROM crm_contacts WHERE id = ?", String.class, contact));
+        assertTrue(messageService.scheduled(me.getId()).stream().anyMatch(m -> m.messageId().equals(queued.messageId()) && m.scheduled()));
+        messageService.cancel(queued.messageId(), me.getId());
+        assertFalse(messageService.scheduled(me.getId()).stream().anyMatch(m -> m.messageId().equals(queued.messageId())));
+    }
+
+    @Test
+    @DisplayName("clientRequestId đã dùng cho khách khác bị từ chối thay vì trả nhầm thư của khách kia")
+    void clientRequestIdCannotCrossContacts() {
+        User me = sales("A");
+        String key = "k-" + uid();
+        messageService.queueOneToOne(contactOf(me), plain(key, null, null), me.getId());
+
+        var error = assertThrows(BusinessException.class, () -> messageService.queueOneToOne(contactOf(me), plain(key, null, null), me.getId()));
+        assertEquals("CRM_CLIENT_REQUEST_REUSED", error.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Xoá GDPR: thư đang chờ bị huỷ và phone_hash bị xoá")
+    void gdprCancelsQueuedMailAndDropsPhoneHash() {
+        User me = sales("A");
+        Integer contact = contactService.create(new CreateContact("g-" + uid() + "@example.com", "TT", "Lan", "0901234567", null, "VN", "test")).id();
+        setOwner(contact, me.getId());
+        assertNotNull(contactRepository.findById(contact).orElseThrow().getPhoneHash());
+        var queued = messageService.queueOneToOne(contact, plain(null, LocalDateTime.now().plusDays(2), null), me.getId());
+
+        gdprService.erase(contact, "Yêu cầu của chủ dữ liệu qua email", null);
+
+        assertEquals(CrmMessageStatus.CANCELLED, message(queued.messageId()).getStatus());
+        assertNull(contactRepository.findById(contact).orElseThrow().getPhoneHash());
+    }
+
+    @Test
+    @DisplayName("Xong việc Trả lời khách trên Hôm nay cũng đóng thư gốc trong Hộp thư")
+    void completingReplyTaskClosesTheMessage() {
+        User me = sales("A");
+        Integer contact = contactOf(me);
+        CrmMessage in = receive(contact, "<in-" + uid() + "@khach>", null);
+        Integer taskId = jdbc.queryForObject("SELECT id FROM crm_tasks WHERE source = 'REPLY' AND source_message_id = ?", Integer.class, in.getId());
+
+        taskService.done(taskId, me, guard.scopeOf(me));
+
+        assertNotNull(message(in.getId()).getDoneAt());
+    }
+
+    @Test
+    @DisplayName("Tuỳ chọn thông báo là danh sách token: tắt/bật tóm tắt giữ nguyên token khác")
+    void notificationPrefsAreTokens() {
+        assertEquals("digest:off", CrmReminderService.withDigest(null, false));
+        assertEquals("other:x,digest:off", CrmReminderService.withDigest("other:x", false));
+        assertEquals("other:x", CrmReminderService.withDigest("other:x,digest:off", true));
+        assertNull(CrmReminderService.withDigest("digest:off", true));
+        assertTrue(CrmReminderService.hasToken("a,digest:off", "digest:off"));
+        assertFalse(CrmReminderService.hasToken("xdigest:offx", "digest:off"));
+    }
+
     // ------------------------------------------------------------------ nhắc việc và tóm tắt
 
     private Integer taskDue(Integer contactId, User assignee, LocalDateTime due) {
@@ -290,6 +382,14 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
 
         assertEquals(1, notifications(me.getId(), CrmNotificationService.FOLLOW_UP_DUE));
         assertEquals(1, notifications(me.getId(), CrmNotificationService.TASK_OVERDUE));
+
+        // Việc Trả lời khách đã có CUSTOMER_REPLIED: không nhắc thêm FOLLOW_UP_DUE cho cùng một thư.
+        User other = sales("B");
+        Integer c2 = contactOf(other);
+        receive(c2, "<in-" + uid() + "@khach>", null);
+        reminderService.notifyDueAndOverdue(LocalDateTime.now().plusMinutes(1));
+        assertEquals(1, notifications(other.getId(), CrmNotificationService.CUSTOMER_REPLIED));
+        assertEquals(0, notifications(other.getId(), CrmNotificationService.FOLLOW_UP_DUE));
     }
 
     @Test

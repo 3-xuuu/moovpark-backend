@@ -106,6 +106,15 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     long countByStatus(CrmMessageStatus status);
 
+    /** Thư 1-1 của một người còn QUEUED và chưa bị outbox giành, gần giờ gửi nhất trước. */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.sentByUserId = :userId AND m.campaignId IS NULL AND m.claimedAt IS NULL
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+            ORDER BY m.nextAttemptAt ASC NULLS FIRST, m.id ASC
+            """)
+    List<CrmMessage> findPending(@Param("userId") Integer userId, Pageable pageable);
+
     Optional<CrmMessage> findBySentByUserIdAndClientRequestId(Integer sentByUserId, String clientRequestId);
 
     /** Số thư 1-1 người này đã xếp hàng hoặc gửi từ mốc {@code since} (không tính thư đã huỷ): trần gửi mỗi ngày. */

@@ -327,7 +327,13 @@ public class AdminCrmContactController {
                                                      @Valid @RequestBody SendMessage request) {
         guard.requireWritable(id, user);
         // 202: thư mới được xếp hàng, chưa gửi. Trạng thái thật theo dõi qua dòng thời gian.
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(messageService.queueOneToOne(id, request, user.getId()));
+        try {
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(messageService.queueOneToOne(id, request, user.getId()));
+        } catch (org.springframework.dao.DataIntegrityViolationException race) {
+            // Hai yêu cầu cùng clientRequestId tới gần như cùng lúc: yêu cầu thua đụng chỉ mục duy nhất; gọi lại để nhận thư cũ.
+            if (request.clientRequestId() == null) throw race;
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(messageService.queueOneToOne(id, request, user.getId()));
+        }
     }
 
     @Operation(summary = "[CRM] Huỷ thư 1-1 đang chờ gửi (Hoàn tác 10 giây, thư hẹn giờ); 409 nếu thư đã được giành để gửi")

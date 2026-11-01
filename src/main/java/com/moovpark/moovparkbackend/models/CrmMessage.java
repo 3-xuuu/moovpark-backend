@@ -149,6 +149,10 @@ public class CrmMessage {
     @Column(name = "references_header", columnDefinition = "TEXT")
     private String referencesHeader;
 
+    /** Thư đến mà thư này trả lời (id nội bộ). */
+    @Column(name = "reply_to_message_id")
+    private Integer replyToMessageId;
+
     @Column(nullable = false, length = 10)
     @Builder.Default
     private String channel = "EMAIL";

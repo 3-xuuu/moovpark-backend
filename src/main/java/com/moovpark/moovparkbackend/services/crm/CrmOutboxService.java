@@ -76,16 +76,18 @@ public class CrmOutboxService {
      * DB (khoá advisory); nếu để chạy mãi, một hàng đợi dài sẽ chặn luôn lần chạy sau. Việc còn lại để tick kế tiếp làm.
      */
     private final Duration runBudget;
+    private final CrmOneToOneEffects oneToOneEffects;
 
     public CrmOutboxService(CrmContactService contactService, CrmMessageRepository messageRepository,
                             CrmCampaignRepository campaignRepository, MailGateway mailGateway,
                             UnsubscribeTokenService unsubscribeTokens, CrmDeliverabilityGuard deliverabilityGuard,
-                            CrmCampaignThrottle throttle, PlatformTransactionManager transactionManager,
+                            CrmCampaignThrottle throttle, CrmOneToOneEffects oneToOneEffects, PlatformTransactionManager transactionManager,
                             @Value("${app.crm.mail.reply-domain}") String replyDomain,
                             @Value("${app.crm.mail.outbox-batch-size:20}") int batchSize,
                             @Value("${app.crm.mail.max-attempts:5}") int maxAttempts,
                             @Value("${app.crm.mail.outbox-run-budget-ms:45000}") long runBudgetMs) {
         this.contactService = contactService;
+        this.oneToOneEffects = oneToOneEffects;
         this.messageRepository = messageRepository;
         this.campaignRepository = campaignRepository;
         this.mailGateway = mailGateway;
@@ -224,6 +226,11 @@ public class CrmOutboxService {
         if (m.getStatus() != CrmMessageStatus.QUEUED) return null;
         CrmContact c = contactService.require(m.getContactId());
         Map<String, String> headers = Map.of();
+        if (c.getErasedAt() != null) {
+            // Khách xoá dữ liệu (GDPR) giữa lúc xếp hàng và lúc gửi: không gửi, kể cả thư hẹn giờ còn sót.
+            fail(m, FailureCode.SUPPRESSED, "Khách đã xoá dữ liệu theo yêu cầu");
+            return null;
+        }
 
         if (m.getCampaignId() != null) {
             CrmCampaign campaign = campaignRepository.findById(m.getCampaignId()).orElseThrow();
@@ -266,6 +273,7 @@ public class CrmOutboxService {
         m.setClaimedAt(null);
         m.setLastError(null);
         messageRepository.save(m);
+        oneToOneEffects.onSent(m);
     }
 
     private void recordFailure(Integer id, String error, boolean retryable) {

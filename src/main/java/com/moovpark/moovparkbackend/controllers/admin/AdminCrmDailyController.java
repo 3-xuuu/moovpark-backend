@@ -59,6 +59,7 @@ public class AdminCrmDailyController {
     private final CrmAccessGuard guard;
     private final CrmInboxService inboxService;
     private final CrmRelatedService relatedService;
+    private final com.moovpark.moovparkbackend.services.crm.CrmMessageService messageService;
 
     public record PatchTaskRequest(@Size(max = 255) String title, LocalDateTime dueAt, CrmTaskType type) {
     }
@@ -119,8 +120,17 @@ public class AdminCrmDailyController {
         guard.requireWritable(id, user);
         NextStep next = request.nextStep() == null ? null
                 : new NextStep(request.nextStep().type(), request.nextStep().title(), request.nextStep().dueAt());
-        ActivityResult result = taskService.logActivity(id, new LogActivity(request.type(), request.content(), request.outcome(),
-                request.durationSeconds(), request.occurredAt(), request.clientRequestId(), next), user);
+        LogActivity command = new LogActivity(request.type(), request.content(), request.outcome(),
+                request.durationSeconds(), request.occurredAt(), request.clientRequestId(), next);
+        ActivityResult result;
+        try {
+            result = taskService.logActivity(id, command, user);
+        } catch (org.springframework.dao.DataIntegrityViolationException race) {
+            // Hai yêu cầu cùng clientRequestId tới gần như cùng lúc: yêu cầu thua đụng chỉ mục duy nhất. Gọi lại một lần, lần này
+            // sẽ thấy ghi chú của yêu cầu thắng và trả kết quả cũ thay vì lỗi 500.
+            if (request.clientRequestId() == null) throw race;
+            result = taskService.logActivity(id, command, user);
+        }
         // Gửi lại cùng clientRequestId trả 200 với kết quả cũ, không phải 201: không có gì mới được tạo.
         return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED).body(result);
     }
@@ -189,6 +199,13 @@ public class AdminCrmDailyController {
             @AuthenticationPrincipal User user, @RequestParam(required = false) String email,
             @RequestParam(required = false) String phone, @RequestParam(required = false) String country) {
         return relatedService.duplicates(guard.scopeOf(user), email, phone, country);
+    }
+
+    @Operation(summary = "[CRM] Thư 1-1 của tôi đang chờ gửi (hoàn tác, hẹn giờ), kèm nút huỷ")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/messages/scheduled")
+    public java.util.List<com.moovpark.moovparkbackend.services.crm.CrmMessageService.ScheduledMail> scheduledMail(@AuthenticationPrincipal User user) {
+        return messageService.scheduled(user.getId());
     }
 
     @Operation(summary = "[CRM] Số liệu cho badge menu và thanh đầu trang (một câu SQL)")

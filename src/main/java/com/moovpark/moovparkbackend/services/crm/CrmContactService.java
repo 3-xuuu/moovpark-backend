@@ -633,7 +633,6 @@ public class CrmContactService {
         return email.substring(at + 1).trim().toLowerCase(Locale.ROOT);
     }
 
-    /** Chỉ giữ 3 số cuối. */
     /**
      * HMAC của SĐT đã chuẩn hoá về dạng quốc tế theo nước của khách, để {@code 0901234567} (VN) và {@code +84 901 234 567}
      * ra cùng một giá trị. Null nếu không có SĐT dùng được.
@@ -647,6 +646,7 @@ public class CrmContactService {
         return hash.isEmpty() ? null : hash;
     }
 
+    /** Chỉ giữ 3 số cuối. */
     static String maskPhone(String phone) {
         if (phone == null || phone.isBlank()) return null;
         String digits = phone.replaceAll("\\D", "");

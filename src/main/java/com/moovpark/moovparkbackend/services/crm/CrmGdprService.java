@@ -91,7 +91,10 @@ public class CrmGdprService {
         jdbc.update("UPDATE crm_lead_assignments SET reason_text = NULL WHERE contact_id = ?", contactId);
         jdbc.update("UPDATE crm_lead_assignments SET status = 'CANCELLED', decided_at = ? WHERE contact_id = ? AND status = 'PENDING'",
                 now, contactId);
-        jdbc.update("UPDATE crm_contacts SET accept_expires_at = NULL WHERE id = ?", contactId);
+        jdbc.update("UPDATE crm_contacts SET accept_expires_at = NULL, phone_hash = NULL WHERE id = ?", contactId);
+        // Phase 2: thư 1-1 đang chờ hoặc hẹn giờ của khách này không được gửi nữa (nội dung đã xoá, địa chỉ đã thay bằng chuỗi giả).
+        jdbc.update("UPDATE crm_messages SET status = 'CANCELLED' WHERE contact_id = ? AND direction = 'OUT' AND status = 'QUEUED' "
+                + "AND claimed_at IS NULL AND campaign_id IS NULL", contactId);
 
         // Nhật ký chỉ ghi lý do (do admin nhập) và số lượng, không có dữ liệu cá nhân của khách.
         auditService.record(CrmAuditService.ERASED, actorUserId, contactId, null,

@@ -68,7 +68,7 @@ public class CrmUserSettingsService {
         }
         s.setZone(zone);
         // null nghĩa là bật (mặc định). Chỉ lưu khi người dùng tắt.
-        s.setNotificationPrefs(Boolean.FALSE.equals(request.digestEnabled()) ? CrmReminderService.DIGEST_OFF : null);
+        s.setNotificationPrefs(CrmReminderService.withDigest(s.getNotificationPrefs(), !Boolean.FALSE.equals(request.digestEnabled())));
         s.setUpdatedAt(LocalDateTime.now());
         return view(repository.save(s));
     }
@@ -76,7 +76,7 @@ public class CrmUserSettingsService {
     private View view(CrmUserSettings s) {
         return new View(s.getDisplayName(), s.getLocale(), s.languageList(), s.getAwayFrom(), s.getAwayUntil(),
                 s.awayAt(LocalDateTime.now()), s.getSignature(), s.getZone(),
-                s.getNotificationPrefs() == null || !s.getNotificationPrefs().contains(CrmReminderService.DIGEST_OFF));
+                !CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.DIGEST_OFF));
     }
 
     private static String blankToNull(String v) {

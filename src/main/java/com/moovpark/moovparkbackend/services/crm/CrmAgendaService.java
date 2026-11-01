@@ -72,44 +72,15 @@ public class CrmAgendaService {
             followWho = " AND c.owner_user_id = ?";
             args.add(viewer.getId());
         }
-        Timestamp endTs = Timestamp.valueOf(end);
-
-        List<Object> taskArgs = new ArrayList<>(args);
-        taskArgs.add(endTs);
-        taskArgs.add(GROUP_LIMIT * 3 + 1);
-        List<AgendaItem> items = new ArrayList<>(jdbc.query("SELECT t.id, t.contact_id, c.center_name, c.contact_name, t.title, t.due_at, t.type, t.assignee_user_id "
-                        + "FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id WHERE t.done_at IS NULL AND c.erased_at IS NULL"
-                        + taskWho + " AND t.due_at < ? ORDER BY t.due_at, t.id LIMIT ?",
-                (rs, i) -> new AgendaItem("TASK", rs.getInt("id"), rs.getInt("contact_id"), rs.getString("center_name"),
-                        rs.getString("contact_name"), rs.getString("title"), rs.getTimestamp("due_at").toLocalDateTime(),
-                        CrmTaskType.valueOf(rs.getString("type")), rs.getInt("assignee_user_id")),
-                taskArgs.toArray()));
-
-        // Lịch hẹn liên hệ lại của khách CHƯA có việc nào mở. Khách có việc mở thì việc đã là lời nhắc; hiện cả hai là trùng.
-        List<Object> followArgs = new ArrayList<>(args);
-        followArgs.add(endTs);
-        followArgs.add(GROUP_LIMIT * 3 + 1);
-        items.addAll(jdbc.query("SELECT c.id, c.center_name, c.contact_name, c.next_follow_up_at, c.owner_user_id FROM crm_contacts c "
-                        + "WHERE c.next_follow_up_at IS NOT NULL AND c.erased_at IS NULL AND c.stage NOT IN ('WON', 'LOST')"
-                        + followWho + " AND c.next_follow_up_at < ? "
-                        + "AND NOT EXISTS (SELECT 1 FROM crm_tasks o WHERE o.contact_id = c.id AND o.done_at IS NULL) "
-                        + "ORDER BY c.next_follow_up_at, c.id LIMIT ?",
-                (rs, i) -> new AgendaItem("FOLLOW_UP", rs.getInt("id"), rs.getInt("id"), rs.getString("center_name"),
-                        rs.getString("contact_name"), null, rs.getTimestamp("next_follow_up_at").toLocalDateTime(),
-                        CrmTaskType.OTHER, rs.getInt("owner_user_id")),
-                followArgs.toArray()));
-        items.sort((a, b) -> a.dueAt().compareTo(b.dueAt()));
-
-        List<AgendaItem> overdue = new ArrayList<>();
-        List<AgendaItem> dueToday = new ArrayList<>();
-        List<AgendaItem> upcoming = new ArrayList<>();
-        boolean truncated = false;
-        for (AgendaItem it : items) {
-            int b = bucket(it.dueAt(), todayStart, tomorrowStart);
-            List<AgendaItem> target = b < 0 ? overdue : b == 0 ? dueToday : upcoming;
-            if (target.size() < GROUP_LIMIT) target.add(it);
-            else truncated = true;
-        }
+        // Mỗi nhóm một truy vấn riêng, có chặn: truy vấn chung chặn theo hạn tăng dần sẽ để 700 việc quá hạn che hết việc hôm nay.
+        // Hạn dưới của nhóm quá hạn là 30 ngày trước (việc cũ hơn nữa vẫn đếm ở /summary nhưng không đổ vào màn hình này).
+        LocalDateTime overdueFloor = todayStart.minusDays(30);
+        List<Object> bucketArgs = args;
+        boolean[] cut = new boolean[1];
+        List<AgendaItem> overdue = bucket(taskWho, followWho, bucketArgs, overdueFloor, todayStart, cut);
+        List<AgendaItem> dueToday = bucket(taskWho, followWho, bucketArgs, todayStart, tomorrowStart, cut);
+        List<AgendaItem> upcoming = bucket(taskWho, followWho, bucketArgs, tomorrowStart, end, cut);
+        boolean truncated = cut[0];
 
         // Lead chờ nhận: chỉ của chính người xem (Phase L). Nhóm riêng vì có đồng hồ và phải xử lý trước.
         List<PendingLead> pending = jdbc.query("SELECT c.id, c.center_name, c.country, c.accept_expires_at FROM crm_contacts c "
@@ -119,6 +90,41 @@ public class CrmAgendaService {
                         rs.getTimestamp("accept_expires_at") == null ? null : rs.getTimestamp("accept_expires_at").toLocalDateTime()),
                 viewer.getId());
         return new Agenda(zone.getId(), today, overdue, dueToday, upcoming, pending, truncated);
+    }
+
+    /** Việc và lịch hẹn có hạn trong [lo, hi), gộp và sắp theo hạn, tối đa {@link #GROUP_LIMIT}; {@code cut[0]} bật khi còn nữa. */
+    private List<AgendaItem> bucket(String taskWho, String followWho, List<Object> who, LocalDateTime lo, LocalDateTime hi, boolean[] cut) {
+        List<Object> taskArgs = new ArrayList<>(who);
+        taskArgs.add(Timestamp.valueOf(lo));
+        taskArgs.add(Timestamp.valueOf(hi));
+        taskArgs.add(GROUP_LIMIT + 1);
+        List<AgendaItem> items = new ArrayList<>(jdbc.query("SELECT t.id, t.contact_id, c.center_name, c.contact_name, t.title, t.due_at, t.type, t.assignee_user_id "
+                        + "FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id WHERE t.done_at IS NULL AND c.erased_at IS NULL"
+                        + taskWho + " AND t.due_at >= ? AND t.due_at < ? ORDER BY t.due_at, t.id LIMIT ?",
+                (rs, i) -> new AgendaItem("TASK", rs.getInt("id"), rs.getInt("contact_id"), rs.getString("center_name"),
+                        rs.getString("contact_name"), rs.getString("title"), rs.getTimestamp("due_at").toLocalDateTime(),
+                        CrmTaskType.valueOf(rs.getString("type")), rs.getInt("assignee_user_id")),
+                taskArgs.toArray()));
+        // Lịch hẹn liên hệ lại của khách CHƯA có việc nào mở. Khách có việc mở thì việc đã là lời nhắc; hiện cả hai là trùng.
+        List<Object> followArgs = new ArrayList<>(who);
+        followArgs.add(Timestamp.valueOf(lo));
+        followArgs.add(Timestamp.valueOf(hi));
+        followArgs.add(GROUP_LIMIT + 1);
+        items.addAll(jdbc.query("SELECT c.id, c.center_name, c.contact_name, c.next_follow_up_at, c.owner_user_id FROM crm_contacts c "
+                        + "WHERE c.next_follow_up_at IS NOT NULL AND c.erased_at IS NULL AND c.stage NOT IN ('WON', 'LOST')"
+                        + followWho + " AND c.next_follow_up_at >= ? AND c.next_follow_up_at < ? "
+                        + "AND NOT EXISTS (SELECT 1 FROM crm_tasks o WHERE o.contact_id = c.id AND o.done_at IS NULL) "
+                        + "ORDER BY c.next_follow_up_at, c.id LIMIT ?",
+                (rs, i) -> new AgendaItem("FOLLOW_UP", rs.getInt("id"), rs.getInt("id"), rs.getString("center_name"),
+                        rs.getString("contact_name"), null, rs.getTimestamp("next_follow_up_at").toLocalDateTime(),
+                        CrmTaskType.OTHER, rs.getInt("owner_user_id")),
+                followArgs.toArray()));
+        items.sort((x, y) -> x.dueAt().compareTo(y.dueAt()));
+        if (items.size() > GROUP_LIMIT) {
+            cut[0] = true;
+            return new ArrayList<>(items.subList(0, GROUP_LIMIT));
+        }
+        return items;
     }
 
     /**

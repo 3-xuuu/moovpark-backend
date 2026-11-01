@@ -38,6 +38,8 @@ CREATE UNIQUE INDEX uq_crm_messages_client_request ON crm_messages (sent_by_user
 -- Hẹn giờ gửi (outbox đọc next_attempt_at); lưu lại để màn hình hiện "hẹn lúc ..." và cho phép huỷ.
 ALTER TABLE crm_messages ADD COLUMN scheduled_at TIMESTAMP;
 ALTER TABLE crm_messages ADD COLUMN references_header TEXT;
+-- Thư đến mà thư đi này trả lời: để đóng thư gốc và việc "Trả lời khách" khi thư thật sự được gửi (và mở lại nếu huỷ).
+ALTER TABLE crm_messages ADD COLUMN reply_to_message_id INTEGER REFERENCES crm_messages(id) ON DELETE SET NULL;
 ALTER TABLE crm_messages ADD COLUMN channel VARCHAR(10) NOT NULL DEFAULT 'EMAIL';
 ALTER TABLE crm_messages ADD CONSTRAINT ck_crm_messages_channel CHECK (channel IN ('EMAIL'));
 -- Thêm CANCELLED vào trạng thái thư (Hoàn tác và huỷ thư hẹn giờ).

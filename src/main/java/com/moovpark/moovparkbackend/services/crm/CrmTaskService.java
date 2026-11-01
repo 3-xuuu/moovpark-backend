@@ -55,6 +55,7 @@ public class CrmTaskService {
     private final CrmNoteRepository noteRepository;
     private final CrmContactService contactService;
     private final CrmActivityService activityService;
+    private final CrmInboxService inboxService;
 
     // ------------------------------------------------------------------ danh sách
 
@@ -152,6 +153,10 @@ public class CrmTaskService {
             jdbc.update("UPDATE crm_contacts SET next_follow_up_at = NULL WHERE id = ? AND next_follow_up_at <= ? "
                             + "AND NOT EXISTS (SELECT 1 FROM crm_tasks o WHERE o.contact_id = crm_contacts.id AND o.done_at IS NULL)",
                     task.getContactId(), Timestamp.valueOf(task.getDueAt()));
+            // Việc "Trả lời khách" xong thì thư gốc cũng xong, nếu không Hộp thư vẫn đếm thư đó là chưa xử lý.
+            if (task.getSource() == CrmTaskSource.REPLY && task.getSourceMessageId() != null) {
+                inboxService.completeReplyArtifacts(task.getSourceMessageId(), actor.getId());
+            }
         }
         return row(task);
     }
@@ -189,6 +194,9 @@ public class CrmTaskService {
             var replay = noteRepository.findByAuthorUserIdAndClientRequestId(actor.getId(), request.clientRequestId());
             if (replay.isPresent()) {
                 var n = replay.get();
+                if (!n.getContactId().equals(contactId)) {
+                    throw new BusinessException("CRM_CLIENT_REQUEST_REUSED", "Khoá yêu cầu này đã dùng cho khách khác");
+                }
                 return new ActivityResult(n.getId(), n.getType(), n.getOccurredAt(), null, true);
             }
         }

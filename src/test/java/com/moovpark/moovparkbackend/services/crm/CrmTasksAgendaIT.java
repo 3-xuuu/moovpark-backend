@@ -109,6 +109,27 @@ class CrmTasksAgendaIT extends CrmScopeTestSupport {
     }
 
     @Test
+    @DisplayName("Tồn đọng việc quá hạn lớn không che việc hôm nay và sắp tới; nhóm quá hạn báo còn nữa")
+    void bigOverdueBacklogDoesNotHideToday() {
+        User me = vnSales();
+        Integer c = contactOwnedBy(me);
+        LocalDate today = LocalDate.now(VN);
+        LocalDateTime todayStart = CrmViewerZone.startOfDay(today, VN);
+        for (int i = 0; i < CrmAgendaService.GROUP_LIMIT + 10; i++) {
+            task(c, me, todayStart.minusMinutes(1 + i));
+        }
+        task(c, me, todayStart.plusHours(11));
+        task(c, me, CrmViewerZone.startOfDay(today.plusDays(2), VN).plusHours(9));
+
+        Agenda agenda = agendaService.agenda(me, guard.scopeOf(me), "mine", null, 7);
+
+        assertEquals(CrmAgendaService.GROUP_LIMIT, agenda.overdue().size());
+        assertEquals(1, agenda.dueToday().size());
+        assertEquals(1, agenda.upcoming().size());
+        assertTrue(agenda.truncated());
+    }
+
+    @Test
     @DisplayName("Log cuộc gọi cần bước tiếp theo; có bước tiếp theo thì ghi chú và việc cùng được tạo và lịch hẹn của khách được đặt")
     void quickLogRequiresNextStep() {
         User me = vnSales();

@@ -67,6 +67,9 @@ public class CrmActivityService {
         if (request.clientRequestId() != null) {
             var existing = noteRepository.findByAuthorUserIdAndClientRequestId(actorUserId, request.clientRequestId());
             if (existing.isPresent()) {
+                if (!existing.get().getContactId().equals(contactId)) {
+                    throw new BusinessException("CRM_CLIENT_REQUEST_REUSED", "Khoá yêu cầu này đã dùng cho khách khác");
+                }
                 return toView(existing.get());
             }
         }

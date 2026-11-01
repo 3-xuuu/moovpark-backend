@@ -159,6 +159,9 @@ public class CrmMessageService {
                 var existing = messageRepository.findBySentByUserIdAndClientRequestId(actorUserId, request.clientRequestId());
                 if (existing.isPresent()) {
                     var m = existing.get();
+                    if (!m.getContactId().equals(contactId)) {
+                        throw new BusinessException("CRM_CLIENT_REQUEST_REUSED", "Khoá yêu cầu này đã dùng cho khách khác");
+                    }
                     return new MessageQueued(m.getId(), m.getStatus(), m.getNextAttemptAt(), true);
                 }
             }
@@ -215,20 +218,24 @@ public class CrmMessageService {
                     .scheduledAt(request.scheduledAt())
                     .inReplyTo(inReplyTo)
                     .referencesHeader(references)
+                    .replyToMessageId(request.replyToMessageId())
                     .nextAttemptAt(sendAfter)
                     .build());
 
-            if (request.replyToMessageId() != null) {
-                // Đã trả lời: thư gốc ra khỏi "cần xử lý" và việc "Trả lời khách" xong.
-                inboxService.completeReplyArtifacts(request.replyToMessageId(), actorUserId);
-            }
-            contact.setLastActivityAt(now);
-            // Gửi thư cho khách là một lần liên hệ: hẹn quá hạn coi như đã xử lý.
-            contact.clearFollowUpIfDue(now);
-            contactService.markContactedIfNew(contact, actorUserId);
-            contactRepository.save(contact);
+            // Hệ quả (mốc liên hệ, đóng thư gốc, giai đoạn) áp lúc thư được gửi, xem CrmOneToOneEffects: Hoàn tác và hẹn giờ
+            // không để lại dấu vết.
             return new MessageQueued(message.getId(), message.getStatus(), sendAfter, false);
         });
+    }
+
+    /** Thư 1-1 của người này còn đang chờ gửi (kể cả hẹn giờ), gần giờ gửi nhất trước: danh sách "Thư đã hẹn" có nút Huỷ. */
+    public java.util.List<ScheduledMail> scheduled(Integer userId) {
+        return tx.execute(status -> messageRepository.findPending(userId, PageRequest.of(0, 100)).stream()
+                .map(m -> new ScheduledMail(m.getId(), m.getContactId(), m.getSubject(), m.getNextAttemptAt(), m.getScheduledAt() != null))
+                .toList());
+    }
+
+    public record ScheduledMail(Integer messageId, Integer contactId, String subject, LocalDateTime sendAfter, boolean scheduled) {
     }
 
     /** Huỷ thư còn đang chờ (Hoàn tác hoặc thư hẹn giờ). 409 nếu outbox đã giành thư: nó đang đi hoặc đã đi. */

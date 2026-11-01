@@ -2,7 +2,6 @@ package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -18,17 +17,60 @@ import java.util.List;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 @ConditionalOnProperty(name = "app.crm.phone-backfill.enabled", havingValue = "true", matchIfMissing = true)
 public class CrmPhoneHashBackfill implements ApplicationRunner {
 
     private static final int PAGE = 200;
+    private static final long LOCK_KEY = 0x43524D5048415348L; // "CRMPHASH"
+
+    private final org.springframework.core.task.TaskExecutor executor;
 
     private final JdbcTemplate jdbc;
     private final CrmContactRepository contactRepository;
 
+    public CrmPhoneHashBackfill(JdbcTemplate jdbc, CrmContactRepository contactRepository,
+                                @org.springframework.beans.factory.annotation.Qualifier("crmLeadExecutor") org.springframework.core.task.TaskExecutor executor) {
+        this.jdbc = jdbc;
+        this.contactRepository = contactRepository;
+        this.executor = executor;
+    }
+
+    /**
+     * WHY chạy nền dưới khoá advisory: bảng khách lớn thì vòng lặp từng dòng làm app khởi động chậm và vượt thời hạn kiểm tra
+     * sẵn sàng; nhiều node khởi động cùng lúc thì chỉ một node làm, các node còn lại bỏ qua.
+     */
     @Override
     public void run(ApplicationArguments args) {
+        executor.execute(() -> {
+            try {
+                jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+                    boolean locked;
+                    try (var st = connection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
+                        st.setLong(1, LOCK_KEY);
+                        try (var rs = st.executeQuery()) {
+                            rs.next();
+                            locked = rs.getBoolean(1);
+                        }
+                    }
+                    if (!locked) return null;
+                    try {
+                        backfill();
+                    } finally {
+                        try (var st = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+                            st.setLong(1, LOCK_KEY);
+                            st.execute();
+                        }
+                    }
+                    return null;
+                });
+            } catch (RuntimeException ex) {
+                log.error("CRM phone_hash backfill failed: {}", ex.getClass().getSimpleName());
+                log.debug("CRM phone_hash backfill failure detail", ex);
+            }
+        });
+    }
+
+    void backfill() {
         int done = 0;
         int lastId = 0;
         while (true) {
