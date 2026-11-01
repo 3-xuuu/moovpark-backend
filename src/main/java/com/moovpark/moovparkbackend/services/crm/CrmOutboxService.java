@@ -245,6 +245,13 @@ public class CrmOutboxService {
             fail(m, FailureCode.SUPPRESSED, "Địa chỉ email đã bị trả về hoặc báo spam trước khi gửi");
             return null;
         }
+        if (m.getCampaignId() == null && m.getInReplyTo() != null) {
+            // Thư 1-1 trả lời trong luồng: In-Reply-To và References để Gmail/Outlook gom đúng cuộc trò chuyện.
+            Map<String, String> threading = new java.util.LinkedHashMap<>();
+            threading.put("In-Reply-To", m.getInReplyTo());
+            if (m.getReferencesHeader() != null) threading.put("References", m.getReferencesHeader());
+            headers = threading;
+        }
         return new Prepared(new OutboundMail("crm-msg-" + m.getId(), m.getFromAddress(), c.getEmail(),
                 "r+" + m.getReplyToken() + "@" + replyDomain, m.getSubject(), m.getHtml(), m.getTextBody(),
                 headers, Map.of("crm_message_id", String.valueOf(m.getId()))));

@@ -6,20 +6,28 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.MessageQueued;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TestSent;
 import com.moovpark.moovparkbackend.integration.resend.MailGateway;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.CrmUserSettings;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import com.moovpark.moovparkbackend.services.crm.CrmTemplateRenderer.Rendered;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
@@ -44,8 +52,15 @@ public class CrmMessageService {
     private final MailGateway mailGateway;
     private final CrmAuditService auditService;
     private final CrmAuditEventRepository auditRepository;
+    private final CrmDeliverabilityGuard guard;
+    private final CrmMarkets markets;
+    private final CrmViewerZone viewerZone;
+    private final CrmUserSettingsRepository settingsRepository;
+    private final CrmInboxService inboxService;
 
     private final String oneToOneFrom;
+    private final int undoWindowSeconds;
+    private final int dailyCap;
     private final String mailProvider;
 
     /** Số thư thử tối đa mỗi người mỗi ngày: đủ để soát mẫu, không biến nút "Gửi thử" thành đường gửi hàng loạt. */
@@ -55,8 +70,12 @@ public class CrmMessageService {
                              CrmMessageRepository messageRepository, CrmTemplateService templateService,
                              CrmTemplateRenderer renderer, CrmUserNames userNames, PlatformTransactionManager transactionManager,
                              MailGateway mailGateway, CrmAuditService auditService, CrmAuditEventRepository auditRepository,
+                             CrmDeliverabilityGuard guard, CrmMarkets markets, CrmViewerZone viewerZone,
+                             CrmUserSettingsRepository settingsRepository, CrmInboxService inboxService,
                              @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom,
-                             @Value("${app.crm.mail.provider:log}") String mailProvider) {
+                             @Value("${app.crm.mail.provider:log}") String mailProvider,
+                             @Value("${app.crm.mail.undo-window-seconds:10}") int undoWindowSeconds,
+                             @Value("${app.crm.mail.one-to-one-daily-cap:150}") int dailyCap) {
         this.contactService = contactService;
         this.contactRepository = contactRepository;
         this.messageRepository = messageRepository;
@@ -67,8 +86,15 @@ public class CrmMessageService {
         this.mailGateway = mailGateway;
         this.auditService = auditService;
         this.auditRepository = auditRepository;
+        this.guard = guard;
+        this.markets = markets;
+        this.viewerZone = viewerZone;
+        this.settingsRepository = settingsRepository;
+        this.inboxService = inboxService;
         this.oneToOneFrom = oneToOneFrom;
         this.mailProvider = mailProvider;
+        this.undoWindowSeconds = undoWindowSeconds;
+        this.dailyCap = dailyCap;
     }
 
     // ───────────────────────── xem trước và gửi thử ─────────────────────────
@@ -113,9 +139,29 @@ public class CrmMessageService {
 
     // ───────────────────────── xếp hàng ─────────────────────────
 
-    /** Soạn (từ template hoặc tự gõ) rồi xếp hàng một thư 1-1. Chưa gửi — job outbox sẽ gửi. */
+    static final Duration MIN_SCHEDULE = Duration.ofMinutes(1);
+    static final Duration MAX_SCHEDULE = Duration.ofDays(30);
+    /** Số id gần nhất đưa vào header References: đủ để Gmail/Outlook gom luồng, không làm header phình ra. */
+    static final int REFERENCES_MAX = 10;
+
+    /**
+     * Soạn (từ template hoặc tự gõ) rồi xếp hàng một thư 1-1. Chưa gửi: job outbox gửi sau khi hết cửa sổ Hoàn tác
+     * ({@code undo-window-seconds}) hoặc tới giờ hẹn.
+     *
+     * <p>WHY không gửi ngay trong request: "Hoàn tác 10 giây" chỉ có nghĩa nếu thư chưa rời máy chủ. Outbox giành thư bằng
+     * một câu UPDATE có điều kiện, và {@link CrmMessageRepository#cancelIfQueued} dùng cùng điều kiện, nên một thư hoặc đã
+     * bị huỷ hoặc đã đi, không có trường hợp cả hai.</p>
+     */
     public MessageQueued queueOneToOne(Integer contactId, SendMessage request, Integer actorUserId) {
         return tx.execute(status -> {
+            // Gửi lại cùng yêu cầu: trả đúng thư đã có, không xếp thêm.
+            if (request.clientRequestId() != null) {
+                var existing = messageRepository.findBySentByUserIdAndClientRequestId(actorUserId, request.clientRequestId());
+                if (existing.isPresent()) {
+                    var m = existing.get();
+                    return new MessageQueued(m.getId(), m.getStatus(), m.getNextAttemptAt(), true);
+                }
+            }
             CrmContact contact = contactService.require(contactId);
             // Địa chỉ đã bounce/complaint: gửi tiếp chỉ làm hỏng uy tín domain. Huỷ đăng ký marketing thì KHÔNG chặn:
             // thư 1-1 do nhân viên chủ động viết không phải thư marketing.
@@ -125,35 +171,150 @@ public class CrmMessageService {
             if (contact.getBouncedAt() != null || contact.getComplainedAt() != null) {
                 throw new BusinessException("CRM_CONTACT_BLOCKED", "Địa chỉ email này đã bị trả về hoặc báo spam, không gửi được");
             }
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime sendAfter = sendAfter(request.scheduledAt(), now);
+            checkDailyCap(actorUserId);
+            // Cầu dao đang dừng vì tỷ lệ bounce: vẫn trả lời khách đang trao đổi, nhưng không bắn thư tới địa chỉ chưa từng
+            // nhận thư thành công của ta (nhiều khả năng là địa chỉ xấu, làm tỷ lệ bounce xấu thêm).
+            if (!guard.campaignSendingAllowed() && !messageRepository.hasDeliveredTo(contactId)) {
+                throw new BusinessException("CRM_GUARD_PAUSED_NEW_RECIPIENT",
+                        "Gửi thư đang tạm dừng do tỷ lệ thư trả về cao; chỉ trả lời được khách đã từng nhận thư của Moov");
+            }
 
-            Rendered mail = compose(request, contact, actorUserId);
+            Rendered mail = withSignature(compose(request, contact, actorUserId), actorUserId);
             // Chặn ở server, không chỉ ở nút Gửi trên web: gọi API trực tiếp hoặc xem trước lỗi thì web không chặn được.
             if (!mail.missing().isEmpty()) {
                 throw new BusinessException("CRM_MESSAGE_MISSING_VARIABLES",
                         "Thư còn chỗ trống vì khách thiếu dữ liệu cho: " + String.join(", ", mail.missing())
                                 + ". Điền dữ liệu cho khách hoặc thêm chữ dự phòng dạng {{biến|chữ dự phòng}}");
             }
+            String subject = mail.subject();
+            String inReplyTo = null;
+            String references = null;
+            if (request.replyToMessageId() != null) {
+                CrmMessage original = messageRepository.findById(request.replyToMessageId())
+                        .filter(o -> o.getContactId().equals(contactId))
+                        .orElseThrow(() -> new BusinessException("CRM_REPLY_TARGET_INVALID", "Thư được trả lời không thuộc khách này"));
+                inReplyTo = bracket(original.getMessageId());
+                references = references(contactId, original);
+                subject = rePrefixed(subject, original.getSubject());
+            }
+
             CrmMessage message = messageRepository.save(CrmMessage.builder()
                     .contactId(contactId)
                     .templateId(request.templateId())
                     .direction(CrmMessageDirection.OUT)
                     .status(CrmMessageStatus.QUEUED)
-                    .fromAddress(oneToOneFrom)
-                    .subject(mail.subject())
+                    .fromAddress(fromFor(contact, actorUserId))
+                    .subject(subject)
                     .html(mail.html())
                     .textBody(mail.text())
                     .replyToken(CrmTokens.newReplyToken())
                     .sentByUserId(actorUserId)
+                    .clientRequestId(request.clientRequestId())
+                    .scheduledAt(request.scheduledAt())
+                    .inReplyTo(inReplyTo)
+                    .referencesHeader(references)
+                    .nextAttemptAt(sendAfter)
                     .build());
 
-            LocalDateTime now = LocalDateTime.now();
+            if (request.replyToMessageId() != null) {
+                // Đã trả lời: thư gốc ra khỏi "cần xử lý" và việc "Trả lời khách" xong.
+                inboxService.completeReplyArtifacts(request.replyToMessageId(), actorUserId);
+            }
             contact.setLastActivityAt(now);
             // Gửi thư cho khách là một lần liên hệ: hẹn quá hạn coi như đã xử lý.
             contact.clearFollowUpIfDue(now);
             contactService.markContactedIfNew(contact, actorUserId);
             contactRepository.save(contact);
-            return new MessageQueued(message.getId(), message.getStatus());
+            return new MessageQueued(message.getId(), message.getStatus(), sendAfter, false);
         });
+    }
+
+    /** Huỷ thư còn đang chờ (Hoàn tác hoặc thư hẹn giờ). 409 nếu outbox đã giành thư: nó đang đi hoặc đã đi. */
+    public void cancel(Integer messageId, Integer actorUserId) {
+        Boolean cancelled = tx.execute(status -> messageRepository.cancelIfQueued(messageId, actorUserId) == 1);
+        if (!Boolean.TRUE.equals(cancelled)) {
+            throw new ConflictException("CRM_MESSAGE_NOT_CANCELLABLE", "Thư đã được gửi đi hoặc không phải thư của bạn, không huỷ được");
+        }
+    }
+
+    private LocalDateTime sendAfter(LocalDateTime scheduledAt, LocalDateTime now) {
+        if (scheduledAt == null) {
+            return undoWindowSeconds > 0 ? now.plusSeconds(undoWindowSeconds) : null;
+        }
+        if (scheduledAt.isBefore(now.plus(MIN_SCHEDULE)) || scheduledAt.isAfter(now.plus(MAX_SCHEDULE))) {
+            throw new BusinessException("CRM_SCHEDULE_INVALID", "Hẹn giờ gửi từ 1 phút đến 30 ngày kể từ bây giờ");
+        }
+        return scheduledAt;
+    }
+
+    private void checkDailyCap(Integer actorUserId) {
+        if (dailyCap <= 0) return;
+        ZoneId zone = viewerZone.zoneOf(actorUserId);
+        LocalDateTime dayStart = CrmViewerZone.startOfDay(LocalDate.now(zone), zone);
+        if (messageRepository.countOneToOneSince(actorUserId, dayStart) >= dailyCap) {
+            throw new BusinessException("CRM_DAILY_LIMIT", "Hôm nay bạn đã gửi tối đa " + dailyCap + " thư 1-1. Thử lại vào ngày mai");
+        }
+    }
+
+    /**
+     * Người gửi hiển thị: {@code "<tên sales> | MoovPark" <địa chỉ của thị trường>}. Địa chỉ lấy theo nước của khách (thị trường
+     * có địa chỉ gửi riêng thì dùng), không thì địa chỉ 1-1 chung. Tên bỏ ký tự phá cú pháp header.
+     */
+    String fromFor(CrmContact contact, Integer actorUserId) {
+        String address = markets.forCountry(contact.getCountry()).senderEmail();
+        if (address == null || address.isBlank()) {
+            Matcher m = Pattern.compile("<([^>]+)>").matcher(oneToOneFrom);
+            address = m.find() ? m.group(1) : oneToOneFrom.trim();
+        }
+        String name = userNames.nameOf(actorUserId);
+        if (name == null || name.isBlank()) return oneToOneFrom;
+        String clean = name.replaceAll("[\"<>\\r\\n]", " ").trim();
+        return "\"" + clean + " | MoovPark\" <" + address + ">";
+    }
+
+    /** Chữ ký (nếu người gửi có đặt) nối cuối thư, ở cả bản HTML và bản chữ. */
+    private Rendered withSignature(Rendered mail, Integer actorUserId) {
+        String signature = settingsRepository.findById(actorUserId).map(CrmUserSettings::getSignature)
+                .filter(sig -> sig != null && !sig.isBlank()).map(String::trim).orElse(null);
+        if (signature == null) return mail;
+        String html = mail.html() + "<p style=\"margin-top:16px;color:#555;font-size:13px\">"
+                + org.springframework.web.util.HtmlUtils.htmlEscape(signature).replace("\n", "<br>") + "</p>";
+        String text = mail.text() + "\n\n-- \n" + signature;
+        return new Rendered(mail.subject(), html, text, mail.missing());
+    }
+
+    private static String bracket(String messageId) {
+        if (messageId == null || messageId.isBlank()) return null;
+        String id = messageId.trim();
+        return id.startsWith("<") ? id : "<" + id + ">";
+    }
+
+    /** References = các Message-ID gần nhất của luồng, cũ trước mới sau, tối đa {@value #REFERENCES_MAX}, kết thúc bằng thư gốc. */
+    private String references(Integer contactId, CrmMessage original) {
+        java.util.List<String> ids = new java.util.ArrayList<>(
+                messageRepository.recentMessageIds(contactId, PageRequest.of(0, REFERENCES_MAX)));
+        String originalId = bracket(original.getMessageId());
+        java.util.Collections.reverse(ids);
+        java.util.List<String> bracketed = new java.util.ArrayList<>();
+        for (String id : ids) {
+            String b = bracket(id);
+            if (b != null && !bracketed.contains(b)) bracketed.add(b);
+        }
+        if (originalId != null) {
+            bracketed.remove(originalId);
+            bracketed.add(originalId);
+        }
+        int from = Math.max(0, bracketed.size() - REFERENCES_MAX);
+        return bracketed.isEmpty() ? null : String.join(" ", bracketed.subList(from, bracketed.size()));
+    }
+
+    /** Thêm "Re: " một lần: tiêu đề đã bắt đầu bằng Re:/RE:/Trả lời: thì giữ nguyên. */
+    static String rePrefixed(String composedSubject, String originalSubject) {
+        String base = composedSubject == null || composedSubject.isBlank() ? originalSubject : composedSubject;
+        if (base == null) return "Re:";
+        return base.matches("(?i)^\\s*(re|fw|fwd)\\s*:.*") ? base : "Re: " + base;
     }
 
     private Rendered compose(SendMessage request, CrmContact contact, Integer actorUserId) {

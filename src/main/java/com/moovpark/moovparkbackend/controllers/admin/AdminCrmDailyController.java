@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmTaskType;
 import com.moovpark.moovparkbackend.security.CrmAccess;
 import com.moovpark.moovparkbackend.services.crm.CrmAccessGuard;
 import com.moovpark.moovparkbackend.services.crm.CrmAgendaService;
+import com.moovpark.moovparkbackend.services.crm.CrmInboxService;
 import com.moovpark.moovparkbackend.services.crm.CrmTaskService;
 import com.moovpark.moovparkbackend.services.crm.CrmTaskService.LogActivity;
 import com.moovpark.moovparkbackend.services.crm.CrmTaskService.NextStep;
@@ -55,6 +56,7 @@ public class AdminCrmDailyController {
     private final CrmTaskService taskService;
     private final CrmAgendaService agendaService;
     private final CrmAccessGuard guard;
+    private final CrmInboxService inboxService;
 
     public record PatchTaskRequest(@Size(max = 255) String title, LocalDateTime dueAt, CrmTaskType type) {
     }
@@ -129,6 +131,45 @@ public class AdminCrmDailyController {
                          @RequestParam(required = false) String country,
                          @RequestParam(defaultValue = "7") int days) {
         return agendaService.agenda(user, guard.scopeOf(user), scope, country, days);
+    }
+
+    @Operation(summary = "[SALES] Hộp thư: thư khách gửi tới. scope=mine|country, status=open|done|all")
+    @PreAuthorize(CrmAccess.SALES)
+    @GetMapping("/inbox")
+    public PageResult<CrmInboxService.InboxRow> inbox(@AuthenticationPrincipal User user,
+                                                      @RequestParam(defaultValue = "mine") String scope,
+                                                      @RequestParam(required = false) String country,
+                                                      @RequestParam(defaultValue = "open") String status,
+                                                      @RequestParam(defaultValue = "0") int page,
+                                                      @RequestParam(defaultValue = "30") int size) {
+        return inboxService.list(user, guard.scopeOf(user), scope, country, status, page, size);
+    }
+
+    @Operation(summary = "[SALES] Đánh dấu thư đã đọc (mở xem)")
+    @PreAuthorize(CrmAccess.SALES)
+    @PatchMapping("/messages/{messageId}/read")
+    public ResponseEntity<Void> markRead(@AuthenticationPrincipal User user, @PathVariable Integer messageId) {
+        guard.requireVisibleMessage(messageId, user);
+        inboxService.markRead(messageId, user);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "[SALES] Đánh dấu thư đã xử lý xong (đóng cả việc Trả lời khách)")
+    @PreAuthorize(CrmAccess.SALES)
+    @PatchMapping("/messages/{messageId}/done")
+    public ResponseEntity<Void> markDone(@AuthenticationPrincipal User user, @PathVariable Integer messageId) {
+        guard.requireVisibleMessage(messageId, user);
+        inboxService.markDone(messageId, user);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "[SALES] Hoàn tác 'xong': thư về lại cần xử lý")
+    @PreAuthorize(CrmAccess.SALES)
+    @PatchMapping("/messages/{messageId}/reopen")
+    public ResponseEntity<Void> reopenMessage(@AuthenticationPrincipal User user, @PathVariable Integer messageId) {
+        guard.requireVisibleMessage(messageId, user);
+        inboxService.reopen(messageId, user);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "[CRM] Số liệu cho badge menu và thanh đầu trang (một câu SQL)")

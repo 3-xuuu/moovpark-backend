@@ -113,7 +113,18 @@ public final class CrmRequests {
     public record SendMessage(
             Integer templateId,
             @Size(max = 255) String subject,
-            @Size(max = 20000) String bodyMarkdown) {}
+            @Size(max = 20000) String bodyMarkdown,
+            /** Khoá chống gửi hai lần (bấm đúp, mạng chập); duy nhất theo người gửi. */
+            @Size(max = 64) String clientRequestId,
+            /** Hẹn giờ gửi, từ 1 phút đến 30 ngày sau; null = gửi sau cửa sổ Hoàn tác. */
+            LocalDateTime scheduledAt,
+            /** Thư đến mà thư này trả lời: để thư đi vào đúng luồng (In-Reply-To, References, "Re:"). */
+            Integer replyToMessageId) {
+
+        public SendMessage(Integer templateId, String subject, String bodyMarkdown) {
+            this(templateId, subject, bodyMarkdown, null, null, null);
+        }
+    }
 
     public record SaveTemplate(
             @NotBlank @Size(max = 120) String name,

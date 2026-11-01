@@ -79,7 +79,16 @@ public final class CrmResponses {
     /** @param realMail false khi hệ thống đang ở chế độ ghi log (chưa gửi thật): thư thử chỉ được ghi vào log */
     public record TestSent(String to, boolean realMail) {}
 
-    public record MessageQueued(Integer messageId, CrmMessageStatus status) {}
+    /**
+     * {@code sendAfter}: sớm nhất lúc nào thư mới được gửi (hết cửa sổ Hoàn tác, hoặc giờ hẹn). {@code replayed}: yêu cầu
+     * trùng khoá {@code clientRequestId} nên đây là thư đã xếp hàng từ trước.
+     */
+    public record MessageQueued(Integer messageId, CrmMessageStatus status, LocalDateTime sendAfter, boolean replayed) {
+
+        public MessageQueued(Integer messageId, CrmMessageStatus status) {
+            this(messageId, status, null, false);
+        }
+    }
 
     public record NoteView(Integer id, CrmNoteType type, String content, Integer authorUserId, LocalDateTime occurredAt) {}
 

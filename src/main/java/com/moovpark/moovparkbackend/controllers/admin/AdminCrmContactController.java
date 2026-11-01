@@ -329,6 +329,15 @@ public class AdminCrmContactController {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(messageService.queueOneToOne(id, request, user.getId()));
     }
 
+    @Operation(summary = "[CRM] Huỷ thư 1-1 đang chờ gửi (Hoàn tác 10 giây, thư hẹn giờ); 409 nếu thư đã được giành để gửi")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @PostMapping("/messages/{messageId}/cancel")
+    public ResponseEntity<Void> cancelMessage(@AuthenticationPrincipal User user, @PathVariable Integer messageId) {
+        guard.requireVisibleMessage(messageId, user);
+        messageService.cancel(messageId, user.getId());
+        return ResponseEntity.noContent().build();
+    }
+
     @Operation(summary = "[CRM] Xem trước thư 1-1 với dữ liệu của khách này (không gửi, không ghi)")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/{id}/messages/preview")

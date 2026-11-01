@@ -22,18 +22,18 @@ public class CrmUserSettingsService {
     private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2,3}$");
 
     public record View(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
-                       LocalDateTime awayUntil, boolean away) {
+                       LocalDateTime awayUntil, boolean away, String signature, String zone, boolean digestEnabled) {
     }
 
     public record Update(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
-                         LocalDateTime awayUntil) {
+                         LocalDateTime awayUntil, String signature, String zone, Boolean digestEnabled) {
     }
 
     private final CrmUserSettingsRepository repository;
 
     @Transactional(readOnly = true)
     public View get(Integer userId) {
-        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false));
+        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false, null, null, true));
     }
 
     /** Ghi đè toàn bộ các trường cài đặt (PUT): trường null nghĩa là xoá giá trị đó. */
@@ -53,13 +53,30 @@ public class CrmUserSettingsService {
         s.setLanguages(languages.isEmpty() ? null : String.join(",", languages));
         s.setAwayFrom(request.awayFrom());
         s.setAwayUntil(request.awayUntil());
+        String signature = blankToNull(request.signature());
+        if (signature != null && signature.length() > 1000) {
+            throw new BusinessException("CRM_SIGNATURE_TOO_LONG", "Chữ ký tối đa 1000 ký tự");
+        }
+        s.setSignature(signature);
+        String zone = blankToNull(request.zone());
+        if (zone != null) {
+            try {
+                java.time.ZoneId.of(zone);
+            } catch (java.time.DateTimeException bad) {
+                throw new BusinessException("CRM_ZONE_INVALID", "Múi giờ không hợp lệ (ví dụ Asia/Ho_Chi_Minh)");
+            }
+        }
+        s.setZone(zone);
+        // null nghĩa là bật (mặc định). Chỉ lưu khi người dùng tắt.
+        s.setNotificationPrefs(Boolean.FALSE.equals(request.digestEnabled()) ? CrmReminderService.DIGEST_OFF : null);
         s.setUpdatedAt(LocalDateTime.now());
         return view(repository.save(s));
     }
 
     private View view(CrmUserSettings s) {
         return new View(s.getDisplayName(), s.getLocale(), s.languageList(), s.getAwayFrom(), s.getAwayUntil(),
-                s.awayAt(LocalDateTime.now()));
+                s.awayAt(LocalDateTime.now()), s.getSignature(), s.getZone(),
+                s.getNotificationPrefs() == null || !s.getNotificationPrefs().contains(CrmReminderService.DIGEST_OFF));
     }
 
     private static String blankToNull(String v) {

@@ -106,6 +106,47 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     long countByStatus(CrmMessageStatus status);
 
+    Optional<CrmMessage> findBySentByUserIdAndClientRequestId(Integer sentByUserId, String clientRequestId);
+
+    /** Số thư 1-1 người này đã xếp hàng hoặc gửi từ mốc {@code since} (không tính thư đã huỷ): trần gửi mỗi ngày. */
+    @Query("""
+            SELECT COUNT(m) FROM CrmMessage m
+            WHERE m.sentByUserId = :userId AND m.campaignId IS NULL
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status <> com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.CANCELLED
+              AND m.createdAt >= :since
+            """)
+    long countOneToOneSince(@Param("userId") Integer userId, @Param("since") LocalDateTime since);
+
+    /** Khách đã từng nhận một thư của ta thành công (gửi đi và không bị trả về): điều kiện khi cầu dao đang dừng. */
+    @Query("""
+            SELECT COUNT(m) > 0 FROM CrmMessage m
+            WHERE m.contactId = :contactId
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED)
+            """)
+    boolean hasDeliveredTo(@Param("contactId") Integer contactId);
+
+    /** Các Message-ID gần nhất trong luồng của khách (cả thư đến lẫn thư đi), mới nhất trước: gốc của header References. */
+    @Query("""
+            SELECT m.messageId FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.messageId IS NOT NULL ORDER BY m.id DESC
+            """)
+    List<String> recentMessageIds(@Param("contactId") Integer contactId, Pageable pageable);
+
+    /**
+     * Huỷ một thư 1-1 còn đang chờ: chỉ khi nó vẫn QUEUED và outbox CHƯA giành nó (claimedAt trống). So sánh và ghi là một
+     * câu UPDATE nên người bấm Hoàn tác và outbox không thể cùng thắng: thua thì 0 dòng và thư đã đi.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.CANCELLED
+            WHERE m.id = :id AND m.sentByUserId = :userId AND m.campaignId IS NULL AND m.claimedAt IS NULL
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+            """)
+    int cancelIfQueued(@Param("id") Integer id, @Param("userId") Integer userId);
+
     // Đếm cho chấm điểm khách (CrmScoreService): mỗi loại tín hiệu một con số, tính lại từ dữ liệu, không cộng dồn.
     long countByContactIdAndDirectionAndClickedAtIsNotNull(Integer contactId, CrmMessageDirection direction);
 

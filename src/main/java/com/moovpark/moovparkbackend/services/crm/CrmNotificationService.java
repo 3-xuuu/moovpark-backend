@@ -38,6 +38,11 @@ public class CrmNotificationService {
     public static final String LEAD_ESCALATED = "LEAD_ESCALATED";
     public static final String LEAD_TRANSFERRED = "LEAD_TRANSFERRED";
     public static final String LEAD_STALE = "LEAD_STALE";
+    // Phase 2
+    public static final String CUSTOMER_REPLIED = "CUSTOMER_REPLIED";
+    public static final String FOLLOW_UP_DUE = "FOLLOW_UP_DUE";
+    public static final String TASK_OVERDUE = "TASK_OVERDUE";
+    public static final String DAILY_DIGEST = "DAILY_DIGEST";
 
     /** Phát sau khi thông báo mới được ghi: listener AFTER_COMMIT gửi email nếu loại đó cần email. */
     public record Created(Long notificationId, Integer userId, String type) {

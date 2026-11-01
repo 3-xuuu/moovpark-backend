@@ -45,6 +45,12 @@ public class CrmViewerZone {
                 .orElseGet(() -> markets.defaultCalendar().zone());
     }
 
+    /** Lịch làm việc (giờ làm, ngày lễ) của nước đầu tiên trong vùng của người này; không có vùng thì lịch gốc. */
+    public CrmBusinessCalendar calendarOf(Integer userId) {
+        return territoryRepository.findByUserId(userId.longValue()).stream().map(StaffTerritory::getCountry).sorted().findFirst()
+                .map(markets::calendarFor).orElseGet(markets::defaultCalendar);
+    }
+
     /** 00:00 của {@code day} theo {@code zone}, đổi sang giờ máy chủ để so với cột thời gian trong DB. */
     public static LocalDateTime startOfDay(LocalDate day, ZoneId zone) {
         return day.atStartOfDay(zone).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();

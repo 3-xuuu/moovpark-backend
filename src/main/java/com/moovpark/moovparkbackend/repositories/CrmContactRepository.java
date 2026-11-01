@@ -54,6 +54,15 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
             """)
     int touchActivity(@Param("id") Integer id, @Param("at") LocalDateTime at, @Param("now") LocalDateTime now);
 
+    /** Khách vừa trả lời bằng thư thật: ghi lần trả lời cuối và đẩy mốc hoạt động tới (không bao giờ lùi). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmContact c SET c.lastRepliedAt = :at, c.updatedAt = :now,
+                   c.lastActivityAt = CASE WHEN c.lastActivityAt IS NULL OR c.lastActivityAt < :at THEN :at ELSE c.lastActivityAt END
+            WHERE c.id = :id
+            """)
+    int touchReply(@Param("id") Integer id, @Param("at") LocalDateTime at, @Param("now") LocalDateTime now);
+
     /** Chỉ ghi khi điểm thật sự đổi, để tính lại điểm hàng loạt không làm mọi khách nhảy lên đầu danh sách. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE CrmContact c SET c.score = :score, c.updatedAt = :now WHERE c.id = :id AND c.score <> :score")

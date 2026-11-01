@@ -4,6 +4,9 @@ import com.moovpark.moovparkbackend.repositories.CrmNotificationRepository;
 import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,10 +42,27 @@ public class CrmNotificationEmailer {
     @Value("${app.crm.leads.web-base-url:https://moovpark.com}")
     private String webBaseUrl;
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private JsonNode payloadOf(String payload) {
+        try {
+            return payload == null ? objectMapper.createObjectNode() : objectMapper.readTree(payload);
+        } catch (JsonProcessingException e) {
+            return objectMapper.createObjectNode();
+        }
+    }
+
+    /** Một dòng của tóm tắt; dòng bằng 0 bỏ đi cho thư gọn. */
+    private static String line(String label, long n) {
+        return n == 0 ? "" : "<li>" + label + ": <b>" + n + "</b></li>";
+    }
+
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onCreated(CrmNotificationService.Created event) {
-        if (!CrmNotificationService.LEAD_ASSIGNED.equals(event.type())) {
+        boolean assigned = CrmNotificationService.LEAD_ASSIGNED.equals(event.type());
+        boolean digest = CrmNotificationService.DAILY_DIGEST.equals(event.type());
+        if (!assigned && !digest) {
             return;
         }
         try {
@@ -56,13 +76,28 @@ public class CrmNotificationEmailer {
             }
             boolean vi = settingsRepository.findById(user.getId())
                     .map(s -> s.getLocale() == null || s.getLocale().toLowerCase().startsWith("vi")).orElse(true);
-            String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
-            String subject = vi ? "Bạn có lead mới cần nhận" : "A new lead is waiting for you to accept";
-            String body = vi
-                    ? "<p>Bạn vừa được giao một lead mới. Hãy nhận hoặc từ chối trong thời hạn để lead không bị chia lại.</p>"
-                    + "<p><a href=\"" + link + "\">Mở lead</a></p>"
-                    : "<p>A new lead was assigned to you. Accept or decline it in time, otherwise it is reassigned.</p>"
-                    + "<p><a href=\"" + link + "\">Open the lead</a></p>";
+            String subject;
+            String body;
+            if (digest) {
+                String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/today");
+                JsonNode p = payloadOf(notification.getPayload());
+                String items = (vi
+                        ? line("Việc quá hạn", p.path("overdue").asLong()) + line("Việc hôm nay", p.path("dueToday").asLong())
+                        + line("Lead chờ nhận", p.path("leadsPending").asLong()) + line("Thư chưa đọc", p.path("inboxUnread").asLong())
+                        : line("Overdue tasks", p.path("overdue").asLong()) + line("Due today", p.path("dueToday").asLong())
+                        + line("Leads waiting", p.path("leadsPending").asLong()) + line("Unread replies", p.path("inboxUnread").asLong()));
+                subject = vi ? "Hôm nay bạn có việc cần làm trong CRM" : "Your CRM day at a glance";
+                body = "<p>" + (vi ? "Tóm tắt buổi sáng của bạn:" : "Your morning summary:") + "</p><ul>" + items + "</ul>"
+                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở Hôm nay" : "Open Today") + "</a></p>";
+            } else {
+                String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
+                subject = vi ? "Bạn có lead mới cần nhận" : "A new lead is waiting for you to accept";
+                body = vi
+                        ? "<p>Bạn vừa được giao một lead mới. Hãy nhận hoặc từ chối trong thời hạn để lead không bị chia lại.</p>"
+                        + "<p><a href=\"" + link + "\">Mở lead</a></p>"
+                        : "<p>A new lead was assigned to you. Accept or decline it in time, otherwise it is reassigned.</p>"
+                        + "<p><a href=\"" + link + "\">Open the lead</a></p>";
+            }
             emailService.sendEmail(user.getEmail(), subject, body);
         } catch (RuntimeException ex) {
             // Không để lỗi mail lan ra: lần gán đã commit, chuông trong app vẫn báo.

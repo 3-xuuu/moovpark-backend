@@ -65,11 +65,12 @@ public class CrmInboundService {
     private final CrmEventRepository eventRepository;
     private final CrmScoreService scoreService;
     private final InboundHtmlSanitizer sanitizer;
+    private final CrmInboxService inboxService;
     private final String replyDomain;
 
     public CrmInboundService(CrmContactService contactService, CrmContactRepository contactRepository,
                              CrmMessageRepository messageRepository, CrmEventRepository eventRepository,
-                             CrmScoreService scoreService, InboundHtmlSanitizer sanitizer,
+                             CrmScoreService scoreService, InboundHtmlSanitizer sanitizer, CrmInboxService inboxService,
                              @Value("${app.crm.mail.reply-domain}") String replyDomain) {
         this.contactService = contactService;
         this.contactRepository = contactRepository;
@@ -77,6 +78,7 @@ public class CrmInboundService {
         this.eventRepository = eventRepository;
         this.scoreService = scoreService;
         this.sanitizer = sanitizer;
+        this.inboxService = inboxService;
         this.replyDomain = replyDomain.toLowerCase(Locale.ROOT);
     }
 
@@ -145,6 +147,9 @@ public class CrmInboundService {
                 .messageId(firstNonBlank(mail.messageId(), c.messageId()))
                 .inReplyTo(header(mail, "in-reply-to"))
                 .sentAt(now)
+                // Thư tự động (vắng mặt, danh sách thư) không cần ai xử lý: vào hộp thư đã đọc và đã xong.
+                .readAt(auto ? now : null)
+                .doneAt(auto ? now : null)
                 .build());
 
         // Ghi "đã trả lời" vào thư gốc để báo cáo chiến dịch đếm được số người trả lời. Thư tự động (vắng mặt) không phải trả lời.
@@ -152,7 +157,11 @@ public class CrmInboundService {
             originalOf(c, mail).ifPresent(original -> messageRepository.markReplied(original.getId(), now));
         }
         // UPDATE có mục tiêu: lưu cả entity sẽ ghi đè giai đoạn/người phụ trách mà sales vừa đổi.
-        contactRepository.touchActivity(contact.getId(), now, now);
+        // Thư tự động KHÔNG làm mới "lần liên hệ cuối": máy trả lời vắng mặt không phải khách đang quan tâm.
+        if (!auto) {
+            contactRepository.touchReply(contact.getId(), now, now);
+            inboxService.onCustomerReply(contact, saved);
+        }
         scoreService.recompute(contact.getId());
 
         // Chỉ lưu dấu vết tối thiểu: payload gốc chứa địa chỉ email người gửi/nhận (dữ liệu cá nhân).

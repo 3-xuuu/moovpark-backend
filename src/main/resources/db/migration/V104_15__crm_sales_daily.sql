@@ -40,6 +40,10 @@ ALTER TABLE crm_messages ADD COLUMN scheduled_at TIMESTAMP;
 ALTER TABLE crm_messages ADD COLUMN references_header TEXT;
 ALTER TABLE crm_messages ADD COLUMN channel VARCHAR(10) NOT NULL DEFAULT 'EMAIL';
 ALTER TABLE crm_messages ADD CONSTRAINT ck_crm_messages_channel CHECK (channel IN ('EMAIL'));
+-- Thêm CANCELLED vào trạng thái thư (Hoàn tác và huỷ thư hẹn giờ).
+ALTER TABLE crm_messages DROP CONSTRAINT crm_messages_status_check;
+ALTER TABLE crm_messages ADD CONSTRAINT crm_messages_status_check
+    CHECK (status IN ('QUEUED', 'SENT', 'DELIVERED', 'BOUNCED', 'COMPLAINED', 'FAILED', 'RECEIVED', 'CANCELLED'));
 -- Hộp thư: đã đọc (mở xem) và đã xong (đã xử lý) là hai việc khác nhau.
 ALTER TABLE crm_messages ADD COLUMN read_at TIMESTAMP;
 ALTER TABLE crm_messages ADD COLUMN read_by INTEGER REFERENCES users(id);
