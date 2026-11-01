@@ -29,6 +29,8 @@ class CrmScopeIT extends CrmScopeTestSupport {
 
     @Autowired CrmCampaignService campaignService;
     @Autowired CrmTemplateService templateService;
+    @Autowired com.moovpark.moovparkbackend.repositories.CrmAccountRepository accountRepository;
+    @Autowired CrmDealService dealService;
 
     @Test
     @DisplayName("Sales A mở khách của sales B → 404 (cùng thông báo như khách không tồn tại); thấy khách của mình và kho vùng")
@@ -230,5 +232,26 @@ class CrmScopeIT extends CrmScopeTestSupport {
         var noTerritory = assertThrows(BusinessException.class,
                 () -> ruleService.add(admin, guard.scopeOf(admin), "VN", "HUE", null, user("Không vùng", UserRole.SYSTEM_SALES).getId()));
         assertEquals("CRM_RULE_USER_NO_TERRITORY", noTerritory.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Giám đốc thấy account và deal của nước mình theo luật nước (không cần là chủ khách nào); giám đốc nước khác thì 404")
+    void directorSeesAccountsAndDealsByCountry() {
+        User vn = user("GĐ VN", UserRole.SYSTEM_SALES);
+        User sg = user("GĐ SG", UserRole.SYSTEM_SALES);
+        User rep = user("Rep", UserRole.SYSTEM_SALES);
+        territory(vn, "VN", UserRole.SYSTEM_SALES, true);
+        territory(sg, "SG", UserRole.SYSTEM_SALES, true);
+        territory(rep, "VN", UserRole.SYSTEM_SALES, false);
+        Integer contactId = contact("sc" + uid(), "VN", "Hà Nội", rep.getId());
+        Integer accountId = contactRepository.findById(contactId).orElseThrow().getAccountId();
+        var account = accountRepository.findById(accountId).orElseThrow();
+        Integer dealId = dealService.create(account, new com.moovpark.moovparkbackend.dto.request.CrmAccountRequests.CreateDeal(
+                contactId, rep.getId(), null, null), rep.getId(), CrmScope.global(null)).deal().id();
+
+        guard.requireAccount(accountId, vn);
+        guard.requireDeal(dealId, vn);
+        assertThrows(ResourceNotFoundException.class, () -> guard.requireAccount(accountId, sg));
+        assertThrows(ResourceNotFoundException.class, () -> guard.requireDeal(dealId, sg));
     }
 }
