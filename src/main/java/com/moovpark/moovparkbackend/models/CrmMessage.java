@@ -137,6 +137,35 @@ public class CrmMessage {
     @Column(name = "recipient_domain", length = 255)
     private String recipientDomain;
 
+    /** Khoá chống gửi hai lần cùng một yêu cầu; duy nhất theo người gửi. */
+    @Column(name = "client_request_id", length = 64)
+    private String clientRequestId;
+
+    /** Giờ hẹn gửi của thư 1-1 (outbox đọc {@code nextAttemptAt}; cột này để hiện và để huỷ). */
+    @Column(name = "scheduled_at")
+    private LocalDateTime scheduledAt;
+
+    /** Header References của thư gửi đi (tối đa 10 id cuối của luồng) để Gmail/Outlook gom đúng luồng. */
+    @Column(name = "references_header", columnDefinition = "TEXT")
+    private String referencesHeader;
+
+    @Column(nullable = false, length = 10)
+    @Builder.Default
+    private String channel = "EMAIL";
+
+    /** Hộp thư: lúc người phụ trách mở xem / đánh dấu đã xử lý. */
+    @Column(name = "read_at")
+    private LocalDateTime readAt;
+
+    @Column(name = "read_by")
+    private Integer readBy;
+
+    @Column(name = "done_at")
+    private LocalDateTime doneAt;
+
+    @Column(name = "done_by")
+    private Integer doneBy;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

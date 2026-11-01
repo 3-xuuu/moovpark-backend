@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.CrmTaskSource;
+import com.moovpark.moovparkbackend.models.enums.CrmTaskType;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Nationalized;
@@ -39,11 +41,36 @@ public class CrmTask {
     @Column(name = "done_at")
     private LocalDateTime doneAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    @Builder.Default
+    private CrmTaskType type = CrmTaskType.OTHER;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 12)
+    @Builder.Default
+    private CrmTaskSource source = CrmTaskSource.MANUAL;
+
+    @Column(name = "source_message_id")
+    private Integer sourceMessageId;
+
+    @Column(name = "completed_by_user_id")
+    private Integer completedByUserId;
+
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
+        this.updatedAt = this.createdAt;
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
     }
 }

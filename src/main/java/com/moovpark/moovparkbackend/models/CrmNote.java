@@ -39,6 +39,17 @@ public class CrmNote {
     @Column(name = "occurred_at", nullable = false)
     private LocalDateTime occurredAt;
 
+    /** Kết quả cuộc gọi/Zalo (ví dụ ANSWERED, NO_ANSWER); null với ghi chú thường. */
+    @Column(length = 30)
+    private String outcome;
+
+    @Column(name = "duration_seconds")
+    private Integer durationSeconds;
+
+    /** Khoá chống ghi hai lần khi bấm Lưu đúp; duy nhất theo người viết. */
+    @Column(name = "client_request_id", length = 64)
+    private String clientRequestId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

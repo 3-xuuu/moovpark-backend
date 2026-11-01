@@ -98,6 +98,14 @@ public class CrmContact {
     @Column(name = "accept_expires_at")
     private LocalDateTime acceptExpiresAt;
 
+    /** HMAC của SĐT đã chuẩn hoá E.164 để tìm khách trùng; ghi qua {@code CrmContactService}, không bao giờ trả ra ngoài. */
+    @Column(name = "phone_hash", length = 64)
+    private String phoneHash;
+
+    /** Lần cuối khách trả lời bằng thư thật (thư tự động không tính). */
+    @Column(name = "last_replied_at")
+    private LocalDateTime lastRepliedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private CrmSource source;

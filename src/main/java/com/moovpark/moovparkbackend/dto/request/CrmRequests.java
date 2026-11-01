@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -87,7 +89,17 @@ public final class CrmRequests {
             /** Null = bây giờ. Không được ở tương lai. */
             LocalDateTime occurredAt,
             /** Hẹn liên hệ lại; null = giữ nguyên. */
-            LocalDateTime nextFollowUpAt) {}
+            LocalDateTime nextFollowUpAt,
+            /** Kết quả cuộc gọi/Zalo (ví dụ ANSWERED, NO_ANSWER, WRONG_NUMBER); null với ghi chú thường. */
+            @Size(max = 30) String outcome,
+            @Min(0) @Max(86_400) Integer durationSeconds,
+            /** Khoá chống ghi hai lần (bấm đúp, mạng chập); duy nhất theo người viết. */
+            @Size(max = 64) String clientRequestId) {
+
+        public AddNote(CrmNoteType type, String content, LocalDateTime occurredAt, LocalDateTime nextFollowUpAt) {
+            this(type, content, occurredAt, nextFollowUpAt, null, null, null);
+        }
+    }
 
     public record CreateTask(
             @NotBlank @Size(max = 255) String title,

@@ -62,9 +62,19 @@ public class CrmActivityService {
             throw new BusinessException("CRM_NOTE_IN_FUTURE", "Thời điểm ghi chú không được ở tương lai");
         }
 
+        // Bấm Lưu hai lần: trả lại ghi chú đã có, không ghi thêm và không đụng tới khách lần nữa.
+        if (request.clientRequestId() != null) {
+            var existing = noteRepository.findByAuthorUserIdAndClientRequestId(actorUserId, request.clientRequestId());
+            if (existing.isPresent()) {
+                return toView(existing.get());
+            }
+        }
+
         CrmNote note = noteRepository.save(CrmNote.builder()
                 .contactId(contactId).type(request.type()).content(request.content().trim())
-                .authorUserId(actorUserId).occurredAt(occurredAt).build());
+                .authorUserId(actorUserId).occurredAt(occurredAt)
+                .outcome(request.outcome() == null || request.outcome().isBlank() ? null : request.outcome().trim())
+                .durationSeconds(request.durationSeconds()).clientRequestId(request.clientRequestId()).build());
 
         // Mốc hoạt động chỉ đi tới: ghi bù một cuộc gọi hôm qua không được kéo "lần liên hệ cuối" lùi lại.
         if (contact.getLastActivityAt() == null || occurredAt.isAfter(contact.getLastActivityAt())) {

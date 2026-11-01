@@ -31,6 +31,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.services.crm.CrmAccessGuard;
 import com.moovpark.moovparkbackend.services.crm.CrmActivityService;
+import com.moovpark.moovparkbackend.services.crm.CrmTaskService;
 import com.moovpark.moovparkbackend.services.crm.CrmGdprService;
 import com.moovpark.moovparkbackend.services.crm.CrmMarkets;
 import com.moovpark.moovparkbackend.services.crm.CrmRoutingService;
@@ -76,6 +77,7 @@ public class AdminCrmContactController {
 
     private final CrmContactService contactService;
     private final CrmActivityService activityService;
+    private final CrmTaskService taskService;
     private final CrmMessageService messageService;
     private final CrmRevealService revealService;
     private final CrmContactSyncService syncService;
@@ -311,9 +313,10 @@ public class AdminCrmContactController {
     @Operation(summary = "[SALES] Đánh dấu việc đã xong")
     @PreAuthorize(CrmAccess.SALES)
     @PatchMapping("/tasks/{taskId}/done")
-    public ResponseEntity<TaskView> completeTask(@AuthenticationPrincipal User user, @PathVariable Integer taskId) {
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.CrmDailyResponses.TaskRow> completeTask(@AuthenticationPrincipal User user, @PathVariable Integer taskId) {
         guard.requireVisibleTask(taskId, user);
-        return ResponseEntity.ok(activityService.completeTask(taskId));
+        // Phase 2: đi qua CrmTaskService để ghi người hoàn thành và dọn lịch hẹn của khách; trả về dạng TaskRow (đủ trường cũ).
+        return ResponseEntity.ok(taskService.done(taskId, user, guard.scopeOf(user)));
     }
 
     @Operation(summary = "[CRM] Xếp hàng một thư 1-1 (job nền gửi qua Resend)")
