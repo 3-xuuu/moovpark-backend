@@ -172,7 +172,8 @@ public class CrmActivityService {
             boolean incoming = m.getDirection() == CrmMessageDirection.IN;
             items.add(new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
                     m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
-                    incoming ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId()));
+                    incoming || "ZALO".equals(m.getChannel()) ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId(),
+                    m.getChannel()));
         }
         var notes = !wants(kinds, "NOTE") ? org.springframework.data.domain.Page.<CrmNote>empty() : noteRepository.findByContactId(contactId,
                 PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "occurredAt").and(byId)));

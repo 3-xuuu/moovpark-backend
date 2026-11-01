@@ -47,6 +47,8 @@ public class CrmMetaService {
     private final CrmScopeService scopeService;
     private final StaffTerritoryRepository territoryRepository;
     private final CrmLeadConfig leadConfig;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
+    private boolean zaloEnabled;
 
     public CrmConfigView config() {
         List<StageInfo> stages = Arrays.stream(CrmStage.values())
@@ -85,6 +87,8 @@ public class CrmMetaService {
         f.put("scope", scopeService.enabled());
         // Phase L: nhận / từ chối / chuyển lead, Điều phối lead, chuông thông báo (APP_CRM_LEADS_ENABLED).
         f.put("leads", leadConfig.enabled());
+        // Phase Z: Zalo OA vào Hộp thư (APP_CRM_ZALO_ENABLED). CHƯA kiểm với Zalo thật.
+        f.put("zalo", zaloEnabled);
         // Chưa có: bật khi phase tương ứng xong.
         // Phase 2: Hôm nay, log nhanh, Hộp thư, soạn thư (hoàn tác, hẹn giờ, trả lời trong luồng).
         for (String ready : List.of("today", "quickLog", "inbox", "composer")) {

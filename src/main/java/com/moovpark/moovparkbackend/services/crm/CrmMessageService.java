@@ -61,6 +61,7 @@ public class CrmMessageService {
     private final String oneToOneFrom;
     private final int undoWindowSeconds;
     private final int dailyCap;
+    private final int zaloWindowHours;
     private final String mailProvider;
 
     /** Số thư thử tối đa mỗi người mỗi ngày: đủ để soát mẫu, không biến nút "Gửi thử" thành đường gửi hàng loạt. */
@@ -75,7 +76,8 @@ public class CrmMessageService {
                              @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom,
                              @Value("${app.crm.mail.provider:log}") String mailProvider,
                              @Value("${app.crm.mail.undo-window-seconds:10}") int undoWindowSeconds,
-                             @Value("${app.crm.mail.one-to-one-daily-cap:150}") int dailyCap) {
+                             @Value("${app.crm.mail.one-to-one-daily-cap:150}") int dailyCap,
+                             @Value("${app.crm.zalo.window-hours:48}") int zaloWindowHours) {
         this.contactService = contactService;
         this.contactRepository = contactRepository;
         this.messageRepository = messageRepository;
@@ -95,6 +97,7 @@ public class CrmMessageService {
         this.mailProvider = mailProvider;
         this.undoWindowSeconds = undoWindowSeconds;
         this.dailyCap = dailyCap;
+        this.zaloWindowHours = zaloWindowHours;
     }
 
     // ───────────────────────── xem trước và gửi thử ─────────────────────────
@@ -174,6 +177,9 @@ public class CrmMessageService {
             if (contact.getBouncedAt() != null || contact.getComplainedAt() != null) {
                 throw new BusinessException("CRM_CONTACT_BLOCKED", "Địa chỉ email này đã bị trả về hoặc báo spam, không gửi được");
             }
+            if (contact.getEmail() != null && contact.getEmail().endsWith("@zalo.invalid")) {
+                throw new BusinessException("CRM_CONTACT_NO_EMAIL", "Khách này mới chỉ có Zalo, chưa có email thật. Hãy nhắn Zalo hoặc cập nhật email");
+            }
             LocalDateTime now = LocalDateTime.now();
             LocalDateTime sendAfter = sendAfter(request.scheduledAt(), now);
             checkDailyCap(actorUserId);
@@ -225,6 +231,54 @@ public class CrmMessageService {
             // Hệ quả (mốc liên hệ, đóng thư gốc, giai đoạn) áp lúc thư được gửi, xem CrmOneToOneEffects: Hoàn tác và hẹn giờ
             // không để lại dấu vết.
             return new MessageQueued(message.getId(), message.getStatus(), sendAfter, false);
+        });
+    }
+
+    static final int ZALO_TEXT_MAX = 2000;
+
+    /**
+     * Xếp hàng một tin Zalo trả lời khách. Cùng cửa sổ Hoàn tác, trần ngày và khoá chống gửi trùng như thư 1-1, thêm: khách phải
+     * có id Zalo và còn trong cửa sổ trả lời sau tin Zalo cuối của họ (hết cửa sổ thì Zalo từ chối tin tư vấn).
+     */
+    public MessageQueued queueZalo(Integer contactId, String text, String clientRequestId, Integer replyToMessageId, Integer actorUserId) {
+        return tx.execute(status -> {
+            if (clientRequestId != null) {
+                var existing = messageRepository.findBySentByUserIdAndClientRequestId(actorUserId, clientRequestId);
+                if (existing.isPresent()) {
+                    var m = existing.get();
+                    if (!m.getContactId().equals(contactId)) {
+                        throw new BusinessException("CRM_CLIENT_REQUEST_REUSED", "Khoá yêu cầu này đã dùng cho khách khác");
+                    }
+                    return new MessageQueued(m.getId(), m.getStatus(), m.getNextAttemptAt(), true);
+                }
+            }
+            CrmContact contact = contactService.require(contactId);
+            if (contact.getErasedAt() != null) {
+                throw new BusinessException("CRM_CONTACT_ERASED", "Khách này đã xoá dữ liệu theo yêu cầu GDPR, không nhắn được");
+            }
+            if (contact.getZaloUserId() == null) {
+                throw new BusinessException("CRM_ZALO_NOT_LINKED", "Khách này chưa liên kết Zalo (chưa có id Zalo)");
+            }
+            String clean = text == null ? "" : text.trim();
+            if (clean.isEmpty() || clean.length() > ZALO_TEXT_MAX) {
+                throw new BusinessException("CRM_ZALO_TEXT_INVALID", "Tin Zalo từ 1 đến " + ZALO_TEXT_MAX + " ký tự");
+            }
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime lastIn = messageRepository.lastZaloInboundAt(contactId);
+            if (lastIn == null || lastIn.isBefore(now.minusHours(zaloWindowHours))) {
+                throw new BusinessException("CRM_ZALO_WINDOW_CLOSED",
+                        "Đã quá " + zaloWindowHours + " giờ kể từ tin Zalo cuối của khách, không nhắn tư vấn được. Hãy chờ khách nhắn lại hoặc gọi/gửi email");
+            }
+            if (replyToMessageId != null && messageRepository.findById(replyToMessageId)
+                    .filter(o -> o.getContactId().equals(contactId)).isEmpty()) {
+                throw new BusinessException("CRM_REPLY_TARGET_INVALID", "Tin được trả lời không thuộc khách này");
+            }
+            checkDailyCap(actorUserId);
+            CrmMessage message = messageRepository.save(CrmMessage.builder().contactId(contactId).direction(CrmMessageDirection.OUT)
+                    .status(CrmMessageStatus.QUEUED).channel("ZALO").fromAddress("zalo-oa").subject("Tin nhắn Zalo").textBody(clean)
+                    .sentByUserId(actorUserId).clientRequestId(clientRequestId).replyToMessageId(replyToMessageId)
+                    .nextAttemptAt(sendAfter(null, now)).build());
+            return new MessageQueued(message.getId(), message.getStatus(), message.getNextAttemptAt(), false);
         });
     }
 

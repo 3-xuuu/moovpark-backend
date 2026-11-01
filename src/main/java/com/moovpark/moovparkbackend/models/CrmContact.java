@@ -102,6 +102,10 @@ public class CrmContact {
     @Column(name = "phone_hash", length = 64)
     private String phoneHash;
 
+    /** Id người dùng Zalo (theo OA) để ghép tin Zalo đến. Duy nhất. Bị xoá khi khách xoá dữ liệu (GDPR). */
+    @Column(name = "zalo_user_id", length = 40)
+    private String zaloUserId;
+
     /** Lần cuối khách trả lời bằng thư thật (thư tự động không tính). */
     @Column(name = "last_replied_at")
     private LocalDateTime lastRepliedAt;

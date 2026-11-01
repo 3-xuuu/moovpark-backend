@@ -59,7 +59,15 @@ public final class CrmResponses {
      */
     public record TimelineItem(
             String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
-            String status, Integer messageId) {}
+            String status, Integer messageId,
+            /** EMAIL hoặc ZALO với dòng thư/tin; null với ghi chú, giai đoạn, việc. */
+            String channel) {
+
+        public TimelineItem(String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
+                            String status, Integer messageId) {
+            this(kind, at, title, detail, actorUserId, status, messageId, null);
+        }
+    }
 
     public record TemplateView(
             Integer id, String name, CrmTemplateKind kind, String subject, String bodyMarkdown,

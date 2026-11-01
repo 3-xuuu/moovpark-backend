@@ -106,6 +106,14 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     long countByStatus(CrmMessageStatus status);
 
+    /** Lúc tin Zalo đến gần nhất của khách: mốc mở cửa sổ trả lời. Null nếu chưa có tin nào. */
+    @Query("""
+            SELECT MAX(COALESCE(m.sentAt, m.createdAt)) FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.channel = 'ZALO'
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.IN
+            """)
+    LocalDateTime lastZaloInboundAt(@Param("contactId") Integer contactId);
+
     /** Thư 1-1 của một người còn QUEUED và chưa bị outbox giành, gần giờ gửi nhất trước. */
     @Query("""
             SELECT m FROM CrmMessage m

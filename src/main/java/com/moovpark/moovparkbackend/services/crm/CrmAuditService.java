@@ -39,6 +39,11 @@ public class CrmAuditService {
     /** Xuất toàn bộ dữ liệu của một khách theo yêu cầu GDPR (Điều 15, 20). */
     public static final String DATA_EXPORTED = "DATA_EXPORTED";
 
+    /** Phase Z: gắn hoặc gỡ id Zalo của khách (id không đưa vào nhật ký). */
+    public static final String ZALO_LINK = "ZALO_LINK";
+    /** Phase Z: admin thay token của Zalo OA. */
+    public static final String ZALO_TOKEN_SET = "ZALO_TOKEN_SET";
+
     /** Phase L: nhật ký vòng đời một lần gán lead. */
     public static final String ASSIGNED = "ASSIGNED";
     public static final String ACCEPTED = "ACCEPTED";

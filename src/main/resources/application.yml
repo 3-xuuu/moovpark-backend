@@ -158,6 +158,19 @@ app:
     scope-enabled: ${APP_CRM_SCOPE_ENABLED:false}
     # Nuoc mac dinh cho khach khong ghi nuoc; nuoc nay dung lich goc (zone/workday/holidays ben duoi).
     default-country: ${APP_CRM_DEFAULT_COUNTRY:VN}
+    # Phase Z: Zalo OA vao Hop thu. TAT mac dinh. CHUA kiem voi Zalo that: duong dan/dinh dang lay tu ma nguon cong dong, doi chieu
+    # tai lieu chinh thuc truoc khi bat tren prod. provider=log (mac dinh) chi ghi log, khong nhan tin that; provider=zalo can
+    # app-id, app-secret, oa-secret va token OA (PUT /api/admin/crm/zalo/tokens).
+    zalo:
+      enabled: ${APP_CRM_ZALO_ENABLED:false}
+      provider: ${APP_CRM_ZALO_PROVIDER:log}
+      app-id: ${ZALO_APP_ID:}
+      app-secret: ${ZALO_APP_SECRET:}
+      oa-secret: ${ZALO_OA_SECRET:}
+      api-base-url: ${ZALO_API_BASE_URL:https://openapi.zalo.me}
+      oauth-url: ${ZALO_OAUTH_URL:https://oauth.zaloapp.com/v4/oa/access_token}
+      # Cua so tra loi tin tu van: so gio sau tin cuoi cua khach (cong dong ghi 48 gio).
+      window-hours: ${APP_CRM_ZALO_WINDOW_HOURS:48}
     # Khu vuc -> nuoc (ISO-2), de giam doc khu vuc va loc theo khu vuc.
     regions:
       APAC: VN,SG,TH,MY,ID,PH,KH,LA,MM,JP,KR,TW,HK,AU,NZ,IN
