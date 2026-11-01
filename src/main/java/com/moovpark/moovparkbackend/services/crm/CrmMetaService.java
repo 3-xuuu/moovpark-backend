@@ -83,6 +83,8 @@ public class CrmMetaService {
         f.put("campaignHealthLevels", true);
         f.put("territories", true);
         f.put("gdpr", true);
+        // Phase B/4: phễu theo deal (Kanban | Bảng), hàng loạt, xuất CSV. Web tắt thì giữ phễu cũ theo khách.
+        f.put("deals", true);
         // Phạm vi dữ liệu theo vùng đã bật trên máy chủ này chưa (APP_CRM_SCOPE_ENABLED).
         f.put("scope", scopeService.enabled());
         // Phase L: nhận / từ chối / chuyển lead, Điều phối lead, chuông thông báo (APP_CRM_LEADS_ENABLED).
