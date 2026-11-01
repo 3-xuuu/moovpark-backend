@@ -96,6 +96,16 @@ public class CrmGdprService {
         jdbc.update("UPDATE crm_messages SET status = 'CANCELLED' WHERE contact_id = ? AND direction = 'OUT' AND status = 'QUEUED' "
                 + "AND claimed_at IS NULL AND campaign_id IS NULL", contactId);
 
+        // Phase B: tên trung tâm và lý do mất deal là bản sao của dữ liệu khách. Deal chỉ mang chữ tự do (lost_note); account
+        // chỉ bị ẩn danh khi không còn người liên hệ nào khác (tên trung tâm của một tổ chức nhiều người không phải dữ liệu
+        // của riêng người vừa xoá). Account không có tên trung tâm lấy tên người liên hệ nên luôn là dữ liệu cá nhân.
+        jdbc.update("UPDATE crm_deals SET lost_note = NULL WHERE primary_contact_id = ?", contactId);
+        jdbc.update("""
+                UPDATE crm_accounts a SET name = ?, name_key = ?
+                WHERE a.id = (SELECT account_id FROM crm_contacts WHERE id = ?)
+                  AND NOT EXISTS (SELECT 1 FROM crm_contacts o WHERE o.account_id = a.id AND o.id <> ? AND o.erased_at IS NULL)
+                """, ERASED_TEXT, "#c" + contactId, contactId, contactId);
+
         // Nhật ký chỉ ghi lý do (do admin nhập) và số lượng, không có dữ liệu cá nhân của khách.
         auditService.record(CrmAuditService.ERASED, actorUserId, contactId, null,
                 Map.of("reason", why, "notes", notes, "tasks", tasks, "messages", messages));

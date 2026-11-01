@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -31,7 +32,8 @@ public final class CrmResponses {
             CrmSource source, CrmStage stage, Integer ownerUserId, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt, boolean canReceiveCampaign,
             Set<String> tags, LocalDateTime createdAt, String country, String subdivisionCode,
-            LocalDateTime ownerAssignedAt, String assignmentStatus, LocalDateTime acceptExpiresAt) {}
+            LocalDateTime ownerAssignedAt, String assignmentStatus, LocalDateTime acceptExpiresAt,
+            Integer accountId, CrmLifecycle lifecycle) {}
 
     /** Số khách ở từng tab của danh sách: Mới, Chưa gán, Của tôi, Tất cả. */
     public record ContactCounts(long fresh, long unassigned, long mine, long all) {}
@@ -47,7 +49,8 @@ public final class CrmResponses {
             String subdivisionCode, LocalDateTime ownerAssignedAt, LocalDateTime erasedAt,
             String assignmentStatus, LocalDateTime acceptExpiresAt,
             /** Đã gắn id Zalo (chỉ cờ, không trả id). */
-            boolean zaloLinked) {}
+            boolean zaloLinked,
+            Integer accountId, CrmLifecycle lifecycle) {}
 
     /**
      * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ

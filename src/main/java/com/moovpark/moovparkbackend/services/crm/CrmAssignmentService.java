@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.CrmLeadAssignment;
 import com.moovpark.moovparkbackend.models.StaffTerritory;
 import com.moovpark.moovparkbackend.models.User;
@@ -196,6 +197,8 @@ public class CrmAssignmentService {
         contact.setAssignmentStatus(CrmLeadAssignment.ACCEPTED);
         contact.setAcceptExpiresAt(null);
         contactRepository.save(contact);
+        // Sales bấm Nhận = lead đã đủ điều kiện bán (SQL). Chỉ nâng lên, không đè CUSTOMER hay DISQUALIFIED.
+        contactRepository.raiseLifecycle(contactId, CrmLifecycle.SQL, CrmLifecycle.below(CrmLifecycle.SQL));
         auditService.record(CrmAuditService.ACCEPTED, actor.getId(), contactId, null, Map.of("attempt", pending.getAttempt()));
         return state(contact);
     }

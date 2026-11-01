@@ -1,9 +1,14 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.CrmAccount;
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmDeal;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.CrmAccountDealSpecs;
+import com.moovpark.moovparkbackend.repositories.CrmAccountRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
+import com.moovpark.moovparkbackend.repositories.CrmDealRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.repositories.CrmTaskRepository;
@@ -30,6 +35,8 @@ public class CrmAccessGuard {
     private final CrmScopeService scopeService;
     private final CrmMessageRepository messageRepository;
     private final CrmTaskRepository taskRepository;
+    private final CrmAccountRepository accountRepository;
+    private final CrmDealRepository dealRepository;
 
     /** Nạp khách nếu người này được thấy, ngược lại 404. */
     public CrmContact requireContact(Integer id, User user) {
@@ -77,6 +84,20 @@ public class CrmAccessGuard {
         if (visible != wanted.size()) {
             throw new ResourceNotFoundException("Có khách không tìm thấy trong danh sách đã chọn");
         }
+    }
+
+    /** Nạp trung tâm nếu người này thấy được (theo luật vùng hoặc có một người liên hệ thấy được), ngược lại 404. */
+    public CrmAccount requireAccount(Integer id, User user) {
+        return accountRepository.findOne(CrmAccountDealSpecs.accountVisibleTo(scopeService.of(user))
+                        .and((root, query, cb) -> cb.equal(root.get("id"), id)))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy trung tâm " + id));
+    }
+
+    /** Nạp deal nếu người này thấy được, ngược lại 404 (cùng thông báo như deal không tồn tại, như {@link #requireContact}). */
+    public CrmDeal requireDeal(Integer id, User user) {
+        return dealRepository.findOne(CrmAccountDealSpecs.dealVisibleTo(scopeService.of(user))
+                        .and((root, query, cb) -> cb.equal(root.get("id"), id)))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy deal " + id));
     }
 
     public CrmScope scopeOf(User user) {

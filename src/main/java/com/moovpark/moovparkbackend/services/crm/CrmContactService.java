@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmStageEvent;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
@@ -63,6 +64,8 @@ public class CrmContactService {
 
     private final CrmContactRepository contactRepository;
     private final CrmStageEventRepository stageEventRepository;
+    private final CrmAccountService accountService;
+    private final CrmDealService dealService;
     private final CrmMessageRepository messageRepository;
     private final CrmAuditService auditService;
     private final UserRepository userRepository;
@@ -139,6 +142,8 @@ public class CrmContactService {
             if (c.getPartnerId() == null) c.setPartnerId(cmd.partnerId());
             c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
             applyGeo(c);
+            // Khách cũ chưa có account (trước khi chạy backfill) được gắn khi đồng bộ chạm tới.
+            if (c.getAccountId() == null) accountService.ensureFor(c);
             return new UpsertOutcome(contactRepository.save(c), false);
         }
         requireGdprBasis(cmd);
@@ -166,8 +171,12 @@ public class CrmContactService {
         applyConsent(created, grantByDefault ? CrmConsent.GRANTED : CrmConsent.NOT_GIVEN,
                 grantByDefault ? firstNonBlank(trimOrNull(cmd.consentNote()), "Nguồn " + cmd.source()) : null, null);
         CrmContact saved = contactRepository.save(created);
+        // Cần id khách để đặt khoá account cho khách không có tên trung tâm, nên gắn account sau lần lưu đầu.
+        accountService.ensureFor(saved);
+        saved = contactRepository.save(saved);
         // Khách mới chưa có người phụ trách: chia theo vùng (chỉ khi phạm vi dữ liệu đã bật). Cần id nên chia sau khi lưu.
         routingService.routeNew(saved);
+        accountService.adoptOwner(saved);
         return new UpsertOutcome(saved, true);
     }
 
@@ -217,7 +226,13 @@ public class CrmContactService {
         });
         c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
         applyGeo(c);
-        return toDetail(contactRepository.save(c));
+        CrmContact saved = contactRepository.save(c);
+        if (changes.containsKey("centerName") || changes.containsKey("country") || changes.containsKey("province")) {
+            accountService.followContact(saved);
+        }
+        // Giá trị dự kiến nằm ở deal (Phase B): sửa trên khách thì deal mở chính đổi theo.
+        if (changes.containsKey("expectedValue")) dealService.syncValueFromContact(id, saved.getExpectedValue());
+        return toDetail(require(id)); // followContact có UPDATE xoá persistence context: đọc lại bản mới
     }
 
     /**
@@ -342,14 +357,19 @@ public class CrmContactService {
                 stageEventRepository.save(CrmStageEvent.builder()
                         .contactId(id).fromStage(expected).toStage(to).actorUserId(actorUserId).build());
             }
-            return toDetail(require(id)); // UPDATE đã xoá persistence context: đọc lại bản mới
+            // UPDATE của deal cũng xoá persistence context (entity đang giữ bị tách, tag lazy sẽ hỏng): đồng bộ deal TRƯỚC,
+            // đọc lại khách SAU.
+            dealService.syncStageFromContact(require(id), to, lostReason, actorUserId);
+            return toDetail(require(id));
         }
 
         if (to != c.getStage()) {
             recordStage(c, to, actorUserId);
         }
         c.setLostReason(lostReason);
-        return toDetail(contactRepository.save(c));
+        CrmContact saved = contactRepository.save(c);
+        dealService.syncStageFromContact(saved, to, lostReason, actorUserId);
+        return toDetail(require(id)); // UPDATE của deal xoá persistence context: đọc lại bản mới
     }
 
     /**
@@ -360,6 +380,8 @@ public class CrmContactService {
     public void markContactedIfNew(CrmContact c, Integer actorUserId) {
         if (c.getStage() == CrmStage.NEW) {
             recordStage(c, CrmStage.CONTACTED, actorUserId);
+            // Đổi giai đoạn của khách phải đi cùng deal chính, không thì lần sửa deal kế tiếp sao NEW ngược lại lên khách.
+            dealService.syncStageFromContact(c, CrmStage.CONTACTED, null, actorUserId);
         }
     }
 
@@ -445,6 +467,20 @@ public class CrmContactService {
      * hướng an toàn. Khách đã huỷ đăng ký, bounce hoặc báo spam không thể được đặt lại GRANTED: phải để khách tự đăng
      * ký lại, không phải nhân viên gõ tay.
      */
+    /**
+     * Đặt vòng đời bằng tay (marketing đánh dấu MQL, loại khách không phù hợp, hạ cấp khi đánh dấu nhầm). Ghi thẳng,
+     * khác đường tự động chỉ nâng lên; mọi lần đổi tay có nhật ký để truy ai đã loại khách nào.
+     */
+    @Transactional
+    public ContactDetail changeLifecycle(Integer id, CrmLifecycle to, Integer actorUserId) {
+        CrmContact c = require(id);
+        CrmLifecycle from = c.getLifecycle();
+        if (from == to) return toDetail(c);
+        contactRepository.setLifecycle(id, to, LocalDateTime.now());
+        auditService.record(CrmAuditService.LIFECYCLE_CHANGE, actorUserId, id, null, Map.of("from", from.name(), "to", to.name()));
+        return toDetail(require(id)); // UPDATE đã xoá persistence context: đọc lại bản mới
+    }
+
     @Transactional
     public ContactDetail changeConsent(Integer id, ChangeConsent request, Integer actorUserId, boolean actorMayGrant) {
         CrmContact c = require(id);
@@ -598,12 +634,12 @@ public class CrmContactService {
 
     // ───────────────────────── ánh xạ ─────────────────────────
 
-    private ContactSummary toSummary(CrmContact c) {
+    ContactSummary toSummary(CrmContact c) {
         return new ContactSummary(c.getId(), c.getCenterName(), c.getContactName(), maskEmail(c.getEmail()),
                 c.getProvince(), c.getSource(), c.getStage(), c.getOwnerUserId(), c.getScore(),
                 c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()),
                 c.getCreatedAt(), c.getCountry(), c.getSubdivisionCode(), c.getOwnerAssignedAt(),
-                c.getAssignmentStatus(), c.getAcceptExpiresAt());
+                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getAccountId(), c.getLifecycle());
     }
 
     private ContactDetail toDetail(CrmContact c) {
@@ -614,7 +650,8 @@ public class CrmContactService {
                 c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()),
                 c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt(), c.getSubdivisionCode(),
                 c.getOwnerAssignedAt(), c.getErasedAt(),
-                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getZaloUserId() != null);
+                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getZaloUserId() != null,
+                c.getAccountId(), c.getLifecycle());
     }
 
     /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */

@@ -1,14 +1,18 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +21,9 @@ import java.util.Optional;
 public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>, JpaSpecificationExecutor<CrmContact> {
 
     Optional<CrmContact> findByEmailHash(String emailHash);
+
+    /** Duyệt toàn bộ khách theo con trỏ id (không OFFSET), dùng cho việc nền như backfill. */
+    Slice<CrmContact> findByIdGreaterThanOrderByIdAsc(Integer id, Pageable pageable);
 
     /** Tra khách theo email đúng từng ký tự (sau chuẩn hoá) — email mã hoá nên không tìm theo chuỗi con. */
     default Optional<CrmContact> findByEmail(String email) {
@@ -67,6 +74,11 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
             """)
     int touchReply(@Param("id") Integer id, @Param("at") LocalDateTime at, @Param("now") LocalDateTime now);
 
+    @Query("SELECT c.score FROM CrmContact c WHERE c.id = :id")
+    Integer scoreOf(@Param("id") Integer id);
+
+    long countByAccountId(Integer accountId);
+
     /** Chỉ ghi khi điểm thật sự đổi, để tính lại điểm hàng loạt không làm mọi khách nhảy lên đầu danh sách. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE CrmContact c SET c.score = :score, c.updatedAt = :now WHERE c.id = :id AND c.score <> :score")
@@ -74,6 +86,35 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
 
     // ───────── so sánh-rồi-ghi (compare-and-set) ─────────
     // 0 dòng = giá trị hiện tại không còn là giá trị client đã thấy; service ném ConflictException (409).
+
+    /**
+     * Nâng vòng đời lên {@code to} chỉ khi đang ở một mức thấp hơn ({@code below}). Idempotent và không bao giờ hạ cấp hay
+     * đè DISQUALIFIED, nên job tính điểm, nút Nhận và tạo deal gọi thoải mái. Không đổi {@code updatedAt}: nâng vòng đời
+     * không được xáo thứ tự danh sách của sales.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmContact c SET c.lifecycle = :to WHERE c.id = :id AND c.lifecycle IN :below")
+    int raiseLifecycle(@Param("id") Integer id, @Param("to") CrmLifecycle to, @Param("below") java.util.Collection<CrmLifecycle> below);
+
+    /** Như {@link #raiseLifecycle} cho cả trung tâm: deal WON làm mọi người liên hệ của trung tâm thành CUSTOMER. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmContact c SET c.lifecycle = :to WHERE c.accountId = :accountId AND c.lifecycle IN :below")
+    int raiseLifecycleByAccount(@Param("accountId") Integer accountId, @Param("to") CrmLifecycle to,
+                                @Param("below") java.util.Collection<CrmLifecycle> below);
+
+    /** Người đặt tay (MQL, DISQUALIFIED, hạ cấp): ghi thẳng, không điều kiện. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmContact c SET c.lifecycle = :to, c.updatedAt = :now WHERE c.id = :id")
+    int setLifecycle(@Param("id") Integer id, @Param("to") CrmLifecycle to, @Param("now") LocalDateTime now);
+
+    /**
+     * Bản sao của deal chính lên khách để màn cũ (phễu, bộ lọc giai đoạn, báo cáo) đọc như trước. Chỉ gọi từ
+     * {@code CrmDealService}; luồng ngược (khách → deal) đi qua {@code changeStage} của khách.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmContact c SET c.stage = :stage, c.lostReason = :lostReason, c.expectedValue = :value, c.updatedAt = :now WHERE c.id = :id")
+    int mirrorDeal(@Param("id") Integer id, @Param("stage") CrmStage stage, @Param("lostReason") String lostReason,
+                   @Param("value") BigDecimal value, @Param("now") LocalDateTime now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

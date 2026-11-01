@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.utils.EncryptedStringConverter;
@@ -142,6 +143,19 @@ public class CrmContact {
 
     @Column(name = "consent_by_user_id")
     private Integer consentByUserId;
+
+    /** Trung tâm người này thuộc về (Phase B). Null trước khi chạy backfill. */
+    @Column(name = "account_id")
+    private Integer accountId;
+
+    /**
+     * Vòng đời marketing → sales. Tự động chỉ đi lên; ghi bằng UPDATE có mục tiêu của repository
+     * ({@code raiseLifecycle}) để không đè điều người khác vừa đặt.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 14)
+    @Builder.Default
+    private CrmLifecycle lifecycle = CrmLifecycle.LEAD;
 
     /** Sales phụ trách. NULL = chưa gán. Mọi nhân viên CRM vẫn thấy khách này. */
     @Column(name = "owner_user_id")
