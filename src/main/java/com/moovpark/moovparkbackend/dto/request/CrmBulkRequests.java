@@ -24,7 +24,7 @@ public final class CrmBulkRequests {
      */
     public record BulkAction(
             @NotNull BulkOp op,
-            @Size(max = 100) List<Integer> ids,
+            @Size(max = 100) List<@NotNull Integer> ids,
             ContactFilter filter,
             Integer expectedCount,
             /** ASSIGN_OWNER: người nhận; null = bỏ gán. */

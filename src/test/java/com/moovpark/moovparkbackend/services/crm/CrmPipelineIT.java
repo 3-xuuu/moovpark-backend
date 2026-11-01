@@ -173,6 +173,27 @@ class CrmPipelineIT extends CrmScopeTestSupport {
         var won = dealService.changeStage(id, new ChangeDealStage(CrmStage.WON, null, null, null, new BigDecimal("150")), rep.getId());
         assertEquals(0, new BigDecimal("150").compareTo(won.deal().value()));
         assertEquals(CrmStage.WON, won.deal().stage());
+        // Sự kiện giai đoạn mang giá trị THỰC CHỐT (báo cáo đọc số này), không phải giá trị dự kiến cũ.
+        assertEquals(0, new BigDecimal("150").compareTo(jdbc.queryForObject(
+                "SELECT value FROM crm_deal_stage_events WHERE deal_id = ? AND to_stage = 'WON'", BigDecimal.class, id)));
+        // Bấm lại trên deal đã WON với giá trị khác: không lặng lẽ đổi giá trị đã chốt.
+        var again = dealService.changeStage(id, new ChangeDealStage(CrmStage.WON, null, null, null, new BigDecimal("999")), rep.getId());
+        assertEquals(0, new BigDecimal("150").compareTo(again.deal().value()));
+    }
+
+    @Test
+    @DisplayName("Tóm tắt theo cờ nguội: số trên đầu cột khớp với các deal nguội trong cột")
+    void summaryHonoursRottingFlag() {
+        User rep = user("Rep", UserRole.SYSTEM_SALES);
+        Integer stale = deal(rep, "VN", "TT nguội " + uid(), new BigDecimal("10"), CrmStage.DEMO);
+        deal(rep, "VN", "TT tươi " + uid(), new BigDecimal("20"), CrmStage.DEMO);
+        jdbc.update("UPDATE crm_deals SET stage_entered_at = now() - interval '30 days' WHERE id = ?", stale);
+
+        var all = pipelineService.summary(ofOwner(rep), CrmScope.global(null));
+        var onlyStale = pipelineService.summary(new DealFilter(null, rep.getId(), false, false, null, true, false, null), CrmScope.global(null));
+        assertEquals(2, stage(all, CrmStage.DEMO).deals());
+        assertEquals(1, stage(onlyStale, CrmStage.DEMO).deals());
+        assertEquals(0, new BigDecimal("10").compareTo(stage(onlyStale, CrmStage.DEMO).totals().get(0).total()));
     }
 
     private Integer contactIdOf(Integer dealId) {

@@ -59,6 +59,19 @@ public final class CrmCountries {
     }
 
     /**
+     * Danh sách nước từ tham số URL: cắt khoảng trắng, chữ hoa, bỏ phần tử rỗng. Rỗng hoặc null thì trả null (= không lọc theo nước):
+     * `country=` để trống không được thành bộ lọc "nước rỗng" loại hết mọi dòng. Không kiểm là mã ISO (mã lạ chỉ không khớp dòng nào).
+     */
+    public static Set<String> parseFilter(Set<String> raw) {
+        if (raw == null) return null;
+        Set<String> cleaned = new java.util.LinkedHashSet<>();
+        for (String c : raw) {
+            if (c != null && !c.isBlank()) cleaned.add(c.trim().toUpperCase(Locale.ROOT));
+        }
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    /**
      * Như {@link #normalize} nhưng chữ không nhận ra thành nước mặc định. WHY không giữ nguyên chữ lạ: khách có country
      * lạ sẽ không thuộc vùng của ai (ngoài mọi phạm vi) và không chia được; nước mặc định ít nhất để giám đốc thấy và sửa.
      */

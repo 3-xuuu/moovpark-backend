@@ -20,8 +20,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -43,6 +43,12 @@ public class CrmExportService {
     private final CrmContactRepository contactRepository;
     private final CrmAuditEventRepository auditRepository;
     private final CrmAuditService auditService;
+    private final CrmBusinessCalendar calendar;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final jakarta.persistence.EntityManager em;
+
+    /** Không gian khoá advisory của việc xuất đầy đủ ("CRMX"); phần thứ hai của khoá là id người dùng. */
+    private static final int EXPORT_LOCK_NAMESPACE = 0x43524D58;
 
     /** Có BOM để Excel đọc đúng tiếng Việt; xuống dòng CRLF theo RFC 4180. */
     @Transactional
@@ -53,8 +59,11 @@ public class CrmExportService {
             if (why.length() < MIN_REASON) {
                 throw new BusinessException("CRM_EXPORT_REASON_REQUIRED", "Xuất bản đầy đủ cần ghi lý do, ít nhất " + MIN_REASON + " ký tự");
             }
+            // Khoá theo người gọi tới hết transaction: đếm rồi mới ghi là hai bước, chạy song song thì mọi request cùng thấy "còn
+            // lượt" và vượt hạn mức. "Hôm nay" theo múi giờ CRM (cùng cách với nút Hiện), không theo giờ máy chủ.
+            jdbc.query("SELECT pg_advisory_xact_lock(?, ?)", rs -> { }, EXPORT_LOCK_NAMESPACE, user.getId());
             long today = auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(user.getId(),
-                    CrmAuditService.CONTACTS_EXPORT, LocalDate.now().atStartOfDay());
+                    CrmAuditService.CONTACTS_EXPORT, calendar.startOfDay(calendar.today()));
             if (today >= FULL_EXPORTS_PER_DAY) {
                 throw new BusinessException("CRM_EXPORT_LIMIT", "Mỗi ngày xuất đầy đủ tối đa " + FULL_EXPORTS_PER_DAY + " lần");
             }
@@ -68,10 +77,13 @@ public class CrmExportService {
 
         StringBuilder sb = new StringBuilder("﻿");
         sb.append("id,center,contact,email,phone,province,country,source,stage,lifecycle,owner_user_id,score,tags,created_at\r\n");
-        int page = 0;
+        // Đọc theo khoá id (id > id cuối của lô trước), không OFFSET và không câu COUNT mỗi lô như `findAll(spec, Pageable)`.
+        int lastId = 0;
         while (true) {
-            var slice = contactRepository.findAll(spec, PageRequest.of(page++, PAGE, Sort.by("id")));
-            for (CrmContact c : slice) {
+            final int after = lastId;
+            List<CrmContact> batch = nextBatch(spec.and((root, q, cb) -> cb.greaterThan(root.<Integer>get("id"), after)));
+            for (CrmContact c : batch) {
+                lastId = c.getId();
                 sb.append(CsvCells.number(c.getId())).append(',')
                         .append(CsvCells.text(c.getCenterName())).append(',')
                         .append(CsvCells.text(c.getContactName())).append(',')
@@ -87,11 +99,19 @@ public class CrmExportService {
                         .append(CsvCells.text(String.join(";", c.getTags().stream().sorted().toList()))).append(',')
                         .append(CsvCells.text(c.getCreatedAt().toString())).append("\r\n");
             }
-            if (!slice.hasNext()) break;
+            if (batch.size() < PAGE) break;
         }
         auditService.record(full ? CrmAuditService.CONTACTS_EXPORT : CrmAuditService.CONTACTS_EXPORT_MASKED, user.getId(), null, null,
                 full ? Map.of("rows", count, "scope", "contacts", "reason", why) : Map.of("rows", count, "scope", "contacts"));
         return sb.toString();
+    }
+
+    private List<CrmContact> nextBatch(Specification<CrmContact> spec) {
+        var cb = em.getCriteriaBuilder();
+        var query = cb.createQuery(CrmContact.class);
+        var root = query.from(CrmContact.class);
+        query.select(root).where(spec.toPredicate(root, query, cb)).orderBy(cb.asc(root.get("id")));
+        return em.createQuery(query).setMaxResults(PAGE).getResultList();
     }
 
     /** Nhật ký kiểm toán (admin), mới nhất trước, lọc theo thao tác / người làm / khách / khoảng thời gian. */

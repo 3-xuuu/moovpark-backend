@@ -46,7 +46,6 @@ public class CrmActivityService {
     private static final long CLOCK_SKEW_MINUTES = 5;
     private static final int MAX_PAGE_SIZE = 100;
     private static final int TIMELINE_DETAIL_MAX = 500;
-    private static final int CURSOR_SLACK = 20;
     /** Mốc cuối cùng có thể: không có con trỏ thì lấy mọi dòng. Năm 9999 vẫn nằm trong khoảng của timestamp Postgres. */
     private static final LocalDateTime NO_CURSOR = LocalDateTime.of(9999, 12, 31, 0, 0);
 
@@ -226,53 +225,83 @@ public class CrmActivityService {
      * hai điểm: không đọc lại lịch sử đã xem khi cuộn xuống sâu (bản trang đọc {@code (page+1)*size} dòng mỗi nguồn), và
      * thêm dòng mới ở đầu không làm lặp hay mất dòng ở ranh giới.
      *
-     * <p>Con trỏ là {@code <giờ ISO>|<id dòng>}. Thứ tự gộp là (giờ giảm, id chữ giảm): cùng giờ thì id so sánh như chuỗi,
-     * một thứ tự toàn phần nên không dòng nào bị bỏ ở ranh giới dù hai dòng trùng giờ. Mỗi nguồn lấy dư {@value #CURSOR_SLACK}
-     * dòng để các dòng trùng giờ với con trỏ không chiếm hết chỗ.</p>
+     * <p>Con trỏ là {@code <giờ ISO>|<LOẠI>:<id số>}. Thứ tự gộp là (giờ giảm, loại giảm, id SỐ giảm): một thứ tự toàn phần, và
+     * trong cùng một loại trùng với thứ tự mỗi nguồn được đọc ({@code id DESC} theo số), nên không dòng nào bị bỏ ở ranh giới.
+     * Mỗi nguồn đọc {@code limit+1} dòng SỚM HƠN con trỏ, cộng riêng MỌI dòng đúng bằng giờ của con trỏ (thường chỉ vài dòng; nhập
+     * hàng loạt có thể nhiều): lọc theo id trong bộ nhớ, nên số dòng đồng giờ không bao giờ làm hụt trang.</p>
      */
     @Transactional(readOnly = true)
     public TimelineSlice timelineBefore(Integer contactId, String before, int limit, Set<String> kinds) {
         contactService.require(contactId);
         int safe = Math.min(Math.max(limit, 1), MAX_PAGE_SIZE);
-        String[] cursor = before == null || before.isBlank() ? null : before.split("\\|", 2);
         LocalDateTime cursorAt = NO_CURSOR;
-        if (cursor != null) {
+        String cursorKind = null;
+        long cursorId = 0;
+        boolean hasCursor = before != null && !before.isBlank();
+        if (hasCursor) {
             try {
-                if (cursor.length != 2) throw new java.time.format.DateTimeParseException("cursor", before, 0);
-                cursorAt = LocalDateTime.parse(cursor[0]);
-            } catch (java.time.format.DateTimeParseException e) {
+                String[] parts = before.split("\\|", 2);
+                String[] ref = parts.length == 2 ? parts[1].split(":", 2) : new String[0];
+                if (ref.length != 2 || !ref[0].matches("[A-Z]+")) throw new IllegalArgumentException("cursor");
+                cursorAt = LocalDateTime.parse(parts[0]);
+                cursorKind = ref[0];
+                cursorId = Long.parseLong(ref[1]);
+            } catch (RuntimeException e) {
                 throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CRM_TIMELINE_CURSOR", "Con trỏ dòng thời gian không hợp lệ");
             }
         }
         final LocalDateTime at0 = cursorAt;
-        final String id0 = cursor == null ? null : cursor[1];
-        int fetchSize = safe + CURSOR_SLACK;
+        int fetchSize = safe + 1;
         Sort byId = Sort.by(Sort.Direction.DESC, "id");
 
         List<TimelineItem> items = new ArrayList<>();
         if (wants(kinds, "MESSAGE")) {
             messageRepository.findTimelineBefore(contactId, at0, PageRequest.of(0, fetchSize)).forEach(m -> items.add(messageItem(m)));
+            if (hasCursor) messageRepository.findTimelineAt(contactId, at0).forEach(m -> items.add(messageItem(m)));
         }
         if (wants(kinds, "NOTE")) {
-            noteRepository.findByContactIdAndOccurredAtLessThanEqual(contactId, at0,
+            noteRepository.findByContactIdAndOccurredAtLessThan(contactId, at0,
                     PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "occurredAt").and(byId))).forEach(n -> items.add(noteItem(n)));
+            if (hasCursor) noteRepository.findByContactIdAndOccurredAt(contactId, at0).forEach(n -> items.add(noteItem(n)));
         }
         if (wants(kinds, "STAGE")) {
-            stageEventRepository.findByContactIdAndCreatedAtLessThanEqual(contactId, at0,
+            stageEventRepository.findByContactIdAndCreatedAtLessThan(contactId, at0,
                     PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "createdAt").and(byId))).forEach(e -> items.add(stageItem(e)));
+            if (hasCursor) stageEventRepository.findByContactIdAndCreatedAt(contactId, at0).forEach(e -> items.add(stageItem(e)));
         }
         if (wants(kinds, "TASK")) {
-            taskRepository.findByContactIdAndDueAtLessThanEqual(contactId, at0,
+            taskRepository.findByContactIdAndDueAtLessThan(contactId, at0,
                     PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "dueAt").and(byId))).forEach(t -> items.add(taskItem(t)));
+            if (hasCursor) taskRepository.findByContactIdAndDueAt(contactId, at0).forEach(t -> items.add(taskItem(t)));
         }
 
-        items.sort(Comparator.comparing(TimelineItem::at).thenComparing(TimelineItem::id).reversed());
-        List<TimelineItem> after = items.stream().filter(i -> id0 == null || i.at().isBefore(at0)
-                || (i.at().isEqual(at0) && i.id().compareTo(id0) < 0)).toList();
+        items.sort(TIMELINE_ORDER);
+        final String kind0 = cursorKind;
+        final long id0 = cursorId;
+        List<TimelineItem> after = items.stream().filter(i -> !hasCursor || TIMELINE_ORDER.compare(i, cursorStub(at0, kind0, id0)) > 0).toList();
         boolean more = after.size() > safe;
         List<TimelineItem> page = List.copyOf(after.subList(0, Math.min(safe, after.size())));
         String next = more ? page.get(page.size() - 1).at() + "|" + page.get(page.size() - 1).id() : null;
         return new TimelineSlice(page, next);
+    }
+
+    /** (giờ giảm, loại giảm, id số giảm): thứ tự toàn phần của dòng thời gian gộp. Id có dạng {@code LOẠI:số}. */
+    private static final Comparator<TimelineItem> TIMELINE_ORDER = Comparator
+            .comparing(TimelineItem::at).reversed()
+            .thenComparing(Comparator.comparing((TimelineItem i) -> kindOf(i.id())).reversed())
+            .thenComparing(Comparator.comparingLong((TimelineItem i) -> numberOf(i.id())).reversed());
+
+    private static String kindOf(String id) {
+        return id.substring(0, id.indexOf(':'));
+    }
+
+    private static long numberOf(String id) {
+        return Long.parseLong(id.substring(id.indexOf(':') + 1));
+    }
+
+    /** Dòng giả đứng đúng vị trí của con trỏ trong thứ tự, để so sánh bằng cùng một Comparator. */
+    private static TimelineItem cursorStub(LocalDateTime at, String kind, long id) {
+        return new TimelineItem("CURSOR", at, null, null, null, null, null, null, kind + ":" + id, null, null, null, null, false);
     }
 
     /**

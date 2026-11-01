@@ -12,7 +12,9 @@ public interface CrmNoteRepository extends JpaRepository<CrmNote, Integer> {
 
     Page<CrmNote> findByContactId(Integer contactId, Pageable pageable);
 
-    /** Dòng thời gian theo con trỏ: ghi chú có mốc không muộn hơn {@code before}. */
-    org.springframework.data.domain.Slice<CrmNote> findByContactIdAndOccurredAtLessThanEqual(
+    /** Dòng thời gian theo con trỏ: ghi chú có mốc SỚM hơn {@code before} (đồng giờ với con trỏ lấy riêng bằng {@link #findByContactIdAndOccurredAt}). */
+    org.springframework.data.domain.Slice<CrmNote> findByContactIdAndOccurredAtLessThan(
             Integer contactId, java.time.LocalDateTime before, Pageable pageable);
+
+    java.util.List<CrmNote> findByContactIdAndOccurredAt(Integer contactId, java.time.LocalDateTime at);
 }

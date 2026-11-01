@@ -90,6 +90,16 @@ class CrmBulkIT extends CrmScopeTestSupport {
     }
 
     @Test
+    @DisplayName("Danh sách id có phần tử trống và expectedCount âm là lỗi 400, không phải 500")
+    void nullIdsAndNegativeCount() {
+        User admin = user("Admin", UserRole.SYSTEM_ADMIN);
+        CrmScope scope = guard.scopeOf(admin);
+        assertThrows(BusinessException.class, () -> bulkService.run(ids(BulkOp.ADD_TAGS, java.util.Arrays.asList(1, null), Set.of("a")), admin, scope));
+        assertThrows(BusinessException.class, () -> bulkService.run(
+                new BulkAction(BulkOp.ADD_TAGS, null, byTag("x"), -1, null, null, null, Set.of("a")), admin, scope));
+    }
+
+    @Test
     @DisplayName("Đích phải có đúng một trong hai: id hoặc bộ lọc (kèm số đã thấy)")
     void targetValidation() {
         User admin = user("Admin", UserRole.SYSTEM_ADMIN);

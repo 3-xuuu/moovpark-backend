@@ -72,8 +72,7 @@ public class AdminCrmBulkController {
             @RequestParam(required = false) Set<String> country,
             @RequestParam(defaultValue = "false") boolean full,
             @RequestParam(required = false) String reason) {
-        Set<String> countries = country == null ? null : country.stream().map(c -> c.trim().toUpperCase(java.util.Locale.ROOT))
-                .collect(java.util.stream.Collectors.toSet());
+        Set<String> countries = com.moovpark.moovparkbackend.services.crm.CrmCountries.parseFilter(country);
         var filter = new ContactFilter(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag,
                 createdWithinDays, countries);
         String csv = exportService.exportContacts(filter, full, reason, user, guard.scopeOf(user));

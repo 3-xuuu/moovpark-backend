@@ -16,6 +16,7 @@ import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -38,6 +39,7 @@ import java.util.stream.Collectors;
  * transaction ngắn, khách nào lỗi thì vào {@code skipped} kèm mã lý do. Riêng tag chạy MỘT lần cho cả nhóm khách hợp lệ vì
  * thao tác này không có điều kiện riêng từng khách.</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CrmBulkService {
@@ -92,9 +94,14 @@ public class CrmBulkService {
         if (byIds == byFilter) {
             throw new BusinessException("CRM_BULK_TARGET_REQUIRED", "Chọn khách bằng danh sách id hoặc bằng bộ lọc, không cả hai và không bỏ trống");
         }
-        if (byIds) return List.copyOf(new LinkedHashSet<>(action.ids()));
+        if (byIds) {
+            if (action.ids().stream().anyMatch(java.util.Objects::isNull)) {
+                throw new BusinessException("CRM_BULK_IDS_INVALID", "Danh sách id có phần tử trống");
+            }
+            return List.copyOf(new LinkedHashSet<>(action.ids()));
+        }
 
-        if (action.expectedCount() == null) {
+        if (action.expectedCount() == null || action.expectedCount() < 0) {
             throw new BusinessException("CRM_BULK_COUNT_REQUIRED", "Chọn theo bộ lọc cần kèm số khách đã thấy trên màn hình");
         }
         Specification<CrmContact> spec = CrmContactSpecs.fromFilter(action.filter(), user.getId(), scope)
@@ -129,6 +136,11 @@ public class CrmBulkService {
                 skipped.add(new Skipped(id, "FORBIDDEN"));
             } catch (ResourceNotFoundException e) {
                 skipped.add(new Skipped(id, "NOT_FOUND"));
+            } catch (RuntimeException e) {
+                // Lỗi bất ngờ ở MỘT khách (khoá lạc quan, ràng buộc dữ liệu) không được bỏ dở cả lô: các khách trước đó đã commit,
+                // nên phải đi tiếp, ghi nhật ký và báo khách này là bị bỏ qua.
+                log.warn("Bulk {} failed for CRM contact {}", "per-contact", id, e);
+                skipped.add(new Skipped(id, "ERROR"));
             }
         }
         return updated;

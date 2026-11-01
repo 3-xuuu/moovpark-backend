@@ -23,22 +23,25 @@ public class CrmAccountUsageService {
     private final JdbcTemplate jdbc;
 
     /** @return số account được tính lại */
+    @org.springframework.transaction.annotation.Transactional
     public int recomputeAll() {
+        // Account đã gỡ liên kết tenant: bỏ dòng cũ để số liệu của tenant trước không nằm lại mãi.
+        jdbc.update("DELETE FROM crm_account_usage u WHERE NOT EXISTS (SELECT 1 FROM crm_accounts a WHERE a.id = u.account_id AND a.partner_id IS NOT NULL)");
         return jdbc.update("""
                 WITH RECURSIVE tree(id, root_id) AS (
                     SELECT id, id FROM partners WHERE parent_id IS NULL
                     UNION ALL
                     SELECT p.id, t.root_id FROM partners p JOIN tree t ON p.parent_id = t.id
                 )
-                INSERT INTO crm_account_usage (account_id, active_students, open_classes, last_activity_at, computed_at)
-                SELECT a.id,
+                INSERT INTO crm_account_usage (account_id, partner_id, active_students, open_classes, last_activity_at, computed_at)
+                SELECT a.id, a.partner_id,
                        (SELECT count(*) FROM students s WHERE s.root_tenant_id = a.partner_id AND s.status = 'ACTIVE'),
                        (SELECT count(*) FROM classes c JOIN tree t ON t.id = c.partner_id
                          WHERE t.root_id = a.partner_id AND c.closed_at IS NULL),
                        (SELECT max(l.occurred_at) FROM audit_logs l WHERE l.root_partner_id = a.partner_id),
                        now()
                 FROM crm_accounts a WHERE a.partner_id IS NOT NULL
-                ON CONFLICT (account_id) DO UPDATE SET active_students = EXCLUDED.active_students,
+                ON CONFLICT (account_id) DO UPDATE SET partner_id = EXCLUDED.partner_id, active_students = EXCLUDED.active_students,
                     open_classes = EXCLUDED.open_classes, last_activity_at = EXCLUDED.last_activity_at,
                     computed_at = EXCLUDED.computed_at
                 """);

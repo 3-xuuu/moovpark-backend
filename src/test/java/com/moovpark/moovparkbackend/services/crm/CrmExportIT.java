@@ -120,6 +120,12 @@ class CrmExportIT extends CrmScopeTestSupport {
         assertFalse(updated.shared());
         assertTrue(viewService.list(b.getId()).stream().noneMatch(v -> v.id().equals(shared.id())), "gỡ chia sẻ thì đồng nghiệp hết thấy");
         assertThrows(BusinessException.class, () -> viewService.update(a.getId(), shared.id(), "  ", filter, false));
+
+        // Vắng `shared` (client cũ) = giữ nguyên, không gỡ chia sẻ của cả đội.
+        var reshared = viewService.update(a.getId(), shared.id(), "Tên mới", filter, true);
+        assertTrue(viewService.update(a.getId(), shared.id(), "Đổi tên", filter, null).shared());
+        assertTrue(reshared.shared());
+        assertTrue(viewService.list(b.getId()).stream().anyMatch(v -> v.id().equals(shared.id())));
     }
 
     @Test

@@ -55,7 +55,7 @@ public class AdminCrmViewController {
     @PutMapping("/{id}")
     public ResponseEntity<SavedViewItem> update(@AuthenticationPrincipal User user, @PathVariable Integer id,
                                                 @Valid @RequestBody SaveView request) {
-        return ResponseEntity.ok(service.update(user.getId(), id, request.name(), request.filter(), Boolean.TRUE.equals(request.shared())));
+        return ResponseEntity.ok(service.update(user.getId(), id, request.name(), request.filter(), request.shared()));
     }
 
     @Operation(summary = "[CRM] Xoá bộ lọc đã lưu của tôi")

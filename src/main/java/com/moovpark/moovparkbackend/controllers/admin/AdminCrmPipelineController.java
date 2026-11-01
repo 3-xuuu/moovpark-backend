@@ -35,9 +35,8 @@ public class AdminCrmPipelineController {
 
     private static DealFilter filterOf(Set<CrmStage> stages, Integer ownerId, boolean mine, boolean unassigned, Set<String> countries,
                                        boolean rotting, boolean noNextStep, String q) {
-        Set<String> cc = countries == null ? null : countries.stream().map(c -> c.trim().toUpperCase(java.util.Locale.ROOT))
-                .collect(java.util.stream.Collectors.toSet());
-        return new DealFilter(stages, ownerId, mine, unassigned, cc, rotting, noNextStep, q);
+        return new DealFilter(stages, ownerId, mine, unassigned, com.moovpark.moovparkbackend.services.crm.CrmCountries.parseFilter(countries),
+                rotting, noNextStep, q);
     }
 
     @Operation(summary = "Tóm tắt phễu: số deal, tiền theo loại tiền, trọng số, nguội, chưa có bước tiếp theo — theo giai đoạn")
@@ -49,9 +48,11 @@ public class AdminCrmPipelineController {
             @RequestParam(defaultValue = "false") boolean mine,
             @RequestParam(defaultValue = "false") boolean unassigned,
             @RequestParam(required = false) Set<String> country,
+            @RequestParam(defaultValue = "false") boolean rotting,
+            @RequestParam(defaultValue = "false") boolean noNextStep,
             @RequestParam(required = false) String q) {
         return ResponseEntity.ok(pipelineService.summary(
-                filterOf(null, ownerId, mine, unassigned, country, false, false, q), guard.scopeOf(user)));
+                filterOf(null, ownerId, mine, unassigned, country, rotting, noNextStep, q), guard.scopeOf(user)));
     }
 
     @Operation(summary = "Bảng deal có lọc theo giai đoạn, phụ trách, nước, nguội, chưa có bước tiếp theo; sắp xếp và phân trang")

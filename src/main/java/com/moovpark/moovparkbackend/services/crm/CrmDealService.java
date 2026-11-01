@@ -161,6 +161,13 @@ public class CrmDealService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy deal " + dealId));
         requireNotErased(deal);
         CrmStage expected = request.expectedStage() != null ? request.expectedStage() : deal.getStage();
+        // Giá trị thực chốt phải có TRƯỚC khi ghi lịch sử (sự kiện lưu giá trị lúc đó: báo cáo "giá trị chốt" đọc số này) và chỉ khi
+        // THẬT SỰ chuyển sang WON: bấm lại trên deal đã WON không được lặng lẽ đổi giá trị đã chốt. Xung đột (409) ném ra trong
+        // cùng transaction nên giá trị này cũng được huỷ theo.
+        if (request.stage() == CrmStage.WON && request.wonValue() != null && deal.getStage() != CrmStage.WON && expected == deal.getStage()) {
+            deal.setValue(request.wonValue());
+            dealRepository.save(deal);
+        }
         if (!applyStage(deal, expected, request.stage(), request.lostReasonCode(), request.lostNote(), actorUserId, "DEAL")) {
             throw new ConflictException("CRM_CONFLICT", "Deal vừa được người khác chuyển giai đoạn. Hãy tải lại rồi thử lại");
         }
@@ -172,11 +179,6 @@ public class CrmDealService {
             fresh = deal;
         } else {
             fresh = dealRepository.findById(dealId).orElseThrow();
-        }
-        if (request.stage() == CrmStage.WON && request.wonValue() != null && fresh.getStage() == CrmStage.WON) {
-            // Giá trị thực chốt thay giá trị dự kiến: báo cáo doanh thu đọc số này.
-            fresh.setValue(request.wonValue());
-            dealRepository.save(fresh);
         }
         if (fresh.getPrimaryContactId() != null) mirrorToContact(fresh.getPrimaryContactId(), fresh);
         return detail(fresh);

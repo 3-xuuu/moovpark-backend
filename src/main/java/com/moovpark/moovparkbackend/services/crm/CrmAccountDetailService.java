@@ -56,11 +56,12 @@ public class CrmAccountDetailService {
                 moovOs(account), talent(account));
     }
 
-    private com.moovpark.moovparkbackend.dto.response.CrmAccountResponses.UsageBrief usage(Integer accountId) {
-        var rows = jdbc.query("SELECT active_students, open_classes, last_activity_at, computed_at FROM crm_account_usage WHERE account_id = ?",
+    private com.moovpark.moovparkbackend.dto.response.CrmAccountResponses.UsageBrief usage(Integer accountId, Integer partnerId) {
+        // Khớp cả partner_id: account vừa nối sang tenant khác thì số liệu tính cho tenant cũ không được hiện (chờ lần tính đêm sau).
+        var rows = jdbc.query("SELECT active_students, open_classes, last_activity_at, computed_at FROM crm_account_usage WHERE account_id = ? AND partner_id = ?",
                 (rs, i) -> new com.moovpark.moovparkbackend.dto.response.CrmAccountResponses.UsageBrief(rs.getInt(1), rs.getInt(2),
                         rs.getTimestamp(3) == null ? null : rs.getTimestamp(3).toLocalDateTime(), rs.getTimestamp(4).toLocalDateTime()),
-                accountId);
+                accountId, partnerId);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
@@ -74,7 +75,7 @@ public class CrmAccountDetailService {
                         i.getPaymentStatus(), i.getPaymentDate()))
                 .toList();
         return new MoovOsBlock(partner.getId(), partner.getName(), partner.getPlanName(),
-                partner.getSubscriptionExpiry(), invoices, usage(account.getId()));
+                partner.getSubscriptionExpiry(), invoices, usage(account.getId(), partner.getId()));
     }
 
     /**

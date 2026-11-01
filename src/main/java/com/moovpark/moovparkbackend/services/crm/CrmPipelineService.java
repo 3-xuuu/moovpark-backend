@@ -91,6 +91,9 @@ public class CrmPipelineService {
     public PipelineSummary summary(DealFilter filter, CrmScope scope) {
         LocalDateTime now = LocalDateTime.now();
         Specification<CrmDeal> spec = base(filter, scope, false);
+        // Cờ nguội / chưa có bước tiếp theo thu hẹp cả tóm tắt, để số trên đầu cột khớp với thẻ trong cột khi người dùng bật chúng.
+        if (filter.rotting()) spec = spec.and(CrmPipelineSpecs.rotting(now));
+        if (filter.noNextStep()) spec = spec.and(CrmPipelineSpecs.noNextStep());
 
         Map<CrmStage, Map<String, BigDecimal[]>> sums = new EnumMap<>(CrmStage.class); // [count, total]
         for (Tuple t : grouped(spec, true)) {

@@ -9,6 +9,8 @@ public interface CrmStageEventRepository extends JpaRepository<CrmStageEvent, In
 
     Page<CrmStageEvent> findByContactId(Integer contactId, Pageable pageable);
 
-    org.springframework.data.domain.Slice<CrmStageEvent> findByContactIdAndCreatedAtLessThanEqual(
+    org.springframework.data.domain.Slice<CrmStageEvent> findByContactIdAndCreatedAtLessThan(
             Integer contactId, java.time.LocalDateTime before, Pageable pageable);
+
+    java.util.List<CrmStageEvent> findByContactIdAndCreatedAt(Integer contactId, java.time.LocalDateTime at);
 }

@@ -59,7 +59,7 @@ public class CrmSavedViewService {
 
     /** Đổi tên, bộ lọc hoặc chia sẻ của bộ lọc CỦA MÌNH. Bộ lọc của đồng nghiệp (kể cả đã chia sẻ) là 404, không sửa được. */
     @Transactional
-    public SavedViewItem update(Integer userId, Integer id, String name, SavedFilter filter, boolean shared) {
+    public SavedViewItem update(Integer userId, Integer id, String name, SavedFilter filter, Boolean shared) {
         CrmSavedView view = repository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ lọc " + id));
         String trimmed = name == null ? "" : name.trim();
@@ -69,7 +69,8 @@ public class CrmSavedViewService {
         try {
             view.setName(trimmed);
             view.setFilters(objectMapper.writeValueAsString(filter));
-            view.setShared(shared);
+            // Vắng `shared` (client cũ, script) = giữ nguyên: không lặng lẽ gỡ chia sẻ khiến cả đội mất bộ lọc.
+            if (shared != null) view.setShared(shared);
             return toItem(repository.save(view), userId);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Không ghi được bộ lọc", e);

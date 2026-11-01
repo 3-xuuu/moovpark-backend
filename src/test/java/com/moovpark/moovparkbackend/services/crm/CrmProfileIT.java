@@ -49,6 +49,8 @@ class CrmProfileIT extends CrmScopeTestSupport {
     @Autowired CrmTemplateService templateService;
     @Autowired CrmAccountUsageService usageService;
     @Autowired PartnerRepository partnerRepository;
+    @Autowired CrmAccountDetailService accountDetailService;
+    @Autowired com.moovpark.moovparkbackend.repositories.CrmAccountRepository accountRepository;
     @Autowired CrmAccountService accountService;
 
     private Integer newContact() {
@@ -80,6 +82,50 @@ class CrmProfileIT extends CrmScopeTestSupport {
         var paged = activityService.timeline(id, 0, 100);
         assertEquals(paged.items().size(), all.size(), "cùng số dòng với timeline trang");
         assertTrue(all.stream().allMatch(s -> s.matches("[A-Z]+:\\d+")));
+    }
+
+    @Test
+    @DisplayName("Timeline con trỏ: 30 ghi chú CÙNG một giờ (nhập hàng loạt) vẫn đi hết không lặp không sót, theo id số giảm")
+    void cursorHandlesManyRowsWithTheSameTimestamp() {
+        Integer id = newContact();
+        LocalDateTime same = LocalDateTime.now().minusDays(1).withNano(0);
+        for (int i = 0; i < 30; i++) {
+            activityService.addNote(id, new AddNote(CrmNoteType.NOTE, "bulk " + i, same, null), 1);
+        }
+        List<String> all = new ArrayList<>();
+        String cursor = null;
+        int guard = 0;
+        do {
+            var slice = activityService.timelineBefore(id, cursor, 7, Set.of("NOTE"));
+            slice.items().forEach(i -> all.add(i.id()));
+            cursor = slice.nextBefore();
+            assertTrue(++guard < 20);
+        } while (cursor != null);
+
+        assertEquals(30, all.size());
+        assertEquals(30, new HashSet<>(all).size(), "không lặp");
+        List<Long> numbers = all.stream().map(s -> Long.parseLong(s.substring(s.indexOf(':') + 1))).toList();
+        assertEquals(numbers.stream().sorted(java.util.Comparator.reverseOrder()).toList(), numbers, "id số giảm dần, không theo chuỗi");
+        assertThrows(BusinessException.class, () -> activityService.timelineBefore(id, "2026-01-01T00:00|note:abc", 5, null));
+        assertThrows(BusinessException.class, () -> activityService.timelineBefore(id, "2026-01-01T00:00|NOTE:x", 5, null));
+    }
+
+    @Test
+    @DisplayName("Thư chiến dịch gửi sau không làm mất 'khách chờ trả lời'; thư trả lời đang xếp hàng thì tính là đã trả lời")
+    void campaignBlastIsNotAReply() {
+        Integer id = newContact();
+        messageRepository.save(CrmMessage.builder().contactId(id).direction(CrmMessageDirection.IN).status(CrmMessageStatus.RECEIVED)
+                .fromAddress("khach@example.com").subject("Hỏi giá").sentAt(LocalDateTime.now().minusHours(2)).build());
+        Integer templateId = templateService.create(new SaveTemplate("T " + uid(), CrmTemplateKind.CAMPAIGN, "Tiêu đề", "Xin chào"), 1).id();
+        CrmCampaign camp = campaignRepository.save(CrmCampaign.builder().name("Bản tin " + uid()).templateId(templateId).filters("{}")
+                .status(CrmCampaignStatus.DONE).createdByUserId(1).queuedAt(LocalDateTime.now()).build());
+        messageRepository.save(CrmMessage.builder().contactId(id).campaignId(camp.getId()).direction(CrmMessageDirection.OUT)
+                .status(CrmMessageStatus.SENT).fromAddress("news@moovpark.com").subject("Bản tin").sentAt(LocalDateTime.now()).build());
+        assertNotNull(profileService.focus(id).awaitingReply(), "bản tin không trả lời câu hỏi của khách");
+
+        messageRepository.save(CrmMessage.builder().contactId(id).direction(CrmMessageDirection.OUT).status(CrmMessageStatus.QUEUED)
+                .fromAddress("sales@moovpark.com").subject("Re: Hỏi giá").build());
+        assertNull(profileService.focus(id).awaitingReply(), "thư trả lời đang xếp hàng đã tính");
     }
 
     @Test
@@ -216,5 +262,17 @@ class CrmProfileIT extends CrmScopeTestSupport {
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crm_account_usage WHERE account_id = ?", Integer.class, accountB));
         usageService.recomputeAll(); // idempotent: chạy lại không lỗi, không nhân đôi
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM crm_account_usage WHERE account_id = ?", Integer.class, accountA));
+
+        // Hồ sơ hiện số liệu của đúng tenant; nối account sang tenant khác thì số cũ bị ẩn (chờ lần tính đêm sau).
+        var account = accountRepository.findById(accountA).orElseThrow();
+        assertNotNull(accountDetailService.detail(account, CrmScope.global(null)).moovos().usage());
+        Partner other = partnerRepository.save(Partner.builder().name("TT-" + uid()).type(PartnerType.COMPLEX).userId(owner.getId())
+                .status(PartnerStatus.ACTIVATE).planName("PRO").country("VN").build());
+        jdbc.update("UPDATE crm_accounts SET partner_id = ? WHERE id = ?", other.getId(), accountA);
+        assertNull(accountDetailService.detail(accountRepository.findById(accountA).orElseThrow(), CrmScope.global(null)).moovos().usage());
+        // Gỡ liên kết: dòng cũ bị xoá ở lần tính kế tiếp.
+        jdbc.update("UPDATE crm_accounts SET partner_id = NULL WHERE id = ?", accountA);
+        usageService.recomputeAll();
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crm_account_usage WHERE account_id = ?", Integer.class, accountA));
     }
 }
