@@ -9,5 +9,11 @@ public interface CrmTaskRepository extends JpaRepository<CrmTask, Integer> {
 
     Page<CrmTask> findByContactId(Integer contactId, Pageable pageable);
 
+    org.springframework.data.domain.Slice<CrmTask> findByContactIdAndDueAtLessThanEqual(
+            Integer contactId, java.time.LocalDateTime before, Pageable pageable);
+
+    /** Việc còn mở của khách, hạn sớm nhất trước (khối Focus). */
+    java.util.List<CrmTask> findByContactIdAndDoneAtIsNullOrderByDueAtAsc(Integer contactId, Pageable pageable);
+
     Page<CrmTask> findByAssigneeUserIdAndDoneAtIsNull(Integer assigneeUserId, Pageable pageable);
 }

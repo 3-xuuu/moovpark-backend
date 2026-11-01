@@ -30,7 +30,10 @@ public final class CrmAccountResponses {
 
     /** MoovOS qua {@code partner_id}; null khi trung tâm chưa dùng nền tảng. */
     public record MoovOsBlock(Integer partnerId, String partnerName, String planName, LocalDateTime subscriptionExpiry,
-                              List<InvoiceBrief> recentInvoices) {}
+                              List<InvoiceBrief> recentInvoices, UsageBrief usage) {}
+
+    /** Mức sử dụng tính sẵn hằng đêm; null cho tới lần tính đầu tiên. {@code lastActivityAt} là request gần nhất, không phải đăng nhập. */
+    public record UsageBrief(int activeStudents, int openClasses, LocalDateTime lastActivityAt, LocalDateTime computedAt) {}
 
     public record InquiryBrief(Integer inquiryId, String status, LocalDateTime createdAt) {}
 

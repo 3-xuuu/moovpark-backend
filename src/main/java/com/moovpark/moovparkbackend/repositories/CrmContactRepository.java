@@ -74,6 +74,10 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
             """)
     int touchReply(@Param("id") Integer id, @Param("at") LocalDateTime at, @Param("now") LocalDateTime now);
 
+    /** Tên tag khớp tiền tố (đã chuẩn hoá chữ thường), không trùng, theo thứ tự chữ. */
+    @Query("SELECT DISTINCT t FROM CrmContact c JOIN c.tags t WHERE t LIKE :pattern ORDER BY t")
+    List<String> findTagNamesStartingWith(@Param("pattern") String pattern, org.springframework.data.domain.Pageable pageable);
+
     @Query("SELECT c.score FROM CrmContact c WHERE c.id = :id")
     Integer scoreOf(@Param("id") Integer id);
 

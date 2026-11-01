@@ -50,7 +50,13 @@ public final class CrmResponses {
             String assignmentStatus, LocalDateTime acceptExpiresAt,
             /** Đã gắn id Zalo (chỉ cờ, không trả id). */
             boolean zaloLinked,
-            Integer accountId, CrmLifecycle lifecycle) {}
+            Integer accountId, CrmLifecycle lifecycle,
+            /** Tên người phụ trách (web khỏi tra thêm); null khi chưa gán. */
+            String ownerName,
+            /** Người gửi chưa xác minh: thư lạ gửi tới hoặc người lạ nhắn Zalo. Hiện nhãn cảnh báo trước khi trả lời. */
+            boolean unverified,
+            /** Chỉ có ở {@code GET /contacts/{id}}; null trong phản hồi của các lệnh ghi (đỡ 3 câu đếm mỗi lần ghi). */
+            ScoreBreakdown scoreBreakdown) {}
 
     /**
      * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ
@@ -66,13 +72,48 @@ public final class CrmResponses {
             String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
             String status, Integer messageId,
             /** EMAIL hoặc ZALO với dòng thư/tin; null với ghi chú, giai đoạn, việc. */
-            String channel) {
+            String channel,
+            /** Phase 3: {@code loại:id} ổn định để web làm khoá danh sách và con trỏ phân trang ({@code NOTE:12}). */
+            String id,
+            /** Trường cấu trúc thay cho việc web tách chữ của {@code title}: giai đoạn đổi (STAGE). */
+            String stageFrom, String stageTo,
+            /** Kết quả và thời lượng cuộc gọi (NOTE kiểu CALL). */
+            String outcome, Integer durationSeconds,
+            /** Do hệ thống sinh (đổi giai đoạn tự động, thư chiến dịch, thư tự động) thay vì một người làm. */
+            boolean isSystem) {
+
+        /** Dạng cũ (trước Phase 3): web cũ chỉ đọc {@code title}; các trường mới để trống. */
+        public TimelineItem(String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
+                            String status, Integer messageId, String channel) {
+            this(kind, at, title, detail, actorUserId, status, messageId, channel, null, null, null, null, null, false);
+        }
 
         public TimelineItem(String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
                             String status, Integer messageId) {
             this(kind, at, title, detail, actorUserId, status, messageId, null);
         }
     }
+
+    /** Một lát dòng thời gian theo con trỏ: {@code nextBefore} null khi hết lịch sử. */
+    public record TimelineSlice(java.util.List<TimelineItem> items, String nextBefore) {}
+
+    /** Điểm của khách theo từng nguồn: số lần và điểm cộng, để sales thấy vì sao khách có điểm này. */
+    public record ScoreBreakdown(int clicks, int forms, int replies, int clickPoints, int formPoints, int replyPoints, int total) {}
+
+    /** Thư chiến dịch khách đã nhận. Cờ đọc từ mốc thời gian của thư; không có chi tiết địa chỉ người nhận. */
+    public record CampaignReceived(Integer campaignId, String campaignName, LocalDateTime sentAt, String status,
+                                   boolean opened, boolean clicked, boolean bounced, boolean unsubscribed, String reasonCode) {}
+
+    /** Thư khách gửi tới mà ta chưa trả lời. */
+    public record AwaitingReply(Integer messageId, String channel, LocalDateTime receivedAt, String subject) {}
+
+    /**
+     * Khối Focus: việc đáng làm tiếp theo với khách này. {@code suggestion}: ACCEPT_LEAD, REPLY, FOLLOW_UP_OVERDUE,
+     * TASK_DUE, NONE (mã ổn định, web dịch nhãn).
+     */
+    public record FocusView(String suggestion, java.util.List<TaskView> openTasks, LocalDateTime nextFollowUpAt,
+                            boolean followUpOverdue, AwaitingReply awaitingReply, String assignmentStatus,
+                            LocalDateTime acceptExpiresAt, LocalDateTime scheduledMailAt) {}
 
     public record TemplateView(
             Integer id, String name, CrmTemplateKind kind, String subject, String bodyMarkdown,

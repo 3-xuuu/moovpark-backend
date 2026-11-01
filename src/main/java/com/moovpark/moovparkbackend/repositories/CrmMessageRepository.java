@@ -46,6 +46,45 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             countQuery = "SELECT COUNT(m) FROM CrmMessage m WHERE m.contactId = :contactId")
     Page<CrmMessage> findTimelinePage(@Param("contactId") Integer contactId, Pageable pageable);
 
+    /** Như {@link #findTimelinePage} nhưng theo con trỏ thời gian (mốc không muộn hơn {@code before}), không đếm tổng. */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId AND COALESCE(m.sentAt, m.createdAt) <= :before
+            ORDER BY COALESCE(m.sentAt, m.createdAt) DESC, m.id DESC
+            """)
+    org.springframework.data.domain.Slice<CrmMessage> findTimelineBefore(@Param("contactId") Integer contactId,
+                                                                       @Param("before") java.time.LocalDateTime before, Pageable pageable);
+
+    /** Thư khách gửi tới mới nhất, bỏ thư tự động (vắng mặt, bounce): khối Focus "khách đang chờ trả lời". */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.IN
+              AND m.fromAddress <> 'inbound-auto'
+            ORDER BY COALESCE(m.sentAt, m.createdAt) DESC, m.id DESC
+            """)
+    java.util.List<CrmMessage> findLatestInbound(@Param("contactId") Integer contactId, Pageable pageable);
+
+    /** Có thư/tin ta GỬI cho khách sau mốc này chưa (đã trả lời khách chưa). */
+    @Query("""
+            SELECT COUNT(m) > 0 FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT, com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED)
+              AND COALESCE(m.sentAt, m.createdAt) > :after
+            """)
+    boolean existsOutboundAfter(@Param("contactId") Integer contactId, @Param("after") java.time.LocalDateTime after);
+
+    /** Thư 1-1 hẹn giờ sớm nhất chưa gửi của khách. */
+    @Query("""
+            SELECT MIN(m.scheduledAt) FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND m.campaignId IS NULL AND m.scheduledAt IS NOT NULL
+            """)
+    java.time.LocalDateTime earliestScheduled(@Param("contactId") Integer contactId);
+
+    /** Thư chiến dịch khách đã nhận, mới nhất trước (khối "chiến dịch đã nhận"). */
+    java.util.List<CrmMessage> findByContactIdAndCampaignIdIsNotNullOrderByCreatedAtDesc(Integer contactId, Pageable pageable);
+
     /** Ghép thư trả lời về thư gốc qua token trong địa chỉ {@code r+<token>@reply...}. */
     Optional<CrmMessage> findByReplyToken(String replyToken);
 

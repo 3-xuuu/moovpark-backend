@@ -36,6 +36,7 @@ public class CrmAccountDetailService {
     private final TalentPlacementRepository placementRepository;
     private final CrmContactService contactService;
     private final CrmDealService dealService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     /**
      * Hồ sơ trung tâm: người liên hệ, deal và khối 360° bước 1. Người gọi đã qua {@code CrmAccessGuard#requireAccount}.
@@ -55,6 +56,14 @@ public class CrmAccountDetailService {
                 moovOs(account), talent(account));
     }
 
+    private com.moovpark.moovparkbackend.dto.response.CrmAccountResponses.UsageBrief usage(Integer accountId) {
+        var rows = jdbc.query("SELECT active_students, open_classes, last_activity_at, computed_at FROM crm_account_usage WHERE account_id = ?",
+                (rs, i) -> new com.moovpark.moovparkbackend.dto.response.CrmAccountResponses.UsageBrief(rs.getInt(1), rs.getInt(2),
+                        rs.getTimestamp(3) == null ? null : rs.getTimestamp(3).toLocalDateTime(), rs.getTimestamp(4).toLocalDateTime()),
+                accountId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     private MoovOsBlock moovOs(CrmAccount account) {
         if (account.getPartnerId() == null) return null;
         Partner partner = partnerRepository.findById(account.getPartnerId()).orElse(null);
@@ -65,7 +74,7 @@ public class CrmAccountDetailService {
                         i.getPaymentStatus(), i.getPaymentDate()))
                 .toList();
         return new MoovOsBlock(partner.getId(), partner.getName(), partner.getPlanName(),
-                partner.getSubscriptionExpiry(), invoices);
+                partner.getSubscriptionExpiry(), invoices, usage(account.getId()));
     }
 
     /**

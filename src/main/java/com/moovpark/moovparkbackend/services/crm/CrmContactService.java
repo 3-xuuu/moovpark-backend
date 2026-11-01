@@ -65,6 +65,8 @@ public class CrmContactService {
     private final CrmContactRepository contactRepository;
     private final CrmStageEventRepository stageEventRepository;
     private final CrmAccountService accountService;
+    private final CrmScoreService scoreService;
+    private final CrmUserNames userNames;
     private final CrmDealService dealService;
     private final CrmMessageRepository messageRepository;
     private final CrmAuditService auditService;
@@ -623,7 +625,17 @@ public class CrmContactService {
 
     @Transactional(readOnly = true)
     public ContactDetail detail(Integer id) {
-        return toDetail(require(id));
+        return withScore(toDetail(require(id)), id);
+    }
+
+    /** Gắn điểm tách theo nguồn vào bản chi tiết (chỉ ở GET, xem {@code ContactDetail#scoreBreakdown}). */
+    private ContactDetail withScore(ContactDetail d, Integer id) {
+        return new ContactDetail(d.id(), d.centerName(), d.contactName(), d.emailMasked(), d.phoneMasked(), d.province(),
+                d.country(), d.source(), d.partnerId(), d.consentNote(), d.ownerUserId(), d.stage(), d.lostReason(),
+                d.expectedValue(), d.score(), d.nextFollowUpAt(), d.lastActivityAt(), d.unsubscribedAt(), d.bouncedAt(),
+                d.complainedAt(), d.createdAt(), d.tags(), d.marketingConsent(), d.consentBasis(), d.consentAt(),
+                d.subdivisionCode(), d.ownerAssignedAt(), d.erasedAt(), d.assignmentStatus(), d.acceptExpiresAt(),
+                d.zaloLinked(), d.accountId(), d.lifecycle(), d.ownerName(), d.unverified(), scoreService.breakdown(id));
     }
 
     /** Nạp khách hoặc ném 404. Dùng chung cho các service CRM khác. */
@@ -651,7 +663,14 @@ public class CrmContactService {
                 c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt(), c.getSubdivisionCode(),
                 c.getOwnerAssignedAt(), c.getErasedAt(),
                 c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getZaloUserId() != null,
-                c.getAccountId(), c.getLifecycle());
+                c.getAccountId(), c.getLifecycle(),
+                c.getOwnerUserId() == null ? null : userNames.nameOf(c.getOwnerUserId()),
+                isUnverified(c), null);
+    }
+
+    /** Người lạ tự gửi thư tới hoặc nhắn Zalo: chưa ai xác minh họ là trung tâm thật. */
+    private static boolean isUnverified(CrmContact c) {
+        return c.getSource() == CrmSource.INBOUND || c.getTags().contains("zalo-chua-xac-minh");
     }
 
     /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */

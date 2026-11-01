@@ -77,6 +77,7 @@ public class AdminCrmContactController {
 
     private final CrmContactService contactService;
     private final CrmActivityService activityService;
+    private final com.moovpark.moovparkbackend.services.crm.CrmProfileService profileService;
     private final CrmTaskService taskService;
     private final CrmMessageService messageService;
     private final CrmRevealService revealService;
@@ -274,6 +275,44 @@ public class AdminCrmContactController {
             @RequestParam(required = false) java.util.Set<String> kinds) {
         guard.requireVisible(id, user);
         return ResponseEntity.ok(activityService.timeline(id, page, size, kinds));
+    }
+
+    @Operation(summary = "[CRM] Dòng thời gian theo con trỏ (before = nextBefore của lát trước); mỗi dòng có id, trường cấu trúc, isSystem")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/contacts/{id}/timeline/v2")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineSlice> timelineV2(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id,
+            @RequestParam(required = false) String before,
+            @RequestParam(defaultValue = "30") int limit,
+            @RequestParam(required = false) java.util.Set<String> kinds) {
+        guard.requireVisible(id, user);
+        return ResponseEntity.ok(activityService.timelineBefore(id, before, limit, kinds));
+    }
+
+    @Operation(summary = "[CRM] Khối Focus: việc đáng làm tiếp với khách này")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/contacts/{id}/focus")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.CrmResponses.FocusView> focus(
+            @AuthenticationPrincipal User user, @PathVariable Integer id) {
+        guard.requireVisible(id, user);
+        return ResponseEntity.ok(profileService.focus(id));
+    }
+
+    @Operation(summary = "[CRM] Chiến dịch khách đã nhận")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/contacts/{id}/campaigns")
+    public ResponseEntity<java.util.List<com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignReceived>> campaignsOf(
+            @AuthenticationPrincipal User user, @PathVariable Integer id) {
+        guard.requireVisible(id, user);
+        return ResponseEntity.ok(profileService.campaigns(id));
+    }
+
+    @Operation(summary = "[CRM] Gợi ý tag theo tiền tố")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/tags")
+    public ResponseEntity<java.util.List<String>> tags(@RequestParam(required = false, name = "q") String q) {
+        return ResponseEntity.ok(profileService.tags(q));
     }
 
     /**

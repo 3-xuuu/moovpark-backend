@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TaskWithContact;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineItem;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TimelineSlice;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
@@ -45,6 +46,9 @@ public class CrmActivityService {
     private static final long CLOCK_SKEW_MINUTES = 5;
     private static final int MAX_PAGE_SIZE = 100;
     private static final int TIMELINE_DETAIL_MAX = 500;
+    private static final int CURSOR_SLACK = 20;
+    /** Mốc cuối cùng có thể: không có con trỏ thì lấy mọi dòng. Năm 9999 vẫn nằm trong khoảng của timestamp Postgres. */
+    private static final LocalDateTime NO_CURSOR = LocalDateTime.of(9999, 12, 31, 0, 0);
 
     private final CrmContactService contactService;
     private final CrmContactRepository contactRepository;
@@ -168,26 +172,16 @@ public class CrmActivityService {
 
         var messages = wants(kinds, "MESSAGE") ? messageRepository.findTimelinePage(contactId, PageRequest.of(0, window))
                 : org.springframework.data.domain.Page.<CrmMessage>empty();
-        for (CrmMessage m : messages) {
-            boolean incoming = m.getDirection() == CrmMessageDirection.IN;
-            items.add(new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
-                    m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
-                    incoming || "ZALO".equals(m.getChannel()) ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId(),
-                    m.getChannel()));
-        }
+        messages.forEach(m -> items.add(messageItem(m)));
         var notes = !wants(kinds, "NOTE") ? org.springframework.data.domain.Page.<CrmNote>empty() : noteRepository.findByContactId(contactId,
                 PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "occurredAt").and(byId)));
-        notes.forEach(n -> items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
-                n.getAuthorUserId(), null, null)));
+        notes.forEach(n -> items.add(noteItem(n)));
         var stages = !wants(kinds, "STAGE") ? org.springframework.data.domain.Page.<com.moovpark.moovparkbackend.models.CrmStageEvent>empty() : stageEventRepository.findByContactId(contactId,
                 PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "createdAt").and(byId)));
-        stages.forEach(e -> items.add(new TimelineItem("STAGE", e.getCreatedAt(),
-                (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
-                null, e.getActorUserId(), null, null)));
+        stages.forEach(e -> items.add(stageItem(e)));
         var tasks = !wants(kinds, "TASK") ? org.springframework.data.domain.Page.<CrmTask>empty() : taskRepository.findByContactId(contactId,
                 PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "dueAt").and(byId)));
-        tasks.forEach(t -> items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
-                t.getDoneAt() == null ? "OPEN" : "DONE", null)));
+        tasks.forEach(t -> items.add(taskItem(t)));
 
         // List.sort ổn định: dòng cùng giờ giữ thứ tự nguồn đã nối ở trên, nên thứ tự gộp không đổi giữa các lần gọi.
         items.sort(Comparator.comparing(TimelineItem::at).reversed());
@@ -196,6 +190,89 @@ public class CrmActivityService {
         List<TimelineItem> pageItems = from >= items.size()
                 ? List.of() : items.subList((int) from, (int) Math.min(from + safeSize, items.size()));
         return new PageResult<>(List.copyOf(pageItems), safePage, safeSize, total);
+    }
+
+    // ───────────────────────── ánh xạ một dòng (dùng chung cho timeline trang và timeline con trỏ) ─────────────────────────
+
+    private TimelineItem messageItem(CrmMessage m) {
+        boolean incoming = m.getDirection() == CrmMessageDirection.IN;
+        // Thư chiến dịch và thư tự động (vắng mặt, bounce) là do hệ thống sinh, không phải một người làm.
+        boolean system = m.getCampaignId() != null || CrmScoreService.AUTO_REPLY_SENDER.equals(m.getFromAddress());
+        return new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
+                m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
+                incoming || "ZALO".equals(m.getChannel()) ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId(),
+                m.getChannel(), "MESSAGE:" + m.getId(), null, null, null, null, system);
+    }
+
+    private TimelineItem noteItem(CrmNote n) {
+        return new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(), n.getAuthorUserId(), null, null,
+                null, "NOTE:" + n.getId(), null, null, n.getOutcome(), n.getDurationSeconds(), false);
+    }
+
+    private TimelineItem stageItem(com.moovpark.moovparkbackend.models.CrmStageEvent e) {
+        String from = e.getFromStage() == null ? null : e.getFromStage().name();
+        return new TimelineItem("STAGE", e.getCreatedAt(), (from == null ? "—" : from) + " → " + e.getToStage().name(), null,
+                e.getActorUserId(), null, null, null, "STAGE:" + e.getId(), from, e.getToStage().name(), null, null,
+                e.getActorUserId() == null);
+    }
+
+    private TimelineItem taskItem(CrmTask t) {
+        return new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
+                t.getDoneAt() == null ? "OPEN" : "DONE", null, null, "TASK:" + t.getId(), null, null, null, null, false);
+    }
+
+    /**
+     * Dòng thời gian theo CON TRỎ: {@code before} là {@code nextBefore} của lát trước (null = từ mới nhất). Khác bản trang ở
+     * hai điểm: không đọc lại lịch sử đã xem khi cuộn xuống sâu (bản trang đọc {@code (page+1)*size} dòng mỗi nguồn), và
+     * thêm dòng mới ở đầu không làm lặp hay mất dòng ở ranh giới.
+     *
+     * <p>Con trỏ là {@code <giờ ISO>|<id dòng>}. Thứ tự gộp là (giờ giảm, id chữ giảm): cùng giờ thì id so sánh như chuỗi,
+     * một thứ tự toàn phần nên không dòng nào bị bỏ ở ranh giới dù hai dòng trùng giờ. Mỗi nguồn lấy dư {@value #CURSOR_SLACK}
+     * dòng để các dòng trùng giờ với con trỏ không chiếm hết chỗ.</p>
+     */
+    @Transactional(readOnly = true)
+    public TimelineSlice timelineBefore(Integer contactId, String before, int limit, Set<String> kinds) {
+        contactService.require(contactId);
+        int safe = Math.min(Math.max(limit, 1), MAX_PAGE_SIZE);
+        String[] cursor = before == null || before.isBlank() ? null : before.split("\\|", 2);
+        LocalDateTime cursorAt = NO_CURSOR;
+        if (cursor != null) {
+            try {
+                if (cursor.length != 2) throw new java.time.format.DateTimeParseException("cursor", before, 0);
+                cursorAt = LocalDateTime.parse(cursor[0]);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CRM_TIMELINE_CURSOR", "Con trỏ dòng thời gian không hợp lệ");
+            }
+        }
+        final LocalDateTime at0 = cursorAt;
+        final String id0 = cursor == null ? null : cursor[1];
+        int fetchSize = safe + CURSOR_SLACK;
+        Sort byId = Sort.by(Sort.Direction.DESC, "id");
+
+        List<TimelineItem> items = new ArrayList<>();
+        if (wants(kinds, "MESSAGE")) {
+            messageRepository.findTimelineBefore(contactId, at0, PageRequest.of(0, fetchSize)).forEach(m -> items.add(messageItem(m)));
+        }
+        if (wants(kinds, "NOTE")) {
+            noteRepository.findByContactIdAndOccurredAtLessThanEqual(contactId, at0,
+                    PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "occurredAt").and(byId))).forEach(n -> items.add(noteItem(n)));
+        }
+        if (wants(kinds, "STAGE")) {
+            stageEventRepository.findByContactIdAndCreatedAtLessThanEqual(contactId, at0,
+                    PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "createdAt").and(byId))).forEach(e -> items.add(stageItem(e)));
+        }
+        if (wants(kinds, "TASK")) {
+            taskRepository.findByContactIdAndDueAtLessThanEqual(contactId, at0,
+                    PageRequest.of(0, fetchSize, Sort.by(Sort.Direction.DESC, "dueAt").and(byId))).forEach(t -> items.add(taskItem(t)));
+        }
+
+        items.sort(Comparator.comparing(TimelineItem::at).thenComparing(TimelineItem::id).reversed());
+        List<TimelineItem> after = items.stream().filter(i -> id0 == null || i.at().isBefore(at0)
+                || (i.at().isEqual(at0) && i.id().compareTo(id0) < 0)).toList();
+        boolean more = after.size() > safe;
+        List<TimelineItem> page = List.copyOf(after.subList(0, Math.min(safe, after.size())));
+        String next = more ? page.get(page.size() - 1).at() + "|" + page.get(page.size() - 1).id() : null;
+        return new TimelineSlice(page, next);
     }
 
     /**

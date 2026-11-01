@@ -63,12 +63,7 @@ public class CrmScoreService {
      * vào là an toàn. Flush các thay đổi chưa ghi TRƯỚC khi gọi (UPDATE tự flush) và nạp lại entity nếu cần sau đó.</p>
      */
     public int recompute(Integer id) {
-        long clicks = messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);
-        long forms = messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, FORM_SENDER);
-        long replies = messageRepository.countByContactIdAndDirectionAndFromAddressNot(id, CrmMessageDirection.IN, FORM_SENDER)
-                - messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, AUTO_REPLY_SENDER);
-
-        int score = (int) (clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);
+        int score = breakdown(id).total();
         Integer before = contactRepository.scoreOf(id);
         contactRepository.updateScore(id, score, LocalDateTime.now());
         // Chỉ khi điểm VƯỢT ngưỡng ở lần tính này (trước dưới ngưỡng, nay đạt): nếu so "điểm >= ngưỡng" mỗi lần thì
@@ -77,6 +72,20 @@ public class CrmScoreService {
             contactRepository.raiseLifecycle(id, CrmLifecycle.MQL, CrmLifecycle.below(CrmLifecycle.MQL));
         }
         return score;
+    }
+
+    /**
+     * Điểm tách theo nguồn, tính từ dữ liệu thư (cùng công thức với {@link #recompute} và {@link #recomputeAll}). Dùng cho
+     * hồ sơ khách để sales thấy "vì sao 45 điểm": 3 câu đếm, nên chỉ gọi ở màn chi tiết, không ở danh sách.
+     */
+    public com.moovpark.moovparkbackend.dto.response.CrmResponses.ScoreBreakdown breakdown(Integer id) {
+        int clicks = (int) messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);
+        int forms = (int) messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, FORM_SENDER);
+        int replies = (int) (messageRepository.countByContactIdAndDirectionAndFromAddressNot(id, CrmMessageDirection.IN, FORM_SENDER)
+                - messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, AUTO_REPLY_SENDER));
+        return new com.moovpark.moovparkbackend.dto.response.CrmResponses.ScoreBreakdown(clicks, forms, replies,
+                clicks * CLICK_POINTS, forms * FORM_POINTS, replies * REPLY_POINTS,
+                clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);
     }
 
     /**
