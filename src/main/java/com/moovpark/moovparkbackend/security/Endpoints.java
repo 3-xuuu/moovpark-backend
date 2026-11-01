@@ -633,6 +633,9 @@ public class Endpoints {
             "/api/partner/tuition-charges/*/pay-with-credit",
             "/api/partner/tuition-charges/*/pay-with-credit-and-cash",
             "/api/partner/tuition-charges/*/installment-collections",
+    };
+
+    public static final String[] TUITION_INSTALLMENT_BALANCE_ROUTES = {
             "/api/partner/tuition-charges/*/installment-balance",
     };
 

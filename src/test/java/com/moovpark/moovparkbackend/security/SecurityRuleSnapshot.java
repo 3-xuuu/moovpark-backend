@@ -180,7 +180,11 @@ final class SecurityRuleSnapshot {
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(HttpMethod.POST,List.of("/api/partner/tuition-charges/*/pay-with-credit",
-                    "/api/partner/tuition-charges/*/pay-with-credit-and-cash"),
+                    "/api/partner/tuition-charges/*/pay-with-credit-and-cash",
+                    "/api/partner/tuition-charges/*/installment-collections"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
+            new Rule(HttpMethod.GET,List.of("/api/partner/tuition-charges/*/installment-balance"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(List.of("/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
