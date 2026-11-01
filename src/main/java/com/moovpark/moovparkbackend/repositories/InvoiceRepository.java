@@ -31,6 +31,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
     boolean existsByCustodianNodeIdAndPaymentMethodAndPaymentReferenceAndTuitionCreditPaymentHashIsNotNull(
             Integer custodianNodeId,com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod paymentMethod,String paymentReference);
 
+    boolean existsByCustodianNodeIdAndPaymentMethodAndPaymentReference(
+            Integer custodianNodeId,com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod paymentMethod,String paymentReference);
+
     List<Invoice> findByPartnerId(Integer partnerId);
 
     List<Invoice> findByRegistrationRequestId(Integer registrationRequestId);

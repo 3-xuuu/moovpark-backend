@@ -632,6 +632,8 @@ public class Endpoints {
     public static final String[] TUITION_CREDIT_CHARGE_PAYMENT_ROUTES = {
             "/api/partner/tuition-charges/*/pay-with-credit",
             "/api/partner/tuition-charges/*/pay-with-credit-and-cash",
+            "/api/partner/tuition-charges/*/installment-collections",
+            "/api/partner/tuition-charges/*/installment-balance",
     };
 
     /** Payment of an approved top-up; finance permission still applies and key management stays separate. */
