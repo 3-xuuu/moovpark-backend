@@ -71,15 +71,32 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
                              @Param("lostReason") String lostReason, @Param("now") LocalDateTime now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.ownerAssignedAt = :assignedAt, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId = :expected")
+    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.ownerAssignedAt = :assignedAt, c.assignmentStatus = :status, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId = :expected")
     int assignOwnerIfCurrent(@Param("id") Integer id, @Param("expected") Integer expected,
                              @Param("owner") Integer owner, @Param("assignedAt") LocalDateTime assignedAt,
-                             @Param("now") LocalDateTime now);
+                             @Param("status") String status, @Param("now") LocalDateTime now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.ownerAssignedAt = :assignedAt, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId IS NULL")
+    @Query("UPDATE CrmContact c SET c.ownerUserId = :owner, c.ownerAssignedAt = :assignedAt, c.assignmentStatus = :status, c.updatedAt = :now WHERE c.id = :id AND c.ownerUserId IS NULL")
     int assignOwnerIfUnassigned(@Param("id") Integer id, @Param("owner") Integer owner,
-                                @Param("assignedAt") LocalDateTime assignedAt, @Param("now") LocalDateTime now);
+                                @Param("assignedAt") LocalDateTime assignedAt,
+                                @Param("status") String status, @Param("now") LocalDateTime now);
+
+    /**
+     * Lead "ngâm": đã nhận, còn mở, và mốc hoạt động gần nhất (hoạt động cuối, không có thì lúc giao) cũ hơn {@code cutoff}.
+     * Duyệt theo id để job xử lý từng lô.
+     */
+    @Query("""
+            SELECT c FROM CrmContact c
+            WHERE c.assignmentStatus = 'ACCEPTED' AND c.ownerUserId IS NOT NULL AND c.erasedAt IS NULL
+              AND c.stage NOT IN (com.moovpark.moovparkbackend.models.enums.CrmStage.WON,
+                                  com.moovpark.moovparkbackend.models.enums.CrmStage.LOST)
+              AND COALESCE(c.lastActivityAt, c.ownerAssignedAt, c.createdAt) < :cutoff
+              AND c.id > :afterId
+            ORDER BY c.id
+            """)
+    List<CrmContact> findStale(@Param("cutoff") LocalDateTime cutoff, @Param("afterId") Integer afterId,
+                               org.springframework.data.domain.Pageable page);
 
     /** Một dòng của {@link #openLoadByOwner}. */
     interface OwnerLoad {

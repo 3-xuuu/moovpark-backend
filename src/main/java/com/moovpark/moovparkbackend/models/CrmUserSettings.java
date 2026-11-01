@@ -1,0 +1,74 @@
+package com.moovpark.moovparkbackend.models;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Cài đặt riêng của người dùng CRM. Không có dòng nghĩa là mọi giá trị là mặc định (không vắng mặt, ngôn ngữ theo nước).
+ */
+@Entity
+@Table(name = "crm_user_settings")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class CrmUserSettings {
+
+    @Id
+    @Column(name = "user_id")
+    private Integer userId;
+
+    @Column(name = "display_name", length = 120)
+    private String displayName;
+
+    @Column(columnDefinition = "TEXT")
+    private String signature;
+
+    @Column(length = 40)
+    private String zone;
+
+    @Column(length = 10)
+    private String locale;
+
+    /** Mã ngôn ngữ cách nhau dấu phẩy, ví dụ {@code vi,en}. Đọc qua {@link #languageList()}. */
+    @Column(length = 100)
+    private String languages;
+
+    @Column(name = "away_from")
+    private LocalDateTime awayFrom;
+
+    @Column(name = "away_until")
+    private LocalDateTime awayUntil;
+
+    @Column(name = "notification_prefs", columnDefinition = "TEXT")
+    private String notificationPrefs;
+
+    @Column(name = "updated_at", nullable = false)
+    @Builder.Default
+    private LocalDateTime updatedAt = LocalDateTime.now();
+
+    public List<String> languageList() {
+        if (languages == null || languages.isBlank()) return List.of();
+        return Arrays.stream(languages.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    /** Đang vắng mặt tại {@code now}: không được chia lead mới. {@code awayUntil} trống nghĩa là vắng tới khi tự tắt. */
+    public boolean awayAt(LocalDateTime now) {
+        if (awayFrom == null && awayUntil == null) return false;
+        boolean started = awayFrom == null || !now.isBefore(awayFrom);
+        boolean notEnded = awayUntil == null || now.isBefore(awayUntil);
+        return started && notEnded;
+    }
+}

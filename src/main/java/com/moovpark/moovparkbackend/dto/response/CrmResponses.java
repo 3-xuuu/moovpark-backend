@@ -31,7 +31,7 @@ public final class CrmResponses {
             CrmSource source, CrmStage stage, Integer ownerUserId, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt, boolean canReceiveCampaign,
             Set<String> tags, LocalDateTime createdAt, String country, String subdivisionCode,
-            LocalDateTime ownerAssignedAt) {}
+            LocalDateTime ownerAssignedAt, String assignmentStatus, LocalDateTime acceptExpiresAt) {}
 
     /** Số khách ở từng tab của danh sách: Mới, Chưa gán, Của tôi, Tất cả. */
     public record ContactCounts(long fresh, long unassigned, long mine, long all) {}
@@ -44,7 +44,8 @@ public final class CrmResponses {
             LocalDateTime unsubscribedAt, LocalDateTime bouncedAt, LocalDateTime complainedAt,
             LocalDateTime createdAt, Set<String> tags,
             CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt,
-            String subdivisionCode, LocalDateTime ownerAssignedAt, LocalDateTime erasedAt) {}
+            String subdivisionCode, LocalDateTime ownerAssignedAt, LocalDateTime erasedAt,
+            String assignmentStatus, LocalDateTime acceptExpiresAt) {}
 
     /**
      * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ

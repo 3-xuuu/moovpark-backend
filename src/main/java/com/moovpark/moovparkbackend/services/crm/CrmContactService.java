@@ -71,6 +71,7 @@ public class CrmContactService {
     private final CrmRoutingService routingService;
     private final StaffTerritoryRepository territoryRepository;
     private final CrmSubdivisions subdivisions;
+    private final CrmAssignmentService assignmentService;
 
     /**
      * Cột được phép sắp xếp danh sách. Là danh sách trắng vì giá trị đến từ URL: đưa thẳng vào {@code Sort.by} thì tên
@@ -400,11 +401,30 @@ public class CrmContactService {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime assignedAt = ownerUserId == null ? null : now;
         boolean expectUnassigned = Boolean.TRUE.equals(request.expectUnassigned());
+        if (assignmentService.enabled()) {
+            // Phase L: gán đi qua CrmAssignmentService (PENDING, hạn nhận, nhật ký, thông báo). Kiểm "người phụ trách vừa
+            // đổi" ở đây theo bản vừa đọc; chống hai người cùng giành khách do chỉ mục duy nhất một dòng PENDING lo.
+            boolean ownerChanged = request.expectedOwnerUserId() != null
+                    && !java.util.Objects.equals(c.getOwnerUserId(), request.expectedOwnerUserId());
+            if (ownerChanged || (expectUnassigned && c.getOwnerUserId() != null)) {
+                throw new ConflictException("CRM_CONFLICT", "Người phụ trách vừa được đổi. Hãy tải lại rồi thử lại");
+            }
+            if (java.util.Objects.equals(c.getOwnerUserId(), ownerUserId)) {
+                return toDetail(c);
+            }
+            if (ownerUserId == null) {
+                assignmentService.clear(c, actor == null ? null : actor.getId(), CrmAuditService.RECLAIMED);
+            } else {
+                assignmentService.offerByActor(c, ownerUserId, actor);
+            }
+            return toDetail(c);
+        }
+        String legacyStatus = ownerUserId == null ? null : "ACCEPTED";
         if (request.expectedOwnerUserId() != null || expectUnassigned) {
             // Cùng lý do với changeStage: so sánh và ghi phải là một câu UPDATE.
             int changed = expectUnassigned
-                    ? contactRepository.assignOwnerIfUnassigned(id, ownerUserId, assignedAt, now)
-                    : contactRepository.assignOwnerIfCurrent(id, request.expectedOwnerUserId(), ownerUserId, assignedAt, now);
+                    ? contactRepository.assignOwnerIfUnassigned(id, ownerUserId, assignedAt, legacyStatus, now)
+                    : contactRepository.assignOwnerIfCurrent(id, request.expectedOwnerUserId(), ownerUserId, assignedAt, legacyStatus, now);
             if (changed == 0) {
                 throw new ConflictException("CRM_CONFLICT", "Người phụ trách vừa được đổi. Hãy tải lại rồi thử lại");
             }
@@ -413,6 +433,7 @@ public class CrmContactService {
         if (!java.util.Objects.equals(c.getOwnerUserId(), ownerUserId)) {
             c.setOwnerAssignedAt(assignedAt);
         }
+        c.setAssignmentStatus(legacyStatus);
         c.setOwnerUserId(ownerUserId);
         return toDetail(contactRepository.save(c));
     }
@@ -586,7 +607,8 @@ public class CrmContactService {
         return new ContactSummary(c.getId(), c.getCenterName(), c.getContactName(), maskEmail(c.getEmail()),
                 c.getProvince(), c.getSource(), c.getStage(), c.getOwnerUserId(), c.getScore(),
                 c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()),
-                c.getCreatedAt(), c.getCountry(), c.getSubdivisionCode(), c.getOwnerAssignedAt());
+                c.getCreatedAt(), c.getCountry(), c.getSubdivisionCode(), c.getOwnerAssignedAt(),
+                c.getAssignmentStatus(), c.getAcceptExpiresAt());
     }
 
     private ContactDetail toDetail(CrmContact c) {
@@ -596,7 +618,8 @@ public class CrmContactService {
                 c.getScore(), c.getNextFollowUpAt(), c.getLastActivityAt(), c.getUnsubscribedAt(), c.getBouncedAt(),
                 c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()),
                 c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt(), c.getSubdivisionCode(),
-                c.getOwnerAssignedAt(), c.getErasedAt());
+                c.getOwnerAssignedAt(), c.getErasedAt(),
+                c.getAssignmentStatus(), c.getAcceptExpiresAt());
     }
 
     /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */

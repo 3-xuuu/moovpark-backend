@@ -39,6 +39,15 @@ public class CrmAuditService {
     /** Xuất toàn bộ dữ liệu của một khách theo yêu cầu GDPR (Điều 15, 20). */
     public static final String DATA_EXPORTED = "DATA_EXPORTED";
 
+    /** Phase L: nhật ký vòng đời một lần gán lead. */
+    public static final String ASSIGNED = "ASSIGNED";
+    public static final String ACCEPTED = "ACCEPTED";
+    public static final String DECLINED = "DECLINED";
+    public static final String EXPIRED = "EXPIRED";
+    public static final String TRANSFERRED = "TRANSFERRED";
+    public static final String ESCALATED = "ESCALATED";
+    public static final String RECLAIMED = "RECLAIMED";
+
     private final CrmAuditEventRepository repository;
     private final ObjectMapper objectMapper;
 

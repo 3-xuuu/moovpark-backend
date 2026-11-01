@@ -19,5 +19,8 @@ public interface StaffTerritoryRepository extends JpaRepository<StaffTerritory, 
 
     boolean existsByUserIdAndCountryAndRole(Long userId, String country, String role);
 
+    /** Giám đốc của nước (cờ is_manager, mọi vai): người nhận cảnh báo lead của nước đó. */
+    List<StaffTerritory> findByCountryAndManagerTrue(String country);
+
     void deleteByUserIdAndCountryAndRole(Long userId, String country, String role);
 }

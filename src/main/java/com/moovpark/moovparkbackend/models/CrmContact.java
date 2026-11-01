@@ -87,6 +87,17 @@ public class CrmContact {
     @Column(name = "owner_assigned_at")
     private LocalDateTime ownerAssignedAt;
 
+    /**
+     * PENDING (người được giao chưa bấm Nhận), ACCEPTED, ESCALATED (hết lượt tự chia lại, chờ giám đốc). Null = chưa có
+     * người phụ trách. Cột lọc nhanh; nguồn sự thật là {@code crm_lead_assignments}. Ghi qua {@code CrmAssignmentService}.
+     */
+    @Column(name = "assignment_status", length = 12)
+    private String assignmentStatus;
+
+    /** Hạn nhận của lần gán đang PENDING; null khi không chờ nhận. Ghi cùng {@link #assignmentStatus}. */
+    @Column(name = "accept_expires_at")
+    private LocalDateTime acceptExpiresAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private CrmSource source;

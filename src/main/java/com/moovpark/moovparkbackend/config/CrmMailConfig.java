@@ -41,6 +41,23 @@ public class CrmMailConfig {
         return executor;
     }
 
+    /**
+     * Executor riêng cho job nhận lead (Phase L). WHY không dùng chung {@code crmMailExecutor}: gửi thư có thể chiếm luồng
+     * hàng chục giây khi Resend chậm, và hạn nhận lead không được trễ theo hàng đợi thư.
+     */
+    @Bean(name = "crmLeadExecutor")
+    public TaskExecutor crmLeadExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(1);
+        executor.setThreadNamePrefix("crm-lead-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
     @Bean
     public CrmMarkets crmMarkets(CrmProperties properties) {
         return new CrmMarkets(properties, Clock.systemDefaultZone());

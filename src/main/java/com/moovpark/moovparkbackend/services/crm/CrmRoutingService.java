@@ -2,6 +2,9 @@ package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmLeadAssignment;
+import com.moovpark.moovparkbackend.models.CrmUserSettings;
+import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import com.moovpark.moovparkbackend.models.CrmTerritoryRule;
 import com.moovpark.moovparkbackend.models.StaffTerritory;
 import com.moovpark.moovparkbackend.models.User;
@@ -13,6 +16,7 @@ import com.moovpark.moovparkbackend.repositories.StaffTerritoryRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.security.CrmAccess;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -58,6 +62,10 @@ public class CrmRoutingService {
     private final UserRepository userRepository;
     private final CrmAuditService auditService;
     private final CrmScopeService scopeService;
+    private final CrmLeadConfig leadConfig;
+    private final CrmUserSettingsRepository settingsRepository;
+    // ObjectProvider thay vì tiêm thẳng: CrmAssignmentService cũng gọi pick() ở đây, tiêm thẳng tạo vòng phụ thuộc.
+    private final ObjectProvider<CrmAssignmentService> assignmentService;
 
     /**
      * Chia một khách vừa tạo. Gọi trong transaction tạo khách; sửa thẳng entity đang được quản lý nên không cần save lại.
@@ -129,8 +137,16 @@ public class CrmRoutingService {
     }
 
     private void assign(CrmContact contact, Integer owner, Integer actorUserId) {
+        if (leadConfig.enabled()) {
+            // Phase L: người được chia phải bấm Nhận trong hạn; CrmAssignmentService ghi PENDING, hạn và nhật ký ASSIGNED.
+            String via = actorUserId == null ? CrmLeadAssignment.VIA_ROUTING : CrmLeadAssignment.VIA_MANAGER;
+            assignmentService.getObject().offer(contact, owner, via, actorUserId, 1);
+            return;
+        }
         contact.setOwnerUserId(owner);
         contact.setOwnerAssignedAt(LocalDateTime.now());
+        // Tắt Phase L: gán là có chủ ngay. Ghi ACCEPTED để bật cờ sau này không thấy khách "chưa nhận" ma.
+        contact.setAssignmentStatus(CrmLeadAssignment.ACCEPTED);
         auditService.record(CrmAuditService.ROUTED, actorUserId, contact.getId(), null,
                 Map.of("toUserId", owner, "country", String.valueOf(contact.getCountry())));
         contactRepository.save(contact);
@@ -152,6 +168,17 @@ public class CrmRoutingService {
      *                       thì mỗi khách tốn 3-4 truy vấn (quy tắc, vùng, tài khoản)
      */
     Integer pick(String country, String subdivisionCode, Map<Integer, Long> loads, Map<String, Set<Integer>> candidateCache) {
+        return pick(country, subdivisionCode, loads, candidateCache, Set.of());
+    }
+
+    /**
+     * @param excluded người không được chọn (đã từ chối hoặc để quá hạn lead này trong chuỗi tự chia lại)
+     *
+     * <p>Khi Phase L bật còn bỏ người đang vắng mặt và người đã đạt trần khách mở. WHY lọc sau bộ nhớ đệm ứng viên: vắng
+     * mặt và tải thay đổi từng phút, còn tập ứng viên theo vùng thì ổn định nên mới đáng nhớ đệm.</p>
+     */
+    Integer pick(String country, String subdivisionCode, Map<Integer, Long> loads, Map<String, Set<Integer>> candidateCache,
+                 Set<Integer> excluded) {
         if (country == null) {
             return null;
         }
@@ -161,16 +188,30 @@ public class CrmRoutingService {
             Set<Integer> byRule = activeOwners(candidatesFromRules(country, subdivisionCode));
             return byRule.isEmpty() ? activeOwners(salesOfCountry(country)) : byRule;
         });
-        if (candidates.isEmpty()) {
+        Set<Integer> pool = new LinkedHashSet<>(candidates);
+        pool.removeAll(excluded);
+        if (leadConfig.enabled() && !pool.isEmpty()) {
+            LocalDateTime now = LocalDateTime.now();
+            settingsRepository.findAllById(pool).stream().filter(st -> st.awayAt(now)).map(CrmUserSettings::getUserId)
+                    .forEach(pool::remove);
+        }
+        if (pool.isEmpty()) {
             return null;
         }
-        Set<Integer> unknown = new LinkedHashSet<>(candidates);
+        Set<Integer> unknown = new LinkedHashSet<>(pool);
         unknown.removeAll(loads.keySet());
         if (!unknown.isEmpty()) {
             unknown.forEach(id -> loads.put(id, 0L));
             contactRepository.openLoadByOwner(unknown).forEach(l -> loads.put(l.getOwnerUserId(), l.getOpen()));
         }
-        Integer chosen = candidates.stream()
+        int cap = leadConfig.maxOpenPerRep();
+        if (leadConfig.enabled() && cap > 0) {
+            pool.removeIf(id -> loads.get(id) >= cap);
+            if (pool.isEmpty()) {
+                return null;
+            }
+        }
+        Integer chosen = pool.stream()
                 .min((a, b) -> {
                     int byLoad = Long.compare(loads.get(a), loads.get(b));
                     return byLoad != 0 ? byLoad : Integer.compare(a, b);

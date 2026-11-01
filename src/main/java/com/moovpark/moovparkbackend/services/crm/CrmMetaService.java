@@ -46,6 +46,7 @@ public class CrmMetaService {
     private final CrmMarkets markets;
     private final CrmScopeService scopeService;
     private final StaffTerritoryRepository territoryRepository;
+    private final CrmLeadConfig leadConfig;
 
     public CrmConfigView config() {
         List<StageInfo> stages = Arrays.stream(CrmStage.values())
@@ -82,6 +83,8 @@ public class CrmMetaService {
         f.put("gdpr", true);
         // Phạm vi dữ liệu theo vùng đã bật trên máy chủ này chưa (APP_CRM_SCOPE_ENABLED).
         f.put("scope", scopeService.enabled());
+        // Phase L: nhận / từ chối / chuyển lead, Điều phối lead, chuông thông báo (APP_CRM_LEADS_ENABLED).
+        f.put("leads", leadConfig.enabled());
         // Chưa có: bật khi phase tương ứng xong.
         for (String later : List.of("today", "inbox", "composer", "quickLog", "contactRecord", "pipelineV2",
                 "contactsTableV2", "templatesV2", "campaignsV2", "reports", "sequences", "export")) {
