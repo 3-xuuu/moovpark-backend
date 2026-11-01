@@ -614,7 +614,7 @@ public class CrmContactService {
                 c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()),
                 c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt(), c.getSubdivisionCode(),
                 c.getOwnerAssignedAt(), c.getErasedAt(),
-                c.getAssignmentStatus(), c.getAcceptExpiresAt());
+                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getZaloUserId() != null);
     }
 
     /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */

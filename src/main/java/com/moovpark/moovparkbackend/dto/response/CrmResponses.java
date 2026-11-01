@@ -45,7 +45,9 @@ public final class CrmResponses {
             LocalDateTime createdAt, Set<String> tags,
             CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt,
             String subdivisionCode, LocalDateTime ownerAssignedAt, LocalDateTime erasedAt,
-            String assignmentStatus, LocalDateTime acceptExpiresAt) {}
+            String assignmentStatus, LocalDateTime acceptExpiresAt,
+            /** Đã gắn id Zalo (chỉ cờ, không trả id). */
+            boolean zaloLinked) {}
 
     /**
      * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ
