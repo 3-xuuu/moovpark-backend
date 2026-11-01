@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.security.CrmAccess;
 import com.moovpark.moovparkbackend.services.crm.CrmAccessGuard;
 import com.moovpark.moovparkbackend.services.crm.CrmAgendaService;
 import com.moovpark.moovparkbackend.services.crm.CrmInboxService;
+import com.moovpark.moovparkbackend.services.crm.CrmRelatedService;
 import com.moovpark.moovparkbackend.services.crm.CrmTaskService;
 import com.moovpark.moovparkbackend.services.crm.CrmTaskService.LogActivity;
 import com.moovpark.moovparkbackend.services.crm.CrmTaskService.NextStep;
@@ -57,6 +58,7 @@ public class AdminCrmDailyController {
     private final CrmAgendaService agendaService;
     private final CrmAccessGuard guard;
     private final CrmInboxService inboxService;
+    private final CrmRelatedService relatedService;
 
     public record PatchTaskRequest(@Size(max = 255) String title, LocalDateTime dueAt, CrmTaskType type) {
     }
@@ -170,6 +172,23 @@ public class AdminCrmDailyController {
         guard.requireVisibleMessage(messageId, user);
         inboxService.reopen(messageId, user);
         return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "[CRM] Việc mở, ghi chú và thư gần đây của một khách")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/contacts/{id}/related")
+    public com.moovpark.moovparkbackend.dto.response.CrmDailyResponses.Related related(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        guard.requireVisible(id, user);
+        return relatedService.related(id);
+    }
+
+    @Operation(summary = "[CRM] Khách trùng theo email hoặc SĐT (chỉ khách tôi xem được)")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/contacts/duplicates")
+    public java.util.List<com.moovpark.moovparkbackend.dto.response.CrmDailyResponses.DuplicateMatch> duplicates(
+            @AuthenticationPrincipal User user, @RequestParam(required = false) String email,
+            @RequestParam(required = false) String phone, @RequestParam(required = false) String country) {
+        return relatedService.duplicates(guard.scopeOf(user), email, phone, country);
     }
 
     @Operation(summary = "[CRM] Số liệu cho badge menu và thanh đầu trang (một câu SQL)")

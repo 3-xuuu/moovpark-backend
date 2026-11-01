@@ -34,6 +34,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 /** Ghi chú, việc cần làm và dòng thời gian của một khách. */
 @Service
@@ -144,6 +145,15 @@ public class CrmActivityService {
      */
     @Transactional(readOnly = true)
     public PageResult<TimelineItem> timeline(Integer contactId, int page, int size) {
+        return timeline(contactId, page, size, null);
+    }
+
+    /**
+     * Như trên, lọc theo loại: {@code kinds} gồm MESSAGE, NOTE, STAGE, TASK (rỗng hoặc null = tất cả). Nguồn không được chọn
+     * không bị đọc, nên lọc "chỉ thư" cũng nhẹ như lọc ít nguồn.
+     */
+    @Transactional(readOnly = true)
+    public PageResult<TimelineItem> timeline(Integer contactId, int page, int size, Set<String> kinds) {
         contactService.require(contactId);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
@@ -153,23 +163,24 @@ public class CrmActivityService {
         Sort byId = Sort.by(Sort.Direction.DESC, "id");
         List<TimelineItem> items = new ArrayList<>();
 
-        var messages = messageRepository.findTimelinePage(contactId, PageRequest.of(0, window));
+        var messages = wants(kinds, "MESSAGE") ? messageRepository.findTimelinePage(contactId, PageRequest.of(0, window))
+                : org.springframework.data.domain.Page.<CrmMessage>empty();
         for (CrmMessage m : messages) {
             boolean incoming = m.getDirection() == CrmMessageDirection.IN;
             items.add(new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
                     m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
                     incoming ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId()));
         }
-        var notes = noteRepository.findByContactId(contactId,
+        var notes = !wants(kinds, "NOTE") ? org.springframework.data.domain.Page.<CrmNote>empty() : noteRepository.findByContactId(contactId,
                 PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "occurredAt").and(byId)));
         notes.forEach(n -> items.add(new TimelineItem("NOTE", n.getOccurredAt(), n.getType().name(), n.getContent(),
                 n.getAuthorUserId(), null, null)));
-        var stages = stageEventRepository.findByContactId(contactId,
+        var stages = !wants(kinds, "STAGE") ? org.springframework.data.domain.Page.<com.moovpark.moovparkbackend.models.CrmStageEvent>empty() : stageEventRepository.findByContactId(contactId,
                 PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "createdAt").and(byId)));
         stages.forEach(e -> items.add(new TimelineItem("STAGE", e.getCreatedAt(),
                 (e.getFromStage() == null ? "—" : e.getFromStage().name()) + " → " + e.getToStage().name(),
                 null, e.getActorUserId(), null, null)));
-        var tasks = taskRepository.findByContactId(contactId,
+        var tasks = !wants(kinds, "TASK") ? org.springframework.data.domain.Page.<CrmTask>empty() : taskRepository.findByContactId(contactId,
                 PageRequest.of(0, window, Sort.by(Sort.Direction.DESC, "dueAt").and(byId)));
         tasks.forEach(t -> items.add(new TimelineItem("TASK", t.getDueAt(), t.getTitle(), null, t.getAssigneeUserId(),
                 t.getDoneAt() == null ? "OPEN" : "DONE", null)));
@@ -202,6 +213,10 @@ public class CrmActivityService {
         String text = m.getTextBody() != null && !m.getTextBody().isBlank()
                 ? m.getTextBody() : EmailLayout.toPlainText(m.getHtml());
         return text.length() <= TIMELINE_DETAIL_MAX ? text : text.substring(0, TIMELINE_DETAIL_MAX) + "…";
+    }
+
+    private static boolean wants(Set<String> kinds, String kind) {
+        return kinds == null || kinds.isEmpty() || kinds.contains(kind);
     }
 
     private NoteView toView(CrmNote n) {

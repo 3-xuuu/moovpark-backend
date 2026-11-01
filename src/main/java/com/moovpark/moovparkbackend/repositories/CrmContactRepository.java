@@ -54,6 +54,8 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
             """)
     int touchActivity(@Param("id") Integer id, @Param("at") LocalDateTime at, @Param("now") LocalDateTime now);
 
+    List<CrmContact> findByPhoneHash(String phoneHash);
+
     /** Khách vừa trả lời bằng thư thật: ghi lần trả lời cuối và đẩy mốc hoạt động tới (không bao giờ lùi). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

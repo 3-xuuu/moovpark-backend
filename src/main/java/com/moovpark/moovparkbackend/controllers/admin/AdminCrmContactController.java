@@ -270,9 +270,10 @@ public class AdminCrmContactController {
             @AuthenticationPrincipal User user,
             @PathVariable Integer id,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
+            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(required = false) java.util.Set<String> kinds) {
         guard.requireVisible(id, user);
-        return ResponseEntity.ok(activityService.timeline(id, page, size));
+        return ResponseEntity.ok(activityService.timeline(id, page, size, kinds));
     }
 
     /**

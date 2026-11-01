@@ -137,6 +137,7 @@ public class CrmContactService {
             if (isBlank(c.getProvince())) c.setProvince(trimOrNull(cmd.province()));
             if (isBlank(c.getCountry())) c.setCountry(trimOrNull(cmd.country()));
             if (c.getPartnerId() == null) c.setPartnerId(cmd.partnerId());
+            c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
             applyGeo(c);
             return new UpsertOutcome(contactRepository.save(c), false);
         }
@@ -155,6 +156,7 @@ public class CrmContactService {
                 .partnerId(cmd.partnerId())
                 .consentNote(trimOrNull(cmd.consentNote()))
                 .build();
+        created.setPhoneHash(phoneHash(created.getPhone(), created.getCountry()));
         // Người điền form hay tự viết thư tới chỉ hỏi thông tin, chưa đồng ý nhận bản tin. Các nguồn còn lại là dữ liệu
         // nhân viên nhập/nhập file/đồng bộ kèm căn cứ (consentNote), giữ đúng hành vi cũ là đủ điều kiện vào chiến dịch.
         boolean askedOnly = cmd.source() == CrmSource.WEB_CONTACT || cmd.source() == CrmSource.INBOUND;
@@ -213,6 +215,7 @@ public class CrmContactService {
                 default -> throw new IllegalStateException("đã kiểm tra ở parsePatchValue: " + field);
             }
         });
+        c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
         applyGeo(c);
         return toDetail(contactRepository.save(c));
     }
@@ -631,6 +634,19 @@ public class CrmContactService {
     }
 
     /** Chỉ giữ 3 số cuối. */
+    /**
+     * HMAC của SĐT đã chuẩn hoá về dạng quốc tế theo nước của khách, để {@code 0901234567} (VN) và {@code +84 901 234 567}
+     * ra cùng một giá trị. Null nếu không có SĐT dùng được.
+     */
+    static String phoneHash(String phone, String country) {
+        if (phone == null || phone.isBlank()) return null;
+        String digits = com.moovpark.moovparkbackend.utils.PhoneCanonicalizer.toE164(phone, country)
+                .orElseGet(() -> phone.replaceAll("\\D", ""));
+        if (digits.isEmpty()) return null;
+        String hash = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.hashOrEmpty(digits);
+        return hash.isEmpty() ? null : hash;
+    }
+
     static String maskPhone(String phone) {
         if (phone == null || phone.isBlank()) return null;
         String digits = phone.replaceAll("\\D", "");
