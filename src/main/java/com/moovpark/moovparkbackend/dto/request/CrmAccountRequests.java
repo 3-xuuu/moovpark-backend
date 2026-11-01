@@ -32,7 +32,13 @@ public final class CrmAccountRequests {
             @Size(max = 40) String lostReasonCode,
             @Size(max = 500) String lostNote,
             /** Tuỳ chọn: giai đoạn client đang thấy; khác giai đoạn hiện tại thì 409 CRM_CONFLICT. */
-            CrmStage expectedStage) {}
+            CrmStage expectedStage,
+            /** Chỉ có nghĩa khi stage = WON: giá trị thực chốt, ghi đè giá trị dự kiến của deal. */
+            @DecimalMin("0") @DecimalMax("999999999999.99") BigDecimal wonValue) {
+        public ChangeDealStage(CrmStage stage, String lostReasonCode, String lostNote, CrmStage expectedStage) {
+            this(stage, lostReasonCode, lostNote, expectedStage, null);
+        }
+    }
 
     public record UpdateDeal(
             @DecimalMin("0") @DecimalMax("999999999999.99") BigDecimal value,

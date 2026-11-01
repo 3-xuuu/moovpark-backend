@@ -41,6 +41,11 @@ public class CrmDeal {
     @Column(name = "primary_contact_id")
     private Integer primaryContactId;
 
+    /** Chỉ để JOIN trong Specification (hoạt động cuối và hẹn liên hệ lại của khách chính). Ghi bằng {@link #primaryContactId}. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "primary_contact_id", insertable = false, updatable = false)
+    private CrmContact primaryContact;
+
     @Column(name = "owner_user_id")
     private Integer ownerUserId;
 

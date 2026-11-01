@@ -12,6 +12,10 @@ public interface CrmTaskRepository extends JpaRepository<CrmTask, Integer> {
     org.springframework.data.domain.Slice<CrmTask> findByContactIdAndDueAtLessThanEqual(
             Integer contactId, java.time.LocalDateTime before, Pageable pageable);
 
+    /** [contactId, hạn sớm nhất] của việc còn mở, cho một lô khách (bảng deal): một câu cho cả trang. */
+    @org.springframework.data.jpa.repository.Query("SELECT t.contactId, MIN(t.dueAt) FROM CrmTask t WHERE t.contactId IN :ids AND t.doneAt IS NULL GROUP BY t.contactId")
+    java.util.List<Object[]> earliestOpenDueByContact(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Integer> ids);
+
     /** Việc còn mở của khách, hạn sớm nhất trước (khối Focus). */
     java.util.List<CrmTask> findByContactIdAndDoneAtIsNullOrderByDueAtAsc(Integer contactId, Pageable pageable);
 

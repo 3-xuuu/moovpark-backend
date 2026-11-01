@@ -172,6 +172,11 @@ public class CrmDealService {
         } else {
             fresh = dealRepository.findById(dealId).orElseThrow();
         }
+        if (request.stage() == CrmStage.WON && request.wonValue() != null && fresh.getStage() == CrmStage.WON) {
+            // Giá trị thực chốt thay giá trị dự kiến: báo cáo doanh thu đọc số này.
+            fresh.setValue(request.wonValue());
+            dealRepository.save(fresh);
+        }
         if (fresh.getPrimaryContactId() != null) mirrorToContact(fresh.getPrimaryContactId(), fresh);
         return detail(fresh);
     }
