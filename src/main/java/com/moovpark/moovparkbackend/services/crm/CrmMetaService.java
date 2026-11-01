@@ -86,11 +86,11 @@ public class CrmMetaService {
         // Phase L: nhận / từ chối / chuyển lead, Điều phối lead, chuông thông báo (APP_CRM_LEADS_ENABLED).
         f.put("leads", leadConfig.enabled());
         // Chưa có: bật khi phase tương ứng xong.
-        // Phase 2: backend đã xong cả bốn; web bật từng cờ khi màn hình tương ứng xong (hiện chỉ Hôm nay và log nhanh).
-        for (String ready : List.of("today", "quickLog")) {
+        // Phase 2: Hôm nay, log nhanh, Hộp thư, soạn thư (hoàn tác, hẹn giờ, trả lời trong luồng).
+        for (String ready : List.of("today", "quickLog", "inbox", "composer")) {
             f.put(ready, true);
         }
-        for (String later : List.of("inbox", "composer", "contactRecord", "pipelineV2",
+        for (String later : List.of("contactRecord", "pipelineV2",
                 "contactsTableV2", "templatesV2", "campaignsV2", "reports", "sequences", "export")) {
             f.put(later, false);
         }
