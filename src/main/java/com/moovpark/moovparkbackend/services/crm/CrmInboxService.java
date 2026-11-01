@@ -104,7 +104,7 @@ public class CrmInboxService {
         List<InboxRow> items = jdbc.query("SELECT m.channel, m.id, m.contact_id, c.center_name, c.contact_name, m.subject, "
                         + "left(regexp_replace(COALESCE(m.text_body, ''), '\\s+', ' ', 'g'), " + SNIPPET_MAX + ") AS snippet, "
                         + "COALESCE(m.sent_at, m.created_at) AS received_at, m.read_at, m.done_at, c.owner_user_id, "
-                        + "EXISTS (SELECT 1 FROM crm_contact_tags g WHERE g.contact_id = c.id AND g.tag = '" + CrmInboundService.UNVERIFIED_TAG + "') AS unverified"
+                        + "EXISTS (SELECT 1 FROM crm_contact_tags g WHERE g.contact_id = c.id AND g.tag IN ('" + CrmInboundService.UNVERIFIED_TAG + "', '" + CrmZaloInboundService.UNVERIFIED_TAG + "')) AS unverified"
                         + from + where + " ORDER BY COALESCE(m.sent_at, m.created_at) DESC, m.id DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new InboxRow(rs.getString("channel"), rs.getInt("id"), rs.getInt("contact_id"), rs.getString("center_name"), rs.getString("contact_name"),
                         rs.getString("subject"), rs.getString("snippet"), rs.getTimestamp("received_at").toLocalDateTime(),

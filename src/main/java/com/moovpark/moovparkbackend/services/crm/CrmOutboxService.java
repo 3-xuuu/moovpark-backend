@@ -280,6 +280,12 @@ public class CrmOutboxService {
             ZaloPrepared prepared = tx.execute(s -> {
                 CrmMessage m = messageRepository.findById(id).orElseThrow();
                 if (m.getStatus() != CrmMessageStatus.QUEUED) return null;
+                if (m.getProviderId() != null) {
+                    // Tin đã được Zalo nhận ở lần trước nhưng lúc ghi SENT bị lỗi: chỉ ghi nốt, TUYỆT ĐỐI không gửi lại
+                    // (Zalo không có khoá chống trùng, gửi lại là khách nhận hai tin).
+                    markSent(id, m.getProviderId());
+                    return null;
+                }
                 CrmContact c = contactService.require(m.getContactId());
                 if (c.getErasedAt() != null || c.getZaloUserId() == null) {
                     fail(m, FailureCode.SUPPRESSED, "Khách đã xoá dữ liệu hoặc không còn liên kết Zalo");
@@ -295,11 +301,21 @@ public class CrmOutboxService {
             });
             if (prepared == null) return Outcome.SKIPPED;
             var result = zaloGateway.sendText(prepared.zaloUserId(), prepared.text());
-            tx.executeWithoutResult(s -> markSent(id, result.messageId()));
+            String providerId = result.messageId() == null || result.messageId().isBlank() ? "zalo-sent" : result.messageId();
+            // Ghi dấu "đã gửi" NGAY, độc lập với phần còn lại: nếu markSent bên dưới lỗi, lần sau thấy providerId và chỉ ghi nốt.
+            tx.executeWithoutResult(s -> messageRepository.recordProviderId(id, providerId));
+            try {
+                tx.executeWithoutResult(s -> markSent(id, providerId));
+            } catch (RuntimeException ex) {
+                // Tin ĐÃ đi. Không đi qua recordFailure (thử lại = gửi lần hai); để QUEUED có providerId, lần chạy sau ghi nốt.
+                log.error("[CRM-ZALO] tin {} đã gửi nhưng ghi trạng thái lỗi: {}", id, ex.getClass().getSimpleName());
+            }
             return Outcome.SENT;
         } catch (com.moovpark.moovparkbackend.integration.zalo.ZaloGatewayException ex) {
             recordFailure(id, ex.getMessage(), ex.isRetryable());
-            return ex.isRetryable() ? Outcome.PROVIDER_TROUBLE : Outcome.SKIPPED;
+            // SKIPPED chứ không phải PROVIDER_TROUBLE: recordFailure đã đặt backoff cho tin này; coi sự cố Zalo là sự cố nhà
+            // cung cấp thì drainPriority dừng cả lượt và giữ lại mọi thư email đến hạn dù Resend vẫn khoẻ.
+            return Outcome.SKIPPED;
         } catch (RuntimeException ex) {
             recordFailure(id, "Lỗi không lường trước: " + ex.getClass().getSimpleName(), true);
             log.debug("[CRM-ZALO] chi tiết lỗi tin {}", id, ex);

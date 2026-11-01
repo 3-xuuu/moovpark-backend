@@ -57,6 +57,7 @@ class CrmZaloIT extends CrmScopeTestSupport {
     @Autowired ZaloTokenService tokenService;
     @Autowired ZaloTokenRepository tokenRepository;
     @Autowired CrmMessageRepository messageRepository;
+    @Autowired CrmInboxService inboxService;
 
     private static String event(String name, String senderId, String msgId, String text) {
         return "{\"app_id\":\"a\",\"event_name\":\"" + name + "\",\"timestamp\":\"" + System.currentTimeMillis()
@@ -215,6 +216,66 @@ class CrmZaloIT extends CrmScopeTestSupport {
 
         assertEquals("CRM_CONTACT_NO_EMAIL", assertThrows(BusinessException.class, () -> messageService.queueOneToOne(contact,
                 new com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage(null, "Chào", "Nội dung"), rep.getId())).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Tin đã được Zalo nhận (có providerId) nhưng chưa ghi SENT chỉ được ghi nốt, không gửi lại lần hai")
+    void alreadySentMessageIsNeverResent() throws Exception {
+        User rep = user("Rep", UserRole.SYSTEM_SALES);
+        String id = zid();
+        receive(event("user_send_text", id, "m-" + uid(), "chào"));
+        Integer contact = byZalo(id).getId();
+        var queued = messageService.queueZalo(contact, "đã đi rồi", null, null, rep.getId());
+        jdbc.update("UPDATE crm_messages SET next_attempt_at = NULL, provider_id = 'zmsg-da-di' WHERE id = ?", queued.messageId());
+
+        outboxService.processOutbox();
+
+        assertEquals(CrmMessageStatus.SENT, messageRepository.findById(queued.messageId()).orElseThrow().getStatus());
+        verify(zaloGateway, never()).sendText(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Gắn id Zalo của một khách lạ vào khách thật: id, tin và việc chuyển sang khách thật, khách lạ hết giữ id")
+    void linkAdoptsStrangerHistory() throws Exception {
+        User rep = user("Rep", UserRole.SYSTEM_SALES);
+        String id = zid();
+        receive(event("user_send_text", id, "m-" + uid(), "tôi là khách cũ"));
+        Integer stranger = byZalo(id).getId();
+        setOwner(stranger, rep.getId());
+        Integer real = contactService.create(new CreateContact("zl-" + uid() + "@example.com", "TT", "Lan", null, null, "VN", "test")).id();
+
+        zaloService.link(real, id, rep.getId());
+
+        assertEquals(real, byZalo(id).getId());
+        assertNull(contactRepository.findById(stranger).orElseThrow().getZaloUserId());
+        assertEquals(1L, messageRepository.findAll().stream().filter(x -> x.getContactId().equals(real) && "ZALO".equals(x.getChannel())).count());
+        assertEquals(0L, messageRepository.findAll().stream().filter(x -> x.getContactId().equals(stranger) && "ZALO".equals(x.getChannel())).count());
+    }
+
+    @Test
+    @DisplayName("Hộp thư đánh dấu người lạ Zalo là chưa xác minh")
+    void zaloStrangerIsUnverifiedInInbox() throws Exception {
+        User rep = user("Rep", UserRole.SYSTEM_SALES);
+        String id = zid();
+        receive(event("user_send_text", id, "m-" + uid(), "chào"));
+        setOwner(byZalo(id).getId(), rep.getId());
+
+        var rows = inboxService.list(rep, guard.scopeOf(rep), "mine", null, "open", 0, 20).items();
+
+        assertEquals(1, rows.size());
+        assertTrue(rows.get(0).unverified());
+        assertEquals("ZALO", rows.get(0).channel());
+    }
+
+    @Test
+    @DisplayName("Đặt token mới tính lại hạn refresh; markStale ép lần dùng sau làm mới")
+    void storeResetsRefreshExpiryAndMarkStaleForcesRefresh() {
+        tokenService.store("a1-" + uid(), "r1", 3600, null);
+        assertNotNull(tokenService.status().refreshExpiresAt());
+
+        tokenService.markStale();
+        when(oauthClient.refresh("r1")).thenReturn(new ZaloOAuthClient.Tokens("a2", "r2", Instant.now().plusSeconds(3600), null));
+        assertEquals("a2", tokenService.accessToken());
     }
 
     @Test

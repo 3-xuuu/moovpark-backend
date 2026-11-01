@@ -36,6 +36,18 @@ public class ZaloTokenService {
     // ObjectProvider: bản HTTP chỉ tồn tại khi app.crm.zalo.provider=zalo; chế độ log không cần (và không có) client OAuth.
     private final ObjectProvider<ZaloOAuthClient> oauthClient;
 
+    @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.refresh-valid-days:90}")
+    private long refreshValidDays;
+
+    /** Zalo báo token hỏng: coi access token là hết hạn để lần gọi sau làm mới ngay. */
+    @Transactional
+    public void markStale() {
+        repository.findForRefresh().ifPresent(t -> {
+            t.setAccessExpiresAt(LocalDateTime.now().minusSeconds(1));
+            repository.saveAndFlush(t);
+        });
+    }
+
     /** Lưu cặp token ban đầu (admin dán từ Zalo) hoặc thay cặp token. */
     @Transactional
     public Status store(String accessToken, String refreshToken, long expiresInSeconds, Integer actorUserId) {
@@ -44,6 +56,8 @@ public class ZaloTokenService {
         token.setAccessToken(accessToken.trim());
         token.setRefreshToken(refreshToken.trim());
         token.setAccessExpiresAt(LocalDateTime.now().plusSeconds(expiresInSeconds));
+        // Cặp token mới thì hạn refresh cũng tính lại (không giữ ngày cũ, nếu không thẻ trạng thái báo sai hạn).
+        token.setRefreshExpiresAt(LocalDateTime.now().plusDays(refreshValidDays));
         token.setUpdatedAt(LocalDateTime.now());
         token.setUpdatedBy(actorUserId);
         return status(repository.saveAndFlush(token));

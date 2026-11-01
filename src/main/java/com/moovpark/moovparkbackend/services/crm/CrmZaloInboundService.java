@@ -65,6 +65,8 @@ public class CrmZaloInboundService {
             return Outcome.DUPLICATE;
         }
         CrmContact contact = contactRepository.findByZaloUserId(zaloUserId).orElseGet(() -> createStranger(zaloUserId));
+        // Phòng thủ: xoá GDPR luôn xoá zalo_user_id nên khách đã xoá không khớp được ở trên. Người đã xoá mà nhắn lại sẽ thành khách
+        // MỚI (họ chủ động liên hệ lại); cố ý không giữ mã băm id Zalo để chặn, vì đó vẫn là định danh của người đã yêu cầu xoá.
         if (contact.getErasedAt() != null) {
             return Outcome.IGNORED;
         }

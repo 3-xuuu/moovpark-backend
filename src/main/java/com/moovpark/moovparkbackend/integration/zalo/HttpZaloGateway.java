@@ -32,16 +32,20 @@ public class HttpZaloGateway implements ZaloGateway {
 
     private final RestClient client;
     private final ZaloTokenService tokens;
+    private final java.util.Set<Integer> tokenErrorCodes;
 
     public HttpZaloGateway(ZaloTokenService tokens,
                            @Value("${app.crm.zalo.api-base-url:https://openapi.zalo.me}") String baseUrl,
                            @Value("${app.crm.zalo.connect-timeout-ms:5000}") long connectTimeoutMs,
-                           @Value("${app.crm.zalo.read-timeout-ms:20000}") long readTimeoutMs) {
+                           @Value("${app.crm.zalo.read-timeout-ms:20000}") long readTimeoutMs,
+                           // Mã lỗi nghĩa là "token sai/hết hạn". CHƯA kiểm với tài liệu Zalo: giá trị mặc định là phỏng đoán từ mã cộng đồng.
+                           @Value("${app.crm.zalo.token-error-codes:-216,-124}") java.util.List<Integer> tokenErrorCodes) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
         factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
         this.tokens = tokens;
+        this.tokenErrorCodes = java.util.Set.copyOf(tokenErrorCodes);
     }
 
     @Override
@@ -56,6 +60,11 @@ public class HttpZaloGateway implements ZaloGateway {
             int error = response == null ? -1 : response.path("error").asInt(-1);
             if (error != 0) {
                 log.warn("[CRM-ZALO] Zalo trả error={}", error);
+                if (tokenErrorCodes.contains(error)) {
+                    // Token bị Zalo coi là hỏng dù ta nghĩ còn hạn: ép lần sau làm mới và cho thử lại thay vì mất tin của sales.
+                    tokens.markStale();
+                    throw new ZaloGatewayException("Token Zalo không hợp lệ (mã " + error + "), sẽ làm mới và thử lại", true);
+                }
                 throw new ZaloGatewayException("Zalo từ chối tin (mã " + error + ")", false);
             }
             return new SendResult(response.path("data").path("message_id").asText(null));

@@ -216,7 +216,9 @@ public class CrmActivityService {
     private String plainPreview(CrmMessage m) {
         String text = m.getTextBody() != null && !m.getTextBody().isBlank()
                 ? m.getTextBody() : EmailLayout.toPlainText(m.getHtml());
-        return text.length() <= TIMELINE_DETAIL_MAX ? text : text.substring(0, TIMELINE_DETAIL_MAX) + "…";
+        // Tin Zalo tối đa 2.000 ký tự: đủ ngắn để trả nguyên, nếu không khung đọc không có chỗ nào xem được phần sau.
+        int max = "ZALO".equals(m.getChannel()) ? 2_000 : TIMELINE_DETAIL_MAX;
+        return text.length() <= max ? text : text.substring(0, max) + "…";
     }
 
     private static boolean wants(Set<String> kinds, String kind) {

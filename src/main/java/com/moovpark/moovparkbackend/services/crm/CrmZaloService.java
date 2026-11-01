@@ -26,6 +26,7 @@ public class CrmZaloService {
     private final CrmContactRepository contactRepository;
     private final CrmAuditService auditService;
     private final ZaloTokenService tokenService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Value("${app.crm.zalo.enabled:false}")
     private boolean enabled;
@@ -50,7 +51,17 @@ public class CrmZaloService {
         if (id != null) {
             var other = contactRepository.findByZaloUserId(id);
             if (other.isPresent() && !other.get().getId().equals(contactId)) {
-                throw new ConflictException("CRM_ZALO_ID_TAKEN", "Id Zalo này đã được gắn cho một khách khác");
+                CrmContact holder = other.get();
+                if (holder.getEmail() == null || !holder.getEmail().endsWith("@zalo.invalid")) {
+                    throw new ConflictException("CRM_ZALO_ID_TAKEN", "Id Zalo này đã được gắn cho một khách khác");
+                }
+                // Người nhắn Zalo trước khi được liên kết đã thành "khách lạ" giữ id. Sales biết khách thật là ai: chuyển id, tin
+                // và việc trả lời của khách lạ sang khách thật (không có đường nào khác để nối, id là duy nhất).
+                holder.setZaloUserId(null);
+                contactRepository.saveAndFlush(holder);
+                jdbc.update("UPDATE crm_messages SET contact_id = ? WHERE contact_id = ? AND channel = 'ZALO'", contactId, holder.getId());
+                jdbc.update("UPDATE crm_tasks SET contact_id = ? WHERE contact_id = ? AND source = 'REPLY' AND type = 'ZALO'", contactId, holder.getId());
+                auditService.record(CrmAuditService.ZALO_LINK, actorUserId, holder.getId(), null, Map.of("movedTo", contactId));
             }
         }
         contact.setZaloUserId(id);

@@ -106,6 +106,11 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     long countByStatus(CrmMessageStatus status);
 
+    /** Ghi id nhà cung cấp ngay sau khi tin đi (xem outbox Zalo): dấu hiệu "đã gửi, chỉ còn ghi trạng thái". */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.providerId = :providerId WHERE m.id = :id AND m.providerId IS NULL")
+    int recordProviderId(@Param("id") Integer id, @Param("providerId") String providerId);
+
     /** Lúc tin Zalo đến gần nhất của khách: mốc mở cửa sổ trả lời. Null nếu chưa có tin nào. */
     @Query("""
             SELECT MAX(COALESCE(m.sentAt, m.createdAt)) FROM CrmMessage m
