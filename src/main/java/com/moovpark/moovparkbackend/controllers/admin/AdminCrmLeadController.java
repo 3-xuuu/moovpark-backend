@@ -61,6 +61,10 @@ public class AdminCrmLeadController {
     public record ReadRequest(List<Long> ids) {
     }
 
+    public record BulkAssignRequest(@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 100) List<Integer> contactIds,
+                                    @NotNull Integer toUserId) {
+    }
+
     @Operation(summary = "[SALES] Nhận lead được giao")
     @PreAuthorize(CrmAccess.SALES)
     @PostMapping("/contacts/{id}/accept")
@@ -92,6 +96,14 @@ public class AdminCrmLeadController {
                                             @Valid @RequestBody AssignRequest request) {
         guard.requireWritable(id, user);
         return ResponseEntity.ok(assignmentService.assign(id, user, guard.scopeOf(user), request.toUserId()));
+    }
+
+    @Operation(summary = "[GĐ] Giao nhiều lead (tối đa 100) cho một sales; một lead sai quyền thì cả lô không đổi")
+    @PreAuthorize(CrmAccess.SALES)
+    @PostMapping("/leads/assign-bulk")
+    public ResponseEntity<List<LeadState>> assignBulk(@AuthenticationPrincipal User user, @Valid @RequestBody BulkAssignRequest request) {
+        guard.requireAllVisible(request.contactIds(), user);
+        return ResponseEntity.ok(assignmentService.assignAll(request.contactIds(), user, guard.scopeOf(user), request.toUserId()));
     }
 
     @Operation(summary = "[GĐ] Thu hồi lead về kho chưa gán của nước")

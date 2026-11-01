@@ -271,6 +271,25 @@ public class CrmAssignmentService {
         return offerByActor(contact, toUserId, actor);
     }
 
+    /**
+     * Giao nhiều lead cho một sales trong MỘT transaction: một lead sai quyền hoặc sai vùng thì ném lỗi và cả lô quay lại,
+     * để giám đốc không phải đoán lead nào đã đi. Lead đã thuộc đúng người đó thì bỏ qua.
+     */
+    @Transactional
+    public List<LeadState> assignAll(List<Integer> contactIds, User actor, CrmScope scope, Integer toUserId) {
+        requireEnabled();
+        List<LeadState> out = new java.util.ArrayList<>();
+        for (Integer id : new LinkedHashSet<>(contactIds)) {
+            CrmContact contact = requireContact(id);
+            if (toUserId.equals(contact.getOwnerUserId())) {
+                out.add(state(contact));
+                continue;
+            }
+            out.add(assign(id, actor, scope, toUserId));
+        }
+        return out;
+    }
+
     /** Thu hồi: lead về kho chưa gán của nước (huỷ lần gán đang chờ nếu có). Chỉ giám đốc nước hoặc HQ. */
     @Transactional
     public LeadState reclaim(Integer contactId, User actor, CrmScope scope) {
