@@ -271,10 +271,12 @@ class RevenueLedgerSchemaIT {
                 .sourceType(type)
                 .sourceRefId(2)
                 .grossAmount(amount)
+                .cashMovementAmount(amount)
                 .commissionRate(new BigDecimal("0.0700"))
                 .zoneNet(amount.subtract(rootCut))
                 .complexNet(rootCut)
                 .custodianNodeId(custodian)
+                .currencyCode("VND")
                 .build());
     }
 
@@ -287,6 +289,7 @@ class RevenueLedgerSchemaIT {
                 .sourceType(type)
                 .sourceRefId(1)
                 .grossAmount(amount)
+                .cashMovementAmount(amount)
                 .commissionRate(BigDecimal.ZERO)
                 .zoneNet(zone != null ? amount : BigDecimal.ZERO)
                 .complexNet(zone != null ? BigDecimal.ZERO : amount)
