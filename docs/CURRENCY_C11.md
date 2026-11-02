@@ -114,6 +114,21 @@ Tiêu chí triển khai và bằng chứng độc lập nằm ở
 [spec C11](../.specs/features/currency-snapshots/spec.md) và
 [báo cáo kiểm chứng](../.specs/features/currency-snapshots/validation.md).
 
+## Phần 2b — Nhóm currency additive, không quy đổi FX
+
+`GET /api/partner/revenue/currency-groups?from=YYYY-MM-DD&to=YYYY-MM-DD` trả
+`from`, `to`, `scope`, `tenantId`, `tenantName`, `groups`. Mỗi group gồm
+`currencyCode`, `grossTotal`, `netTotal`, `entryCount`, `reviewRequired`.
+
+- Không quy đổi tỷ giá và không cộng chéo currency.
+- `currencyCode = null` là group riêng, `reviewRequired = true`.
+- Label không đúng ba chữ ASCII hoa cũng `reviewRequired = true`.
+- Complex dùng `complexNet`; Zone dùng `zoneNet`.
+- Endpoint cũ `/summary` giữ nguyên và vẫn trả lỗi
+  `REVENUE_CURRENCY_REVIEW_REQUIRED` khi kỳ có nhiều currency hoặc NULL.
+- Frontend Doanh thu gọi endpoint này khi gặp lỗi trên và hiển thị bảng nhóm
+  currency, không hiển thị số 0 thay cho chứng cứ thiếu.
+
 ## Phần 2 — Guard cho summary một tiền tệ
 
 `GET /api/partner/revenue/summary?from=YYYY-MM-DD&to=YYYY-MM-DD` đọc các nhóm
