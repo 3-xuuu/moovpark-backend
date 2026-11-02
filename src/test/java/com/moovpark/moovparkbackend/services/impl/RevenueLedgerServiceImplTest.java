@@ -270,6 +270,48 @@ class RevenueLedgerServiceImplTest {
         assertThat(reversal.getZoneNet()).isEqualByComparingTo("-277500");
     }
 
+    @Test
+    void mixedCurrencyGroupsKeepEachCurrencyAndNullEvidenceSeparate() {
+        when(ledgerRepository.currencyTotalsComplex(ROOT_ID,
+                LocalDateTime.of(2026, 9, 1, 0, 0), LocalDateTime.of(2026, 9, 30, 23, 59, 59, 999_999_999)))
+                .thenReturn(List.of(
+                        new Object[]{"USD", new BigDecimal("60"), new BigDecimal("60"), 1L},
+                        new Object[]{null, new BigDecimal("-5"), new BigDecimal("-5"), 1L},
+                        new Object[]{"vnd", new BigDecimal("7"), new BigDecimal("7"), 1L}));
+
+        var result = service.getCurrencyGroupsForPartner(ROOT_ID,
+                java.time.LocalDate.of(2026, 9, 1), java.time.LocalDate.of(2026, 9, 30));
+
+        assertThat(result.scope()).isEqualTo("COMPLEX");
+        assertThat(result.groups()).hasSize(3);
+        assertThat(result.groups().get(0).currencyCode()).isEqualTo("USD");
+        assertThat(result.groups().get(0).reviewRequired()).isFalse();
+        assertThat(result.groups().get(1).currencyCode()).isNull();
+        assertThat(result.groups().get(1).reviewRequired()).isTrue();
+        assertThat(result.groups().get(1).grossTotal()).isEqualByComparingTo("-5");
+        assertThat(result.groups().get(2).currencyCode()).isEqualTo("vnd");
+        assertThat(result.groups().get(2).reviewRequired()).isTrue();
+    }
+
+    @Test
+    void zoneCurrencyGroupsUseZoneNetAndDoNotConvert() {
+        when(ledgerRepository.currencyTotalsZone(BRANCH_ID,
+                LocalDateTime.of(2026, 9, 1, 0, 0), LocalDateTime.of(2026, 9, 30, 23, 59, 59, 999_999_999)))
+                .thenReturn(List.<Object[]>of(new Object[]{"VND", new BigDecimal("300000"), new BigDecimal("277500"), 2L}));
+
+        var result = service.getCurrencyGroupsForPartner(BRANCH_ID,
+                java.time.LocalDate.of(2026, 9, 1), java.time.LocalDate.of(2026, 9, 30));
+
+        assertThat(result.scope()).isEqualTo("ZONE");
+        assertThat(result.groups()).singleElement().satisfies(group -> {
+            assertThat(group.currencyCode()).isEqualTo("VND");
+            assertThat(group.grossTotal()).isEqualByComparingTo("300000");
+            assertThat(group.netTotal()).isEqualByComparingTo("277500");
+            assertThat(group.entryCount()).isEqualTo(2);
+            assertThat(group.reviewRequired()).isFalse();
+        });
+    }
+
     private RevenueLedger savedEntry() {
         ArgumentCaptor<RevenueLedger> captor = ArgumentCaptor.forClass(RevenueLedger.class);
         verify(ledgerRepository).save(captor.capture());

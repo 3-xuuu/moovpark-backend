@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.DailyPoint;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerBreakdown;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueCurrencyGroup;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueCurrencyGroups;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueSummary;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.SourceBreakdown;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -810,6 +812,35 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 isZone ? buildZoneCustody(partner, fromDt, toDt) : buildComplexCustody(partner, fromDt, toDt),
                 isZone ? List.of() : buildRootOwnSales(partner, fromDt, toDt)
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public PartnerRevenueCurrencyGroups getCurrencyGroupsForPartner(Integer partnerId, LocalDate from, LocalDate to) {
+        if (partnerId == null) throw new BusinessException("partnerId is required");
+        if (from == null || to == null || from.isAfter(to)) {
+            throw new BusinessException("Invalid date range: from=" + from + ", to=" + to);
+        }
+        var partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new BusinessException("Partner not found: " + partnerId));
+        LocalDateTime fromDt = from.atStartOfDay();
+        LocalDateTime toDt = to.atTime(LocalTime.MAX);
+        boolean isZone = partner.getParentId() != null;
+        var rows = isZone
+                ? ledgerRepository.currencyTotalsZone(partnerId, fromDt, toDt)
+                : ledgerRepository.currencyTotalsComplex(partnerId, fromDt, toDt);
+        List<PartnerRevenueCurrencyGroup> groups = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            String currency = (String) row[0];
+            groups.add(new PartnerRevenueCurrencyGroup(currency,
+                    (BigDecimal) row[1], (BigDecimal) row[2],
+                    ((Number) row[3]).longValue(),
+                    currency == null || !currency.matches("[A-Z]{3}")));
+        }
+        return new PartnerRevenueCurrencyGroups(from, to, isZone ? "ZONE" : "COMPLEX",
+                partnerId, partner.getName(), groups);
     }
 
     /**

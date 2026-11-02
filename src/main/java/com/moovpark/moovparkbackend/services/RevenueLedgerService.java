@@ -154,4 +154,12 @@ public interface RevenueLedgerService {
      * @return summary voi breakdown + daily trend
      */
     PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to);
+
+    /**
+     * Additive multi-currency view for a chain with more than one currency.
+     * Amounts are never converted across currencies and the NULL currency stays
+     * a separate group that requires evidence review.
+     */
+    com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueCurrencyGroups
+    getCurrencyGroupsForPartner(Integer partnerId, LocalDate from, LocalDate to);
 }

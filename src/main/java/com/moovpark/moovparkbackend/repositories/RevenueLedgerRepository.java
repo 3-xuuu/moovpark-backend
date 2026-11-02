@@ -33,6 +33,27 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
     List<Object[]> currencyGroupsZone(@Param("zoneId") Integer zoneId,
             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+    /** Additive multi-currency totals; NULL and every label stay separate. */
+    @Query("""
+            SELECT r.currencyCode, SUM(r.grossAmount), SUM(r.complexNet), COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.currencyCode
+            ORDER BY r.currencyCode
+            """)
+    List<Object[]> currencyTotalsComplex(@Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query("""
+            SELECT r.currencyCode, SUM(r.grossAmount), SUM(r.zoneNet), COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.zoneId = :zoneId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.currencyCode
+            ORDER BY r.currencyCode
+            """)
+    List<Object[]> currencyTotalsZone(@Param("zoneId") Integer zoneId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     /** Keep zone and NULL currency evidence separate from frozen settlement snapshots. */
     @Query("""
             SELECT r.zoneId, r.currencyCode, COUNT(r)
