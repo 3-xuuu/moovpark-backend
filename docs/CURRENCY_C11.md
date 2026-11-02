@@ -114,6 +114,15 @@ Tiêu chí triển khai và bằng chứng độc lập nằm ở
 [spec C11](../.specs/features/currency-snapshots/spec.md) và
 [báo cáo kiểm chứng](../.specs/features/currency-snapshots/validation.md).
 
+## Phần 2d — Đọc chứng cứ V114
+
+`GET /api/admin/tenants/{rootId}/legacy-revenue-currency` chỉ đọc, role
+`SYSTEM_ADMIN`, trả số dòng ledger chưa có currency, số dòng là reversal, nhóm
+theo `source_type` và review V114 đã có (nếu có). Endpoint không gán currency,
+không sửa ledger; ghi review vẫn chỉ qua
+`scripts/postgresql/apply_legacy_revenue_currency_review.sql` sau khi có chứng
+từ.
+
 ## Phần 2c — KPI target theo currency
 
 V122 thêm `kpi_targets.currency_code` nullable, CHECK ba chữ ASCII hoa. Target
