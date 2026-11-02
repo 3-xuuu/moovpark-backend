@@ -55,7 +55,9 @@ final class SecurityRuleSnapshot {
                     "/api/partner/teachers/admin/**", "/api/admin/talent/**", "/api/partner/affiliate/**",
                     "/api/academy/admin/**", "/api/system/ai/**",
                     "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
-                    "/api/admin/tenants/*/legacy-revenue-currency"),
+                    "/api/admin/tenants/*/legacy-revenue-currency",
+                    "/api/admin/tenants/*/evidence-batches", "/api/admin/evidence-batches/**",
+                    "/api/admin/evidence-files/**", "/api/admin/evidence-links/**"),
                     of("SYSTEM_ADMIN")),
 
             // CRM email nội bộ — đứng ngay sau SYSTEM_ADMIN_ROUTES như trong SecurityConfig.

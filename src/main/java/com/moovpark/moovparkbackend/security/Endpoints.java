@@ -191,6 +191,8 @@ public class Endpoints {
             "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
             // GET is the audit view; POST applies a reviewed currency. Both stay SYSTEM_ADMIN.
             "/api/admin/tenants/*/legacy-revenue-currency",
+            "/api/admin/tenants/*/evidence-batches", "/api/admin/evidence-batches/**",
+            "/api/admin/evidence-files/**", "/api/admin/evidence-links/**",
             // Legacy partner self-service dashboard đã ẩn khỏi CENTER. Chặn API
             // trực tiếp ở SYSTEM_ADMIN boundary; cổng KOL /api/affiliate/** dùng
             // security chain riêng và không bị ảnh hưởng.

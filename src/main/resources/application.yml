@@ -137,6 +137,9 @@ application:
         expiration: 604800000         # 7 ngày (milliseconds)
 
 app:
+  # Phase 1 evidence workspace: upload is off until an operator enables it.
+  evidence:
+    upload-enabled: ${APP_EVIDENCE_UPLOAD_ENABLED:false}
   # Dia chi From cua MOI mail he thong gui di = noreply@moovpark.com.
   #   WHY tach khoi spring.mail.username (contact@moovpark.com): contact@ la HOP THU
   #   NHAN (form lien he, thong bao noi bo, booking) — co nguoi doc. Mail tu dong gui
