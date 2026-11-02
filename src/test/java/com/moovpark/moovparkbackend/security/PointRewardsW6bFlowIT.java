@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PointRewardRuleType;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.AssignmentRepository;
 import com.moovpark.moovparkbackend.repositories.AssignmentSubmissionRepository;
@@ -126,8 +127,7 @@ class PointRewardsW6bFlowIT extends RoleAuditTestSupport {
         assertEquals("POINT_TEACHER_ALLOWANCE", json(call(post("/api/app/points/teacher-rewards")
                 .content(give(mine, 1, "Thêm")), teacherUser, 400)).get("errorCode").asText());
 
-        assertEquals(20, walletRepository.findAll().stream().filter(w -> w.getOwnerId().equals(mine.getParentId()))
-                .mapToInt(w -> w.getBonusBalance()).sum());
+        assertEquals(20, bonusOfParent(mine));
         JsonNode admin = json(call(get("/api/partner/points/rewards"), s.owner(), 200));
         assertThat(admin.get("recentGrants").get(0).get("teacherName").asText()).isNotBlank();
     }
@@ -198,8 +198,9 @@ class PointRewardsW6bFlowIT extends RoleAuditTestSupport {
     }
 
     private int bonusOfParent(Student s) {
-        return walletRepository.findAll().stream().filter(w -> w.getOwnerId().equals(s.getParentId()))
-                .mapToInt(w -> w.getBonusBalance()).sum();
+        return walletRepository.findByRootPartnerIdAndOwnerTypeAndOwnerId(
+                        s.getRootTenantId(), PointWalletOwnerType.PARENT, s.getParentId())
+                .map(w -> w.getBonusBalance()).orElse(0);
     }
 
     private MvcResult call(MockHttpServletRequestBuilder request, User as, int expectedStatus) throws Exception {
