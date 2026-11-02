@@ -102,4 +102,6 @@ remain safe so that one debt cannot be collected twice.
 - [x] Two partial receipts settle one charge without mutating its original total.
 - [x] Unit and PostgreSQL integration tests cover every acceptance criterion and edge case.
 - [x] Existing full-payment behavior remains green.
+- [x] Browser trên backend + PostgreSQL thật phủ tiền mặt, chuyển khoản, replay,
+  dư nợ cũ và thu đủ. Bằng chứng: `validation.md`.
 
