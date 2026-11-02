@@ -2,7 +2,9 @@ package com.moovpark.moovparkbackend.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.models.AcademicProgram;
 import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Parent;
@@ -10,17 +12,21 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.SessionLedgerEntry;
 import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.StudentGuardian;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.EnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.LedgerEntryType;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.EnrollmentExitRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.SessionLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.repositories.StudentGuardianRepository;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.SessionLedgerService;
 import org.junit.jupiter.api.Test;
@@ -45,6 +51,9 @@ class ClassCancellationChoiceIT extends RoleAuditTestSupport {
     @Autowired RevenueLedgerService revenue;
     @Autowired EnrollmentExitRepository exits;
     @Autowired StudentClassRepository enrollments;
+    @Autowired StudentGuardianRepository guardians;
+    @Autowired AcademicProgramRepository programs;
+    @Autowired CourseRepository courses;
 
     private record Fixture(Partner root, User owner, User parent, Student student, ClassEntity clazz, MoovPassKey key) {}
 
@@ -192,6 +201,44 @@ class ClassCancellationChoiceIT extends RoleAuditTestSupport {
         assertThat(json(resolved).get(0).get("choice").asText()).isEqualTo("REFUND");
         assertThat(json(resolved).get(0).get("guardianUserId").asInt()).isEqualTo(f.parent().getId());
         assertThat(json(resolved).get(0).get("refundReference").isNull()).isTrue();
+    }
+
+    @Test
+    void secondGuardianCannotReplaceTheFirstGuardianChoice() throws Exception {
+        Fixture f = fixture("Q13Dispute");
+        AcademicProgram program = programs.save(AcademicProgram.builder()
+                .partnerId(f.root().getId()).name("Q13 program " + uid()).build());
+        Course course = courses.save(Course.builder().partnerId(f.root().getId())
+                .programId(program.getId()).title("Q13 course " + uid()).build());
+        f.clazz().setCourseId(course.getId());
+        classRepository.save(f.clazz());
+        ClassEntity destination = classOf(f.root());
+        destination.setCourseId(course.getId());
+        classRepository.save(destination);
+
+        User secondUser = parentOf(f.root());
+        Parent second = parentRepository.findAll().stream()
+                .filter(p -> secondUser.getId().equals(p.getUserId())).findFirst().orElseThrow();
+        guardians.save(StudentGuardian.builder().studentId(f.student().getId()).parentId(second.getId())
+                .relationship("Guardian").canView(true).canReceiveNotices(true).canPay(true)
+                .canPickup(false).restricted(false).build());
+
+        MvcResult cancelled = cancel(f);
+        assertThat(cancelled.getResponse().getStatus()).as(body(cancelled)).isEqualTo(200);
+
+        String refundHash = json(preview(f, f.parent(), "REFUND", null)).get("quoteHash").asText();
+        MvcResult first = choose(f, f.parent(), "REFUND", refundHash);
+        assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
+
+        String transferHash = json(preview(f, secondUser, "TRANSFER", destination.getId()))
+                .get("quoteHash").asText();
+        MvcResult conflict = choose(f, secondUser, "TRANSFER", transferHash);
+        assertThat(conflict.getResponse().getStatus()).as(body(conflict)).isEqualTo(400);
+        assertThat(body(conflict)).contains("CANCELLATION_CHOICE_EXISTS");
+
+        MvcResult replay = choose(f, secondUser, "REFUND", refundHash);
+        assertThat(replay.getResponse().getStatus()).as(body(replay)).isEqualTo(200);
+        assertThat(json(replay).get("id").asInt()).isEqualTo(json(first).get("id").asInt());
     }
 
     @Test
