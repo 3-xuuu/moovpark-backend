@@ -637,6 +637,7 @@ public class Endpoints {
 
     public static final String[] TUITION_INSTALLMENT_BALANCE_ROUTES = {
             "/api/partner/tuition-charges/*/installment-balance",
+            "/api/partner/registrations/*/installment-balance",
     };
 
     /** Payment of an approved top-up; finance permission still applies and key management stays separate. */

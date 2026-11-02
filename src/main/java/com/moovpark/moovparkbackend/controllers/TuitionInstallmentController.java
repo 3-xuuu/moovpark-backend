@@ -32,4 +32,11 @@ public class TuitionInstallmentController {
             @AuthenticationPrincipal User user) {
         return collections.balance(chargeId, user);
     }
+
+    @GetMapping("/api/partner/registrations/{registrationId}/installment-balance")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
+    public TuitionInstallmentService.Result registrationBalance(@PathVariable Integer registrationId,
+            @AuthenticationPrincipal User user) {
+        return collections.balanceForRegistration(registrationId, user);
+    }
 }

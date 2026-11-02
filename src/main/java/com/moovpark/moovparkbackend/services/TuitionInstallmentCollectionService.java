@@ -101,8 +101,15 @@ public class TuitionInstallmentCollectionService {
         callers.requireNodeInScope(ctx, charge.getPartnerId());
         finance.assertCanConfirmPayments(actor);
         BigDecimal paid = allocations.allocatedAmount(chargeId);
-        return new TuitionInstallmentService.Result(chargeId, null, BigDecimal.ZERO, paid,
+        return new TuitionInstallmentService.Result(chargeId, null, charge.getTotalAmount(), BigDecimal.ZERO, paid,
                 charge.getTotalAmount().subtract(paid), charge.getCurrencyCode(), charge.getStatus());
+    }
+
+    @Transactional(readOnly = true)
+    public TuitionInstallmentService.Result balanceForRegistration(Integer registrationId, User actor) {
+        var charge = charges.findFirstByRegistrationRequestIdOrderByCreatedAtDesc(registrationId)
+                .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
+        return balance(charge.getId(), actor);
     }
 
     private static void validate(Request request, String reference) {

@@ -79,13 +79,16 @@ class TuitionInstallmentCollectionIT extends RoleAuditTestSupport {
                 {"amount":30000,"paymentMethod":"CASH","idempotencyKey":"cash-1"}
                 """);
         assertThat(first.getResponse().getStatus()).as(body(first)).isEqualTo(200);
+        assertThat(json(first).get("totalAmount").decimalValue()).isEqualByComparingTo("100000");
         assertThat(json(first).get("paidAmount").decimalValue()).isEqualByComparingTo("30000");
         assertThat(json(first).get("outstandingAmount").decimalValue()).isEqualByComparingTo("70000");
         assertThat(json(first).get("status").asText()).isEqualTo("DUE");
 
-        MvcResult balance = mockMvc.perform(get("/api/partner/tuition-charges/" + f.charge().getId() + "/installment-balance")
+        MvcResult balance = mockMvc.perform(get("/api/partner/registrations/" + f.charge().getRegistrationRequestId() + "/installment-balance")
                 .header("Authorization", bearer(f.owner()))).andReturn();
         assertThat(balance.getResponse().getStatus()).as(body(balance)).isEqualTo(200);
+        assertThat(json(balance).get("chargeId").asInt()).isEqualTo(f.charge().getId());
+        assertThat(json(balance).get("totalAmount").decimalValue()).isEqualByComparingTo("100000");
         assertThat(json(balance).get("outstandingAmount").decimalValue()).isEqualByComparingTo("70000");
 
         MvcResult second = collect(f, f.owner(), """
@@ -144,13 +147,29 @@ class TuitionInstallmentCollectionIT extends RoleAuditTestSupport {
         User parent = parentOf(f.root());
         User otherOwner = userRepository.findById(rootCenter("Other" + uid()).getUserId()).orElseThrow();
         String path = "/api/partner/tuition-charges/" + f.charge().getId();
+        String registrationPath = "/api/partner/registrations/"
+                + f.charge().getRegistrationRequestId() + "/installment-balance";
 
         assertThat(mockMvc.perform(get(path + "/installment-balance").header("Authorization", bearer(parent)))
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
+        assertThat(mockMvc.perform(get(registrationPath).header("Authorization", bearer(parent)))
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
+        assertThat(mockMvc.perform(get(registrationPath).header("Authorization", bearer(otherOwner)))
                 .andReturn().getResponse().getStatus()).isEqualTo(403);
         MvcResult crossTenant = collect(f, otherOwner,
                 "{\"amount\":30000,\"paymentMethod\":\"CASH\",\"idempotencyKey\":\"scope-1\"}");
         assertThat(crossTenant.getResponse().getStatus()).as(body(crossTenant)).isEqualTo(403);
         assertThat(allocations.findByChargeIdOrderById(f.charge().getId())).isEmpty();
+    }
+
+    @Test
+    void registrationBalanceRejectsRegistrationWithoutCharge() throws Exception {
+        Fixture f = fixture(false);
+        MvcResult missing = mockMvc.perform(get("/api/partner/registrations/"
+                        + (f.charge().getRegistrationRequestId() + 1_000_000) + "/installment-balance")
+                .header("Authorization", bearer(f.owner()))).andReturn();
+        assertThat(missing.getResponse().getStatus()).as(body(missing)).isEqualTo(400);
+        assertThat(body(missing)).contains("TUITION_INSTALLMENT_CHARGE_NOT_FOUND");
     }
 
     @Test

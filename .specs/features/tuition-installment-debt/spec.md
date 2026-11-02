@@ -8,10 +8,10 @@ the outstanding amount, or prevent concurrent collections from exceeding the deb
 
 ## Goals
 
-- [ ] Record each partial tuition collection as immutable evidence.
-- [ ] Calculate paid and outstanding amounts from allocated receipts.
-- [ ] Keep a charge `DUE` until allocations equal its original total.
-- [ ] Reject overpayment and duplicate collection under concurrency or retry.
+- [x] Record each partial tuition collection as immutable evidence.
+- [x] Calculate paid and outstanding amounts from allocated receipts.
+- [x] Keep a charge `DUE` until allocations equal its original total.
+- [x] Reject overpayment and duplicate collection under concurrency or retry.
 
 ## Out of Scope
 
@@ -90,8 +90,8 @@ remain safe so that one debt cannot be collected twice.
 
 | Requirement ID | Story | Phase | Status |
 | --- | --- | --- | --- |
-| TID-01 | Record a partial collection | Execute | Persistence, JPA mapping and allocation service done; API pending. |
-| TID-02 | Retry and concurrency safety | Execute | DB uniqueness and service replay done; concurrent service race pending. |
+| TID-01 | Record a partial collection | Execute | Persistence, JPA mapping, allocation service and staff API done; HTTP integration test passes. |
+| TID-02 | Retry and concurrency safety | Execute | DB uniqueness, service replay and two-transaction race test pass on embedded PostgreSQL. |
 | TID-03 | Database integrity | Execute | V121 fixture passes PostgreSQL integration gate. |
 | TID-04 | Legacy compatibility | Execute | V121 does not backfill or rewrite legacy charges. |
 
@@ -99,7 +99,7 @@ remain safe so that one debt cannot be collected twice.
 
 ## Success Criteria
 
-- [ ] Two partial receipts settle one charge without mutating its original total.
-- [ ] Unit and PostgreSQL integration tests cover every acceptance criterion and edge case.
-- [ ] Existing full-payment behavior remains green.
+- [x] Two partial receipts settle one charge without mutating its original total.
+- [x] Unit and PostgreSQL integration tests cover every acceptance criterion and edge case.
+- [x] Existing full-payment behavior remains green.
 

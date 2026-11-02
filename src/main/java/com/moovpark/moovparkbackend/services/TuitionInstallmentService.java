@@ -24,7 +24,7 @@ public class TuitionInstallmentService {
     private final TuitionChargeAllocationRepository allocations;
     private final InvoiceRepository invoices;
 
-    public record Result(Integer chargeId,Integer invoiceId,BigDecimal collectedAmount,
+    public record Result(Integer chargeId,Integer invoiceId,BigDecimal totalAmount,BigDecimal collectedAmount,
                          BigDecimal paidAmount,BigDecimal outstandingAmount,String currencyCode,
                          TuitionChargeStatus status) {}
 
@@ -64,7 +64,7 @@ public class TuitionInstallmentService {
     }
 
     private Result result(TuitionCharge charge,Integer invoiceId,BigDecimal collected,BigDecimal paid) {
-        return new Result(charge.getId(),invoiceId,collected,paid,charge.getTotalAmount().subtract(paid),
+        return new Result(charge.getId(),invoiceId,charge.getTotalAmount(),collected,paid,charge.getTotalAmount().subtract(paid),
                 charge.getCurrencyCode(),charge.getStatus());
     }
 

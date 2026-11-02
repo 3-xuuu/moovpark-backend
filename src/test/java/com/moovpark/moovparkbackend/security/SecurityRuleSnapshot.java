@@ -184,7 +184,8 @@ final class SecurityRuleSnapshot {
                     "/api/partner/tuition-charges/*/installment-collections"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
-            new Rule(HttpMethod.GET,List.of("/api/partner/tuition-charges/*/installment-balance"),
+            new Rule(HttpMethod.GET,List.of("/api/partner/tuition-charges/*/installment-balance",
+                    "/api/partner/registrations/*/installment-balance"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(List.of("/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
