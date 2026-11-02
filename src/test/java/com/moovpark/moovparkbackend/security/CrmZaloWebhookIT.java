@@ -37,21 +37,21 @@ class CrmZaloWebhookIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Chữ ký đúng → 200 và tin được ghi; sai chữ ký, thiếu header, sai app_id, timestamp cũ → 403 và không ghi gì")
+    @DisplayName("Chữ ký đúng → 200 và tin được ghi; sai chữ ký, thiếu header, sai app_id, timestamp cũ → 200 nhưng bỏ qua, không ghi gì")
     void onlyValidSignedEventsAreAccepted() throws Exception {
         long now = System.currentTimeMillis();
         String id = "wh" + uid();
         String good = body("app-test", id, now);
 
-        assertEquals(403, call(good, sign("app-test", good, now, "sai-secret")));
-        assertEquals(403, call(good, null));
+        assertEquals(200, call(good, sign("app-test", good, now, "sai-secret")));
+        assertEquals(200, call(good, null));
         String otherApp = body("app-khac", id, now);
-        assertEquals(403, call(otherApp, sign("app-khac", otherApp, now, "oa-secret-test")));
+        assertEquals(200, call(otherApp, sign("app-khac", otherApp, now, "oa-secret-test")));
         long old = now - 10 * 60_000;
         String stale = body("app-test", id, old);
-        assertEquals(403, call(stale, sign("app-test", stale, old, "oa-secret-test")));
-        assertEquals(403, call("không phải json", "mac=abc"));
-        assertTrue(contactRepository.findByZaloUserId(id).isEmpty(), "request bị từ chối không được tạo khách");
+        assertEquals(200, call(stale, sign("app-test", stale, old, "oa-secret-test")));
+        assertEquals(200, call("không phải json", "mac=abc"));
+        assertTrue(contactRepository.findByZaloUserId(id).isEmpty(), "request không xác thực được không được tạo khách");
 
         assertEquals(200, call(good, sign("app-test", good, now, "oa-secret-test")));
         assertTrue(contactRepository.findByZaloUserId(id).isPresent());

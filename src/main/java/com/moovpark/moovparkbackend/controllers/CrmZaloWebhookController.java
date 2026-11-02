@@ -2,12 +2,12 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.integration.zalo.ZaloSignatureVerifier;
 import com.moovpark.moovparkbackend.services.crm.CrmZaloInboundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,11 +23,17 @@ import java.util.Map;
 /**
  * Webhook Zalo OA → CRM. Công khai (Zalo gọi server-to-server, không có JWT), bảo mật bằng chữ ký {@code X-ZEvent-Signature}.
  *
- * <p>Thứ tự bắt buộc: kiểm chữ ký TRƯỚC khi xử lý. Tắt tính năng ({@code app.crm.zalo.enabled=false}) hoặc thiếu secret thì từ
- * chối mọi request. Mọi lỗi chữ ký trả cùng một thông báo 403, không lộ lý do nào trong các điều kiện bị trượt.</p>
+ * <p>Thứ tự bắt buộc: kiểm chữ ký TRƯỚC khi xử lý. Tắt tính năng ({@code app.crm.zalo.enabled=false}) hoặc thiếu secret thì
+ * không xử lý request nào.</p>
+ *
+ * <p>WHY trả 200 {@code IGNORED} thay vì 403 khi không xác thực được: Zalo chỉ cho lưu Webhook URL khi gọi thử (POST) nhận 200,
+ * mà request gọi thử có thể không mang chữ ký hợp lệ. Request không xác thực được KHÔNG được xử lý và không tạo dữ liệu gì,
+ * nên trả 200 không mở thêm quyền nào. Lý do từ chối chỉ ghi log phía máy chủ (không ghi secret, chữ ký hay nội dung tin),
+ * không trả cho người gọi.</p>
  *
  * <p>CHƯA kiểm với Zalo thật (công thức chữ ký và dạng body lấy từ mã nguồn cộng đồng).</p>
  */
+@Slf4j
 @RestController
 @RequestMapping("/api/public/webhooks")
 @RequiredArgsConstructor
@@ -60,9 +66,14 @@ public class CrmZaloWebhookController {
         }
         // Body còn phải của đúng ứng dụng: app_id khác nghĩa là webhook của ứng dụng khác gửi nhầm.
         boolean sameApp = event != null && appId.equals(event.path("app_id").asText(""));
-        if (!enabled || !sameApp
-                || !ZaloSignatureVerifier.verify(appId, oaSecret, rawBody, timestamp, signature, TOLERANCE, Instant.now())) {
-            throw new ForbiddenException("Invalid webhook signature.");
+        boolean signatureOk = ZaloSignatureVerifier.verify(appId, oaSecret, rawBody, timestamp, signature, TOLERANCE, Instant.now());
+        if (!enabled || !sameApp || !signatureOk) {
+            log.warn("[CRM-ZALO] webhook không xử lý: enabled={} appIdConfigured={} oaSecretConfigured={} bodyIsJson={} appIdMatches={} "
+                            + "eventName={} signaturePresent={} timestampPresent={} signatureValid={}",
+                    enabled, !appId.isBlank(), !oaSecret.isBlank(), event != null, sameApp,
+                    event == null ? null : event.path("event_name").asText(null), signature != null && !signature.isBlank(),
+                    timestamp != null, signatureOk);
+            return ResponseEntity.ok(Map.of("success", true, "outcome", "IGNORED"));
         }
         CrmZaloInboundService.Outcome outcome = inboundService.handle(event);
         return ResponseEntity.ok(Map.of("success", true, "outcome", outcome.name()));
