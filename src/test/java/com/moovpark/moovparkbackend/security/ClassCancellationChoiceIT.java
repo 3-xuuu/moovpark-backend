@@ -155,6 +155,46 @@ class ClassCancellationChoiceIT extends RoleAuditTestSupport {
     }
 
     @Test
+    void parentAndStaffListsExposePendingAndResolvedChoices() throws Exception {
+        Fixture f = fixture("Q13Lists");
+        MvcResult cancelled = cancel(f);
+        assertThat(cancelled.getResponse().getStatus()).as(body(cancelled)).isEqualTo(200);
+
+        MvcResult parentList = mockMvc.perform(MockMvcRequestBuilders.get(
+                        "/api/app/students/" + f.student().getId() + "/class-cancellations")
+                .header("Authorization", bearer(f.parent()))).andReturn();
+        assertThat(parentList.getResponse().getStatus()).as(body(parentList)).isEqualTo(200);
+        JsonNode pending = json(parentList).get(0);
+        assertThat(pending.get("id").isNull()).isTrue();
+        assertThat(pending.get("choice").isNull()).isTrue();
+        assertThat(pending.get("studentName").asText()).isEqualTo(f.student().getFullName());
+
+        MvcResult staffPending = mockMvc.perform(MockMvcRequestBuilders.get(
+                        "/api/partner/enrollments/class-cancellations/" + f.clazz().getId() + "/choices")
+                .header("Authorization", bearer(f.owner()))).andReturn();
+        assertThat(staffPending.getResponse().getStatus()).as(body(staffPending)).isEqualTo(200);
+        assertThat(json(staffPending).get(0).get("studentId").asInt()).isEqualTo(f.student().getId());
+        assertThat(json(staffPending).get(0).get("refundReference").isNull()).isTrue();
+
+        MvcResult salesList = mockMvc.perform(MockMvcRequestBuilders.get(
+                        "/api/partner/enrollments/class-cancellations/" + f.clazz().getId() + "/choices")
+                .header("Authorization", bearer(staffOf(f.root(), StaffRole.SALES)))).andReturn();
+        assertThat(salesList.getResponse().getStatus()).as(body(salesList)).isEqualTo(403);
+
+        String hash = json(preview(f, f.parent(), "REFUND", null)).get("quoteHash").asText();
+        MvcResult chosen = choose(f, f.parent(), "REFUND", hash);
+        assertThat(chosen.getResponse().getStatus()).as(body(chosen)).isEqualTo(200);
+
+        MvcResult resolved = mockMvc.perform(MockMvcRequestBuilders.get(
+                        "/api/app/students/" + f.student().getId() + "/class-cancellations")
+                .header("Authorization", bearer(f.parent()))).andReturn();
+        assertThat(resolved.getResponse().getStatus()).as(body(resolved)).isEqualTo(200);
+        assertThat(json(resolved).get(0).get("choice").asText()).isEqualTo("REFUND");
+        assertThat(json(resolved).get(0).get("guardianUserId").asInt()).isEqualTo(f.parent().getId());
+        assertThat(json(resolved).get(0).get("refundReference").isNull()).isTrue();
+    }
+
+    @Test
     void staleQuoteCannotCreateConsentAndForeignOrStaffCannotRecordRefund() throws Exception {
         Fixture f = fixture("Q13Stale");
         assertThat(cancel(f).getResponse().getStatus()).isEqualTo(200);
