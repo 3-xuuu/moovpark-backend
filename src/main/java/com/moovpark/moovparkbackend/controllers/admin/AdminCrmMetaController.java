@@ -41,7 +41,7 @@ public class AdminCrmMetaController {
 
     @Operation(summary = "[CRM] Danh bạ nhân viên CRM đang hoạt động (để chọn người phụ trách)")
     @GetMapping("/users")
-    public List<CrmUserView> users() {
-        return metaService.users();
+    public List<CrmUserView> users(@org.springframework.web.bind.annotation.RequestParam(required = false) String country) {
+        return metaService.users(country);
     }
 }

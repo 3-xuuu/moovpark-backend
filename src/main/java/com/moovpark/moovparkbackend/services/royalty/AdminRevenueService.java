@@ -6,6 +6,10 @@ import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
+import com.moovpark.moovparkbackend.services.finance.AccountingScope;
 import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator.FeeAccrual;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +21,9 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,17 +55,43 @@ public class AdminRevenueService {
     private final PlatformFeeCalculator platformFeeCalculator;
     private final InvoiceSubscriptionRepository subscriptionRepository;
     private final AffiliateCommissionRepository commissionRepository;
+    private final PartnerRepository partnerRepository;
+    private final RoyaltyPeriodRepository royaltyPeriodRepository;
 
+    /**
+     * Toàn bộ nền tảng, không giới hạn nước. Cố ý package-private (chỉ test gọi): code mới phải truyền {@link AccountingScope}
+     * của người xem, quên truyền là lỗi biên dịch thay vì rò dữ liệu nước khác.
+     */
     @Transactional(readOnly = true)
-    public AdminRevenueReport build(LocalDate fromDate, LocalDate toDate) {
+    AdminRevenueReport build(LocalDate fromDate, LocalDate toDate) {
+        return build(fromDate, toDate, AccountingScope.unrestricted());
+    }
+
+    /**
+     * @param scope nước người xem được thấy. Kế toán theo vùng chỉ nhận doanh thu của tenant ở nước mình; nước của một khoản
+     *              lấy từ nước của tenant sinh ra nó (phí nền tảng: complex; subscription: tenant mua gói; hoa hồng: tenant
+     *              của hoá đơn hoặc kỳ royalty gốc). Khoản không xác định được nước (vd hoa hồng chỉnh tay không gắn nguồn)
+     *              chỉ admin thấy:
+     *              net của kế toán theo vùng vì thế không gồm các khoản chỉnh tay/clawback không gắn nguồn, và có thể
+     *              khác số của admin cho cùng nước (số admin là số đối chiếu toàn nền tảng).
+     */
+    @Transactional(readOnly = true)
+    public AdminRevenueReport build(LocalDate fromDate, LocalDate toDate, AccountingScope scope) {
         LocalDateTime from = fromDate.atStartOfDay();
         LocalDateTime to = toDate.atTime(23, 59, 59);
 
         List<FeeAccrual> accruals = platformFeeCalculator.computeAll(from, to);
+        List<InvoiceSubscription> paidInvoices = subscriptionRepository.findPaidBetween(from, to);
+        List<AffiliateCommission> commissionRows = commissionRepository.findAllByCreatedAtBetween(from, to);
+        if (scope.restricted()) {
+            accruals = filterAccruals(accruals, scope);
+            paidInvoices = filterInvoices(paidInvoices, scope);
+            commissionRows = filterCommissions(commissionRows, scope);
+        }
         List<ComplexFeeRow> complexes = buildComplexRows(accruals);
         List<DailyPoint> daily = buildDaily(accruals);
-        List<SubscriptionRow> subscriptions = buildSubscriptions(from, to);
-        List<CommissionRow> commissions = buildCommissions(from, to);
+        List<SubscriptionRow> subscriptions = buildSubscriptions(paidInvoices);
+        List<CommissionRow> commissions = buildCommissions(commissionRows);
 
         return new AdminRevenueReport(
                 fromDate, toDate,
@@ -133,8 +166,7 @@ public class AdminRevenueService {
 
     // ───────────────────────── Subscription ─────────────────────────
 
-    private List<SubscriptionRow> buildSubscriptions(LocalDateTime from, LocalDateTime to) {
-        List<InvoiceSubscription> paid = subscriptionRepository.findPaidBetween(from, to);
+    private List<SubscriptionRow> buildSubscriptions(List<InvoiceSubscription> paid) {
 
         Map<String, Map<String, BigDecimal>> amountByCurType = new LinkedHashMap<>();
         Map<String, Map<String, Long>> countByCurType = new LinkedHashMap<>();
@@ -166,8 +198,7 @@ public class AdminRevenueService {
 
     // ───────────────────────── Hoa hồng affiliate ─────────────────────────
 
-    private List<CommissionRow> buildCommissions(LocalDateTime from, LocalDateTime to) {
-        List<AffiliateCommission> rows = commissionRepository.findAllByCreatedAtBetween(from, to);
+    private List<CommissionRow> buildCommissions(List<AffiliateCommission> rows) {
 
         Map<String, long[]> byCurrency = new LinkedHashMap<>(); // [hold, approved, paid, rejected, count]
         for (AffiliateCommission c : rows) {
@@ -198,6 +229,57 @@ public class AdminRevenueService {
                             v[4]);
                 })
                 .toList();
+    }
+
+    // ───────────────────────── Phạm vi theo nước ─────────────────────────
+
+    private List<FeeAccrual> filterAccruals(List<FeeAccrual> accruals, AccountingScope scope) {
+        Map<Integer, String> country = countriesOf(accruals.stream().map(FeeAccrual::complexId).toList());
+        return accruals.stream().filter(a -> scope.allows(country.get(a.complexId()))).toList();
+    }
+
+    private List<InvoiceSubscription> filterInvoices(List<InvoiceSubscription> invoices, AccountingScope scope) {
+        Map<Integer, String> country = countriesOf(invoices.stream().map(InvoiceSubscription::getPartnerId).toList());
+        return invoices.stream().filter(i -> scope.allows(country.get(i.getPartnerId()))).toList();
+    }
+
+    /**
+     * Hoa hồng → nước của tenant gốc: SAAS_INVOICE (và chỉnh tay có ghi hoá đơn) qua hoá đơn, FRANCHISE_ROYALTY qua kỳ royalty.
+     * Hai câu truy vấn theo lô cho cả báo cáo, không phải mỗi dòng một câu.
+     */
+    private List<AffiliateCommission> filterCommissions(List<AffiliateCommission> rows, AccountingScope scope) {
+        Set<Integer> invoiceIds = new HashSet<>();
+        Set<Long> periodIds = new HashSet<>();
+        for (AffiliateCommission c : rows) {
+            if (c.getSourceRefId() == null) continue;
+            if (c.getSourceType() == AffiliateCommissionSourceType.FRANCHISE_ROYALTY) periodIds.add(c.getSourceRefId());
+            else invoiceIds.add(Math.toIntExact(c.getSourceRefId()));
+        }
+        Map<Integer, Integer> partnerOfInvoice = new HashMap<>();
+        subscriptionRepository.findAllById(invoiceIds).forEach(i -> partnerOfInvoice.put(i.getId(), i.getPartnerId()));
+        Map<Long, Integer> partnerOfPeriod = new HashMap<>();
+        royaltyPeriodRepository.findAllById(periodIds).forEach(p -> partnerOfPeriod.put(p.getId(), p.getPartnerId()));
+        Map<Integer, String> country = countriesOf(java.util.stream.Stream.concat(
+                partnerOfInvoice.values().stream(), partnerOfPeriod.values().stream()).toList());
+
+        return rows.stream().filter(c -> {
+            if (c.getSourceRefId() == null) return false;
+            Integer partnerId = c.getSourceType() == AffiliateCommissionSourceType.FRANCHISE_ROYALTY
+                    ? partnerOfPeriod.get(c.getSourceRefId()) : partnerOfInvoice.get(Math.toIntExact(c.getSourceRefId()));
+            return scope.allows(country.get(partnerId));
+        }).toList();
+    }
+
+    /** Nước của các tenant trong MỘT câu truy vấn; tenant không có nước thì vắng khỏi map (không thuộc vùng nào). */
+    private Map<Integer, String> countriesOf(java.util.Collection<Integer> partnerIds) {
+        Set<Integer> ids = new HashSet<>();
+        partnerIds.forEach(id -> { if (id != null) ids.add(id); });
+        Map<Integer, String> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        partnerRepository.findAllById(ids).forEach(p -> {
+            if (p.getCountry() != null) out.put(p.getId(), p.getCountry());
+        });
+        return out;
     }
 
     // ───────────────────────── Tổng kết ─────────────────────────

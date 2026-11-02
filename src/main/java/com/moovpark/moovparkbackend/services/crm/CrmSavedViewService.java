@@ -32,11 +32,16 @@ public class CrmSavedViewService {
 
     @Transactional(readOnly = true)
     public List<SavedViewItem> list(Integer userId) {
-        return repository.findByUserIdOrderByNameAsc(userId).stream().map(this::toItem).toList();
+        return repository.findByUserIdOrSharedTrueOrderByNameAsc(userId).stream().map(v -> toItem(v, userId)).toList();
     }
 
     @Transactional
     public SavedViewItem create(Integer userId, String name, SavedFilter filter) {
+        return create(userId, name, filter, false);
+    }
+
+    @Transactional
+    public SavedViewItem create(Integer userId, String name, SavedFilter filter, boolean shared) {
         String trimmed = name == null ? "" : name.trim();
         if (trimmed.isEmpty()) {
             throw new BusinessException("CRM_VIEW_NAME_REQUIRED", "Cần đặt tên cho bộ lọc");
@@ -46,7 +51,27 @@ public class CrmSavedViewService {
         }
         try {
             return toItem(repository.save(CrmSavedView.builder().userId(userId).name(trimmed)
-                    .filters(objectMapper.writeValueAsString(filter)).build()));
+                    .filters(objectMapper.writeValueAsString(filter)).shared(shared).build()), userId);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Không ghi được bộ lọc", e);
+        }
+    }
+
+    /** Đổi tên, bộ lọc hoặc chia sẻ của bộ lọc CỦA MÌNH. Bộ lọc của đồng nghiệp (kể cả đã chia sẻ) là 404, không sửa được. */
+    @Transactional
+    public SavedViewItem update(Integer userId, Integer id, String name, SavedFilter filter, Boolean shared) {
+        CrmSavedView view = repository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ lọc " + id));
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isEmpty()) {
+            throw new BusinessException("CRM_VIEW_NAME_REQUIRED", "Cần đặt tên cho bộ lọc");
+        }
+        try {
+            view.setName(trimmed);
+            view.setFilters(objectMapper.writeValueAsString(filter));
+            // Vắng `shared` (client cũ, script) = giữ nguyên: không lặng lẽ gỡ chia sẻ khiến cả đội mất bộ lọc.
+            if (shared != null) view.setShared(shared);
+            return toItem(repository.save(view), userId);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Không ghi được bộ lọc", e);
         }
@@ -59,12 +84,15 @@ public class CrmSavedViewService {
         repository.delete(view);
     }
 
-    private SavedViewItem toItem(CrmSavedView v) {
+    private SavedViewItem toItem(CrmSavedView v, Integer viewerId) {
+        boolean owned = v.getUserId().equals(viewerId);
         try {
-            return new SavedViewItem(v.getId(), v.getName(), objectMapper.readValue(v.getFilters(), SavedFilter.class));
+            return new SavedViewItem(v.getId(), v.getName(), objectMapper.readValue(v.getFilters(), SavedFilter.class),
+                    v.isShared(), owned, v.getUpdatedAt());
         } catch (JsonProcessingException e) {
             // Dữ liệu cũ hỏng hình dạng: trả bộ lọc rỗng thay vì làm hỏng cả danh sách.
-            return new SavedViewItem(v.getId(), v.getName(), new SavedFilter(null, null, null, null, null, null, null, null));
+            return new SavedViewItem(v.getId(), v.getName(), new SavedFilter(null, null, null, null, null, null, null, null),
+                    v.isShared(), owned, v.getUpdatedAt());
         }
     }
 }

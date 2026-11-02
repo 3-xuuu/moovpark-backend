@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -30,7 +31,12 @@ public final class CrmResponses {
             Integer id, String centerName, String contactName, String emailMasked, String province,
             CrmSource source, CrmStage stage, Integer ownerUserId, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt, boolean canReceiveCampaign,
-            Set<String> tags) {}
+            Set<String> tags, LocalDateTime createdAt, String country, String subdivisionCode,
+            LocalDateTime ownerAssignedAt, String assignmentStatus, LocalDateTime acceptExpiresAt,
+            Integer accountId, CrmLifecycle lifecycle) {}
+
+    /** Số khách ở từng tab của danh sách: Mới, Chưa gán, Của tôi, Tất cả. */
+    public record ContactCounts(long fresh, long unassigned, long mine, long all) {}
 
     public record ContactDetail(
             Integer id, String centerName, String contactName, String emailMasked, String phoneMasked,
@@ -39,7 +45,18 @@ public final class CrmResponses {
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt,
             LocalDateTime unsubscribedAt, LocalDateTime bouncedAt, LocalDateTime complainedAt,
             LocalDateTime createdAt, Set<String> tags,
-            CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt) {}
+            CrmConsent marketingConsent, String consentBasis, LocalDateTime consentAt,
+            String subdivisionCode, LocalDateTime ownerAssignedAt, LocalDateTime erasedAt,
+            String assignmentStatus, LocalDateTime acceptExpiresAt,
+            /** Đã gắn id Zalo (chỉ cờ, không trả id). */
+            boolean zaloLinked,
+            Integer accountId, CrmLifecycle lifecycle,
+            /** Tên người phụ trách (web khỏi tra thêm); null khi chưa gán. */
+            String ownerName,
+            /** Người gửi chưa xác minh: thư lạ gửi tới hoặc người lạ nhắn Zalo. Hiện nhãn cảnh báo trước khi trả lời. */
+            boolean unverified,
+            /** Chỉ có ở {@code GET /contacts/{id}}; null trong phản hồi của các lệnh ghi (đỡ 3 câu đếm mỗi lần ghi). */
+            ScoreBreakdown scoreBreakdown) {}
 
     /**
      * Thông tin liên hệ đầy đủ của một khách, trả về cho đúng người bấm "Hiện" (đã ghi nhật ký). {@code phoneE164} chỉ
@@ -53,15 +70,79 @@ public final class CrmResponses {
      */
     public record TimelineItem(
             String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
-            String status, Integer messageId) {}
+            String status, Integer messageId,
+            /** EMAIL hoặc ZALO với dòng thư/tin; null với ghi chú, giai đoạn, việc. */
+            String channel,
+            /** Phase 3: {@code loại:id} ổn định để web làm khoá danh sách và con trỏ phân trang ({@code NOTE:12}). */
+            String id,
+            /** Trường cấu trúc thay cho việc web tách chữ của {@code title}: giai đoạn đổi (STAGE). */
+            String stageFrom, String stageTo,
+            /** Kết quả và thời lượng cuộc gọi (NOTE kiểu CALL). */
+            String outcome, Integer durationSeconds,
+            /** Do hệ thống sinh (đổi giai đoạn tự động, thư chiến dịch, thư tự động) thay vì một người làm. */
+            boolean isSystem) {
+
+        /** Dạng cũ (trước Phase 3): web cũ chỉ đọc {@code title}; các trường mới để trống. */
+        public TimelineItem(String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
+                            String status, Integer messageId, String channel) {
+            this(kind, at, title, detail, actorUserId, status, messageId, channel, null, null, null, null, null, false);
+        }
+
+        public TimelineItem(String kind, LocalDateTime at, String title, String detail, Integer actorUserId,
+                            String status, Integer messageId) {
+            this(kind, at, title, detail, actorUserId, status, messageId, null);
+        }
+    }
+
+    /** Một lát dòng thời gian theo con trỏ: {@code nextBefore} null khi hết lịch sử. */
+    public record TimelineSlice(java.util.List<TimelineItem> items, String nextBefore) {}
+
+    /** Điểm của khách theo từng nguồn: số lần và điểm cộng, để sales thấy vì sao khách có điểm này. */
+    public record ScoreBreakdown(int clicks, int forms, int replies, int clickPoints, int formPoints, int replyPoints, int total) {}
+
+    /** Thư chiến dịch khách đã nhận. Cờ đọc từ mốc thời gian của thư; không có chi tiết địa chỉ người nhận. */
+    public record CampaignReceived(Integer campaignId, String campaignName, LocalDateTime sentAt, String status,
+                                   boolean opened, boolean clicked, boolean bounced, boolean unsubscribed, String reasonCode) {}
+
+    /** Thư khách gửi tới mà ta chưa trả lời. */
+    public record AwaitingReply(Integer messageId, String channel, LocalDateTime receivedAt, String subject) {}
+
+    /**
+     * Khối Focus: việc đáng làm tiếp theo với khách này. {@code suggestion}: ACCEPT_LEAD, REPLY, FOLLOW_UP_OVERDUE,
+     * TASK_DUE, NONE (mã ổn định, web dịch nhãn).
+     */
+    public record FocusView(String suggestion, java.util.List<TaskView> openTasks, LocalDateTime nextFollowUpAt,
+                            boolean followUpOverdue, AwaitingReply awaitingReply, String assignmentStatus,
+                            LocalDateTime acceptExpiresAt, LocalDateTime scheduledMailAt) {}
 
     public record TemplateView(
             Integer id, String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
-            LocalDateTime updatedAt) {}
+            LocalDateTime updatedAt,
+            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale, String groupKey,
+            String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl) {}
 
-    public record RenderedPreview(String subject, String html) {}
+    /** @param missing tên các biến không có giá trị và không có chữ dự phòng: nên điền hoặc thêm chữ dự phòng trước khi gửi */
+    public record RenderedPreview(String subject, String html, java.util.List<String> missing) {}
 
-    public record MessageQueued(Integer messageId, CrmMessageStatus status) {}
+    /** Xem trước thư 1-1 với dữ liệu của chính khách này. Cùng dạng với {@link RenderedPreview}. */
+    public record MessagePreview(String subject, String html, java.util.List<String> missing) {}
+
+    /** Kết quả cài bộ mẫu khởi đầu: {@code skipped} là số mẫu đã có (cùng nhóm và ngôn ngữ) nên bỏ qua. */
+    public record StarterPackResult(int created, int skipped) {}
+
+    /** @param realMail false khi hệ thống đang ở chế độ ghi log (chưa gửi thật): thư thử chỉ được ghi vào log */
+    public record TestSent(String to, boolean realMail) {}
+
+    /**
+     * {@code sendAfter}: sớm nhất lúc nào thư mới được gửi (hết cửa sổ Hoàn tác, hoặc giờ hẹn). {@code replayed}: yêu cầu
+     * trùng khoá {@code clientRequestId} nên đây là thư đã xếp hàng từ trước.
+     */
+    public record MessageQueued(Integer messageId, CrmMessageStatus status, LocalDateTime sendAfter, boolean replayed) {
+
+        public MessageQueued(Integer messageId, CrmMessageStatus status) {
+            this(messageId, status, null, false);
+        }
+    }
 
     public record NoteView(Integer id, CrmNoteType type, String content, Integer authorUserId, LocalDateTime occurredAt) {}
 
@@ -115,7 +196,12 @@ public final class CrmResponses {
                                        String level, int windowDays, LocalDateTime resumedAt) {}
 
     /** Bộ lọc danh sách khách đã lưu của một người dùng. */
-    public record SavedViewItem(Integer id, String name, SavedFilter filter) {}
+    public record SavedViewItem(Integer id, String name, SavedFilter filter,
+                                /** Chia sẻ cho cả đội. */
+                                boolean shared,
+                                /** Của chính người xem (sửa/xoá được); false = của đồng nghiệp chia sẻ. */
+                                boolean owned,
+                                LocalDateTime updatedAt) {}
 
     /** Hình dạng bộ lọc lưu được — khớp các ô lọc trên màn danh sách khách. Mọi trường tuỳ chọn. */
     public record SavedFilter(String q, CrmStage stage, CrmSource source, String province, String tag,
@@ -141,11 +227,14 @@ public final class CrmResponses {
      * lệch nhau giữa web và backend không làm vỡ màn hình.
      */
     public record CrmConfigView(String zone, List<StageInfo> stages, List<String> lostReasons, List<String> callOutcomes,
-                                int undoSeconds, CrmLimits limits, Map<String, Boolean> features) {}
+                                int undoSeconds, CrmLimits limits, Map<String, Boolean> features,
+                                String defaultCountry, List<CrmScopeResponses.MarketView> markets,
+                                Map<String, List<String>> regions, List<String> gdprCountries) {}
 
     /** Người đang đăng nhập và những việc họ được làm trong CRM, để web ẩn nút thay vì để người dùng bấm rồi nhận 403. */
     public record CrmMeView(Integer id, String fullName, List<String> roles, boolean canViewTeam, boolean canReveal,
-                            boolean canExport, boolean canResume, boolean canGrantConsent, boolean canOwn) {}
+                            boolean canExport, boolean canResume, boolean canGrantConsent, boolean canOwn,
+                            CrmScopeResponses.CrmScopeView scope) {}
 
     /** Một người trong danh bạ CRM (để chọn người phụ trách, người nhận việc). {@code canOwn}: được giao khách/việc. */
     public record CrmUserView(Integer id, String fullName, List<String> roles, boolean canOwn) {}

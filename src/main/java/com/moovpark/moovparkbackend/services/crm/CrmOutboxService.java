@@ -76,16 +76,24 @@ public class CrmOutboxService {
      * DB (khoá advisory); nếu để chạy mãi, một hàng đợi dài sẽ chặn luôn lần chạy sau. Việc còn lại để tick kế tiếp làm.
      */
     private final Duration runBudget;
+    private final CrmOneToOneEffects oneToOneEffects;
+    private final com.moovpark.moovparkbackend.integration.zalo.ZaloGateway zaloGateway;
+    private final int zaloWindowHours;
 
     public CrmOutboxService(CrmContactService contactService, CrmMessageRepository messageRepository,
                             CrmCampaignRepository campaignRepository, MailGateway mailGateway,
                             UnsubscribeTokenService unsubscribeTokens, CrmDeliverabilityGuard deliverabilityGuard,
-                            CrmCampaignThrottle throttle, PlatformTransactionManager transactionManager,
+                            CrmCampaignThrottle throttle, CrmOneToOneEffects oneToOneEffects, PlatformTransactionManager transactionManager,
+                            com.moovpark.moovparkbackend.integration.zalo.ZaloGateway zaloGateway,
+                            @Value("${app.crm.zalo.window-hours:48}") int zaloWindowHours,
                             @Value("${app.crm.mail.reply-domain}") String replyDomain,
                             @Value("${app.crm.mail.outbox-batch-size:20}") int batchSize,
                             @Value("${app.crm.mail.max-attempts:5}") int maxAttempts,
                             @Value("${app.crm.mail.outbox-run-budget-ms:45000}") long runBudgetMs) {
         this.contactService = contactService;
+        this.oneToOneEffects = oneToOneEffects;
+        this.zaloGateway = zaloGateway;
+        this.zaloWindowHours = zaloWindowHours;
         this.messageRepository = messageRepository;
         this.campaignRepository = campaignRepository;
         this.mailGateway = mailGateway;
@@ -183,6 +191,9 @@ public class CrmOutboxService {
         // Bước 1 (transaction ngắn): giành quyền gửi. 0 dòng = node khác đã lấy thư này.
         Integer claimed = tx.execute(s -> messageRepository.claimForSending(id, now, now.plus(LEASE)));
         if (claimed == null || claimed == 0) return Outcome.SKIPPED;
+        // Kênh Zalo đi đường riêng (gateway khác, không có tiêu đề/HTML); email giữ nguyên bên dưới.
+        String channel = tx.execute(s -> messageRepository.findById(id).map(CrmMessage::getChannel).orElse("EMAIL"));
+        if ("ZALO".equals(channel)) return sendZaloOne(id);
 
         try {
             // Bước 2 (transaction ngắn): đọc dữ liệu cần gửi và kiểm tra LẠI điều kiện gửi.
@@ -224,6 +235,11 @@ public class CrmOutboxService {
         if (m.getStatus() != CrmMessageStatus.QUEUED) return null;
         CrmContact c = contactService.require(m.getContactId());
         Map<String, String> headers = Map.of();
+        if (c.getErasedAt() != null) {
+            // Khách xoá dữ liệu (GDPR) giữa lúc xếp hàng và lúc gửi: không gửi, kể cả thư hẹn giờ còn sót.
+            fail(m, FailureCode.SUPPRESSED, "Khách đã xoá dữ liệu theo yêu cầu");
+            return null;
+        }
 
         if (m.getCampaignId() != null) {
             CrmCampaign campaign = campaignRepository.findById(m.getCampaignId()).orElseThrow();
@@ -245,9 +261,66 @@ public class CrmOutboxService {
             fail(m, FailureCode.SUPPRESSED, "Địa chỉ email đã bị trả về hoặc báo spam trước khi gửi");
             return null;
         }
+        if (m.getCampaignId() == null && m.getInReplyTo() != null) {
+            // Thư 1-1 trả lời trong luồng: In-Reply-To và References để Gmail/Outlook gom đúng cuộc trò chuyện.
+            Map<String, String> threading = new java.util.LinkedHashMap<>();
+            threading.put("In-Reply-To", m.getInReplyTo());
+            if (m.getReferencesHeader() != null) threading.put("References", m.getReferencesHeader());
+            headers = threading;
+        }
         return new Prepared(new OutboundMail("crm-msg-" + m.getId(), m.getFromAddress(), c.getEmail(),
                 "r+" + m.getReplyToken() + "@" + replyDomain, m.getSubject(), m.getHtml(), m.getTextBody(),
                 headers, Map.of("crm_message_id", String.valueOf(m.getId()))));
+    }
+
+    /** Gửi một tin Zalo đã giành được: kiểm lại điều kiện, gọi Zalo ngoài transaction, rồi ghi SENT. */
+    private Outcome sendZaloOne(Integer id) {
+        try {
+            record ZaloPrepared(String zaloUserId, String text) {}
+            ZaloPrepared prepared = tx.execute(s -> {
+                CrmMessage m = messageRepository.findById(id).orElseThrow();
+                if (m.getStatus() != CrmMessageStatus.QUEUED) return null;
+                if (m.getProviderId() != null) {
+                    // Tin đã được Zalo nhận ở lần trước nhưng lúc ghi SENT bị lỗi: chỉ ghi nốt, TUYỆT ĐỐI không gửi lại
+                    // (Zalo không có khoá chống trùng, gửi lại là khách nhận hai tin).
+                    markSent(id, m.getProviderId());
+                    return null;
+                }
+                CrmContact c = contactService.require(m.getContactId());
+                if (c.getErasedAt() != null || c.getZaloUserId() == null) {
+                    fail(m, FailureCode.SUPPRESSED, "Khách đã xoá dữ liệu hoặc không còn liên kết Zalo");
+                    return null;
+                }
+                LocalDateTime lastIn = messageRepository.lastZaloInboundAt(c.getId());
+                if (lastIn == null || lastIn.isBefore(LocalDateTime.now().minusHours(zaloWindowHours))) {
+                    // Cửa sổ có thể đóng giữa lúc xếp hàng (thư hẹn giờ): Zalo sẽ từ chối, nên đóng ngay thay vì gọi vô ích.
+                    fail(m, FailureCode.SUPPRESSED, "Hết cửa sổ trả lời Zalo trước khi gửi");
+                    return null;
+                }
+                return new ZaloPrepared(c.getZaloUserId(), m.getTextBody());
+            });
+            if (prepared == null) return Outcome.SKIPPED;
+            var result = zaloGateway.sendText(prepared.zaloUserId(), prepared.text());
+            String providerId = result.messageId() == null || result.messageId().isBlank() ? "zalo-sent" : result.messageId();
+            // Ghi dấu "đã gửi" NGAY, độc lập với phần còn lại: nếu markSent bên dưới lỗi, lần sau thấy providerId và chỉ ghi nốt.
+            tx.executeWithoutResult(s -> messageRepository.recordProviderId(id, providerId));
+            try {
+                tx.executeWithoutResult(s -> markSent(id, providerId));
+            } catch (RuntimeException ex) {
+                // Tin ĐÃ đi. Không đi qua recordFailure (thử lại = gửi lần hai); để QUEUED có providerId, lần chạy sau ghi nốt.
+                log.error("[CRM-ZALO] tin {} đã gửi nhưng ghi trạng thái lỗi: {}", id, ex.getClass().getSimpleName());
+            }
+            return Outcome.SENT;
+        } catch (com.moovpark.moovparkbackend.integration.zalo.ZaloGatewayException ex) {
+            recordFailure(id, ex.getMessage(), ex.isRetryable());
+            // SKIPPED chứ không phải PROVIDER_TROUBLE: recordFailure đã đặt backoff cho tin này; coi sự cố Zalo là sự cố nhà
+            // cung cấp thì drainPriority dừng cả lượt và giữ lại mọi thư email đến hạn dù Resend vẫn khoẻ.
+            return Outcome.SKIPPED;
+        } catch (RuntimeException ex) {
+            recordFailure(id, "Lỗi không lường trước: " + ex.getClass().getSimpleName(), true);
+            log.debug("[CRM-ZALO] chi tiết lỗi tin {}", id, ex);
+            return Outcome.SKIPPED;
+        }
     }
 
     private void markSent(Integer id, String providerId) {
@@ -259,6 +332,7 @@ public class CrmOutboxService {
         m.setClaimedAt(null);
         m.setLastError(null);
         messageRepository.save(m);
+        oneToOneEffects.onSent(m);
     }
 
     private void recordFailure(Integer id, String error, boolean retryable) {
@@ -282,6 +356,7 @@ public class CrmOutboxService {
 
     private void fail(CrmMessage m, FailureCode code, String error) {
         m.setStatus(CrmMessageStatus.FAILED);
+        m.setFailedAt(LocalDateTime.now());
         m.setFailureCode(code.name());
         m.setLastError(truncate(error));
         m.setNextAttemptAt(null);

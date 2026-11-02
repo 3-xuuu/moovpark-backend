@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.utils.EncryptedStringConverter;
@@ -65,8 +66,50 @@ public class CrmContact {
     @Column(length = 120)
     private String province;
 
+    /** ISO-2 chữ hoa (VN, SG...). Chuẩn hoá lúc ghi bằng {@code CrmCountries}; khoá của phạm vi dữ liệu và chia lead. */
     @Column(length = 10)
     private String country;
+
+    /**
+     * Mã tỉnh/thành trong {@code crm_subdivisions}, suy từ {@code province}. Trống khi không khớp: khách đó chia theo cả
+     * nước thay vì rơi vào khoảng không.
+     */
+    @Column(name = "subdivision_code", length = 40)
+    private String subdivisionCode;
+
+    /**
+     * Đã xoá dữ liệu cá nhân theo yêu cầu (GDPR Điều 17): dòng chỉ còn là bản ghi ẩn danh, giữ {@code emailHash} để chặn
+     * nhập lại. Không được sửa hay gửi thư cho khách đã xoá.
+     */
+    @Column(name = "erased_at")
+    private LocalDateTime erasedAt;
+
+    /** Lúc giao cho người phụ trách hiện tại: gốc của hạn nhận lead và SLA. Null khi chưa gán. */
+    @Column(name = "owner_assigned_at")
+    private LocalDateTime ownerAssignedAt;
+
+    /**
+     * PENDING (người được giao chưa bấm Nhận), ACCEPTED, ESCALATED (hết lượt tự chia lại, chờ giám đốc). Null = chưa có
+     * người phụ trách. Cột lọc nhanh; nguồn sự thật là {@code crm_lead_assignments}. Ghi qua {@code CrmAssignmentService}.
+     */
+    @Column(name = "assignment_status", length = 12)
+    private String assignmentStatus;
+
+    /** Hạn nhận của lần gán đang PENDING; null khi không chờ nhận. Ghi cùng {@link #assignmentStatus}. */
+    @Column(name = "accept_expires_at")
+    private LocalDateTime acceptExpiresAt;
+
+    /** HMAC của SĐT đã chuẩn hoá E.164 để tìm khách trùng; ghi qua {@code CrmContactService}, không bao giờ trả ra ngoài. */
+    @Column(name = "phone_hash", length = 64)
+    private String phoneHash;
+
+    /** Id người dùng Zalo (theo OA) để ghép tin Zalo đến. Duy nhất. Bị xoá khi khách xoá dữ liệu (GDPR). */
+    @Column(name = "zalo_user_id", length = 40)
+    private String zaloUserId;
+
+    /** Lần cuối khách trả lời bằng thư thật (thư tự động không tính). */
+    @Column(name = "last_replied_at")
+    private LocalDateTime lastRepliedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
@@ -100,6 +143,19 @@ public class CrmContact {
 
     @Column(name = "consent_by_user_id")
     private Integer consentByUserId;
+
+    /** Trung tâm người này thuộc về (Phase B). Null trước khi chạy backfill. */
+    @Column(name = "account_id")
+    private Integer accountId;
+
+    /**
+     * Vòng đời marketing → sales. Tự động chỉ đi lên; ghi bằng UPDATE có mục tiêu của repository
+     * ({@code raiseLifecycle}) để không đè điều người khác vừa đặt.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 14)
+    @Builder.Default
+    private CrmLifecycle lifecycle = CrmLifecycle.LEAD;
 
     /** Sales phụ trách. NULL = chưa gán. Mọi nhân viên CRM vẫn thấy khách này. */
     @Column(name = "owner_user_id")
@@ -191,6 +247,8 @@ public class CrmContact {
     }
 
     private void syncEmailIndex() {
+        // Khách đã xoá theo GDPR: email_hash là khoá chặn nhập lại, giữ nguyên hash gốc dù email đã thành chuỗi giả.
+        if (erasedAt != null) return;
         var idIndex = IdentityBlindIndex.instance();
         if (idIndex != null) this.emailHash = idIndex.hash(email);
     }

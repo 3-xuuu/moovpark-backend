@@ -103,6 +103,8 @@ public class Endpoints {
             // Webhook Resend → CRM email: Resend gọi server-to-server nên không có JWT. Bảo mật = chữ ký
             // Svix (svix-id/timestamp/signature) kiểm trong CrmWebhookController, thiếu secret thì từ chối hết.
             "/api/public/webhooks/resend",
+            // Webhook Zalo OA → CRM: Zalo gọi server-to-server; bảo mật = chữ ký X-ZEvent-Signature kiểm trong CrmZaloWebhookController.
+            "/api/public/webhooks/zalo",
             // Huỷ đăng ký chiến dịch CRM: công khai (khách bấm từ thư), bảo mật bằng token HMAC trong link.
             "/api/public/crm/unsubscribe",
             "/api/auth/token",
@@ -974,7 +976,9 @@ public class Endpoints {
             "/api/admin/royalty/periods/{id}/refresh",
             "/api/admin/staff-territories",
             "/api/admin/staff-territories/{userId}/{country}/{role}",
+            "/api/admin/staff-territories/{userId}/{country}/{role}/manager",
             "/api/admin/subscription/invoices",
+            "/api/admin/subscription/invoices/scope",
             "/api/admin/subscription/invoices/stats",
             "/api/admin/subscription/invoices/{orderId}/einvoice",
             "/api/admin/subscription/plans",

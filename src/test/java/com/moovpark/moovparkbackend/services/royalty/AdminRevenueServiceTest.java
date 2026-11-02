@@ -37,6 +37,8 @@ class AdminRevenueServiceTest {
     private InvoiceSubscriptionRepository subscriptionRepository;
     private AffiliateCommissionRepository commissionRepository;
     private AdminRevenueService service;
+    private com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+    private com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository royaltyRepository;
 
     private static final LocalDate FROM = LocalDate.of(2026, 7, 1);
     private static final LocalDate TO = LocalDate.of(2026, 7, 31);
@@ -46,7 +48,10 @@ class AdminRevenueServiceTest {
         feeCalculator = mock(PlatformFeeCalculator.class);
         subscriptionRepository = mock(InvoiceSubscriptionRepository.class);
         commissionRepository = mock(AffiliateCommissionRepository.class);
-        service = new AdminRevenueService(feeCalculator, subscriptionRepository, commissionRepository);
+        partnerRepository = mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class);
+        royaltyRepository = mock(com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository.class);
+        service = new AdminRevenueService(feeCalculator, subscriptionRepository, commissionRepository,
+                partnerRepository, royaltyRepository);
 
         when(feeCalculator.computeAll(any(), any())).thenReturn(List.of());
         when(subscriptionRepository.findPaidBetween(any(), any())).thenReturn(List.of());
@@ -206,7 +211,7 @@ class AdminRevenueServiceTest {
                 base, rate, base.multiply(rate), false);
     }
 
-    private InvoiceSubscription subscription(String currency, long amount, String purchaseType) {
+    private static InvoiceSubscription subscription(String currency, long amount, String purchaseType) {
         InvoiceSubscription i = new InvoiceSubscription();
         i.setCurrency(currency);
         i.setTotalAmount(BigDecimal.valueOf(amount));
@@ -223,5 +228,82 @@ class AdminRevenueServiceTest {
                 .status(status)
                 .createdAt(LocalDateTime.of(2026, 7, 15, 10, 0))
                 .build();
+    }
+
+    // ─────────────────── Phạm vi nước (kế toán theo vùng) ───────────────────
+
+    private static com.moovpark.moovparkbackend.models.Partner partner(int id, String country) {
+        com.moovpark.moovparkbackend.models.Partner p = new com.moovpark.moovparkbackend.models.Partner();
+        p.setId(id);
+        p.setCountry(country);
+        return p;
+    }
+
+    private static InvoiceSubscription invoiceOf(int id, int partnerId, String currency, long amount) {
+        InvoiceSubscription i = subscription(currency, amount, "UPGRADE");
+        i.setId(id);
+        i.setPartnerId(partnerId);
+        return i;
+    }
+
+    private static AffiliateCommission commissionFrom(com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType type,
+                                                      Long ref, long amount) {
+        return AffiliateCommission.builder().sourceType(type).sourceRefId(ref).currency("VND").commissionAmount(amount)
+                .status(AffiliateCommissionStatus.APPROVED).createdAt(LocalDateTime.of(2026, 7, 15, 10, 0)).build();
+    }
+
+    @Test
+    void scopedAccountant_seesOnlySubscriptionsAndFeesOfHerCountries() {
+        when(feeCalculator.computeAll(any(), any())).thenReturn(List.of(
+                accrual("VND", 10, "VN complex", new BigDecimal("1000000"), new BigDecimal("0.05")),
+                accrual("SGD", 20, "SG complex", new BigDecimal("1000"), new BigDecimal("0.05"))));
+        when(subscriptionRepository.findPaidBetween(any(), any())).thenReturn(List.of(
+                invoiceOf(1, 10, "VND", 2_400_000), invoiceOf(2, 20, "SGD", 12000)));
+        when(partnerRepository.findAllById(any())).thenReturn(List.of(partner(10, "vn"), partner(20, "SG")));
+
+        AdminRevenueReport vn = service.build(FROM, TO, new com.moovpark.moovparkbackend.services.finance.AccountingScope(true, java.util.Set.of("VN")));
+
+        assertThat(vn.complexes()).extracting(ComplexFeeRow::partnerId).containsExactly(10);
+        assertThat(vn.subscriptions()).extracting(com.moovpark.moovparkbackend.dto.response.AdminRevenueResponses.SubscriptionRow::currency).containsExactly("VND");
+        assertThat(vn.net()).extracting(NetByCurrency::currency).containsExactly("VND");
+
+        AdminRevenueReport all = service.build(FROM, TO);
+        assertThat(all.subscriptions()).hasSize(2);
+    }
+
+    @Test
+    void scopedAccountant_commissionsFollowTheTenantOfTheirSource() {
+        when(commissionRepository.findAllByCreatedAtBetween(any(), any())).thenReturn(List.of(
+                commissionFrom(com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType.SAAS_INVOICE, 1L, 100_000),
+                commissionFrom(com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType.SAAS_INVOICE, 2L, 200_000),
+                commissionFrom(com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType.FRANCHISE_ROYALTY, 5L, 50_000),
+                commissionFrom(com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType.MANUAL_ADJUSTMENT, null, 7_000)));
+        when(subscriptionRepository.findAllById(any())).thenReturn(List.of(invoiceOf(1, 10, "VND", 1), invoiceOf(2, 20, "VND", 1)));
+        com.moovpark.moovparkbackend.models.RoyaltyPeriod period = new com.moovpark.moovparkbackend.models.RoyaltyPeriod();
+        period.setId(5L);
+        period.setPartnerId(10);
+        when(royaltyRepository.findAllById(any())).thenReturn(List.of(period));
+        when(partnerRepository.findAllById(any())).thenReturn(List.of(partner(10, "VN"), partner(20, "SG")));
+
+        AdminRevenueReport vn = service.build(FROM, TO, new com.moovpark.moovparkbackend.services.finance.AccountingScope(true, java.util.Set.of("VN")));
+
+        // 100.000 (hoá đơn VN) + 50.000 (kỳ royalty của tenant VN); hoá đơn SG và khoản chỉnh tay không nguồn bị loại.
+        assertThat(vn.commissions()).hasSize(1);
+        assertThat(vn.commissions().get(0).approvedAmount()).isEqualByComparingTo(new BigDecimal("150000"));
+        assertThat(vn.commissions().get(0).commissionCount()).isEqualTo(2);
+
+        AdminRevenueReport admin = service.build(FROM, TO);
+        assertThat(admin.commissions().get(0).commissionCount()).isEqualTo(4);
+    }
+
+    @Test
+    void scopedAccountantWithoutCountries_seesNothing() {
+        when(subscriptionRepository.findPaidBetween(any(), any())).thenReturn(List.of(invoiceOf(1, 10, "VND", 2_400_000)));
+        when(partnerRepository.findAllById(any())).thenReturn(List.of(partner(10, "VN")));
+
+        AdminRevenueReport none = service.build(FROM, TO, new com.moovpark.moovparkbackend.services.finance.AccountingScope(true, java.util.Set.of()));
+
+        assertThat(none.subscriptions()).isEmpty();
+        assertThat(none.net()).isEmpty();
     }
 }

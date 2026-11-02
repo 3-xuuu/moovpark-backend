@@ -65,11 +65,12 @@ public class CrmInboundService {
     private final CrmEventRepository eventRepository;
     private final CrmScoreService scoreService;
     private final InboundHtmlSanitizer sanitizer;
+    private final CrmInboxService inboxService;
     private final String replyDomain;
 
     public CrmInboundService(CrmContactService contactService, CrmContactRepository contactRepository,
                              CrmMessageRepository messageRepository, CrmEventRepository eventRepository,
-                             CrmScoreService scoreService, InboundHtmlSanitizer sanitizer,
+                             CrmScoreService scoreService, InboundHtmlSanitizer sanitizer, CrmInboxService inboxService,
                              @Value("${app.crm.mail.reply-domain}") String replyDomain) {
         this.contactService = contactService;
         this.contactRepository = contactRepository;
@@ -77,6 +78,7 @@ public class CrmInboundService {
         this.eventRepository = eventRepository;
         this.scoreService = scoreService;
         this.sanitizer = sanitizer;
+        this.inboxService = inboxService;
         this.replyDomain = replyDomain.toLowerCase(Locale.ROOT);
     }
 
@@ -145,10 +147,21 @@ public class CrmInboundService {
                 .messageId(firstNonBlank(mail.messageId(), c.messageId()))
                 .inReplyTo(header(mail, "in-reply-to"))
                 .sentAt(now)
+                // Thư tự động (vắng mặt, danh sách thư) không cần ai xử lý: vào hộp thư đã đọc và đã xong.
+                .readAt(auto ? now : null)
+                .doneAt(auto ? now : null)
                 .build());
 
+        // Ghi "đã trả lời" vào thư gốc để báo cáo chiến dịch đếm được số người trả lời. Thư tự động (vắng mặt) không phải trả lời.
+        if (!auto) {
+            originalOf(c, mail).ifPresent(original -> messageRepository.markReplied(original.getId(), now));
+        }
         // UPDATE có mục tiêu: lưu cả entity sẽ ghi đè giai đoạn/người phụ trách mà sales vừa đổi.
-        contactRepository.touchActivity(contact.getId(), now, now);
+        // Thư tự động KHÔNG làm mới "lần liên hệ cuối": máy trả lời vắng mặt không phải khách đang quan tâm.
+        if (!auto) {
+            contactRepository.touchReply(contact.getId(), now, now);
+            inboxService.onCustomerReply(contact, saved);
+        }
         scoreService.recompute(contact.getId());
 
         // Chỉ lưu dấu vết tối thiểu: payload gốc chứa địa chỉ email người gửi/nhận (dữ liệu cá nhân).
@@ -160,6 +173,19 @@ public class CrmInboundService {
     }
 
     // ───────────────────────── ghép khách ─────────────────────────
+
+    /** Thư gửi đi mà thư đến này trả lời: khớp theo token trong địa chỉ trả lời, rồi theo header In-Reply-To. */
+    private Optional<CrmMessage> originalOf(Candidate c, ReceivedMail mail) {
+        if (c.replyToken() != null) {
+            Optional<CrmMessage> byToken = messageRepository.findByReplyToken(c.replyToken());
+            if (byToken.isPresent()) return byToken;
+        }
+        String inReplyTo = header(mail, "in-reply-to");
+        if (inReplyTo != null) {
+            return messageRepository.findFirstByMessageIdAndDirection(inReplyTo.trim(), CrmMessageDirection.OUT);
+        }
+        return Optional.empty();
+    }
 
     private CrmContact resolveContact(Candidate c, ReceivedMail mail) {
         if (c.replyToken() != null) {
@@ -180,6 +206,8 @@ public class CrmInboundService {
             return null;
         }
         Optional<CrmContact> known = contactRepository.findByEmail(sender);
+        // Thư từ địa chỉ đã xoá theo GDPR: bỏ, không lưu lại nội dung và không tạo lại khách.
+        if (known.isPresent() && known.get().getErasedAt() != null) return null;
         if (known.isPresent()) return known.get();
 
         CrmContact created = contactService.upsert(new UpsertCommand(sender, null, c.fromName(), null, null, null,

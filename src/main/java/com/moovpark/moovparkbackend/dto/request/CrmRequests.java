@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -87,7 +89,17 @@ public final class CrmRequests {
             /** Null = bây giờ. Không được ở tương lai. */
             LocalDateTime occurredAt,
             /** Hẹn liên hệ lại; null = giữ nguyên. */
-            LocalDateTime nextFollowUpAt) {}
+            LocalDateTime nextFollowUpAt,
+            /** Kết quả cuộc gọi/Zalo (ví dụ ANSWERED, NO_ANSWER, WRONG_NUMBER); null với ghi chú thường. */
+            @Size(max = 30) String outcome,
+            @Min(0) @Max(86_400) Integer durationSeconds,
+            /** Khoá chống ghi hai lần (bấm đúp, mạng chập); duy nhất theo người viết. */
+            @Size(max = 64) String clientRequestId) {
+
+        public AddNote(CrmNoteType type, String content, LocalDateTime occurredAt, LocalDateTime nextFollowUpAt) {
+            this(type, content, occurredAt, nextFollowUpAt, null, null, null);
+        }
+    }
 
     public record CreateTask(
             @NotBlank @Size(max = 255) String title,
@@ -101,19 +113,69 @@ public final class CrmRequests {
     public record SendMessage(
             Integer templateId,
             @Size(max = 255) String subject,
-            @Size(max = 20000) String bodyMarkdown) {}
+            @Size(max = 20000) String bodyMarkdown,
+            /** Khoá chống gửi hai lần (bấm đúp, mạng chập); duy nhất theo người gửi. */
+            @Size(max = 64) String clientRequestId,
+            /** Hẹn giờ gửi, từ 1 phút đến 30 ngày sau; null = gửi sau cửa sổ Hoàn tác. */
+            LocalDateTime scheduledAt,
+            /** Thư đến mà thư này trả lời: để thư đi vào đúng luồng (In-Reply-To, References, "Re:"). */
+            Integer replyToMessageId) {
+
+        public SendMessage(Integer templateId, String subject, String bodyMarkdown) {
+            this(templateId, subject, bodyMarkdown, null, null, null);
+        }
+    }
 
     public record SaveTemplate(
             @NotBlank @Size(max = 120) String name,
             @NotNull CrmTemplateKind kind,
             @NotBlank @Size(max = 255) String subject,
-            @NotBlank @Size(max = 20000) String bodyMarkdown) {}
+            @NotBlank @Size(max = 20000) String bodyMarkdown,
+            /** Null = khung mặc định theo loại mẫu (chiến dịch là bản tin, 1-1 là thư tay). */
+            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout,
+            @Size(max = 10) String locale,
+            @Size(max = 60) String groupKey,
+            @Size(max = 160) String preheader,
+            @Size(max = 500) String heroImageUrl,
+            @Size(max = 200) String heroAlt,
+            @Size(max = 80) String ctaLabel,
+            @Size(max = 500) String ctaUrl) {
+
+        /** Dạng 4 tham số có trước khi mẫu thư có khung thương hiệu: các trường khung để trống. */
+        public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown) {
+            this(name, kind, subject, bodyMarkdown, null, null, null, null, null, null, null, null);
+        }
+    }
 
     public record PreviewTemplate(
             @NotBlank @Size(max = 255) String subject,
             @NotBlank @Size(max = 20000) String bodyMarkdown,
             /** Khách dùng để điền biến xem trước; null = dữ liệu mẫu. */
-            Integer contactId) {}
+            Integer contactId,
+            // Các trường khung (tuỳ chọn): xem trước mẫu đang soạn đúng như khi lưu rồi gửi.
+            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout,
+            @Size(max = 10) String locale,
+            @Size(max = 160) String preheader,
+            @Size(max = 500) String heroImageUrl,
+            @Size(max = 200) String heroAlt,
+            @Size(max = 80) String ctaLabel,
+            @Size(max = 500) String ctaUrl,
+            /**
+             * Loại mẫu đang soạn. Chỉ CAMPAIGN có chân thư huỷ đăng ký; thư 1-1 gửi đi không có, nên xem trước 1-1 cũng không
+             * được hiện. Null (client cũ) = CAMPAIGN, đúng hành vi trước đây.
+             */
+            CrmTemplateKind kind) {
+
+        public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId,
+                               com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale,
+                               String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl) {
+            this(subject, bodyMarkdown, contactId, layout, locale, preheader, heroImageUrl, heroAlt, ctaLabel, ctaUrl, null);
+        }
+
+        public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId) {
+            this(subject, bodyMarkdown, contactId, null, null, null, null, null, null, null, null);
+        }
+    }
 
     /**
      * Bộ lọc khách DUY NHẤT của CRM: danh sách, bộ lọc đã lưu, người nhận chiến dịch và các thao tác hàng loạt đều dựng
@@ -123,6 +185,7 @@ public final class CrmRequests {
      * @param mine        chỉ khách của người đang gọi (đường tắt của {@code ownerId}, thắng {@code ownerId} nếu có cả hai)
      * @param silentDays  chưa có hoạt động trong chừng này ngày (≥ 0)
      * @param minScore    điểm tối thiểu (≥ 0)
+     * @param createdWithinDays chỉ khách tạo trong chừng này ngày gần đây (≥ 0); tab "Mới" của danh sách dùng
      */
     public record ContactFilter(
             @Size(max = 100) String q,
@@ -134,7 +197,29 @@ public final class CrmRequests {
             @Size(max = 120) String province,
             Integer minScore,
             Integer silentDays,
-            @Size(max = 60) String tag) {
+            @Size(max = 60) String tag,
+            Integer createdWithinDays,
+            /** Chỉ khách ở các nước này (ISO-2); null/rỗng = mọi nước. Web đổi "khu vực" thành danh sách nước trước khi gọi. */
+            java.util.Set<String> countries) {
+
+        /**
+         * Dạng 11 tham số có trước khi thêm {@code countries}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ không phải
+         * sửa từng chỗ gọi; thiếu nghĩa là không lọc theo nước.
+         */
+        public ContactFilter(String q, CrmStage stage, CrmSource source, Integer ownerId, Boolean mine,
+                             Boolean unassigned, String province, Integer minScore, Integer silentDays, String tag,
+                             Integer createdWithinDays) {
+            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, createdWithinDays, null);
+        }
+
+        /**
+         * Dạng 10 tham số có trước khi thêm {@code createdWithinDays}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ
+         * không phải sửa từng chỗ gọi; thiếu ngày tạo nghĩa là không lọc theo ngày tạo.
+         */
+        public ContactFilter(String q, CrmStage stage, CrmSource source, Integer ownerId, Boolean mine,
+                             Boolean unassigned, String province, Integer minScore, Integer silentDays, String tag) {
+            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, null, null);
+        }
 
         /** Số ngày mà cờ "im lặng" của bộ lọc đã lưu đời cũ (chỉ có true/false) từng có nghĩa. */
         public static final int LEGACY_SILENT_DAYS = 7;

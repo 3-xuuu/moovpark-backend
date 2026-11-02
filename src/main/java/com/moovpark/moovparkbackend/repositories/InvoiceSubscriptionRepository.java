@@ -86,14 +86,31 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
             OR LOWER(COALESCE(i.taxCode, ''))     LIKE LOWER(CONCAT('%', :search, '%'))
             OR LOWER(COALESCE(p.name, ''))        LIKE LOWER(CONCAT('%', :search, '%'))
           )
+          AND (:restricted = false OR UPPER(p.country) IN :countries)
     """)
     Page<InvoiceSubscription> searchForAdmin(
             @Param("paymentStatus") String paymentStatus,
             @Param("einvoiceStatus") String einvoiceStatus,
             @Param("invoiceRequested") Boolean invoiceRequested,
             @Param("search") String search,
+            @Param("restricted") boolean restricted,
+            @Param("countries") java.util.Collection<String> countries,
             Pageable pageable
     );
+
+    /**
+     * Như {@link #countByInvoiceRequestedTrueAndEinvoiceStatus} nhưng chỉ tính hoá đơn của tenant ở các nước cho trước
+     * (kế toán theo vùng). Hoá đơn không có tenant hoặc tenant không có nước không khớp nước nào khi {@code restricted}.
+     */
+    @Query("""
+        SELECT COUNT(i) FROM InvoiceSubscription i
+        LEFT JOIN i.partner p
+        WHERE i.invoiceRequested = true AND i.einvoiceStatus = :einvoiceStatus
+          AND (:restricted = false OR UPPER(p.country) IN :countries)
+    """)
+    long countRequestedByEinvoiceStatus(@Param("einvoiceStatus") String einvoiceStatus,
+                                        @Param("restricted") boolean restricted,
+                                        @Param("countries") java.util.Collection<String> countries);
 
     /**
      * Count nhanh cho admin dashboard widgets — KHONG load entity, chi count.

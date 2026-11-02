@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,11 +35,11 @@ import java.util.List;
 @Tag(name = "CRM email", description = "Bộ lọc khách đã lưu")
 public class AdminCrmViewController {
 
-    public record SaveView(@NotBlank @Size(max = 120) String name, @NotNull @Valid SavedFilter filter) {}
+    public record SaveView(@NotBlank @Size(max = 120) String name, @NotNull @Valid SavedFilter filter, Boolean shared) {}
 
     private final CrmSavedViewService service;
 
-    @Operation(summary = "[CRM] Bộ lọc đã lưu của tôi")
+    @Operation(summary = "[CRM] Bộ lọc đã lưu của tôi và bộ lọc đồng nghiệp chia sẻ")
     @GetMapping
     public ResponseEntity<List<SavedViewItem>> list(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(service.list(user.getId()));
@@ -47,7 +48,14 @@ public class AdminCrmViewController {
     @Operation(summary = "[CRM] Lưu bộ lọc hiện tại")
     @PostMapping
     public ResponseEntity<SavedViewItem> create(@AuthenticationPrincipal User user, @Valid @RequestBody SaveView request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(user.getId(), request.name(), request.filter()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(user.getId(), request.name(), request.filter(), Boolean.TRUE.equals(request.shared())));
+    }
+
+    @Operation(summary = "[CRM] Sửa bộ lọc đã lưu của tôi (tên, bộ lọc, chia sẻ)")
+    @PutMapping("/{id}")
+    public ResponseEntity<SavedViewItem> update(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                                @Valid @RequestBody SaveView request) {
+        return ResponseEntity.ok(service.update(user.getId(), id, request.name(), request.filter(), request.shared()));
     }
 
     @Operation(summary = "[CRM] Xoá bộ lọc đã lưu của tôi")

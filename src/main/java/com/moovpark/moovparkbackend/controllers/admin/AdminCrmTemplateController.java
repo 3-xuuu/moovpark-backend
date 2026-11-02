@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers.admin;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewTemplate;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RenderedPreview;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.StarterPackResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateView;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.security.CrmAccess;
@@ -50,6 +51,13 @@ public class AdminCrmTemplateController {
         return ResponseEntity.status(HttpStatus.CREATED).body(templateService.create(request, user.getId()));
     }
 
+    @Operation(summary = "[MKT] Cài bộ mẫu khởi đầu MoovPark (vi + en), bỏ qua mẫu đã có")
+    @PreAuthorize(CrmAccess.MARKETING)
+    @PostMapping("/starter-pack")
+    public ResponseEntity<StarterPackResult> installStarterPack(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(templateService.installStarterPack(user.getId()));
+    }
+
     @Operation(summary = "[MKT] Sửa template")
     @PreAuthorize(CrmAccess.MARKETING)
     @PutMapping("/{id}")
@@ -68,7 +76,7 @@ public class AdminCrmTemplateController {
     @Operation(summary = "[CRM] Xem trước thư đã điền biến (không gửi)")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/preview")
-    public ResponseEntity<RenderedPreview> preview(@Valid @RequestBody PreviewTemplate request) {
-        return ResponseEntity.ok(templateService.preview(request));
+    public ResponseEntity<RenderedPreview> preview(@AuthenticationPrincipal User user, @Valid @RequestBody PreviewTemplate request) {
+        return ResponseEntity.ok(templateService.preview(request, user.getId()));
     }
 }

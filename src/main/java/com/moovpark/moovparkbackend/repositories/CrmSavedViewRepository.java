@@ -10,6 +10,9 @@ public interface CrmSavedViewRepository extends JpaRepository<CrmSavedView, Inte
 
     List<CrmSavedView> findByUserIdOrderByNameAsc(Integer userId);
 
+    /** Của tôi và của đồng nghiệp đã chia sẻ, theo tên. */
+    List<CrmSavedView> findByUserIdOrSharedTrueOrderByNameAsc(Integer userId);
+
     long countByUserId(Integer userId);
 
     Optional<CrmSavedView> findByIdAndUserId(Integer id, Integer userId);

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.config;
 
 import com.moovpark.moovparkbackend.services.crm.CrmBusinessCalendar;
+import com.moovpark.moovparkbackend.services.crm.CrmMarkets;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -40,8 +41,36 @@ public class CrmMailConfig {
         return executor;
     }
 
+    /**
+     * Executor riêng cho job nhận lead (Phase L). WHY không dùng chung {@code crmMailExecutor}: gửi thư có thể chiếm luồng
+     * hàng chục giây khi Resend chậm, và hạn nhận lead không được trễ theo hàng đợi thư.
+     */
+    @Bean(name = "crmLeadExecutor")
+    public TaskExecutor crmLeadExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        // 2 luồng: quét lead ngâm có thể kéo dài, không được làm job quá hạn (hạn nhận) phải xếp hàng sau nó. Mỗi job có cờ
+        // running riêng nên vẫn không chồng lên chính nó.
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(2);
+        executor.setThreadNamePrefix("crm-lead-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
     @Bean
-    public CrmBusinessCalendar crmBusinessCalendar(CrmProperties properties) {
-        return CrmBusinessCalendar.from(properties, Clock.systemDefaultZone());
+    public CrmMarkets crmMarkets(CrmProperties properties) {
+        return new CrmMarkets(properties, Clock.systemDefaultZone());
+    }
+
+    /**
+     * Lịch của nước mặc định. WHY vẫn là một bean riêng: throttle, nút Hiện và các job hiện có chỉ cần "hôm nay theo giờ
+     * CRM" và không biết đến nước; chúng giữ nguyên, còn mọi hạn theo khách phải hỏi {@link CrmMarkets#calendarFor}.
+     */
+    @Bean
+    public CrmBusinessCalendar crmBusinessCalendar(CrmMarkets markets) {
+        return markets.defaultCalendar();
     }
 }

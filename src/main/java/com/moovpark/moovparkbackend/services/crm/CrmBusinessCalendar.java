@@ -4,11 +4,13 @@ import com.moovpark.moovparkbackend.config.CrmProperties;
 
 import java.time.Clock;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -38,6 +40,9 @@ public class CrmBusinessCalendar {
         this.clock = clock;
     }
 
+    /** Số ngày tối đa mà {@link #plusWorkingTime} và {@link #workingTimeBetween} chịu duyệt: chặn vòng lặp vô hạn khi cấu hình sai (không có ngày làm việc nào). */
+    private static final int MAX_SCAN_DAYS = 3660;
+
     public static CrmBusinessCalendar from(CrmProperties properties, Clock clock) {
         return new CrmBusinessCalendar(
                 ZoneId.of(properties.zone()),
@@ -49,6 +54,14 @@ public class CrmBusinessCalendar {
 
     public ZoneId zone() {
         return zone;
+    }
+
+    public LocalTime workStart() {
+        return workStart;
+    }
+
+    public LocalTime workEnd() {
+        return workEnd;
     }
 
     /** Ngày hiện tại theo múi giờ CRM. */
@@ -77,5 +90,95 @@ public class CrmBusinessCalendar {
         var local = instant.atZone(zone);
         LocalTime time = local.toLocalTime();
         return isWorkday(local.toLocalDate()) && !time.isBefore(workStart) && time.isBefore(workEnd);
+    }
+
+    /**
+     * Mốc sau {@code amount} thời gian LÀM VIỆC kể từ {@code start}: đêm, cuối tuần và ngày lễ không tính. Dùng cho hạn nhận
+     * lead và SLA ("trong 2 giờ làm việc"): tính theo giờ treo tường thì lead đến lúc 17:00 thứ 6 sẽ quá hạn trước cả khi
+     * sales đi làm lại.
+     *
+     * <p>Nếu {@code start} ngoài giờ làm việc thì đồng hồ bắt đầu chạy từ đầu giờ làm kế tiếp, kể cả khi {@code amount}
+     * bằng 0 (trả về đầu giờ làm kế tiếp).</p>
+     */
+    public Instant plusWorkingTime(Instant start, Duration amount) {
+        if (amount.isNegative()) {
+            throw new IllegalArgumentException("amount phải không âm: " + amount);
+        }
+        ZonedDateTime cursor = alignToWorkingTime(start.atZone(zone));
+        Duration left = amount;
+        for (int i = 0; i < MAX_SCAN_DAYS; i++) {
+            ZonedDateTime dayEnd = at(cursor.toLocalDate(), workEnd);
+            Duration room = Duration.between(cursor, dayEnd);
+            if (left.compareTo(room) < 0) {
+                return cursor.plus(left).toInstant();
+            }
+            left = left.minus(room);
+            cursor = at(nextWorkday(cursor.toLocalDate()), workStart);
+            if (left.isZero()) {
+                // Vừa đúng hết giờ làm của ngày trước: mốc là cuối giờ làm đó, không phải đầu ngày sau.
+                return dayEnd.toInstant();
+            }
+        }
+        throw new IllegalStateException("Không tìm được ngày làm việc trong " + MAX_SCAN_DAYS + " ngày: kiểm tra giờ làm và ngày nghỉ");
+    }
+
+    /** Tổng thời gian làm việc giữa hai mốc; 0 nếu {@code to} không sau {@code from}. */
+    public Duration workingTimeBetween(Instant from, Instant to) {
+        if (!to.isAfter(from)) {
+            return Duration.ZERO;
+        }
+        ZonedDateTime start = from.atZone(zone);
+        ZonedDateTime end = to.atZone(zone);
+        Duration total = Duration.ZERO;
+        LocalDate day = start.toLocalDate();
+        LocalDate lastDay = end.toLocalDate();
+        for (int i = 0; i < MAX_SCAN_DAYS && !day.isAfter(lastDay); i++, day = day.plusDays(1)) {
+            if (!isWorkday(day)) {
+                continue;
+            }
+            ZonedDateTime windowStart = later(at(day, workStart), start);
+            ZonedDateTime windowEnd = earlier(at(day, workEnd), end);
+            if (windowEnd.isAfter(windowStart)) {
+                total = total.plus(Duration.between(windowStart, windowEnd));
+            }
+        }
+        return total;
+    }
+
+    /** Đưa mốc về trong giờ làm: đang trong giờ thì giữ, trước giờ làm của ngày làm việc thì đầu giờ, ngoài ra là đầu giờ ngày làm kế. */
+    private ZonedDateTime alignToWorkingTime(ZonedDateTime t) {
+        LocalDate day = t.toLocalDate();
+        if (isWorkday(day)) {
+            if (t.toLocalTime().isBefore(workStart)) {
+                return at(day, workStart);
+            }
+            if (t.toLocalTime().isBefore(workEnd)) {
+                return t;
+            }
+        }
+        return at(nextWorkday(day), workStart);
+    }
+
+    private LocalDate nextWorkday(LocalDate day) {
+        LocalDate next = day.plusDays(1);
+        for (int i = 0; i < MAX_SCAN_DAYS && !isWorkday(next); i++) {
+            next = next.plusDays(1);
+        }
+        if (!isWorkday(next)) {
+            throw new IllegalStateException("Không có ngày làm việc nào trong " + MAX_SCAN_DAYS + " ngày: kiểm tra ngày nghỉ");
+        }
+        return next;
+    }
+
+    private ZonedDateTime at(LocalDate day, LocalTime time) {
+        return ZonedDateTime.of(day, time, zone);
+    }
+
+    private static ZonedDateTime later(ZonedDateTime a, ZonedDateTime b) {
+        return a.isAfter(b) ? a : b;
+    }
+
+    private static ZonedDateTime earlier(ZonedDateTime a, ZonedDateTime b) {
+        return a.isBefore(b) ? a : b;
     }
 }

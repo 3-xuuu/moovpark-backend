@@ -8,17 +8,21 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeConsent;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactCounts;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.StaffTerritoryRepository;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmStageEvent;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
@@ -60,9 +64,19 @@ public class CrmContactService {
 
     private final CrmContactRepository contactRepository;
     private final CrmStageEventRepository stageEventRepository;
+    private final CrmAccountService accountService;
+    private final CrmScoreService scoreService;
+    private final CrmUserNames userNames;
+    private final CrmDealService dealService;
     private final CrmMessageRepository messageRepository;
     private final CrmAuditService auditService;
     private final UserRepository userRepository;
+    private final CrmMarkets markets;
+    private final CrmScopeService scopeService;
+    private final CrmRoutingService routingService;
+    private final StaffTerritoryRepository territoryRepository;
+    private final CrmSubdivisions subdivisions;
+    private final CrmAssignmentService assignmentService;
 
     /**
      * Cột được phép sắp xếp danh sách. Là danh sách trắng vì giá trị đến từ URL: đưa thẳng vào {@code Sort.by} thì tên
@@ -71,6 +85,7 @@ public class CrmContactService {
      */
     public enum ContactSort {
         UPDATED("updatedAt", false, false),
+        CREATED("createdAt", false, false),
         CENTER("centerName", true, true),
         PROVINCE("province", true, true),
         SCORE("score", false, false),
@@ -117,14 +132,23 @@ public class CrmContactService {
         var existing = contactRepository.findByEmail(email);
         if (existing.isPresent()) {
             CrmContact c = existing.get();
+            if (c.getErasedAt() != null) {
+                // Địa chỉ đã bị xoá theo yêu cầu GDPR: không được nhập lại hay làm sống lại bằng đồng bộ/nhập file.
+                throw new BusinessException("CRM_CONTACT_ERASED", "Địa chỉ này đã bị xoá theo yêu cầu của chủ dữ liệu và bị chặn nhập lại");
+            }
             if (isBlank(c.getCenterName())) c.setCenterName(trimOrNull(cmd.centerName()));
             if (isBlank(c.getContactName())) c.setContactName(trimOrNull(cmd.contactName()));
             if (isBlank(c.getPhone())) c.setPhone(trimOrNull(cmd.phone()));
             if (isBlank(c.getProvince())) c.setProvince(trimOrNull(cmd.province()));
             if (isBlank(c.getCountry())) c.setCountry(trimOrNull(cmd.country()));
             if (c.getPartnerId() == null) c.setPartnerId(cmd.partnerId());
+            c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
+            applyGeo(c);
+            // Khách cũ chưa có account (trước khi chạy backfill) được gắn khi đồng bộ chạm tới.
+            if (c.getAccountId() == null) accountService.ensureFor(c);
             return new UpsertOutcome(contactRepository.save(c), false);
         }
+        requireGdprBasis(cmd);
         CrmContact created = CrmContact.builder()
                 .email(email)
                 // emailHash được @PrePersist ghi đè; đặt trước để thoả NOT NULL khi Spring chưa khởi động xong (unit test).
@@ -139,12 +163,23 @@ public class CrmContactService {
                 .partnerId(cmd.partnerId())
                 .consentNote(trimOrNull(cmd.consentNote()))
                 .build();
+        created.setPhoneHash(phoneHash(created.getPhone(), created.getCountry()));
         // Người điền form hay tự viết thư tới chỉ hỏi thông tin, chưa đồng ý nhận bản tin. Các nguồn còn lại là dữ liệu
         // nhân viên nhập/nhập file/đồng bộ kèm căn cứ (consentNote), giữ đúng hành vi cũ là đủ điều kiện vào chiến dịch.
         boolean askedOnly = cmd.source() == CrmSource.WEB_CONTACT || cmd.source() == CrmSource.INBOUND;
-        applyConsent(created, askedOnly ? CrmConsent.NOT_GIVEN : CrmConsent.GRANTED,
-                askedOnly ? null : firstNonBlank(trimOrNull(cmd.consentNote()), "Nguồn " + cmd.source()), null);
-        return new UpsertOutcome(contactRepository.save(created), true);
+        applyGeo(created);
+        // Nước GDPR không bao giờ được backfill GRANTED: "nguồn nhân viên nhập" không phải căn cứ đồng ý theo GDPR.
+        boolean grantByDefault = !askedOnly && !markets.isGdpr(created.getCountry());
+        applyConsent(created, grantByDefault ? CrmConsent.GRANTED : CrmConsent.NOT_GIVEN,
+                grantByDefault ? firstNonBlank(trimOrNull(cmd.consentNote()), "Nguồn " + cmd.source()) : null, null);
+        CrmContact saved = contactRepository.save(created);
+        // Cần id khách để đặt khoá account cho khách không có tên trung tâm, nên gắn account sau lần lưu đầu.
+        accountService.ensureFor(saved);
+        saved = contactRepository.save(saved);
+        // Khách mới chưa có người phụ trách: chia theo vùng (chỉ khi phạm vi dữ liệu đã bật). Cần id nên chia sau khi lưu.
+        routingService.routeNew(saved);
+        accountService.adoptOwner(saved);
+        return new UpsertOutcome(saved, true);
     }
 
     @Transactional
@@ -191,7 +226,37 @@ public class CrmContactService {
                 default -> throw new IllegalStateException("đã kiểm tra ở parsePatchValue: " + field);
             }
         });
-        return toDetail(contactRepository.save(c));
+        c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
+        applyGeo(c);
+        CrmContact saved = contactRepository.save(c);
+        if (changes.containsKey("centerName") || changes.containsKey("country") || changes.containsKey("province")) {
+            accountService.followContact(saved);
+        }
+        // Giá trị dự kiến nằm ở deal (Phase B): sửa trên khách thì deal mở chính đổi theo.
+        if (changes.containsKey("expectedValue")) dealService.syncValueFromContact(id, saved.getExpectedValue());
+        return toDetail(require(id)); // followContact có UPDATE xoá persistence context: đọc lại bản mới
+    }
+
+    /**
+     * Khách nhập tay hoặc nhập file ở nước GDPR phải ghi cơ sở pháp lý (consentNote): không có thì không có gì để chứng
+     * minh với cơ quan quản lý. Form web và thư đến không cần vì chúng được ghi NOT_GIVEN.
+     */
+    private void requireGdprBasis(UpsertCommand cmd) {
+        boolean staffEntered = cmd.source() == CrmSource.MANUAL || cmd.source() == CrmSource.IMPORT;
+        String country = CrmCountries.normalizeOrDefault(cmd.country(), markets.defaultCountry());
+        if (staffEntered && markets.isGdpr(country) && isBlank(cmd.consentNote())) {
+            throw new BusinessException("CRM_GDPR_BASIS_REQUIRED",
+                    "Khách ở nước " + country + " (GDPR) cần ghi cơ sở pháp lý để liên hệ: nguồn dữ liệu và căn cứ đồng ý");
+        }
+    }
+
+    /**
+     * Chuẩn hoá nước về ISO-2 (chữ lạ hoặc trống thành nước mặc định) và suy mã tỉnh từ chữ tỉnh. Gọi ở mọi chỗ ghi
+     * country/province: phạm vi dữ liệu, chia lead và lịch làm việc đều khoá theo hai giá trị này.
+     */
+    private void applyGeo(CrmContact c) {
+        c.setCountry(CrmCountries.normalizeOrDefault(c.getCountry(), markets.defaultCountry()));
+        c.setSubdivisionCode(subdivisions.resolve(c.getCountry(), c.getProvince()));
     }
 
     private Object parsePatchValue(String field, JsonNode node) {
@@ -294,14 +359,19 @@ public class CrmContactService {
                 stageEventRepository.save(CrmStageEvent.builder()
                         .contactId(id).fromStage(expected).toStage(to).actorUserId(actorUserId).build());
             }
-            return toDetail(require(id)); // UPDATE đã xoá persistence context: đọc lại bản mới
+            // UPDATE của deal cũng xoá persistence context (entity đang giữ bị tách, tag lazy sẽ hỏng): đồng bộ deal TRƯỚC,
+            // đọc lại khách SAU.
+            dealService.syncStageFromContact(require(id), to, lostReason, actorUserId);
+            return toDetail(require(id));
         }
 
         if (to != c.getStage()) {
             recordStage(c, to, actorUserId);
         }
         c.setLostReason(lostReason);
-        return toDetail(contactRepository.save(c));
+        CrmContact saved = contactRepository.save(c);
+        dealService.syncStageFromContact(saved, to, lostReason, actorUserId);
+        return toDetail(require(id)); // UPDATE của deal xoá persistence context: đọc lại bản mới
     }
 
     /**
@@ -312,35 +382,85 @@ public class CrmContactService {
     public void markContactedIfNew(CrmContact c, Integer actorUserId) {
         if (c.getStage() == CrmStage.NEW) {
             recordStage(c, CrmStage.CONTACTED, actorUserId);
+            // Đổi giai đoạn của khách phải đi cùng deal chính, không thì lần sửa deal kế tiếp sao NEW ngược lại lên khách.
+            dealService.syncStageFromContact(c, CrmStage.CONTACTED, null, actorUserId);
         }
     }
 
+    /** Không kiểm quyền người gọi: dành cho job nền và test. Controller phải dùng bản có người gọi và phạm vi. */
     @Transactional
-    public ContactDetail assignOwner(Integer id, AssignOwner request) {
+    ContactDetail assignOwner(Integer id, AssignOwner request) {
+        return assignOwner(id, request, null, CrmScope.global(null));
+    }
+
+    /**
+     * Gán hoặc bỏ gán người phụ trách.
+     *
+     * <p>Khi phạm vi dữ liệu đang bật: giám đốc nước của khách (hoặc HQ) gán cho ai cũng được; sales thường chỉ "nhận" khách
+     * chưa gán cho CHÍNH MÌNH hoặc trả lại khách của mình, không giành khách của người khác và không gán hộ người khác;
+     * người nhận phải là sales có vùng ở nước của khách (hoặc admin). Khi cờ tắt giữ hành vi cũ (sales gán cho ai cũng
+     * được) để triển khai trước không đổi quy trình đang chạy.</p>
+     */
+    @Transactional
+    public ContactDetail assignOwner(Integer id, AssignOwner request, User actor, CrmScope scope) {
         CrmContact c = require(id);
         Integer ownerUserId = request.ownerUserId();
+        if (actor != null && scopeService.enabled() && !scope.canReassignIn(c.getCountry())) {
+            boolean takesForSelf = ownerUserId != null && ownerUserId.equals(actor.getId())
+                    && (c.getOwnerUserId() == null || c.getOwnerUserId().equals(actor.getId()));
+            boolean releasesOwn = ownerUserId == null && actor.getId().equals(c.getOwnerUserId());
+            if (!takesForSelf && !releasesOwn) {
+                throw new ForbiddenException("Chỉ giám đốc nước mới giao khách cho người khác; bạn chỉ nhận được khách chưa có người phụ trách");
+            }
+        }
         if (ownerUserId != null) {
             User owner = userRepository.findById(ownerUserId)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng " + ownerUserId));
             if (!CrmAccess.canOwn(owner)) {
                 throw new BusinessException("CRM_OWNER_INVALID", "Người phụ trách phải là sales hệ thống đang hoạt động");
             }
+            if (scopeService.enabled() && !ownsTerritoryIn(owner, c.getCountry())) {
+                throw new BusinessException("CRM_OWNER_OUT_OF_TERRITORY",
+                        "Người này chưa có vùng ở nước " + c.getCountry() + " nên không thể phụ trách khách này");
+            }
         }
 
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime assignedAt = ownerUserId == null ? null : now;
         boolean expectUnassigned = Boolean.TRUE.equals(request.expectUnassigned());
+        if (assignmentService.enabled()) {
+            // Phase L: gán đi qua CrmAssignmentService (PENDING, hạn nhận, nhật ký, thông báo). Kiểm "người phụ trách vừa
+            // đổi" ở đây theo bản vừa đọc; chống hai người cùng giành khách do chỉ mục duy nhất một dòng PENDING lo.
+            if (ownerUserId == null) {
+                assignmentService.releaseByActor(c, actor, scope, request.expectedOwnerUserId(), expectUnassigned);
+            } else {
+                assignmentService.offerByActor(c, ownerUserId, actor, request.expectedOwnerUserId(), expectUnassigned);
+            }
+            return toDetail(c);
+        }
+        String legacyStatus = ownerUserId == null ? null : "ACCEPTED";
         if (request.expectedOwnerUserId() != null || expectUnassigned) {
             // Cùng lý do với changeStage: so sánh và ghi phải là một câu UPDATE.
-            LocalDateTime now = LocalDateTime.now();
             int changed = expectUnassigned
-                    ? contactRepository.assignOwnerIfUnassigned(id, ownerUserId, now)
-                    : contactRepository.assignOwnerIfCurrent(id, request.expectedOwnerUserId(), ownerUserId, now);
+                    ? contactRepository.assignOwnerIfUnassigned(id, ownerUserId, assignedAt, legacyStatus, now)
+                    : contactRepository.assignOwnerIfCurrent(id, request.expectedOwnerUserId(), ownerUserId, assignedAt, legacyStatus, now);
             if (changed == 0) {
                 throw new ConflictException("CRM_CONFLICT", "Người phụ trách vừa được đổi. Hãy tải lại rồi thử lại");
             }
             return toDetail(require(id));
         }
+        if (!java.util.Objects.equals(c.getOwnerUserId(), ownerUserId)) {
+            c.setOwnerAssignedAt(assignedAt);
+        }
+        c.setAssignmentStatus(legacyStatus);
         c.setOwnerUserId(ownerUserId);
         return toDetail(contactRepository.save(c));
+    }
+
+    /** Admin luôn được; sales cần ít nhất một dòng vùng SYSTEM_SALES ở nước của khách. */
+    private boolean ownsTerritoryIn(User owner, String country) {
+        if (owner.getRoles().contains(UserRole.SYSTEM_ADMIN)) return true;
+        return territoryRepository.existsByUserIdAndCountryAndRole(owner.getId().longValue(), country, UserRole.SYSTEM_SALES.name());
     }
 
     /**
@@ -349,6 +469,20 @@ public class CrmContactService {
      * hướng an toàn. Khách đã huỷ đăng ký, bounce hoặc báo spam không thể được đặt lại GRANTED: phải để khách tự đăng
      * ký lại, không phải nhân viên gõ tay.
      */
+    /**
+     * Đặt vòng đời bằng tay (marketing đánh dấu MQL, loại khách không phù hợp, hạ cấp khi đánh dấu nhầm). Ghi thẳng,
+     * khác đường tự động chỉ nâng lên; mọi lần đổi tay có nhật ký để truy ai đã loại khách nào.
+     */
+    @Transactional
+    public ContactDetail changeLifecycle(Integer id, CrmLifecycle to, Integer actorUserId) {
+        CrmContact c = require(id);
+        CrmLifecycle from = c.getLifecycle();
+        if (from == to) return toDetail(c);
+        contactRepository.setLifecycle(id, to, LocalDateTime.now());
+        auditService.record(CrmAuditService.LIFECYCLE_CHANGE, actorUserId, id, null, Map.of("from", from.name(), "to", to.name()));
+        return toDetail(require(id)); // UPDATE đã xoá persistence context: đọc lại bản mới
+    }
+
     @Transactional
     public ContactDetail changeConsent(Integer id, ChangeConsent request, Integer actorUserId, boolean actorMayGrant) {
         CrmContact c = require(id);
@@ -420,29 +554,69 @@ public class CrmContactService {
 
     /** Thứ tự mặc định: khách mới cập nhật nhất trước. */
     @Transactional(readOnly = true)
-    public PageResult<ContactSummary> search(ContactFilter f, Integer viewerId, int page, int size) {
+    PageResult<ContactSummary> search(ContactFilter f, Integer viewerId, int page, int size) {
         return search(f, viewerId, page, size, ContactSort.UPDATED, Sort.Direction.DESC);
     }
 
+    /**
+     * Không có phạm vi: dành cho job nền và test. Cố ý package-private để controller KHÔNG gọi được: controller phải truyền
+     * phạm vi của người dùng, quên truyền phải là lỗi biên dịch chứ không phải lỗ hổng im lặng.
+     */
     @Transactional(readOnly = true)
-    public PageResult<ContactSummary> search(ContactFilter f, Integer viewerId, int page, int size, ContactSort sort,
-                                             Sort.Direction direction) {
+    PageResult<ContactSummary> search(ContactFilter f, Integer viewerId, int page, int size, ContactSort sort,
+                                      Sort.Direction direction) {
+        return search(f, viewerId, CrmScope.global(viewerId), page, size, sort, direction);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ContactSummary> search(ContactFilter f, Integer viewerId, CrmScope scope, int page, int size,
+                                             ContactSort sort, Sort.Direction direction) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
 
-        var spec = CrmContactSpecs.fromFilter(f, viewerId).and(sort.orderedBy(direction));
+        var spec = CrmContactSpecs.fromFilter(f, viewerId, scope).and(sort.orderedBy(direction));
         // Pageable cố ý không có sort: thứ tự do Specification đặt (xem CrmContactSpecs#orderedBy).
         Page<CrmContact> result = contactRepository.findAll(spec, PageRequest.of(safePage, safeSize));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
                 safePage, safeSize, result.getTotalElements());
     }
 
+    /**
+     * Số khách của từng tab trên danh sách (Mới, Chưa gán, Của tôi, Tất cả). Bốn phép đếm cùng đi qua bộ lọc duy nhất nên
+     * con số trên tab luôn bằng tổng của danh sách khi bấm vào tab đó.
+     *
+     * @param newWithinDays "mới" = giai đoạn Mới và tạo trong chừng này ngày
+     */
+    @Transactional(readOnly = true)
+    ContactCounts counts(Integer viewerId, int newWithinDays) {
+        return counts(viewerId, CrmScope.global(viewerId), newWithinDays);
+    }
+
+    @Transactional(readOnly = true)
+    public ContactCounts counts(Integer viewerId, CrmScope scope, int newWithinDays) {
+        var none = new ContactFilter(null, null, null, null, null, null, null, null, null, null, null);
+        var fresh = new ContactFilter(null, CrmStage.NEW, null, null, null, null, null, null, null, null, newWithinDays);
+        var unassigned = new ContactFilter(null, null, null, null, null, true, null, null, null, null, null);
+        var mine = new ContactFilter(null, null, null, null, true, null, null, null, null, null, null);
+        return new ContactCounts(
+                contactRepository.count(CrmContactSpecs.fromFilter(fresh, viewerId, scope)),
+                contactRepository.count(CrmContactSpecs.fromFilter(unassigned, viewerId, scope)),
+                contactRepository.count(CrmContactSpecs.fromFilter(mine, viewerId, scope)),
+                contactRepository.count(CrmContactSpecs.fromFilter(none, viewerId, scope)));
+    }
+
     /** Khách đến hạn liên hệ lại, hẹn cũ nhất trước (quá hạn lâu nhất lên đầu). */
     @Transactional(readOnly = true)
-    public PageResult<ContactSummary> followUps(Integer ownerId, int page, int size) {
+    PageResult<ContactSummary> followUps(Integer ownerId, int page, int size) {
+        return followUps(ownerId, CrmScope.global(ownerId), page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<ContactSummary> followUps(Integer ownerId, CrmScope scope, int page, int size) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         int safePage = Math.max(page, 0);
-        Page<CrmContact> result = contactRepository.findAll(CrmContactSpecs.followUpDue(LocalDateTime.now(), ownerId),
+        Page<CrmContact> result = contactRepository.findAll(
+                CrmContactSpecs.followUpDue(LocalDateTime.now(), ownerId).and(CrmContactSpecs.visibleTo(scope)),
                 PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "nextFollowUpAt")
                         .and(Sort.by(Sort.Direction.ASC, "id"))));
         return new PageResult<>(result.getContent().stream().map(this::toSummary).toList(),
@@ -451,7 +625,17 @@ public class CrmContactService {
 
     @Transactional(readOnly = true)
     public ContactDetail detail(Integer id) {
-        return toDetail(require(id));
+        return withScore(toDetail(require(id)), id);
+    }
+
+    /** Gắn điểm tách theo nguồn vào bản chi tiết (chỉ ở GET, xem {@code ContactDetail#scoreBreakdown}). */
+    private ContactDetail withScore(ContactDetail d, Integer id) {
+        return new ContactDetail(d.id(), d.centerName(), d.contactName(), d.emailMasked(), d.phoneMasked(), d.province(),
+                d.country(), d.source(), d.partnerId(), d.consentNote(), d.ownerUserId(), d.stage(), d.lostReason(),
+                d.expectedValue(), d.score(), d.nextFollowUpAt(), d.lastActivityAt(), d.unsubscribedAt(), d.bouncedAt(),
+                d.complainedAt(), d.createdAt(), d.tags(), d.marketingConsent(), d.consentBasis(), d.consentAt(),
+                d.subdivisionCode(), d.ownerAssignedAt(), d.erasedAt(), d.assignmentStatus(), d.acceptExpiresAt(),
+                d.zaloLinked(), d.accountId(), d.lifecycle(), d.ownerName(), d.unverified(), scoreService.breakdown(id));
     }
 
     /** Nạp khách hoặc ném 404. Dùng chung cho các service CRM khác. */
@@ -462,10 +646,12 @@ public class CrmContactService {
 
     // ───────────────────────── ánh xạ ─────────────────────────
 
-    private ContactSummary toSummary(CrmContact c) {
+    ContactSummary toSummary(CrmContact c) {
         return new ContactSummary(c.getId(), c.getCenterName(), c.getContactName(), maskEmail(c.getEmail()),
                 c.getProvince(), c.getSource(), c.getStage(), c.getOwnerUserId(), c.getScore(),
-                c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()));
+                c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()),
+                c.getCreatedAt(), c.getCountry(), c.getSubdivisionCode(), c.getOwnerAssignedAt(),
+                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getAccountId(), c.getLifecycle());
     }
 
     private ContactDetail toDetail(CrmContact c) {
@@ -474,7 +660,17 @@ public class CrmContactService {
                 c.getConsentNote(), c.getOwnerUserId(), c.getStage(), c.getLostReason(), c.getExpectedValue(),
                 c.getScore(), c.getNextFollowUpAt(), c.getLastActivityAt(), c.getUnsubscribedAt(), c.getBouncedAt(),
                 c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()),
-                c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt());
+                c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt(), c.getSubdivisionCode(),
+                c.getOwnerAssignedAt(), c.getErasedAt(),
+                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getZaloUserId() != null,
+                c.getAccountId(), c.getLifecycle(),
+                c.getOwnerUserId() == null ? null : userNames.nameOf(c.getOwnerUserId()),
+                isUnverified(c), null);
+    }
+
+    /** Người lạ tự gửi thư tới hoặc nhắn Zalo: chưa ai xác minh họ là trung tâm thật. */
+    private static boolean isUnverified(CrmContact c) {
+        return c.getSource() == CrmSource.INBOUND || c.getTags().contains("zalo-chua-xac-minh");
     }
 
     /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */
@@ -483,6 +679,27 @@ public class CrmContactService {
         int at = email.indexOf('@');
         if (at <= 0) return "***";
         return email.charAt(0) + "***" + email.substring(at);
+    }
+
+    /** {@code lan@Sao-Mai.vn} → {@code sao-mai.vn}; null khi không có phần sau @. Dùng để báo cáo nhóm theo domain người nhận. */
+    static String domainOf(String email) {
+        if (email == null) return null;
+        int at = email.lastIndexOf('@');
+        if (at < 0 || at == email.length() - 1) return null;
+        return email.substring(at + 1).trim().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * HMAC của SĐT đã chuẩn hoá về dạng quốc tế theo nước của khách, để {@code 0901234567} (VN) và {@code +84 901 234 567}
+     * ra cùng một giá trị. Null nếu không có SĐT dùng được.
+     */
+    static String phoneHash(String phone, String country) {
+        if (phone == null || phone.isBlank()) return null;
+        String digits = com.moovpark.moovparkbackend.utils.PhoneCanonicalizer.toE164(phone, country)
+                .orElseGet(() -> phone.replaceAll("\\D", ""));
+        if (digits.isEmpty()) return null;
+        String hash = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.hashOrEmpty(digits);
+        return hash.isEmpty() ? null : hash;
     }
 
     /** Chỉ giữ 3 số cuối. */

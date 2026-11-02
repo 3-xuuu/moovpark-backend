@@ -11,5 +11,6 @@ public enum CrmMessageStatus {
     BOUNCED,
     COMPLAINED,
     FAILED,     // Hết số lần thử lại
+    CANCELLED,  // Người gửi huỷ trong lúc chờ (Hoàn tác 10 giây hoặc thư hẹn giờ)
     RECEIVED    // Thư khách gửi tới (direction = IN)
 }

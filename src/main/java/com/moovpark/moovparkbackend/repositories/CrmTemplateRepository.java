@@ -8,4 +8,6 @@ import java.util.List;
 public interface CrmTemplateRepository extends JpaRepository<CrmTemplate, Integer> {
 
     List<CrmTemplate> findByArchivedAtIsNullOrderByNameAsc();
+
+    boolean existsByGroupKeyAndLocale(String groupKey, String locale);
 }

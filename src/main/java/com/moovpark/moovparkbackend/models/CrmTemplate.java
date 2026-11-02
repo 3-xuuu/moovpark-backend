@@ -40,6 +40,31 @@ public class CrmTemplate {
     @Column(name = "body_markdown", nullable = false, columnDefinition = "TEXT")
     private String bodyMarkdown;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout =
+            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout.LETTER;
+    /** Ngôn ngữ của mẫu (vi, en...). Quyết định chữ cố định trong khung (chân thư, "Huỷ đăng ký"). */
+    @Column(length = 10)
+    private String locale;
+    /** Nối các bản ngôn ngữ của cùng một mẫu. */
+    @Column(name = "group_key", length = 60)
+    private String groupKey;
+    /** Dòng chữ xem trước hiện cạnh tiêu đề trong hộp thư. */
+    @Nationalized
+    @Column(length = 160)
+    private String preheader;
+    @Column(name = "hero_image_url", length = 500)
+    private String heroImageUrl;
+    @Nationalized
+    @Column(name = "hero_alt", length = 200)
+    private String heroAlt;
+    @Nationalized
+    @Column(name = "cta_label", length = 80)
+    private String ctaLabel;
+    @Column(name = "cta_url", length = 500)
+    private String ctaUrl;
     @Column(name = "created_by_user_id", nullable = false)
     private Integer createdByUserId;
 

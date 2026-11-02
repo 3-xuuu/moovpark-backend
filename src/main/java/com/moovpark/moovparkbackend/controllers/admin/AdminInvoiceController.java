@@ -17,6 +17,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.finance.AccountingScope;
+import com.moovpark.moovparkbackend.services.finance.AccountingScopeService;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -52,6 +56,7 @@ import java.util.Set;
 public class AdminInvoiceController {
 
     private final InvoiceSubscriptionRepository invoiceRepository;
+    private final AccountingScopeService scopeService;
 
     // Allow-list status values — defense in depth voi CHECK constraint o DB.
     // Tranh round-trip DB neu client gui status la.
@@ -62,10 +67,12 @@ public class AdminInvoiceController {
     @GetMapping
     @Transactional(readOnly = true)
     public ResponseEntity<AdminInvoicePage> list(
+            @AuthenticationPrincipal User user,
             @RequestParam(required = false) String paymentStatus,
             @RequestParam(required = false) String einvoiceStatus,
             @RequestParam(required = false) Boolean invoiceRequested,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String country,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
@@ -90,9 +97,11 @@ public class AdminInvoiceController {
         String normalizedPaymentStatus = blankToNull(paymentStatus);
         String normalizedEinvoiceStatus = blankToNull(einvoiceStatus);
 
+        // Kế toán theo vùng chỉ thấy hoá đơn của tenant ở nước mình (cờ tắt hoặc admin: không giới hạn).
+        AccountingScope scope = scopeService.of(user).narrowedTo(country);
         Page<InvoiceSubscription> pageResult = invoiceRepository.searchForAdmin(
                 normalizedPaymentStatus, normalizedEinvoiceStatus,
-                invoiceRequested, normalizedSearch, pageable);
+                invoiceRequested, normalizedSearch, scope.restricted(), scope.queryCountries(), pageable);
 
         var items = pageResult.getContent().stream().map(this::toItem).toList();
 
@@ -105,11 +114,13 @@ public class AdminInvoiceController {
     @Operation(summary = "Stats widget: dem cac invoice can xuat / da xuat / loi")
     @GetMapping("/stats")
     @Transactional(readOnly = true)
-    public ResponseEntity<InvoiceStats> stats() {
+    public ResponseEntity<InvoiceStats> stats(@AuthenticationPrincipal User user,
+                                              @RequestParam(required = false) String country) {
+        AccountingScope scope = scopeService.of(user).narrowedTo(country);
         return ResponseEntity.ok(new InvoiceStats(
-                invoiceRepository.countByInvoiceRequestedTrueAndEinvoiceStatus("PENDING"),
-                invoiceRepository.countByInvoiceRequestedTrueAndEinvoiceStatus("ISSUED"),
-                invoiceRepository.countByInvoiceRequestedTrueAndEinvoiceStatus("FAILED")
+                invoiceRepository.countRequestedByEinvoiceStatus("PENDING", scope.restricted(), scope.queryCountries()),
+                invoiceRepository.countRequestedByEinvoiceStatus("ISSUED", scope.restricted(), scope.queryCountries()),
+                invoiceRepository.countRequestedByEinvoiceStatus("FAILED", scope.restricted(), scope.queryCountries())
         ));
     }
 
@@ -127,6 +138,7 @@ public class AdminInvoiceController {
     @PatchMapping("/{orderId}/einvoice")
     @Transactional
     public ResponseEntity<AdminInvoiceItem> updateEinvoiceStatus(
+            @AuthenticationPrincipal User user,
             @PathVariable String orderId,
             @RequestParam String status) {
 
@@ -137,6 +149,11 @@ public class AdminInvoiceController {
 
         InvoiceSubscription invoice = invoiceRepository.findByOrderId(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + orderId));
+        // Hoá đơn ngoài vùng của kế toán trả 404 cùng thông báo với hoá đơn không tồn tại: 403 sẽ lộ ra orderId đó có thật.
+        Partner owner = invoice.getPartner();
+        if (!scopeService.of(user).allows(owner != null ? owner.getCountry() : null)) {
+            throw new ResourceNotFoundException("Invoice not found: " + orderId);
+        }
 
         // WHY chan NONE neu invoiceRequested=true?
         //   Quay ve NONE = "khong yeu cau xuat" — nhung user da yeu cau. Nguy
@@ -152,6 +169,17 @@ public class AdminInvoiceController {
 
         log.info("Einvoice status updated: orderId={}, status={}", orderId, status);
         return ResponseEntity.ok(toItem(invoice));
+    }
+
+    /** Phạm vi nước của người xem, để web ghi "Việt Nam · Kế toán" và báo khi chưa được gán nước nào. */
+    public record ScopeView(boolean enabled, boolean restricted, java.util.List<String> countries, boolean empty) {}
+
+    @Operation(summary = "Phạm vi nước của tôi trên hoá đơn và doanh thu")
+    @GetMapping("/scope")
+    public ResponseEntity<ScopeView> scope(@AuthenticationPrincipal User user) {
+        AccountingScope scope = scopeService.of(user);
+        return ResponseEntity.ok(new ScopeView(scopeService.enabled(), scope.restricted(),
+                scope.countries().stream().sorted().toList(), scope.emptyByDesign()));
     }
 
     // ─────────────────────────────────────────────────────────────────────────

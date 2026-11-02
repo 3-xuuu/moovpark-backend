@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.dto.response.CrmResponses.CrmLimits;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CrmMeView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CrmUserView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.StageInfo;
+import com.moovpark.moovparkbackend.dto.response.CrmScopeResponses;
+import com.moovpark.moovparkbackend.repositories.StaffTerritoryRepository;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
@@ -21,6 +23,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -40,6 +43,12 @@ public class CrmMetaService {
     private final CrmBusinessCalendar calendar;
     private final CrmRevealService revealService;
     private final UserRepository userRepository;
+    private final CrmMarkets markets;
+    private final CrmScopeService scopeService;
+    private final StaffTerritoryRepository territoryRepository;
+    private final CrmLeadConfig leadConfig;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
+    private boolean zaloEnabled;
 
     public CrmConfigView config() {
         List<StageInfo> stages = Arrays.stream(CrmStage.values())
@@ -49,14 +58,21 @@ public class CrmMetaService {
                 List.copyOf(meta.callOutcomes()), meta.undoSeconds(),
                 new CrmLimits(CrmCampaignService.MAX_RECIPIENTS, revealService.dailyLimit(),
                         CrmRequests.BULK_MAX_IDS, CrmContactService.MAX_PAGE_SIZE),
-                features());
+                features(), markets.defaultCountry(), marketViews(), markets.regions(),
+                markets.gdprCountries().stream().sorted().toList());
+    }
+
+    private List<CrmScopeResponses.MarketView> marketViews() {
+        return markets.configuredMarkets().stream().map(m -> new CrmScopeResponses.MarketView(m.country(),
+                m.calendar().zone().getId(), m.calendar().workStart().toString(), m.calendar().workEnd().toString(),
+                m.slaHours(), m.locale(), m.gdpr(), m.configured())).toList();
     }
 
     /**
      * Cờ tính năng. Tính năng của các phase sau để {@code false} cho tới khi backend của nó sẵn sàng; web dùng cờ này để
      * quyết định hiện màn hình mới hay giữ màn hình cũ.
      */
-    private static Map<String, Boolean> features() {
+    private Map<String, Boolean> features() {
         Map<String, Boolean> f = new LinkedHashMap<>();
         // Đã có ở backend.
         f.put("consent", true);
@@ -65,8 +81,22 @@ public class CrmMetaService {
         f.put("conflictCheck", true);
         f.put("campaignResume", true);
         f.put("campaignHealthLevels", true);
+        f.put("territories", true);
+        f.put("gdpr", true);
+        // Phase B/4: phễu theo deal (Kanban | Bảng), hàng loạt, xuất CSV. Web tắt thì giữ phễu cũ theo khách.
+        f.put("deals", true);
+        // Phạm vi dữ liệu theo vùng đã bật trên máy chủ này chưa (APP_CRM_SCOPE_ENABLED).
+        f.put("scope", scopeService.enabled());
+        // Phase L: nhận / từ chối / chuyển lead, Điều phối lead, chuông thông báo (APP_CRM_LEADS_ENABLED).
+        f.put("leads", leadConfig.enabled());
+        // Phase Z: Zalo OA vào Hộp thư (APP_CRM_ZALO_ENABLED). CHƯA kiểm với Zalo thật.
+        f.put("zalo", zaloEnabled);
         // Chưa có: bật khi phase tương ứng xong.
-        for (String later : List.of("today", "inbox", "composer", "quickLog", "contactRecord", "pipelineV2",
+        // Phase 2: Hôm nay, log nhanh, Hộp thư, soạn thư (hoàn tác, hẹn giờ, trả lời trong luồng).
+        for (String ready : List.of("today", "quickLog", "inbox", "composer")) {
+            f.put(ready, true);
+        }
+        for (String later : List.of("contactRecord", "pipelineV2",
                 "contactsTableV2", "templatesV2", "campaignsV2", "reports", "sequences", "export")) {
             f.put(later, false);
         }
@@ -74,17 +104,37 @@ public class CrmMetaService {
     }
 
     public CrmMeView me(User user) {
+        CrmScope scope = scopeService.of(user);
+        var view = new CrmScopeResponses.CrmScopeView(scope.level().name(), scope.countries().stream().sorted().toList(),
+                scope.manager(), scope.coverage().stream()
+                        .map(c -> new CrmScopeResponses.CoverageView(c.country(), c.subdivisionCode())).toList(),
+                scopeService.enabled());
         return new CrmMeView(user.getId(), user.getFullName(), crmRolesOf(user), CrmAccess.canViewTeam(user),
                 CrmAccess.canReveal(user), CrmAccess.canExport(user), CrmAccess.canResume(user),
-                CrmAccess.canGrantConsent(user), CrmAccess.canOwn(user));
+                CrmAccess.canGrantConsent(user), CrmAccess.canOwn(user), view);
     }
 
     /** Nhân viên CRM đang hoạt động, sắp theo tên. Không trả email hay thông tin liên hệ riêng. */
     @Transactional(readOnly = true)
     public List<CrmUserView> users() {
+        return users(null);
+    }
+
+    /**
+     * @param country chỉ lấy người có vùng ở nước này (và admin, vốn không bị giới hạn nước). Null = mọi nhân viên CRM.
+     *                WHY: danh sách chọn người phụ trách chỉ nên hiện người cùng nước với khách.
+     */
+    @Transactional(readOnly = true)
+    public List<CrmUserView> users(String country) {
         Map<Integer, User> byId = new TreeMap<>();
         for (UserRole role : CRM_ROLES) {
             userRepository.findByRole(role).stream().filter(User::isEnabled).forEach(u -> byId.putIfAbsent(u.getId(), u));
+        }
+        String cc = country == null || country.isBlank() ? null : country.trim().toUpperCase(java.util.Locale.ROOT);
+        if (cc != null) {
+            Set<Long> inCountry = territoryRepository.findAll().stream().filter(t -> cc.equals(t.getCountry()))
+                    .map(t -> t.getUserId()).collect(java.util.stream.Collectors.toSet());
+            byId.values().removeIf(u -> !u.getRoles().contains(UserRole.SYSTEM_ADMIN) && !inCountry.contains(u.getId().longValue()));
         }
         return byId.values().stream()
                 .map(u -> new CrmUserView(u.getId(), u.getFullName(), crmRolesOf(u), CrmAccess.canOwn(u)))

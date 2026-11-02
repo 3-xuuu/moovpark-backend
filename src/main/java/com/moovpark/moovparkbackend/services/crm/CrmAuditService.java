@@ -31,7 +31,34 @@ public class CrmAuditService {
     public static final String CONSENT_CHANGE = "CONSENT_CHANGE";
     public static final String CONTACTS_EXPORT = "CONTACTS_EXPORT";
     public static final String BULK_ACTION = "BULK_ACTION";
+    /** Phase 4: xuất danh sách khách che email/SĐT (mọi nhân viên CRM); bản đầy đủ dùng {@link #CONTACTS_EXPORT}. */
+    public static final String CONTACTS_EXPORT_MASKED = "CONTACTS_EXPORT_MASKED";
     public static final String TEST_SEND = "TEST_SEND";
+    /** Khách mới (hoặc chưa gán) được hệ thống chia cho một sales theo quy tắc vùng. */
+    public static final String ROUTED = "ROUTED";
+    /** Xoá dữ liệu cá nhân theo yêu cầu GDPR (Điều 17). */
+    public static final String ERASED = "ERASED";
+    /** Xuất toàn bộ dữ liệu của một khách theo yêu cầu GDPR (Điều 15, 20). */
+    public static final String DATA_EXPORTED = "DATA_EXPORTED";
+
+    /** Phase B: tạo deal, đổi vòng đời của khách, chạy backfill account/deal. */
+    public static final String DEAL_CREATED = "DEAL_CREATED";
+    public static final String LIFECYCLE_CHANGE = "LIFECYCLE_CHANGE";
+    public static final String ACCOUNT_BACKFILL = "ACCOUNT_BACKFILL";
+
+    /** Phase Z: gắn hoặc gỡ id Zalo của khách (id không đưa vào nhật ký). */
+    public static final String ZALO_LINK = "ZALO_LINK";
+    /** Phase Z: admin thay token của Zalo OA. */
+    public static final String ZALO_TOKEN_SET = "ZALO_TOKEN_SET";
+
+    /** Phase L: nhật ký vòng đời một lần gán lead. */
+    public static final String ASSIGNED = "ASSIGNED";
+    public static final String ACCEPTED = "ACCEPTED";
+    public static final String DECLINED = "DECLINED";
+    public static final String EXPIRED = "EXPIRED";
+    public static final String TRANSFERRED = "TRANSFERRED";
+    public static final String ESCALATED = "ESCALATED";
+    public static final String RECLAIMED = "RECLAIMED";
 
     private final CrmAuditEventRepository repository;
     private final ObjectMapper objectMapper;

@@ -46,6 +46,58 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             countQuery = "SELECT COUNT(m) FROM CrmMessage m WHERE m.contactId = :contactId")
     Page<CrmMessage> findTimelinePage(@Param("contactId") Integer contactId, Pageable pageable);
 
+    /** Như {@link #findTimelinePage} nhưng theo con trỏ thời gian (mốc không muộn hơn {@code before}), không đếm tổng. */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId AND COALESCE(m.sentAt, m.createdAt) < :before
+            ORDER BY COALESCE(m.sentAt, m.createdAt) DESC, m.id DESC
+            """)
+    org.springframework.data.domain.Slice<CrmMessage> findTimelineBefore(@Param("contactId") Integer contactId,
+                                                                       @Param("before") java.time.LocalDateTime before, Pageable pageable);
+
+    /** Mọi thư đúng bằng mốc này (các dòng đồng giờ với con trỏ, để ranh giới trang không bỏ sót dòng nào). */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId AND COALESCE(m.sentAt, m.createdAt) = :at
+            """)
+    java.util.List<CrmMessage> findTimelineAt(@Param("contactId") Integer contactId, @Param("at") java.time.LocalDateTime at);
+
+    /** Thư khách gửi tới mới nhất, bỏ thư tự động (vắng mặt, bounce): khối Focus "khách đang chờ trả lời". */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.IN
+              AND m.fromAddress <> 'inbound-auto'
+            ORDER BY COALESCE(m.sentAt, m.createdAt) DESC, m.id DESC
+            """)
+    java.util.List<CrmMessage> findLatestInbound(@Param("contactId") Integer contactId, Pageable pageable);
+
+    /**
+     * Có thư/tin 1-1 ta GỬI (hoặc đang xếp hàng gửi) cho khách sau mốc này chưa, tức đã trả lời khách chưa. Thư chiến dịch KHÔNG
+     * tính: một bản tin gửi hàng loạt không trả lời câu hỏi của khách.
+     */
+    @Query("""
+            SELECT COUNT(m) > 0 FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.campaignId IS NULL
+              AND m.status IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED)
+              AND COALESCE(m.sentAt, m.createdAt) > :after
+            """)
+    boolean existsOutboundAfter(@Param("contactId") Integer contactId, @Param("after") java.time.LocalDateTime after);
+
+    /** Thư 1-1 hẹn giờ sớm nhất chưa gửi của khách. */
+    @Query("""
+            SELECT MIN(m.scheduledAt) FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND m.campaignId IS NULL AND m.scheduledAt IS NOT NULL
+            """)
+    java.time.LocalDateTime earliestScheduled(@Param("contactId") Integer contactId);
+
+    /** Thư chiến dịch khách đã nhận, mới nhất trước (khối "chiến dịch đã nhận"). */
+    java.util.List<CrmMessage> findByContactIdAndCampaignIdIsNotNullOrderByCreatedAtDesc(Integer contactId, Pageable pageable);
+
     /** Ghép thư trả lời về thư gốc qua token trong địa chỉ {@code r+<token>@reply...}. */
     Optional<CrmMessage> findByReplyToken(String replyToken);
 
@@ -105,6 +157,69 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
                         @Param("leaseUntil") LocalDateTime leaseUntil);
 
     long countByStatus(CrmMessageStatus status);
+
+    /** Ghi id nhà cung cấp ngay sau khi tin đi (xem outbox Zalo): dấu hiệu "đã gửi, chỉ còn ghi trạng thái". */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.providerId = :providerId WHERE m.id = :id AND m.providerId IS NULL")
+    int recordProviderId(@Param("id") Integer id, @Param("providerId") String providerId);
+
+    /** Lúc tin Zalo đến gần nhất của khách: mốc mở cửa sổ trả lời. Null nếu chưa có tin nào. */
+    @Query("""
+            SELECT MAX(COALESCE(m.sentAt, m.createdAt)) FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.channel = 'ZALO'
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.IN
+            """)
+    LocalDateTime lastZaloInboundAt(@Param("contactId") Integer contactId);
+
+    /** Thư 1-1 của một người còn QUEUED và chưa bị outbox giành, gần giờ gửi nhất trước. */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.sentByUserId = :userId AND m.campaignId IS NULL AND m.claimedAt IS NULL
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+            ORDER BY m.nextAttemptAt ASC NULLS FIRST, m.id ASC
+            """)
+    List<CrmMessage> findPending(@Param("userId") Integer userId, Pageable pageable);
+
+    Optional<CrmMessage> findBySentByUserIdAndClientRequestId(Integer sentByUserId, String clientRequestId);
+
+    /** Số thư 1-1 người này đã xếp hàng hoặc gửi từ mốc {@code since} (không tính thư đã huỷ): trần gửi mỗi ngày. */
+    @Query("""
+            SELECT COUNT(m) FROM CrmMessage m
+            WHERE m.sentByUserId = :userId AND m.campaignId IS NULL
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status <> com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.CANCELLED
+              AND m.createdAt >= :since
+            """)
+    long countOneToOneSince(@Param("userId") Integer userId, @Param("since") LocalDateTime since);
+
+    /** Khách đã từng nhận một thư của ta thành công (gửi đi và không bị trả về): điều kiện khi cầu dao đang dừng. */
+    @Query("""
+            SELECT COUNT(m) > 0 FROM CrmMessage m
+            WHERE m.contactId = :contactId
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED)
+            """)
+    boolean hasDeliveredTo(@Param("contactId") Integer contactId);
+
+    /** Các Message-ID gần nhất trong luồng của khách (cả thư đến lẫn thư đi), mới nhất trước: gốc của header References. */
+    @Query("""
+            SELECT m.messageId FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.messageId IS NOT NULL ORDER BY m.id DESC
+            """)
+    List<String> recentMessageIds(@Param("contactId") Integer contactId, Pageable pageable);
+
+    /**
+     * Huỷ một thư 1-1 còn đang chờ: chỉ khi nó vẫn QUEUED và outbox CHƯA giành nó (claimedAt trống). So sánh và ghi là một
+     * câu UPDATE nên người bấm Hoàn tác và outbox không thể cùng thắng: thua thì 0 dòng và thư đã đi.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.CANCELLED
+            WHERE m.id = :id AND m.sentByUserId = :userId AND m.campaignId IS NULL AND m.claimedAt IS NULL
+              AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+            """)
+    int cancelIfQueued(@Param("id") Integer id, @Param("userId") Integer userId);
 
     // Đếm cho chấm điểm khách (CrmScoreService): mỗi loại tín hiệu một con số, tính lại từ dữ liệu, không cộng dồn.
     long countByContactIdAndDirectionAndClickedAtIsNotNull(Integer contactId, CrmMessageDirection direction);
@@ -183,10 +298,28 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED,
+                   m.deliveredAt = :at
             WHERE m.id = :id AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT
             """)
-    int markDelivered(@Param("id") Integer id);
+    int markDelivered(@Param("id") Integer id, @Param("at") LocalDateTime at);
+
+    /**
+     * Resend báo thư bị trễ (nhà cung cấp hộp thư chưa nhận, Resend thử lại tới 14 giờ rồi mới bounce). Chỉ ghi mốc, không
+     * đổi trạng thái: thư vẫn là SENT. Chỉ khi thư chưa có kết quả nào, để sự kiện đến muộn không đè lên DELIVERED.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE CrmMessage m SET m.delayedAt = :at
+            WHERE m.id = :id AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT
+              AND m.delayedAt IS NULL
+            """)
+    int markDelayed(@Param("id") Integer id, @Param("at") LocalDateTime at);
+
+    /** Khách trả lời thư này (chỉ lần đầu). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmMessage m SET m.repliedAt = :at WHERE m.id = :id AND m.repliedAt IS NULL")
+    int markReplied(@Param("id") Integer id, @Param("at") LocalDateTime at);
 
     /**
      * Khiếu nại spam là trạng thái xấu nhất nên ghi vô điều kiện. Các trạng thái xấu KHÁC không được đè lên nó:
@@ -194,18 +327,24 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
      * làm khiếu nại tụt khỏi tỷ lệ và cầu dao có thể đóng dù thật sự có người báo spam.
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED WHERE m.id = :id")
-    int markComplained(@Param("id") Integer id);
+    @Query("""
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED,
+                   m.complainedAt = :at
+            WHERE m.id = :id
+            """)
+    int markComplained(@Param("id") Integer id, @Param("at") LocalDateTime at);
 
     /** Thư không gửi được (phía nhà cung cấp). Không đè lên BOUNCED hay COMPLAINED: hai trạng thái đó nói nhiều hơn. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED
+            UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.FAILED,
+                   m.failedAt = :at, m.reasonCode = :reason, m.providerDetail = :detail
             WHERE m.id = :id
               AND m.status NOT IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
                                    com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED)
             """)
-    int markFailed(@Param("id") Integer id);
+    int markFailed(@Param("id") Integer id, @Param("at") LocalDateTime at, @Param("reason") String reason,
+                   @Param("detail") String detail);
 
     /**
      * Bounce, kèm loại bounce để cầu dao chỉ đếm bounce vĩnh viễn. Không đè lên COMPLAINED (xem {@link #markComplained});
@@ -214,11 +353,13 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
-                   m.bounceType = :bounceType
+                   m.bounceType = :bounceType, m.bounceSubtype = :subType, m.reasonCode = :reason,
+                   m.providerDetail = :detail, m.bouncedAt = :at
             WHERE m.id = :id
               AND m.status <> com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED
             """)
-    int markBounced(@Param("id") Integer id, @Param("bounceType") String bounceType);
+    int markBounced(@Param("id") Integer id, @Param("bounceType") String bounceType, @Param("subType") String subType,
+                    @Param("reason") String reason, @Param("detail") String detail, @Param("at") LocalDateTime at);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE CrmMessage m SET m.openedAt = :at WHERE m.id = :id AND m.openedAt IS NULL")

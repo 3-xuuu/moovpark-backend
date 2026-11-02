@@ -72,6 +72,8 @@ app:
       enabled: false
     mail:
       outbox-enabled: false
+      # Test xếp hàng rồi gọi outbox ngay: không chờ cửa sổ Hoàn tác 10 giây (hành vi này có test riêng).
+      undo-window-seconds: 0
       # Khong nho ket qua cau dao: test dung so lieu roi hoi ngay.
       guard:
         cache-ms: 0

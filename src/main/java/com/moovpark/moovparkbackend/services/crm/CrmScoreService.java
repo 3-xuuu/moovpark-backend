@@ -1,10 +1,12 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -38,6 +40,13 @@ public class CrmScoreService {
     private final CrmContactRepository contactRepository;
     private final JdbcTemplate jdbcTemplate;
 
+    /**
+     * Điểm từ đó khách tự lên MQL (mặc định 30: một thư trả lời + một form, hoặc hai thư trả lời). Trường không final nên
+     * {@code @RequiredArgsConstructor} bỏ qua, Spring tiêm giá trị sau khi dựng.
+     */
+    @Value("${app.crm.mql-threshold:30}")
+    private int mqlThreshold = 30;
+
     /** Tên người gửi cố định của thư "đến" sinh ra từ form liên hệ (xem {@code CrmInquiryService}). */
     static final String FORM_SENDER = "contact-form";
     /** Thư đến do người viết ({@code CrmInboundService}). */
@@ -54,14 +63,29 @@ public class CrmScoreService {
      * vào là an toàn. Flush các thay đổi chưa ghi TRƯỚC khi gọi (UPDATE tự flush) và nạp lại entity nếu cần sau đó.</p>
      */
     public int recompute(Integer id) {
-        long clicks = messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);
-        long forms = messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, FORM_SENDER);
-        long replies = messageRepository.countByContactIdAndDirectionAndFromAddressNot(id, CrmMessageDirection.IN, FORM_SENDER)
-                - messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, AUTO_REPLY_SENDER);
-
-        int score = (int) (clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);
+        int score = breakdown(id).total();
+        Integer before = contactRepository.scoreOf(id);
         contactRepository.updateScore(id, score, LocalDateTime.now());
+        // Chỉ khi điểm VƯỢT ngưỡng ở lần tính này (trước dưới ngưỡng, nay đạt): nếu so "điểm >= ngưỡng" mỗi lần thì
+        // khách bị hạ về LEAD bằng tay sẽ bị đẩy lại MQL ở lần tính tiếp theo. Cũng chỉ nâng từ LEAD, không đè SQL/CUSTOMER/DISQUALIFIED.
+        if (before != null && before < mqlThreshold && score >= mqlThreshold) {
+            contactRepository.raiseLifecycle(id, CrmLifecycle.MQL, CrmLifecycle.below(CrmLifecycle.MQL));
+        }
         return score;
+    }
+
+    /**
+     * Điểm tách theo nguồn, tính từ dữ liệu thư (cùng công thức với {@link #recompute} và {@link #recomputeAll}). Dùng cho
+     * hồ sơ khách để sales thấy "vì sao 45 điểm": 3 câu đếm, nên chỉ gọi ở màn chi tiết, không ở danh sách.
+     */
+    public com.moovpark.moovparkbackend.dto.response.CrmResponses.ScoreBreakdown breakdown(Integer id) {
+        int clicks = (int) messageRepository.countByContactIdAndDirectionAndClickedAtIsNotNull(id, CrmMessageDirection.OUT);
+        int forms = (int) messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, FORM_SENDER);
+        int replies = (int) (messageRepository.countByContactIdAndDirectionAndFromAddressNot(id, CrmMessageDirection.IN, FORM_SENDER)
+                - messageRepository.countByContactIdAndDirectionAndFromAddress(id, CrmMessageDirection.IN, AUTO_REPLY_SENDER));
+        return new com.moovpark.moovparkbackend.dto.response.CrmResponses.ScoreBreakdown(clicks, forms, replies,
+                clicks * CLICK_POINTS, forms * FORM_POINTS, replies * REPLY_POINTS,
+                clicks * CLICK_POINTS + forms * FORM_POINTS + replies * REPLY_POINTS);
     }
 
     /**
@@ -76,7 +100,9 @@ public class CrmScoreService {
      */
     public int recomputeAll() {
         String sql = """
-                UPDATE crm_contacts c SET score = s.new_score
+                UPDATE crm_contacts c SET score = s.new_score,
+                    -- Cùng luật với recompute(): chỉ LEAD vừa vượt ngưỡng mới lên MQL (không đẩy lại người bị hạ tay).
+                    lifecycle = CASE WHEN c.lifecycle = 'LEAD' AND c.score < %d AND s.new_score >= %d THEN 'MQL' ELSE c.lifecycle END
                 FROM (
                     SELECT c2.id,
                            COALESCE(clicks.n, 0) * %d + COALESCE(forms.n, 0) * %d + COALESCE(replies.n, 0) * %d AS new_score
@@ -89,7 +115,7 @@ public class CrmScoreService {
                                WHERE direction = 'IN' AND from_address NOT IN ('%s', '%s') GROUP BY contact_id) replies ON replies.contact_id = c2.id
                 ) s
                 WHERE c.id = s.id AND c.score <> s.new_score
-                """.formatted(CLICK_POINTS, FORM_POINTS, REPLY_POINTS, FORM_SENDER, FORM_SENDER, AUTO_REPLY_SENDER);
+                """.formatted(mqlThreshold, mqlThreshold, CLICK_POINTS, FORM_POINTS, REPLY_POINTS, FORM_SENDER, FORM_SENDER, AUTO_REPLY_SENDER);
         return jdbcTemplate.update(sql);
     }
 }

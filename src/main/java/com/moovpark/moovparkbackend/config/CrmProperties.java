@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Cấu hình nghiệp vụ của CRM ({@code app.crm.*}), không gồm khoá/địa chỉ của nhà cung cấp thư ({@code app.crm.mail.*},
@@ -22,7 +23,45 @@ public record CrmProperties(
         /** Ngày nghỉ (ISO yyyy-MM-dd), ví dụ các ngày Tết. Thứ 7 và Chủ nhật luôn là ngày nghỉ. */
         @DefaultValue List<String> holidays,
         @DefaultValue Campaign campaign,
-        @DefaultValue Meta meta) {
+        @DefaultValue Meta meta,
+        /** Nước mặc định cho khách không ghi nước, và nước dùng lịch/múi giờ gốc ở trên. ISO-2. */
+        @DefaultValue("VN") String defaultCountry,
+        /** Khu vực → danh sách nước (ISO-2), ví dụ APAC, EU, EMEA. Để giám đốc khu vực và lọc theo khu vực. */
+        @DefaultValue Map<String, List<String>> regions,
+        /**
+         * Thị trường theo nước (khoá ISO-2). Nước không khai báo dùng lịch gốc ({@code zone}, {@code workday},
+         * {@code holidays}). Nước {@link #defaultCountry} luôn có, lấy giá trị gốc nếu không khai báo.
+         */
+        @DefaultValue Map<String, Market> markets) {
+
+    /**
+     * Một thị trường (một nước). Trường để trống thì dùng giá trị gốc của {@link CrmProperties} hoặc mặc định ghi ở từng trường.
+     *
+     * @param zone        múi giờ IANA; trống = {@link CrmProperties#zone()}
+     * @param workday     giờ làm việc; trống = {@link CrmProperties#workday()}
+     * @param holidays    ngày nghỉ của nước này (ISO yyyy-MM-dd); trống = không thêm ngày nghỉ riêng
+     * @param senderName  tên người gửi thư của thị trường (dùng từ phase thư theo thị trường)
+     * @param senderEmail địa chỉ người gửi thư 1-1 của thị trường
+     * @param slaHours    số giờ làm việc để phản hồi (mặc định 6)
+     * @param quoteEntity pháp nhân in trên báo giá và chân thư
+     * @param locale      ngôn ngữ mặc định của thị trường, ví dụ vi, en
+     * @param gdpr        true = nước áp dụng GDPR; null = theo danh sách EU/EEA + GB mặc định của CrmMarkets
+     */
+    public record Market(
+            String zone,
+            Workday workday,
+            List<String> holidays,
+            String senderName,
+            String senderEmail,
+            @DefaultValue("6") int slaHours,
+            QuoteEntity quoteEntity,
+            String locale,
+            Boolean gdpr) {
+    }
+
+    /** Pháp nhân bán hàng của một thị trường: tên, địa chỉ, mã số thuế. */
+    public record QuoteEntity(String name, String address, String taxId) {
+    }
 
     /** Giờ làm việc dạng HH:mm trong múi giờ CRM. */
     public record Workday(@DefaultValue("08:00") String start, @DefaultValue("17:30") String end) {
