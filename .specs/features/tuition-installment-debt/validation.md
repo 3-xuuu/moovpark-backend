@@ -14,6 +14,7 @@ dev cổng 13000. Dữ liệu seed tạm, không phải production.
 | Replay | Cắt phản hồi HTTP sau khi backend đã commit, bấm gửi lại cùng số tiền | Lần hai trả biên nhận cũ, không tạo allocation/invoice thứ hai; còn 40.000 |
 | Dư nợ cũ | Modal đang thấy 40.000, thu trực tiếp 30.000 ở request khác, rồi gửi 20.000 từ modal cũ | Backend trả `TUITION_INSTALLMENT_AMOUNT_INVALID`; modal tải lại còn 10.000 và không tạo biên nhận |
 | Thu đủ | Thu nốt 10.000 | Khoản thu chuyển `PAID`, modal hiện đã thu đủ |
+| Mobile viewport | iPhone 13 390×664, mở modal và thu 50.000 | Không tràn ngang (`scrollWidth - clientWidth = 0`), modal rộng đúng viewport, thu đủ và chuyển `PAID` |
 
 ## Bằng chứng dữ liệu
 
