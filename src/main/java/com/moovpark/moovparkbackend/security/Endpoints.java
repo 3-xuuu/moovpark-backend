@@ -185,6 +185,7 @@ public class Endpoints {
             "/api/admin/talent/**",
             // C8: đối soát và chuyển điểm cũ sang tuition credit (AdminLegacyTuitionCreditController).
             "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
+            "/api/admin/tenants/*/legacy-revenue-currency",
             // Legacy partner self-service dashboard đã ẩn khỏi CENTER. Chặn API
             // trực tiếp ở SYSTEM_ADMIN boundary; cổng KOL /api/affiliate/** dùng
             // security chain riêng và không bị ảnh hưởng.
@@ -318,6 +319,11 @@ public class Endpoints {
             "/api/academic/courses/{id}/insights-metadata",
             "/api/report-templates/{id}/skill-mappings",
             "/api/report-templates/{id}/skill-suggestions",
+    };
+
+    /** Active receiving accounts for staff who may confirm tuition payments. */
+    public static final String[] BANK_ACCOUNT_PAYMENT_READ_ROUTES = {
+            "/api/partner/bank-accounts/for-payment",
     };
 
     /** Financial configuration; kept separate from generic staff access. */
@@ -637,9 +643,23 @@ public class Endpoints {
     /** Payment of an approved top-up; finance permission still applies and key management stays separate. */
     public static final String[] TUITION_CREDIT_TOPUP_PAYMENT_ROUTES = {
             "/api/partner/moovpass-topup-requests/*/pay-with-credit",
-            // Thu học phí bằng tuition credit tại quầy (TuitionCreditPaymentController), cùng quyền tài chính.
+    };
+
+    /** Read-only payment queue; approval and rejection keep their narrower roles. */
+    public static final String[] TUITION_CREDIT_TOPUP_APPROVED_ROUTES = {
+            "/api/partner/moovpass-topup-requests/approved",
+    };
+
+    /** Staff pay a due tuition charge with credit (full or mixed with cash); finance permission still applies in the service. */
+    public static final String[] TUITION_CREDIT_CHARGE_PAYMENT_ROUTES = {
             "/api/partner/tuition-charges/*/pay-with-credit",
             "/api/partner/tuition-charges/*/pay-with-credit-and-cash",
+            "/api/partner/tuition-charges/*/installment-collections",
+    };
+
+    public static final String[] TUITION_INSTALLMENT_BALANCE_ROUTES = {
+            "/api/partner/tuition-charges/*/installment-balance",
+            "/api/partner/registrations/*/installment-balance",
     };
 
     /**

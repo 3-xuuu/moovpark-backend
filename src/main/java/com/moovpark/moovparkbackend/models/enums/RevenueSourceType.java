@@ -130,4 +130,20 @@ public enum RevenueSourceType {
     public boolean isReversal() {
         return this == REGISTRATION_REVERSAL || this == EVENT_TICKET_REVERSAL || this == ENROLLMENT_REFUND;
     }
+
+    /**
+     * C12: sources whose money movement equals the signed gross by nature, because tuition credit cannot be reused through them.
+     * Writers default {@code cash_movement_amount} to gross for these. The custody queries in {@code RevenueLedgerRepository}
+     * repeat this list as JPQL literals, and {@code RevenueSourceTypeCashTest} keeps the two in step.
+     * Every other source (registration, session top-up, transfer, exit, credit migration) must state its cash movement explicitly;
+     * a NULL there is "not classified" and stops the custody readers.
+     * POINT_TOPUP channel CREDIT is a legacy exception: its writer overrides the default with zero cash movement.
+     */
+    public boolean cashEqualsGross() {
+        return switch (this) {
+            case MOOVPASS_STANDALONE, GUEST_ORDER, EVENT_TICKET, POINT_TOPUP, POINT_TOPUP_VOID, POINT_REFUND,
+                 POINT_REDEMPTION, POINT_REDEMPTION_REVERSAL, POINT_SPEND_OFFSET, POINT_SPEND_OFFSET_REVERSAL -> true;
+            default -> false;
+        };
+    }
 }

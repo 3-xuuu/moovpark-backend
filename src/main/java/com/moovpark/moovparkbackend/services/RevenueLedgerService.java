@@ -54,6 +54,9 @@ public interface RevenueLedgerService {
     /** Explicit source currency; legacy overload leaves currency unknown. */
     void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId, String currencyCode);
 
+    /** Credit-funded top-up recognizes revenue without collecting new money. */
+    void recordMoovPassTopUpCredit(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId, String currencyCode);
+
     /**
      * Ghi reversal entry am khi registration bi cancel sau CONFIRMED.
      * Khong sua entry goc — chi insert dong moi voi grossAmount/zoneNet/complexNet AM.
@@ -151,4 +154,12 @@ public interface RevenueLedgerService {
      * @return summary voi breakdown + daily trend
      */
     PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to);
+
+    /**
+     * Additive multi-currency view for a chain with more than one currency.
+     * Amounts are never converted across currencies and the NULL currency stays
+     * a separate group that requires evidence review.
+     */
+    com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueCurrencyGroups
+    getCurrencyGroupsForPartner(Integer partnerId, LocalDate from, LocalDate to);
 }

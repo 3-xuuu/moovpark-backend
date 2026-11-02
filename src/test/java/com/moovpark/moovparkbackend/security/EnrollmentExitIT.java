@@ -311,14 +311,20 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(quote.get("amount").decimalValue()).isEqualByComparingTo("600000");
         chooseRefund(partway.student().getId(),clazz.getId(),guardian,quote.get("quoteHash").asText());
         assertThat(statusOf(partway)).isEqualTo(EnrollmentStatus.ACTIVE);
-        var refund=recordRefund(partway.student().getId(),clazz.getId(),"600000",ownerUserOf(root));
+        var reference="receipt-"+uid();
+        var refund=recordRefund(partway.student().getId(),clazz.getId(),"600000",reference,ownerUserOf(root));
         assertThat(refund.getResponse().getStatus()).as(body(refund)).isEqualTo(200);
         assertThat(statusOf(partway)).isEqualTo(EnrollmentStatus.WITHDRAWN);
         assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-600000");
         assertThat(ledgerRepository.balanceOfKey(partway.key().getId())).isZero();
         assertThat(classRepository.findById(clazz.getId()).orElseThrow().getClosedAt()).isNull();
-        var replay=recordRefund(partway.student().getId(),clazz.getId(),"600000",ownerUserOf(root));
+        var replay=recordRefund(partway.student().getId(),clazz.getId(),"600000",reference,ownerUserOf(root));
         assertThat(replay.getResponse().getStatus()).as(body(replay)).isEqualTo(200);
+        // A different receipt on replay must not look like a second successful refund.
+        var otherReceipt=recordRefund(partway.student().getId(),clazz.getId(),"600000",ownerUserOf(root));
+        assertThat(otherReceipt.getResponse().getStatus()).as(body(otherReceipt)).isEqualTo(400);
+        assertThat(JSON.readTree(body(otherReceipt)).get("errorCode").asText()).isEqualTo("REFUND_REFERENCE_MISMATCH");
+        assertThat(ledgerSum(root,"ENROLLMENT_REFUND")).isEqualByComparingTo("-600000");
         assertThat(exitRepository.findByStudentIdAndClassIdOrderByCreatedAtDescIdDesc(partway.student().getId(),clazz.getId())).hasSize(1);
     }
 
@@ -473,8 +479,12 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);return result;
     }
     private MvcResult recordRefund(Integer student,Integer clazz,String amount,User owner) throws Exception {
+        return recordRefund(student,clazz,amount,"receipt-"+uid(),owner);
+    }
+
+    private MvcResult recordRefund(Integer student,Integer clazz,String amount,String reference,User owner) throws Exception {
         return mockMvc.perform(MockMvcRequestBuilders.post("/api/partner/enrollments/class-cancellations/"+clazz+"/students/"+student+"/refund")
-                .contentType(MediaType.APPLICATION_JSON).content("{\"externalRef\":\"receipt-"+uid()+"\",\"amount\":"+amount+"}")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"externalRef\":\""+reference+"\",\"amount\":"+amount+"}")
                 .header("Authorization",bearer(owner))).andReturn();
     }
 

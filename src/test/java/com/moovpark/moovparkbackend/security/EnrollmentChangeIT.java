@@ -169,7 +169,7 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("L2: chuyển vào lớp đã đầy → 400; cùng lớp → 400; học viên không đang học → 409; lớp của trung tâm khác → 404")
+    @DisplayName("L2: chuyển vào lớp đã đầy → 400; cùng lớp → 400; học viên không đang học → 400 TRANSFER_SOURCE_INACTIVE; lớp của trung tâm khác → 404")
     void transferGuards() throws Exception {
         Partner root = rootCenter("L2guards");
         ClassEntity from = classWith(root, 5);
@@ -193,7 +193,10 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
         enrollment.withdraw("left");
         studentClassRepository.save(enrollment);
         ClassEntity ok = classWith(root, 5);
-        assertThat(postAs("/api/partner/enrollments/transfer", base + ok.getId() + "}", owner).getResponse().getStatus()).isEqualTo(409);
+        // Since A5-04 an inactive source is a coded business error (400), no longer a conflict (409).
+        var last = postAs("/api/partner/enrollments/transfer", base + ok.getId() + "}", owner);
+        assertThat(last.getResponse().getStatus()).isEqualTo(400);
+        assertThat(last.getResponse().getContentAsString()).contains("TRANSFER_SOURCE_INACTIVE");
     }
 
     @Test

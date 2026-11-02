@@ -308,14 +308,14 @@ public final class ParentNotificationI18n {
                 "Classe annulée",
                 "Clase cancelada");
         reg(Key.CLASS_CANCELLED_BODY,
-                "Trung tâm đã huỷ lớp %s. Lý do: %s",
-                "The centre has cancelled class %s. Reason: %s",
-                "中心已取消 %s 班。原因：%s",
-                "ศูนย์ยกเลิกชั้นเรียน %s เหตุผล: %s",
-                "Pusat membatalkan kelas %s. Alasan: %s",
-                "Pusat telah membatalkan kelas %s. Sebab: %s",
-                "Le centre a annulé la classe %s. Motif : %s",
-                "El centro ha cancelado la clase %s. Motivo: %s");
+                "Trung tâm đã huỷ lớp %s. Lý do: %s. Nếu còn buổi đã đóng tiền, hãy mở trang chủ của ứng dụng để chọn chuyển lớp hoặc hoàn tiền.",
+                "The centre has cancelled class %s. Reason: %s. If any paid sessions remain, open the app's home screen to choose a class transfer or a refund.",
+                "中心已取消 %s 班。原因：%s。如仍有已付费课时，请在应用首页选择转班或退款。",
+                "ศูนย์ยกเลิกชั้นเรียน %s เหตุผล: %s. หากยังมีคาบที่ชำระเงินแล้ว โปรดเปิดหน้าแรกของแอปเพื่อเลือกย้ายชั้นเรียนหรือขอคืนเงิน",
+                "Pusat membatalkan kelas %s. Alasan: %s. Jika masih ada sesi berbayar, buka layar beranda aplikasi untuk memilih pindah kelas atau pengembalian dana.",
+                "Pusat telah membatalkan kelas %s. Sebab: %s. Jika masih ada sesi berbayar, buka skrin utama aplikasi untuk memilih pindah kelas atau bayaran balik.",
+                "Le centre a annulé la classe %s. Motif : %s. S'il reste des séances payées, ouvrez l'accueil de l'application pour choisir un changement de classe ou un remboursement.",
+                "El centro ha cancelado la clase %s. Motivo: %s. Si quedan sesiones pagadas, abre el inicio de la app para elegir un cambio de clase o un reembolso.");
         reg(Key.CLASS_CANCELLED_CREDIT_BODY,
                 "Trung tâm đã huỷ lớp %s. Lý do: %s. Học phí các buổi chưa học (%s) đã được cộng vào sổ tín dụng học phí của học viên.",
                 "The centre has cancelled class %s. Reason: %s. The tuition for the sessions not attended (%s) has been added to your child’s tuition credit balance.",

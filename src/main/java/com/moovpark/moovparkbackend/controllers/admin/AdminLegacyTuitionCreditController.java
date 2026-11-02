@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.LegacyTuitionCreditService;
+import com.moovpark.moovparkbackend.services.LegacyPointAllocationDisputeService;
+import com.moovpark.moovparkbackend.services.LegacyPointAllocationCorrectionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -18,6 +20,8 @@ import org.springframework.web.bind.annotation.*;
 public class AdminLegacyTuitionCreditController {
     private final LegacyTuitionCreditService service;
     private final com.moovpark.moovparkbackend.services.LegacyPointAllocationService allocationService;
+    private final LegacyPointAllocationDisputeService disputeService;
+    private final LegacyPointAllocationCorrectionService correctionService;
     public record Confirmation(@NotBlank @Pattern(regexp = "[a-f0-9]{64}") String quoteHash) {}
 
     @GetMapping
@@ -48,5 +52,21 @@ public class AdminLegacyTuitionCreditController {
             @Valid @RequestBody com.moovpark.moovparkbackend.services.LegacyPointAllocationService.Request request,
             @AuthenticationPrincipal User user) {
         return allocationService.review(rootId,topupId,request,user.getId());
+    }
+
+    @PostMapping("/{topupId}/allocation-disputes")
+    public LegacyPointAllocationDisputeService.Dispute dispute(
+            @PathVariable Integer rootId,@PathVariable Integer topupId,
+            @Valid @RequestBody LegacyPointAllocationDisputeService.Request request,
+            @AuthenticationPrincipal User user) {
+        return disputeService.dispute(rootId,topupId,request,user.getId());
+    }
+
+    @PostMapping("/{topupId}/allocation-corrections")
+    public LegacyPointAllocationCorrectionService.Correction correction(
+            @PathVariable Integer rootId,@PathVariable Integer topupId,
+            @Valid @RequestBody LegacyPointAllocationCorrectionService.Request request,
+            @AuthenticationPrincipal User user) {
+        return correctionService.correct(rootId,topupId,request,user.getId());
     }
 }

@@ -27,6 +27,8 @@ class LegacyTuitionCreditServiceTest {
     @Mock TuitionCreditAccountRepository accounts; @Mock LegacyTuitionCreditMigrationRepository migrations;
     @Mock LegacyTuitionCreditConversionRepository conversions;
     @Mock LegacyPointAllocationReviewRepository allocationReviews;
+    @Mock LegacyPointAllocationDisputeService disputes;
+    @Mock LegacyPointAllocationCorrectionService corrections;
     @Mock PointWalletService walletService; @Mock EntityManager entityManager;
     @InjectMocks LegacyTuitionCreditService service;
     BigDecimal amount = new BigDecimal("10.01");
@@ -67,15 +69,29 @@ class LegacyTuitionCreditServiceTest {
         assertThat(service.preview(1,10).status()).isEqualTo("READY");
         verifyNoInteractions(walletService, accounts);verify(credits,never()).save(any());verify(revenue,never()).save(any());
     }
+    @Test void disputedWalletCannotReceiveAnotherConversion() {
+        when(disputes.isDisputed(20)).thenReturn(true);
+        var dispute=new LegacyPointAllocationDisputeService.Dispute(20,3,"archive/correction-1","Wrong source",99,
+                java.time.LocalDateTime.of(2026,10,27,10,0));
+        when(disputes.current(20)).thenReturn(dispute);
+        assertThat(service.pointHistory(1,10).dispute()).isEqualTo(dispute);
+        assertThat(service.preview(1,10).reason()).isEqualTo("LEGACY_CREDIT_DISPUTED");
+        assertThatThrownBy(() -> service.migrate(1,10,"a".repeat(64),99))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("LEGACY_CREDIT_DISPUTED");
+        verifyNoInteractions(walletService,credits,accounts);
+    }
     @Test void convertsExactHistoricalAmountAndKeepsCustodian() {
         var quote=service.preview(1,10);
         assertThat(service.migrate(1,10,quote.quoteHash(),99).status()).isEqualTo("MIGRATED");
         verify(walletService).migrateTuitionCredit(20,100,10,99);
         verify(revenue).save(argThat(r -> r.getSourceType()==RevenueSourceType.POINT_CREDIT_MIGRATION
                 && r.getCurrencyCode()==null && r.getReversesEntryId()==40 && r.getGrossAmount().compareTo(new BigDecimal("-10.01"))==0
+                && r.getCashMovementAmount()!=null && r.getCashMovementAmount().signum()==0
                 && r.getComplexNet().compareTo(new BigDecimal("-10.01"))==0));
         verify(credits).save(argThat(c -> c.getSourceRevenueId()==40 && c.getExitId()==30 && c.getStudentId()==5
                 && c.getCustodianNodeId()==1 && "USD".equals(c.getCurrencyCode()) && c.getAmount().compareTo(amount)==0));
+        verify(migrations).save(argThat(m -> quote.quoteHash().equals(m.getQuoteHash())));
         var order=inOrder(topups,entityManager,walletService,migrations);
         order.verify(topups).findByIdForUpdate(10);order.verify(entityManager).refresh(wallet,LockModeType.PESSIMISTIC_WRITE);
         order.verify(entityManager).refresh(original,LockModeType.PESSIMISTIC_WRITE);
@@ -96,6 +112,17 @@ class LegacyTuitionCreditServiceTest {
         when(migrations.findById(10)).thenReturn(Optional.of(LegacyTuitionCreditMigration.builder()
                 .topupId(10).exitId(30).amount(amount).currencyCode("USD").points(100).build()));
         assertThat(service.migrate(1,10,"old",99).status()).isEqualTo("MIGRATED");
+        verifyNoInteractions(walletService,credits,revenue,accounts);
+    }
+    @Test void fullMigrationReplayRequiresItsRecordedQuote() {
+        when(migrations.findById(10)).thenReturn(Optional.of(LegacyTuitionCreditMigration.builder()
+                .topupId(10).exitId(30).amount(amount).currencyCode("USD").points(100)
+                .quoteHash("a".repeat(64)).build()));
+
+        assertThat(service.migrate(1,10,"a".repeat(64),99).status()).isEqualTo("MIGRATED");
+        assertThatThrownBy(() -> service.migrate(1,10,"b".repeat(64),99))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("LEGACY_CREDIT_QUOTE_CHANGED");
         verifyNoInteractions(walletService,credits,revenue,accounts);
     }
     @Test void wrongTenantCannotEvenReplay() {

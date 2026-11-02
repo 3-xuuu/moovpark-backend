@@ -49,6 +49,18 @@ public class PartnerRevenueController {
      * Khong nhan tenantId qua query param de tranh leak data: tenant id luon
      * derive tu user authenticated.
      */
+    @Operation(summary = "Doanh thu tach theo tung currency, khong quy doi FX")
+    @GetMapping("/currency-groups")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueCurrencyGroups>
+    getCurrencyGroups(
+            @AuthenticationPrincipal User user,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+    ) {
+        var partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(revenueLedgerService.getCurrencyGroupsForPartner(partnerId, from, to));
+    }
+
     @Operation(summary = "Roll-up doanh thu cua tenant caller (Complex hoac Zone)")
     @GetMapping("/summary")
     // Phân quyền gom về SecurityConfig (Endpoints.REVENUE_ROUTES).

@@ -237,6 +237,8 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC")
                         .requestMatchers(Endpoints.CURRICULUM_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACADEMIC")
+                        .requestMatchers(HttpMethod.GET, Endpoints.BANK_ACCOUNT_PAYMENT_READ_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         .requestMatchers(Endpoints.TENANT_FINANCE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         .requestMatchers(Endpoints.TENANT_CONTENT_ROUTES)
@@ -300,6 +302,12 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.SCANNER_READ_ROUTES).hasAnyRole(Endpoints.SCANNER_ROLES)
                         // C8: payment for an approved request does not grant key-management or approval rights.
                         .requestMatchers(HttpMethod.POST,Endpoints.TUITION_CREDIT_TOPUP_PAYMENT_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
+                        .requestMatchers(HttpMethod.GET,Endpoints.TUITION_CREDIT_TOPUP_APPROVED_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
+                        .requestMatchers(HttpMethod.POST,Endpoints.TUITION_CREDIT_CHARGE_PAYMENT_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
+                        .requestMatchers(HttpMethod.GET,Endpoints.TUITION_INSTALLMENT_BALANCE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         // Quản trị key/audit tại quầy: owner + RECEPTION. Không mở cho
                         // SALES/ACADEMIC/ACCOUNTANT/HR dù họ thuộc STAFF_ROLES chung.

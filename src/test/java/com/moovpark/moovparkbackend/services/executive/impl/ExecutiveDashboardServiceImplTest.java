@@ -217,6 +217,22 @@ class ExecutiveDashboardServiceImplTest {
     }
 
     @Test
+    void overview_ignoresRevenueTargetForAnotherCurrency() {
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of()));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(100))).thenReturn(List.of(partner(100, "HQ", "VN")));
+        when(kpiTargetRepository.findByPartnerIdInAndPeriodAndStaffIdIsNull(
+                List.of(100), LocalDate.of(2026, 9, 1))).thenReturn(List.of(KpiTarget.builder()
+                .partnerId(100).period(LocalDate.of(2026, 9, 1)).metric(KpiMetric.REVENUE)
+                .currencyCode("USD").target(new BigDecimal("200")).build()));
+
+        var response = service.getOverview(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30));
+
+        assertThat(response.anomalies()).isEmpty();
+    }
+
+    @Test
     void overview_flagsRevenueBelowBusinessTarget() {
         when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of()));
         when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));

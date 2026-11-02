@@ -37,6 +37,7 @@ public class MoovPassTopUpResponses {
      *
      * @param approvedSessions/unitPrice/baseAmount/totalAmount đều NULL khi
      *        status=PENDING — chưa có giá nào được chốt.
+     * @param studentId học viên sở hữu thẻ (NULL nếu thẻ không gắn học viên); dùng để đọc số dư tín dụng học phí.
      */
     public record TopUpRequestSummary(
             Integer id,
@@ -54,6 +55,7 @@ public class MoovPassTopUpResponses {
             String status,
             String rejectReason,
             LocalDateTime requestedAt,
-            LocalDateTime approvedAt
+            LocalDateTime approvedAt,
+            Integer studentId
     ) {}
 }

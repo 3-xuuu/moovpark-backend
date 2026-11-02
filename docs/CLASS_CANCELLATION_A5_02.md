@@ -63,6 +63,13 @@ Chủ sở hữu ghi nhận hoàn ngoài bằng
 `externalRef` bắt buộc, tối đa 200 ký tự; số tiền phải đúng lựa chọn. Đây là xác
 nhận của người vận hành rằng khoản hoàn đã xảy ra, không phải xác minh chứng từ
 ngân hàng tự động. Ngay cả số tiền 0 cũng cần tham chiếu xác nhận xử lý.
+Gửi lại cùng số tiền và `externalRef` đã ghi trả quyết định cũ; tham chiếu khác
+trả HTTP 400 `REFUND_REFERENCE_MISMATCH` và không ghi thêm chứng từ.
+Lượt gửi lại vẫn cần quyền xác nhận thanh toán hiện hành theo cấu hình tài chính.
+Nếu quyết định đã hoàn nhưng không tìm được chứng từ exit khớp lựa chọn/học viên/lớp,
+gửi lại trả HTTP 400 `REFUND_EVIDENCE_REVIEW_REQUIRED` để đối soát.
+Chứng từ khớp còn phải có outcome `REFUNDED_OUTSIDE`; exit cấp tín dụng không
+được hiển thị hoặc chấp nhận như bằng chứng đã hoàn ngoài.
 Response quyết định có `resolved`, `transferId`, `exitId`; chưa có lựa chọn thì
 `id`, `choice`, tiền và thời điểm là NULL. Không suy tiền bằng 0 từ số buổi hiển
 thị mặc định của dòng chưa chọn; luôn lấy báo giá trước khi xác nhận.
@@ -294,3 +301,69 @@ bash gradlew test --tests '*ClassCancellation*' --tests '*EnrollmentServiceTest'
   --tests '*EnrollmentTransferIT' --tests '*ClassEndIT' \
   --tests '*TrialIT' --tests '*MakeupIT'
 ```
+
+## Contract frontend Q13 — READY, 2026-10-24
+
+READY ở đây nghĩa là route/DTO đã có để nối UI; không có nghĩa integration,
+merge hoặc deployment đã qua. Không thay đổi route hay payload trong lượt này.
+Nguồn chuẩn: `ClassCancellationChoiceController`, các record `Quote`,
+`Decision`, `ClassOption` trong `ClassCancellationChoiceService` và API V100
+được mô tả phía trên.
+
+Bổ sung `studentName` vào `Decision` ngày 2026-10-26: lấy từ hồ sơ học viên
+trong phạm vi đã kiểm quyền; danh sách staff đọc tên theo lô. Tên có thể NULL
+nếu hồ sơ không còn, nên UI giữ fallback mã học viên. Route, request và các
+trường cũ giữ nguyên. Bổ sung tiếp ngày 2026-10-26: `guardianUserId`, `resolvedAt`,
+`refundReference`, `refundRecordedByUserId` ở cuối `Decision`, đều nullable khi
+chưa có lựa chọn/quyết toán/chứng từ. Tham chiếu và người ghi hoàn chỉ lấy từ
+`EnrollmentExit` có `cancellationChoiceId`, học viên và lớp khớp quyết định;
+không lấy chứng từ khác theo `exitId` đơn thuần. `refundReference` không chứng
+minh ngân hàng đã chuyển tiền; đó là tham chiếu hoàn ngoài do chủ sở hữu xác nhận.
+Bản mở rộng này là `READY` cho frontend, 19/19 unit test Q13 qua; chưa kiểm HTTP thật.
+
+- Phụ huynh dùng list/options/preview/choice dưới
+  `/api/app/students/{studentId}/class-cancellations`.
+  Cần role PARENT và quyền PAY của học viên. `ClassOption` trả `id`,
+  `className`, `teacherName`, `partnerName`, `full`; không tự lọc mất thông tin
+  đầy chỗ hoặc cho rằng options đồng nghĩa đã giữ chỗ.
+- `Quote` trả `studentId`, `classId`, `choice`, `destinationClassId`,
+  `sessions`, `amount`, `currencyCode`, `quoteHash`. Lấy quote ngay trước khi
+  ghi lựa chọn, gửi nguyên hash 64 ký tự; không tự tính tiền ở client.
+- `Decision` trả các trường định danh/lựa chọn/số tiền tương ứng, `chosenAt`,
+  `resolved`, `transferId`, `exitId`, `className`, `destinationClassName`,
+  `studentName`, `guardianUserId`, `resolvedAt`, `refundReference`,
+  `refundRecordedByUserId`.
+  Chưa chọn thì các field nullable là NULL; không tự hiển thị đã hoàn khi
+  `resolved=false`. REFUND chờ chủ sở hữu ghi chứng từ hoàn ngoài.
+- Staff list cho CENTER/COMPLEX/PARTNER/RECEPTION/ACADEMIC theo tenant/nhánh;
+  nhánh cần uỷ quyền MANAGE_STUDENTS. Ghi hoàn ngoài chỉ dành cho chủ sở hữu
+  CENTER/COMPLEX/PARTNER trong phạm vi hợp lệ, không dành cho lễ tân/học vụ.
+
+Ví dụ yêu cầu chọn hoàn, sau khi preview trả amount 600000 và currencyCode VND:
+
+```json
+{"choice":"REFUND","quoteHash":"<64-character hash returned by preview>"}
+```
+
+Đây là mẫu hình dạng; thay placeholder bằng hash thật từ preview. Sau lựa chọn,
+hiển thị chờ hoàn nếu chưa resolved; không gọi endpoint staff từ tài khoản cha mẹ.
+Chủ sở hữu xác nhận bên ngoài bằng `{ "externalRef": "receipt-example",
+"amount": 600000 }`, giữ tiền tệ từ quyết định, không suy từ quốc gia.
+
+Các lỗi nghiệp vụ trả HTTP 400 qua errorCode:
+
+| errorCode | UI cần làm |
+| --- | --- |
+| CANCELLATION_QUOTE_CHANGED | Tải quote mới, yêu cầu người dùng xem và xác nhận lại. |
+| CANCELLATION_CHOICE_EXISTS | Tải quyết định đã ghi; không tự thay lựa chọn. |
+| SESSION_LOTS_UNPRICED | Hiện cần trung tâm đối soát; không coi giá trị thiếu là 0. |
+| CANCELLATION_ENROLLMENT_INACTIVE | Tải lại trạng thái ghi danh, ngừng thao tác lựa chọn. |
+| CLASS_NOT_CANCELLING | Tải lại lớp; ngừng thao tác lựa chọn. |
+| CANCELLATION_OPTION_INVALID | Tải lại lựa chọn/lớp đích hợp lệ. |
+| CANCELLATION_CHOICE_REQUIRED | Chờ phụ huynh chọn REFUND trước khi ghi hoàn ngoài. |
+| CANCELLATION_NOT_REFUND | Tải quyết định; không ghi hoàn cho lựa chọn TRANSFER. |
+| REFUND_AMOUNT_MISMATCH | Đối chiếu đúng số tiền từ quyết định. |
+
+Lỗi quyền và validation giữ hợp đồng chung hiện có; không biến lỗi thành thành
+công hoặc tự gửi lựa chọn khác. Claude báo contract gap vào file tiến độ riêng;
+Codex sở hữu mọi thay đổi backend sau mốc READY.

@@ -126,4 +126,19 @@ public interface PayrollItemRepository extends JpaRepository<PayrollItem, Intege
             PayrollItemType itemType, String sourceType, Long sourceRefId);
 
     void deleteByPeriodId(Integer periodId);
+
+    /** Currency evidence uses the exact outer range and statuses of the cost aggregate. */
+    @Query(value = """
+            SELECT i.currency, COUNT(*)
+            FROM payroll_items i
+            JOIN payroll_periods p ON p.id = i.period_id
+            WHERE i.partner_id IN (:branchIds)
+              AND p.status IN ('LOCKED', 'APPROVED', 'PAID')
+              AND p.period BETWEEN :prevFromMonth AND :toMonth
+            GROUP BY i.currency
+            """, nativeQuery = true)
+    List<Object[]> currencyGroupsForExecutiveCost(
+            @Param("branchIds") Collection<Integer> branchIds,
+            @Param("prevFromMonth") LocalDate prevFromMonth,
+            @Param("toMonth") LocalDate toMonth);
 }

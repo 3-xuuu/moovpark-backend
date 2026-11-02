@@ -22,13 +22,13 @@ import static org.mockito.ArgumentMatchers.*;
 
 @ExtendWith(MockitoExtension.class) @MockitoSettings(strictness=Strictness.LENIENT)
 class ClassCancellationChoiceServiceTest {
-    @Mock ClassRepository classes; @Mock SeatWaitlistService seats; @Mock ClassCancellationChoiceRepository choices; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys;
+    @Mock ClassRepository classes; @Mock SeatWaitlistService seats; @Mock ClassCancellationChoiceRepository choices; @Mock EnrollmentExitRepository exitRecords; @Mock StudentClassRepository enrollments; @Mock MoovPassKeyRepository keys; @Mock StudentRepository students;
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock EnrollmentChangeService changes;
     @Mock EnrollmentTransferService transfers; @Mock EnrollmentExitService exits; @Mock ClassCancellationService cancellations;
     @Mock FinanceSettingsService finance; @Mock DelegationGuard delegation; @Mock PlatformTransactionManager transactions; @Mock jakarta.persistence.EntityManager entityManager;
     @InjectMocks ClassCancellationChoiceService service;
     User parent=User.builder().id(70).build(),owner=User.builder().id(99).build();
-    Student child=Student.builder().id(5).rootTenantId(1).parentId(7).build();
+    Student child=Student.builder().id(5).fullName("Student Five").rootTenantId(1).parentId(7).build();
     ClassEntity clazz=ClassEntity.builder().id(10).partnerId(1).build();
     StudentClass enrollment=StudentClass.builder().studentId(5).classId(10).build();
     CallerContext parentContext=new CallerContext(CallerContext.Persona.PARENT,null,null,false,null,null,false,null,null,List.of(),null,7,List.of(5));
@@ -55,20 +55,70 @@ class ClassCancellationChoiceServiceTest {
     ClassCancellationChoice chooseRefund() {
         var quote=service.preview(5,10,Option.REFUND,null,parent);
         var decision=service.choose(5,10,Option.REFUND,null,quote.quoteHash(),parent);
-        assertThat(decision.resolved()).isFalse();
+        assertThat(decision.resolved()).isFalse();assertThat(decision.studentName()).isEqualTo("Student Five");
         var row=choices.findById(12).orElseThrow();when(choices.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(row));return row;
     }
     @Test void refundChoiceRecordsConsentWithoutWithdrawingOrMovingMoney() {
         var row=chooseRefund();assertThat(row.getAmount()).isEqualByComparingTo(amount);assertThat(row.getGuardianUserId()).isEqualTo(70);
+        var decision=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
+        assertThat(decision.guardianUserId()).isEqualTo(70);
+        assertThat(decision.resolvedAt()).isNull();
         verifyNoInteractions(exits,transfers,finance,cancellations);
+    }
+    @Test void refundDecisionShowsOnlyEvidenceLinkedToItsChoice() {
+        var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
+        var evidence=EnrollmentExit.builder().id(50).cancellationChoiceId(12).studentId(5).classId(10)
+                .outcome(ExitOutcome.REFUNDED_OUTSIDE).externalRef("receipt-50").actorUserId(99).build();
+        when(exitRecords.findById(50)).thenReturn(Optional.of(evidence));
+
+        var decision=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
+        assertThat(decision.resolvedAt()).isEqualTo(row.getResolvedAt());
+        assertThat(decision.refundReference()).isEqualTo("receipt-50");
+        assertThat(decision.refundRecordedByUserId()).isEqualTo(99);
+
+        evidence.setCancellationChoiceId(13);
+        var mismatched=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
+        assertThat(mismatched.refundReference()).isNull();
+        assertThat(mismatched.refundRecordedByUserId()).isNull();
+
+        evidence.setCancellationChoiceId(12);
+        evidence.setOutcome(ExitOutcome.TUITION_CREDIT);
+        assertThat(service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent).refundReference()).isNull();
     }
     @Test void ownerRecordsExactRefundOnceAndFinalizesClassAfterSettlement() {
         var row=chooseRefund();
         var result=service.recordRefund(5,10,"receipt",amount,owner);
         assertThat(result.resolved()).isTrue();assertThat(result.exitId()).isEqualTo(50);assertThat(row.getTransferId()).isNull();
+        when(exitRecords.findById(50)).thenReturn(Optional.of(EnrollmentExit.builder().id(50)
+                .cancellationChoiceId(12).studentId(5).classId(10)
+                .outcome(ExitOutcome.REFUNDED_OUTSIDE).externalRef("receipt").build()));
         clazz.close();service.recordRefund(5,10,"receipt",amount,owner);
+        assertThatThrownBy(() -> service.recordRefund(5,10,"different-receipt",amount,owner))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class)
+                .extracting("errorCode").isEqualTo("REFUND_REFERENCE_MISMATCH");
         verify(exits,times(1)).refundForCenterCancellation(5,10,1,99,"receipt",12,amount,7);
         verify(cancellations,times(2)).finishIfSettled(10,1);
+    }
+    @Test void resolvedRefundWithoutMatchingEvidenceRequiresReviewOnReplay() {
+        var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
+        when(exitRecords.findById(50)).thenReturn(Optional.of(EnrollmentExit.builder().id(50)
+                .cancellationChoiceId(12).studentId(5).classId(10)
+                .outcome(ExitOutcome.TUITION_CREDIT).externalRef("receipt").build()));
+
+        assertThatThrownBy(() -> service.recordRefund(5,10,"receipt",amount,owner))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class)
+                .extracting("errorCode").isEqualTo("REFUND_EVIDENCE_REVIEW_REQUIRED");
+        verifyNoInteractions(exits);
+    }
+    @Test void resolvedRefundReplayStillRequiresPaymentConfirmationPermission() {
+        var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
+        doThrow(new com.moovpark.moovparkbackend.exceptions.ForbiddenException("Payment confirmation disabled"))
+                .when(finance).assertCanConfirmPayments(owner);
+
+        assertThatThrownBy(() -> service.recordRefund(5,10,"receipt",amount,owner))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class)
+                .hasMessageContaining("Payment confirmation disabled");
+        verifyNoInteractions(exitRecords,exits);
     }
     @Test void parentChoiceReplayWorksAfterTransferOrRefundAndCannotChangeDecision() {
         var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);clazz.close();
@@ -129,9 +179,12 @@ class ClassCancellationChoiceServiceTest {
     @Test void staffListDoesNotMistakePreviouslySettledV99StudentsForPendingChoices() {
         var settled=StudentClass.builder().studentId(6).classId(10).status(EnrollmentStatus.WITHDRAWN).build();
         when(enrollments.findByClassId(10)).thenReturn(List.of(enrollment,settled));
+        when(students.findAllById(any())).thenReturn(List.of(child));
         var result=service.staffList(10,owner);
         assertThat(result).hasSize(1);assertThat(result.get(0).studentId()).isEqualTo(5);
+        assertThat(result.get(0).studentName()).isEqualTo("Student Five");
         assertThat(result.get(0).choice()).isNull();
+        verify(students).findAllById(List.of(5,6));
     }
 
     @Test void optionsUseTheChildTenantAndExcludeOtherCoursesClosedAndExistingEnrollments() {

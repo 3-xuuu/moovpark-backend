@@ -80,7 +80,9 @@ public class SettlementServiceImpl implements SettlementService {
     // ──────────────────── Với chi nhánh ────────────────────
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public SettlementReport getBranchSettlement(User caller, String period) {
         var ctx = callerContextService.resolve(caller);
         YearMonth ym = parsePeriod(period);
@@ -99,9 +101,10 @@ public class SettlementServiceImpl implements SettlementService {
 
     private SettlementReport rootReport(Partner root, YearMonth ym, LocalDate from, LocalDate to,
                                         LocalDateTime fromDt, LocalDateTime toDt) {
+        var currencyGroups = ledgerRepository.settlementCurrencyGroupsComplex(root.getId(), fromDt, toDt);
         // [zoneId, sumGross, sumComplexNet, count] — cơ sở hoa hồng, tính cả dòng đảo.
         var commissionRows = ledgerRepository.settlementByBranchComplex(root.getId(), fromDt, toDt);
-        // [zoneId, custodianNodeId, sumGross] — tiền đang giữ, loại dòng đảo (L5).
+        // [zoneId, custodianNodeId, sumCash, unclassifiedRows] — tiền đang giữ theo cash movement (C12), loại dòng đảo (L5).
         var custodyRows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, fromDt, toDt);
 
         Map<Integer, List<Object[]>> custodyByBranch = custodyRows.stream()
@@ -113,6 +116,7 @@ public class SettlementServiceImpl implements SettlementService {
         var branchIds = new java.util.LinkedHashSet<Integer>();
         commissionRows.forEach(r -> branchIds.add((Integer) r[0]));
         branchIds.addAll(custodyByBranch.keySet());
+        currencyGroups.stream().filter(r -> r[0] != null).forEach(r -> branchIds.add((Integer) r[0]));
 
         // Kỳ ĐÃ CHỐT: số đóng băng thắng số tính lại. Thêm cả chi nhánh chỉ có dòng đã chốt
         // mà tháng này không phát sinh gì — nếu bỏ, kỳ đã chốt biến mất khỏi bảng.
@@ -129,6 +133,16 @@ public class SettlementServiceImpl implements SettlementService {
         //   trang Doanh thu (theo khu).
         branchIds.removeIf(id -> branches.get(id) != null
                 && OperatingUnitService.isSelfOperatedZone(branches.get(id), root));
+        RevenueLedgerServiceImpl.requireCashClassified(custodyRows.stream()
+                .filter(r -> branchIds.contains((Integer) r[0]) && !closed.containsKey((Integer) r[0]))
+                .toList(), 3);
+        // Frozen money keeps its stored unit even when later ledger evidence changes.
+        List<String> currencies = new ArrayList<>();
+        currencyGroups.stream()
+                .filter(r -> r[0] == null || branchIds.contains((Integer) r[0]) && !closed.containsKey((Integer) r[0]))
+                .forEach(r -> currencies.add((String) r[1]));
+        branchIds.stream().filter(closed::containsKey).forEach(id -> currencies.add(closed.get(id).getCurrency()));
+        String currency = singleSettlementCurrency(currencies);
         Map<Integer, Object[]> commissionByBranch = commissionRows.stream()
                 .collect(Collectors.toMap(r -> (Integer) r[0], r -> r, (a, b) -> a));
 
@@ -154,7 +168,7 @@ public class SettlementServiceImpl implements SettlementService {
 
         return new SettlementReport(
                 ym.toString(), from, to, "ROOT", root.getId(), root.getName(),
-                CurrencyResolver.fromCountry(root.getCountry()),
+                currency,
                 sum(rows, BranchSettlementRow::sellerGross),
                 sum(rows, BranchSettlementRow::commission),
                 sum(rows, BranchSettlementRow::heldByRoot),
@@ -173,12 +187,11 @@ public class SettlementServiceImpl implements SettlementService {
         Integer rootId = branch.resolveCenterId();
         var frozen = settlementPeriodRepository
                 .findByBranchIdAndPeriod(branch.getId(), ym.toString()).orElse(null);
+        String currency = frozen != null ? singleSettlementCurrency(java.util.Collections.singletonList(frozen.getCurrency()))
+                : liveCurrencyForBranch(branch.getId(), fromDt, toDt);
         var row = frozen != null
                 ? frozenRow(frozen, branch.getName(), branch)
                 : liveRowForBranch(branch, rootId, fromDt, toDt);
-
-        String currency = CurrencyResolver.fromCountry(
-                partnerRepository.findById(rootId).map(Partner::getCountry).orElse(branch.getCountry()));
 
         return new SettlementReport(
                 ym.toString(), from, to, "BRANCH", branch.getId(), branch.getName(), currency,
@@ -189,6 +202,20 @@ public class SettlementServiceImpl implements SettlementService {
         );
     }
 
+    private String liveCurrencyForBranch(Integer branchId, LocalDateTime fromDt, LocalDateTime toDt) {
+        return singleSettlementCurrency(ledgerRepository.currencyGroupsZone(branchId, fromDt, toDt).stream()
+                .map(r -> (String) r[0]).toList());
+    }
+
+    private String singleSettlementCurrency(List<String> currencies) {
+        var units = new java.util.HashSet<>(currencies);
+        if (units.contains(null) || units.size() > 1) {
+            throw new BusinessException("SETTLEMENT_CURRENCY_REVIEW_REQUIRED",
+                    "This settlement period contains multiple or unknown currencies. Reconcile currency evidence before using a single-currency settlement.");
+        }
+        return units.isEmpty() ? null : units.iterator().next();
+    }
+
     /**
      * Số SỐNG của một chi nhánh trong kỳ — dùng cho cả màn hình của chi nhánh và cho lúc
      * chốt kỳ, nên hai chỗ không thể lệch nhau.
@@ -197,6 +224,7 @@ public class SettlementServiceImpl implements SettlementService {
                                                  LocalDateTime fromDt, LocalDateTime toDt) {
         var commission = ledgerRepository.settlementForBranch(branch.getId(), fromDt, toDt);
         var custody = ledgerRepository.custodyZone(branch.getId(), REVERSAL_TYPES, fromDt, toDt);
+        RevenueLedgerServiceImpl.requireCashClassified(custody, 2);
 
         // settlementForBranch dùng aggregate không GROUP BY → luôn đúng 1 dòng.
         Object[] agg = commission.isEmpty() ? null : commission.get(0);
@@ -213,16 +241,18 @@ public class SettlementServiceImpl implements SettlementService {
      * phải số tiền.
      */
     private BranchSettlementRow frozenRow(BranchSettlementPeriod p, String branchName, Partner branch) {
-        // Ba cột "tiền đang nằm ở đâu" không được đóng băng: lúc chốt chỉ cần biết root giữ
-        // hộ bao nhiêu (đó là thứ đem đi cấn trừ). Phần chi nhánh tự giữ suy ra từ chênh
-        // lệch để tổng vẫn khớp "đã thu".
+        // C12 đóng băng cả ba cột tiền giữ; kỳ cũ thiếu snapshot vẫn đọc theo
+        // phép suy gross đã dùng trước đây, không tự sửa dữ liệu lịch sử.
         BigDecimal heldByBranch = p.getSellerGross().subtract(p.getHeldByRoot()).max(BigDecimal.ZERO);
+        BigDecimal collected = p.getCollectedCash() != null ? p.getCollectedCash() : p.getSellerGross();
+        if (p.getHeldByBranchCash() != null) heldByBranch = p.getHeldByBranchCash();
+        BigDecimal unknownCustody = p.getUnknownCustodyCash() != null ? p.getUnknownCustodyCash() : BigDecimal.ZERO;
         return new BranchSettlementRow(
                 p.getBranchId(), branchName,
                 p.getSellerGross(), p.getCommission(),
                 branch != null && branch.getCommissionPercent() != null
                         ? branch.getCommissionPercent() : BigDecimal.ZERO,
-                p.getSellerGross(), heldByBranch, p.getHeldByRoot(), BigDecimal.ZERO,
+                collected, heldByBranch, p.getHeldByRoot(), unknownCustody,
                 p.getNetTransfer(), p.getDirection(), 0L,
                 p.getStatus() == BranchSettlementPeriod.Status.SETTLED
                         ? SettlementStatus.SETTLED : SettlementStatus.CLOSED,
@@ -232,7 +262,7 @@ public class SettlementServiceImpl implements SettlementService {
     /**
      * @param commissionRow [zoneId, sumGross, sumComplexNet, count] hoặc {@code null} nếu
      *                      chi nhánh không có dòng sổ nào trong kỳ
-     * @param custodyGroups [custodianNodeId (nullable), sumGross] của chi nhánh
+     * @param custodyGroups [custodianNodeId (nullable), sumCash] của chi nhánh
      */
     private BranchSettlementRow buildRow(Integer branchId, String branchName, BigDecimal currentPercent,
                                          Object[] commissionRow, List<Object[]> custodyGroups, Integer rootId) {
@@ -259,7 +289,8 @@ public class SettlementServiceImpl implements SettlementService {
     // ──────────────────── Chốt kỳ / đã chuyển tiền ────────────────────
 
     @Override
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public SettlementReport closePeriod(User caller, Integer branchId, String period) {
         var ctx = requireRootActor(caller);
         YearMonth ym = parsePeriod(period);
@@ -289,6 +320,7 @@ public class SettlementServiceImpl implements SettlementService {
 
         LocalDateTime fromDt = ym.atDay(1).atStartOfDay();
         LocalDateTime toDt = ym.atEndOfMonth().atTime(LocalTime.MAX);
+        String currency = liveCurrencyForBranch(branchId, fromDt, toDt);
         // Đóng băng ĐÚNG số mà màn hình đang hiện — cùng một hàm, không tính lại theo cách khác.
         var live = liveRowForBranch(branch, rootId, fromDt, toDt);
 
@@ -301,9 +333,12 @@ public class SettlementServiceImpl implements SettlementService {
                 .sellerGross(live.sellerGross())
                 .commission(live.commission())
                 .heldByRoot(live.heldByRoot())
+                .collectedCash(live.collected())
+                .heldByBranchCash(live.heldByBranch())
+                .unknownCustodyCash(live.unknownCustody())
                 .netTransfer(live.netTransfer())
                 .direction(live.direction())
-                .currency(CurrencyResolver.fromCountry(root.getCountry()))
+                .currency(currency != null ? currency : CurrencyResolver.fromCountry(root.getCountry()))
                 .status(BranchSettlementPeriod.Status.CLOSED)
                 .closedByUserId(caller.getId())
                 .closedAt(LocalDateTime.now())
@@ -316,7 +351,8 @@ public class SettlementServiceImpl implements SettlementService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public SettlementReport markSettled(User caller, Long periodId, String proofUrl) {
         var ctx = requireRootActor(caller);
         BranchSettlementPeriod row = settlementPeriodRepository.findById(periodId)
@@ -377,11 +413,10 @@ public class SettlementServiceImpl implements SettlementService {
             return new RoyaltyReport(false, null, List.of());
         }
 
-        String currency = CurrencyResolver.fromCountry(root.getCountry());
         var existing = royaltyPeriodRepository.findByPartnerIdAndPeriod(rootId, ym.toString()).orElse(null);
         RoyaltyPeriodView current = existing != null
                 ? toView(existing)
-                : estimate(rootId, ym, currency);
+                : estimate(rootId, ym);
 
         // Lịch sử: chỉ các kỳ MoovPark ĐÃ mở, không tạm tính thêm kỳ nào.
         List<RoyaltyPeriodView> history = royaltyPeriodRepository
@@ -400,11 +435,13 @@ public class SettlementServiceImpl implements SettlementService {
      * <p><b>WHY không gọi {@code RoyaltyService.getOrRefreshDraft}:</b> hàm đó GHI (tạo
      * kỳ DRAFT). Tenant mở trang xem không được phép tạo kỳ đối soát của MoovPark.</p>
      */
-    private RoyaltyPeriodView estimate(Integer rootId, YearMonth ym, String currency) {
+    private RoyaltyPeriodView estimate(Integer rootId, YearMonth ym) {
         LocalDateTime from = ym.atDay(1).atStartOfDay();
         LocalDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay();
 
-        BigDecimal gross = platformFeeCalculator.computeForPartner(rootId, from, to).stream()
+        var accruals = platformFeeCalculator.computeForPartner(rootId, from, to);
+        String currency = PlatformFeeCalculator.currencyOf(accruals);
+        BigDecimal gross = accruals.stream()
                 .map(PlatformFeeCalculator.FeeAccrual::base)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(0, RoundingMode.HALF_UP);

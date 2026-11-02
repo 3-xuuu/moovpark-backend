@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.DailyPoint;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerBreakdown;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueCurrencyGroup;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueCurrencyGroups;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueSummary;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.SourceBreakdown;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -77,6 +79,17 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
     // ──────────────────── REGISTRATION FEE ────────────────────
 
+    /**
+     * The part of a mixed tuition receipt that was not paid with credit still needs an audit trail:
+     * a counter method (CASH/BANK_TRANSFER) or a verified gateway transaction (PAYOS/VNPAY/STRIPE).
+     */
+    private static boolean hasMixedRemainderEvidence(Invoice invoice) {
+        var method = invoice.getPaymentMethod();
+        if (method == null || invoice.getCustodianNodeId() == null) return false;
+        if (method.isManual()) return invoice.getTuitionCreditPaymentHash() != null;
+        return invoice.getPaymentProvider() != null && invoice.getPaymentReference() != null;
+    }
+
     @Override
     @Transactional
     public void recordRegistrationRevenue(RegistrationRequest registration, Invoice invoice) {
@@ -105,16 +118,23 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             if (portions.isEmpty() || portions.stream().anyMatch(p -> p.getAmount().signum()>=0
                     || !java.util.Objects.equals(p.getStudentId(),registration.getStudentId())) || funded.compareTo(expected)!=0
                     || expected.signum()<=0 || expected.compareTo(gross)>0
-                    || expected.compareTo(gross)<0 && (invoice.getPaymentMethod()==null || !invoice.getPaymentMethod().isManual()
-                        || invoice.getCustodianNodeId()==null || invoice.getTuitionCreditPaymentHash()==null)) {
+                    || expected.compareTo(gross)<0 && !hasMixedRemainderEvidence(invoice)) {
                 throw new BusinessException("TUITION_CREDIT_FUNDING_MISMATCH","Credit funding does not match this tuition invoice.");
             }
-            for (var portion:portions) ledgerRepository.save(buildEntry(LocalDateTime.now(),partner,
+            for (var portion:portions) {
+                var entry=buildEntry(LocalDateTime.now(),partner,
                     RevenueSourceType.REGISTRATION_FEE,registration.getId(),portion.getAmount().negate(),
-                    "Applied tuition credit #"+portion.getCreditEntryId(),portion.getCustodianNodeId(),invoice.getCurrencyCode()));
-            if (funded.compareTo(gross)<0) ledgerRepository.save(buildEntry(LocalDateTime.now(),partner,
+                    "Applied tuition credit #"+portion.getCreditEntryId(),portion.getCustodianNodeId(),invoice.getCurrencyCode());
+                entry.setCashMovementAmount(BigDecimal.ZERO);
+                ledgerRepository.save(entry);
+            }
+            if (funded.compareTo(gross)<0) {
+                var entry=buildEntry(LocalDateTime.now(),partner,
                     RevenueSourceType.REGISTRATION_FEE,registration.getId(),gross.subtract(funded),
-                    "New money collected with tuition credit",invoice.getCustodianNodeId(),invoice.getCurrencyCode()));
+                    "New money collected with tuition credit",invoice.getCustodianNodeId(),invoice.getCurrencyCode());
+                entry.setCashMovementAmount(gross.subtract(funded));
+                ledgerRepository.save(entry);
+            }
             return;
         }
         var entry = buildEntry(
@@ -127,6 +147,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 invoice.getCustodianNodeId(),
                 invoice.getCurrencyCode()
         );
+        entry.setCashMovementAmount(gross);
         ledgerRepository.save(entry);
 
         log.info("Ledger recorded REGISTRATION_FEE: registration={}, gross={}, complex={}, zone={}, commission={}",
@@ -168,7 +189,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 gross,
                 null,
                 // L5: ban le tai quay (khong qua invoice) → node phat hanh la node thu tien.
-                pass.getPartnerId()
+                pass.getPartnerId(),
+                pass.getIssueCurrencyCode()
         );
         ledgerRepository.save(entry);
 
@@ -187,6 +209,17 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     @Override
     @Transactional
     public void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId, String currencyCode) {
+        recordMoovPassTopUpWithCashMovement(pass, amount, note, custodianNodeId, currencyCode, amount);
+    }
+
+    @Override
+    @Transactional
+    public void recordMoovPassTopUpCredit(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId, String currencyCode) {
+        recordMoovPassTopUpWithCashMovement(pass, amount, note, custodianNodeId, currencyCode, BigDecimal.ZERO);
+    }
+
+    private void recordMoovPassTopUpWithCashMovement(MoovPassKey pass, BigDecimal amount, String note,
+                                                      Integer custodianNodeId, String currencyCode, BigDecimal cashMovement) {
         // Khong idempotent: moi lan nap them la 1 khoan thu rieng. Guard mem amount.
         if (amount == null || amount.signum() <= 0) {
             log.debug("Skip top-up ledger for non-positive amount: pass={}, amount={}",
@@ -211,6 +244,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 custodianNodeId,
                 currencyCode
         );
+        entry.setCashMovementAmount(cashMovement);
         ledgerRepository.save(entry);
 
         log.info("Ledger recorded MOOVPASS_TOPUP: pass={}, amount={}, zone={}, complex={}",
@@ -232,7 +266,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     @Transactional
     public void recordSessionLotRefund(java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
                                        BigDecimal amount, Integer exitId, String reason) {
-        recordLotDisposition(sources,amount,exitId,reason,RevenueSourceType.ENROLLMENT_REFUND);
+        recordLotDisposition(sources,amount,exitId,reason,RevenueSourceType.ENROLLMENT_REFUND,true);
     }
 
     @Override
@@ -240,7 +274,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     public java.util.List<CreditFunding> recordSessionLotCredit(
             java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
             BigDecimal amount, Integer exitId, String reason) {
-        return recordLotDisposition(sources,amount,exitId,reason,RevenueSourceType.ENROLLMENT_REFUND).stream()
+        return recordLotDisposition(sources,amount,exitId,reason,RevenueSourceType.ENROLLMENT_REFUND,false).stream()
                 .map(p -> new CreditFunding(p.original().getId(),p.original().getCustodianNodeId(),p.amount())).toList();
     }
 
@@ -248,7 +282,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
     private java.util.List<Disposed> recordLotDisposition(
             java.util.List<com.moovpark.moovparkbackend.services.SessionLotAccounting.Slice> sources,
-            BigDecimal amount, Integer exitId, String reason, RevenueSourceType type) {
+            BigDecimal amount, Integer exitId, String reason, RevenueSourceType type, boolean cashPayout) {
         if (amount == null || amount.signum() <= 0
                 || ledgerRepository.existsBySourceTypeAndSourceRefId(type, exitId)) return java.util.List.of();
         var disposed=new java.util.ArrayList<Disposed>();
@@ -302,7 +336,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 BigDecimal available = original.getGrossAmount().subtract(reversed).max(BigDecimal.ZERO);
                 BigDecimal part = share.min(available);
                 if (part.signum() > 0) {
-                    saveNegativeLine(original,part,exitId,reason,type);
+                    saveNegativeLine(original,part,exitId,reason,type,cashPayout);
                     disposed.add(new Disposed(original,part));
                     share=share.subtract(part);
                 }
@@ -345,7 +379,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             throw new BusinessException("TRANSFER_ALREADY_SETTLED","This transfer has already been settled.");
         }
         var seller=partnerRepository.findById(destinationPartnerId).orElseThrow(() -> new BusinessException("Destination seller not found."));
-        var portions=recordLotDisposition(sources,transfer.getSourceValue(),transfer.getId(),transfer.getReason(),RevenueSourceType.ENROLLMENT_TRANSFER_OUT);
+        var portions=recordLotDisposition(sources,transfer.getSourceValue(),transfer.getId(),transfer.getReason(),RevenueSourceType.ENROLLMENT_TRANSFER_OUT,false);
         var credits=new java.util.ArrayList<CreditFunding>();
         BigDecimal carried=transfer.getSourceValue().min(transfer.getDestinationValue());
         BigDecimal allocated=BigDecimal.ZERO,seenSource=BigDecimal.ZERO;
@@ -357,21 +391,34 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             BigDecimal share=cumulative.subtract(allocated);
             allocated=cumulative;
             Integer custodian=portion.original().getCustodianNodeId();
-            if (share.signum()>0) ledgerRepository.save(buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
-                    transfer.getId(),share,"Tuition carried in transfer #"+transfer.getId(),custodian,transfer.getCurrencyCode()));
+            if (share.signum()>0) {
+                var entry=buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
+                    transfer.getId(),share,"Tuition carried in transfer #"+transfer.getId(),custodian,transfer.getCurrencyCode());
+                entry.setCashMovementAmount(BigDecimal.ZERO);
+                ledgerRepository.save(entry);
+            }
             BigDecimal credit=portion.amount().subtract(share);
             if (credit.signum()>0) credits.add(new CreditFunding(portion.original().getId(),custodian,credit));
         }
         BigDecimal cash=transfer.getDestinationValue().subtract(carried);
         if (creditFunding!=null) {
-            for (var part:creditFunding) ledgerRepository.save(buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
-                    transfer.getId(),part.amount(),"Tuition credit applied in transfer #"+transfer.getId(),part.custodianNodeId(),transfer.getCurrencyCode()));
-        } else if (cash.signum()>0) ledgerRepository.save(buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
-                transfer.getId(),cash,"Additional tuition for transfer #"+transfer.getId(),cashCustodianId,transfer.getCurrencyCode()));
+            for (var part:creditFunding) {
+                var entry=buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
+                    transfer.getId(),part.amount(),"Tuition credit applied in transfer #"+transfer.getId(),part.custodianNodeId(),transfer.getCurrencyCode());
+                entry.setCashMovementAmount(BigDecimal.ZERO);
+                ledgerRepository.save(entry);
+            }
+        } else if (cash.signum()>0) {
+            var entry=buildEntry(LocalDateTime.now(),seller,RevenueSourceType.ENROLLMENT_TRANSFER_IN,
+                transfer.getId(),cash,"Additional tuition for transfer #"+transfer.getId(),cashCustodianId,transfer.getCurrencyCode());
+            entry.setCashMovementAmount(cash);
+            ledgerRepository.save(entry);
+        }
         return credits;
     }
 
-    private void saveNegativeLine(RevenueLedger original, BigDecimal amount, Integer exitId, String reason, RevenueSourceType type) {
+    private void saveNegativeLine(RevenueLedger original, BigDecimal amount, Integer exitId, String reason,
+                                  RevenueSourceType type, boolean cashPayout) {
         // Round the CUMULATIVE split, then subtract prior refunds. Repeated small refunds must not overdraw either node.
         BigDecimal priorGross = ledgerRepository.refundedForOriginal(original.getId());
         BigDecimal priorComplex = ledgerRepository.refundedComplexForOriginal(original.getId());
@@ -389,6 +436,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .currencyCode(original.getCurrencyCode())
                 .reversesEntryId(original.getId())
                 .grossAmount(amount.negate())
+                .cashMovementAmount(cashPayout?amount.negate():BigDecimal.ZERO)
                 .commissionRate(original.getCommissionRate())
                 .zoneNet(zoneNet.negate())
                 .complexNet(complexNet.negate())
@@ -440,6 +488,10 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .orElseThrow(() -> new BusinessException("Root not found for point top-up: " + topup.getId()));
         var entry = buildEntry(topup.getPaidAt() != null ? topup.getPaidAt() : LocalDateTime.now(), root,
                 RevenueSourceType.POINT_TOPUP, topup.getId(), gross, "Point top-up #" + topup.getId(), root.getId(), topup.getCurrencyCode());
+        // Legacy withdrawal credit moves tuition value into points without collecting money again.
+        if (topup.getChannel() == com.moovpark.moovparkbackend.models.enums.PointTopupChannel.CREDIT) {
+            entry.setCashMovementAmount(BigDecimal.ZERO);
+        }
         ledgerRepository.save(entry);
         log.info("Ledger recorded POINT_TOPUP: topup={}, gross={}, complex={}", topup.getId(), gross, entry.getComplexId());
     }
@@ -517,8 +569,12 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         }
         var partner = partnerRepository.findById(pass.getPartnerId())
                 .orElseThrow(() -> new BusinessException("Partner not found for pass: " + pass.getId()));
-        var entry = ledgerRepository.save(buildEntry(LocalDateTime.now(), partner, RevenueSourceType.MOOVPASS_TOPUP,
-                pass.getId(), amount, note, rootId, currencyCode));
+        var spend = buildEntry(LocalDateTime.now(), partner, RevenueSourceType.MOOVPASS_TOPUP,
+                pass.getId(), amount, note, rootId, currencyCode);
+        // C12: the sale row keeps its gross as cash and the POINT_SPEND_OFFSET row below takes it back, so the pair nets to
+        // zero new money (the money arrived at point top-up time).
+        spend.setCashMovementAmount(amount);
+        var entry = ledgerRepository.save(spend);
         recordSpendOffset(entry, rootId);
         log.info("Ledger recorded MOOVPASS_TOPUP paid with points: pass={}, amount={}, zone={}, complex={}",
                 pass.getId(), amount, entry.getZoneId(), entry.getComplexId());
@@ -619,6 +675,9 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .custodianNodeId(original.getCustodianNodeId())
                 .currencyCode(original.getCurrencyCode())
                 .grossAmount(original.getGrossAmount().negate())
+                // C12: reversing a source that cannot reuse credit gives back exactly its gross; registration and event
+                // reversals are excluded from custody (cancelling does not move money out of the holder).
+                .cashMovementAmount(reversalType.cashEqualsGross() ? original.getGrossAmount().negate() : null)
                 .commissionRate(original.getCommissionRate())
                 .zoneNet(original.getZoneNet().negate())
                 .complexNet(original.getComplexNet().negate())
@@ -755,6 +814,35 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         );
     }
 
+    @Override
+    @Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public PartnerRevenueCurrencyGroups getCurrencyGroupsForPartner(Integer partnerId, LocalDate from, LocalDate to) {
+        if (partnerId == null) throw new BusinessException("partnerId is required");
+        if (from == null || to == null || from.isAfter(to)) {
+            throw new BusinessException("Invalid date range: from=" + from + ", to=" + to);
+        }
+        var partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new BusinessException("Partner not found: " + partnerId));
+        LocalDateTime fromDt = from.atStartOfDay();
+        LocalDateTime toDt = to.atTime(LocalTime.MAX);
+        boolean isZone = partner.getParentId() != null;
+        var rows = isZone
+                ? ledgerRepository.currencyTotalsZone(partnerId, fromDt, toDt)
+                : ledgerRepository.currencyTotalsComplex(partnerId, fromDt, toDt);
+        List<PartnerRevenueCurrencyGroup> groups = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            String currency = (String) row[0];
+            groups.add(new PartnerRevenueCurrencyGroup(currency,
+                    (BigDecimal) row[1], (BigDecimal) row[2],
+                    ((Number) row[3]).longValue(),
+                    currency == null || !currency.matches("[A-Z]{3}")));
+        }
+        return new PartnerRevenueCurrencyGroups(from, to, isZone ? "ZONE" : "COMPLEX",
+                partnerId, partner.getName(), groups);
+    }
+
     /**
      * P3 (§5.1) — phần root TỰ BÁN, tách theo nguồn, cho tab "Bán tại tổ hợp".
      * <p>
@@ -790,6 +878,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .collect(Collectors.groupingBy(r -> (Integer) r[0], java.util.LinkedHashMap::new, Collectors.toList()));
         Map<Integer, Partner> nodes = partnerRepository.findAllById(byBranch.keySet()).stream()
                 .collect(Collectors.toMap(Partner::getId, p -> p, (a, b) -> a));
+        requireCashClassified(rows.stream()
+                .filter(r -> {
+                    Partner node = nodes.get((Integer) r[0]);
+                    return node == null || !com.moovpark.moovparkbackend.services.OperatingUnitService.isSelfOperatedZone(node, root);
+                }).toList(), 3);
 
         List<RevenueResponses.CustodyRow> result = new ArrayList<>(byBranch.size());
         byBranch.forEach((branchId, groups) -> {
@@ -813,6 +906,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             return List.of();
         }
         var rows = ledgerRepository.custodyZone(zone.getId(), REVERSAL_TYPES, fromDt, toDt);
+        requireCashClassified(rows, 2);
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -820,7 +914,25 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     }
 
     /**
-     * @param groups [custodianNodeId (nullable), sumGross] cua 1 chi nhanh. Node giu khac
+     * C12: custody is the evidenced cash movement. A row whose cash meaning is not proved (legacy credit-capable source with no
+     * {@code cash_movement_amount}) must stop the reader: summing its gross would count reused credit as new money, and treating
+     * it as zero would hide money. Shared by the revenue summary and live settlement so both fail on the same rows.
+     *
+     * @param unclassifiedIndex position of the unclassified-row count; mocks and older projections without it count as 0
+     */
+    public static void requireCashClassified(List<Object[]> rows, int unclassifiedIndex) {
+        long unclassified = rows.stream()
+                .filter(r -> r.length > unclassifiedIndex && r[unclassifiedIndex] instanceof Number)
+                .mapToLong(r -> ((Number) r[unclassifiedIndex]).longValue())
+                .sum();
+        if (unclassified > 0) {
+            throw new BusinessException("CUSTODY_CASH_REVIEW_REQUIRED",
+                    unclassified + " ledger row(s) in this period have no cash-movement evidence. Reconcile them before relying on held money.");
+        }
+    }
+
+    /**
+     * @param groups [custodianNodeId (nullable), sumCash] cua 1 chi nhanh. Node giu khac
      *               ca chi nhanh lan root (khong xay ra theo luat hien tai) tinh vao unknown
      *               de tong 3 cot luon bang collected.
      */
@@ -976,6 +1088,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .sourceRefId(sourceRefId)
                 .custodianNodeId(custodianNodeId)
                 .grossAmount(gross)
+                // C12: sources that cannot reuse credit move exactly their gross; credit-capable sources set it explicitly.
+                .cashMovementAmount(sourceType.cashEqualsGross() ? gross : null)
                 .currencyCode(CurrencyResolver.snapshotCode(currencyCode))
                 .commissionRate(split.rate())
                 .zoneNet(split.zoneNet())

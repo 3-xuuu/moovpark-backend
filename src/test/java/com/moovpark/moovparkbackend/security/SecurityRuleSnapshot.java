@@ -53,7 +53,10 @@ final class SecurityRuleSnapshot {
 
             new Rule(List.of("/api/key-configs/**", "/api/partners/admin/**", "/api/statistics/admin/**",
                     "/api/partner/teachers/admin/**", "/api/admin/talent/**", "/api/partner/affiliate/**",
-                    "/api/academy/admin/**", "/api/system/ai/**"), of("SYSTEM_ADMIN")),
+                    "/api/academy/admin/**", "/api/system/ai/**",
+                    "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
+                    "/api/admin/tenants/*/legacy-revenue-currency"),
+                    of("SYSTEM_ADMIN")),
 
             // CRM email nội bộ — đứng ngay sau SYSTEM_ADMIN_ROUTES như trong SecurityConfig.
             new Rule(List.of("/api/admin/crm/**"), of("SYSTEM_ADMIN", "SYSTEM_SALES", "SYSTEM_MARKETING")),
@@ -100,6 +103,9 @@ final class SecurityRuleSnapshot {
 
             new Rule(List.of("/api/course-data", "/api/course-data/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "ACADEMIC")),
+
+            new Rule(HttpMethod.GET, List.of("/api/partner/bank-accounts/for-payment"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(List.of("/api/partner/bank-accounts", "/api/partner/bank-accounts/**"),
                     of("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")),
@@ -172,6 +178,18 @@ final class SecurityRuleSnapshot {
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "GATE_SCANNER")),
 
             new Rule(HttpMethod.POST,List.of("/api/partner/moovpass-topup-requests/*/pay-with-credit"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
+            new Rule(HttpMethod.GET,List.of("/api/partner/moovpass-topup-requests/approved"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
+            new Rule(HttpMethod.POST,List.of("/api/partner/tuition-charges/*/pay-with-credit",
+                    "/api/partner/tuition-charges/*/pay-with-credit-and-cash",
+                    "/api/partner/tuition-charges/*/installment-collections"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
+
+            new Rule(HttpMethod.GET,List.of("/api/partner/tuition-charges/*/installment-balance",
+                    "/api/partner/registrations/*/installment-balance"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(List.of("/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",

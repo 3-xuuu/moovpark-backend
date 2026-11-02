@@ -27,6 +27,7 @@ class TuitionCreditTopUpServiceTest {
     @Mock PartnerRepository partners;
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock FinanceSettingsService finance;
     @Mock TuitionCreditAccountRepository accounts; @Mock TuitionCreditEntryRepository credits;
+    @Mock TuitionCreditHoldService tuitionCreditHolds;
     @Mock TuitionPaymentIntentRepository intents; @Mock ManualPaymentProofRepository proofs;
     @Mock InvoiceRepository invoices; @Mock SessionLedgerService sessions; @Mock RevenueLedgerService revenue;
     @Mock jakarta.persistence.EntityManager entityManager;
@@ -75,8 +76,8 @@ class TuitionCreditTopUpServiceTest {
             assertThat(e.getRootTenantId()).isEqualTo(1);assertThat(e.getCurrencyCode()).isEqualTo("USD");assertThat(e.getActorUserId()).isEqualTo(99);
         });
         verify(sessions).recordPurchase(key,5,"TOPUP_TUITION_CREDIT",10,99,new BigDecimal("100.01"),"USD");
-        verify(revenue).recordMoovPassTopUp(eq(key),eq(new BigDecimal("50.01")),anyString(),eq(1),eq("USD"));
-        verify(revenue).recordMoovPassTopUp(eq(key),eq(new BigDecimal("50.00")),anyString(),eq(3),eq("USD"));
+        verify(revenue).recordMoovPassTopUpCredit(eq(key),eq(new BigDecimal("50.01")),anyString(),eq(1),eq("USD"));
+        verify(revenue).recordMoovPassTopUpCredit(eq(key),eq(new BigDecimal("50.00")),anyString(),eq(3),eq("USD"));
         var receipt=ArgumentCaptor.forClass(Invoice.class);verify(invoices).save(receipt.capture());
         assertThat(receipt.getValue().getCurrencyCode()).isEqualTo("USD");
         assertThat(receipt.getValue().getTuitionCreditTopupId()).isEqualTo(10);assertThat(receipt.getValue().getMoovPassKeyId()).isEqualTo(20);

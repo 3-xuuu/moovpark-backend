@@ -3,15 +3,19 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PointTopup;
 import com.moovpark.moovparkbackend.models.RevenueLedger;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.PointTopupChannel;
 import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
+import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -36,6 +40,7 @@ class RevenueLedgerServiceImplTest {
     private static final LocalDateTime CONFIRMED_AT = LocalDateTime.of(2026, 9, 20, 9, 30);
 
     private RevenueLedgerRepository ledgerRepository;
+    private PartnerRepository partnerRepository;
     private RevenueLedgerServiceImpl service;
     /** P3: test đổi % hoa hồng của chi nhánh này rồi kiểm dòng sổ ghi ra. */
     private Partner branch;
@@ -43,7 +48,7 @@ class RevenueLedgerServiceImplTest {
     @BeforeEach
     void setUp() {
         ledgerRepository = mock(RevenueLedgerRepository.class);
-        PartnerRepository partnerRepository = mock(PartnerRepository.class);
+        partnerRepository = mock(PartnerRepository.class);
         service = new RevenueLedgerServiceImpl(mock(RoyaltyService.class), ledgerRepository, mock(com.moovpark.moovparkbackend.repositories.SessionLedgerRepository.class), partnerRepository, mock(com.moovpark.moovparkbackend.repositories.TuitionCreditEntryRepository.class));
 
         Partner root = Partner.builder().type(PartnerType.COMPLEX).build();
@@ -91,6 +96,28 @@ class RevenueLedgerServiceImplTest {
     }
 
     @Test
+    void creditPointTopupRecordsRevenueWithoutNewCash() {
+        var credit = PointTopup.builder().rootPartnerId(ROOT_ID).channel(PointTopupChannel.CREDIT)
+                .amount(new BigDecimal("100.00")).currencyCode("USD").build();
+        credit.setId(41);
+        service.recordPointTopup(credit);
+
+        var entry = savedEntry();
+        assertThat(entry.getGrossAmount()).isEqualByComparingTo("100.00");
+        assertThat(entry.getCashMovementAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void paidPointTopupRecordsCashEqualToGross() {
+        var cash = PointTopup.builder().rootPartnerId(ROOT_ID).channel(PointTopupChannel.COUNTER)
+                .amount(new BigDecimal("100.00")).currencyCode("USD").build();
+        cash.setId(42);
+        service.recordPointTopup(cash);
+
+        assertThat(savedEntry().getCashMovementAmount()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
     void replayedConfirmation_writesNothing() {
         when(ledgerRepository.existsBySourceTypeAndSourceRefId(RevenueSourceType.GUEST_ORDER, 20)).thenReturn(true);
 
@@ -134,6 +161,25 @@ class RevenueLedgerServiceImplTest {
         assertThat(row.heldByRoot()).isEqualByComparingTo("300");
         assertThat(row.unknown()).isEqualByComparingTo("70");
         assertThat(row.collected()).isEqualByComparingTo("470");
+    }
+
+    @Test
+    void rootCustodyIgnoresUnclassifiedSelfOperatedZone() {
+        branch.setOperatedBy(OperatedBy.THIRD_PARTY);
+        var root = Partner.builder().type(PartnerType.COMPLEX).build();
+        root.setId(ROOT_ID);
+        var selfOperated = Partner.builder().type(PartnerType.PARTNER).parentId(ROOT_ID)
+                .operatedBy(OperatedBy.ROOT).name("Root zone").build();
+        selfOperated.setId(3);
+        when(ledgerRepository.custodyByBranchComplex(any(), any(), any(), any())).thenReturn(List.of(
+                new Object[]{BRANCH_ID, ROOT_ID, new BigDecimal("25"), 0L},
+                new Object[]{3, ROOT_ID, BigDecimal.ZERO, 1L}));
+        when(partnerRepository.findAllById(any())).thenReturn(List.of(branch, selfOperated));
+
+        var rows = (List<?>) ReflectionTestUtils.invokeMethod(service, "buildComplexCustody",
+                root, CONFIRMED_AT, CONFIRMED_AT);
+
+        assertThat(rows).hasSize(1);
     }
 
     @Test
@@ -222,6 +268,48 @@ class RevenueLedgerServiceImplTest {
         assertThat(reversal.getCommissionRate()).isEqualByComparingTo("0.0750");
         assertThat(reversal.getComplexNet()).isEqualByComparingTo("-22500");
         assertThat(reversal.getZoneNet()).isEqualByComparingTo("-277500");
+    }
+
+    @Test
+    void mixedCurrencyGroupsKeepEachCurrencyAndNullEvidenceSeparate() {
+        when(ledgerRepository.currencyTotalsComplex(ROOT_ID,
+                LocalDateTime.of(2026, 9, 1, 0, 0), LocalDateTime.of(2026, 9, 30, 23, 59, 59, 999_999_999)))
+                .thenReturn(List.of(
+                        new Object[]{"USD", new BigDecimal("60"), new BigDecimal("60"), 1L},
+                        new Object[]{null, new BigDecimal("-5"), new BigDecimal("-5"), 1L},
+                        new Object[]{"vnd", new BigDecimal("7"), new BigDecimal("7"), 1L}));
+
+        var result = service.getCurrencyGroupsForPartner(ROOT_ID,
+                java.time.LocalDate.of(2026, 9, 1), java.time.LocalDate.of(2026, 9, 30));
+
+        assertThat(result.scope()).isEqualTo("COMPLEX");
+        assertThat(result.groups()).hasSize(3);
+        assertThat(result.groups().get(0).currencyCode()).isEqualTo("USD");
+        assertThat(result.groups().get(0).reviewRequired()).isFalse();
+        assertThat(result.groups().get(1).currencyCode()).isNull();
+        assertThat(result.groups().get(1).reviewRequired()).isTrue();
+        assertThat(result.groups().get(1).grossTotal()).isEqualByComparingTo("-5");
+        assertThat(result.groups().get(2).currencyCode()).isEqualTo("vnd");
+        assertThat(result.groups().get(2).reviewRequired()).isTrue();
+    }
+
+    @Test
+    void zoneCurrencyGroupsUseZoneNetAndDoNotConvert() {
+        when(ledgerRepository.currencyTotalsZone(BRANCH_ID,
+                LocalDateTime.of(2026, 9, 1, 0, 0), LocalDateTime.of(2026, 9, 30, 23, 59, 59, 999_999_999)))
+                .thenReturn(List.<Object[]>of(new Object[]{"VND", new BigDecimal("300000"), new BigDecimal("277500"), 2L}));
+
+        var result = service.getCurrencyGroupsForPartner(BRANCH_ID,
+                java.time.LocalDate.of(2026, 9, 1), java.time.LocalDate.of(2026, 9, 30));
+
+        assertThat(result.scope()).isEqualTo("ZONE");
+        assertThat(result.groups()).singleElement().satisfies(group -> {
+            assertThat(group.currencyCode()).isEqualTo("VND");
+            assertThat(group.grossTotal()).isEqualByComparingTo("300000");
+            assertThat(group.netTotal()).isEqualByComparingTo("277500");
+            assertThat(group.entryCount()).isEqualTo(2);
+            assertThat(group.reviewRequired()).isFalse();
+        });
     }
 
     private RevenueLedger savedEntry() {

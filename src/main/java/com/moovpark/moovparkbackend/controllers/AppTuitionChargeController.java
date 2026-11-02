@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 
 import java.util.List;
 
@@ -58,5 +59,17 @@ public class AppTuitionChargeController {
             @RequestParam Integer parentId, @AuthenticationPrincipal User user) {
         var parent = identityGuard.requireParent(user, parentId);
         return ResponseEntity.ok(tuitionChargeService.createPaymentIntentForParent(id, parent.getId()));
+    }
+
+    @Operation(summary = "Giữ CREDIT và tạo link online cho phần tiền còn lại")
+    @PostMapping("/{id}/mixed-payment-intent")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<PaymentIntentResponse> createMixedPaymentIntent(
+            @PathVariable Integer id,@RequestParam Integer parentId,
+            @Valid @RequestBody TuitionChargeService.OnlineMixedRequest request,
+            @AuthenticationPrincipal User user) {
+        var parent=identityGuard.requireParent(user,parentId);
+        return ResponseEntity.ok(tuitionChargeService.createMixedPaymentIntentForParent(
+                id,parent.getId(),user.getId(),request));
     }
 }

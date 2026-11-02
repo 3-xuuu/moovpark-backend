@@ -29,7 +29,7 @@ class EnrollmentTransferServiceTest {
     @Mock EnrollmentTerms terms; @Mock SeatWaitlistService seats; @Mock MakeupService makeup; @Mock EnrollmentNotifier notifier;
     @Mock RevenueLedgerService revenues; @Mock BankAccountService banks; @Mock FinanceSettingsService finance;
     @Mock jakarta.persistence.EntityManager entityManager;
-    @Mock TuitionCreditAccountRepository accounts;
+    @Mock TuitionCreditAccountRepository accounts; @Mock TuitionCreditHoldService tuitionCreditHolds;
     @InjectMocks EnrollmentTransferService service;
 
     private final class Setup {

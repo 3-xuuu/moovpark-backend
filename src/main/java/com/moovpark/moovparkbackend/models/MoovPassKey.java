@@ -84,6 +84,10 @@ public class MoovPassKey extends BaseEntity {
     @Column(name = "issue_price", precision = 18, scale = 2)
     private BigDecimal issuePrice;
 
+    /** Currency of the selected issue-price configuration; NULL is unknown legacy evidence. */
+    @Column(name = "issue_currency_code", length = 3)
+    private String issueCurrencyCode;
+
     /**
      * WHY: Thẻ bị huỷ chủ động — KHÔNG dùng để tính status "expired"
      * (expired là logic time/usage). Revoke là tác vụ admin: khi student

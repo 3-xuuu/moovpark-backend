@@ -66,16 +66,12 @@ public class KeyConfigServiceImpl implements KeyConfigService {
     @Transactional
     public KeyConfigSummary saveConfig(SaveKeyConfigRequest req) {
 
-        // WHY auto-derive currency từ Partner.country thay vì tin client?
-        //   → Client (FE pricing editor) trước đây cho nhập tự do → lộn xộn VND/SGD.
-        //     Country là source of truth duy nhất. FE không cần gửi currencyCode nữa.
-        //   → Nếu req.currencyCode() vẫn được gửi, ta IGNORE nó, chỉ dùng country.
         if (req.centerId() == null || req.centerId() <= 0) {
             throw new BusinessException("Please select a center");
         }
         Partner partner = partnerRepository.findById(req.centerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: #" + req.centerId()));
-        String currency = CurrencyResolver.fromCountry(partner.getCountry());
+        String currency = normalizeCurrency(req.currencyCode());
         if (req.passType() < 1 || req.passType() > 3) {
             throw new BusinessException("Invalid pass type. Allowed: 1 (Entry), 2 (Day), 3 (Session)");
         }
@@ -347,15 +343,15 @@ public class KeyConfigServiceImpl implements KeyConfigService {
         );
     }
 
-    /**
-     * WHY giữ lại normalizeCurrency cho backward-compat?
-     *   → Một số flow cũ (system admin bulk import) có thể vẫn gửi currencyCode.
-     *     Validate qua CurrencyResolver.SUPPORTED_CURRENCIES.
-     */
     private String normalizeCurrency(String code) {
-        String normalized = (code == null || code.isBlank()) ? "SGD" : code.trim().toUpperCase();
+        String normalized = code == null ? null : CurrencyResolver.snapshotCode(code.trim());
+        if (normalized == null || normalized.isBlank()) {
+            throw new BusinessException("KEY_CONFIG_CURRENCY_REQUIRED",
+                    "Select a supported currency for the pass price before saving.");
+        }
         if (!CurrencyResolver.SUPPORTED_CURRENCIES.contains(normalized)) {
-            throw new BusinessException("Unsupported currency: '" + normalized + "'. Supported: " + CurrencyResolver.SUPPORTED_CURRENCIES);
+            throw new BusinessException("KEY_CONFIG_CURRENCY_REQUIRED",
+                    "Unsupported currency for the pass price: " + normalized);
         }
         return normalized;
     }

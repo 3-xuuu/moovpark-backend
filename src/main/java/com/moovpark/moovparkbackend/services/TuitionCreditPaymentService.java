@@ -27,8 +27,11 @@ public class TuitionCreditPaymentService {
     private final RegistrationService registrations;
     private final BankAccountService banks;
     private final InvoiceRepository invoices;
+    private final TuitionCreditHoldService holds;
 
     public record Result(Integer chargeId,Integer invoiceId,String status) {}
+    /** What staff may pay with credit for one registration: the DUE charge and the student's balance in its currency. */
+    public record Quote(Integer chargeId,Integer studentId,BigDecimal amount,String currencyCode,BigDecimal availableCredit) {}
     public record MixedResult(Integer chargeId,Integer invoiceId,String status,BigDecimal creditAmount,
                               BigDecimal collectedAmount,String currencyCode) {}
     public record MixedRequest(@NotNull @DecimalMin(value="0",inclusive=false) @Digits(integer=16,fraction=2) BigDecimal creditAmount,
@@ -68,7 +71,7 @@ public class TuitionCreditPaymentService {
             throw new BusinessException("TUITION_PAYMENT_REFERENCE_USED","This bank reference has already settled a mixed tuition payment.");
         applyCredit(charge,student,request.creditAmount(),actor);
         var invoice=registrations.confirmChargePaymentMixed(charge,actor.getId(),new RegistrationService.MixedCreditEvidence(
-                request.creditAmount(),hash,request.paymentMethod(),custodian,snapshot,reference))
+                request.creditAmount(),hash,request.paymentMethod(),custodian,snapshot,reference,null))
                 .orElseThrow(() -> new BusinessException("TUITION_REGISTRATION_NOT_PAYABLE","The registration is no longer awaiting payment."));
         markPaid(charge,invoice);
         return new MixedResult(chargeId,invoice.getId(),"PAID",request.creditAmount(),request.collectedAmount(),charge.getCurrencyCode());
@@ -107,6 +110,25 @@ public class TuitionCreditPaymentService {
         catch (java.security.NoSuchAlgorithmException impossible) {throw new IllegalStateException(impossible);}
     }
 
+    /** Read-only; same scope and financial permission as {@link #pay}. No credit is reserved or spent. */
+    @Transactional(readOnly=true)
+    public Quote quote(Integer registrationRequestId,User actor) {
+        var charge=charges.findByRegistrationRequestIdAndStatus(registrationRequestId,TuitionChargeStatus.DUE)
+                .orElseThrow(() -> new BusinessException("TUITION_CHARGE_NOT_DUE","Only a due tuition charge can use credit."));
+        var ctx=callers.resolve(actor);
+        var student=callers.requireStudent(ctx,charge.getStudentId());
+        callers.requireNodeInScope(ctx,charge.getPartnerId());
+        finance.assertCanConfirmPayments(actor);
+        BigDecimal available=BigDecimal.ZERO;
+        for (var entry:credits.findByRootTenantIdAndStudentIdOrderByIdAsc(student.getRootTenantId(),student.getId())) {
+            if (Objects.equals(entry.getCurrencyCode(),charge.getCurrencyCode())) available=available.add(entry.getAmount());
+        }
+        // A pending online checkout has already reserved part of this credit.
+        for (var reserved:holds.activeHeldByCreditEntry(student.getRootTenantId(),student.getId(),charge.getCurrencyCode()).values())
+            available=available.subtract(reserved);
+        return new Quote(charge.getId(),student.getId(),charge.getTotalAmount(),charge.getCurrencyCode(),available);
+    }
+
     @Transactional
     public Result pay(Integer chargeId,User actor) {
         // Match existing cash/online lock order: charge -> registration. Credit account serializes
@@ -136,7 +158,7 @@ public class TuitionCreditPaymentService {
         var account=accounts.lockAccount(student.getId()).orElseThrow();
         if (!Objects.equals(account.getRootTenantId(),root)) throw new BusinessException("Tuition credit tenant mismatch.");
         var portions=TuitionCreditService.allocate(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(root,student.getId()),
-                charge.getCurrencyCode(),amount);
+                charge.getCurrencyCode(),amount,holds.activeHeldByCreditEntry(root,student.getId(),charge.getCurrencyCode()));
         for (var p:portions) credits.save(TuitionCreditEntry.builder().rootTenantId(root).studentId(student.getId())
                 .chargeId(charge.getId()).creditEntryId(p.credit().getId()).sourceRevenueId(p.credit().getSourceRevenueId())
                 .custodianNodeId(p.credit().getCustodianNodeId()).currencyCode(charge.getCurrencyCode())

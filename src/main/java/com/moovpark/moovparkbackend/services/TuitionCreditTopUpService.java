@@ -28,6 +28,7 @@ public class TuitionCreditTopUpService {
     private final FinanceSettingsService finance;
     private final TuitionCreditAccountRepository accounts;
     private final TuitionCreditEntryRepository credits;
+    private final TuitionCreditHoldService tuitionCreditHolds;
     private final TuitionPaymentIntentRepository intents;
     private final ManualPaymentProofRepository proofs;
     private final InvoiceRepository invoices;
@@ -86,7 +87,8 @@ public class TuitionCreditTopUpService {
         try {Math.addExact(key.getTotalSessions(),count);Math.addExact(key.getRemainingSessions(),count);}
         catch (ArithmeticException overflow) {throw new BusinessException("TOPUP_SESSION_LIMIT","The card session balance is too large.");}
         var portions=TuitionCreditService.allocate(credits.findByRootTenantIdAndStudentIdOrderByIdAsc(root,student.getId()),
-                request.getCurrencyCode(),amount);
+                request.getCurrencyCode(),amount,
+                tuitionCreditHolds.activeHeldByCreditEntry(root,student.getId(),request.getCurrencyCode()));
         for (var portion:portions) credits.save(TuitionCreditEntry.builder().rootTenantId(root).studentId(student.getId())
                 .topupRequestId(requestId).creditEntryId(portion.credit().getId()).sourceRevenueId(portion.credit().getSourceRevenueId())
                 .custodianNodeId(portion.credit().getCustodianNodeId()).currencyCode(request.getCurrencyCode())
@@ -94,7 +96,7 @@ public class TuitionCreditTopUpService {
         credits.flush();
         key.addSessions(count);keys.save(key);
         sessions.recordPurchase(key,count,"TOPUP_TUITION_CREDIT",requestId,actor.getId(),amount,request.getCurrencyCode());
-        for (var portion:portions) revenue.recordMoovPassTopUp(key,portion.amount(),
+        for (var portion:portions) revenue.recordMoovPassTopUpCredit(key,portion.amount(),
                 "Applied tuition credit #"+portion.credit().getId()+" for top-up #"+requestId,portion.credit().getCustodianNodeId(),request.getCurrencyCode());
         var receipt=invoices.save(Invoice.builder().moovPassKeyId(key.getId()).partnerId(request.getPartnerId())
                 .tuitionCreditTopupId(requestId).currencyCode(CurrencyResolver.snapshotCode(request.getCurrencyCode())).amount(amount).status(InvoiceStatus.CONFIRMED)

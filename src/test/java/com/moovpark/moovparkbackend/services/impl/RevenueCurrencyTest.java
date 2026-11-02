@@ -55,6 +55,13 @@ class RevenueCurrencyTest {
     @Test void explicitSessionTopupKeepsCurrency() {
         service.recordMoovPassTopUp(pass, new BigDecimal("12.34"), "top-up", 1, "USD");
         assertThat(saved(1).get(0).getCurrencyCode()).isEqualTo("USD");
+        assertThat(saved(1).get(0).getCashMovementAmount()).isEqualByComparingTo("12.34");
+    }
+
+    @Test void creditFundedSessionTopupRecognizesRevenueWithoutNewMoney() {
+        service.recordMoovPassTopUpCredit(pass, new BigDecimal("12.34"), "credit", 1, "USD");
+        assertThat(saved(1).get(0).getGrossAmount()).isEqualByComparingTo("12.34");
+        assertThat(saved(1).get(0).getCashMovementAmount()).isEqualByComparingTo("0");
     }
 
     @ParameterizedTest @CsvSource({"usd, USD", "uSd, USD", "idr, IDR"})
@@ -83,6 +90,23 @@ class RevenueCurrencyTest {
     @Test void pointFundedSessionsAndOffsetKeepSameCurrency() {
         service.recordMoovPassPaidWithPoints(pass, new BigDecimal("12.34"), "points", 1, "USD");
         assertThat(saved(2)).extracting(RevenueLedger::getCurrencyCode).containsExactly("USD", "USD");
+    }
+
+    @Test void pointFundedSessionsMoveNoNewCashBecauseTheSpendOffsetTakesItBack() {
+        service.recordMoovPassPaidWithPoints(pass, new BigDecimal("12.34"), "points", 1, "USD");
+        var rows = saved(2);
+        assertThat(rows).extracting(RevenueLedger::getSourceType)
+                .containsExactly(RevenueSourceType.MOOVPASS_TOPUP, RevenueSourceType.POINT_SPEND_OFFSET);
+        assertThat(rows.stream().map(RevenueLedger::getCashMovementAmount).reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("0");
+        assertThat(rows.get(0).getCashMovementAmount()).isEqualByComparingTo("12.34");
+    }
+
+    @Test void sourcesThatCannotReuseCreditDefaultCashToGross() {
+        service.recordPointTopup(PointTopup.builder().id(4).rootPartnerId(1)
+                .amount(new BigDecimal("12.34")).currencyCode("USD").build());
+        service.recordPointRefund(1, 4, new BigDecimal("12.34"), "close", "USD");
+        var rows = saved(2);
+        assertThat(rows).allSatisfy(r -> assertThat(r.getCashMovementAmount()).isEqualByComparingTo(r.getGrossAmount()));
     }
 
     @Test void pointRefundKeepsProgramCurrency() {

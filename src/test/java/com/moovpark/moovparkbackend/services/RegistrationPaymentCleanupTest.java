@@ -23,13 +23,16 @@ class RegistrationPaymentCleanupTest {
 
     private TuitionPaymentIntentRepository intentRepository;
     private TuitionChargeRepository chargeRepository;
+    private TuitionCreditHoldService tuitionCreditHolds;
     private RegistrationPaymentCleanup cleanup;
 
     @BeforeEach
     void setUp() {
         intentRepository = mock(TuitionPaymentIntentRepository.class);
         chargeRepository = mock(TuitionChargeRepository.class);
-        cleanup = new RegistrationPaymentCleanup(intentRepository, chargeRepository, mock(VendorLinkCanceller.class));
+        tuitionCreditHolds = mock(TuitionCreditHoldService.class);
+        cleanup = new RegistrationPaymentCleanup(intentRepository, chargeRepository, mock(VendorLinkCanceller.class),
+                tuitionCreditHolds);
     }
 
     private TuitionPaymentIntent intent(long id, TuitionPaymentSourceType type, TuitionPaymentIntentStatus status) {
@@ -58,6 +61,10 @@ class RegistrationPaymentCleanupTest {
         assertThat(ownLink.getStatus()).isEqualTo(TuitionPaymentIntentStatus.CANCELLED);
         assertThat(chargeLink.getStatus()).isEqualTo(TuitionPaymentIntentStatus.CANCELLED);
         assertThat(alreadyPaid.getStatus()).isEqualTo(TuitionPaymentIntentStatus.PAID);
+        // V119: a cancelled pending intent must free the credit it was holding, without touching a PAID one.
+        verify(tuitionCreditHolds).release(1L);
+        verify(tuitionCreditHolds).release(3L);
+        verify(tuitionCreditHolds, never()).release(2L);
     }
 
     @Test

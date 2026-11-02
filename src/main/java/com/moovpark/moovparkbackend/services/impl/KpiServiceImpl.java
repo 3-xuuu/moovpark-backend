@@ -307,15 +307,19 @@ public class KpiServiceImpl implements KpiService {
         }
         LocalDate period = parsePeriod(request.period()).atDay(1);
         KpiMetric metric = parseMetric(request.metric());
+        String currency = request.currencyCode() == null ? currencyFor(ctx.rootId()) : request.currencyCode();
 
         KpiTarget target = targetRepository
-                .findByPartnerIdAndStaffIdAndPeriodAndMetric(ctx.partnerId(), request.staffId(), period, metric)
+                .findTargetCandidates(ctx.partnerId(), request.staffId(), period, metric, currency).stream()
+                .findFirst()
                 .orElseGet(() -> KpiTarget.builder()
                         .partnerId(ctx.partnerId())
                         .staffId(request.staffId())
                         .period(period)
                         .metric(metric)
+                        .currencyCode(currency)
                         .build());
+        if (target.getCurrencyCode() == null) target.setCurrencyCode(currency);
         target.setTarget(request.target());
         targetRepository.save(target);
     }
@@ -464,9 +468,10 @@ public class KpiServiceImpl implements KpiService {
                                     String staffName, String role,
                                     YearMonth ym, int slaMinutes, CommsMetrics comms) {
         LeadStats s = computeLeadStats(scopePartnerId, staffId, ym, slaMinutes);
+        String currency = currencyFor(rootId);
 
         List<TargetVsActual> targets = buildTargets(rootId, staffNodeId, staffId, ym.atDay(1),
-                s.won(), s.revenue(), s.convertRate());
+                s.won(), s.revenue(), s.convertRate(), currency);
 
         return KpiSummary.builder()
                 .staffId(staffId)
@@ -492,7 +497,7 @@ public class KpiServiceImpl implements KpiService {
                 .replySlaBreaches(comms.slaBreaches())
                 .awaitingReply(comms.awaitingReply())
                 .targets(targets)
-                .currencyCode(currencyFor(rootId))
+                .currencyCode(currency)
                 .build();
     }
 
@@ -651,7 +656,7 @@ public class KpiServiceImpl implements KpiService {
      * không ai nhìn thấy.</p>
      */
     private List<TargetVsActual> buildTargets(Integer rootId, Integer nodeId, Integer staffId, LocalDate period,
-                                              int won, BigDecimal revenue, int convertRate) {
+                                              int won, BigDecimal revenue, int convertRate, String currency) {
         // Node được phép đọc chỉ tiêu: root của cây và node của chính người/phòng đang xét.
         Set<Integer> nodes = Stream.of(rootId, nodeId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -662,6 +667,7 @@ public class KpiServiceImpl implements KpiService {
         if (staffId != null) {
             rows.addAll(targetRepository.findByStaffIdAndPeriodAndPartnerIdIn(staffId, period, nodes));
         }
+        rows.removeIf(t -> t.getCurrencyCode() != null && !t.getCurrencyCode().equals(currency));
 
         // Sắp từ tổng quát tới cụ thể rồi ghi đè theo metric: bản cuối cùng thắng.
         rows.sort(Comparator

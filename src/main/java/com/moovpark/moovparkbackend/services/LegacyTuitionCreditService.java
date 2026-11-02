@@ -31,6 +31,8 @@ public class LegacyTuitionCreditService {
     private final LegacyTuitionCreditMigrationRepository migrations;
     private final LegacyTuitionCreditConversionRepository conversions;
     private final LegacyPointAllocationReviewRepository allocationReviews;
+    private final LegacyPointAllocationDisputeService disputes;
+    private final LegacyPointAllocationCorrectionService corrections;
     private final PointWalletService walletService;
     private final EntityManager entityManager;
 
@@ -40,7 +42,9 @@ public class LegacyTuitionCreditService {
                             boolean partial, BigDecimal previouslyConverted) {}
 
     public record PointHistory(Integer walletId, LegacyPaidPointAccounting.Result accounting,String reviewHash,
-                               List<LegacyPointAllocationService.Evidence> reviews) {}
+                               List<LegacyPointAllocationService.Evidence> reviews,
+                               LegacyPointAllocationDisputeService.Dispute dispute,
+                               LegacyPointAllocationCorrectionService.Correction correction) {}
 
     @Transactional(readOnly = true)
     public PointHistory pointHistory(Integer root, Integer topupId) {
@@ -48,11 +52,13 @@ public class LegacyTuitionCreditService {
         var wallet=wallets.findById(topup.getWalletId()).filter(w -> Objects.equals(w.getRootPartnerId(),root))
                 .orElseThrow(() -> new ResourceNotFoundException("Wallet not found."));
         var ledger=points.findByWalletIdOrderByIdAsc(wallet.getId());
+        var correction=corrections.current(wallet.getId());
         var snapshot=LegacyPointAllocationService.snapshot(wallet,ledger,
-                allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId()));
+                allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId()),correction);
+        var dispute=disputes.current(wallet.getId());
         if (!pointReceiptsMatch(ledger)) return new PointHistory(wallet.getId(),new LegacyPaidPointAccounting.Result(
-                Map.of(),"POINT_CONVERSION_RECEIPT_MISMATCH",null,Map.of()),snapshot.reviewHash(),snapshot.reviews());
-        return new PointHistory(wallet.getId(),snapshot.accounting(),snapshot.reviewHash(),snapshot.reviews());
+                Map.of(),"POINT_CONVERSION_RECEIPT_MISMATCH",null,Map.of()),snapshot.reviewHash(),snapshot.reviews(),dispute,correction);
+        return new PointHistory(wallet.getId(),snapshot.accounting(),snapshot.reviewHash(),snapshot.reviews(),dispute,correction);
     }
 
     /** Bounded report; unknown and already voided rows remain visible for reconciliation. */
@@ -75,11 +81,18 @@ public class LegacyTuitionCreditService {
         var wallet = wallets.findById(topup.getWalletId()).orElseThrow(() -> new ResourceNotFoundException("Wallet not found."));
         entityManager.refresh(wallet, LockModeType.PESSIMISTIC_WRITE);
         var existing = migrations.findById(topupId).orElse(null);
-        if (existing != null) return migrated(topup, existing);
+        if (existing != null) {
+            if (existing.getQuoteHash()!=null && !existing.getQuoteHash().equals(quoteHash)) {
+                throw new BusinessException("LEGACY_CREDIT_QUOTE_CHANGED", "This credit was converted with a different quote.");
+            }
+            return migrated(topup, existing);
+        }
         if (quoteHash!=null) {
             var replay=conversions.findByTopupIdAndQuoteHash(topupId,quoteHash).orElse(null);
             if (replay!=null) return converted(topup,replay);
         }
+        if (disputes.isDisputed(wallet.getId()))
+            throw new BusinessException("LEGACY_CREDIT_DISPUTED","This wallet has disputed allocation evidence.");
         var evidence = inspect(topup, wallet);
         var review = evidence.review();
         if (!"READY".equals(review.status())) throw new BusinessException("LEGACY_CREDIT_REVIEW_REQUIRED", review.reason());
@@ -105,6 +118,8 @@ public class LegacyTuitionCreditService {
                 .complexId(original.getComplexId()).zoneId(original.getZoneId()).custodianNodeId(original.getCustodianNodeId())
                 .sourceType(RevenueSourceType.POINT_CREDIT_MIGRATION).sourceRefId(topupId).reversesEntryId(original.getId())
                 .currencyCode(original.getCurrencyCode())
+                // C12: converting point revenue into tuition credit liability moves no cash.
+                .cashMovementAmount(BigDecimal.ZERO)
                 .grossAmount(review.amount().negate()).commissionRate(original.getCommissionRate())
                 .zoneNet(BigDecimal.ZERO).complexNet(review.amount().negate())
                 .note("Legacy withdrawal credit moved to tuition credit").build());
@@ -122,7 +137,8 @@ public class LegacyTuitionCreditService {
         }
         var migration = migrations.save(LegacyTuitionCreditMigration.builder().topupId(topupId).exitId(evidence.exit().getId())
                 .pointLedgerId(debit.getId()).revenueLedgerId(reversal.getId()).creditEntryId(credit.getId())
-                .points(topup.getPaidPoints()).amount(topup.getAmount()).currencyCode(topup.getCurrencyCode()).actorUserId(actor).build());
+                .points(topup.getPaidPoints()).amount(topup.getAmount()).currencyCode(topup.getCurrencyCode())
+                .quoteHash(quoteHash).actorUserId(actor).build());
         return migrated(topup, migration);
     }
 
@@ -137,6 +153,7 @@ public class LegacyTuitionCreditService {
         if (migration != null) return new Evidence(migrated(topup, migration), null, null, null,false,BigDecimal.ZERO);
         var wallet = locked != null ? locked : wallets.findById(topup.getWalletId()).orElse(null);
         if (wallet == null) return blocked(topup, "WALLET_MISSING");
+        if (disputes.isDisputed(wallet.getId())) return blocked(topup,"LEGACY_CREDIT_DISPUTED");
         var ledger = points.findByWalletIdOrderByIdAsc(wallet.getId());
         String reason = LegacyTuitionCreditPolicy.reviewReason(topup, wallet, ledger);
         var previous=conversions.findByTopupIdOrderByPointLedgerIdAsc(topup.getId());
@@ -147,8 +164,9 @@ public class LegacyTuitionCreditService {
         if (reason!=null && !"PAID_ACTIVITY_REQUIRES_LOT_EVIDENCE".equals(reason)) return blocked(topup,reason);
         if (partial) {
             if (!pointReceiptsMatch(ledger)) return blocked(topup,"POINT_CONVERSION_RECEIPT_MISMATCH");
-            var accounting=LegacyPaidPointAccounting.replay(wallet,ledger,LegacyPointAllocationService.allocations(
-                    allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId())));
+            var stored=allocationReviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId());
+            var accounting=LegacyPaidPointAccounting.replay(wallet,ledger,
+                    LegacyPointAllocationCorrectionService.effectiveAllocations(stored,corrections.current(wallet.getId())));
             if (!accounting.complete()) return blocked(topup,accounting.reason());
             remaining=accounting.remainingByTopup().getOrDefault(topup.getId(),0);
             if (remaining==0) {

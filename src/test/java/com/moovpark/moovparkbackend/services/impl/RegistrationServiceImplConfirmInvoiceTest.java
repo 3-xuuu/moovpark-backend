@@ -483,7 +483,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
         var charge=dueChargeFor(registration);charge.setStudentId(100);charge.setClassId(20);
         var mixed=new com.moovpark.moovparkbackend.services.RegistrationService.MixedCreditEvidence(
-                new BigDecimal("300000"),"a".repeat(64),InvoicePaymentMethod.CASH,10,null,"receipt-123");
+                new BigDecimal("300000"),"a".repeat(64),InvoicePaymentMethod.CASH,10,null,"receipt-123",null);
         var invoice=service.confirmChargePaymentMixed(charge,99,mixed).orElseThrow();
         assertThat(invoice.getAmount()).isEqualByComparingTo(charge.getTotalAmount());
         assertThat(invoice.getTuitionCreditAmount()).isEqualByComparingTo("300000");
@@ -503,7 +503,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
         var charge=dueChargeFor(registration);charge.setStudentId(999);charge.setClassId(20);
         var mixed=new com.moovpark.moovparkbackend.services.RegistrationService.MixedCreditEvidence(
-                new BigDecimal("300000"),"a".repeat(64),InvoicePaymentMethod.CASH,10,null,null);
+                new BigDecimal("300000"),"a".repeat(64),InvoicePaymentMethod.CASH,10,null,null,null);
         assertThatThrownBy(() -> service.confirmChargePaymentMixed(charge,99,mixed)).isInstanceOf(BusinessException.class);
         verifyNoInteractions(invoiceRepository);
     }

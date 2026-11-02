@@ -832,6 +832,14 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .map(c -> c.getPrice() != null ? c.getPrice() : java.math.BigDecimal.ZERO)
                 .orElse(java.math.BigDecimal.ZERO);
         java.math.BigDecimal issuePrice = unitPrice.multiply(java.math.BigDecimal.valueOf(Math.max(1, sessions)));
+        String issueCurrency = configOpt.map(c -> CurrencyResolver.snapshotCode(c.getCurrencyCode())).orElse(null);
+        boolean validCurrency = issueCurrency != null && issueCurrency.matches("[A-Z]{3}");
+        if (issuePrice.signum() > 0 && !validCurrency) {
+            throw new BusinessException("STANDALONE_CURRENCY_REQUIRED",
+                    "A paid standalone pass needs the currency of its issue-price configuration.");
+        }
+        // A free pass carries no money, so a blank or malformed configured currency is stored as unknown.
+        if (!validCurrency) issueCurrency = null;
 
         // FIX: Resolve parentId tu Student khi admin chon "student" trong form generate.
         // App parent query theo parentId, neu pass khong co parentId → parent app
@@ -869,10 +877,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .qrCodeData(qrData)
                 .generatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7))
                 .issuePrice(issuePrice) // source mac dinh = STANDALONE_PURCHASE
+                .issueCurrencyCode(issueCurrency)
                 .build();
 
         var saved = keyRepository.save(key);
-        sessionLedgerService.recordPurchase(saved, sessions, "STANDALONE", saved.getId(), null);
+        sessionLedgerService.recordPurchase(saved, sessions, "STANDALONE", saved.getId(), null,
+                issuePrice, issueCurrency);
 
         // Ghi ledger ngay trong cung transaction — atomic voi key creation.
         // Service tu chan recordnay neu pass khong co revenue (issuePrice <= 0).

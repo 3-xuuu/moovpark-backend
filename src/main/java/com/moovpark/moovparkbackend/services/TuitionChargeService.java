@@ -7,6 +7,9 @@ import com.moovpark.moovparkbackend.models.User;
 
 import java.math.BigDecimal;
 import java.util.List;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
 
 /**
  * TuitionChargeService — khoản học phí thật phụ huynh phải trả, sinh từ 1
@@ -42,4 +45,11 @@ public interface TuitionChargeService {
      * có intent PENDING chưa hết hạn cùng amount → trả lại checkoutUrl cũ.
      */
     PaymentIntentResponse createPaymentIntentForParent(Integer chargeId, Integer parentId);
+
+    record OnlineMixedRequest(@NotNull @DecimalMin(value="0",inclusive=false)
+                              @Digits(integer=16,fraction=2) BigDecimal creditAmount) {}
+
+    /** Reserve credit and create an online checkout for the positive remainder. */
+    PaymentIntentResponse createMixedPaymentIntentForParent(Integer chargeId,Integer parentId,
+                                                             Integer actorUserId,OnlineMixedRequest request);
 }

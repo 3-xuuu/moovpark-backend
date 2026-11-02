@@ -18,6 +18,7 @@ import java.util.TreeMap;
 public class TuitionCreditBalanceController {
     private final CallerContextService callers;
     private final TuitionCreditEntryRepository credits;
+    private final com.moovpark.moovparkbackend.services.TuitionCreditHoldService holds;
     private final com.moovpark.moovparkbackend.services.GuardianAccessService guardians;
     public record Balance(String currencyCode,BigDecimal amount) {}
 
@@ -46,6 +47,10 @@ public class TuitionCreditBalanceController {
         for (var entry:credits.findByRootTenantIdAndStudentIdOrderByIdAsc(student.getRootTenantId(),studentId)) {
             totals.merge(entry.getCurrencyCode(),entry.getAmount(),BigDecimal::add);
         }
+        // Credit reserved by a pending online checkout is not spendable, so it must not show as available.
+        for (var currency:List.copyOf(totals.keySet()))
+            for (var reserved:holds.activeHeldByCreditEntry(student.getRootTenantId(),studentId,currency).values())
+                totals.merge(currency,reserved.negate(),BigDecimal::add);
         return totals.entrySet().stream().map(e -> new Balance(e.getKey(),e.getValue())).toList();
     }
 }

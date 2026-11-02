@@ -33,6 +33,50 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
     List<Object[]> currencyGroupsZone(@Param("zoneId") Integer zoneId,
             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+    /** Additive multi-currency totals; NULL and every label stay separate. */
+    @Query("""
+            SELECT r.currencyCode, SUM(r.grossAmount), SUM(r.complexNet), COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.currencyCode
+            ORDER BY r.currencyCode
+            """)
+    List<Object[]> currencyTotalsComplex(@Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query("""
+            SELECT r.currencyCode, SUM(r.grossAmount), SUM(r.zoneNet), COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.zoneId = :zoneId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.currencyCode
+            ORDER BY r.currencyCode
+            """)
+    List<Object[]> currencyTotalsZone(@Param("zoneId") Integer zoneId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** Keep zone and NULL currency evidence separate from frozen settlement snapshots. */
+    @Query("""
+            SELECT r.zoneId, r.currencyCode, COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.zoneId, r.currencyCode
+            """)
+    List<Object[]> settlementCurrencyGroupsComplex(@Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** Match executive revenue trend scope, retaining NULL and zero/negative evidence. */
+    @Query(value = """
+            SELECT r.currency_code, COUNT(*)
+            FROM revenue_ledger r
+            WHERE r.complex_id = :rootId
+              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+              AND r.occurred_at BETWEEN :from AND :to
+            GROUP BY r.currency_code
+            """, nativeQuery = true)
+    List<Object[]> currencyGroupsForExecutiveTrend(@Param("rootId") Integer rootId,
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RevenueLedger r WHERE r.id = :id")
     java.util.Optional<RevenueLedger> findByIdForUpdate(@Param("id") Integer id);
@@ -310,10 +354,38 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      * — tien van dang nam o node giu. C12 revenue contributions use a separate signed basis.
      * C12/A11-04: a verified REFUNDED_OUTSIDE exit is a real payout and reduces custody.
      * <p>
-     * Projection: [zoneId, custodianNodeId (nullable = du lieu truoc V7), sumGross].
+     * <p>
+     * C12: custody sums evidenced {@code cash_movement_amount}, not gross. A NULL cash row falls back to gross only for
+     * sources that can never reuse tuition credit (ordinary receipts, point flows); any other NULL row is counted as
+     * unclassified so the reader can stop with review-required instead of treating reused credit as new money.
+     * <p>
+     * Projection: [zoneId, custodianNodeId (nullable = du lieu truoc V7), sumCash, unclassifiedRows].
      */
     @Query("""
-            SELECT r.zoneId, r.custodianNodeId, COALESCE(SUM(r.grossAmount), 0)
+            SELECT r.zoneId, r.custodianNodeId, COALESCE(SUM(CASE WHEN r.cashMovementAmount IS NOT NULL THEN r.cashMovementAmount
+                        WHEN r.sourceType IN (com.moovpark.moovparkbackend.models.enums.RevenueSourceType.MOOVPASS_STANDALONE,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.GUEST_ORDER,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.EVENT_TICKET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP_VOID,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REFUND,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION_REVERSAL,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL) THEN r.grossAmount
+                        ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN r.cashMovementAmount IS NULL AND r.grossAmount <> 0
+                        AND r.sourceType NOT IN (com.moovpark.moovparkbackend.models.enums.RevenueSourceType.MOOVPASS_STANDALONE,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.GUEST_ORDER,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.EVENT_TICKET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP_VOID,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REFUND,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION_REVERSAL,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL)
+                        THEN 1 ELSE 0 END), 0)
             FROM RevenueLedger r
             WHERE r.complexId = :complexId
               AND r.zoneId IS NOT NULL
@@ -331,9 +403,32 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("to") LocalDateTime to
     );
 
-    /** L5 — ban cho 1 chi nhanh. Projection: [custodianNodeId (nullable), sumGross]. */
+    /** L5 — ban cho 1 chi nhanh. Projection: [custodianNodeId (nullable), sumCash, unclassifiedRows] (see {@link #custodyByBranchComplex}). */
     @Query("""
-            SELECT r.custodianNodeId, COALESCE(SUM(r.grossAmount), 0)
+            SELECT r.custodianNodeId, COALESCE(SUM(CASE WHEN r.cashMovementAmount IS NOT NULL THEN r.cashMovementAmount
+                        WHEN r.sourceType IN (com.moovpark.moovparkbackend.models.enums.RevenueSourceType.MOOVPASS_STANDALONE,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.GUEST_ORDER,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.EVENT_TICKET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP_VOID,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REFUND,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION_REVERSAL,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL) THEN r.grossAmount
+                        ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN r.cashMovementAmount IS NULL AND r.grossAmount <> 0
+                        AND r.sourceType NOT IN (com.moovpark.moovparkbackend.models.enums.RevenueSourceType.MOOVPASS_STANDALONE,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.GUEST_ORDER,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.EVENT_TICKET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_TOPUP_VOID,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REFUND,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_REDEMPTION_REVERSAL,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET,
+                            com.moovpark.moovparkbackend.models.enums.RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL)
+                        THEN 1 ELSE 0 END), 0)
             FROM RevenueLedger r
             WHERE r.zoneId = :zoneId
               AND (r.sourceType NOT IN :excluded

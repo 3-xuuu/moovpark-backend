@@ -40,6 +40,8 @@ class TuitionCreditRevenueTest {
         });
         assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add))
                 .isEqualByComparingTo("100.01");
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCashMovementAmount)
+                .usingElementComparator(BigDecimal::compareTo).containsExactly(BigDecimal.ZERO,BigDecimal.ZERO);
     }
     @Test void mismatchedAmountCannotProduceTuitionRevenue() {
         when(credits.findByChargeIdOrderByIdAsc(20)).thenReturn(List.of(debit(1,"-100",1)));
@@ -62,6 +64,8 @@ class TuitionCreditRevenueTest {
                 .usingElementComparator(BigDecimal::compareTo).containsExactly(new BigDecimal("10"),new BigDecimal("20"),new BigDecimal("70.01"));
         assertThat(rows.getAllValues().stream().map(RevenueLedger::getGrossAmount).reduce(BigDecimal.ZERO,BigDecimal::add))
                 .isEqualByComparingTo("100.01");
+        assertThat(rows.getAllValues()).extracting(RevenueLedger::getCashMovementAmount)
+                .usingElementComparator(BigDecimal::compareTo).containsExactly(BigDecimal.ZERO,BigDecimal.ZERO,new BigDecimal("70.01"));
     }
     @Test void mixedReceiptCannotRecognizeRevenueWithMissingCreditOrCollector() {
         invoice.setPaymentMethod(InvoicePaymentMethod.BANK_TRANSFER);invoice.setTuitionCreditAmount(new BigDecimal("30"));

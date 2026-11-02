@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
 import com.moovpark.moovparkbackend.repositories.RenewalOfferRepository;
@@ -30,6 +31,7 @@ import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.TuitionChargeService;
+import com.moovpark.moovparkbackend.services.TuitionCreditHoldService;
 import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
@@ -45,6 +47,10 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
@@ -84,6 +90,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final RenewalOfferRepository renewalOfferRepository;
     private final com.moovpark.moovparkbackend.services.TenantClock clock;
     private final com.moovpark.moovparkbackend.services.CohortProration cohortProration;
+    private final TuitionCreditHoldService tuitionCreditHolds;
 
     /** Người giám hộ phụ (A9-02); null trong unit test dựng tay. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -291,6 +298,61 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
     }
 
+    @Override
+    @Transactional
+    public PaymentIntentResponse createMixedPaymentIntentForParent(Integer chargeId,Integer parentId,
+                                                                    Integer actorUserId,OnlineMixedRequest request) {
+        TuitionCharge scoped=findOwnedCharge(chargeId,parentId);
+        TuitionCharge charge=tuitionChargeRepository.findByIdForUpdate(scoped.getId()).orElseThrow();
+        if(charge.getStatus()!=TuitionChargeStatus.DUE || request==null || request.creditAmount()==null
+                || request.creditAmount().signum()<=0
+                || !validCreditAmount(request.creditAmount(),charge.getCurrencyCode())
+                || request.creditAmount().compareTo(charge.getTotalAmount())>=0)
+            throw new BusinessException("TUITION_ONLINE_CREDIT_AMOUNT","Use valid credit smaller than the charge total.");
+        String requestHash=onlineHoldHash(chargeId,parentId,request.creditAmount());
+        var existing=tuitionPaymentIntentRepository
+                .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                        TuitionPaymentSourceType.TUITION_CHARGE,chargeId,TuitionPaymentIntentStatus.PENDING,LocalDateTime.now());
+        if(existing.isPresent()) {
+            var hold=tuitionCreditHolds.current(existing.get().getId());
+            if(hold!=null && hold.requestHash().equals(requestHash))
+                return new PaymentIntentResponse(existing.get().getId(),existing.get().getCheckoutUrl(),null);
+            throw new BusinessException("TUITION_ONLINE_CREDIT_HOLD_MISMATCH","A different pending checkout already exists.");
+        }
+        var student=studentRepository.findById(charge.getStudentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found: #"+charge.getStudentId()));
+        BigDecimal remainder=charge.getTotalAmount().subtract(request.creditAmount());
+        var resolved=tuitionGatewayResolver.resolveFor(charge.getPartnerId());
+        if(!resolved.gateway().supportsCurrency(charge.getCurrencyCode()))
+            throw new BusinessException("The center's payment gateway cannot collect "+charge.getCurrencyCode()+".");
+        TuitionPaymentIntent intent=tuitionPaymentIntentRepository.save(TuitionPaymentIntent.builder()
+                .sourceType(TuitionPaymentSourceType.TUITION_CHARGE).sourceRefId(chargeId).partnerId(charge.getPartnerId())
+                .provider(resolved.gateway().provider()).gatewayPartnerId(resolved.ownerPartnerId()).amount(remainder)
+                .currencyCode(charge.getCurrencyCode()).sessions(charge.getSessions())
+                .expiresAt(LocalDateTime.now().plusMinutes(intentTtlMinutes)).createdBy(actorUserId).build());
+        tuitionCreditHolds.reserve(intent,charge,student,request.creditAmount(),requestHash,actorUserId);
+        var checkout=resolved.gateway().createCheckout(TuitionCheckoutRequest.builder().orderCode(intent.getId())
+                .amount(remainder).currency(charge.getCurrencyCode()).description("Hoc phi")
+                .returnUrl(payOsReturnUrl).cancelUrl(payOsCancelUrl).build(),resolved.credentials());
+        intent.setCheckoutUrl(checkout.checkoutUrl());
+        intent.setPaymentLinkId(checkout.paymentLinkId());
+        tuitionPaymentIntentRepository.save(intent);
+        return new PaymentIntentResponse(intent.getId(),checkout.checkoutUrl(),checkout.qrCode());
+    }
+
+    private static String onlineHoldHash(Integer chargeId,Integer parentId,BigDecimal creditAmount) {
+        String value=chargeId+"|"+parentId+"|"+creditAmount.stripTrailingZeros().toPlainString();
+        try {return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(StandardCharsets.UTF_8)));}
+        catch(NoSuchAlgorithmException impossible) {throw new IllegalStateException(impossible);}
+    }
+
+    private static boolean validCreditAmount(BigDecimal amount,String currencyCode) {
+        int scale=CurrencyResolver.minorUnitsPerMajor(currencyCode)==1?0:2;
+        try {amount.setScale(scale,java.math.RoundingMode.UNNECESSARY);return true;}
+        catch(ArithmeticException ex) {return false;}
+    }
+
     /**
      * Báo phụ huynh có khoản học phí mới kèm số tiền — mảnh cuối của vòng tự phục vụ
      * (docs/TUITION_PLAN.md Pha 3).
@@ -422,11 +484,41 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             return false;
         }
 
-        var invoiceOpt = registrationService.confirmChargePayment(charge, provider, transactionId,
-                intent.getGatewayPartnerId());
-        if (invoiceOpt.isEmpty()) {
-            log.warn("applyOnlinePayment: registration của charge {} không còn PAID — bỏ qua", charge.getId());
-            return false;
+        var hold=tuitionCreditHolds.current(intentId);
+        java.util.Optional<com.moovpark.moovparkbackend.models.Invoice> invoiceOpt;
+        if(hold!=null) {
+            // Resolve the invoice method BEFORE consuming: a null method must not leave
+            // CHARGE_APPLICATION rows committed with no invoice behind them.
+            var method=InvoicePaymentMethod.fromProvider(provider);
+            if(method==null) {
+                log.warn("applyOnlinePayment: provider {} has no invoice method, hold kept ACTIVE intent={}",provider,intentId);
+                return false;
+            }
+            var consumed=tuitionCreditHolds.consume(intent,charge,hold.actorUserId());
+            if(consumed==null) {
+                log.warn("applyOnlinePayment: credit hold unavailable intent={}",intentId);
+                return false;
+            }
+            invoiceOpt=registrationService.confirmChargePaymentMixed(charge,hold.actorUserId(),
+                    new RegistrationService.MixedCreditEvidence(hold.amount(),hold.requestHash(),method,
+                            // The receipt's collector must belong to the student tenant (V101/V120); the
+                            // gateway merchant can sit on another node, so the student's root holds the money.
+                            hold.rootTenantId(),null,transactionId,provider));
+            if(invoiceOpt.isEmpty()) {
+                // Throw so @Transactional rolls the credit applications and the CONSUMED hold back.
+                // Returning false here would commit a credit debit with no invoice.
+                log.error("applyOnlinePayment: mixed invoice missing for charge {}, rolling back hold intent={}",
+                        charge.getId(),intentId);
+                throw new BusinessException("TUITION_ONLINE_CREDIT_SETTLEMENT_FAILED",
+                        "Hoá đơn chưa xác nhận được; đã hoàn tác khoản tín dụng đã giữ.");
+            }
+        } else {
+            invoiceOpt=registrationService.confirmChargePayment(charge,provider,transactionId,
+                    intent.getGatewayPartnerId());
+            if (invoiceOpt.isEmpty()) {
+                log.warn("applyOnlinePayment: registration của charge {} không còn PAID — bỏ qua", charge.getId());
+                return false;
+            }
         }
 
         charge.setStatus(TuitionChargeStatus.PAID);

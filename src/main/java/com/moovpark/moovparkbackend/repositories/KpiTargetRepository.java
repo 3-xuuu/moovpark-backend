@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.Collection;
@@ -31,4 +33,24 @@ public interface KpiTargetRepository extends JpaRepository<KpiTarget, Integer> {
 
     Optional<KpiTarget> findByPartnerIdAndStaffIdAndPeriodAndMetric(
             Integer partnerId, Integer staffId, LocalDate period, KpiMetric metric);
+
+    /**
+     * Existing row for the same currency, or a legacy NULL row that can be
+     * upgraded in place. Newer explicit currency wins over legacy NULL.
+     */
+    @Query("""
+            SELECT t FROM KpiTarget t
+            WHERE t.partnerId = :partnerId
+              AND (:staffId IS NULL AND t.staffId IS NULL OR t.staffId = :staffId)
+              AND t.period = :period
+              AND t.metric = :metric
+              AND (t.currencyCode = :currencyCode OR t.currencyCode IS NULL)
+            ORDER BY t.currencyCode DESC, t.id DESC
+            """)
+    List<KpiTarget> findTargetCandidates(
+            @Param("partnerId") Integer partnerId,
+            @Param("staffId") Integer staffId,
+            @Param("period") LocalDate period,
+            @Param("metric") KpiMetric metric,
+            @Param("currencyCode") String currencyCode);
 }

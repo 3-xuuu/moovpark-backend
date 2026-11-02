@@ -26,6 +26,33 @@ public final class RevenueResponses {
      * <p>
      * Gross = tong dong tien gross qua tenant (truoc commission split).
      */
+    /**
+     * Additive multi-currency reader. Existing single-currency summary stays
+     * unchanged; this endpoint never converts FX and keeps NULL as its own group
+     * so unknown evidence cannot disappear into a total.
+     */
+    public record PartnerRevenueCurrencyGroups(
+            LocalDate from,
+            LocalDate to,
+            String scope,
+            Integer tenantId,
+            String tenantName,
+            List<PartnerRevenueCurrencyGroup> groups
+    ) {}
+
+    /**
+     * @param currencyCode null means unknown currency; the caller must reconcile
+     *                     evidence and must not render it as zero.
+     * @param reviewRequired true for the NULL group or any non-ISO label.
+     */
+    public record PartnerRevenueCurrencyGroup(
+            String currencyCode,
+            BigDecimal grossTotal,
+            BigDecimal netTotal,
+            long entryCount,
+            boolean reviewRequired
+    ) {}
+
     public record PartnerRevenueSummary(
             LocalDate from,
             LocalDate to,
