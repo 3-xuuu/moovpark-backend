@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.executive;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.moovpark.moovparkbackend.services.LegacyRevenueCurrencyAuditService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest @ActiveProfiles("test") @Transactional
 class LegacyRevenueCurrencyReviewMigrationIT {
     @Autowired JdbcTemplate jdbc;
+    @Autowired LegacyRevenueCurrencyAuditService auditService;
 
     int root;
     int actor;
@@ -56,6 +58,25 @@ class LegacyRevenueCurrencyReviewMigrationIT {
             return e.getMostSpecificCause().getMessage();
         }
         throw new AssertionError("Statement was accepted: " + sql);
+    }
+
+    @Test void auditListsUnknownRowsReversalsAndExistingReview() {
+        int original = ledger(root, null, null, "100");
+        ledger(root, null, original, "-40");
+        int decided = ledger(root, null, null, "10");
+        review(root, "VND");
+        jdbc.update("UPDATE revenue_ledger SET currency_code='VND' WHERE id=?", decided);
+
+        var audit = auditService.audit(root);
+
+        assertThat(audit.pendingRows()).isEqualTo(2);
+        assertThat(audit.pendingReversals()).isEqualTo(1);
+        assertThat(audit.sources()).singleElement().satisfies(source -> {
+            assertThat(source.sourceType()).isEqualTo("REGISTRATION_FEE");
+            assertThat(source.rows()).isEqualTo(2);
+        });
+        assertThat(audit.review().currencyCode()).isEqualTo("VND");
+        assertThat(audit.review().evidenceRef()).isEqualTo("receipts 2026");
     }
 
     @Test void unknownCurrencyCannotBeAssignedWithoutReview() {

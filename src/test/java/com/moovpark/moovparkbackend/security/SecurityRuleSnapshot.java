@@ -54,7 +54,8 @@ final class SecurityRuleSnapshot {
             new Rule(List.of("/api/key-configs/**", "/api/partners/admin/**", "/api/statistics/admin/**",
                     "/api/partner/teachers/admin/**", "/api/admin/talent/**", "/api/partner/affiliate/**",
                     "/api/academy/admin/**", "/api/system/ai/**",
-                    "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**"),
+                    "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
+                    "/api/admin/tenants/*/legacy-revenue-currency"),
                     of("SYSTEM_ADMIN")),
 
             // CRM email nội bộ — đứng ngay sau SYSTEM_ADMIN_ROUTES như trong SecurityConfig.

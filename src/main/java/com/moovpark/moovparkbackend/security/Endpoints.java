@@ -190,7 +190,9 @@ public class Endpoints {
             // Global KB cho Moov AI (partner_id 0) — MoovPark soạn chính sách chuỗi.
             "/api/system/ai/**",
             // C8: đối soát/chuyển CREDIT lịch sử là công cụ vận hành của MoovPark, không phải của chủ trung tâm.
-            "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**"
+            "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
+            // C11: đọc chứng cứ currency lịch sử; ghi review vẫn chỉ qua SQL có kiểm soát.
+            "/api/admin/tenants/*/legacy-revenue-currency"
     };
 
     // CRM email nội bộ của Moov (MKT + sales bán cho trung tâm). Cổng URL chỉ chọn "người nội bộ Moov";
