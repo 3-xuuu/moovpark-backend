@@ -114,6 +114,16 @@ Tiêu chí triển khai và bằng chứng độc lập nằm ở
 [spec C11](../.specs/features/currency-snapshots/spec.md) và
 [báo cáo kiểm chứng](../.specs/features/currency-snapshots/validation.md).
 
+## Phần 2c — KPI target theo currency
+
+V122 thêm `kpi_targets.currency_code` nullable, CHECK ba chữ ASCII hoa. Target
+mới luôn lưu currency: request có `currencyCode` thì dùng, không có thì lấy
+currency của root. Dòng cũ NULL chỉ là fallback legacy.
+
+Reader KPI chỉ áp target có `currencyCode = null` hoặc đúng currency của summary.
+Executive anomaly cũng bỏ target khác currency, nên không so VND với target USD.
+Không quy đổi FX.
+
 ## Phần 2b — Nhóm currency additive, không quy đổi FX
 
 `GET /api/partner/revenue/currency-groups?from=YYYY-MM-DD&to=YYYY-MM-DD` trả
