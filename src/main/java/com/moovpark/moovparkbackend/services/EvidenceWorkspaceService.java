@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class EvidenceWorkspaceService {
     private static final long MAX_BYTES = 5L * 1024 * 1024;
@@ -65,6 +67,7 @@ public class EvidenceWorkspaceService {
                 VALUES (?,?,?,?,?) RETURNING id
                 """, Integer.class, rootId, period, type, clean(note), actorUserId);
         saveFile(batchId, file, actorUserId);
+        autoMatchCsv(batchId, rootId, type, file, actorUserId);
         return detail(batchId);
     }
 
@@ -142,6 +145,85 @@ public class EvidenceWorkspaceService {
                             rs.getString(5), rs.getString(6), rs.getString(7),
                             rs.getTimestamp(8).toLocalDateTime());
                 }, id);
+    }
+
+    /**
+     * Best-effort suggestions only. Never confirms a link and never changes a
+     * ledger row. CSV needs an amount column; currency/ref are optional.
+     */
+    private void autoMatchCsv(Integer batchId, Integer rootId, String type, MultipartFile file, Integer actor) {
+        String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+        if (!name.endsWith(".csv")) return;
+        try {
+            String[] lines = new String(file.getBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\\R");
+            if (lines.length < 2) return;
+            String[] headers = splitCsv(lines[0]);
+            int amountCol = column(headers, "amount");
+            int currencyCol = column(headers, "currency", "currency_code", "ccy");
+            int refCol = column(headers, "ref", "reference", "description", "memo");
+            if (amountCol < 0) return;
+            for (int i = 1; i < lines.length; i++) {
+                String[] cells = splitCsv(lines[i]);
+                if (cells.length <= amountCol) continue;
+                BigDecimal amount = parseAmount(cells[amountCol]);
+                if (amount == null || amount.signum() == 0) continue;
+                String rawCurrency = currencyCol >= 0 && currencyCol < cells.length
+                        ? clean(cells[currencyCol]) : null;
+                String currency = rawCurrency == null ? null : rawCurrency.toUpperCase();
+                if (currency != null && !currency.matches("[A-Z]{3}")) currency = null;
+                String ref = refCol >= 0 && refCol < cells.length ? clean(cells[refCol]) : null;
+                String sourceType = "CREDIT".equals(type) ? "POINT_TOPUP" : "REVENUE_LEDGER";
+                List<Integer> ids;
+                if ("CREDIT".equals(type)) {
+                    ids = currency == null
+                            ? jdbc.queryForList("SELECT id FROM point_topups WHERE root_partner_id=? AND amount=? ORDER BY id LIMIT 10",
+                                    Integer.class, rootId, amount)
+                            : jdbc.queryForList("SELECT id FROM point_topups WHERE root_partner_id=? AND amount=? AND currency_code=? ORDER BY id LIMIT 10",
+                                    Integer.class, rootId, amount, currency);
+                } else {
+                    ids = currency == null
+                            ? jdbc.queryForList("SELECT id FROM revenue_ledger WHERE complex_id=? AND ABS(gross_amount)=? ORDER BY id LIMIT 10",
+                                    Integer.class, rootId, amount.abs())
+                            : jdbc.queryForList("SELECT id FROM revenue_ledger WHERE complex_id=? AND ABS(gross_amount)=? AND currency_code=? ORDER BY id LIMIT 10",
+                                    Integer.class, rootId, amount.abs(), currency);
+                }
+                for (Integer sourceId : ids) {
+                    Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM evidence_links "
+                                    + "WHERE batch_id=? AND source_type=? AND source_ref_id=?",
+                            Integer.class, batchId, sourceType, sourceId);
+                    if (exists != null && exists > 0) continue;
+                    jdbc.update("""
+                            INSERT INTO evidence_links(batch_id, source_type, source_ref_id, amount, currency_code, note, created_by)
+                            VALUES (?,?,?,?,?,?,?)
+                            """, batchId, sourceType, sourceId, amount.abs(), currency,
+                            ref == null ? "CSV auto-match" : "CSV: " + ref, actor);
+                }
+            }
+        } catch (Exception failure) {
+            // A malformed CSV must not make the uploaded evidence disappear.
+            log.warn("Evidence CSV auto-match skipped: {}", failure.getMessage());
+        }
+    }
+
+    private static int column(String[] headers, String... candidates) {
+        for (int i = 0; i < headers.length; i++) {
+            String header = headers[i].trim().toLowerCase();
+            for (String candidate : candidates) if (header.equals(candidate)) return i;
+        }
+        return -1;
+    }
+
+    private static String[] splitCsv(String line) {
+        return line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1).clone();
+    }
+
+    private static BigDecimal parseAmount(String value) {
+        try {
+            String cleaned = value == null ? "" : value.replace("\"", "").replace(",", "").trim();
+            return cleaned.isEmpty() ? null : new BigDecimal(cleaned);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private void saveFile(Integer batchId, MultipartFile file, Integer actor) {
