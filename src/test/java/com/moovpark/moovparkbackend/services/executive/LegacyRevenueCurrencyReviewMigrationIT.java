@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * V114 lets a root's unknown-currency ledger rows take the reviewed currency exactly once, together with the review row.
@@ -77,6 +78,22 @@ class LegacyRevenueCurrencyReviewMigrationIT {
         });
         assertThat(audit.review().currencyCode()).isEqualTo("VND");
         assertThat(audit.review().evidenceRef()).isEqualTo("receipts 2026");
+    }
+
+    @Test void auditServiceAppliesOneReviewAndRejectsASecond() {
+        int original = ledger(root, null, null, "100");
+        int reversal = ledger(root, null, original, "-40");
+
+        var applied = auditService.applyReview(root,
+                new LegacyRevenueCurrencyAuditService.ReviewRequest("VND", "fake receipts"), actor);
+
+        assertThat(applied.pendingRows()).isZero();
+        assertThat(applied.review().currencyCode()).isEqualTo("VND");
+        assertThat(currency(original)).isEqualTo("VND");
+        assertThat(currency(reversal)).isEqualTo("VND");
+        assertThatThrownBy(() -> auditService.applyReview(root,
+                new LegacyRevenueCurrencyAuditService.ReviewRequest("USD", "other receipts"), actor))
+                .hasMessageContaining("immutable currency review");
     }
 
     @Test void unknownCurrencyCannotBeAssignedWithoutReview() {
