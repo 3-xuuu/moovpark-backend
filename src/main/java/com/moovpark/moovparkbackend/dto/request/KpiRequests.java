@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 
 import java.math.BigDecimal;
 
@@ -17,7 +18,10 @@ public class KpiRequests {
             @NotBlank(message = "Metric is required")
             String metric,
             @NotNull(message = "Target is required")
-            BigDecimal target
+            BigDecimal target,
+            /** Null = use the root tenant currency. */
+            @Pattern(regexp = "[A-Z]{3}", message = "Currency must be ISO 4217")
+            String currencyCode
     ) {}
 
     /**

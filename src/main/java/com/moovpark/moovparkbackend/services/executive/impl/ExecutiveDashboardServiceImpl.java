@@ -152,6 +152,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 .findByPartnerIdInAndPeriodAndStaffIdIsNull(
                         matrix.rows().stream().map(BranchMatrixRow::branchId).toList(), targetPeriod)
                 .stream().filter(t -> t.getMetric() == KpiMetric.REVENUE)
+                .filter(t -> t.getCurrencyCode() == null || t.getCurrencyCode().equals(matrix.currencyCode()))
                 .collect(Collectors.toMap(KpiTarget::getPartnerId, KpiTarget::getTarget, (a, b) -> b));
 
         List<Anomaly> result = new java.util.ArrayList<>();

@@ -43,6 +43,10 @@ public class KpiTarget {
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal target;
 
+    /** NULL = legacy target written before V122; readers use it only as fallback. */
+    @Column(name = "currency_code", length = 3)
+    private String currencyCode;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
