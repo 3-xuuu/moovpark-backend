@@ -116,12 +116,16 @@ Tiêu chí triển khai và bằng chứng độc lập nằm ở
 
 ## Phần 2d — Đọc chứng cứ V114
 
-`GET /api/admin/tenants/{rootId}/legacy-revenue-currency` chỉ đọc, role
-`SYSTEM_ADMIN`, trả số dòng ledger chưa có currency, số dòng là reversal, nhóm
-theo `source_type` và review V114 đã có (nếu có). Endpoint không gán currency,
-không sửa ledger; ghi review vẫn chỉ qua
-`scripts/postgresql/apply_legacy_revenue_currency_review.sql` sau khi có chứng
-từ.
+`GET /api/admin/tenants/{rootId}/legacy-revenue-currency` đọc số dòng ledger
+chưa có currency, số dòng là reversal, nhóm theo `source_type` và review V114 đã
+có. `POST` cùng route nhận `currencyCode` + `evidenceRef`, ghi review và cập
+nhật toàn bộ dòng NULL trong **một transaction**, thứ tự gốc trước rồi reversal.
+Database trigger vẫn là guard cuối; review là bất biến và chỉ áp một lần.
+Role `SYSTEM_ADMIN`.
+
+Chỉ dùng cho dữ liệu giả/staging cho tới khi có chứng từ thật. Script SQL
+`scripts/postgresql/apply_legacy_revenue_currency_review.sql` vẫn là đường vận
+hành chuẩn khi có chứng từ.
 
 ## Phần 2c — KPI target theo currency
 
