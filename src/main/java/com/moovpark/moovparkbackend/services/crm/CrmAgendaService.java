@@ -98,26 +98,28 @@ public class CrmAgendaService {
         taskArgs.add(Timestamp.valueOf(lo));
         taskArgs.add(Timestamp.valueOf(hi));
         taskArgs.add(GROUP_LIMIT + 1);
-        List<AgendaItem> items = new ArrayList<>(jdbc.query("SELECT t.id, t.contact_id, c.center_name, c.contact_name, t.title, t.due_at, t.type, t.assignee_user_id "
+        List<AgendaItem> items = new ArrayList<>(jdbc.query("SELECT t.id, t.contact_id, c.center_name, c.contact_name, t.title, t.due_at, t.type, t.assignee_user_id, c.sla_status, c.sla_due_at "
                         + "FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id WHERE t.done_at IS NULL AND c.erased_at IS NULL"
                         + taskWho + " AND t.due_at >= ? AND t.due_at < ? ORDER BY t.due_at, t.id LIMIT ?",
                 (rs, i) -> new AgendaItem("TASK", rs.getInt("id"), rs.getInt("contact_id"), rs.getString("center_name"),
                         rs.getString("contact_name"), rs.getString("title"), rs.getTimestamp("due_at").toLocalDateTime(),
-                        CrmTaskType.valueOf(rs.getString("type")), rs.getInt("assignee_user_id")),
+                        CrmTaskType.valueOf(rs.getString("type")), rs.getInt("assignee_user_id"),
+                        rs.getString("sla_status"), rs.getTimestamp("sla_due_at") == null ? null : rs.getTimestamp("sla_due_at").toLocalDateTime()),
                 taskArgs.toArray()));
         // Lịch hẹn liên hệ lại của khách CHƯA có việc nào mở. Khách có việc mở thì việc đã là lời nhắc; hiện cả hai là trùng.
         List<Object> followArgs = new ArrayList<>(who);
         followArgs.add(Timestamp.valueOf(lo));
         followArgs.add(Timestamp.valueOf(hi));
         followArgs.add(GROUP_LIMIT + 1);
-        items.addAll(jdbc.query("SELECT c.id, c.center_name, c.contact_name, c.next_follow_up_at, c.owner_user_id FROM crm_contacts c "
+        items.addAll(jdbc.query("SELECT c.id, c.center_name, c.contact_name, c.next_follow_up_at, c.owner_user_id, c.sla_status, c.sla_due_at FROM crm_contacts c "
                         + "WHERE c.next_follow_up_at IS NOT NULL AND c.erased_at IS NULL AND c.stage NOT IN ('WON', 'LOST')"
                         + followWho + " AND c.next_follow_up_at >= ? AND c.next_follow_up_at < ? "
                         + "AND NOT EXISTS (SELECT 1 FROM crm_tasks o WHERE o.contact_id = c.id AND o.done_at IS NULL) "
                         + "ORDER BY c.next_follow_up_at, c.id LIMIT ?",
                 (rs, i) -> new AgendaItem("FOLLOW_UP", rs.getInt("id"), rs.getInt("id"), rs.getString("center_name"),
                         rs.getString("contact_name"), null, rs.getTimestamp("next_follow_up_at").toLocalDateTime(),
-                        CrmTaskType.OTHER, rs.getInt("owner_user_id")),
+                        CrmTaskType.OTHER, rs.getInt("owner_user_id"), rs.getString("sla_status"),
+                        rs.getTimestamp("sla_due_at") == null ? null : rs.getTimestamp("sla_due_at").toLocalDateTime()),
                 followArgs.toArray()));
         items.sort((x, y) -> x.dueAt().compareTo(y.dueAt()));
         if (items.size() > GROUP_LIMIT) {

@@ -70,11 +70,12 @@ public class AdminCrmBulkController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Integer createdWithinDays,
             @RequestParam(required = false) Set<String> country,
+            @RequestParam(required = false) String sla,
             @RequestParam(defaultValue = "false") boolean full,
             @RequestParam(required = false) String reason) {
         Set<String> countries = com.moovpark.moovparkbackend.services.crm.CrmCountries.parseFilter(country);
         var filter = new ContactFilter(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag,
-                createdWithinDays, countries);
+                createdWithinDays, countries, sla);
         String csv = exportService.exportContacts(filter, full, reason, user, guard.scopeOf(user));
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())

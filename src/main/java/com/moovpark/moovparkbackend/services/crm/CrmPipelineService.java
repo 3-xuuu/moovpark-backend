@@ -56,7 +56,16 @@ public class CrmPipelineService {
 
     /** Bộ lọc deal. {@code stages} chỉ áp cho bảng; tóm tắt luôn trả đủ các giai đoạn để cột phễu có số đúng. */
     public record DealFilter(Set<CrmStage> stages, Integer ownerId, boolean mine, boolean unassigned, Set<String> countries,
-                             boolean rotting, boolean noNextStep, String q) {}
+                             boolean rotting, boolean noNextStep, String q,
+                             /** Phase C: chỉ deal có khách chính đang quá SLA. */
+                             boolean slaBreached) {
+
+        /** Dạng 8 tham số có trước khi thêm {@code slaBreached}; test cũ và nơi gọi cũ giữ nguyên. */
+        public DealFilter(Set<CrmStage> stages, Integer ownerId, boolean mine, boolean unassigned, Set<String> countries,
+                          boolean rotting, boolean noNextStep, String q) {
+            this(stages, ownerId, mine, unassigned, countries, rotting, noNextStep, q, false);
+        }
+    }
 
     /** Cột được phép sắp xếp (khớp tên thuộc tính của {@link CrmDeal}); tên lạ bị từ chối thay vì rơi về mặc định. */
     public enum DealSort {
@@ -94,6 +103,7 @@ public class CrmPipelineService {
         // Cờ nguội / chưa có bước tiếp theo thu hẹp cả tóm tắt, để số trên đầu cột khớp với thẻ trong cột khi người dùng bật chúng.
         if (filter.rotting()) spec = spec.and(CrmPipelineSpecs.rotting(now));
         if (filter.noNextStep()) spec = spec.and(CrmPipelineSpecs.noNextStep());
+        if (filter.slaBreached()) spec = spec.and(CrmPipelineSpecs.slaBreached());
 
         Map<CrmStage, Map<String, BigDecimal[]>> sums = new EnumMap<>(CrmStage.class); // [count, total]
         for (Tuple t : grouped(spec, true)) {
@@ -148,6 +158,7 @@ public class CrmPipelineService {
         Specification<CrmDeal> spec = base(filter, scope, true);
         if (filter.rotting()) spec = spec.and(CrmPipelineSpecs.rotting(now));
         if (filter.noNextStep()) spec = spec.and(CrmPipelineSpecs.noNextStep());
+        if (filter.slaBreached()) spec = spec.and(CrmPipelineSpecs.slaBreached());
 
         // Id là khoá phụ: các deal cùng giá trị có thứ tự cố định giữa các trang.
         Sort order = Sort.by(dir, sort.property).and(Sort.by(Sort.Direction.DESC, "id"));
@@ -185,7 +196,9 @@ public class CrmPipelineService {
                 contact == null ? null : firstNonBlank(contact.getContactName(), contact.getCenterName()), d.getOwnerUserId(),
                 d.getCountry(), d.getStage(), d.getValue(), d.getCurrency(), d.getExpectedCloseOn(), d.getStageEnteredAt(),
                 Duration.between(d.getStageEnteredAt(), d.isOpen() ? now : d.getClosedAt()).toDays(), lastActivity, next,
-                d.isOpen() && next == null, rotting);
+                d.isOpen() && next == null, rotting,
+                contact == null || contact.getSlaStatus() == null ? "NONE" : contact.getSlaStatus().name(),
+                contact == null ? null : contact.getSlaDueAt());
     }
 
     private static String firstNonBlank(String a, String b) {

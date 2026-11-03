@@ -62,7 +62,9 @@ public class CrmNotificationEmailer {
     public void onCreated(CrmNotificationService.Created event) {
         boolean assigned = CrmNotificationService.LEAD_ASSIGNED.equals(event.type());
         boolean digest = CrmNotificationService.DAILY_DIGEST.equals(event.type());
-        if (!assigned && !digest) {
+        boolean slaWarning = CrmNotificationService.SLA_WARNING.equals(event.type());
+        boolean slaBreached = CrmNotificationService.SLA_BREACHED.equals(event.type());
+        if (!assigned && !digest && !slaWarning && !slaBreached) {
             return;
         }
         try {
@@ -89,6 +91,17 @@ public class CrmNotificationEmailer {
                 subject = vi ? "Hôm nay bạn có việc cần làm trong CRM" : "Your CRM day at a glance";
                 body = "<p>" + (vi ? "Tóm tắt buổi sáng của bạn:" : "Your morning summary:") + "</p><ul>" + items + "</ul>"
                         + "<p><a href=\"" + link + "\">" + (vi ? "Mở Hôm nay" : "Open Today") + "</a></p>";
+            } else if (slaWarning || slaBreached) {
+                String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
+                subject = slaBreached
+                        ? (vi ? "CRM: khách đã quá hạn phản hồi" : "CRM: a contact is past its response SLA")
+                        : (vi ? "CRM: khách sắp quá hạn phản hồi" : "CRM: a contact is close to its response SLA");
+                body = (slaBreached
+                        ? (vi ? "<p>Một khách trong nước bạn quản lý đã quá hạn phản hồi SLA. Hãy kiểm tra và nhắc người phụ trách.</p>"
+                        : "<p>A contact in a country you manage is past its response SLA. Check it and follow up with the owner.</p>")
+                        : (vi ? "<p>Một khách trong nước bạn quản lý sắp tới hạn phản hồi SLA.</p>"
+                        : "<p>A contact in a country you manage is close to its response SLA.</p>"))
+                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở hồ sơ khách" : "Open the contact") + "</a></p>";
             } else {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
                 subject = vi ? "Bạn có lead mới cần nhận" : "A new lead is waiting for you to accept";

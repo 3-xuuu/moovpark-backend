@@ -43,6 +43,9 @@ public class CrmNotificationService {
     public static final String FOLLOW_UP_DUE = "FOLLOW_UP_DUE";
     public static final String TASK_OVERDUE = "TASK_OVERDUE";
     public static final String DAILY_DIGEST = "DAILY_DIGEST";
+    // Phase C
+    public static final String SLA_WARNING = "SLA_WARNING";
+    public static final String SLA_BREACHED = "SLA_BREACHED";
 
     /** Phát sau khi thông báo mới được ghi: listener AFTER_COMMIT gửi email nếu loại đó cần email. */
     public record Created(Long notificationId, Integer userId, String type) {

@@ -56,6 +56,7 @@ public class CrmActivityService {
     private final CrmMessageRepository messageRepository;
     private final CrmStageEventRepository stageEventRepository;
     private final UserRepository userRepository;
+    private final CrmSlaService slaService;
 
     @Transactional
     public NoteView addNote(Integer contactId, AddNote request, Integer actorUserId) {
@@ -96,6 +97,10 @@ public class CrmActivityService {
         // Ghi chú thường (NOTE) không phải là liên hệ khách, nên không đẩy giai đoạn.
         if (request.type() != CrmNoteType.NOTE) {
             contactService.markContactedIfNew(contact, actorUserId);
+            // Phase C: chỉ hoạt động của CHÍNH người phụ trách mới tính là phản hồi SLA.
+            if (actorUserId != null && actorUserId.equals(contact.getOwnerUserId())) {
+                slaService.recordResponse(contact, occurredAt);
+            }
         }
         contactRepository.save(contact);
         return toView(note);
