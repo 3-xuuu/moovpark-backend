@@ -1,12 +1,14 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.AddNote;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
 import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.EmailService;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +23,7 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -71,6 +74,11 @@ class CrmSlaIT extends CrmScopeTestSupport {
                 Long.class, userId, type, contactId);
     }
 
+    private long notifications(Integer userId, String type) {
+        return jdbc.queryForObject("SELECT count(*) FROM crm_notifications WHERE user_id = ? AND type = ?",
+                Long.class, userId, type);
+    }
+
     @Test
     @DisplayName("Gán khách bắt đầu SLA RUNNING, hạn tính theo giờ làm việc của nước khách")
     void assignmentStartsSla() {
@@ -115,6 +123,7 @@ class CrmSlaIT extends CrmScopeTestSupport {
     void lateResponseIsBreached() {
         String cc = country();
         User rep = sales("Rep", cc, false);
+        User manager = sales("Manager", cc, true);
         Integer id = contactFor(cc);
         assignTo(id, rep);
         jdbc.update("UPDATE crm_contacts SET sla_due_at = ? WHERE id = ?",
@@ -126,6 +135,8 @@ class CrmSlaIT extends CrmScopeTestSupport {
         assertEquals(CrmSlaStatus.BREACHED, c.getSlaStatus());
         assertNotNull(c.getFirstResponseAt());
         assertNotNull(c.getSlaBreachedAt());
+        assertEquals(1, notifications(manager.getId(), CrmNotificationService.SLA_BREACHED, id),
+                "phản hồi muộn phải báo giám đốc ngay, không đợi job");
     }
 
     @Test
@@ -146,6 +157,69 @@ class CrmSlaIT extends CrmScopeTestSupport {
         assertEquals(at, c.getSlaStartedAt());
         assertNull(c.getFirstResponseAt());
         assertTrue(c.getSlaDueAt().isAfter(at));
+    }
+
+    @Test
+    @DisplayName("Khách gửi thêm tin khi SLA đang chạy không đẩy hạn ra")
+    void repeatedCustomerMessageDoesNotExtendRunningSla() {
+        String cc = country();
+        User rep = sales("Rep", cc, false);
+        Integer id = contactFor(cc);
+        assignTo(id, rep);
+        LocalDateTime started = reload(id).getSlaStartedAt();
+        LocalDateTime due = reload(id).getSlaDueAt();
+
+        slaService.onCustomerMessage(id, cc, rep.getId(), started.plusMinutes(1));
+
+        CrmContact c = reload(id);
+        assertEquals(started, c.getSlaStartedAt());
+        assertEquals(due, c.getSlaDueAt());
+    }
+
+    @Test
+    @DisplayName("Đổi nước khi SLA đang chạy tính lại hạn theo lịch nước mới, giữ mốc bắt đầu")
+    void countryChangeRecalculatesDue() {
+        String cc = country();
+        User rep = sales("Rep", cc, false);
+        Integer id = contactFor(cc);
+        assignTo(id, rep);
+        CrmContact c = reload(id);
+        LocalDateTime started = c.getSlaStartedAt();
+
+        c.setCountry("SG");
+        slaService.recalcDueOn(c);
+
+        assertEquals(started, c.getSlaStartedAt());
+        assertEquals(slaService.dueFor("SG", started), c.getSlaDueAt());
+    }
+
+    @Test
+    @DisplayName("Đóng deal WON/LOST xoá SLA của khách")
+    void closingStageClearsSla() {
+        String cc = country();
+        User rep = sales("Rep", cc, false);
+        Integer id = contactFor(cc);
+        assignTo(id, rep);
+
+        contactService.changeStage(id, new ChangeStage(CrmStage.WON, null, null), rep.getId());
+
+        assertEquals(CrmSlaStatus.NONE, reload(id).getSlaStatus());
+        assertNull(reload(id).getSlaDueAt());
+    }
+
+    @Test
+    @DisplayName("Log cuộc gọi cũ trước lúc gán không được tính là phản hồi sớm")
+    void backdatedLogIsClampedToSlaStart() {
+        String cc = country();
+        User rep = sales("Rep", cc, false);
+        Integer id = contactFor(cc);
+        assignTo(id, rep);
+        LocalDateTime started = reload(id).getSlaStartedAt();
+
+        activityService.addNote(id, new AddNote(CrmNoteType.CALL, "Gọi bù hôm qua", started.minusHours(2),
+                null, null, null, null), rep.getId());
+
+        assertFalse(reload(id).getFirstResponseAt().isBefore(started));
     }
 
     @Test
@@ -201,6 +275,23 @@ class CrmSlaIT extends CrmScopeTestSupport {
         var page = contactService.search(filter, rep.getId(), CrmScope.global(null), 0, 100,
                 CrmContactService.ContactSort.UPDATED, Sort.Direction.DESC);
         assertTrue(page.items().stream().anyMatch(c -> c.id().equals(id)));
+    }
+
+    @Test
+    @DisplayName("Nhiều khách cùng nước quá hạn chỉ tạo một thông báo cho giám đốc")
+    void jobGroupsBreachesPerManager() {
+        String cc = country();
+        sales("Rep", cc, false);
+        User manager = sales("Manager", cc, true);
+        Integer first = contactFor(cc);
+        Integer second = contactFor(cc);
+        LocalDateTime now = LocalDateTime.of(2026, 11, 4, 10, 0);
+        jdbc.update("UPDATE crm_contacts SET sla_started_at = ?, sla_due_at = ? WHERE id IN (?, ?)",
+                Timestamp.valueOf(now.minusHours(7)), Timestamp.valueOf(now.minusMinutes(5)), first, second);
+
+        slaService.sweep(now);
+
+        assertEquals(1, notifications(manager.getId(), CrmNotificationService.SLA_BREACHED));
     }
 
     @Test

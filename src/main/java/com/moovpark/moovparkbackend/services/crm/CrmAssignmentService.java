@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
+import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
 import com.moovpark.moovparkbackend.models.CrmLeadAssignment;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -199,6 +200,8 @@ public class CrmAssignmentService {
         CrmContact contact = requireContact(contactId);
         contact.setAssignmentStatus(CrmLeadAssignment.ACCEPTED);
         contact.setAcceptExpiresAt(null);
+        // Lead PENDING có trước migration Phase C chưa có SLA: nhận xong mới bắt đầu đo.
+        if (contact.getSlaStatus() == CrmSlaStatus.NONE) slaService.startOn(contact, now);
         contactRepository.save(contact);
         // Sales bấm Nhận = lead đã đủ điều kiện bán (SQL). Chỉ nâng lên, không đè CUSTOMER hay DISQUALIFIED.
         contactRepository.raiseLifecycle(contactId, CrmLifecycle.SQL, CrmLifecycle.below(CrmLifecycle.SQL));

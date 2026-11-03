@@ -67,6 +67,7 @@ public class CrmDealService {
     private final CrmStageEventRepository contactEventRepository;
     private final UserRepository userRepository;
     private final CrmAuditService auditService;
+    private final CrmSlaService slaService;
     private final jakarta.persistence.EntityManager entityManager;
 
     static String currencyFor(String country) {
@@ -246,6 +247,8 @@ public class CrmDealService {
         }
         String lost = d.getStage() == CrmStage.LOST ? firstNonNull(d.getLostNote(), d.getLostReasonCode()) : null;
         contactRepository.mirrorDeal(contactId, d.getStage(), lost, d.getValue(), LocalDateTime.now());
+        // Deal đóng: khách không còn nghĩa vụ phản hồi SLA; mở lại sẽ bắt đầu lần đo mới khi có thư/tin hoặc gán lại.
+        if (d.getStage().isClosed()) slaService.clearById(contactId);
     }
 
     /**

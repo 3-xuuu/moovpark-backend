@@ -186,7 +186,7 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
      * Bắt đầu lần đo mới: gán người phụ trách hoặc khách vừa gửi thư/tin. Ghi bằng UPDATE có mục tiêu vì luồng thư đến
      * không sở hữu toàn bộ hồ sơ khách.
      */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying(flushAutomatically = true)
     @Query("""
             UPDATE CrmContact c SET c.slaStatus = com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.RUNNING,
                    c.slaStartedAt = :started, c.slaDueAt = :due,
@@ -196,8 +196,23 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
     int startSla(@Param("id") Integer id, @Param("started") LocalDateTime started, @Param("due") LocalDateTime due,
                  @Param("now") LocalDateTime now);
 
+    /**
+     * Khách gửi thêm thư/tin khi lần đo đang chạy: KHÔNG đẩy hạn ra. Chỉ mở lần đo mới khi lần trước đã MET/BREACHED/NONE.
+     * Cập nhật có điều kiện để hai webhook đến cùng lúc không cùng reset.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            UPDATE CrmContact c SET c.slaStatus = com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.RUNNING,
+                   c.slaStartedAt = :started, c.slaDueAt = :due,
+                   c.firstResponseAt = NULL, c.slaBreachedAt = NULL, c.updatedAt = :now
+            WHERE c.id = :id
+              AND c.slaStatus <> com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.RUNNING
+            """)
+    int startSlaIfNotRunning(@Param("id") Integer id, @Param("started") LocalDateTime started,
+                             @Param("due") LocalDateTime due, @Param("now") LocalDateTime now);
+
     /** Bỏ người phụ trách: không còn nghĩa vụ phản hồi. */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying(flushAutomatically = true)
     @Query("""
             UPDATE CrmContact c SET c.slaStatus = com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.NONE,
                    c.slaStartedAt = NULL, c.slaDueAt = NULL, c.firstResponseAt = NULL, c.slaBreachedAt = NULL,
@@ -207,7 +222,7 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
     int clearSla(@Param("id") Integer id, @Param("now") LocalDateTime now);
 
     /** Job đánh dấu quá hạn; điều kiện RUNNING để hai node hoặc job chạy lại không ghi đè kết quả đã xử lý. */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying(flushAutomatically = true)
     @Query("""
             UPDATE CrmContact c SET c.slaStatus = com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.BREACHED,
                    c.slaBreachedAt = :breachedAt, c.updatedAt = :now

@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmLeadAssignment;
 import com.moovpark.moovparkbackend.models.CrmUserSettings;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmLeadAssignmentRepository;
@@ -100,6 +101,22 @@ class CrmAssignmentIT extends CrmScopeTestSupport {
         assertTrue(a.getExpiresAt().isAfter(LocalDateTime.now()));
         assertTrue(auditRepository.findAll().stream().anyMatch(e -> CrmAuditService.ASSIGNED.equals(e.getAction()) && id.equals(e.getContactId())));
         assertEquals(1, notifications(c.getOwnerUserId(), CrmNotificationService.LEAD_ASSIGNED, id));
+    }
+
+    @Test
+    @DisplayName("Lead PENDING có trước Phase C chưa có SLA: bấm Nhận bắt đầu lần đo")
+    void acceptStartsSlaForLegacyPending() {
+        sales("A", "SL", false);
+        sales("B", "SL", false);
+        Integer id = create("SL");
+        Integer ownerId = contactOf(id).getOwnerUserId();
+        User owner = userRepository.findById(ownerId).orElseThrow();
+        jdbc.update("UPDATE crm_contacts SET sla_status = 'NONE', sla_started_at = NULL, sla_due_at = NULL WHERE id = ?", id);
+
+        assignmentService.accept(id, owner);
+
+        assertEquals(CrmSlaStatus.RUNNING, contactOf(id).getSlaStatus());
+        assertNotNull(contactOf(id).getSlaDueAt());
     }
 
     @Test

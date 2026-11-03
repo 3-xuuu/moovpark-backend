@@ -79,6 +79,9 @@ public class CrmContactService {
     private final CrmAssignmentService assignmentService;
     private final CrmSlaService slaService;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     /**
      * Cột được phép sắp xếp danh sách. Là danh sách trắng vì giá trị đến từ URL: đưa thẳng vào {@code Sort.by} thì tên
      * thuộc tính lạ gây lỗi 500, và cho sắp theo cả cột mã hoá (email) vốn không có nghĩa. Giai đoạn và nguồn không
@@ -212,6 +215,7 @@ public class CrmContactService {
             throw new BusinessException("CRM_PATCH_INVALID", "Nội dung sửa phải là một đối tượng JSON");
         }
         CrmContact c = require(id);
+        String countryBefore = c.getCountry();
         Map<String, Object> changes = new java.util.LinkedHashMap<>();
         body.fields().forEachRemaining(entry -> changes.put(entry.getKey(), parsePatchValue(entry.getKey(), entry.getValue())));
 
@@ -229,6 +233,8 @@ public class CrmContactService {
         });
         c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
         applyGeo(c);
+        // Đổi nước khi SLA đang chạy: giữ mốc bắt đầu nhưng tính lại hạn theo lịch nước mới.
+        if (!java.util.Objects.equals(countryBefore, c.getCountry())) slaService.recalcDueOn(c);
         CrmContact saved = contactRepository.save(c);
         if (changes.containsKey("centerName") || changes.containsKey("country") || changes.containsKey("province")) {
             accountService.followContact(saved);
@@ -363,12 +369,17 @@ public class CrmContactService {
             // UPDATE của deal cũng xoá persistence context (entity đang giữ bị tách, tag lazy sẽ hỏng): đồng bộ deal TRƯỚC,
             // đọc lại khách SAU.
             dealService.syncStageFromContact(require(id), to, lostReason, actorUserId);
+            if (to.isClosed()) {
+                slaService.clearById(id);
+                entityManager.clear();
+            }
             return toDetail(require(id));
         }
 
         if (to != c.getStage()) {
             recordStage(c, to, actorUserId);
         }
+        if (to.isClosed()) slaService.clearOn(c);
         c.setLostReason(lostReason);
         CrmContact saved = contactRepository.save(c);
         dealService.syncStageFromContact(saved, to, lostReason, actorUserId);
@@ -453,6 +464,8 @@ public class CrmContactService {
             if (ownerChanged) {
                 if (ownerUserId == null) slaService.clearById(id);
                 else slaService.startById(id, c.getCountry(), now);
+                // SLA update có mục tiêu không clear context: bỏ bản cũ để đọc lại đúng trạng thái vừa ghi.
+                entityManager.clear();
             }
             return toDetail(require(id));
         }
