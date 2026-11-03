@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.EmailService;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +23,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -38,6 +41,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "app.crm.sla.delay-ms=86400000", "app.crm.sla.initial-delay-ms=86400000"})
 @ActiveProfiles("test")
 class CrmSlaIT extends CrmScopeTestSupport {
+
+    private static TimeZone previousZone;
+
+    /** Các mốc LocalDateTime của test là giờ máy chủ; CI chạy UTC nên phải cố định múi giờ VN như prod. */
+    @BeforeAll
+    static void useVietnamZone() {
+        previousZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+    }
+
+    @AfterAll
+    static void restoreZone() {
+        if (previousZone != null) TimeZone.setDefault(previousZone);
+    }
 
     @MockBean EmailService emailService;
     @Autowired CrmSlaService slaService;
