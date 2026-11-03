@@ -143,6 +143,10 @@ class ClassCancellationChoiceIT extends RoleAuditTestSupport {
         assertThat(changed.getResponse().getStatus()).as(body(changed)).isEqualTo(400);
         assertThat(body(changed)).contains("CANCELLATION_CHOICE_EXISTS");
 
+        MvcResult wrongAmount = refund(f, f.owner(), "Q13-RECEIPT-WRONG", "1");
+        assertThat(wrongAmount.getResponse().getStatus()).as(body(wrongAmount)).isEqualTo(400);
+        assertThat(body(wrongAmount)).contains("REFUND_AMOUNT_MISMATCH");
+
         MvcResult paid = refund(f, f.owner(), "Q13-RECEIPT-1", amount);
         assertThat(paid.getResponse().getStatus()).as(body(paid)).isEqualTo(200);
         assertThat(json(paid).get("resolved").asBoolean()).isTrue();
@@ -183,6 +187,7 @@ class ClassCancellationChoiceIT extends RoleAuditTestSupport {
                 .header("Authorization", bearer(f.owner()))).andReturn();
         assertThat(staffPending.getResponse().getStatus()).as(body(staffPending)).isEqualTo(200);
         assertThat(json(staffPending).get(0).get("studentId").asInt()).isEqualTo(f.student().getId());
+        assertThat(json(staffPending).get(0).get("studentName").asText()).isEqualTo(f.student().getFullName());
         assertThat(json(staffPending).get(0).get("refundReference").isNull()).isTrue();
 
         MvcResult salesList = mockMvc.perform(MockMvcRequestBuilders.get(
@@ -199,7 +204,9 @@ class ClassCancellationChoiceIT extends RoleAuditTestSupport {
                 .header("Authorization", bearer(f.parent()))).andReturn();
         assertThat(resolved.getResponse().getStatus()).as(body(resolved)).isEqualTo(200);
         assertThat(json(resolved).get(0).get("choice").asText()).isEqualTo("REFUND");
-        assertThat(json(resolved).get(0).get("guardianUserId").asInt()).isEqualTo(f.parent().getId());
+        // Parent responses no longer leak internal guardian/staff user ids (P5-2).
+        assertThat(json(resolved).get(0).get("guardianUserId").isNull()).isTrue();
+        assertThat(json(resolved).get(0).get("refundRecordedByUserId").isNull()).isTrue();
         assertThat(json(resolved).get(0).get("refundReference").isNull()).isTrue();
     }
 

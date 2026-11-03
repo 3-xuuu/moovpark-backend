@@ -58,6 +58,6 @@ class ExecutiveDashboardExportServiceTest {
                 List.of(new MetricColumn(MetricKey.REVENUE, MetricDirection.HIGHER_IS_BETTER)),
                 List.of(new BranchMatrixRow(7, "District 1", false, Map.of(MetricKey.REVENUE, cell))),
                 "VND", LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-30"),
-                Instant.parse("2026-09-30T08:00:00Z"));
+                Instant.parse("2026-09-30T08:00:00Z"), List.of());
     }
 }

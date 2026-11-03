@@ -185,6 +185,7 @@ public class Endpoints {
             "/api/admin/talent/**",
             // C8: đối soát và chuyển điểm cũ sang tuition credit (AdminLegacyTuitionCreditController).
             "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
+            // GET is the audit view; POST applies a reviewed currency. Both stay SYSTEM_ADMIN.
             "/api/admin/tenants/*/legacy-revenue-currency",
             // Legacy partner self-service dashboard đã ẩn khỏi CENTER. Chặn API
             // trực tiếp ở SYSTEM_ADMIN boundary; cổng KOL /api/affiliate/** dùng
@@ -398,6 +399,11 @@ public class Endpoints {
      */
     public static final String[] REGISTRATION_CONFIRM_PAYMENT_ROUTES = {
             "/api/partner/registrations/confirm-invoice",
+    };
+
+    /** Credit quote for a registration; ACCOUNTANT may pay, so it must also be able to read the quote (P1-8). */
+    public static final String[] TUITION_CREDIT_QUOTE_ROUTES = {
+            "/api/partner/registrations/*/tuition-credit-quote",
     };
 
     public static final String[] REGISTRATION_RECEPTION_ROUTES = {

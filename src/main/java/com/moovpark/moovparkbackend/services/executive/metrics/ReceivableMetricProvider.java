@@ -48,11 +48,9 @@ public class ReceivableMetricProvider implements BranchMetricProvider {
     public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
         var currencies = tuitionChargeRepository.currencyGroupsForOverdueSnapshot(
                 scope.branchIds(), scope.to().toLocalDate());
-        if (currencies.size() > 1 || !currencies.isEmpty()
-                && (currencies.get(0)[0] == null || !currencies.get(0)[0].equals(scope.currencyCode()))) {
-            throw new BusinessException("EXECUTIVE_RECEIVABLE_CURRENCY_REVIEW_REQUIRED",
-                    "Overdue receivables contain mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
-        }
+        com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireSingle(currencies,
+                scope.currencyCode(), "EXECUTIVE_RECEIVABLE_CURRENCY_REVIEW_REQUIRED",
+                "Overdue receivables contain mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
         // Query trả row cho mọi branch có tuition charge, kể cả khi overdue = 0.
         // Branch hoàn toàn chưa có charge không được seed giả thành 0: FE phải hiện
         // "—" và không đưa nó vào percentile (A.1, docs §2.6).

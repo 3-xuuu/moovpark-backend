@@ -105,7 +105,8 @@ public class SettlementServiceImpl implements SettlementService {
         // [zoneId, sumGross, sumComplexNet, count] — cơ sở hoa hồng, tính cả dòng đảo.
         var commissionRows = ledgerRepository.settlementByBranchComplex(root.getId(), fromDt, toDt);
         // [zoneId, custodianNodeId, sumCash, unclassifiedRows] — tiền đang giữ theo cash movement (C12), loại dòng đảo (L5).
-        var custodyRows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, fromDt, toDt);
+        var custodyRows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES,
+                RevenueLedgerServiceImpl.CASH_SOURCES, fromDt, toDt);
 
         Map<Integer, List<Object[]>> custodyByBranch = custodyRows.stream()
                 .collect(Collectors.groupingBy(r -> (Integer) r[0], LinkedHashMap::new, Collectors.toList()));
@@ -223,7 +224,8 @@ public class SettlementServiceImpl implements SettlementService {
     private BranchSettlementRow liveRowForBranch(Partner branch, Integer rootId,
                                                  LocalDateTime fromDt, LocalDateTime toDt) {
         var commission = ledgerRepository.settlementForBranch(branch.getId(), fromDt, toDt);
-        var custody = ledgerRepository.custodyZone(branch.getId(), REVERSAL_TYPES, fromDt, toDt);
+        var custody = ledgerRepository.custodyZone(branch.getId(), REVERSAL_TYPES,
+                RevenueLedgerServiceImpl.CASH_SOURCES, fromDt, toDt);
         RevenueLedgerServiceImpl.requireCashClassified(custody, 2);
 
         // settlementForBranch dùng aggregate không GROUP BY → luôn đúng 1 dòng.
@@ -252,7 +254,8 @@ public class SettlementServiceImpl implements SettlementService {
                 p.getSellerGross(), p.getCommission(),
                 branch != null && branch.getCommissionPercent() != null
                         ? branch.getCommissionPercent() : BigDecimal.ZERO,
-                collected, heldByBranch, p.getHeldByRoot(), unknownCustody,
+                collected, heldByBranch,
+                p.getHeldByRootCash() != null ? p.getHeldByRootCash() : p.getHeldByRoot(), unknownCustody,
                 p.getNetTransfer(), p.getDirection(), 0L,
                 p.getStatus() == BranchSettlementPeriod.Status.SETTLED
                         ? SettlementStatus.SETTLED : SettlementStatus.CLOSED,
@@ -335,6 +338,7 @@ public class SettlementServiceImpl implements SettlementService {
                 .heldByRoot(live.heldByRoot())
                 .collectedCash(live.collected())
                 .heldByBranchCash(live.heldByBranch())
+                .heldByRootCash(live.heldByRoot())
                 .unknownCustodyCash(live.unknownCustody())
                 .netTransfer(live.netTransfer())
                 .direction(live.direction())
@@ -440,7 +444,10 @@ public class SettlementServiceImpl implements SettlementService {
         LocalDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay();
 
         var accruals = platformFeeCalculator.computeForPartner(rootId, from, to);
-        String currency = PlatformFeeCalculator.currencyOf(accruals);
+        boolean reviewRequired = accruals.stream().anyMatch(PlatformFeeCalculator.FeeAccrual::reviewRequired);
+        String currency = reviewRequired
+                ? partnerRepository.findById(rootId).map(p -> CurrencyResolver.fromCountry(p.getCountry())).orElse(null)
+                : PlatformFeeCalculator.currencyOf(accruals);
         BigDecimal gross = accruals.stream()
                 .map(PlatformFeeCalculator.FeeAccrual::base)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -453,7 +460,7 @@ public class SettlementServiceImpl implements SettlementService {
         BigDecimal fee = base.multiply(ratePercent).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN);
 
         return new RoyaltyPeriodView(ym.toString(), true, "ESTIMATED", gross, BigDecimal.ZERO,
-                ratePercent, fee, currency, null, null, null);
+                ratePercent, fee, currency, null, null, null, reviewRequired);
     }
 
     private RoyaltyPeriodView toView(RoyaltyPeriod p) {
@@ -463,7 +470,7 @@ public class SettlementServiceImpl implements SettlementService {
                 BigDecimal.valueOf(p.getAdjustmentTotal()),
                 p.getFeeRateSnapshot(),
                 BigDecimal.valueOf(p.getFeeAmount()),
-                p.getCurrency(), p.getClosedAt(), p.getCollectedAt(), p.getProofUrl());
+                p.getCurrency(), p.getClosedAt(), p.getCollectedAt(), p.getProofUrl(), p.isReviewRequired());
     }
 
     // ──────────────────── helpers ────────────────────

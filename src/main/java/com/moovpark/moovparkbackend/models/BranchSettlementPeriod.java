@@ -61,6 +61,10 @@ public class BranchSettlementPeriod {
     @Column(name = "held_by_branch_cash", precision = 18, scale = 2)
     private BigDecimal heldByBranchCash;
 
+    /** Cash-era root custody; null for periods closed before V125. */
+    @Column(name = "held_by_root_cash", precision = 18, scale = 2)
+    private BigDecimal heldByRootCash;
+
     @Column(name = "unknown_custody_cash", precision = 18, scale = 2)
     private BigDecimal unknownCustodyCash;
 

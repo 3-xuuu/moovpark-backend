@@ -63,6 +63,10 @@ public class Invoice {
     @Column(name = "enrollment_transfer_id", unique = true)
     private Integer enrollmentTransferId;
 
+    /** Receipt for one installment collection against a tuition charge; null for other receipt kinds. */
+    @Column(name = "installment_charge_id")
+    private Integer installmentChargeId;
+
     /**
      * Hoá đơn / chứng từ của một lần nạp điểm. Theo mô hình doanh thu hiện hành, toàn bộ doanh thu và
      * VAT được ghi lúc nạp; lúc tiêu điểm không tính thuế lần nữa.

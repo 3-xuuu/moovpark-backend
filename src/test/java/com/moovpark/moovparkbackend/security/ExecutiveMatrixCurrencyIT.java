@@ -50,9 +50,10 @@ class ExecutiveMatrixCurrencyIT extends RoleAuditTestSupport {
         var root = root("matrix-unknown"); var branch = branchOf(root, "unknown");
         entry(root, branch, "VND", "60", LocalDateTime.of(2026, 9, 10, 12, 0));
         entry(root, branch, null, "0", LocalDateTime.of(2026, 8, 10, 12, 0));
-        for (String route : new String[]{"branch-matrix", "overview", "branch-matrix.xlsx", "branch-matrix.pdf"}) {
-            report(root, route).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.errorCode").value("EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED"));
+        report(root, "branch-matrix").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewRequired[0]").value("REVENUE"));
+        for (String route : new String[]{"overview", "branch-matrix.xlsx", "branch-matrix.pdf"}) {
+            report(root, route).andExpect(status().isOk());
         }
     }
 
@@ -60,8 +61,8 @@ class ExecutiveMatrixCurrencyIT extends RoleAuditTestSupport {
     void knownLedgerCurrencyDifferentFromConfiguredMatrixRequiresReview() throws Exception {
         var root = root("matrix-mislabeled"); var branch = branchOf(root, "usd");
         entry(root, branch, "USD", "100", LocalDateTime.of(2026, 9, 10, 12, 0));
-        report(root, "branch-matrix").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED"));
+        report(root, "branch-matrix").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewRequired[0]").value("REVENUE"));
     }
 
     @Test

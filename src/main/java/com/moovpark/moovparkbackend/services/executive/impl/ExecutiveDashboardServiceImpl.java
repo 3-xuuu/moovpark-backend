@@ -33,6 +33,7 @@ import com.moovpark.moovparkbackend.services.executive.metrics.BranchMetricProvi
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import com.moovpark.moovparkbackend.config.CacheConfig;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -43,6 +44,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -63,6 +65,7 @@ import java.math.RoundingMode;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService {
 
     private final CallerContextService callerContextService;
@@ -102,20 +105,28 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
 
         // Fan-out song song trên executiveExecutor (xem ExecutiveMetricRunner), rồi
         // join() đợi tất cả — mỗi provider độc lập nên không có thứ tự phụ thuộc.
-        List<CompletableFuture<Map.Entry<MetricKey, Map<Integer, MetricCell>>>> futures = providers.stream()
-                .map(provider -> metricRunner.runAsync(provider, scope))
-                .toList();
+        Map<MetricKey, CompletableFuture<Map.Entry<MetricKey, Map<Integer, MetricCell>>>> futures =
+                new LinkedHashMap<>();
+        for (var provider : providers) {
+            futures.put(provider.key(), metricRunner.runAsync(provider, scope));
+        }
 
-        Map<MetricKey, Map<Integer, MetricCell>> raw = futures.stream()
-                .map(future -> {
-                    try {
-                        return future.join();
-                    } catch (CompletionException ex) {
-                        if (ex.getCause() instanceof BusinessException business) throw business;
-                        throw ex;
-                    }
-                })
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Map<MetricKey, Map<Integer, MetricCell>> raw = new LinkedHashMap<>();
+        List<MetricKey> reviewRequired = new ArrayList<>();
+        for (var entry : futures.entrySet()) {
+            try {
+                raw.put(entry.getKey(), entry.getValue().join().getValue());
+            } catch (CompletionException ex) {
+                // D1: one metric with unproven currency evidence must not break the whole matrix.
+                // Skip its column and report it as requiring review.
+                if (ex.getCause() instanceof BusinessException business) {
+                    log.warn("Executive metric {} needs review: {}", entry.getKey(), business.getMessage());
+                    reviewRequired.add(entry.getKey());
+                } else {
+                    throw ex;
+                }
+            }
+        }
 
         Map<Integer, String> branchNames = resolveBranchNames(branches, root);
         List<BranchMatrixRow> rows = assembler.assemble(scope, raw, branchNames);
@@ -131,7 +142,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 .map(k -> new MetricColumn(k, providerDirection(k)))
                 .toList();
 
-        return new BranchMatrixResponse(columns, rows, currencyCode, from, to, Instant.now());
+        return new BranchMatrixResponse(columns, rows, currencyCode, from, to, Instant.now(), reviewRequired);
     }
 
     @Override

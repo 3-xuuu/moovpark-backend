@@ -45,7 +45,9 @@ public class AdminRevenueResponses {
             BigDecimal baseAmount,
             BigDecimal feePercent,
             BigDecimal feeAmount,
-            long transactionCount
+            long transactionCount,
+            /** Currency evidence missing/mixed: show the row, but accounting must reconcile before using it. */
+            boolean reviewRequired
     ) {}
 
     /** Doanh thu bán gói subscription, gom theo currency. */

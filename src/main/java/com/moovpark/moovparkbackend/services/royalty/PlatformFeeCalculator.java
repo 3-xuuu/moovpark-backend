@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlatformFeeRuleRepository;
 import com.moovpark.moovparkbackend.services.royalty.impl.RoyaltyServiceImpl;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -74,6 +75,7 @@ import java.util.stream.Collectors;
  */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class PlatformFeeCalculator {
 
     private final PartnerRepository partnerRepository;
@@ -111,11 +113,23 @@ public class PlatformFeeCalculator {
             BigDecimal feeRate,
             BigDecimal fee,
             boolean isKey,
-            boolean noMoney
+            boolean noMoney,
+            /** Currency evidence is missing/mixed; keep the row visible for review instead of failing the page. */
+            boolean reviewRequired
     ) {
         public FeeAccrual(LocalDate date, String currency, Integer complexId, String complexName, String complexType,
                           BigDecimal base, BigDecimal feeRate, BigDecimal fee, boolean isKey) {
-            this(date, currency, complexId, complexName, complexType, base, feeRate, fee, isKey, false);
+            this(date, currency, complexId, complexName, complexType, base, feeRate, fee, isKey, false, false);
+        }
+
+        public FeeAccrual(LocalDate date, String currency, Integer complexId, String complexName, String complexType,
+                          BigDecimal base, BigDecimal feeRate, BigDecimal fee, boolean isKey, boolean noMoney) {
+            this(date, currency, complexId, complexName, complexType, base, feeRate, fee, isKey, noMoney, false);
+        }
+
+        public FeeAccrual markReviewRequired() {
+            return new FeeAccrual(date, null, complexId, complexName, complexType, base, feeRate, fee,
+                    isKey, noMoney, true);
         }
     }
 
@@ -162,7 +176,10 @@ public class PlatformFeeCalculator {
             try {
                 currencyOf(accruals);
             } catch (BusinessException e) {
-                throw new BusinessException(e.getErrorCode(), e.getMessage() + " Complex #" + complex.getId() + ".");
+                // D1: one unproven complex must not turn the whole platform report into a 400.
+                // Keep its rows with reviewRequired=true so the page still renders and accounting sees them.
+                log.warn("Platform fee currency review required for complex {}: {}", complex.getId(), e.getMessage());
+                accruals = accruals.stream().map(FeeAccrual::markReviewRequired).toList();
             }
             out.addAll(accruals);
         }
@@ -183,7 +200,14 @@ public class PlatformFeeCalculator {
         Partner partner = partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
         List<Integer> zoneIds = partnerRepository.findIdsByParentId(partnerId);
-        return accrualsForComplex(partner, zoneIds, from, to, loadActiveKeyConfigs());
+        List<FeeAccrual> accruals = accrualsForComplex(partner, zoneIds, from, to, loadActiveKeyConfigs());
+        try {
+            currencyOf(accruals);
+            return accruals;
+        } catch (BusinessException e) {
+            log.warn("Platform fee currency review required for complex {}: {}", partnerId, e.getMessage());
+            return accruals.stream().map(FeeAccrual::markReviewRequired).toList();
+        }
     }
 
     /**

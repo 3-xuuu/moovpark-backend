@@ -52,22 +52,14 @@ public class TuitionCreditHoldService {
         var account=accounts.lockAccount(student.getId()).orElseThrow();
         if(!Objects.equals(account.getRootTenantId(),root)) throw new BusinessException("Tuition credit tenant mismatch.");
         List<TuitionCreditEntry> ledger=credits.findByRootTenantIdAndStudentIdOrderByIdAsc(root,student.getId());
-        Map<Integer,BigDecimal> unavailable=new HashMap<>();
-        for(var e:ledger) if(e.getAmount().signum()<0) unavailable.merge(e.getCreditEntryId(),e.getAmount().negate(),BigDecimal::add);
-        // Spend and hold overlap on the same issuance: merge, never overwrite.
-        activeHeldByCreditEntry(root,student.getId(),intent.getCurrencyCode())
-                .forEach((entryId,held) -> unavailable.merge(entryId,held,BigDecimal::add));
-        BigDecimal left=amount;
-        List<Portion> portions=new ArrayList<>();
-        for(var entry:ledger) {
-            if(entry.getAmount().signum()<=0 || !intent.getCurrencyCode().equals(entry.getCurrencyCode())) continue;
-            BigDecimal available=entry.getAmount().subtract(unavailable.getOrDefault(entry.getId(),BigDecimal.ZERO));
-            BigDecimal take=left.min(available.max(BigDecimal.ZERO));
-            if(take.signum()>0) portions.add(new Portion(entry.getId(),take));
-            left=left.subtract(take);
-            if(left.signum()==0) break;
-        }
-        if(left.signum()!=0) throw new BusinessException("TUITION_CREDIT_INSUFFICIENT","There is not enough unheld tuition credit.");
+        // Only active holds are passed here: allocate() already derives spent amounts from the negative
+        // ledger rows. Adding them again would subtract every prior spend twice and reject a checkout
+        // that has enough credit (P1-9).
+        Map<Integer,BigDecimal> held=activeHeldByCreditEntry(root,student.getId(),intent.getCurrencyCode());
+        // Same FIFO implementation as every other spend path. The previous hand-written loop drifted
+        // from TuitionCreditService.allocate and could hold credit the counter then refused (P1-9).
+        List<Portion> portions=TuitionCreditService.allocate(ledger,intent.getCurrencyCode(),amount,held)
+                .stream().map(p -> new Portion(p.credit().getId(),p.amount())).toList();
         jdbc.update("INSERT INTO tuition_credit_holds(intent_id,charge_id,root_tenant_id,student_id,currency_code,amount,request_hash,status,expires_at,actor_user_id) "
                         +"VALUES (?,?,?,?,?,?,?,'ACTIVE',?,?)",intent.getId(),charge.getId(),root,student.getId(),
                 intent.getCurrencyCode(),amount,requestHash,intent.getExpiresAt(),actorUserId);
@@ -83,10 +75,8 @@ public class TuitionCreditHoldService {
         if("CONSUMED".equals(hold.status())) return hold;
         if(!"ACTIVE".equals(hold.status()) || !hold.chargeId().equals(charge.getId())
                 || !hold.currencyCode().equals(charge.getCurrencyCode())) return null;
-        if(!hold.expiresAt().isAfter(LocalDateTime.now())) {
-            release(intent.getId());
-            return null;
-        }
+        // The intent TTL is a dedupe window, not the vendor link's real deadline. A late webhook
+        // for an ACTIVE hold must still settle; otherwise the parent paid and the credit was released.
         accounts.lockAccount(hold.studentId()).orElseThrow();
         Map<Integer,TuitionCreditEntry> sources=credits.findByRootTenantIdAndStudentIdOrderByIdAsc(
                 hold.rootTenantId(),hold.studentId()).stream().collect(Collectors.toMap(TuitionCreditEntry::getId,e -> e));
@@ -109,30 +99,49 @@ public class TuitionCreditHoldService {
     }
 
     /**
-     * Releases expired ACTIVE holds in one statement. An expired hold no longer reserves credit (see
-     * {@link #activeHeldByCreditEntry}), so this only stops the row from lingering as ACTIVE.
+     * Releases ACTIVE holds whose intent is already dead, plus stale PENDING intents older than the
+     * vendor-link grace window. The 30-minute intent TTL is only a dedupe window, so a hold must not be
+     * released while its link may still be paid; doing that loses the credit reservation on a late webhook.
      * {@code SKIP LOCKED} keeps a row that a webhook is consuming right now out of the sweep.
      */
     @Transactional
     public int releaseExpired(int limit) {
         return jdbc.update("UPDATE tuition_credit_holds SET status='RELEASED',settled_at=CURRENT_TIMESTAMP "
-                + "WHERE intent_id IN (SELECT intent_id FROM tuition_credit_holds WHERE status='ACTIVE' "
-                + "AND expires_at<=CURRENT_TIMESTAMP ORDER BY expires_at LIMIT ? FOR UPDATE SKIP LOCKED)",limit);
+                + "WHERE intent_id IN (SELECT h.intent_id FROM tuition_credit_holds h "
+                + "JOIN tuition_payment_intents i ON i.id=h.intent_id "
+                + "WHERE h.status='ACTIVE' AND (i.status<>'PENDING' "
+                + "OR i.expires_at<CURRENT_TIMESTAMP-INTERVAL '24 hours') "
+                + "ORDER BY h.expires_at LIMIT ? FOR UPDATE OF h SKIP LOCKED)",limit);
     }
 
     /**
-     * Amount still reserved per issuance for one student. Expired holds count as free: the cleanup job
-     * releases them later, and a stale row must not block a real payment in the meantime.
+     * Amount still reserved per issuance for one student. Every ACTIVE hold reserves credit until it is
+     * explicitly released or consumed, regardless of the intent's dedupe TTL.
      */
     @Transactional(readOnly=true)
     public Map<Integer,BigDecimal> activeHeldByCreditEntry(Integer rootTenantId,Integer studentId,String currencyCode) {
+        return activeHeldByCreditEntry(rootTenantId,studentId,currencyCode,null);
+    }
+
+    /** Same as {@link #activeHeldByCreditEntry} but ignores a hold on the charge being settled now. */
+    @Transactional(readOnly=true)
+    public Map<Integer,BigDecimal> activeHeldByCreditEntryExcludingCharge(Integer rootTenantId,Integer studentId,
+                                                                          String currencyCode,Integer chargeId) {
+        return activeHeldByCreditEntry(rootTenantId,studentId,currencyCode,chargeId);
+    }
+
+    private Map<Integer,BigDecimal> activeHeldByCreditEntry(Integer rootTenantId,Integer studentId,String currencyCode,
+                                                            Integer excludedChargeId) {
         Map<Integer,BigDecimal> held=new HashMap<>();
         jdbc.query("SELECT p.credit_entry_id,SUM(p.amount) AS held FROM tuition_credit_hold_parts p "
                         +"JOIN tuition_credit_holds h ON h.intent_id=p.intent_id "
                         +"JOIN tuition_credit_ledger c ON c.id=p.credit_entry_id "
-                        +"WHERE h.status='ACTIVE' AND h.expires_at>CURRENT_TIMESTAMP AND h.root_tenant_id=? "
-                        +"AND h.student_id=? AND h.currency_code=? GROUP BY p.credit_entry_id",
-                rs -> {held.merge(rs.getInt(1),rs.getBigDecimal(2),BigDecimal::add);},rootTenantId,studentId,currencyCode);
+                        +"WHERE h.status='ACTIVE' AND h.root_tenant_id=? AND h.student_id=? AND h.currency_code=? "
+                        +(excludedChargeId==null?"":"AND h.charge_id<>? ")
+                        +"GROUP BY p.credit_entry_id",
+                rs -> {held.merge(rs.getInt(1),rs.getBigDecimal(2),BigDecimal::add);},
+                excludedChargeId==null?new Object[]{rootTenantId,studentId,currencyCode}
+                        :new Object[]{rootTenantId,studentId,currencyCode,excludedChargeId});
         return held;
     }
 

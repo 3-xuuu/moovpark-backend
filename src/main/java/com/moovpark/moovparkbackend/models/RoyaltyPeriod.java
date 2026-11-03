@@ -51,6 +51,11 @@ public class RoyaltyPeriod {
     @Builder.Default
     private String currency = "VND";
 
+    /** True when the last recompute saw unproven/mixed currency evidence; keep it visible after close. */
+    @Column(name = "review_required", nullable = false)
+    @Builder.Default
+    private boolean reviewRequired = false;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default

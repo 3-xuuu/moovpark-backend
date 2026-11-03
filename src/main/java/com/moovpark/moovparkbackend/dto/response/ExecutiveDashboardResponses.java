@@ -38,7 +38,9 @@ public class ExecutiveDashboardResponses {
             String currencyCode,
             LocalDate from,
             LocalDate to,
-            Instant asOf
+            Instant asOf,
+            /** Metrics whose currency evidence is unproven: column omitted, accounting must reconcile. */
+            List<MetricKey> reviewRequired
     ) {
     }
 

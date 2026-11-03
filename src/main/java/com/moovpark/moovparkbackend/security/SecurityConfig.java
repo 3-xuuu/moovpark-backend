@@ -254,6 +254,8 @@ public class SecurityConfig {
                         // L9 — PHẢI đứng trước REGISTRATION_RECEPTION_ROUTES, xem Endpoints.
                         .requestMatchers(HttpMethod.POST, Endpoints.REGISTRATION_CONFIRM_PAYMENT_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
+                        .requestMatchers(HttpMethod.GET, Endpoints.TUITION_CREDIT_QUOTE_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         .requestMatchers(Endpoints.REGISTRATION_RECEPTION_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES")
                         // Phiếu lương của chính mình: staff + giáo viên. PHẢI đứng TRƯỚC

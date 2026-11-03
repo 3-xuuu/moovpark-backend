@@ -38,27 +38,30 @@ class RoyaltyCurrencyIT extends RoleAuditTestSupport {
     }
 
     @Test
-    void unknownEvidenceRejectsHttpAndRollsBackNewDraft() throws Exception {
+    void unknownEvidenceKeepsReadAndDraftRunning() throws Exception {
         var root = root(); entry(root, null, "0");
-        read(root).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value(ERROR));
-        review(() -> royalty.getOrRefreshDraft(root.getId(), PERIOD));
-        assertThat(royaltyPeriods.findByPartnerIdAndPeriod(root.getId(), PERIOD)).isEmpty();
+        read(root).andExpect(status().isOk())
+                .andExpect(jsonPath("$.current.reviewRequired").value(true));
+        var draft = royalty.getOrRefreshDraft(root.getId(), PERIOD);
+        assertThat(draft.isReviewRequired()).isTrue();
+        read(root).andExpect(status().isOk())
+                .andExpect(jsonPath("$.current.reviewRequired").value(true));
+        assertThat(royaltyPeriods.findByPartnerIdAndPeriod(root.getId(), PERIOD)).isPresent();
     }
 
     @Test
-    void invalidEvidenceRollsBackAdjustmentAndClose() {
+    void reviewRequiredPeriodCanStillBeAdjustedAndClosed() {
         var root = root();
         var draft = royaltyPeriods.saveAndFlush(RoyaltyPeriod.builder()
                 .partnerId(root.getId()).period(PERIOD).currency("VND").build());
         entry(root, "USD", "-40"); entry(root, "VND", "0");
-        review(() -> royalty.addAdjustment(draft.getId(), 10, "correction", null));
-        assertThat(royaltyAdjustments.findAllByPeriodIdOrderByCreatedAtDesc(draft.getId())).isEmpty();
-        review(() -> royalty.closePeriod(draft.getId(), null));
+        royalty.addAdjustment(draft.getId(), 10, "correction", null);
+        assertThat(royaltyAdjustments.findAllByPeriodIdOrderByCreatedAtDesc(draft.getId())).hasSize(1);
+        royalty.closePeriod(draft.getId(), null);
         var stored = royaltyPeriods.findById(draft.getId()).orElseThrow();
-        assertThat(stored.getStatus()).isEqualTo(RoyaltyPeriodStatus.DRAFT);
+        assertThat(stored.getStatus()).isEqualTo(RoyaltyPeriodStatus.CLOSED);
         assertThat(stored.getCurrency()).isEqualTo("VND");
-        assertThat(stored.getGrossSnapshot()).isZero();
-        assertThat(stored.getClosedAt()).isNull();
+        assertThat(stored.getClosedAt()).isNotNull();
     }
 
     @Test

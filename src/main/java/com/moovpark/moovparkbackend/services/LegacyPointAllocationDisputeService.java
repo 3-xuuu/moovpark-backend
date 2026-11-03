@@ -57,6 +57,11 @@ public class LegacyPointAllocationDisputeService {
         if (reviews.findByWalletIdOrderByDebitLedgerIdAscSourceTopupIdAsc(wallet.getId()).stream()
                 .noneMatch(r -> Objects.equals(r.getDebitLedgerId(),request.debitLedgerId())))
             throw new BusinessException("ALLOCATION_REVIEW_NOT_FOUND","No reviewed allocation exists for this debit.");
+        // A wallet already migrated/converted cannot be corrected (the receipt is immutable), so accepting
+        // the dispute would freeze it forever. Refuse before the freeze instead (P4-4).
+        if (hasReceipt(wallet.getId()))
+            throw new BusinessException("ALLOCATION_DISPUTE_REQUIRES_COMPENSATION",
+                    "This wallet already has a credit receipt; dispute needs a compensating flow.");
         jdbc.update("INSERT INTO legacy_point_allocation_disputes "
                 +"(wallet_id,root_tenant_id,debit_ledger_id,evidence_ref,reason,actor_user_id) VALUES (?,?,?,?,?,?)",
                 wallet.getId(),root,request.debitLedgerId(),evidence,reason,actor);
@@ -69,6 +74,13 @@ public class LegacyPointAllocationDisputeService {
                 "SELECT EXISTS (SELECT 1 FROM legacy_point_allocation_disputes d "
                         +"WHERE d.wallet_id=? AND NOT EXISTS (SELECT 1 FROM legacy_point_allocation_corrections c "
                         +"WHERE c.wallet_id=d.wallet_id))",Boolean.class,walletId));
+    }
+
+    private boolean hasReceipt(Integer walletId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM point_topups t "
+                +"LEFT JOIN legacy_tuition_credit_migrations m ON m.topup_id=t.id "
+                +"LEFT JOIN legacy_tuition_credit_conversions c ON c.topup_id=t.id "
+                +"WHERE t.wallet_id=? AND (m.topup_id IS NOT NULL OR c.topup_id IS NOT NULL))",Boolean.class,walletId));
     }
 
     @Transactional(readOnly=true)

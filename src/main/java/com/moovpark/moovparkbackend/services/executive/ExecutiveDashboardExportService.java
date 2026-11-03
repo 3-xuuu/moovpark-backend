@@ -33,9 +33,13 @@ public class ExecutiveDashboardExportService {
             Row title = sheet.createRow(0);
             title.createCell(0).setCellValue("MoovPark Executive Branch Matrix");
             title.getCell(0).setCellStyle(titleStyle);
-            sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(0, 0, 0, matrix.columns().size() * 3));
+            // A metric under currency review is omitted, so the matrix can legitimately have zero columns (D1).
+            if (!matrix.columns().isEmpty()) {
+                sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(0, 0, 0, matrix.columns().size() * 3));
+            }
             sheet.createRow(1).createCell(0).setCellValue("Period: " + matrix.from() + " - " + matrix.to());
-            sheet.createRow(2).createCell(0).setCellValue("As of: " + formatAsOf(matrix) + " | Currency: " + matrix.currencyCode());
+            sheet.createRow(2).createCell(0).setCellValue("As of: " + formatAsOf(matrix) + " | Currency: " + matrix.currencyCode()
+                    + (matrix.reviewRequired().isEmpty() ? "" : " | Review required: " + matrix.reviewRequired()));
 
             Row header = sheet.createRow(4);
             int column = 0;
@@ -77,6 +81,8 @@ public class ExecutiveDashboardExportService {
                 .append("<h1>MoovPark Executive Branch Matrix</h1><div class='meta'>Period: ")
                 .append(matrix.from()).append(" - ").append(matrix.to()).append(" | As of: ")
                 .append(formatAsOf(matrix)).append(" | Currency: ").append(PdfRenderSupport.esc(matrix.currencyCode()))
+                .append(matrix.reviewRequired().isEmpty() ? ""
+                        : " | Review required: " + PdfRenderSupport.esc(matrix.reviewRequired().toString()))
                 .append("</div><table><thead><tr><th>Branch</th>");
         for (MetricColumn metric : matrix.columns()) {
             html.append("<th>").append(label(metric.key())).append("</th><th>Delta %</th><th>Percentile</th>");

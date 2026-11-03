@@ -40,11 +40,9 @@ public class RevenueMetricProvider implements BranchMetricProvider {
     public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
         var currencies = revenueLedgerRepository.currencyGroupsForExecutiveTrend(
                 scope.rootId(), scope.branchIds(), scope.prevFrom(), scope.to());
-        if (currencies.size() > 1 || !currencies.isEmpty()
-                && (currencies.get(0)[0] == null || !currencies.get(0)[0].equals(scope.currencyCode()))) {
-            throw new BusinessException("EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED",
-                    "Matrix revenue contains mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
-        }
+        com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireSingle(currencies,
+                scope.currencyCode(), "EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED",
+                "Matrix revenue contains mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
         // Không seed 0 cho branch không có ledger row. "Không có giao dịch" khác
         // "có giao dịch nhưng tổng ròng bằng 0": query GROUP BY vẫn trả trường hợp
         // thứ hai, còn trường hợp đầu phải vắng khỏi map để FE hiện "—" và assembler

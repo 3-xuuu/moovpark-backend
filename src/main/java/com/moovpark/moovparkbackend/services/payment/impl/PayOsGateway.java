@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import vn.payos.PayOS;
 import vn.payos.exception.APIException;
@@ -41,6 +42,13 @@ public class PayOsGateway implements TuitionPaymentGateway {
     private static final String KEY_API_KEY = "apiKey";
     private static final String KEY_CHECKSUM_KEY = "checksumKey";
 
+    /**
+     * PayOS can default to a longer link lifetime; pin it below the hold grace so a late webhook
+     * always finds the reservation still ACTIVE (P1-1).
+     */
+    @Value("${app.tuition-payment.vendor-link-ttl-minutes:60}")
+    private int vendorLinkTtlMinutes = 60;
+
     @Override
     public TuitionPaymentProvider provider() {
         return TuitionPaymentProvider.PAYOS;
@@ -60,6 +68,8 @@ public class PayOsGateway implements TuitionPaymentGateway {
                 .description(safeDescription(request.description()))
                 .returnUrl(request.returnUrl())
                 .cancelUrl(request.cancelUrl())
+                // PayOS expects Unix seconds. Keep the link shorter than the hold grace (P1-1).
+                .expiredAt(java.time.Instant.now().plusSeconds(vendorLinkTtlMinutes * 60L).getEpochSecond())
                 .build();
 
         try {

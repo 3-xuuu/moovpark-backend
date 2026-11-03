@@ -21,9 +21,10 @@ class ExecutiveFinancialCurrencyIT extends RoleAuditTestSupport {
     void overdueUsdChargeBlocksEveryMatrixConsumer() throws Exception {
         var root = root(); var branch = branchOf(root, "debt");
         charge(branch, "USD", LocalDate.of(2026, 1, 1));
-        for (String route : new String[]{"branch-matrix", "overview", "branch-matrix.xlsx", "branch-matrix.pdf"}) {
-            report(root, route).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.errorCode").value("EXECUTIVE_RECEIVABLE_CURRENCY_REVIEW_REQUIRED"));
+        report(root, "branch-matrix").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewRequired[0]").value("RECEIVABLE_OVERDUE"));
+        for (String route : new String[]{"overview", "branch-matrix.xlsx", "branch-matrix.pdf"}) {
+            report(root, route).andExpect(status().isOk());
         }
     }
 
@@ -46,8 +47,8 @@ class ExecutiveFinancialCurrencyIT extends RoleAuditTestSupport {
                 .period(LocalDate.of(2026, 9, 1)).currency("VND").status(PayrollPeriodStatus.LOCKED).build());
         payroll.saveAndFlush(PayrollItem.builder().periodId(period.getId()).partnerId(branch.getId())
                 .staffId(staff.getId()).itemType(PayrollItemType.BASE).amount(BigDecimal.TEN).currency("USD").build());
-        report(root, "branch-matrix").andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED"));
+        report(root, "branch-matrix").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewRequired[0]").value("STAFF_COST_RATIO"));
     }
 
     private Partner root() {

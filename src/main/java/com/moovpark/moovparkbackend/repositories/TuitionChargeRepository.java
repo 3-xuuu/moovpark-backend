@@ -26,6 +26,14 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     Optional<TuitionCharge> findByIdForUpdate(@Param("id") Integer id);
 
     /**
+     * Scope read before taking a row lock: the caller must reject another tenant's charge before
+     * locking it, otherwise a 403/404 probe also locks a foreign row (P2-7). Deliberately a projection,
+     * so it does not populate the entity cache that {@link #findByIdForUpdate} must refresh.
+     */
+    @Query("SELECT c.partnerId, c.studentId FROM TuitionCharge c WHERE c.id = :id")
+    List<Object[]> findScopeById(@Param("id") Integer id);
+
+    /**
      * Khoá charge DUE của 1 registration (nếu có) — dùng ở đầu
      * {@code RegistrationServiceImpl.confirmInvoice} (luồng tay) TRƯỚC khi
      * khoá registration, ĐÚNG THỨ TỰ với luồng cổng

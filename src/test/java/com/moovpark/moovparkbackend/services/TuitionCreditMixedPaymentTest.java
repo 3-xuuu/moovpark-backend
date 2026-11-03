@@ -27,7 +27,7 @@ class TuitionCreditMixedPaymentTest {
     @Mock TuitionChargeRepository charges; @Mock TuitionCreditAccountRepository accounts;
     @Mock TuitionCreditEntryRepository credits; @Mock RegistrationService registrations;
     @Mock BankAccountService banks; @Mock InvoiceRepository invoices;
-    @Mock TuitionCreditHoldService holds;
+    @Mock TuitionCreditHoldService holds; @Mock RegistrationPaymentCleanup paymentCleanup;
     @InjectMocks TuitionCreditPaymentService service;
     User actor=User.builder().id(99).build();
     Student student=Student.builder().id(5).rootTenantId(1).build();

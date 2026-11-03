@@ -77,7 +77,7 @@ public class LegacyPointAllocationCorrectionService {
         if(!before.reviewHash().equals(request.reviewHash())) throw error("ALLOCATION_SNAPSHOT_CHANGED");
         if(stored.stream().noneMatch(row -> Objects.equals(row.getDebitLedgerId(),dispute.debitLedgerId())))
             throw error("INVALID_ALLOCATION_CORRECTION");
-        for(var part:proposed.entrySet()) requireSource(root,wallet,ledger,dispute.debitLedgerId(),part.getKey());
+        for(var part:proposed.entrySet()) requireSource(root,wallet,ledger,dispute.debitLedgerId(),part.getKey(),part.getValue());
         Map<Integer,Map<Integer,Integer>> allocations=LegacyPointAllocationService.allocations(stored);
         allocations.put(dispute.debitLedgerId(),Map.copyOf(proposed));
         var replay=LegacyPaidPointAccounting.replay(wallet,ledger,allocations);
@@ -110,9 +110,13 @@ public class LegacyPointAllocationCorrectionService {
         return result;
     }
 
-    private void requireSource(Integer root,PointWallet wallet,List<PointLedgerEntry> ledger,Integer debit,Integer sourceId) {
+    private void requireSource(Integer root,PointWallet wallet,List<PointLedgerEntry> ledger,Integer debit,Integer sourceId,
+                               int points) {
         var source=topups.findById(sourceId).filter(t -> Objects.equals(t.getRootPartnerId(),root)
                 && Objects.equals(t.getWalletId(),wallet.getId())).orElseThrow(() -> error("INVALID_ALLOCATION_CORRECTION"));
+        // A correction may not assign more points than the source top-up ever paid (P4-6). Without this
+        // limit the row is accepted but replay can never prove it.
+        if(source.getPaidPoints()<points) throw error("INVALID_ALLOCATION_CORRECTION");
         if(ledger.stream().noneMatch(row -> row.getId()<debit && row.getEntryType()==PointLedgerEntryType.TOPUP
                 && Objects.equals(row.getRefId(),sourceId) && row.getPaidDelta()==source.getPaidPoints()))
             throw error("INVALID_ALLOCATION_CORRECTION");

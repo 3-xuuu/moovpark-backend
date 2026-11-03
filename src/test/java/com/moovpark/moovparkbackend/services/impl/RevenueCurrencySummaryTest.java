@@ -44,12 +44,12 @@ class RevenueCurrencySummaryTest {
         if (branch) {
             when(ledger.breakdownZone(2, start, end)).thenReturn(breakdown);
             when(ledger.dailyTrendZone(2, start, end)).thenReturn(trend);
-            when(ledger.custodyZone(eq(2),any(),eq(start),eq(end))).thenReturn(List.of(
+            when(ledger.custodyZone(eq(2),any(),any(),eq(start),eq(end))).thenReturn(List.of(
                     new Object[]{2,new BigDecimal("20")}, new Object[]{1,new BigDecimal("70")}, new Object[]{null,new BigDecimal("10")}));
         } else {
             when(ledger.breakdownComplex(2, start, end)).thenReturn(breakdown);
             when(ledger.dailyTrendComplex(2, start, end)).thenReturn(trend);
-            when(ledger.custodyByBranchComplex(eq(2),any(),eq(start),eq(end))).thenReturn(List.of(
+            when(ledger.custodyByBranchComplex(eq(2),any(),any(),eq(start),eq(end))).thenReturn(List.of(
                     new Object[]{3,3,new BigDecimal("20")}, new Object[]{3,2,new BigDecimal("70")},
                     new Object[]{3,null,new BigDecimal("10")}));
             when(ledger.partnerBreakdownComplex(2,start,end))

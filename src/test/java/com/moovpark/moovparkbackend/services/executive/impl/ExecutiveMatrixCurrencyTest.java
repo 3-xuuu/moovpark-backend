@@ -121,18 +121,20 @@ class ExecutiveMatrixCurrencyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"matrix", "overview", "xlsx", "pdf"})
-    void asyncCurrencyFailureReachesEveryConsumerWithoutRendering(String consumer) {
+    void asyncCurrencyFailureMarksTheMetricWithoutBreakingConsumers(String consumer) {
         known(null);
-        review(() -> {
-            switch (consumer) {
-                case "matrix" -> service.getBranchMatrix(caller, FROM, TO, null, true);
-                case "overview" -> service.getOverview(caller, FROM, TO);
-                case "xlsx" -> exports.exportXlsx(caller, FROM, TO, null, true);
-                case "pdf" -> exports.exportPdf(caller, FROM, TO, null, true);
-                default -> throw new AssertionError(consumer);
-            }
-        });
-        verifyNoInteractions(pdf);
+        when(pdf.toPdf(anyString(), anyString(), any())).thenReturn(new byte[]{1});
+        BranchMatrixResponse matrix = service.getBranchMatrix(caller, FROM, TO, null, true);
+        assertThat(matrix.reviewRequired()).containsExactly(MetricKey.REVENUE);
+        assertThat(matrix.columns()).isEmpty();
+        switch (consumer) {
+            case "matrix" -> assertThat(service.getBranchMatrix(caller, FROM, TO, null, true)
+                    .reviewRequired()).containsExactly(MetricKey.REVENUE);
+            case "overview" -> assertThat(service.getOverview(caller, FROM, TO).metrics()).isEmpty();
+            case "xlsx" -> assertThat(exports.exportXlsx(caller, FROM, TO, null, true)).isNotEmpty();
+            case "pdf" -> assertThat(exports.exportPdf(caller, FROM, TO, null, true)).containsExactly((byte) 1);
+            default -> throw new AssertionError(consumer);
+        }
     }
 
     @Test
@@ -170,13 +172,13 @@ class ExecutiveMatrixCurrencyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"branch-matrix", "overview", "branch-matrix.xlsx", "branch-matrix.pdf"})
-    void httpAdviceReturnsExactCurrencyErrorAfterAsyncFailure(String route) throws Exception {
+    void httpMatrixKeepsRunningWhenOneMetricNeedsCurrencyReview(String route) throws Exception {
         known("USD");
+        when(pdf.toPdf(anyString(), anyString(), any())).thenReturn(new byte[]{1});
         var mvc = MockMvcBuilders.standaloneSetup(new ExecutiveDashboardController(service, exports))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         mvc.perform(get("/api/executive/" + route).param("fromDate", FROM.toString()).param("toDate", TO.toString()))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value(ERROR));
-        verifyNoInteractions(pdf);
+                .andExpect(status().isOk());
     }
 
     @Test

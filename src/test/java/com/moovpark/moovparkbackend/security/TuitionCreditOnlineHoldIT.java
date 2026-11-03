@@ -221,7 +221,7 @@ class TuitionCreditOnlineHoldIT extends RoleAuditTestSupport {
     }
 
     @Test
-    void expiredHoldStopsReservingCreditAndTheSweepReleasesIt() throws Exception {
+    void expiredIntentTtlKeepsReservingCreditUntilTheVendorGraceEnds() throws Exception {
         Fixture f = fixture();
         TuitionPaymentIntent intent = intents.save(TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.TUITION_CHARGE).sourceRefId(f.charge().getId())
@@ -232,9 +232,16 @@ class TuitionCreditOnlineHoldIT extends RoleAuditTestSupport {
                 f.parentUser().getId());
 
         assertThat(holds.current(intent.getId()).status()).isEqualTo("ACTIVE");
-        // An expired hold stops reserving immediately; the sweep only tidies the row.
-        assertThat(holds.activeHeldByCreditEntry(f.root().getId(), f.student().getId(), "VND")).isEmpty();
+        // The TTL is a dedupe window, not the vendor link deadline: the hold still reserves credit.
+        var held = holds.activeHeldByCreditEntry(f.root().getId(), f.student().getId(), "VND");
+        assertThat(held).hasSize(1);
+        assertThat(held.values().iterator().next()).isEqualByComparingTo("30000");
+        assertThat(holds.releaseExpired(500)).isZero();
+        assertThat(holds.current(intent.getId()).status()).isEqualTo("ACTIVE");
 
+        // Only a PENDING intent older than the 24-hour vendor grace is treated as dead.
+        intent.setExpiresAt(LocalDateTime.now().minusHours(25));
+        intents.save(intent);
         assertThat(holds.releaseExpired(500)).isGreaterThanOrEqualTo(1);
         assertThat(holds.current(intent.getId()).status()).isEqualTo("RELEASED");
         assertThat(creditLedger.findByRootTenantIdAndStudentIdOrderByIdAsc(f.root().getId(), f.student().getId()))

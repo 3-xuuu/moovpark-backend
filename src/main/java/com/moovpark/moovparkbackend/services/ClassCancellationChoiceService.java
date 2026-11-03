@@ -52,12 +52,19 @@ public class ClassCancellationChoiceService {
     @Transactional(readOnly=true)
     public List<Decision> list(Integer student,User user) {
         var child=parentStudent(student,user);
+        Map<Integer,ClassCancellationChoice> byClass=choices.findByStudentId(student).stream()
+                .collect(java.util.stream.Collectors.toMap(ClassCancellationChoice::getClassId,r -> r,(a,b) -> a));
+        Set<Integer> classIds=new TreeSet<>(byClass.keySet());
+        byClass.values().stream().map(ClassCancellationChoice::getDestinationClassId)
+                .filter(Objects::nonNull).forEach(classIds::add);
+        Map<Integer,String> classNames=classNames(classIds,child.getRootTenantId(),null);
+        Map<Integer,EnrollmentExit> refunds=refunds(byClass.values());
         List<Decision> result=new ArrayList<>();
         for (var enrollment:enrollments.findByStudentId(student)) {
             var clazz=changes.classInScope(enrollment.getClassId(),child.getRootTenantId(),null);
             if (clazz.getCancellationStartedAt()==null) continue;
-            var decision=choices.findByStudentIdAndClassId(student,clazz.getId()).orElse(null);
-            if (decision!=null) result.add(view(decision,child.getFullName()));
+            var decision=byClass.get(clazz.getId());
+            if (decision!=null) result.add(view(decision,child.getFullName(),false,classNames,refunds));
             else if (clazz.isCancellationPending() && live(enrollment)) result.add(new Decision(null,student,clazz.getId(),null,null,
                     0,null,null,null,false,null,null,clazz.getClassName(),null,child.getFullName(),null,null,null,null));
         }
@@ -72,14 +79,25 @@ public class ClassCancellationChoiceService {
         if (source.getCancellationStartedAt()==null) return List.of();
         List<Decision> result=new ArrayList<>();
         var active=enrollments.findByClassId(clazz);
+        Map<Integer,ClassCancellationChoice> byStudent=choices.findByClassId(clazz).stream()
+                .collect(java.util.stream.Collectors.toMap(ClassCancellationChoice::getStudentId,r -> r,(a,b) -> a));
+        // Only students that will be rendered need a name lookup (P5-9).
+        var visible=active.stream().filter(e -> byStudent.containsKey(e.getStudentId()) || live(e)).toList();
         var names=new HashMap<Integer,String>();
-        students.findAllById(active.stream().map(StudentClass::getStudentId).toList())
+        students.findAllById(visible.stream().map(StudentClass::getStudentId).toList())
                 .forEach(student -> names.put(student.getId(),student.getFullName()));
-        for (var enrollment:active) {
-            var row=choices.findByStudentIdAndClassId(enrollment.getStudentId(),clazz).orElse(null);
+        Set<Integer> classIds=new TreeSet<>();
+        classIds.add(clazz);
+        byStudent.values().stream().map(ClassCancellationChoice::getDestinationClassId)
+                .filter(Objects::nonNull).forEach(classIds::add);
+        Map<Integer,String> classNames=classNames(classIds,ctx.rootId(),ctx.branchId());
+        Map<Integer,EnrollmentExit> refunds=refunds(byStudent.values());
+        for (var enrollment:visible) {
+            var row=byStudent.get(enrollment.getStudentId());
             var studentName=names.get(enrollment.getStudentId());
-            if (row!=null) result.add(view(row,studentName));
-            else if (live(enrollment)) result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null,source.getClassName(),null,studentName,null,null,null,null));
+            if (row!=null) result.add(view(row,studentName,true,classNames,refunds));
+            else result.add(new Decision(null,enrollment.getStudentId(),clazz,null,null,0,null,null,null,false,null,null,
+                    source.getClassName(),null,studentName,null,null,null,null));
         }
         return result;
     }
@@ -97,6 +115,7 @@ public class ClassCancellationChoiceService {
         var occupied=enrollments.findByStudentId(student).stream().filter(ClassCancellationChoiceService::live)
                 .map(StudentClass::getClassId).collect(java.util.stream.Collectors.toSet());
         return classes.findByPartnerIdWithTeacher(child.getRootTenantId()).stream()
+                .filter(c -> child.getBranchId()==null || Objects.equals(c.getPartnerId(),child.getBranchId()))
                 .filter(c -> c.isAcceptingEnrollments() && !c.getId().equals(clazz)
                         && source.getCourseId().equals(c.getCourseId()) && !occupied.contains(c.getId()))
                 .map(c -> new ClassOption(c.getId(),c.getClassName(),c.getTeacher()==null?null:c.getTeacher().getFullName(),
@@ -128,7 +147,7 @@ public class ClassCancellationChoiceService {
                         || !Objects.equals(prior.getQuoteHash(),hash)) {
                     throw new BusinessException("CANCELLATION_CHOICE_EXISTS","A different guardian choice is already recorded.");
                 }
-                return view(prior,child.getFullName());
+                return view(prior,child.getFullName(),false);
             }
             requirePending(clazz,child.getRootTenantId());
             var quote=quote(student,clazz,option,destination,child.getRootTenantId(),true);
@@ -142,7 +161,7 @@ public class ClassCancellationChoiceService {
                         child.getRootTenantId(),user.getId(),row.getId());
                 row.setTransferId(moved.transferId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
             }
-            return view(row,child.getFullName());
+            return view(row,child.getFullName(),false);
         });
         finalizeAfterSettlement(decision);
         return decision;
@@ -164,7 +183,7 @@ public class ClassCancellationChoiceService {
             finance.assertCanConfirmPayments(user);
             // No second refund is performed or recorded on replay, including after final class closure.
             if (row.getResolvedAt()!=null) {
-                var recorded=view(row,studentName(student));
+                var recorded=view(row,studentName(student),true);
                 if (recorded.refundReference()==null) {
                     throw new BusinessException("REFUND_EVIDENCE_REVIEW_REQUIRED","The recorded refund has no matching evidence. Reconcile it before replaying.");
                 }
@@ -177,7 +196,7 @@ public class ClassCancellationChoiceService {
             if (!Objects.equals(row.getQuoteHash(),quote.quoteHash())) throw new BusinessException("CANCELLATION_QUOTE_CHANGED","Reconcile session changes before recording the agreed refund.");
             var refund=exits.refundForCenterCancellation(student,clazz,ctx.rootId(),user.getId(),reference,row.getId(),row.getAmount(),row.getSessions());
             row.setExitId(refund.exitId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
-            return view(row,studentName(student));
+            return view(row,studentName(student),true);
         });
         finalizeAfterSettlement(decision);
         return decision;
@@ -227,21 +246,53 @@ public class ClassCancellationChoiceService {
     private String studentName(Integer studentId) {
         return students.findById(studentId).map(Student::getFullName).orElse(null);
     }
-    private Decision view(ClassCancellationChoice row,String studentName) {
+    private Decision view(ClassCancellationChoice row,String studentName,boolean includeInternalIds) {
+        Set<Integer> ids=new TreeSet<>(List.of(row.getClassId()));
+        if (row.getDestinationClassId()!=null) ids.add(row.getDestinationClassId());
+        Map<Integer,String> classNames=classNames(ids,row.getRootTenantId(),null);
+        Map<Integer,EnrollmentExit> refundMap=row.getExitId()==null?Map.of():exitRecords.findById(row.getExitId())
+                .map(exit -> Map.of(exit.getId(),exit)).orElse(Map.of());
+        return view(row,studentName,includeInternalIds,classNames,refundMap);
+    }
+
+    private Decision view(ClassCancellationChoice row,String studentName,boolean includeInternalIds,
+                          Map<Integer,String> classNames,Map<Integer,EnrollmentExit> refunds) {
         EnrollmentExit refund = null;
         if (row.getChoice()==Option.REFUND && row.getExitId()!=null) {
-            refund=exitRecords.findById(row.getExitId())
-                    .filter(exit -> Objects.equals(exit.getCancellationChoiceId(),row.getId())
-                            && Objects.equals(exit.getStudentId(),row.getStudentId())
-                            && Objects.equals(exit.getClassId(),row.getClassId())
-                            && exit.getOutcome()==ExitOutcome.REFUNDED_OUTSIDE)
-                    .orElse(null);
+            refund=refunds.get(row.getExitId());
+            if (refund!=null && !(Objects.equals(refund.getCancellationChoiceId(),row.getId())
+                    && Objects.equals(refund.getStudentId(),row.getStudentId())
+                    && Objects.equals(refund.getClassId(),row.getClassId())
+                    && refund.getOutcome()==ExitOutcome.REFUNDED_OUTSIDE)) refund=null;
         }
         return new Decision(row.getId(),row.getStudentId(),row.getClassId(),row.getChoice(),row.getDestinationClassId(),
                 row.getSessions(),row.getAmount(),row.getCurrencyCode(),row.getChosenAt(),row.getResolvedAt()!=null,row.getTransferId(),row.getExitId(),
-                changes.classInScope(row.getClassId(),row.getRootTenantId(),null).getClassName(),
-                row.getDestinationClassId()==null?null:changes.classInScope(row.getDestinationClassId(),row.getRootTenantId(),null).getClassName(),
-                studentName,row.getGuardianUserId(),row.getResolvedAt(),refund==null?null:refund.getExternalRef(),
-                refund==null?null:refund.getActorUserId());
+                classNames.get(row.getClassId()),
+                row.getDestinationClassId()==null?null:classNames.get(row.getDestinationClassId()),
+                studentName,includeInternalIds?row.getGuardianUserId():null,row.getResolvedAt(),
+                refund==null?null:refund.getExternalRef(),
+                includeInternalIds&&refund!=null?refund.getActorUserId():null);
+    }
+
+    private Map<Integer,String> classNames(Set<Integer> ids,Integer root,Integer branch) {
+        Map<Integer,String> names=new HashMap<>();
+        for (Integer id : ids) {
+            if (id==null) continue;
+            try {
+                names.put(id,changes.classInScope(id,root,branch).getClassName());
+            } catch (ResourceNotFoundException ignored) {
+                // A destination outside the caller's branch stays unnamed instead of failing the whole
+                // list (P5-7); the id itself already came from the scoped choice row.
+            }
+        }
+        return names;
+    }
+
+    private Map<Integer,EnrollmentExit> refunds(java.util.Collection<ClassCancellationChoice> rows) {
+        List<Integer> ids=rows.stream().map(ClassCancellationChoice::getExitId).filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<Integer,EnrollmentExit> result=new HashMap<>();
+        exitRecords.findAllById(ids).forEach(exit -> result.put(exit.getId(),exit));
+        return result;
     }
 }

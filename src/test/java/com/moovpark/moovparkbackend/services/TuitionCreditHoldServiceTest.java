@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.repositories.TuitionCreditEntryRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,7 +67,12 @@ class TuitionCreditHoldServiceTest {
         assertThat(service.reserve(intent,charge,student,new BigDecimal("30.00"),requestHash,99).portions())
                 .containsExactly(new TuitionCreditHoldService.Portion(10,new BigDecimal("25.00")),
                         new TuitionCreditHoldService.Portion(11,new BigDecimal("5.00")));
-        verify(jdbc,times(3)).update(anyString(),any(Object[].class));
+        ArgumentCaptor<Object[]> args=ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc,times(3)).update(anyString(),args.capture());
+        // The returned hold is stubbed, so assert the rows actually written: spending must not be
+        // subtracted twice from the first issuance (P1-9).
+        assertThat(args.getAllValues().get(1)).containsExactly(50L,10,new BigDecimal("25.00"));
+        assertThat(args.getAllValues().get(2)).containsExactly(50L,11,new BigDecimal("5.00"));
     }
 
     @Test void exactReplayReturnsStoredHoldWithoutAllocatingAgain() {
@@ -91,7 +97,7 @@ class TuitionCreditHoldServiceTest {
         doReturn(Map.of(10,new BigDecimal("10.00"))).when(service).activeHeldByCreditEntry(1,3,"USD");
         doReturn(null).when(service).current(50L);
         assertThatThrownBy(() -> service.reserve(intent,charge,student,new BigDecimal("30.00"),"d".repeat(64),99))
-                .hasMessage("There is not enough unheld tuition credit.");
+                .hasMessage("There is not enough tuition credit in this currency to pay the entire charge.");
         verify(jdbc,never()).update(anyString(),any(Object[].class));
     }
 

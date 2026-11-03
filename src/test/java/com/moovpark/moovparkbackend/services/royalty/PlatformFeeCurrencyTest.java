@@ -69,15 +69,18 @@ class PlatformFeeCurrencyTest {
     @ValueSource(strings = {" "})
     void unknownInvoiceCurrencyDoesNotBecomeCountryCurrency(String currency) {
         invoice(currency, "0");
-        assertThat(calculator.computeForPartner(1, FROM, TO).getFirst().currency()).isEqualTo(currency);
-        review(() -> calculator.computeAll(FROM, TO));
+        assertThat(calculator.computeForPartner(1, FROM, TO)).allSatisfy(a -> {
+            assertThat(a.currency()).isNull();
+            assertThat(a.reviewRequired()).isTrue();
+        });
+        assertReview(calculator.computeAll(FROM, TO));
     }
 
     @Test
     void mixedNetZeroHistoryCannotBypassRootGuard() {
         when(invoices.findConfirmedInRange(anyList(), any(), eq(FROM), eq(TO))).thenReturn(List.of(
                 receipt("USD", "100"), receipt("USD", "-100"), receipt("VND", "0")));
-        review(() -> calculator.computeAll(FROM, TO));
+        assertReview(calculator.computeAll(FROM, TO));
     }
 
     @Test
@@ -91,8 +94,9 @@ class PlatformFeeCurrencyTest {
             assertThat(a.base()).isEqualByComparingTo("70");
             assertThat(a.fee()).isEqualByComparingTo("3.5");
             assertThat(a.isKey()).isTrue();
+            assertThat(a.reviewRequired()).isTrue();
         });
-        review(() -> calculator.computeAll(FROM, TO));
+        assertReview(calculator.computeAll(FROM, TO));
     }
 
     @Test
@@ -108,17 +112,16 @@ class PlatformFeeCurrencyTest {
     void paidKeyWithoutCurrencyStillBlocksEvenNextToFreeKey() {
         when(keys.findForRevenueByPartnerIds(List.of(2, 1), FROM, TO)).thenReturn(List.of(
                 freeKey(null), key(MoovPassSource.STANDALONE_PURCHASE, null)));
-        review(() -> calculator.computeAll(FROM, TO));
+        assertReview(calculator.computeAll(FROM, TO));
     }
 
     @Test
-    void reviewErrorNamesTheComplexThatNeedsReconciling() {
+    void reviewFlagNamesTheComplexThatNeedsReconciling() {
         invoice(null, "10");
-        assertThatThrownBy(() -> calculator.computeAll(FROM, TO))
-                .isInstanceOfSatisfying(BusinessException.class, error -> {
-                    assertThat(error.getErrorCode()).isEqualTo("ROYALTY_CURRENCY_REVIEW_REQUIRED");
-                    assertThat(error.getMessage()).contains("Complex #1");
-                });
+        assertThat(calculator.computeAll(FROM, TO)).isNotEmpty().allSatisfy(a -> {
+            assertThat(a.complexId()).isEqualTo(1);
+            assertThat(a.reviewRequired()).isTrue();
+        });
     }
 
     @Test
@@ -161,8 +164,10 @@ class PlatformFeeCurrencyTest {
                 .issuePrice(BigDecimal.ZERO).issueCurrencyCode(currency).generatedAt(AT).build();
     }
 
-    private void review(org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
-        assertThatThrownBy(action).isInstanceOfSatisfying(BusinessException.class,
-                error -> assertThat(error.getErrorCode()).isEqualTo("ROYALTY_CURRENCY_REVIEW_REQUIRED"));
+    private void assertReview(List<PlatformFeeCalculator.FeeAccrual> accruals) {
+        assertThat(accruals).isNotEmpty().allSatisfy(a -> {
+            assertThat(a.reviewRequired()).isTrue();
+            assertThat(a.currency()).isNull();
+        });
     }
 }

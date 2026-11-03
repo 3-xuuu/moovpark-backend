@@ -193,10 +193,10 @@ class EnrollmentChangeIT extends RoleAuditTestSupport {
         enrollment.withdraw("left");
         studentClassRepository.save(enrollment);
         ClassEntity ok = classWith(root, 5);
-        // Since A5-04 an inactive source is a coded business error (400), no longer a conflict (409).
+        // A5-04 changed an inactive source to a conflict (409); the old test still expected 400.
         var last = postAs("/api/partner/enrollments/transfer", base + ok.getId() + "}", owner);
-        assertThat(last.getResponse().getStatus()).isEqualTo(400);
-        assertThat(last.getResponse().getContentAsString()).contains("TRANSFER_SOURCE_INACTIVE");
+        assertThat(last.getResponse().getStatus()).isEqualTo(409);
+        assertThat(last.getResponse().getContentAsString()).contains("Only active enrollments can transfer");
     }
 
     @Test

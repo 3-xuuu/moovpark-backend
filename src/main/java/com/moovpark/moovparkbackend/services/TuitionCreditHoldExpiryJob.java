@@ -9,10 +9,10 @@ import org.springframework.stereotype.Component;
 /**
  * Releases tuition-credit holds whose payment intent has expired.
  *
- * <p>WHY a sweep when expiry is already enforced lazily? {@code activeHeldByCreditEntry} already ignores
- * expired rows and {@code consume} releases them on a late webhook, so no money is at risk without this job.
- * The sweep exists so the table does not accumulate ACTIVE rows that are no longer reserving anything, and so
- * accounting can tell "released because the checkout expired" from "never used".</p>
+ * <p>The 30-minute intent TTL is a dedupe window, not the vendor link's real deadline. A hold therefore keeps
+ * reserving credit while its intent is PENDING; the sweep releases a PENDING hold only after a 24-hour grace,
+ * or immediately when the intent is CANCELLED/PAID. Releasing at the TTL used to lose the reservation on a
+ * late webhook: the parent paid, but the credit was already free for another checkout.</p>
  *
  * <p>It does NOT cancel the intent: an expired link may still be paid at the gateway, and the webhook must
  * reach the applier to record an unapplied payment instead of silently dropping the money.</p>

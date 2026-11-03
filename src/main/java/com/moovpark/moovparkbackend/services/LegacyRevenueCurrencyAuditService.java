@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -12,11 +13,12 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Read-only evidence view for V114. It never assigns a currency or updates a
- * ledger row; the controlled SQL script remains the only mutation path.
+ * Audit view for V114 plus the controlled review write. The write applies one evidenced currency to the
+ * root's unknown-currency rows; it never guesses or changes an already classified row (P3-8).
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class LegacyRevenueCurrencyAuditService {
     private final JdbcTemplate jdbc;
 
@@ -46,22 +48,26 @@ public class LegacyRevenueCurrencyAuditService {
             throw new BusinessException("LEGACY_CURRENCY_ACTOR_REQUIRED", "An authenticated reviewer is required.");
         }
         Audit before = audit(rootId);
-        if (before.review() != null) {
-            throw new BusinessException("LEGACY_CURRENCY_REVIEW_EXISTS", "This root already has an immutable currency review.");
-        }
         if (before.pendingRows() == 0) {
             throw new BusinessException("LEGACY_CURRENCY_REVIEW_NOT_APPLICABLE", "This root has no unknown-currency revenue rows.");
         }
         try {
+            // A previous review may have switched constraints to IMMEDIATE in this transaction. Defer again so
+            // the V114 trigger checks after the NULL rows are updated, not right after this INSERT (P3-5).
+            jdbc.execute("SET CONSTRAINTS ALL DEFERRED");
             jdbc.update("INSERT INTO legacy_revenue_currency_reviews(root_id,currency_code,evidence_ref,actor_user_id) VALUES (?,?,?,?)",
                     rootId, currency, evidence.trim(), actorUserId);
             jdbc.update("UPDATE revenue_ledger SET currency_code=? WHERE complex_id=? AND currency_code IS NULL AND reverses_entry_id IS NULL",
                     currency, rootId);
             jdbc.update("UPDATE revenue_ledger SET currency_code=? WHERE complex_id=? AND currency_code IS NULL AND reverses_entry_id IS NOT NULL",
                     currency, rootId);
+            // V114 uses DEFERRABLE INITIALLY DEFERRED triggers. Force them now so a rejection happens
+            // inside this catch block instead of after return, where it became a raw 500 (P3-7).
+            jdbc.execute("SET CONSTRAINTS ALL IMMEDIATE");
         } catch (DataAccessException failure) {
+            log.warn("Legacy currency review rejected root={} currency={}: {}", rootId, currency, failure.getMessage());
             throw new BusinessException("LEGACY_CURRENCY_REVIEW_REJECTED",
-                    "The database rejected this currency review: " + failure.getMostSpecificCause().getMessage());
+                    "The database rejected this currency review. Check the evidence and retry.");
         }
         return audit(rootId);
     }
@@ -81,6 +87,7 @@ public class LegacyRevenueCurrencyAuditService {
                 SELECT currency_code, evidence_ref, actor_user_id, created_at
                   FROM legacy_revenue_currency_reviews
                  WHERE root_id = ?
+                 ORDER BY created_at DESC, id DESC
                 """, (rs, rowNum) -> new Review(rs.getString(1), rs.getString(2),
                 (Integer) rs.getObject(3), rs.getTimestamp(4).toLocalDateTime()), rootId)
                 .stream().findFirst().orElse(null);

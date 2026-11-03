@@ -171,7 +171,7 @@ class RevenueLedgerServiceImplTest {
         var selfOperated = Partner.builder().type(PartnerType.PARTNER).parentId(ROOT_ID)
                 .operatedBy(OperatedBy.ROOT).name("Root zone").build();
         selfOperated.setId(3);
-        when(ledgerRepository.custodyByBranchComplex(any(), any(), any(), any())).thenReturn(List.of(
+        when(ledgerRepository.custodyByBranchComplex(any(), any(), any(), any(), any())).thenReturn(List.of(
                 new Object[]{BRANCH_ID, ROOT_ID, new BigDecimal("25"), 0L},
                 new Object[]{3, ROOT_ID, BigDecimal.ZERO, 1L}));
         when(partnerRepository.findAllById(any())).thenReturn(List.of(branch, selfOperated));

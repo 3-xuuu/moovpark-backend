@@ -45,7 +45,7 @@ public interface KpiTargetRepository extends JpaRepository<KpiTarget, Integer> {
               AND t.period = :period
               AND t.metric = :metric
               AND (t.currencyCode = :currencyCode OR t.currencyCode IS NULL)
-            ORDER BY t.currencyCode DESC, t.id DESC
+            ORDER BY CASE WHEN t.currencyCode IS NULL THEN 1 ELSE 0 END, t.currencyCode DESC, t.id DESC
             """)
     List<KpiTarget> findTargetCandidates(
             @Param("partnerId") Integer partnerId,

@@ -182,6 +182,7 @@ class RevenueLedgerSchemaIT {
         // Custody LOẠI dòng đảo: huỷ không làm tiền rời két của nơi đang giữ.
         var custody = ledgerRepository.custodyByBranchComplex(root,
                 java.util.Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::isReversal).toList(),
+                com.moovpark.moovparkbackend.services.impl.RevenueLedgerServiceImpl.CASH_SOURCES,
                 from, to);
         assertThat(custody).singleElement().satisfies(row ->
                 assertThat((BigDecimal) row[2]).isEqualByComparingTo("1000"));

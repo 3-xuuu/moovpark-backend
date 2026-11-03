@@ -270,7 +270,7 @@ class LegacyTuitionCreditIT extends RoleAuditTestSupport {
         assertThat(wallets.findById(f.wallet().getId()).orElseThrow().getPaidBalance()).isEqualTo(60);
     }
 
-    @Test void allocationCorrectionRejectsWalletAfterCreditReceipt() throws Exception {
+    @Test void disputeIsRefusedAfterCreditReceiptSoTheWalletCannotFreeze() throws Exception {
         var mixed=mixedDebit();var f=mixed.original();var admin=user("correction-receipt-admin",UserRole.SYSTEM_ADMIN);
         var review=allocation(mixed);
         allocationService.review(f.root().getId(),f.topup().getId(),review,admin.getId());
@@ -278,18 +278,11 @@ class LegacyTuitionCreditIT extends RoleAuditTestSupport {
         service.migrate(f.root().getId(),f.topup().getId(),ready.quoteHash(),admin.getId());
         String dispute="{\"debitLedgerId\":"+mixed.debit().getId()
                 +",\"evidenceRef\":\"archive/dispute-after-receipt\",\"reason\":\"Wrong source\"}";
-        var disputed=mockMvc.perform(post(path(f)+"/allocation-disputes").header("Authorization",bearer(admin))
+        var refused=mockMvc.perform(post(path(f)+"/allocation-disputes").header("Authorization",bearer(admin))
                 .contentType(MediaType.APPLICATION_JSON).content(dispute)).andReturn();
-        assertThat(disputed.getResponse().getStatus()).as(body(disputed)).isEqualTo(200);
-        String correction="{\"reviewHash\":\""+service.pointHistory(f.root().getId(),f.topup().getId()).reviewHash()
-                +"\",\"evidenceRef\":\"archive/replacement\",\"reason\":\"Verified replacement\",\"portions\":["
-                +"{\"topupId\":"+f.topup().getId()+",\"points\":40},"
-                +"{\"topupId\":"+mixed.cash().getId()+",\"points\":40}]}";
-        var blocked=mockMvc.perform(post(path(f)+"/allocation-corrections").header("Authorization",bearer(admin))
-                .contentType(MediaType.APPLICATION_JSON).content(correction)).andReturn();
-        assertThat(blocked.getResponse().getStatus()).as(body(blocked)).isEqualTo(400);
-        assertThat(body(blocked)).contains("ALLOCATION_CORRECTION_REQUIRES_COMPENSATION");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM legacy_point_allocation_corrections WHERE wallet_id=?",
+        assertThat(refused.getResponse().getStatus()).as(body(refused)).isEqualTo(400);
+        assertThat(body(refused)).contains("ALLOCATION_DISPUTE_REQUIRES_COMPENSATION");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM legacy_point_allocation_disputes WHERE wallet_id=?",
                 Integer.class,f.wallet().getId())).isZero();
     }
     @Test void ownerCannotAttestAllocation() throws Exception {

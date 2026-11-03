@@ -54,18 +54,32 @@ public class LegacyPointAllocationService {
                 throw invalid("INVALID_ALLOCATION_EVIDENCE");
             }
         }
+        var correction=corrections.current(wallet.getId());
         var existing=stored.stream().filter(r -> r.getDebitLedgerId().equals(request.debitLedgerId())).toList();
         if(!existing.isEmpty()) {
-            if(existing.size()!=proposed.size() || existing.stream().anyMatch(r -> !Objects.equals(proposed.get(r.getSourceTopupId()),r.getPoints())
-                    || !r.getEvidenceRef().equals(request.evidenceRef().strip()))) throw invalid("ALLOCATION_ALREADY_REVIEWED");
-            return snapshot(wallet,ledger,stored,corrections.current(wallet.getId()));
+            // A correction replaces the disputed allocation. Compare a retry with the effective rows,
+            // otherwise the original stored review rejects the corrected evidence forever (P4-1).
+            Map<Integer,Integer> effective=correction!=null && Objects.equals(correction.debitLedgerId(),request.debitLedgerId())
+                    ? correction.portions().stream().collect(java.util.stream.Collectors.toMap(
+                            LegacyPointAllocationCorrectionService.Portion::topupId,
+                            LegacyPointAllocationCorrectionService.Portion::points))
+                    : existing.stream().collect(java.util.stream.Collectors.toMap(
+                            LegacyPointAllocationReview::getSourceTopupId,
+                            LegacyPointAllocationReview::getPoints));
+            boolean sameEvidence=correction!=null && Objects.equals(correction.debitLedgerId(),request.debitLedgerId())
+                    ? correction.evidenceRef().equals(request.evidenceRef().strip())
+                    : existing.stream().allMatch(r -> r.getEvidenceRef().equals(request.evidenceRef().strip()));
+            if(!effective.equals(proposed) || !sameEvidence) throw invalid("ALLOCATION_ALREADY_REVIEWED");
+            return snapshot(wallet,ledger,stored,correction);
         }
         if(disputes.isDisputed(wallet.getId())) throw invalid("LEGACY_CREDIT_DISPUTED");
-        var before=snapshot(wallet,ledger,stored,corrections.current(wallet.getId()));
+        var before=snapshot(wallet,ledger,stored,correction);
         if(!before.reviewHash().equals(request.reviewHash())) throw invalid("ALLOCATION_SNAPSHOT_CHANGED");
         if(!"POINT_LOT_ALLOCATION_REQUIRED".equals(before.accounting().reason())
                 || !Objects.equals(before.accounting().entryId(),request.debitLedgerId())) throw invalid("REVIEW_FIRST_AMBIGUOUS_DEBIT");
-        var allocation=allocations(stored);
+        // Replay must see the corrected allocation for an already-disputed debit; using the original
+        // stored rows validated the new immutable review against stale evidence (P4-1).
+        var allocation=LegacyPointAllocationCorrectionService.effectiveAllocations(stored,correction);
         allocation.put(request.debitLedgerId(),Map.copyOf(proposed));
         var after=LegacyPaidPointAccounting.replay(wallet,ledger,allocation);
         if(!after.complete() && !("POINT_LOT_ALLOCATION_REQUIRED".equals(after.reason()) && after.entryId()>request.debitLedgerId())) {

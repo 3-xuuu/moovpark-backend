@@ -59,7 +59,16 @@ public class TuitionPaymentApplyDispatcher {
             log.error("TuitionPaymentApplyDispatcher: no applier registered for sourceType={}", sourceType);
             return false;
         }
-        boolean applied = applier.applyOnlinePayment(intentId, paidAmount, transactionId, provider);
+        boolean applied;
+        try {
+            applied = applier.applyOnlinePayment(intentId, paidAmount, transactionId, provider);
+        } catch (RuntimeException failure) {
+            // The applier transaction has rolled back. The gateway has already captured the money, so it
+            // must reach accounting instead of only the error log; the webhook still returns 200 (P1-3).
+            log.error("TuitionPaymentApplyDispatcher: applier failed for intent={}, txn={}", intentId, transactionId, failure);
+            recordUnapplied(intentId, paidAmount, transactionId, provider);
+            return false;
+        }
         if (!applied) {
             recordUnapplied(intentId, paidAmount, transactionId, provider);
         }

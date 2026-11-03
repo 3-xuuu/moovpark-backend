@@ -120,7 +120,9 @@ public final class RevenueResponses {
             BigDecimal collected,
             BigDecimal heldByBranch,
             BigDecimal heldByRoot,
-            BigDecimal unknown
+            BigDecimal unknown,
+            /** Unclassified cash rows exist in this period; the page still renders but must be reconciled. */
+            boolean reviewRequired
     ) {}
 
     /**

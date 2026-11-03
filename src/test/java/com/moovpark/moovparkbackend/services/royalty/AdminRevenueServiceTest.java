@@ -117,6 +117,23 @@ class AdminRevenueServiceTest {
         assertThat(net.netIncome()).isEqualByComparingTo(new BigDecimal("96.15"));
     }
 
+    @Test
+    void reviewRequiredAccrualWithUnknownCurrencyStillRendersTheReport() {
+        when(feeCalculator.computeAll(any(), any())).thenReturn(List.of(
+                new FeeAccrual(LocalDate.of(2026, 7, 15), null, 1, "Complex A", "COMPLEX",
+                        new BigDecimal("3.00"), new BigDecimal("0.05"), new BigDecimal("0.15"), false, false, true)));
+
+        AdminRevenueReport report = service.build(FROM, TO);
+
+        assertThat(report.complexes()).singleElement().satisfies(row -> {
+            assertThat(row.reviewRequired()).isTrue();
+            assertThat(row.currency()).isNull();
+        });
+        // A null currency must not be put into a TreeMap or a currency total.
+        assertThat(report.daily()).isEmpty();
+        assertThat(report.net()).isEmpty();
+    }
+
     // ─────────────────── Quy tắc nghiệp vụ ───────────────────
 
     @Test

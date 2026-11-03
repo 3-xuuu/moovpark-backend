@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.services.TuitionInstallmentService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
@@ -33,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+@TestPropertySource(properties = "app.tuition-installments.enabled=true")
 class TuitionInstallmentCollectionIT extends RoleAuditTestSupport {
     private static final ObjectMapper JSON = new ObjectMapper();
 

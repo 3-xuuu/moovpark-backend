@@ -125,7 +125,9 @@ public final class SettlementResponses {
             String currencyCode,
             LocalDateTime closedAt,
             LocalDateTime collectedAt,
-            String proofUrl
+            String proofUrl,
+            /** Fee sources need currency reconciliation; the number is visible but not final evidence. */
+            boolean reviewRequired
     ) {}
 
     /** Tab "Với MoovPark": kỳ đang xem + lịch sử các kỳ đã mở (mới nhất trước). */

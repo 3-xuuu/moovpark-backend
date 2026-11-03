@@ -28,6 +28,7 @@ public class TuitionCreditPaymentService {
     private final BankAccountService banks;
     private final InvoiceRepository invoices;
     private final TuitionCreditHoldService holds;
+    private final RegistrationPaymentCleanup paymentCleanup;
 
     public record Result(Integer chargeId,Integer invoiceId,String status) {}
     /** What staff may pay with credit for one registration: the DUE charge and the student's balance in its currency. */
@@ -57,6 +58,9 @@ public class TuitionCreditPaymentService {
                     invoice.getAmount().subtract(invoice.getTuitionCreditAmount()),charge.getCurrencyCode());
         }
         if (charge.getStatus()!=TuitionChargeStatus.DUE) throw new BusinessException("TUITION_CHARGE_NOT_DUE","Only a due tuition charge can use credit.");
+        // A pending online link for THIS charge must not block the counter. Cancel it before checking
+        // availability so its hold is released in the same transaction (P1-6).
+        paymentCleanup.cancelPendingIntentsForCharge(chargeId);
         BankAccount snapshot=null;
         String reference=reference(request);
         if (request.paymentMethod()==InvoicePaymentMethod.BANK_TRANSFER) {
@@ -92,7 +96,7 @@ public class TuitionCreditPaymentService {
             throw new BusinessException("TUITION_PAYMENT_EVIDENCE_INVALID","Cash receipts do not use a receiving bank account.");
     }
 
-    private static boolean validMoney(BigDecimal amount,String currency) {
+    static boolean validMoney(BigDecimal amount,String currency) {
         return amount!=null && currency!=null && amount.signum()>0 && amount.precision()-amount.scale()<=16
                 && EnrollmentExitPolicy.roundMoney(amount,currency).compareTo(amount)==0;
     }
@@ -123,8 +127,10 @@ public class TuitionCreditPaymentService {
         for (var entry:credits.findByRootTenantIdAndStudentIdOrderByIdAsc(student.getRootTenantId(),student.getId())) {
             if (Objects.equals(entry.getCurrencyCode(),charge.getCurrencyCode())) available=available.add(entry.getAmount());
         }
-        // A pending online checkout has already reserved part of this credit.
-        for (var reserved:holds.activeHeldByCreditEntry(student.getRootTenantId(),student.getId(),charge.getCurrencyCode()).values())
+        // A pending online checkout reserves credit, but a counter payment cancels that checkout first,
+        // so its hold on this charge must not reduce the quote (P1-6).
+        for (var reserved:holds.activeHeldByCreditEntryExcludingCharge(student.getRootTenantId(),student.getId(),
+                charge.getCurrencyCode(),charge.getId()).values())
             available=available.subtract(reserved);
         return new Quote(charge.getId(),student.getId(),charge.getTotalAmount(),charge.getCurrencyCode(),available);
     }
@@ -145,6 +151,7 @@ public class TuitionCreditPaymentService {
         }
         if (charge.getStatus()==TuitionChargeStatus.PAID) return new Result(chargeId,charge.getInvoiceId(),"PAID");
         if (charge.getStatus()!=TuitionChargeStatus.DUE) throw new BusinessException("TUITION_CHARGE_NOT_DUE","Only a due tuition charge can use credit.");
+        paymentCleanup.cancelPendingIntentsForCharge(chargeId);
         applyCredit(charge,student,charge.getTotalAmount(),actor);
         var invoice=registrations.confirmChargePaymentCredit(charge,actor.getId())
                 .orElseThrow(() -> new BusinessException("TUITION_REGISTRATION_NOT_PAYABLE","The registration is no longer awaiting payment."));

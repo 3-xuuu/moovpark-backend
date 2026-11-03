@@ -59,11 +59,9 @@ public class StaffCostRatioMetricProvider implements BranchMetricProvider {
 
     /** Shared with the staff-cost trend so the matrix and the trend stop on exactly the same evidence. */
     public static void requireCurrency(java.util.List<Object[]> currencies, String expected) {
-        if (currencies.size() > 1 || !currencies.isEmpty()
-                && (currencies.get(0)[0] == null || !currencies.get(0)[0].equals(expected))) {
-            throw new BusinessException("EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED",
-                    "Staff cost ratio sources contain mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
-        }
+        com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireSingle(currencies, expected,
+                "EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED",
+                "Staff cost ratio sources contain mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
     }
 
     private static BigDecimal percent(BigDecimal cost, BigDecimal revenue) {

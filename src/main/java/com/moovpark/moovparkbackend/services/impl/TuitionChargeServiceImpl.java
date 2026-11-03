@@ -40,7 +40,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -91,6 +93,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final com.moovpark.moovparkbackend.services.TenantClock clock;
     private final com.moovpark.moovparkbackend.services.CohortProration cohortProration;
     private final TuitionCreditHoldService tuitionCreditHolds;
+    private final PlatformTransactionManager transactions;
 
     /** Người giám hộ phụ (A9-02); null trong unit test dựng tay. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -299,9 +302,42 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     }
 
     @Override
-    @Transactional
     public PaymentIntentResponse createMixedPaymentIntentForParent(Integer chargeId,Integer parentId,
                                                                     Integer actorUserId,OnlineMixedRequest request) {
+        // WHY two transactions: createCheckout is network I/O. Holding the charge and credit-account locks
+        // while the gateway is slow blocks every credit operation of the student (P1-7).
+        PreparedMixedCheckout prepared=new TransactionTemplate(transactions).execute(status ->
+                prepareMixedCheckout(chargeId,parentId,actorUserId,request));
+        if(prepared.reused())
+            return new PaymentIntentResponse(prepared.intentId(),prepared.checkoutUrl(),null);
+
+        com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult checkout;
+        try {
+            checkout = prepared.resolved().gateway().createCheckout(TuitionCheckoutRequest.builder()
+                            .orderCode(prepared.intentId()).amount(prepared.remainder()).currency(prepared.currencyCode())
+                            .description("Hoc phi").returnUrl(payOsReturnUrl).cancelUrl(payOsCancelUrl).build(),
+                    prepared.resolved().credentials());
+        } catch (RuntimeException failure) {
+            // Gateway rejected the link: release the hold now instead of leaving it ACTIVE until the sweep.
+            cancelPreparedCheckout(prepared.intentId(),prepared.resolved(),null);
+            throw failure;
+        }
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                TuitionPaymentIntent intent=tuitionPaymentIntentRepository.findById(prepared.intentId()).orElseThrow();
+                intent.setCheckoutUrl(checkout.checkoutUrl());
+                intent.setPaymentLinkId(checkout.paymentLinkId());
+                tuitionPaymentIntentRepository.save(intent);
+            });
+        } catch (RuntimeException failure) {
+            cancelPreparedCheckout(prepared.intentId(),prepared.resolved(),checkout.paymentLinkId());
+            throw failure;
+        }
+        return new PaymentIntentResponse(prepared.intentId(),checkout.checkoutUrl(),checkout.qrCode());
+    }
+
+    private PreparedMixedCheckout prepareMixedCheckout(Integer chargeId,Integer parentId,Integer actorUserId,
+                                                        OnlineMixedRequest request) {
         TuitionCharge scoped=findOwnedCharge(chargeId,parentId);
         TuitionCharge charge=tuitionChargeRepository.findByIdForUpdate(scoped.getId()).orElseThrow();
         if(charge.getStatus()!=TuitionChargeStatus.DUE || request==null || request.creditAmount()==null
@@ -316,7 +352,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         if(existing.isPresent()) {
             var hold=tuitionCreditHolds.current(existing.get().getId());
             if(hold!=null && hold.requestHash().equals(requestHash))
-                return new PaymentIntentResponse(existing.get().getId(),existing.get().getCheckoutUrl(),null);
+                return new PreparedMixedCheckout(existing.get().getId(),existing.get().getCheckoutUrl(),null,null,null,true);
             throw new BusinessException("TUITION_ONLINE_CREDIT_HOLD_MISMATCH","A different pending checkout already exists.");
         }
         var student=studentRepository.findById(charge.getStudentId())
@@ -331,14 +367,35 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                 .currencyCode(charge.getCurrencyCode()).sessions(charge.getSessions())
                 .expiresAt(LocalDateTime.now().plusMinutes(intentTtlMinutes)).createdBy(actorUserId).build());
         tuitionCreditHolds.reserve(intent,charge,student,request.creditAmount(),requestHash,actorUserId);
-        var checkout=resolved.gateway().createCheckout(TuitionCheckoutRequest.builder().orderCode(intent.getId())
-                .amount(remainder).currency(charge.getCurrencyCode()).description("Hoc phi")
-                .returnUrl(payOsReturnUrl).cancelUrl(payOsCancelUrl).build(),resolved.credentials());
-        intent.setCheckoutUrl(checkout.checkoutUrl());
-        intent.setPaymentLinkId(checkout.paymentLinkId());
-        tuitionPaymentIntentRepository.save(intent);
-        return new PaymentIntentResponse(intent.getId(),checkout.checkoutUrl(),checkout.qrCode());
+        return new PreparedMixedCheckout(intent.getId(),null,remainder,charge.getCurrencyCode(),resolved,false);
     }
+
+    private void cancelPreparedCheckout(Long intentId,
+            com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver.Resolved resolved,
+            String paymentLinkId) {
+        try {
+            resolved.gateway().cancelCheckout(String.valueOf(intentId),paymentLinkId,resolved.credentials());
+        } catch (Exception ex) {
+            log.warn("Could not cancel orphan mixed checkout intent={}: {}",intentId,ex.getMessage());
+        }
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                tuitionCreditHolds.release(intentId);
+                tuitionPaymentIntentRepository.findById(intentId).ifPresent(intent -> {
+                    if(intent.getStatus()==TuitionPaymentIntentStatus.PENDING) {
+                        intent.setStatus(TuitionPaymentIntentStatus.CANCELLED);
+                        tuitionPaymentIntentRepository.save(intent);
+                    }
+                });
+            });
+        } catch (Exception ex) {
+            log.error("Could not release failed mixed checkout intent={}: {}",intentId,ex.getMessage());
+        }
+    }
+
+    private record PreparedMixedCheckout(Long intentId,String checkoutUrl,BigDecimal remainder,String currencyCode,
+                                         com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver.Resolved resolved,
+                                         boolean reused) {}
 
     private static String onlineHoldHash(Integer chargeId,Integer parentId,BigDecimal creditAmount) {
         String value=chargeId+"|"+parentId+"|"+creditAmount.stripTrailingZeros().toPlainString();
@@ -501,12 +558,14 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             }
             invoiceOpt=registrationService.confirmChargePaymentMixed(charge,hold.actorUserId(),
                     new RegistrationService.MixedCreditEvidence(hold.amount(),hold.requestHash(),method,
-                            // The receipt's collector must belong to the student tenant (V101/V120); the
-                            // gateway merchant can sit on another node, so the student's root holds the money.
-                            hold.rootTenantId(),null,transactionId,provider));
+                            // The gateway merchant owns the money. For a branch that keeps its own PayOS
+                            // account, custody must be that node, not always the student's root (P1-4).
+                            intent.getGatewayPartnerId()!=null?intent.getGatewayPartnerId():hold.rootTenantId(),
+                            null,transactionId,provider));
             if(invoiceOpt.isEmpty()) {
-                // Throw so @Transactional rolls the credit applications and the CONSUMED hold back.
-                // Returning false here would commit a credit debit with no invoice.
+                // Throw so the transaction rolls back the credit applications and CONSUMED hold. The
+                // dispatcher catches this, records the captured money as unapplied, and still returns
+                // 200 to the gateway (P1-3).
                 log.error("applyOnlinePayment: mixed invoice missing for charge {}, rolling back hold intent={}",
                         charge.getId(),intentId);
                 throw new BusinessException("TUITION_ONLINE_CREDIT_SETTLEMENT_FAILED",

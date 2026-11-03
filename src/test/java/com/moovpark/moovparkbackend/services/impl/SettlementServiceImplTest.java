@@ -98,7 +98,7 @@ class SettlementServiceImplTest {
         // Chi nhánh bán 10.000.000, hoa hồng đã ghi sổ 700.000; toàn bộ tiền vào STK root.
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, new BigDecimal("10000000"), new BigDecimal("700000"), 12L}));
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, ROOT_ID, new BigDecimal("10000000")}));
         branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"));
 
@@ -122,7 +122,7 @@ class SettlementServiceImplTest {
         // Chi nhánh có STK riêng: tiền nằm ở chi nhánh, root chỉ còn quyền thu hoa hồng.
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, new BigDecimal("10000000"), new BigDecimal("700000"), 12L}));
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, BRANCH_A, new BigDecimal("10000000")}));
         branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"));
 
@@ -141,7 +141,7 @@ class SettlementServiceImplTest {
         // số phải đối soát KHÔNG được nhảy theo, chỉ tỷ lệ hiển thị đổi.
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, new BigDecimal("10000000"), new BigDecimal("700000"), 12L}));
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.of());
         branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "20.00"));
 
         var row = service.getBranchSettlement(caller, PERIOD).branches().get(0);
@@ -157,7 +157,7 @@ class SettlementServiceImplTest {
         // B: dữ liệu trước V7 → có custody, chưa có dòng nào trong kỳ tính hoa hồng.
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, BigDecimal.ZERO, BigDecimal.ZERO, 2L}));
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_B, null, new BigDecimal("500000")}));
         branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"),
                 partner(BRANCH_B, PartnerType.PARTNER, ROOT_ID, "0"));
@@ -174,7 +174,7 @@ class SettlementServiceImplTest {
     void rootOwnSales_areReportedSeparately_andNeverGenerateCommission() {
         rootCaller();
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.of());
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.of());
         when(ledgerRepository.rootOwnSalesComplex(eq(ROOT_ID), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{null, new BigDecimal("4000000"), 5L},
                 new Object[]{null, new BigDecimal("1000000"), 2L}));
@@ -195,7 +195,7 @@ class SettlementServiceImplTest {
         when(callerContextService.resolve(caller)).thenReturn(context(BRANCH_A, false));
         when(ledgerRepository.settlementForBranch(eq(BRANCH_A), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{new BigDecimal("2000000"), new BigDecimal("140000"), 3L}));
-        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{ROOT_ID, new BigDecimal("2000000")}));
 
         var report = service.getBranchSettlement(caller, PERIOD);
@@ -214,7 +214,7 @@ class SettlementServiceImplTest {
         when(partnerRepository.findById(BRANCH_A)).thenReturn(Optional.of(branch));
         when(callerContextService.resolve(caller)).thenReturn(context(BRANCH_A, false));
         when(ledgerRepository.settlementForBranch(eq(BRANCH_A), any(), any())).thenReturn(List.of());
-        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any(), any())).thenReturn(List.of());
 
         var row = service.getBranchSettlement(caller, PERIOD).branches().get(0);
 
@@ -314,12 +314,12 @@ class SettlementServiceImplTest {
         rootCaller();
         when(ledgerRepository.settlementForBranch(eq(BRANCH_A), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{new BigDecimal("10000000"), new BigDecimal("700000"), 12L}));
-        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{ROOT_ID, new BigDecimal("10000000")}));
         Partner branch = partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00");
         when(partnerRepository.findById(BRANCH_A)).thenReturn(Optional.of(branch));
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.of());
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.of());
 
         service.closePeriod(caller, BRANCH_A, PERIOD);
 
@@ -341,12 +341,12 @@ class SettlementServiceImplTest {
         when(partnerRepository.findById(BRANCH_A)).thenReturn(Optional.of(branch));
         when(ledgerRepository.settlementForBranch(eq(BRANCH_A), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{new BigDecimal("100"), new BigDecimal("7"), 2L}));
-        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyZone(eq(BRANCH_A), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{ROOT_ID, new BigDecimal("40"), 0L},
                 new Object[]{BRANCH_A, new BigDecimal("20"), 0L},
                 new Object[]{null, new BigDecimal("10"), 0L}));
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.of());
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.of());
 
         service.closePeriod(caller, BRANCH_A, PERIOD);
 
@@ -374,7 +374,7 @@ class SettlementServiceImplTest {
         // không thì hai bên chuyển tiền theo một con số mà bảng không còn hiện.
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, new BigDecimal("99000000"), new BigDecimal("6930000"), 99L}));
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.of());
         branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"));
         when(settlementPeriodRepository.findAllByRootIdAndPeriod(ROOT_ID, PERIOD)).thenReturn(List.of(
                 closedPeriod(BRANCH_A, "10000000", "700000", "10000000", "9300000")));
@@ -393,7 +393,7 @@ class SettlementServiceImplTest {
                 partner(BRANCH_B, PartnerType.PARTNER, ROOT_ID, "7.00"));
         when(settlementPeriodRepository.findAllByRootIdAndPeriod(ROOT_ID, PERIOD)).thenReturn(List.of(
                 closedPeriod(BRANCH_A, "100", "7", "100", "93")));
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, ROOT_ID, BigDecimal.ZERO, 1L},
                 new Object[]{BRANCH_B, ROOT_ID, BigDecimal.TEN, 0L}));
 
@@ -402,7 +402,7 @@ class SettlementServiceImplTest {
         assertThat(report.branches().stream().filter(row -> row.branchId().equals(BRANCH_A)).findFirst().orElseThrow()
                 .sellerGross()).isEqualByComparingTo("100");
 
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.<Object[]>of(
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH_A, ROOT_ID, BigDecimal.ZERO, 1L},
                 new Object[]{BRANCH_B, ROOT_ID, BigDecimal.TEN, 1L}));
         assertThatThrownBy(() -> service.getBranchSettlement(caller, PERIOD))
@@ -462,7 +462,7 @@ class SettlementServiceImplTest {
         row.setId(55L);
         when(settlementPeriodRepository.findById(55L)).thenReturn(Optional.of(row));
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.of());
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of());
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.of());
         when(settlementPeriodRepository.findAllByRootIdAndPeriod(ROOT_ID, PERIOD)).thenReturn(List.of(row));
         branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"));
 
@@ -559,7 +559,7 @@ class SettlementServiceImplTest {
         when(ledgerRepository.settlementByBranchComplex(eq(ROOT_ID), any(), any())).thenReturn(List.of(
                 new Object[]{BRANCH_A, new BigDecimal("10000000"), new BigDecimal("700000"), 12L},
                 new Object[]{BRANCH_B, new BigDecimal("5000000"), BigDecimal.ZERO, 4L}));
-        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any())).thenReturn(List.of(
+        when(ledgerRepository.custodyByBranchComplex(eq(ROOT_ID), any(), any(), any(), any())).thenReturn(List.of(
                 new Object[]{BRANCH_A, ROOT_ID, new BigDecimal("10000000")},
                 new Object[]{BRANCH_B, ROOT_ID, new BigDecimal("5000000")}));
         branches(partner(BRANCH_A, PartnerType.PARTNER, ROOT_ID, "7.00"), selfOperatedZone(BRANCH_B));

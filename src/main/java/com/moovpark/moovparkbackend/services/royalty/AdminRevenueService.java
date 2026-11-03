@@ -122,7 +122,8 @@ public class AdminRevenueService {
                             // Đổi phân số (0.05) về percent (5.00) cho FE hiển thị thẳng.
                             agg.feeRate.multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP),
                             agg.fee.setScale(2, RoundingMode.HALF_UP),
-                            agg.count);
+                            agg.count,
+                            agg.reviewRequired);
                 })
                 .sorted(Comparator.comparing(ComplexFeeRow::feeAmount).reversed())
                 .toList();
@@ -136,6 +137,7 @@ public class AdminRevenueService {
         BigDecimal base = BigDecimal.ZERO;
         BigDecimal fee = BigDecimal.ZERO;
         long count = 0;
+        boolean reviewRequired = false;
 
         ComplexAgg(String name, String type, String currency, BigDecimal feeRate) {
             this.name = name;
@@ -148,6 +150,7 @@ public class AdminRevenueService {
             base = base.add(a.base());
             fee = fee.add(a.fee());
             count++;
+            reviewRequired = reviewRequired || a.reviewRequired();
         }
     }
 
@@ -155,6 +158,9 @@ public class AdminRevenueService {
     private List<DailyPoint> buildDaily(List<FeeAccrual> accruals) {
         Map<LocalDate, Map<String, BigDecimal>> byDate = new TreeMap<>();
         for (FeeAccrual a : accruals) {
+            // A reviewRequired row has no evidenced currency. It is kept in the complex table with its
+            // flag, but a TreeMap cannot hold a null currency and the chart cannot label it (P3-1).
+            if (a.currency() == null) continue;
             byDate.computeIfAbsent(a.date(), d -> new TreeMap<>())
                     .merge(a.currency(), a.fee(), BigDecimal::add);
         }
@@ -297,7 +303,9 @@ public class AdminRevenueService {
                                          List<CommissionRow> commissions) {
         Map<String, BigDecimal> feeByCur = new LinkedHashMap<>();
         for (ComplexFeeRow c : complexes) {
-            feeByCur.merge(c.currency(), c.feeAmount(), BigDecimal::add);
+            // Unknown-currency fees stay visible in the flagged complex row; they cannot be added to a
+            // per-currency net without inventing a currency (P3-1).
+            if (c.currency() != null) feeByCur.merge(c.currency(), c.feeAmount(), BigDecimal::add);
         }
         Map<String, BigDecimal> subByCur = new LinkedHashMap<>();
         for (SubscriptionRow s : subscriptions) {
@@ -311,9 +319,10 @@ public class AdminRevenueService {
         // Union mọi currency xuất hiện ở bất kỳ dòng tiền nào — 1 currency có thể
         // chỉ có subscription mà không có complex nào, và ngược lại.
         Map<String, Boolean> allCurrencies = new TreeMap<>();
-        feeByCur.keySet().forEach(c -> allCurrencies.put(c, true));
-        subByCur.keySet().forEach(c -> allCurrencies.put(c, true));
-        payableByCur.keySet().forEach(c -> allCurrencies.put(c, true));
+        java.util.stream.Stream.of(feeByCur.keySet(), subByCur.keySet(), payableByCur.keySet())
+                .flatMap(java.util.Collection::stream)
+                .filter(java.util.Objects::nonNull)
+                .forEach(c -> allCurrencies.put(c, true));
 
         return allCurrencies.keySet().stream().map(cur -> {
             // Cả 3 đại lượng đã cùng ĐƠN VỊ CHÍNH tại đây (subscription + hoa hồng

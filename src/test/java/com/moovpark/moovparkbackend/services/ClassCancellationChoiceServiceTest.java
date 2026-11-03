@@ -61,7 +61,8 @@ class ClassCancellationChoiceServiceTest {
     @Test void refundChoiceRecordsConsentWithoutWithdrawingOrMovingMoney() {
         var row=chooseRefund();assertThat(row.getAmount()).isEqualByComparingTo(amount);assertThat(row.getGuardianUserId()).isEqualTo(70);
         var decision=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
-        assertThat(decision.guardianUserId()).isEqualTo(70);
+        // Parent responses hide internal guardian/staff user ids (P5-2).
+        assertThat(decision.guardianUserId()).isNull();
         assertThat(decision.resolvedAt()).isNull();
         verifyNoInteractions(exits,transfers,finance,cancellations);
     }
@@ -74,7 +75,7 @@ class ClassCancellationChoiceServiceTest {
         var decision=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
         assertThat(decision.resolvedAt()).isEqualTo(row.getResolvedAt());
         assertThat(decision.refundReference()).isEqualTo("receipt-50");
-        assertThat(decision.refundRecordedByUserId()).isEqualTo(99);
+        assertThat(decision.refundRecordedByUserId()).isNull();
 
         evidence.setCancellationChoiceId(13);
         var mismatched=service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
@@ -85,6 +86,14 @@ class ClassCancellationChoiceServiceTest {
         evidence.setOutcome(ExitOutcome.TUITION_CREDIT);
         assertThat(service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent).refundReference()).isNull();
     }
+    @Test void nonOwnerRefundIsRejectedByServiceNotOnlyByPreAuthorize() {
+        var reception=User.builder().id(77).build();
+        when(callers.resolve(reception)).thenReturn(new CallerContext(1,1,false,77,StaffRole.RECEPTION,false,"root","root"));
+        assertThatThrownBy(() -> service.recordRefund(5,10,"receipt",amount,reception))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
+        verifyNoInteractions(exits);
+    }
+
     @Test void ownerRecordsExactRefundOnceAndFinalizesClassAfterSettlement() {
         var row=chooseRefund();
         var result=service.recordRefund(5,10,"receipt",amount,owner);
@@ -184,7 +193,8 @@ class ClassCancellationChoiceServiceTest {
         assertThat(result).hasSize(1);assertThat(result.get(0).studentId()).isEqualTo(5);
         assertThat(result.get(0).studentName()).isEqualTo("Student Five");
         assertThat(result.get(0).choice()).isNull();
-        verify(students).findAllById(List.of(5,6));
+        // Settled student 6 is not rendered, so its name is not fetched (P5-9).
+        verify(students).findAllById(List.of(5));
     }
 
     @Test void optionsUseTheChildTenantAndExcludeOtherCoursesClosedAndExistingEnrollments() {

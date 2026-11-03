@@ -34,28 +34,24 @@ class KeyConfigCurrencyTest {
     }
 
     @Test
-    void savesExplicitPriceCurrencyInsteadOfCountryCurrency() {
+    void savesCountryCurrencyInsteadOfClientCurrency() {
         var result = service.saveConfig(request("usd"));
         var saved = org.mockito.ArgumentCaptor.forClass(CenterKeyConfig.class);
         verify(configs).save(saved.capture());
-        assertThat(saved.getValue().getCurrencyCode()).isEqualTo("USD");
-        assertThat(result.currencyCode()).isEqualTo("USD");
+        assertThat(saved.getValue().getCurrencyCode()).isEqualTo("VND");
+        assertThat(result.currencyCode()).isEqualTo("VND");
     }
 
     @Test
-    void missingCurrencyDoesNotFallBackToSgd() {
-        assertThatThrownBy(() -> service.saveConfig(request(null)))
-                .isInstanceOfSatisfying(BusinessException.class,
-                        error -> assertThat(error.getErrorCode()).isEqualTo("KEY_CONFIG_CURRENCY_REQUIRED"));
-        verify(configs, never()).save(any());
+    void missingClientCurrencyStillUsesCountryCurrency() {
+        var result = service.saveConfig(request(null));
+        assertThat(result.currencyCode()).isEqualTo("VND");
     }
 
     @Test
-    void unsupportedCurrencyDoesNotPersistPrice() {
-        assertThatThrownBy(() -> service.saveConfig(request("KWD")))
-                .isInstanceOfSatisfying(BusinessException.class,
-                        error -> assertThat(error.getErrorCode()).isEqualTo("KEY_CONFIG_CURRENCY_REQUIRED"));
-        verify(configs, never()).save(any());
+    void unsupportedClientCurrencyIsIgnored() {
+        var result = service.saveConfig(request("KWD"));
+        assertThat(result.currencyCode()).isEqualTo("VND");
     }
 
     private SaveKeyConfigRequest request(String currency) {

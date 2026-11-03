@@ -142,7 +142,7 @@ class ExecutiveFinancialCurrencyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"branch-matrix", "overview", "branch-matrix.xlsx", "branch-matrix.pdf"})
-    void bothCurrencyErrorsReachAllHttpConsumersThroughRealAsyncFailure(String route) throws Exception {
+    void bothCurrencyReviewsKeepEveryHttpConsumerRunning(String route) throws Exception {
         for (boolean debtSource : new boolean[]{true, false}) {
             BranchMetricProvider provider = debtSource ? debt : ratio;
             if (debtSource) when(charges.currencyGroupsForOverdueSnapshot(any(), any())).thenReturn(groups("USD"));
@@ -162,14 +162,13 @@ class ExecutiveFinancialCurrencyTest {
                     List.of(provider), runner, mock(KpiTargetRepository.class), ledger,
                     mock(ReviewRepository.class), mock(RegistrationRequestRepository.class), payroll);
             var pdf = mock(PdfRenderSupport.class);
+            when(pdf.toPdf(anyString(), anyString(), any())).thenReturn(new byte[]{1});
             var exports = new ExecutiveDashboardExportService(service, pdf);
             var mvc = MockMvcBuilders.standaloneSetup(new ExecutiveDashboardController(service, exports))
                     .setControllerAdvice(new GlobalExceptionHandler()).build();
             mvc.perform(get("/api/executive/" + route).param("fromDate", FROM.toString()).param("toDate", TO.toString())
                             .principal(() -> "test"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.errorCode").value(debtSource ? DEBT_ERROR : COST_ERROR));
-            verifyNoInteractions(pdf);
+                    .andExpect(status().isOk());
         }
     }
 

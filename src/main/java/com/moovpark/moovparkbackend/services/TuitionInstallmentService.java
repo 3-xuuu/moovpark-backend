@@ -31,9 +31,21 @@ public class TuitionInstallmentService {
     @Transactional
     public Result allocate(Integer chargeId,Integer invoiceId,BigDecimal amount,String idempotencyKey,
                            String requestHash,Integer actorUserId) {
+        return allocateInternal(chargeId,invoiceId,amount,idempotencyKey,requestHash,actorUserId,true);
+    }
+
+    /** The collection service already checked replay before creating a new receipt; do not query it twice (P2-10). */
+    @Transactional
+    public Result allocateNew(Integer chargeId,Integer invoiceId,BigDecimal amount,String idempotencyKey,
+                              String requestHash,Integer actorUserId) {
+        return allocateInternal(chargeId,invoiceId,amount,idempotencyKey,requestHash,actorUserId,false);
+    }
+
+    private Result allocateInternal(Integer chargeId,Integer invoiceId,BigDecimal amount,String idempotencyKey,
+                                    String requestHash,Integer actorUserId,boolean checkReplay) {
         TuitionCharge charge=charges.findByIdForUpdate(chargeId)
                 .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND","Tuition charge does not exist."));
-        var replay=allocations.findByChargeIdAndIdempotencyKey(chargeId,idempotencyKey);
+        var replay=checkReplay?allocations.findByChargeIdAndIdempotencyKey(chargeId,idempotencyKey):java.util.Optional.<TuitionChargeAllocation>empty();
         if(replay.isPresent()) {
             var old=replay.get();
             if(!old.getInvoiceId().equals(invoiceId) || amount==null || old.getAmount().compareTo(amount)!=0
@@ -77,8 +89,7 @@ public class TuitionInstallmentService {
     }
 
     private boolean validAmount(BigDecimal amount,String currency) {
-        int scale=CurrencyResolver.minorUnitsPerMajor(currency)==1?0:2;
-        return amount!=null && amount.signum()>0 && amount.precision()-amount.scale()<=16
-                && amount.stripTrailingZeros().scale()<=scale;
+        // One money-precision rule for credit, mixed and installment payments (P2-9).
+        return TuitionCreditPaymentService.validMoney(amount,currency);
     }
 }

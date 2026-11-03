@@ -71,7 +71,9 @@ public class KeyConfigServiceImpl implements KeyConfigService {
         }
         Partner partner = partnerRepository.findById(req.centerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: #" + req.centerId()));
-        String currency = normalizeCurrency(req.currencyCode());
+        // The country of the center owns the currency. Trusting the request let the web form's SGD
+        // default save a Vietnamese center as SGD; every later counter sale then contradicted the guard.
+        String currency = normalizeCurrency(CurrencyResolver.fromCountry(partner.getCountry()));
         if (req.passType() < 1 || req.passType() > 3) {
             throw new BusinessException("Invalid pass type. Allowed: 1 (Entry), 2 (Day), 3 (Session)");
         }

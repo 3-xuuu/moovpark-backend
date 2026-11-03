@@ -218,9 +218,16 @@ public class RoyaltyServiceImpl implements RoyaltyService {
 
         List<PlatformFeeCalculator.FeeAccrual> accruals =
                 platformFeeCalculator.computeForPartner(period.getPartnerId(), from, to);
-        String currency = PlatformFeeCalculator.currencyOf(accruals);
+        // D1/P3-2: an unproven source must not block the period forever. The rows are flagged for
+        // review on the admin page; the period keeps its already-snapshotted currency.
+        boolean reviewRequired = accruals.stream().anyMatch(PlatformFeeCalculator.FeeAccrual::reviewRequired);
+        String currency = reviewRequired ? period.getCurrency() : PlatformFeeCalculator.currencyOf(accruals);
+        if (reviewRequired) {
+            log.warn("Royalty period {} recalculated with currency review required; keeping currency {}",
+                    period.getPeriod(), period.getCurrency());
+        }
         var adjustments = adjustmentRepository.findAllByPeriodIdOrderByCreatedAtDesc(period.getId());
-        if (currency != null && !adjustments.isEmpty() && !currency.equals(period.getCurrency())) {
+        if (!reviewRequired && currency != null && !adjustments.isEmpty() && !currency.equals(period.getCurrency())) {
             throw new BusinessException("ROYALTY_CURRENCY_REVIEW_REQUIRED",
                     "Royalty adjustments use a different currency from the fee sources. Reconcile currency evidence before recalculating the period.");
         }
@@ -240,6 +247,7 @@ public class RoyaltyServiceImpl implements RoyaltyService {
                 .longValue();
 
         if (currency != null) period.setCurrency(currency);
+        period.setReviewRequired(reviewRequired);
         period.setGrossSnapshot(gross);
         period.setAdjustmentTotal(adjustmentTotal);
         period.setFeeRateSnapshot(feeRate);

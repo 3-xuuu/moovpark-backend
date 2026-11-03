@@ -92,7 +92,7 @@ class SettlementCurrencyTest {
         when(ledger.currencyGroupsZone(BRANCH, FROM, TO))
                 .thenReturn(List.<Object[]>of(new Object[]{null, 1L}));
         review(() -> service.getBranchSettlement(caller, PERIOD));
-        verify(ledger, never()).custodyZone(anyInt(), any(), any(), any());
+        verify(ledger, never()).custodyZone(anyInt(), any(), any(), any(), any());
     }
 
     @Test
@@ -284,14 +284,14 @@ class SettlementCurrencyTest {
                 .thenReturn(List.<Object[]>of(new Object[]{currency, 2L}));
         when(ledger.settlementForBranch(BRANCH, FROM, TO))
                 .thenReturn(List.<Object[]>of(new Object[]{new BigDecimal("100"), new BigDecimal("7"), 2L}));
-        when(ledger.custodyZone(eq(BRANCH), any(), eq(FROM), eq(TO)))
+        when(ledger.custodyZone(eq(BRANCH), any(), any(), eq(FROM), eq(TO)))
                 .thenReturn(List.<Object[]>of(new Object[]{ROOT, new BigDecimal("100")}));
     }
 
     private void rootMoney() {
         when(ledger.settlementByBranchComplex(ROOT, FROM, TO)).thenReturn(List.<Object[]>of(
                 new Object[]{BRANCH, new BigDecimal("100"), new BigDecimal("7"), 2L}));
-        when(ledger.custodyByBranchComplex(eq(ROOT), any(), eq(FROM), eq(TO)))
+        when(ledger.custodyByBranchComplex(eq(ROOT), any(), any(), eq(FROM), eq(TO)))
                 .thenReturn(List.<Object[]>of(new Object[]{BRANCH, ROOT, new BigDecimal("100")}));
     }
 

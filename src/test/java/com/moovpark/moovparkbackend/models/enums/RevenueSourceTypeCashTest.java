@@ -9,23 +9,23 @@ import java.util.Arrays;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The custody queries spell the "cash equals gross" sources as JPQL literals. This keeps them in step with
+ * The custody queries take one shared "cash equals gross" list. This keeps them in step with
  * {@link RevenueSourceType#cashEqualsGross()}, which the ledger writers use for their default.
  */
 class RevenueSourceTypeCashTest {
     @Test
-    void custodyQueriesFallBackToGrossForExactlyTheSourcesThatCannotReuseCredit() throws Exception {
+    void custodyQueriesUseTheSharedFallbackList() {
+        assertThat(com.moovpark.moovparkbackend.services.impl.RevenueLedgerServiceImpl.CASH_SOURCES)
+                .containsExactlyInAnyOrderElementsOf(
+                        Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::cashEqualsGross).toList());
         for (var method : new String[]{"custodyByBranchComplex", "custodyZone"}) {
             var query = Arrays.stream(RevenueLedgerRepository.class.getMethods())
                     .filter(m -> m.getName().equals(method)).findFirst().orElseThrow()
                     .getAnnotation(Query.class).value();
-            var fallbackPart = query.substring(query.indexOf("WHEN r.sourceType IN"), query.indexOf("THEN r.grossAmount"));
-            for (var type : RevenueSourceType.values()) {
-                assertThat(fallbackPart.contains("RevenueSourceType." + type.name() + ",")
-                        || fallbackPart.contains("RevenueSourceType." + type.name() + ")"))
-                        .as("%s fallback list contains %s", method, type)
-                        .isEqualTo(type.cashEqualsGross());
-            }
+            assertThat(query)
+                    .as("%s uses the shared :cashSources parameter", method)
+                    .contains("IN :cashSources")
+                    .contains("NOT IN :cashSources");
         }
     }
 

@@ -92,6 +92,23 @@ class TuitionPaymentApplyDispatcherTest {
     }
 
     @Test
+    void apply_applierThrows_recordsUnappliedAndReturnsFalse() {
+        var intent = TuitionPaymentIntent.builder()
+                .id(6L).sourceType(TuitionPaymentSourceType.TUITION_CHARGE).build();
+        when(intentRepository.findById(6L)).thenReturn(Optional.of(intent));
+        when(registrationApplier.sourceType()).thenReturn(TuitionPaymentSourceType.TUITION_CHARGE);
+        when(registrationApplier.applyOnlinePayment(6L, 500L, "txn-6", "PAYOS"))
+                .thenThrow(new IllegalStateException("mixed invoice missing"));
+        dispatcher = new TuitionPaymentApplyDispatcher(
+                List.of(registrationApplier), intentRepository, unappliedPaymentService);
+
+        boolean applied = dispatcher.apply(6L, 500L, "txn-6", "PAYOS");
+
+        assertThat(applied).isFalse();
+        verify(unappliedPaymentService).record(6L, 500L, "txn-6", "PAYOS");
+    }
+
+    @Test
     void apply_applierReturnsTrue_doesNotRecordUnapplied() {
         var intent = TuitionPaymentIntent.builder()
                 .id(4L).sourceType(TuitionPaymentSourceType.REGISTRATION).build();

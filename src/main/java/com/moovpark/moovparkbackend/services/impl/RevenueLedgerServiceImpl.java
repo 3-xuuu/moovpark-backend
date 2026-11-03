@@ -61,6 +61,19 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     private static final List<RevenueSourceType> REVERSAL_TYPES =
             java.util.Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::isReversal).toList();
 
+    /** Sources that can never reuse tuition credit, so their gross is the cash movement (P4-10). */
+    public static final List<RevenueSourceType> CASH_SOURCES = List.of(
+            RevenueSourceType.MOOVPASS_STANDALONE,
+            RevenueSourceType.GUEST_ORDER,
+            RevenueSourceType.EVENT_TICKET,
+            RevenueSourceType.POINT_TOPUP,
+            RevenueSourceType.POINT_TOPUP_VOID,
+            RevenueSourceType.POINT_REFUND,
+            RevenueSourceType.POINT_REDEMPTION,
+            RevenueSourceType.POINT_REDEMPTION_REVERSAL,
+            RevenueSourceType.POINT_SPEND_OFFSET,
+            RevenueSourceType.POINT_SPEND_OFFSET_REVERSAL);
+
     /**
      * WHY chuyen tu hang so PLATFORM_FEE_RATE sang RoyaltyService.resolveFeeRate?
      * -> Truoc day 2 noi (day + StatisticsServiceImpl) hardcode DOC LAP cung 0.05,
@@ -675,9 +688,9 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .custodianNodeId(original.getCustodianNodeId())
                 .currencyCode(original.getCurrencyCode())
                 .grossAmount(original.getGrossAmount().negate())
-                // C12: reversing a source that cannot reuse credit gives back exactly its gross; registration and event
-                // reversals are excluded from custody (cancelling does not move money out of the holder).
-                .cashMovementAmount(reversalType.cashEqualsGross() ? original.getGrossAmount().negate() : null)
+                // C12: reverse the cash evidence that was actually recorded. Using gross turned a credit top-up
+                // reversal (cash=0) into a fake cash outflow (P4-7).
+                .cashMovementAmount(original.getCashMovementAmount()==null?null:original.getCashMovementAmount().negate())
                 .commissionRate(original.getCommissionRate())
                 .zoneNet(original.getZoneNet().negate())
                 .complexNet(original.getComplexNet().negate())
@@ -870,7 +883,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
      */
     private List<RevenueResponses.CustodyRow> buildComplexCustody(
             Partner root, LocalDateTime fromDt, LocalDateTime toDt) {
-        var rows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, fromDt, toDt);
+        var rows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt);
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -878,11 +891,6 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .collect(Collectors.groupingBy(r -> (Integer) r[0], java.util.LinkedHashMap::new, Collectors.toList()));
         Map<Integer, Partner> nodes = partnerRepository.findAllById(byBranch.keySet()).stream()
                 .collect(Collectors.toMap(Partner::getId, p -> p, (a, b) -> a));
-        requireCashClassified(rows.stream()
-                .filter(r -> {
-                    Partner node = nodes.get((Integer) r[0]);
-                    return node == null || !com.moovpark.moovparkbackend.services.OperatingUnitService.isSelfOperatedZone(node, root);
-                }).toList(), 3);
 
         List<RevenueResponses.CustodyRow> result = new ArrayList<>(byBranch.size());
         byBranch.forEach((branchId, groups) -> {
@@ -905,8 +913,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         if (com.moovpark.moovparkbackend.services.OperatingUnitService.isSelfOperatedZone(zone, root)) {
             return List.of();
         }
-        var rows = ledgerRepository.custodyZone(zone.getId(), REVERSAL_TYPES, fromDt, toDt);
-        requireCashClassified(rows, 2);
+        var rows = ledgerRepository.custodyZone(zone.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt);
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -941,9 +948,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         BigDecimal self = BigDecimal.ZERO;
         BigDecimal root = BigDecimal.ZERO;
         BigDecimal unknown = BigDecimal.ZERO;
+        boolean reviewRequired = false;
         for (Object[] g : groups) {
             Integer custodian = (Integer) g[0];
             BigDecimal amount = (BigDecimal) g[1];
+            if (g.length > 2 && g[2] instanceof Number n && n.longValue() > 0) reviewRequired = true;
             if (branchId.equals(custodian)) {
                 self = self.add(amount);
             } else if (custodian != null && custodian.equals(rootId)) {
@@ -953,7 +962,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             }
         }
         return new RevenueResponses.CustodyRow(branchId, branchName,
-                self.add(root).add(unknown), self, root, unknown);
+                self.add(root).add(unknown), self, root, unknown, reviewRequired);
     }
 
     /**

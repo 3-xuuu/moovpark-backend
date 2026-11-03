@@ -93,7 +93,23 @@ class LegacyRevenueCurrencyReviewMigrationIT {
         assertThat(currency(reversal)).isEqualTo("VND");
         assertThatThrownBy(() -> auditService.applyReview(root,
                 new LegacyRevenueCurrencyAuditService.ReviewRequest("USD", "other receipts"), actor))
-                .hasMessageContaining("immutable currency review");
+                .hasMessageContaining("no unknown-currency revenue rows");
+    }
+
+    @Test void newUnknownRowsAfterAReviewCanBeReviewedAgain() {
+        int first = ledger(root, null, null, "100");
+        auditService.applyReview(root, new LegacyRevenueCurrencyAuditService.ReviewRequest("VND", "first"), actor);
+        int later = ledger(root, null, null, "20");
+
+        var second = auditService.applyReview(root,
+                new LegacyRevenueCurrencyAuditService.ReviewRequest("VND", "second batch"), actor);
+
+        assertThat(second.pendingRows()).isZero();
+        assertThat(second.review().evidenceRef()).isEqualTo("second batch");
+        assertThat(currency(first)).isEqualTo("VND");
+        assertThat(currency(later)).isEqualTo("VND");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM legacy_revenue_currency_reviews WHERE root_id=?",
+                Integer.class, root)).isEqualTo(2);
     }
 
     @Test void unknownCurrencyCannotBeAssignedWithoutReview() {

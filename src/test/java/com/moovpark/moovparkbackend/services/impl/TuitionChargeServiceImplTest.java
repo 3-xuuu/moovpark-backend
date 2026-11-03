@@ -119,7 +119,8 @@ class TuitionChargeServiceImplTest {
                 mock(com.moovpark.moovparkbackend.services.NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 callerContextService, financeSettingsService,
-                renewalOfferRepository, clock, cohortProration, tuitionCreditHolds);
+                renewalOfferRepository, clock, cohortProration, tuitionCreditHolds,
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -612,16 +613,18 @@ class TuitionChargeServiceImplTest {
     }
 
     @Test
-    void applyOnlinePayment_mixedInvoiceMissing_throwsSoCreditRollsBack() {
+    void applyOnlinePayment_mixedInvoiceMissing_throwsSoTransactionRollsBack() {
         var intent = mixedIntent();
         var hold = hold(1L, 1, "ACTIVE");
         when(tuitionCreditHolds.current(1L)).thenReturn(hold);
         when(tuitionCreditHolds.consume(eq(intent), any(), eq(7))).thenReturn(hold);
         when(registrationService.confirmChargePaymentMixed(any(), any(), any())).thenReturn(Optional.empty());
 
-        // Returning false would commit the credit debit with no invoice; the transaction must roll back instead.
+        // Throw so the transaction rolls back the consumed hold; the dispatcher catches it and records
+        // the captured money as unapplied (P1-3).
         assertThatThrownBy(() -> service.applyOnlinePayment(1L, 700_000L, "tx1", "PAYOS"))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("hoàn tác khoản tín dụng");
         assertThat(intent.getStatus()).isEqualTo(TuitionPaymentIntentStatus.PENDING);
         verify(tuitionChargeRepository, never()).save(any());
     }

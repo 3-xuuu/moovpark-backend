@@ -15,6 +15,7 @@ import com.stripe.net.RequestOptions;
 import com.stripe.net.Webhook;
 import com.stripe.param.checkout.SessionCreateParams;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -45,6 +46,10 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
     private static final String KEY_SECRET_KEY = "secretKey";
     private static final String KEY_WEBHOOK_SECRET = "webhookSecret";
     private static final String KEY_PUBLISHABLE_KEY = "publishableKey";
+
+    /** Stripe defaults to 24h; pin it below the hold grace so a late webhook still finds the hold (P1-1). */
+    @Value("${app.tuition-payment.vendor-link-ttl-minutes:60}")
+    private int vendorLinkTtlMinutes = 60;
 
     /** Metadata key mang mã đơn phía ta — trùng quy ước đã dùng ở StripeGateway (subscription). */
     private static final String META_ORDER_CODE = "orderCode";
@@ -143,6 +148,8 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
                 .setSuccessUrl(request.returnUrl())
                 .setCancelUrl(request.cancelUrl())
                 .setClientReferenceId(String.valueOf(request.orderCode()))
+                // Stripe expects Unix seconds; keep the session shorter than the hold grace (P1-1).
+                .setExpiresAt(java.time.Instant.now().plusSeconds(vendorLinkTtlMinutes * 60L).getEpochSecond())
                 .putMetadata(META_ORDER_CODE, String.valueOf(request.orderCode()))
                 .addLineItem(SessionCreateParams.LineItem.builder()
                         .setQuantity(1L)

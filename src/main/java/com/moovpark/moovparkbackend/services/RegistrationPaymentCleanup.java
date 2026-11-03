@@ -92,6 +92,30 @@ public class RegistrationPaymentCleanup {
     }
 
     /**
+     * Cancel only the pending links of one charge and release their credit holds. Staff settling that charge at
+     * the counter must not stay blocked by an online checkout the parent left open (P1-6).
+     */
+    public int cancelPendingIntentsForCharge(Integer chargeId) {
+        List<TuitionPaymentIntent> pending = intentRepository.findBySourceTypeAndSourceRefIdInAndStatus(
+                TuitionPaymentSourceType.TUITION_CHARGE, List.of(chargeId), TuitionPaymentIntentStatus.PENDING);
+        int cancelled = 0;
+        for (TuitionPaymentIntent intent : pending) {
+            if (intent.getStatus() != TuitionPaymentIntentStatus.PENDING) continue;
+            tuitionCreditHolds.release(intent.getId());
+            intent.setStatus(TuitionPaymentIntentStatus.CANCELLED);
+            cancelled++;
+        }
+        if (cancelled > 0) {
+            intentRepository.saveAll(pending);
+            vendorLinkCanceller.cancelAfterCommit(pending.stream()
+                    .filter(i -> i.getStatus() == TuitionPaymentIntentStatus.CANCELLED)
+                    .map(TuitionPaymentIntent::getId).toList());
+            log.info("Charge {}: cancelled {} pending payment link(s) for a counter payment", chargeId, cancelled);
+        }
+        return cancelled;
+    }
+
+    /**
      * Huỷ phiếu thu chưa thu (DRAFT/DUE) của đơn rồi huỷ luôn các link còn chờ. Dùng khi đơn bị từ chối / huỷ / hết
      * hạn giữ chỗ — phiếu thu không còn ý nghĩa.
      *

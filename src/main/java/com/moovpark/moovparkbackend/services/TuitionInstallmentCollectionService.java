@@ -17,6 +17,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,14 @@ public class TuitionInstallmentCollectionService {
     private final BankAccountService banks;
     private final TuitionInstallmentService installments;
 
+    /**
+     * D2: installments are not wired into the other payment paths yet. Keep the whole feature dark until
+     * that integration and its UI ship, so no parent can make a partial payment the app cannot settle.
+     * Env {@code APP_TUITION_INSTALLMENTS_ENABLED=true} opts in.
+     */
+    @Value("${app.tuition-installments.enabled:false}")
+    private boolean enabled;
+
     public record Request(
             @NotNull @DecimalMin(value = "0", inclusive = false) @Digits(integer = 16, fraction = 2) BigDecimal amount,
             @NotNull InvoicePaymentMethod paymentMethod,
@@ -46,13 +55,18 @@ public class TuitionInstallmentCollectionService {
 
     @Transactional
     public TuitionInstallmentService.Result collect(Integer chargeId, Request request, User actor) {
-        var charge = charges.findByIdForUpdate(chargeId)
+        assertEnabled();
+        // Check tenant scope from a projection BEFORE locking: locking another tenant's row first
+        // leaks existence and holds a foreign lock until rollback (P2-7).
+        Object[] scope = charges.findScopeById(chargeId).stream().findFirst()
                 .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
         var ctx = callers.resolve(actor);
         if (!ctx.persona().isTenant()) throw new ForbiddenException("Only tenant staff can record tuition collections.");
-        callers.requireStudent(ctx, charge.getStudentId());
-        callers.requireNodeInScope(ctx, charge.getPartnerId());
+        callers.requireStudent(ctx, (Integer) scope[1]);
+        callers.requireNodeInScope(ctx, (Integer) scope[0]);
         finance.assertCanConfirmPayments(actor);
+        var charge = charges.findByIdForUpdate(chargeId)
+                .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
 
         String reference = clean(request.paymentReference());
         validate(request, reference);
@@ -83,23 +97,27 @@ public class TuitionInstallmentCollectionService {
         Invoice invoice = invoices.save(Invoice.builder()
                 .registrationRequestId(charge.getRegistrationRequestId())
                 .partnerId(charge.getPartnerId()).custodianNodeId(custodian)
+                .installmentChargeId(chargeId)
                 .amount(request.amount()).currencyCode(charge.getCurrencyCode())
                 .status(InvoiceStatus.CONFIRMED).paymentMethod(request.paymentMethod())
                 .paymentReference(reference).bankInfoSnapshot(bankSnapshot)
                 .createdAt(now).confirmedAt(now).confirmedBy(actor.getId())
                 .note("Tuition installment collection for charge #" + chargeId).build());
-        return installments.allocate(chargeId, invoice.getId(), request.amount(), request.idempotencyKey(), hash, actor.getId());
+        return installments.allocateNew(chargeId, invoice.getId(), request.amount(), request.idempotencyKey(), hash, actor.getId());
     }
 
     @Transactional(readOnly = true)
     public TuitionInstallmentService.Result balance(Integer chargeId, User actor) {
-        var charge = charges.findById(chargeId)
+        assertEnabled();
+        Object[] scope = charges.findScopeById(chargeId).stream().findFirst()
                 .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
         var ctx = callers.resolve(actor);
         if (!ctx.persona().isTenant()) throw new ForbiddenException("Only tenant staff can view tuition debt.");
-        callers.requireStudent(ctx, charge.getStudentId());
-        callers.requireNodeInScope(ctx, charge.getPartnerId());
+        callers.requireStudent(ctx, (Integer) scope[1]);
+        callers.requireNodeInScope(ctx, (Integer) scope[0]);
         finance.assertCanConfirmPayments(actor);
+        var charge = charges.findById(chargeId)
+                .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
         BigDecimal paid = allocations.allocatedAmount(chargeId);
         return new TuitionInstallmentService.Result(chargeId, null, charge.getTotalAmount(), BigDecimal.ZERO, paid,
                 charge.getTotalAmount().subtract(paid), charge.getCurrencyCode(), charge.getStatus());
@@ -110,6 +128,11 @@ public class TuitionInstallmentCollectionService {
         var charge = charges.findFirstByRegistrationRequestIdOrderByCreatedAtDesc(registrationId)
                 .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
         return balance(charge.getId(), actor);
+    }
+
+    private void assertEnabled() {
+        if (!enabled) throw new BusinessException("TUITION_INSTALLMENTS_DISABLED",
+                "Installment collection is not enabled for this environment.");
     }
 
     private static void validate(Request request, String reference) {

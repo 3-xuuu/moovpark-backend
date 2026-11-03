@@ -19,16 +19,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CustodyExternalRefundIT {
     @Autowired RevenueLedgerRepository repository;
     final List<RevenueSourceType> excluded=java.util.Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::isReversal).toList();
+    final List<RevenueSourceType> cashSources=com.moovpark.moovparkbackend.services.impl.RevenueLedgerServiceImpl.CASH_SOURCES;
     final LocalDateTime from=LocalDateTime.of(2026,9,1,0,0),to=LocalDateTime.of(2026,9,30,23,59,59,999999000);
     @Test void knownOutsidePayoutReducesBothCustodyViewsWithoutCountingCreditOrIdCollisions() {
-        var root=repository.custodyByBranchComplex(1,excluded,from,to);
+        var root=repository.custodyByBranchComplex(1,excluded,cashSources,from,to);
         assertThat(root).hasSize(3);
         assertThat(root.stream().filter(row -> Integer.valueOf(2).equals(row[0]) && Integer.valueOf(1).equals(row[1])).toList())
                 .singleElement().satisfies(row -> assertThat((BigDecimal)row[2]).isEqualByComparingTo("600"));
         assertThat(root.stream().filter(row -> Integer.valueOf(2).equals(row[0]) && row[1]==null).toList())
                 .singleElement().satisfies(row -> assertThat((BigDecimal)row[2]).isEqualByComparingTo("50"));
         assertThat(root).noneSatisfy(row -> assertThat(row[0]).isEqualTo(8));
-        var branch=repository.custodyZone(2,excluded,from,to);
+        var branch=repository.custodyZone(2,excluded,cashSources,from,to);
         assertThat(branch).hasSize(2);
         assertThat(branch.stream().filter(row -> Integer.valueOf(1).equals(row[0])).toList()).singleElement()
                 .satisfies(row -> assertThat((BigDecimal)row[1]).isEqualByComparingTo("600"));
@@ -51,12 +52,12 @@ class CustodyExternalRefundIT {
         // Withdrawal granting credit reverses revenue but pays nothing out; a verified outside refund pays out.
         ledger("2026-08-07 10:00:00","ENROLLMENT_REFUND",5,"-200.00","0.00",1);
         ledger("2026-08-08 10:00:00","ENROLLMENT_REFUND",1,"-40.00","-40.00",1);
-        var branch=repository.custodyZone(2,excluded,augFrom,augTo);
+        var branch=repository.custodyZone(2,excluded,cashSources,augFrom,augTo);
         assertThat(branch).singleElement().satisfies(row -> {
             assertThat((BigDecimal)row[1]).isEqualByComparingTo("30.01");
             assertThat(((Number)row[2]).longValue()).isZero();
         });
-        var root=repository.custodyByBranchComplex(1,excluded,augFrom,augTo);
+        var root=repository.custodyByBranchComplex(1,excluded,cashSources,augFrom,augTo);
         assertThat(root).singleElement().satisfies(row -> assertThat((BigDecimal)row[2]).isEqualByComparingTo("30.01"));
         // Revenue stays on the signed gross basis: 30 + 70.01 + 100 - 200 - 40.
         assertThat(repository.breakdownComplex(1,augFrom,augTo).stream().map(row -> (BigDecimal)row[1]).reduce(BigDecimal.ZERO,BigDecimal::add))
@@ -66,12 +67,12 @@ class CustodyExternalRefundIT {
         ledger("2026-07-05 10:00:00","REGISTRATION_FEE",300,"500.00",null,1);
         ledger("2026-07-06 10:00:00","GUEST_ORDER",301,"50.00",null,1);
         var julFrom=LocalDateTime.of(2026,7,1,0,0);var julTo=LocalDateTime.of(2026,7,31,23,59,59,999999000);
-        var branch=repository.custodyZone(2,excluded,julFrom,julTo);
+        var branch=repository.custodyZone(2,excluded,cashSources,julFrom,julTo);
         assertThat(branch).singleElement().satisfies(row -> {
             assertThat((BigDecimal)row[1]).isEqualByComparingTo("50.00");   // only the source that cannot reuse credit falls back to gross
             assertThat(((Number)row[2]).longValue()).isEqualTo(1);          // the registration row is flagged
         });
-        assertThat(repository.custodyByBranchComplex(1,excluded,julFrom,julTo)).singleElement()
+        assertThat(repository.custodyByBranchComplex(1,excluded,cashSources,julFrom,julTo)).singleElement()
                 .satisfies(row -> assertThat(((Number)row[3]).longValue()).isEqualTo(1));
         assertThatThrownBy(() -> com.moovpark.moovparkbackend.services.impl.RevenueLedgerServiceImpl.requireCashClassified(branch,2))
                 .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class)
@@ -79,10 +80,10 @@ class CustodyExternalRefundIT {
     }
     @Test void aRefundOnlyPostingPeriodRemainsNegativeAndScoped() {
         var day=LocalDateTime.of(2026,9,20,0,0);var end=day.plusDays(1).minusNanos(1000);
-        assertThat(repository.custodyZone(2,excluded,day,end)).singleElement().satisfies(row -> {
+        assertThat(repository.custodyZone(2,excluded,cashSources,day,end)).singleElement().satisfies(row -> {
             assertThat(row[0]).isEqualTo(1);assertThat((BigDecimal)row[1]).isEqualByComparingTo("-400");
         });
-        var root=repository.custodyByBranchComplex(1,excluded,day,end);assertThat(root).hasSize(2);
+        var root=repository.custodyByBranchComplex(1,excluded,cashSources,day,end);assertThat(root).hasSize(2);
         assertThat(root.stream().filter(row -> Integer.valueOf(2).equals(row[0])).toList()).singleElement()
                 .satisfies(row -> assertThat((BigDecimal)row[2]).isEqualByComparingTo("-400"));
     }
