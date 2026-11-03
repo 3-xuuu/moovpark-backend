@@ -62,7 +62,9 @@ public class CrmNotificationEmailer {
     public void onCreated(CrmNotificationService.Created event) {
         boolean assigned = CrmNotificationService.LEAD_ASSIGNED.equals(event.type());
         boolean digest = CrmNotificationService.DAILY_DIGEST.equals(event.type());
-        if (!assigned && !digest) {
+        boolean slaWarning = CrmNotificationService.SLA_WARNING.equals(event.type());
+        boolean slaBreached = CrmNotificationService.SLA_BREACHED.equals(event.type());
+        if (!assigned && !digest && !slaWarning && !slaBreached) {
             return;
         }
         try {
@@ -89,6 +91,22 @@ public class CrmNotificationEmailer {
                 subject = vi ? "Hôm nay bạn có việc cần làm trong CRM" : "Your CRM day at a glance";
                 body = "<p>" + (vi ? "Tóm tắt buổi sáng của bạn:" : "Your morning summary:") + "</p><ul>" + items + "</ul>"
                         + "<p><a href=\"" + link + "\">" + (vi ? "Mở Hôm nay" : "Open Today") + "</a></p>";
+            } else if (slaWarning || slaBreached) {
+                JsonNode p = payloadOf(notification.getPayload());
+                int count = Math.max(1, p.path("count").asInt(1));
+                String link = count == 1 && notification.getContactId() != null
+                        ? HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId())
+                        : HtmlUtils.htmlEscape(webBaseUrl + (slaBreached
+                        ? "/admin/crm/contacts?sla=BREACHED&tab=all" : "/admin/crm/contacts?tab=all"));
+                subject = slaBreached
+                        ? (vi ? "CRM: " + count + " khách đã quá hạn phản hồi" : "CRM: " + count + " contacts are past their response SLA")
+                        : (vi ? "CRM: " + count + " khách sắp quá hạn phản hồi" : "CRM: " + count + " contacts are close to their response SLA");
+                body = (slaBreached
+                        ? (vi ? "<p>" + count + " khách trong nước bạn quản lý đã quá hạn phản hồi SLA. Hãy kiểm tra và nhắc người phụ trách.</p>"
+                        : "<p>" + count + " contacts in a country you manage are past their response SLA. Check them and follow up with the owner.</p>")
+                        : (vi ? "<p>" + count + " khách trong nước bạn quản lý sắp tới hạn phản hồi SLA.</p>"
+                        : "<p>" + count + " contacts in a country you manage are close to their response SLA.</p>"))
+                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở danh sách" : "Open the list") + "</a></p>";
             } else {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
                 subject = vi ? "Bạn có lead mới cần nhận" : "A new lead is waiting for you to accept";

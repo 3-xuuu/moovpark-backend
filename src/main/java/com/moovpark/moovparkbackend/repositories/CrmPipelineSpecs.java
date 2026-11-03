@@ -46,6 +46,15 @@ public final class CrmPipelineSpecs {
         return (root, query, cb) -> root.get("country").in(countries);
     }
 
+    /** Deal còn mở mà khách chính đang quá SLA phản hồi (Phase C). */
+    public static Specification<CrmDeal> slaBreached() {
+        return (root, query, cb) -> {
+            From<CrmDeal, CrmContact> contact = root.join("primaryContact", JoinType.INNER);
+            return cb.and(root.get("stage").in(openStages()),
+                    cb.equal(contact.get("slaStatus"), com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.BREACHED));
+        };
+    }
+
     /** Tên trung tâm chứa chuỗi (không phân biệt hoa thường). */
     public static Specification<CrmDeal> accountNameContains(String q) {
         if (q == null || q.isBlank()) return (root, query, cb) -> cb.conjunction();

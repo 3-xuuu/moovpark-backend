@@ -21,7 +21,9 @@ public final class CrmDailyResponses {
 
     /** Một mục trong "Hôm nay": việc, hoặc lịch hẹn liên hệ lại của khách chưa có việc nào mở. */
     public record AgendaItem(String kind, Integer id, Integer contactId, String centerName, String contactName, String title,
-                             LocalDateTime dueAt, CrmTaskType type, Integer assigneeUserId) {
+                             LocalDateTime dueAt, CrmTaskType type, Integer assigneeUserId,
+                             /** Phase C: SLA phản hồi của khách. */
+                             String slaStatus, LocalDateTime slaDueAt) {
     }
 
     public record PendingLead(Integer contactId, String centerName, String country, LocalDateTime acceptExpiresAt) {

@@ -58,7 +58,7 @@ public final class CrmContactSpecs {
         LocalDateTime createdAfter = f.createdWithinDays() == null ? null : LocalDateTime.now().minusDays(f.createdWithinDays());
         String tag = f.tag() == null ? null : f.tag().trim().toLowerCase(Locale.ROOT);
         return matching(f.stage(), f.source(), mine ? viewerId : f.ownerId(), Boolean.TRUE.equals(f.unassigned()),
-                blankToNull(f.province()), f.minScore(), silentBefore, createdAfter, tag, blankToNull(f.q()))
+                blankToNull(f.province()), f.minScore(), silentBefore, createdAfter, tag, blankToNull(f.q()), blankToNull(f.sla()))
                 .and(inCountries(f.countries()))
                 .and(visibleTo(scope));
     }
@@ -117,13 +117,26 @@ public final class CrmContactSpecs {
     private static Specification<CrmContact> matching(CrmStage stage, CrmSource source, Integer ownerId,
                                                      boolean unassigned, String province, Integer minScore,
                                                      LocalDateTime silentBefore, LocalDateTime createdAfter,
-                                                     String tag, String q) {
+                                                     String tag, String q, String sla) {
         return (root, query, cb) -> {
             List<Predicate> all = new ArrayList<>();
             if (stage != null) all.add(cb.equal(root.get("stage"), stage));
             if (source != null) all.add(cb.equal(root.get("source"), source));
             if (ownerId != null) all.add(cb.equal(root.get("ownerUserId"), ownerId));
             if (unassigned) all.add(cb.isNull(root.get("ownerUserId")));
+            if (sla != null) {
+                com.moovpark.moovparkbackend.models.enums.CrmSlaStatus status;
+                try {
+                    status = com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.valueOf(sla.trim().toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException e) {
+                    throw new BusinessException("CRM_FILTER_INVALID", "Trạng thái SLA không hợp lệ: " + sla);
+                }
+                all.add(cb.equal(root.get("slaStatus"), status));
+                if (status == com.moovpark.moovparkbackend.models.enums.CrmSlaStatus.BREACHED) {
+                    // Danh sách vi phạm chỉ gồm khách còn mở: deal đã chốt/mất không còn nghĩa vụ phản hồi.
+                    all.add(cb.not(root.get("stage").in(CrmStage.WON, CrmStage.LOST)));
+                }
+            }
             // Chứa + không phân biệt hoa thường, không so bằng: tỉnh do nhân viên gõ tay nên "huế", "Hue City" hay "Huế "
             // phải cùng ra khách ở Huế; so bằng từng ký tự khiến ô lọc gần như không bao giờ ra kết quả.
             if (province != null && !province.isBlank()) {

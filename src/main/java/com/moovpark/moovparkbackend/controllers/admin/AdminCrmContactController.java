@@ -105,13 +105,14 @@ public class AdminCrmContactController {
             @RequestParam(required = false) Integer createdWithinDays,
             @RequestParam(required = false) String country,
             @RequestParam(required = false) String region,
+            @RequestParam(required = false) String sla,
             @RequestParam(defaultValue = "UPDATED") CrmContactService.ContactSort sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction dir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         // "mine" là đường tắt của ownerId = chính mình, để FE khỏi phải biết id người dùng.
         var filter = new ContactFilter(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag,
-                createdWithinDays, countriesOf(country, region));
+                createdWithinDays, countriesOf(country, region), sla);
         return ResponseEntity.ok(contactService.search(filter, user.getId(), guard.scopeOf(user), page, size, sort, dir));
     }
 

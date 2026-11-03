@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmNoteType;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
+import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
@@ -33,7 +34,10 @@ public final class CrmResponses {
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt, boolean canReceiveCampaign,
             Set<String> tags, LocalDateTime createdAt, String country, String subdivisionCode,
             LocalDateTime ownerAssignedAt, String assignmentStatus, LocalDateTime acceptExpiresAt,
-            Integer accountId, CrmLifecycle lifecycle) {}
+            Integer accountId, CrmLifecycle lifecycle,
+            /** Phase C: SLA phản hồi. */
+            CrmSlaStatus slaStatus, LocalDateTime slaStartedAt, LocalDateTime slaDueAt,
+            LocalDateTime firstResponseAt, LocalDateTime slaBreachedAt) {}
 
     /** Số khách ở từng tab của danh sách: Mới, Chưa gán, Của tôi, Tất cả. */
     public record ContactCounts(long fresh, long unassigned, long mine, long all) {}
@@ -55,6 +59,9 @@ public final class CrmResponses {
             String ownerName,
             /** Người gửi chưa xác minh: thư lạ gửi tới hoặc người lạ nhắn Zalo. Hiện nhãn cảnh báo trước khi trả lời. */
             boolean unverified,
+            /** Phase C: SLA phản hồi. */
+            CrmSlaStatus slaStatus, LocalDateTime slaStartedAt, LocalDateTime slaDueAt,
+            LocalDateTime firstResponseAt, LocalDateTime slaBreachedAt,
             /** Chỉ có ở {@code GET /contacts/{id}}; null trong phản hồi của các lệnh ghi (đỡ 3 câu đếm mỗi lần ghi). */
             ScoreBreakdown scoreBreakdown) {}
 

@@ -25,6 +25,7 @@ public class CrmOneToOneEffects {
     private final CrmContactService contactService;
     private final CrmContactRepository contactRepository;
     private final CrmInboxService inboxService;
+    private final CrmSlaService slaService;
 
     /** Gọi trong transaction đánh dấu SENT. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -36,6 +37,10 @@ public class CrmOneToOneEffects {
         // Gửi thư cho khách là một lần liên hệ: hẹn quá hạn coi như đã xử lý.
         contact.clearFollowUpIfDue(now);
         contactService.markContactedIfNew(contact, message.getSentByUserId());
+        // Phase C: thư 1-1 hoặc tin Zalo của chính người phụ trách là phản hồi SLA.
+        if (message.getSentByUserId() != null && message.getSentByUserId().equals(contact.getOwnerUserId())) {
+            slaService.recordResponse(contact, now);
+        }
         contactRepository.save(contact);
         if (message.getReplyToMessageId() != null) {
             inboxService.completeReplyArtifacts(message.getReplyToMessageId(), message.getSentByUserId());

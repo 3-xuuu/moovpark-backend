@@ -29,5 +29,7 @@ public final class CrmPipelineResponses {
     public record DealRow(Integer dealId, Integer accountId, String accountName, Integer primaryContactId, String contactName,
                           Integer ownerUserId, String country, CrmStage stage, BigDecimal value, String currency,
                           LocalDate expectedCloseOn, LocalDateTime stageEnteredAt, long daysInStage,
-                          LocalDateTime lastActivityAt, LocalDateTime nextStepAt, boolean noNextStep, boolean rotting) {}
+                          LocalDateTime lastActivityAt, LocalDateTime nextStepAt, boolean noNextStep, boolean rotting,
+                          /** Phase C: SLA phản hồi của khách chính. */
+                          String slaStatus, LocalDateTime slaDueAt) {}
 }

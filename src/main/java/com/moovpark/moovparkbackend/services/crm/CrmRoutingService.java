@@ -63,6 +63,7 @@ public class CrmRoutingService {
     private final CrmScopeService scopeService;
     private final CrmLeadConfig leadConfig;
     private final CrmUserSettingsRepository settingsRepository;
+    private final CrmSlaService slaService;
     // ObjectProvider thay vì tiêm thẳng: CrmAssignmentService cũng gọi pick() ở đây, tiêm thẳng tạo vòng phụ thuộc.
     private final ObjectProvider<CrmAssignmentService> assignmentService;
 
@@ -146,6 +147,7 @@ public class CrmRoutingService {
         contact.setOwnerAssignedAt(LocalDateTime.now());
         // Tắt Phase L: gán là có chủ ngay. Ghi ACCEPTED để bật cờ sau này không thấy khách "chưa nhận" ma.
         contact.setAssignmentStatus(CrmLeadAssignment.ACCEPTED);
+        slaService.startOn(contact, contact.getOwnerAssignedAt());
         auditService.record(CrmAuditService.ROUTED, actorUserId, contact.getId(), null,
                 Map.of("toUserId", owner, "country", String.valueOf(contact.getCountry())));
         contactRepository.save(contact);

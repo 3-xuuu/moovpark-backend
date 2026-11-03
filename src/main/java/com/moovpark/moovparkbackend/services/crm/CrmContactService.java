@@ -77,6 +77,10 @@ public class CrmContactService {
     private final StaffTerritoryRepository territoryRepository;
     private final CrmSubdivisions subdivisions;
     private final CrmAssignmentService assignmentService;
+    private final CrmSlaService slaService;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     /**
      * Cột được phép sắp xếp danh sách. Là danh sách trắng vì giá trị đến từ URL: đưa thẳng vào {@code Sort.by} thì tên
@@ -211,6 +215,7 @@ public class CrmContactService {
             throw new BusinessException("CRM_PATCH_INVALID", "Nội dung sửa phải là một đối tượng JSON");
         }
         CrmContact c = require(id);
+        String countryBefore = c.getCountry();
         Map<String, Object> changes = new java.util.LinkedHashMap<>();
         body.fields().forEachRemaining(entry -> changes.put(entry.getKey(), parsePatchValue(entry.getKey(), entry.getValue())));
 
@@ -228,6 +233,8 @@ public class CrmContactService {
         });
         c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
         applyGeo(c);
+        // Đổi nước khi SLA đang chạy: giữ mốc bắt đầu nhưng tính lại hạn theo lịch nước mới.
+        if (!java.util.Objects.equals(countryBefore, c.getCountry())) slaService.recalcDueOn(c);
         CrmContact saved = contactRepository.save(c);
         if (changes.containsKey("centerName") || changes.containsKey("country") || changes.containsKey("province")) {
             accountService.followContact(saved);
@@ -362,12 +369,17 @@ public class CrmContactService {
             // UPDATE của deal cũng xoá persistence context (entity đang giữ bị tách, tag lazy sẽ hỏng): đồng bộ deal TRƯỚC,
             // đọc lại khách SAU.
             dealService.syncStageFromContact(require(id), to, lostReason, actorUserId);
+            if (to.isClosed()) {
+                slaService.clearById(id);
+                entityManager.clear();
+            }
             return toDetail(require(id));
         }
 
         if (to != c.getStage()) {
             recordStage(c, to, actorUserId);
         }
+        if (to.isClosed()) slaService.clearOn(c);
         c.setLostReason(lostReason);
         CrmContact saved = contactRepository.save(c);
         dealService.syncStageFromContact(saved, to, lostReason, actorUserId);
@@ -447,10 +459,21 @@ public class CrmContactService {
             if (changed == 0) {
                 throw new ConflictException("CRM_CONFLICT", "Người phụ trách vừa được đổi. Hãy tải lại rồi thử lại");
             }
+            // Phase C: gán mới/chuyển chủ bắt đầu lần đo SLA mới; bỏ chủ thì hết nghĩa vụ.
+            boolean ownerChanged = expectUnassigned || !java.util.Objects.equals(request.expectedOwnerUserId(), ownerUserId);
+            if (ownerChanged) {
+                if (ownerUserId == null) slaService.clearById(id);
+                else slaService.startById(id, c.getCountry(), now);
+                // SLA update có mục tiêu không clear context: bỏ bản cũ để đọc lại đúng trạng thái vừa ghi.
+                entityManager.clear();
+            }
             return toDetail(require(id));
         }
-        if (!java.util.Objects.equals(c.getOwnerUserId(), ownerUserId)) {
+        boolean ownerChanged = !java.util.Objects.equals(c.getOwnerUserId(), ownerUserId);
+        if (ownerChanged) {
             c.setOwnerAssignedAt(assignedAt);
+            if (ownerUserId == null) slaService.clearOn(c);
+            else slaService.startOn(c, now);
         }
         c.setAssignmentStatus(legacyStatus);
         c.setOwnerUserId(ownerUserId);
@@ -635,7 +658,9 @@ public class CrmContactService {
                 d.expectedValue(), d.score(), d.nextFollowUpAt(), d.lastActivityAt(), d.unsubscribedAt(), d.bouncedAt(),
                 d.complainedAt(), d.createdAt(), d.tags(), d.marketingConsent(), d.consentBasis(), d.consentAt(),
                 d.subdivisionCode(), d.ownerAssignedAt(), d.erasedAt(), d.assignmentStatus(), d.acceptExpiresAt(),
-                d.zaloLinked(), d.accountId(), d.lifecycle(), d.ownerName(), d.unverified(), scoreService.breakdown(id));
+                d.zaloLinked(), d.accountId(), d.lifecycle(), d.ownerName(), d.unverified(),
+                d.slaStatus(), d.slaStartedAt(), d.slaDueAt(), d.firstResponseAt(), d.slaBreachedAt(),
+                scoreService.breakdown(id));
     }
 
     /** Nạp khách hoặc ném 404. Dùng chung cho các service CRM khác. */
@@ -651,7 +676,8 @@ public class CrmContactService {
                 c.getProvince(), c.getSource(), c.getStage(), c.getOwnerUserId(), c.getScore(),
                 c.getNextFollowUpAt(), c.getLastActivityAt(), c.canReceiveCampaign(), Set.copyOf(c.getTags()),
                 c.getCreatedAt(), c.getCountry(), c.getSubdivisionCode(), c.getOwnerAssignedAt(),
-                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getAccountId(), c.getLifecycle());
+                c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getAccountId(), c.getLifecycle(),
+                c.getSlaStatus(), c.getSlaStartedAt(), c.getSlaDueAt(), c.getFirstResponseAt(), c.getSlaBreachedAt());
     }
 
     private ContactDetail toDetail(CrmContact c) {
@@ -665,7 +691,8 @@ public class CrmContactService {
                 c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getZaloUserId() != null,
                 c.getAccountId(), c.getLifecycle(),
                 c.getOwnerUserId() == null ? null : userNames.nameOf(c.getOwnerUserId()),
-                isUnverified(c), null);
+                isUnverified(c), c.getSlaStatus(), c.getSlaStartedAt(), c.getSlaDueAt(), c.getFirstResponseAt(),
+                c.getSlaBreachedAt(), null);
     }
 
     /** Người lạ tự gửi thư tới hoặc nhắn Zalo: chưa ai xác minh họ là trung tâm thật. */

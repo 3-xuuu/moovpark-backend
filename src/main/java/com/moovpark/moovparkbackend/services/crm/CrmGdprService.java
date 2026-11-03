@@ -69,7 +69,8 @@ public class CrmGdprService {
                 UPDATE crm_contacts SET
                     email = ?, phone = NULL, contact_name = NULL, center_name = NULL, consent_note = NULL, lost_reason = NULL,
                     consent_basis = NULL, marketing_consent = 'WITHDRAWN', consent_at = ?, unsubscribed_at = COALESCE(unsubscribed_at, ?),
-                    next_follow_up_at = NULL, erased_at = ?, updated_at = ?
+                    next_follow_up_at = NULL, erased_at = ?, updated_at = ?,
+                    sla_status = 'NONE', sla_started_at = NULL, sla_due_at = NULL, first_response_at = NULL, sla_breached_at = NULL
                 WHERE id = ?
                 """, "erased-" + contactId + "@erased.invalid", now, now, now, now, contactId);
         jdbc.update("DELETE FROM crm_contact_tags WHERE contact_id = ?", contactId);

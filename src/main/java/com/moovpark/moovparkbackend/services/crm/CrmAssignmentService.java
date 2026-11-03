@@ -6,8 +6,8 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
+import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
 import com.moovpark.moovparkbackend.models.CrmLeadAssignment;
-import com.moovpark.moovparkbackend.models.StaffTerritory;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
@@ -63,6 +63,8 @@ public class CrmAssignmentService {
     private final CrmLeadConfig config;
     private final UserRepository userRepository;
     private final StaffTerritoryRepository territoryRepository;
+    private final CrmManagers managers;
+    private final CrmSlaService slaService;
 
     public boolean enabled() {
         return config.enabled();
@@ -94,6 +96,8 @@ public class CrmAssignmentService {
 
         contact.setOwnerUserId(toUserId);
         contact.setOwnerAssignedAt(now);
+        // Gán người phụ trách = bắt đầu lần đo SLA mới, kể cả khi chuyển từ người cũ sang người mới.
+        slaService.startOn(contact, now);
         LocalDateTime expiresAt = immediate ? null : expiryFor(contact.getCountry(), now);
         contact.setAssignmentStatus(immediate ? CrmLeadAssignment.ACCEPTED : CrmLeadAssignment.PENDING);
         contact.setAcceptExpiresAt(expiresAt);
@@ -196,6 +200,8 @@ public class CrmAssignmentService {
         CrmContact contact = requireContact(contactId);
         contact.setAssignmentStatus(CrmLeadAssignment.ACCEPTED);
         contact.setAcceptExpiresAt(null);
+        // Lead PENDING có trước migration Phase C chưa có SLA: nhận xong mới bắt đầu đo.
+        if (contact.getSlaStatus() == CrmSlaStatus.NONE) slaService.startOn(contact, now);
         contactRepository.save(contact);
         // Sales bấm Nhận = lead đã đủ điều kiện bán (SQL). Chỉ nâng lên, không đè CUSTOMER hay DISQUALIFIED.
         contactRepository.raiseLifecycle(contactId, CrmLifecycle.SQL, CrmLifecycle.below(CrmLifecycle.SQL));
@@ -225,7 +231,7 @@ public class CrmAssignmentService {
         // Ghi chú tự do KHÔNG vào nhật ký (có thể chứa thông tin khách); nhật ký chỉ giữ mã lý do.
         auditService.record(CrmAuditService.DECLINED, actor.getId(), contactId, null,
                 Map.of("reasonCode", code, "attempt", pending.getAttempt()));
-        notificationService.notifyAll(managersOf(contact.getCountry(), actor.getId()), CrmNotificationService.LEAD_DECLINED,
+        notificationService.notifyAll(managers.of(contact.getCountry(), actor.getId()), CrmNotificationService.LEAD_DECLINED,
                 contactId, Map.of("country", String.valueOf(contact.getCountry()), "reasonCode", code),
                 "declined:" + pending.getId());
         reassignOrEscalate(contact, pending.getAttempt(), pending.getId());
@@ -264,7 +270,7 @@ public class CrmAssignmentService {
         }
         auditService.record(CrmAuditService.EXPIRED, null, contact.getId(), null,
                 Map.of("toUserId", a.getToUserId(), "attempt", a.getAttempt()));
-        Set<Integer> told = new LinkedHashSet<>(managersOf(contact.getCountry(), null));
+        Set<Integer> told = managers.of(contact.getCountry(), null);
         told.add(a.getToUserId());
         notificationService.notifyAll(told, CrmNotificationService.LEAD_EXPIRED, contact.getId(),
                 Map.of("country", String.valueOf(contact.getCountry())), "expired:" + assignmentId);
@@ -314,7 +320,7 @@ public class CrmAssignmentService {
         }
         auditService.record(CrmAuditService.TRANSFERRED, actor.getId(), contactId, null,
                 mapOf("fromUserId", from, "toUserId", toUserId, "hasNote", cleanNote != null));
-        Set<Integer> told = new LinkedHashSet<>(managersOf(contact.getCountry(), actor.getId()));
+        Set<Integer> told = managers.of(contact.getCountry(), actor.getId());
         told.remove(toUserId);
         notificationService.notifyAll(told, CrmNotificationService.LEAD_TRANSFERRED, contactId,
                 Map.of("country", String.valueOf(contact.getCountry())),
@@ -380,6 +386,7 @@ public class CrmAssignmentService {
         contact.setOwnerAssignedAt(null);
         contact.setAssignmentStatus(null);
         contact.setAcceptExpiresAt(null);
+        slaService.clearOn(contact);
         contactRepository.save(contact);
         auditService.record(auditAction, actorUserId, contact.getId(), null, mapOf("fromUserId", from));
     }
@@ -407,7 +414,7 @@ public class CrmAssignmentService {
             for (CrmContact c : page) {
                 afterId = c.getId();
                 seen++;
-                for (Integer manager : managerCache.computeIfAbsent(String.valueOf(c.getCountry()), k -> managersOf(c.getCountry(), null))) {
+                for (Integer manager : managerCache.computeIfAbsent(String.valueOf(c.getCountry()), k -> managers.of(c.getCountry(), null))) {
                     if (notificationService.notify(manager, CrmNotificationService.LEAD_STALE, c.getId(),
                             Map.of("country", String.valueOf(c.getCountry()), "ownerUserId", c.getOwnerUserId()),
                             "stale:" + c.getId() + ":" + week + ":u" + manager) != null) {
@@ -448,9 +455,10 @@ public class CrmAssignmentService {
         contact.setOwnerAssignedAt(null);
         contact.setAssignmentStatus("ESCALATED");
         contact.setAcceptExpiresAt(null);
+        slaService.clearOn(contact);
         contactRepository.save(contact);
         auditService.record(CrmAuditService.ESCALATED, null, contact.getId(), null, Map.of("attempt", attempt - 1));
-        notificationService.notifyAll(managersOf(contact.getCountry(), null), CrmNotificationService.LEAD_ESCALATED,
+        notificationService.notifyAll(managers.of(contact.getCountry(), null), CrmNotificationService.LEAD_ESCALATED,
                 contact.getId(), Map.of("country", String.valueOf(contact.getCountry())), escalateKey);
     }
 
@@ -487,25 +495,6 @@ public class CrmAssignmentService {
         if (!inCountry && !scope.admin()) {
             throw new ForbiddenException("Chỉ HQ mới chuyển lead sang người ở nước khác");
         }
-    }
-
-    /** Giám đốc của nước (đang hoạt động), bớt {@code except}; không có ai thì tất cả admin. */
-    Set<Integer> managersOf(String country, Integer except) {
-        Set<Integer> ids = new LinkedHashSet<>();
-        if (country != null) {
-            for (StaffTerritory t : territoryRepository.findByCountryAndManagerTrue(country)) {
-                ids.add(Math.toIntExact(t.getUserId()));
-            }
-        }
-        Set<Integer> active = new LinkedHashSet<>();
-        if (!ids.isEmpty()) {
-            userRepository.findAllById(ids).stream().filter(User::isEnabled).forEach(u -> active.add(u.getId()));
-        }
-        if (active.isEmpty()) {
-            userRepository.findByRole(UserRole.SYSTEM_ADMIN).stream().filter(User::isEnabled).forEach(u -> active.add(u.getId()));
-        }
-        active.remove(except);
-        return active;
     }
 
     private static LeadState state(CrmContact c) {

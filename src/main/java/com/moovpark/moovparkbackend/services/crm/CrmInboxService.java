@@ -35,12 +35,15 @@ public class CrmInboxService {
     private static final int SNIPPET_MAX = 160;
 
     public record InboxRow(String channel, Integer messageId, Integer contactId, String centerName, String contactName, String subject, String snippet,
-                           LocalDateTime receivedAt, LocalDateTime readAt, LocalDateTime doneAt, Integer ownerUserId, boolean unverified) {
+                           LocalDateTime receivedAt, LocalDateTime readAt, LocalDateTime doneAt, Integer ownerUserId, boolean unverified,
+                           /** Phase C: SLA phản hồi của khách. */
+                           String slaStatus, LocalDateTime slaDueAt) {
     }
 
     private final JdbcTemplate jdbc;
     private final CrmContactService contactService;
     private final CrmNotificationService notificationService;
+    private final CrmSlaService slaService;
 
     // ------------------------------------------------------------------ khi khách trả lời
 
@@ -63,6 +66,9 @@ public class CrmInboxService {
                 zalo ? "ZALO" : "EMAIL", message.getId());
         notificationService.notify(owner, CrmNotificationService.CUSTOMER_REPLIED, contact.getId(),
                 Map.of("messageId", message.getId()), "replied:" + message.getId());
+        // Phase C: khách gửi thư/tin mới = mở lần đo SLA mới cho người phụ trách. Trả lời tự động không đi vào đây.
+        LocalDateTime at = message.getSentAt() != null ? message.getSentAt() : LocalDateTime.now();
+        slaService.onCustomerMessage(contact.getId(), contact.getCountry(), owner, at);
     }
 
     // ------------------------------------------------------------------ danh sách
@@ -104,13 +110,15 @@ public class CrmInboxService {
         List<InboxRow> items = jdbc.query("SELECT m.channel, m.id, m.contact_id, c.center_name, c.contact_name, m.subject, "
                         + "left(regexp_replace(COALESCE(m.text_body, ''), '\\s+', ' ', 'g'), " + SNIPPET_MAX + ") AS snippet, "
                         + "COALESCE(m.sent_at, m.created_at) AS received_at, m.read_at, m.done_at, c.owner_user_id, "
+                        + "c.sla_status, c.sla_due_at, "
                         + "EXISTS (SELECT 1 FROM crm_contact_tags g WHERE g.contact_id = c.id AND g.tag IN ('" + CrmInboundService.UNVERIFIED_TAG + "', '" + CrmZaloInboundService.UNVERIFIED_TAG + "')) AS unverified"
                         + from + where + " ORDER BY COALESCE(m.sent_at, m.created_at) DESC, m.id DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new InboxRow(rs.getString("channel"), rs.getInt("id"), rs.getInt("contact_id"), rs.getString("center_name"), rs.getString("contact_name"),
                         rs.getString("subject"), rs.getString("snippet"), rs.getTimestamp("received_at").toLocalDateTime(),
                         rs.getTimestamp("read_at") == null ? null : rs.getTimestamp("read_at").toLocalDateTime(),
                         rs.getTimestamp("done_at") == null ? null : rs.getTimestamp("done_at").toLocalDateTime(),
-                        (Integer) rs.getObject("owner_user_id"), rs.getBoolean("unverified")),
+                        (Integer) rs.getObject("owner_user_id"), rs.getBoolean("unverified"), rs.getString("sla_status"),
+                        rs.getTimestamp("sla_due_at") == null ? null : rs.getTimestamp("sla_due_at").toLocalDateTime()),
                 pageArgs.toArray());
         return new PageResult<>(items, safePage, safeSize, total == null ? 0 : total);
     }

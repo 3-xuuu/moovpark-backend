@@ -200,7 +200,20 @@ public final class CrmRequests {
             @Size(max = 60) String tag,
             Integer createdWithinDays,
             /** Chỉ khách ở các nước này (ISO-2); null/rỗng = mọi nước. Web đổi "khu vực" thành danh sách nước trước khi gọi. */
-            java.util.Set<String> countries) {
+            java.util.Set<String> countries,
+            /** Phase C: NONE / RUNNING / MET / BREACHED; null = mọi trạng thái. */
+            @Size(max = 12) String sla) {
+
+        /**
+         * Dạng 12 tham số có trước khi thêm {@code sla}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ không phải sửa
+         * từng chỗ gọi; thiếu nghĩa là không lọc theo SLA.
+         */
+        public ContactFilter(String q, CrmStage stage, CrmSource source, Integer ownerId, Boolean mine,
+                             Boolean unassigned, String province, Integer minScore, Integer silentDays, String tag,
+                             Integer createdWithinDays, java.util.Set<String> countries) {
+            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, createdWithinDays,
+                    countries, null);
+        }
 
         /**
          * Dạng 11 tham số có trước khi thêm {@code countries}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ không phải

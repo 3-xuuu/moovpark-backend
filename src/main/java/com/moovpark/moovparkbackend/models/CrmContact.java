@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
+import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.utils.EncryptedStringConverter;
@@ -110,6 +111,28 @@ public class CrmContact {
     /** Lần cuối khách trả lời bằng thư thật (thư tự động không tính). */
     @Column(name = "last_replied_at")
     private LocalDateTime lastRepliedAt;
+
+    /** SLA phản hồi (Phase C): bắt đầu khi gán người phụ trách hoặc khi khách gửi thư/tin mới. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sla_status", nullable = false, length = 10)
+    @Builder.Default
+    private CrmSlaStatus slaStatus = CrmSlaStatus.NONE;
+
+    /** Lúc bắt đầu lần đo hiện tại (giờ máy chủ). */
+    @Column(name = "sla_started_at")
+    private LocalDateTime slaStartedAt;
+
+    /** Hạn phản hồi, đã cộng giờ làm việc của nước khách (giờ máy chủ). */
+    @Column(name = "sla_due_at")
+    private LocalDateTime slaDueAt;
+
+    /** Lần phản hồi đầu tiên của người phụ trách trong lần đo hiện tại. */
+    @Column(name = "first_response_at")
+    private LocalDateTime firstResponseAt;
+
+    /** Lúc hạn bị vượt; null khi chưa vượt. */
+    @Column(name = "sla_breached_at")
+    private LocalDateTime slaBreachedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)

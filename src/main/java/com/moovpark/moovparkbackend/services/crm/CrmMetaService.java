@@ -50,6 +50,9 @@ public class CrmMetaService {
     @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
     private boolean zaloEnabled;
 
+    @org.springframework.beans.factory.annotation.Value("${app.crm.sla.enabled:true}")
+    private boolean slaEnabled;
+
     public CrmConfigView config() {
         List<StageInfo> stages = Arrays.stream(CrmStage.values())
                 .map(s -> new StageInfo(s, s.probability(), s.rottingDays(), s.isClosed())).toList();
@@ -85,6 +88,8 @@ public class CrmMetaService {
         f.put("gdpr", true);
         // Phase B/4: phễu theo deal (Kanban | Bảng), hàng loạt, xuất CSV. Web tắt thì giữ phễu cũ theo khách.
         f.put("deals", true);
+        // Phase C: SLA phản hồi, nhãn và bộ lọc quá hạn. Tắt job thì web cũng ẩn.
+        f.put("sla", slaEnabled);
         // Phạm vi dữ liệu theo vùng đã bật trên máy chủ này chưa (APP_CRM_SCOPE_ENABLED).
         f.put("scope", scopeService.enabled());
         // Phase L: nhận / từ chối / chuyển lead, Điều phối lead, chuông thông báo (APP_CRM_LEADS_ENABLED).

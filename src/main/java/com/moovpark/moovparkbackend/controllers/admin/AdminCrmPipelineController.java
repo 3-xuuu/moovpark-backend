@@ -34,9 +34,9 @@ public class AdminCrmPipelineController {
     private final CrmAccessGuard guard;
 
     private static DealFilter filterOf(Set<CrmStage> stages, Integer ownerId, boolean mine, boolean unassigned, Set<String> countries,
-                                       boolean rotting, boolean noNextStep, String q) {
+                                       boolean rotting, boolean noNextStep, String q, boolean slaBreached) {
         return new DealFilter(stages, ownerId, mine, unassigned, com.moovpark.moovparkbackend.services.crm.CrmCountries.parseFilter(countries),
-                rotting, noNextStep, q);
+                rotting, noNextStep, q, slaBreached);
     }
 
     @Operation(summary = "Tóm tắt phễu: số deal, tiền theo loại tiền, trọng số, nguội, chưa có bước tiếp theo — theo giai đoạn")
@@ -50,9 +50,10 @@ public class AdminCrmPipelineController {
             @RequestParam(required = false) Set<String> country,
             @RequestParam(defaultValue = "false") boolean rotting,
             @RequestParam(defaultValue = "false") boolean noNextStep,
+            @RequestParam(defaultValue = "false") boolean slaBreached,
             @RequestParam(required = false) String q) {
         return ResponseEntity.ok(pipelineService.summary(
-                filterOf(null, ownerId, mine, unassigned, country, rotting, noNextStep, q), guard.scopeOf(user)));
+                filterOf(null, ownerId, mine, unassigned, country, rotting, noNextStep, q, slaBreached), guard.scopeOf(user)));
     }
 
     @Operation(summary = "Bảng deal có lọc theo giai đoạn, phụ trách, nước, nguội, chưa có bước tiếp theo; sắp xếp và phân trang")
@@ -67,13 +68,14 @@ public class AdminCrmPipelineController {
             @RequestParam(required = false) Set<String> country,
             @RequestParam(defaultValue = "false") boolean rotting,
             @RequestParam(defaultValue = "false") boolean noNextStep,
+            @RequestParam(defaultValue = "false") boolean slaBreached,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "UPDATED") String sort,
             @RequestParam(defaultValue = "DESC") Sort.Direction dir,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(pipelineService.list(
-                filterOf(stage, ownerId, mine, unassigned, country, rotting, noNextStep, q), guard.scopeOf(user),
+                filterOf(stage, ownerId, mine, unassigned, country, rotting, noNextStep, q, slaBreached), guard.scopeOf(user),
                 page, size, CrmPipelineService.parseSort(sort), dir));
     }
 }
