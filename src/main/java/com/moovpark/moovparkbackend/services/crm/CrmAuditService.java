@@ -34,6 +34,17 @@ public class CrmAuditService {
     /** Phase 4: xuất danh sách khách che email/SĐT (mọi nhân viên CRM); bản đầy đủ dùng {@link #CONTACTS_EXPORT}. */
     public static final String CONTACTS_EXPORT_MASKED = "CONTACTS_EXPORT_MASKED";
     public static final String TEST_SEND = "TEST_SEND";
+    /** Nhân bản mẫu thư: mẫu mới độc lập, bản gốc không đổi. */
+    public static final String TEMPLATE_DUPLICATED = "TEMPLATE_DUPLICATED";
+    /** Gửi thử thất bại: không tính vào quota TEST_SEND thành công, giữ dấu vết lỗi. */
+    public static final String TEST_SEND_FAILED = "TEST_SEND_FAILED";
+    /** Thao tác trên chiến dịch nháp (sửa/xoá/hẹn giờ/gửi) để truy vết ai đã đổi nội dung. */
+    public static final String CAMPAIGN_DRAFT_UPDATED = "CAMPAIGN_DRAFT_UPDATED";
+    public static final String CAMPAIGN_DRAFT_DELETED = "CAMPAIGN_DRAFT_DELETED";
+    public static final String CAMPAIGN_SCHEDULED = "CAMPAIGN_SCHEDULED";
+    public static final String CAMPAIGN_SCHEDULE_STALE = "CAMPAIGN_SCHEDULE_STALE";
+    public static final String CAMPAIGN_SENT = "CAMPAIGN_SENT";
+    public static final String CAMPAIGN_CANCELLED = "CAMPAIGN_CANCELLED";
     /** Khách mới (hoặc chưa gán) được hệ thống chia cho một sales theo quy tắc vùng. */
     public static final String ROUTED = "ROUTED";
     /** Xoá dữ liệu cá nhân theo yêu cầu GDPR (Điều 17). */

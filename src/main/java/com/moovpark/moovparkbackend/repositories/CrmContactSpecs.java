@@ -3,7 +3,9 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.services.crm.CrmScope;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
@@ -11,6 +13,8 @@ import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
@@ -241,5 +245,22 @@ public final class CrmContactSpecs {
     /** Người dùng gõ % hoặc _ thì tìm đúng ký tự đó, không phải ký tự đại diện. */
     static String escapeLike(String s) {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    /**
+     * Khách đã nhận hoặc đang chờ thư chiến dịch từ mốc {@code since} (trần 1 khách/7 ngày). Dùng chung cho cả
+     * chiến dịch nháp và API cũ để hai đường không lệch nhau.
+     */
+    public static Specification<CrmContact> recentCampaignMail(LocalDateTime since) {
+        return (root, query, cb) -> {
+            Subquery<Integer> subquery = query.subquery(Integer.class);
+            Root<CrmMessage> message = subquery.from(CrmMessage.class);
+            subquery.select(message.get("contactId")).where(
+                    cb.isNotNull(message.get("campaignId")),
+                    cb.or(cb.greaterThanOrEqualTo(message.get("sentAt"), since),
+                            cb.and(cb.equal(message.get("status"), CrmMessageStatus.QUEUED),
+                                    cb.greaterThanOrEqualTo(message.get("createdAt"), since))));
+            return root.get("id").in(subquery);
+        };
     }
 }

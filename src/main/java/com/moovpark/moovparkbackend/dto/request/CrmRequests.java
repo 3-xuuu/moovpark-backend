@@ -139,7 +139,18 @@ public final class CrmRequests {
             @Size(max = 500) String heroImageUrl,
             @Size(max = 200) String heroAlt,
             @Size(max = 80) String ctaLabel,
-            @Size(max = 500) String ctaUrl) {
+            @Size(max = 500) String ctaUrl,
+            /** Revision client đang thấy; null = client cũ, không kiểm tra xung đột. */
+            @Min(0) Integer expectedRevision) {
+
+        /** Dạng 12 tham số có trước revision; giữ để code/test cũ không phải sửa. */
+        public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
+                            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale,
+                            String groupKey, String preheader, String heroImageUrl, String heroAlt,
+                            String ctaLabel, String ctaUrl) {
+            this(name, kind, subject, bodyMarkdown, layout, locale, groupKey, preheader, heroImageUrl, heroAlt,
+                    ctaLabel, ctaUrl, null);
+        }
 
         /** Dạng 4 tham số có trước khi mẫu thư có khung thương hiệu: các trường khung để trống. */
         public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown) {
@@ -266,4 +277,43 @@ public final class CrmRequests {
             @NotNull Integer templateId,
             @NotNull @Valid CampaignFilter filter,
             @NotNull Integer expectedCount) {}
+
+    // ───────────────────────── Phase 5: chiến dịch v2 ─────────────────────────
+
+    /**
+     * Lưu nháp chiến dịch. Người nhận lấy từ {@code filter} HOẶC {@code audienceSavedViewId} (đúng một nguồn);
+     * {@code country} là thị trường duy nhất của chiến dịch. Nháp KHÔNG tạo thư và KHÔNG gửi.
+     */
+    public record SaveCampaignDraft(
+            @NotBlank @Size(max = 160) String name,
+            @NotNull Integer templateId,
+            @Valid CampaignFilter filter,
+            Integer audienceSavedViewId,
+            @NotBlank @Size(max = 10) String country,
+            @Min(0) Integer expectedCount,
+            @Size(max = 64) String clientRequestId) {}
+
+    /** Sửa nháp: thay toàn bộ nội dung như {@link SaveCampaignDraft}, không nhận khoá tạo lặp. */
+    public record UpdateCampaignDraft(
+            @NotBlank @Size(max = 160) String name,
+            @NotNull Integer templateId,
+            @Valid CampaignFilter filter,
+            Integer audienceSavedViewId,
+            @NotBlank @Size(max = 10) String country,
+            @Min(0) Integer expectedCount) {}
+
+    /**
+     * Hẹn giờ gửi theo giờ của thị trường chiến dịch. {@code expectedCount} (tuỳ chọn) là con số người dùng vừa xác
+     * nhận; lệch với thực tế thì từ chối và bỏ lịch. {@code scheduleRequestId} chống đặt lịch hai lần.
+     */
+    public record ScheduleCampaign(
+            @NotNull LocalDateTime scheduledAt,
+            @NotNull @Min(0) Integer expectedCount,
+            @Size(max = 64) String scheduleRequestId) {}
+
+    /** Gửi thử tới email của người bấm; {@code contactId} (tuỳ chọn) để cá nhân hoá như khách thật. */
+    public record TestCampaign(Integer contactId) {}
+
+    /** Gửi thử một mẫu đã lưu; {@code contactId} null = dữ liệu mẫu/biến rỗng. */
+    public record TestTemplate(Integer contactId) {}
 }

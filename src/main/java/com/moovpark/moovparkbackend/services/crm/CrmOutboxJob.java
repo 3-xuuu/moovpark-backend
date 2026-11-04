@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.task.TaskExecutor;
@@ -9,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -29,15 +31,24 @@ public class CrmOutboxJob {
     private static final long JOB_LOCK_KEY = 0x43524D4F55544258L; // "CRMOUTBX"
 
     private final CrmOutboxService outboxService;
+    private final CrmCampaignDraftService campaignDraftService;
     private final JdbcTemplate jdbcTemplate;
     private final TaskExecutor executor;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
-    public CrmOutboxJob(CrmOutboxService outboxService, JdbcTemplate jdbcTemplate,
-                        @Qualifier("crmMailExecutor") TaskExecutor executor) {
+    @Autowired
+    public CrmOutboxJob(CrmOutboxService outboxService, CrmCampaignDraftService campaignDraftService,
+                        JdbcTemplate jdbcTemplate, @Qualifier("crmMailExecutor") TaskExecutor executor) {
         this.outboxService = outboxService;
+        this.campaignDraftService = campaignDraftService;
         this.jdbcTemplate = jdbcTemplate;
         this.executor = executor;
+    }
+
+    /** Giữ constructor cũ cho test chỉ kiểm khoá/lịch chạy; không có dịch vụ hẹn giờ thì bỏ qua bước xếp hàng. */
+    public CrmOutboxJob(CrmOutboxService outboxService, JdbcTemplate jdbcTemplate,
+                        @Qualifier("crmMailExecutor") TaskExecutor executor) {
+        this(outboxService, null, jdbcTemplate, executor);
     }
 
     @Scheduled(fixedDelayString = "${app.crm.mail.outbox-delay-ms:15000}")
@@ -79,6 +90,10 @@ public class CrmOutboxJob {
                 return null;
             }
             try {
+                if (campaignDraftService != null) {
+                    int queued = campaignDraftService.queueDueScheduled(LocalDateTime.now(java.time.ZoneOffset.UTC));
+                    if (queued > 0) log.info("CRM campaigns: {} scheduled campaign(s) queued", queued);
+                }
                 int sent = outboxService.processOutbox();
                 if (sent > 0) log.info("CRM outbox: {} mail(s) sent", sent);
             } finally {
