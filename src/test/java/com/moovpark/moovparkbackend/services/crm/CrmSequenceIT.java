@@ -47,6 +47,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -86,6 +87,7 @@ class CrmSequenceIT extends CrmScopeTestSupport {
     @Autowired CrmSequenceEnrollmentRepository enrollmentRepository;
     @Autowired CrmGdprService gdprService;
     @Autowired CrmZaloInboundService zaloInboundService;
+    @Autowired CrmExportService exportService;
 
     /** Giờ làm việc cố định để runner không phụ thuộc lúc CI chạy (đêm/cuối tuần sẽ dời bước). */
     private LocalDateTime workNow() {
@@ -751,6 +753,23 @@ class CrmSequenceIT extends CrmScopeTestSupport {
                         admin, CrmScope.global(admin.getId())));
 
         assertEquals(java.util.Set.of(active), contactIds(anyOpen, sales, guard.scopeOf(sales)));
+
+        // Export CSV phải dùng đúng spec/scope: cùng số dòng với danh sách, không lọt khách ngoài filter.
+        String anyOpenCsv = exportService.exportContacts(anyOpen, false, null, admin, CrmScope.global(admin.getId()));
+        assertEquals(4, anyOpenCsv.split("\r\n").length, "header + 3 khách đang mở");
+        assertFalse(anyOpenCsv.contains("\r\n" + stopped + ","), "khách STOPPED không có trong CSV Trong chuỗi");
+
+        String oneSequenceCsv = exportService.exportContacts(thisSequence, false, null, admin,
+                CrmScope.global(admin.getId()));
+        assertEquals(3, oneSequenceCsv.split("\r\n").length, "header + active + paused");
+
+        String noOpenCsv = exportService.exportContacts(noOpen, false, null, admin, CrmScope.global(admin.getId()));
+        assertEquals(3, noOpenCsv.split("\r\n").length, "header + stopped + chưa vào chuỗi");
+
+        String scopedCsv = exportService.exportContacts(anyOpen, false, null, sales, guard.scopeOf(sales));
+        assertEquals(2, scopedCsv.split("\r\n").length, "scope sales chỉ còn khách của mình");
+        assertTrue(scopedCsv.contains("\r\n" + active + ","));
+        assertFalse(scopedCsv.contains("\r\n" + paused + ","), "không lộ khách ngoài scope");
     }
 
 }
