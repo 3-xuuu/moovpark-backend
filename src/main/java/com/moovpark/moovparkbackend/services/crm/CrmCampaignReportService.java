@@ -51,15 +51,15 @@ public class CrmCampaignReportService {
     private static final int TOP_DOMAINS = 10;
     private static final int TOP_LINKS = 20;
 
-    /** Điều kiện "đã sent": thư đã rời hệ thống. */
-    private static final String COND_SENT = "m.status IN ('SENT','DELIVERED','BOUNCED','COMPLAINED')";
+    /** Điều kiện "đã sent": thư đã rời hệ thống. Dùng chung với báo cáo 3 tầng. */
+    static final String COND_SENT = "m.status IN ('SENT','DELIVERED','BOUNCED','COMPLAINED')";
     /**
      * Điều kiện "đã nhận": máy chủ nhận xác nhận. Thư bị khiếu nại thì chắc chắn đã tới.
      *
      * <p>{@code delivered_at} được giữ khi thư bounce trễ (email.delivered rồi mới email.bounced), nên phải loại BOUNCED/FAILED:
      * nếu không một thư bị đếm cả "đã nhận" lẫn "bounce", hai tab chồng nhau và tỷ lệ nhận bị phồng.</p>
      */
-    private static final String COND_RECEIVED =
+    static final String COND_RECEIVED =
             "(m.status IN ('DELIVERED','COMPLAINED') OR (m.delivered_at IS NOT NULL AND m.status NOT IN ('BOUNCED','FAILED')))";
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -134,13 +134,10 @@ public class CrmCampaignReportService {
     }
 
     static Rates rates(Counts c) {
-        return new Rates(ratio(c.received(), c.sent()), ratio(c.bounced(), c.sent()),
-                ratio(c.opened(), c.received()), ratio(c.clicked(), c.received()), ratio(c.replied(), c.received()),
-                ratio(c.complained(), c.received()), ratio(c.unsubscribed(), c.received()));
-    }
-
-    private static Double ratio(long part, long whole) {
-        return whole <= 0 ? null : (double) part / (double) whole;
+        return new Rates(CrmReportMath.ratio(c.received(), c.sent()), CrmReportMath.ratio(c.bounced(), c.sent()),
+                CrmReportMath.ratio(c.opened(), c.received()), CrmReportMath.ratio(c.clicked(), c.received()),
+                CrmReportMath.ratio(c.replied(), c.received()), CrmReportMath.ratio(c.complained(), c.received()),
+                CrmReportMath.ratio(c.unsubscribed(), c.received()));
     }
 
     /** Lượt mở và bấm link theo giờ, trong {@value #HOURS_SHOWN} giờ đầu kể từ thư đầu tiên được gửi. */
@@ -293,35 +290,7 @@ public class CrmCampaignReportService {
      * @param alias bí danh của bảng {@code crm_contacts} trong câu truy vấn
      */
     static String scopeClause(CrmScope scope, MapSqlParameterSource p, String alias) {
-        if (scope == null) return " AND FALSE";
-        if (scope.isGlobal()) return "";
-        List<String> any = new ArrayList<>();
-        if (!scope.countries().isEmpty()) {
-            any.add(alias + ".country IN (:scCountries)");
-            p.addValue("scCountries", scope.countries());
-        }
-        if (scope.userId() != null) {
-            any.add(alias + ".owner_user_id = :scUser");
-            p.addValue("scUser", scope.userId());
-        }
-        List<String> covered = new ArrayList<>();
-        int i = 0;
-        for (CrmScope.Coverage cov : scope.coverage()) {
-            String country = "scCovCountry" + i;
-            p.addValue(country, cov.country());
-            if (cov.subdivisionCode() == null) {
-                covered.add(alias + ".country = :" + country);
-            } else {
-                String sub = "scCovSub" + i;
-                p.addValue(sub, cov.subdivisionCode());
-                covered.add("(" + alias + ".country = :" + country + " AND " + alias + ".subdivision_code = :" + sub + ")");
-            }
-            i++;
-        }
-        if (!covered.isEmpty()) {
-            any.add("(" + alias + ".owner_user_id IS NULL AND (" + String.join(" OR ", covered) + "))");
-        }
-        return any.isEmpty() ? " AND FALSE" : " AND (" + String.join(" OR ", any) + ")";
+        return CrmScopeSql.contacts(scope, p, alias);
     }
 
     /** Email đã che của các khách, trong MỘT câu truy vấn (email mã hoá nên không lấy được bằng SQL thuần). */
