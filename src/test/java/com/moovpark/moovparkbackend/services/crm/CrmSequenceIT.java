@@ -1,10 +1,12 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.dto.request.CrmSequenceRequests.CreateSequence;
 import com.moovpark.moovparkbackend.dto.request.CrmSequenceRequests.EnrollContacts;
 import com.moovpark.moovparkbackend.dto.request.CrmSequenceRequests.StepInput;
 import com.moovpark.moovparkbackend.dto.request.CrmSequenceRequests.UpdateSequence;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.ContactSummary;
 import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.EnrollResult;
 import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.SequenceDetail;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.sql.Timestamp;
@@ -40,6 +43,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -161,6 +165,12 @@ class CrmSequenceIT extends CrmScopeTestSupport {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private java.util.Set<Integer> contactIds(ContactFilter filter, User viewer, CrmScope scope) {
+        return contactService.search(filter, viewer.getId(), scope, 0, 100,
+                        CrmContactService.ContactSort.UPDATED, Sort.Direction.DESC)
+                .items().stream().map(ContactSummary::id).collect(Collectors.toSet());
     }
 
     @Test
@@ -698,6 +708,49 @@ class CrmSequenceIT extends CrmScopeTestSupport {
         assertEquals(CrmSequenceEnrollmentStatus.STOPPED, reload(enrollmentId).getStatus());
         assertEquals(CrmSequenceCloseReason.ERROR, reload(enrollmentId).getCloseReason());
         assertEquals(0, taskIds(enrollmentId).size());
+    }
+
+
+    @Test
+    @DisplayName("Filter 'Trong chuỗi': ACTIVE/PAUSED tính, STOPPED không; sequenceId đúng chuỗi; scope vẫn chặn")
+    void contactFilterInSequence() {
+        User admin = admin();
+        User sales = user("Seq filter " + uid(), UserRole.SYSTEM_SALES);
+        String group = "seqf-" + uid();
+        SequenceDetail first = sequence(admin, 0);
+        SequenceDetail second = sequence(admin, 0);
+
+        Integer active = contact(group, "AQ", null, sales.getId());
+        Integer paused = contact(group, "AQ", null, admin.getId());
+        Integer stopped = contact(group, "AQ", null, admin.getId());
+        Integer otherSequence = contact(group, "AQ", null, admin.getId());
+        Integer none = contact(group, "AQ", null, admin.getId());
+
+        assertEquals(1, enroll(first.sequence().id(), active, admin).enrolled());
+        assertEquals(1, enroll(first.sequence().id(), paused, admin).enrolled());
+        sequenceService.pause(enrollmentOf(paused), admin);
+        assertEquals(1, enroll(first.sequence().id(), stopped, admin).enrolled());
+        sequenceService.stop(enrollmentOf(stopped), admin);
+        assertEquals(1, enroll(second.sequence().id(), otherSequence, admin).enrolled());
+
+        ContactFilter anyOpen = new ContactFilter(null, null, null, null, null, null, null, null, null, group,
+                null, null, null, true, null);
+        ContactFilter thisSequence = new ContactFilter(null, null, null, null, null, null, null, null, null, group,
+                null, null, null, null, first.sequence().id());
+        ContactFilter noOpen = new ContactFilter(null, null, null, null, null, null, null, null, null, group,
+                null, null, null, false, null);
+
+        assertEquals(java.util.Set.of(active, paused, otherSequence),
+                contactIds(anyOpen, admin, CrmScope.global(admin.getId())));
+        assertEquals(java.util.Set.of(active, paused),
+                contactIds(thisSequence, admin, CrmScope.global(admin.getId())));
+        assertEquals(java.util.Set.of(stopped, none),
+                contactIds(noOpen, admin, CrmScope.global(admin.getId())));
+        assertEquals(java.util.Set.of(active, paused, stopped, otherSequence, none),
+                contactIds(new ContactFilter(null, null, null, null, null, null, null, null, null, group),
+                        admin, CrmScope.global(admin.getId())));
+
+        assertEquals(java.util.Set.of(active), contactIds(anyOpen, sales, guard.scopeOf(sales)));
     }
 
 }

@@ -4,8 +4,10 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.CrmSequenceEnrollment;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceEnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.services.crm.CrmScope;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
@@ -64,6 +66,8 @@ public final class CrmContactSpecs {
         return matching(f.stage(), f.source(), mine ? viewerId : f.ownerId(), Boolean.TRUE.equals(f.unassigned()),
                 blankToNull(f.province()), f.minScore(), silentBefore, createdAfter, tag, blankToNull(f.q()), blankToNull(f.sla()))
                 .and(inCountries(f.countries()))
+                .and(inSequence(f.inSequence(), f.sequenceId()))
+                .and((root, query, cb) -> cb.isNull(root.get("erasedAt")))
                 .and(visibleTo(scope));
     }
 
@@ -71,6 +75,30 @@ public final class CrmContactSpecs {
     private static Specification<CrmContact> inCountries(java.util.Set<String> countries) {
         if (countries == null || countries.isEmpty()) return (root, query, cb) -> cb.conjunction();
         return (root, query, cb) -> root.get("country").in(countries);
+    }
+
+    /**
+     * Lọc "Trong chuỗi": EXISTS trên bảng enrollment, KHÔNG JOIN, nên khách có nhiều lượt lịch sử không bị nhân bản
+     * dòng và tổng trang vẫn đúng. Chỉ ACTIVE/PAUSED là đang mở; FINISHED/STOPPED không tính.
+     *
+     * <p>{@code inSequence} thắng {@code sequenceId}: chip "Trong chuỗi" không cần biết id chuỗi. {@code false} là
+     * "không có chuỗi mở" (dùng được cho chip đối nghĩa), còn {@code sequenceId} chỉ lọc đúng một chuỗi.</p>
+     */
+    private static Specification<CrmContact> inSequence(Boolean inSequence, Integer sequenceId) {
+        if (inSequence == null && sequenceId == null) return (root, query, cb) -> cb.conjunction();
+        return (root, query, cb) -> {
+            Subquery<Integer> sub = query.subquery(Integer.class);
+            Root<CrmSequenceEnrollment> enrollment = sub.from(CrmSequenceEnrollment.class);
+            List<Predicate> conditions = new ArrayList<>();
+            conditions.add(cb.equal(enrollment.get("contactId"), root.get("id")));
+            conditions.add(enrollment.get("status").in(CrmSequenceEnrollmentStatus.ACTIVE,
+                    CrmSequenceEnrollmentStatus.PAUSED));
+            if (inSequence == null) {
+                conditions.add(cb.equal(enrollment.get("sequenceId"), sequenceId));
+            }
+            sub.select(enrollment.get("contactId")).where(conditions.toArray(new Predicate[0]));
+            return Boolean.FALSE.equals(inSequence) ? cb.not(cb.exists(sub)) : cb.exists(sub);
+        };
     }
 
     /**

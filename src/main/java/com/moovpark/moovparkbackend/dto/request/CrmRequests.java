@@ -213,7 +213,22 @@ public final class CrmRequests {
             /** Chỉ khách ở các nước này (ISO-2); null/rỗng = mọi nước. Web đổi "khu vực" thành danh sách nước trước khi gọi. */
             java.util.Set<String> countries,
             /** Phase C: NONE / RUNNING / MET / BREACHED; null = mọi trạng thái. */
-            @Size(max = 12) String sla) {
+            @Size(max = 12) String sla,
+            /**
+             * Phase 7a: true = khách đang có lượt ACTIVE/PAUSED; false = không có lượt mở; null = bỏ lọc.
+             * Thắng {@link #sequenceId} khi cả hai có mặt. Đây là chip "Trong chuỗi" của danh sách khách.
+             */
+            Boolean inSequence,
+            /** Chỉ khách có lượt ACTIVE/PAUSED trong đúng chuỗi này; null = mọi chuỗi. */
+            Integer sequenceId) {
+
+        /** Dạng 13 tham số trước khi thêm bộ lọc chuỗi; giữ cho caller cũ. */
+        public ContactFilter(String q, CrmStage stage, CrmSource source, Integer ownerId, Boolean mine,
+                             Boolean unassigned, String province, Integer minScore, Integer silentDays, String tag,
+                             Integer createdWithinDays, java.util.Set<String> countries, String sla) {
+            this(q, stage, source, ownerId, mine, unassigned, province, minScore, silentDays, tag, createdWithinDays,
+                    countries, sla, null, null);
+        }
 
         /**
          * Dạng 12 tham số có trước khi thêm {@code sla}. Giữ lại để bộ lọc đã lưu, chiến dịch và test cũ không phải sửa
