@@ -15,7 +15,7 @@ public final class CrmScopeResponses {
 
     /** Phạm vi của người đang đăng nhập, để web chọn tab mặc định và ghi rõ "bạn đang thấy gì" ở đầu trang. */
     public record CrmScopeView(String level, List<String> countries, boolean isManager, List<CoverageView> coverage,
-                               boolean enabled) {
+                               boolean enabled, List<String> managerCountries) {
     }
 
     public record MarketView(String country, String zone, String workStart, String workEnd, int slaHours, String locale,

@@ -223,6 +223,41 @@ class CrmQuoteApiIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Sales gọi plan-options được, trả giá theo nước")
+    void salesCanReadPlanOptions() throws Exception {
+        User sales = user("quote-sales-plans", UserRole.SYSTEM_SALES);
+        int planId = plan();
+
+        MvcResult result = mockMvc.perform(get("/api/admin/crm/quotes/plan-options?country=VN")
+                        .header("Authorization", bearer(sales)))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(result.getResponse().getContentAsString()).contains("\"planId\":" + planId);
+        assertThat(result.getResponse().getContentAsString()).contains("\"currency\":\"VND\"");
+    }
+
+    @Test
+    @DisplayName("/me vẫn trả managerCountries khi scope tắt, không phá shape cũ")
+    void meExposesManagerCountriesWhenScopeOff() throws Exception {
+        User manager = user("quote-flags-manager", UserRole.SYSTEM_SALES);
+        jdbc.update("""
+                INSERT INTO staff_territories (user_id, country, role, is_manager, created_at)
+                VALUES (?, 'VN', 'SYSTEM_SALES', true, now())
+                """, manager.getId());
+        try {
+            JsonNode me = json(mockMvc.perform(get("/api/admin/crm/me")
+                            .header("Authorization", bearer(manager)))
+                    .andExpect(status().isOk()).andReturn());
+            assertThat(me.get("id").asInt()).isEqualTo(manager.getId());
+            assertThat(me.get("roles").toString()).contains("SYSTEM_SALES");
+            assertThat(me.get("scope").get("enabled").asBoolean()).isFalse();
+            assertThat(me.get("scope").get("managerCountries").toString()).contains("VN");
+            assertThat(me.get("scope").get("countries").isEmpty()).isTrue();
+        } finally {
+            jdbc.update("DELETE FROM staff_territories WHERE user_id = ?", manager.getId());
+        }
+    }
+
+    @Test
     @DisplayName("403 vai trò ngoài CRM; 404 id không tồn tại; 400 thiếu dòng")
     void authAndValidation() throws Exception {
         User admin = admin();

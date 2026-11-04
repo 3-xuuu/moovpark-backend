@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.CreateQuote;
 import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.QuoteLineInput;
 import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.UpdateQuote;
 import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.UpsertDiscountPolicy;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.QuoteDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.QuoteSendResult;
 import com.moovpark.moovparkbackend.exceptions.ConflictException;
@@ -68,6 +69,7 @@ class CrmQuoteIT extends CrmScopeTestSupport {
     @Autowired CrmQuoteService quoteService;
     @Autowired CrmQuoteExpiryJob expiryJob;
     @Autowired CrmQuotePdfService quotePdfService;
+    @Autowired CrmAgendaService agendaService;
 
     @BeforeEach
     void resetQuoteNumbers() {
@@ -293,7 +295,7 @@ class CrmQuoteIT extends CrmScopeTestSupport {
                 VALUES (?, 0, 30000, 0, 0, 0, 0, 0, 0, ?, NULL)
                 """, planId, LocalDateTime.now());
 
-        QuoteDetail again = quoteService.detail(reload(rep, created.quote().id()));
+        QuoteDetail again = quoteService.detail(reload(rep, created.quote().id()), guard.scopeOf(rep));
         assertEquals(0, MONTHLY_USD.compareTo(again.lines().get(0).unitPrice()));
         assertEquals(0, new BigDecimal("400.00").compareTo(again.quote().subtotal()));
         assertEquals(0, new BigDecimal("380.00").compareTo(again.quote().total()));
@@ -815,6 +817,84 @@ class CrmQuoteIT extends CrmScopeTestSupport {
     }
 
     @Test
+    @DisplayName("Lọc country/createdBy/q đúng scope; QuoteView có tên deal/account/contact")
+    void listFiltersAndQuoteNames() {
+        User repDk = sales("Rep", false);
+        User repSe = salesIn("SeRep2", "SE", false);
+        int planId = plan();
+        Integer dealDk = deal(repDk);
+        Integer dealSe = dealIn(repSe, "SE");
+        String suffix = uid();
+        Integer contactId = contactService.create(new CreateContact("qname-" + suffix + "@example.com",
+                "Contact Center " + suffix, "Contact " + suffix, null, null, "DK", "test")).id();
+        jdbc.update("UPDATE crm_deals SET primary_contact_id = ? WHERE id = ?", contactId, dealDk);
+
+        QuoteDetail dk = create(repDk, dealDk, planId, "0", 1);
+        create(repSe, dealSe, planId, "0", 1);
+        String accountDk = jdbc.queryForObject("""
+                SELECT a.name FROM crm_accounts a JOIN crm_deals d ON d.account_id = a.id WHERE d.id = ?
+                """, String.class, dealDk);
+        String accountSe = jdbc.queryForObject("""
+                SELECT a.name FROM crm_accounts a JOIN crm_deals d ON d.account_id = a.id WHERE d.id = ?
+                """, String.class, dealSe);
+
+        QuoteDetail detail = quoteService.detail(reload(repDk, dk.quote().id()), guard.scopeOf(repDk));
+        assertEquals(accountDk, detail.quote().accountName());
+        assertEquals("Contact " + suffix, detail.quote().contactName());
+        assertEquals("Deal #" + dealDk, detail.quote().dealName());
+
+        var byCountry = quoteService.list(guard.scopeOf(repDk), null, null, "DK", repDk.getId(), accountDk, 0, 100);
+        var listed = byCountry.items().stream().filter(q -> q.id().equals(dk.quote().id())).findFirst().orElseThrow();
+        assertEquals(1, byCountry.total());
+        assertEquals(accountDk, listed.accountName());
+        assertEquals("Contact " + suffix, listed.contactName());
+        assertEquals("Deal #" + dealDk, listed.dealName());
+        assertTrue(byCountry.items().stream().allMatch(q -> "DK".equals(q.country())));
+        assertEquals(1, quoteService.list(guard.scopeOf(repDk), null, null, null, null,
+                "Deal #" + dealDk, 0, 100).total());
+        assertEquals(0, quoteService.list(guard.scopeOf(repDk), null, null, null, null, accountSe, 0, 100)
+                .total(), "q không được thấy account ngoài scope");
+        assertEquals(0, quoteService.list(guard.scopeOf(repDk), null, null, null, repSe.getId(), accountDk, 0, 100)
+                .total(), "createdBy lọc đúng người tạo trong scope");
+    }
+
+    @Test
+    @DisplayName("pendingQuotes trong summary đếm PENDING_L1/L2 theo scope")
+    void summaryPendingQuotesUsesScope() {
+        User repDk = sales("Rep", false);
+        User repSe = salesIn("SeRep3", "SE", false);
+        int planId = plan();
+        policy(hq(), planId, "0", "10");
+        Integer dealDk = deal(repDk);
+        QuoteDetail pending = create(repDk, dealDk, planId, "15", 1);
+        quoteService.submit(pending.quote().id(), repDk);
+
+        assertTrue(agendaService.summary(repDk, guard.scopeOf(repDk)).pendingQuotes() >= 1);
+        assertEquals(0, agendaService.summary(repSe, guard.scopeOf(repSe)).pendingQuotes());
+    }
+
+    @Test
+    @DisplayName("plan-options trả cả THÁNG/NĂM theo tiền tệ nước")
+    void planOptionsReturnBothCyclesInCountryCurrency() {
+        int planId = plan(10_000_000L, 20_000L);
+
+        var vn = quoteService.planOptions("VN").stream().filter(o -> o.planId().equals(planId)).toList();
+        assertEquals(2, vn.size());
+        assertEquals(0, new BigDecimal("10000000.00").compareTo(
+                vn.stream().filter(o -> o.billingCycle() == CrmBillingCycle.MONTHLY).findFirst().orElseThrow().unitPrice()));
+        assertEquals(0, new BigDecimal("120000000.00").compareTo(
+                vn.stream().filter(o -> o.billingCycle() == CrmBillingCycle.YEARLY).findFirst().orElseThrow().unitPrice()));
+        assertEquals("VND", vn.get(0).currency());
+
+        var us = quoteService.planOptions("US").stream().filter(o -> o.planId().equals(planId)).toList();
+        assertEquals(0, new BigDecimal("200.00").compareTo(
+                us.stream().filter(o -> o.billingCycle() == CrmBillingCycle.MONTHLY).findFirst().orElseThrow().unitPrice()));
+        assertEquals(0, new BigDecimal("2400.00").compareTo(
+                us.stream().filter(o -> o.billingCycle() == CrmBillingCycle.YEARLY).findFirst().orElseThrow().unitPrice()));
+        assertEquals("USD", us.get(0).currency());
+    }
+
+    @Test
     @DisplayName("Báo giá ngoài phạm vi trả 404 và không lọt vào danh sách")
     void quoteOutsideScope_isNotFound() {
         User rep = sales("Rep", false);
@@ -827,7 +907,7 @@ class CrmQuoteIT extends CrmScopeTestSupport {
         assertNotNull(created.quote().id());
 
         assertThrows(ResourceNotFoundException.class, () -> guard.requireQuote(created.quote().id(), other));
-        assertTrue(quoteService.list(guard.scopeOf(other), null, null, 0, 100).items().stream()
+        assertTrue(quoteService.list(guard.scopeOf(other), null, null, null, null, null, 0, 100).items().stream()
                 .noneMatch(q -> q.id().equals(created.quote().id())));
     }
 }

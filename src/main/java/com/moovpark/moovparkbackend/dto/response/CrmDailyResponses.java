@@ -39,7 +39,7 @@ public final class CrmDailyResponses {
 
     /** Các con số của thanh đầu trang và badge menu, lấy bằng MỘT câu SQL. */
     public record Summary(long overdue, long dueToday, long leadsPending, long inboxOpen, long inboxUnread,
-                          long notificationsUnread) {
+                          long notificationsUnread, long pendingQuotes) {
     }
 
     public record ActivityResult(Integer noteId, CrmNoteType type, LocalDateTime occurredAt, TaskRow nextStep, boolean replayed) {

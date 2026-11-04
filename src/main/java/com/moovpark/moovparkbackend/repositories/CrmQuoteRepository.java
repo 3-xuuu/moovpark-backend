@@ -3,12 +3,15 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.CrmQuote;
 import com.moovpark.moovparkbackend.models.enums.CrmQuoteStatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
@@ -27,6 +30,16 @@ public interface CrmQuoteRepository extends JpaRepository<CrmQuote, Integer>, Jp
     Optional<CrmQuote> findForUpdate(@Param("id") Integer id);
 
     Optional<CrmQuote> findByClientRequestId(String clientRequestId);
+
+    /** Danh sách kèm deal/account/contact trong một câu, tránh N+1 khi map QuoteView. */
+    @Override
+    @EntityGraph(attributePaths = {"deal", "deal.account", "deal.primaryContact"})
+    Page<CrmQuote> findAll(Specification<CrmQuote> spec, Pageable pageable);
+
+    /** Detail kèm tên hiển thị; entity từ guard đã detach nên phải nạp lại trong transaction. */
+    @EntityGraph(attributePaths = {"deal", "deal.account", "deal.primaryContact"})
+    @Query("SELECT q FROM CrmQuote q WHERE q.id = :id")
+    Optional<CrmQuote> findWithNamesById(@Param("id") Integer id);
 
     /** Báo giá đã được khách chấp nhận của một deal; dùng để chặn hai báo giá cùng ghi đè giá trị deal. */
     Optional<CrmQuote> findFirstByDealIdAndStatusOrderByAcceptedAtDescIdDesc(Integer dealId, CrmQuoteStatus status);

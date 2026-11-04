@@ -113,7 +113,7 @@ public class CrmMetaService {
         var view = new CrmScopeResponses.CrmScopeView(scope.level().name(), scope.countries().stream().sorted().toList(),
                 scope.manager(), scope.coverage().stream()
                         .map(c -> new CrmScopeResponses.CoverageView(c.country(), c.subdivisionCode())).toList(),
-                scopeService.enabled());
+                scopeService.enabled(), scope.managerCountries().stream().sorted().toList());
         return new CrmMeView(user.getId(), user.getFullName(), crmRolesOf(user), CrmAccess.canViewTeam(user),
                 CrmAccess.canReveal(user), CrmAccess.canExport(user), CrmAccess.canResume(user),
                 CrmAccess.canGrantConsent(user), CrmAccess.canOwn(user), view);

@@ -39,6 +39,11 @@ public class CrmQuote {
     @Column(name = "deal_id", nullable = false)
     private Integer dealId;
 
+    /** Chỉ để đọc tên khách/account trong danh sách/detail; ghi bằng {@link #dealId}. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deal_id", insertable = false, updatable = false)
+    private CrmDeal deal;
+
     @Column(name = "quote_no", nullable = false, length = 40)
     private String quoteNo;
 

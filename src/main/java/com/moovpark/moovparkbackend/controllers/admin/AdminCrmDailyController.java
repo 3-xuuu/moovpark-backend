@@ -212,6 +212,6 @@ public class AdminCrmDailyController {
     @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/summary")
     public Summary summary(@AuthenticationPrincipal User user) {
-        return agendaService.summary(user);
+        return agendaService.summary(user, guard.scopeOf(user));
     }
 }

@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.RejectQuote;
 import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.UpdateQuote;
 import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.UpsertDiscountPolicy;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.DiscountPolicyView;
+import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.PlanOptionView;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.QuoteDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.QuotePage;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.QuoteSendResult;
@@ -53,15 +54,25 @@ public class AdminCrmQuoteController {
     private final CrmQuotePdfService quotePdfService;
     private final CrmAccessGuard guard;
 
-    @Operation(summary = "Danh sách báo giá trong phạm vi (lọc trạng thái/deal)")
+    @Operation(summary = "Danh sách báo giá trong phạm vi (lọc trạng thái/deal/nước/người tạo/q)")
     @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/quotes")
     public ResponseEntity<QuotePage> list(@AuthenticationPrincipal User user,
                                           @RequestParam(required = false) CrmQuoteStatus status,
                                           @RequestParam(required = false) Integer dealId,
+                                          @RequestParam(required = false) String country,
+                                          @RequestParam(required = false) Integer createdBy,
+                                          @RequestParam(required = false) String q,
                                           @RequestParam(defaultValue = "0") int page,
                                           @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(quoteService.list(guard.scopeOf(user), status, dealId, page, size));
+        return ResponseEntity.ok(quoteService.list(guard.scopeOf(user), status, dealId, country, createdBy, q, page, size));
+    }
+
+    @Operation(summary = "[CRM] Catalog gói cho form báo giá: giá THÁNG/NĂM theo tiền tệ của nước")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/quotes/plan-options")
+    public ResponseEntity<List<PlanOptionView>> planOptions(@RequestParam(defaultValue = "VN") String country) {
+        return ResponseEntity.ok(quoteService.planOptions(country));
     }
 
     @Operation(summary = "[SALES] Tạo báo giá nháp, chụp giá hiện hành")
@@ -78,7 +89,7 @@ public class AdminCrmQuoteController {
     @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/quotes/{id}")
     public ResponseEntity<QuoteDetail> detail(@AuthenticationPrincipal User user, @PathVariable Integer id) {
-        return ResponseEntity.ok(quoteService.detail(guard.requireQuote(id, user)));
+        return ResponseEntity.ok(quoteService.detail(guard.requireQuote(id, user), guard.scopeOf(user)));
     }
 
     @Operation(summary = "[SALES] Sửa báo giá nháp (báo giá đã duyệt sẽ về nháp)")

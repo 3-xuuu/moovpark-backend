@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.QuoteLineInput;
 import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.UpdateQuote;
 import com.moovpark.moovparkbackend.dto.request.CrmQuoteRequests.UpsertDiscountPolicy;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.DiscountPolicyView;
+import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.PlanOptionView;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.PublicQuoteLineView;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.PublicQuoteView;
 import com.moovpark.moovparkbackend.dto.response.CrmQuoteResponses.QuoteApprovalView;
@@ -45,6 +46,7 @@ import com.moovpark.moovparkbackend.repositories.CrmQuoteRepository;
 import com.moovpark.moovparkbackend.repositories.CrmQuoteSpecs;
 import com.moovpark.moovparkbackend.repositories.PlanPricingRepository;
 import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -111,15 +113,17 @@ public class CrmQuoteService {
     private final CrmManagers managers;
     private final EntityManager em;
     private final CrmMarkets markets;
+    private final CrmScopeService scopeService;
     private final CrmQuoteTokenService tokenService;
     private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
 
     // ───────────────────────── Đọc ─────────────────────────
 
-    /** Danh sách báo giá trong phạm vi, lọc thêm theo trạng thái/deal. */
+    /** Danh sách báo giá trong phạm vi, lọc thêm theo trạng thái/deal/nước/người tạo/từ khoá. */
     @Transactional(readOnly = true)
-    public QuotePage list(CrmScope scope, CrmQuoteStatus status, Integer dealId, int page, int size) {
+    public QuotePage list(CrmScope scope, CrmQuoteStatus status, Integer dealId, String country, Integer createdBy,
+                          String q, int page, int size) {
         Specification<CrmQuote> spec = CrmQuoteSpecs.visibleTo(scope);
         if (status != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
@@ -127,15 +131,50 @@ public class CrmQuoteService {
         if (dealId != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("dealId"), dealId));
         }
+        if (country != null && !country.isBlank()) {
+            String cc = country.trim().toUpperCase(java.util.Locale.ROOT);
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("country"), cc));
+        }
+        if (createdBy != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("createdBy"), createdBy));
+        }
+        String keyword = q == null || q.isBlank() ? null : q.trim().toLowerCase(java.util.Locale.ROOT);
+        if (keyword != null) {
+            String like = "%" + keyword + "%";
+            Integer numeric = null;
+            String numericToken = keyword.startsWith("deal #") ? keyword.substring(6).trim()
+                    : keyword.startsWith("deal#") ? keyword.substring(5).trim()
+                    : keyword.startsWith("#") ? keyword.substring(1).trim() : keyword;
+            try {
+                numeric = Integer.valueOf(numericToken);
+            } catch (NumberFormatException ignored) {
+                // q chữ: chỉ tìm quoteNo + tên account/contact/deal
+            }
+            Integer dealNumber = numeric;
+            spec = spec.and((root, query, cb) -> {
+                var dealIds = query.subquery(Integer.class);
+                var deal = dealIds.from(CrmDeal.class);
+                var account = deal.join("account", jakarta.persistence.criteria.JoinType.LEFT);
+                var contact = deal.join("primaryContact", jakarta.persistence.criteria.JoinType.LEFT);
+                var nameMatch = cb.or(
+                        cb.like(cb.lower(account.get("name")), like),
+                        cb.like(cb.lower(contact.get("contactName")), like),
+                        cb.like(cb.lower(contact.get("centerName")), like));
+                if (dealNumber != null) nameMatch = cb.or(nameMatch, cb.equal(deal.get("id"), dealNumber));
+                dealIds.select(deal.get("id")).where(nameMatch);
+                return cb.or(cb.like(cb.lower(root.get("quoteNo")), like),
+                        root.get("dealId").in(dealIds));
+            });
+        }
         Page<CrmQuote> result = quoteRepository.findAll(spec, PageRequest.of(Math.max(page, 0),
                 Math.min(Math.max(size, 1), MAX_PAGE_SIZE), Sort.by(Sort.Direction.DESC, "createdAt", "id")));
-        return new QuotePage(result.getContent().stream().map(CrmQuoteService::view).toList(),
+        return new QuotePage(result.getContent().stream().map(quote -> view(quote, scope, false)).toList(),
                 result.getTotalElements(), result.getNumber(), result.getSize());
     }
 
     @Transactional(readOnly = true)
-    public QuoteDetail detail(CrmQuote quote) {
-        return detailOf(quote);
+    public QuoteDetail detail(CrmQuote quote, CrmScope scope) {
+        return detailOf(quoteRepository.findWithNamesById(quote.getId()).orElse(quote), scope);
     }
 
     /** Admin xem toàn bộ khung, kể cả khung chưa dùng. */
@@ -143,6 +182,37 @@ public class CrmQuoteService {
     public List<DiscountPolicyView> policies() {
         return policyRepository.findAll(Sort.by(Sort.Direction.ASC, "id")).stream()
                 .map(CrmQuoteService::policyView).toList();
+    }
+
+    /**
+     * Catalog gói cho form báo giá: mỗi gói trả dòng THÁNG và NĂM nếu đang có giá hiệu lực, theo tiền tệ của nước.
+     * Chỉ đọc; không dùng endpoint admin subscription để sales không cần quyền quản trị gói.
+     */
+    @Transactional(readOnly = true)
+    public List<PlanOptionView> planOptions(String country) {
+        String cc = country == null || country.isBlank() ? "VN" : country.trim().toUpperCase(java.util.Locale.ROOT);
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(cc);
+        List<SubscriptionPlan> plans = planRepository.findAllActiveOrdered();
+        if (plans.isEmpty()) return List.of();
+        List<Integer> ids = plans.stream().map(SubscriptionPlan::getId).toList();
+        Map<Integer, PlanPricing> pricings = pricingRepository.findActiveByPlanIds(ids, LocalDateTime.now());
+        List<PlanOptionView> options = new ArrayList<>();
+        for (SubscriptionPlan plan : plans) {
+            PlanPricing pricing = pricings.get(plan.getId());
+            if (pricing == null) continue;
+            options.add(new PlanOptionView(plan.getId(), plan.getCode(), plan.getDisplayName(),
+                    CrmBillingCycle.MONTHLY, mainUnits(pricing.discountedBase(currency), currency), currency,
+                    pricing.getValidFrom(), pricing.getValidTo()));
+            options.add(new PlanOptionView(plan.getId(), plan.getCode(), plan.getDisplayName(),
+                    CrmBillingCycle.YEARLY, mainUnits(pricing.discountedYearly(currency), currency), currency,
+                    pricing.getValidFrom(), pricing.getValidTo()));
+        }
+        return options;
+    }
+
+    private static BigDecimal mainUnits(long amount, String currency) {
+        BigDecimal value = BigDecimal.valueOf(amount);
+        return ("VND".equalsIgnoreCase(currency) ? value : value.movePointLeft(2)).setScale(2, RoundingMode.HALF_UP);
     }
 
     // ───────────────────────── Tạo / sửa ─────────────────────────
@@ -169,7 +239,7 @@ public class CrmQuoteService {
                     throw new ConflictException("CRM_QUOTE_IDEMPOTENCY_MISMATCH",
                             "clientRequestId này đã dùng cho một báo giá của deal khác");
                 }
-                return new CreateResult(false, detailOf(existing.get()));
+                return new CreateResult(false, detailOf(existing.get(), null));
             }
         }
         requireValidUntil(request.validUntil());
@@ -198,7 +268,7 @@ public class CrmQuoteService {
         audit(CrmAuditService.QUOTE_CREATED, actorUserId, quote,
                 Map.of("quoteId", quote.getId(), "dealId", deal.getId(), "status", quote.getStatus().name(),
                         "discountPct", discount));
-        return new CreateResult(true, detailOf(quote));
+        return new CreateResult(true, detailOf(quote, null));
     }
 
     /**
@@ -259,7 +329,7 @@ public class CrmQuoteService {
         detail.put("newRevision", quote.getRevision());
         detail.put("dealId", deal.getId());
         audit(CrmAuditService.QUOTE_UPDATED, actorUserId, quote, detail);
-        return detailOf(quote);
+        return detailOf(quote, scope);
     }
 
     // ───────────────────────── Duyệt ─────────────────────────
@@ -305,7 +375,7 @@ public class CrmQuoteService {
         } else {
             notifyApprovers(quote, CrmQuoteApprovalLevel.L1, Set.of(actor.getId()));
         }
-        return detailOf(quote);
+        return detailOf(quote, scopeService.of(actor));
     }
 
     /** Giám đốc nước duyệt L1; HQ duyệt L2. Không ai duyệt báo giá do chính mình tạo, L2 phải khác người duyệt L1. */
@@ -336,7 +406,7 @@ public class CrmQuoteService {
         if (quote.getStatus() == CrmQuoteStatus.PENDING_L2) {
             notifyApprovers(quote, CrmQuoteApprovalLevel.L2, Set.of(approver.getId()));
         }
-        return detailOf(quote);
+        return detailOf(quote, scope);
     }
 
     @Transactional
@@ -361,7 +431,7 @@ public class CrmQuoteService {
         audit(CrmAuditService.QUOTE_REJECTED, approver.getId(), quote,
                 Map.of("quoteId", quote.getId(), "reason", cleanReason, "level", level.name(),
                         "revision", quote.getRevision()));
-        return detailOf(quote);
+        return detailOf(quote, scope);
     }
 
     // ───────────────────────── Gửi / khách quyết định ─────────────────────────
@@ -851,14 +921,14 @@ public class CrmQuoteService {
 
     // ───────────────────────── Chuyển kiểu ─────────────────────────
 
-    private QuoteDetail detailOf(CrmQuote quote) {
+    private QuoteDetail detailOf(CrmQuote quote, CrmScope scope) {
         List<QuoteLineView> lines = lineRepository.findByQuoteIdOrderBySortOrderAscIdAsc(quote.getId()).stream()
                 .map(CrmQuoteService::lineView).toList();
         List<QuoteApprovalView> approvals = approvalRepository.findByQuoteIdOrderByDecidedAtDescIdDesc(quote.getId())
                 .stream().map(a -> new QuoteApprovalView(a.getLevel(), a.getApproverUserId(), a.getDecision(),
                         a.getReason(), a.getQuoteRevision(), a.getDiscountPct(), a.getSubtotal(), a.getTotal(),
                         a.getDecidedAt())).toList();
-        return new QuoteDetail(view(quote), lines, approvals);
+        return new QuoteDetail(view(quote, scope, true), lines, approvals);
     }
 
     private PublicQuoteView publicViewOf(CrmQuote quote) {
@@ -868,11 +938,38 @@ public class CrmQuoteService {
                 quote.getSubtotal(), quote.getTotal(), quote.getNote(), quote.getValidUntil(), quote.getStatus(), lines);
     }
 
-    private static QuoteView view(CrmQuote q) {
-        return new QuoteView(q.getId(), q.getDealId(), q.getQuoteNo(), q.getCountry(), q.getCurrency(),
-                q.getDiscountPct(), q.getSubtotal(), q.getTotal(), q.getNote(), q.getValidUntil(), q.getStatus(),
-                q.getRevision(), q.getCreatedBy(),
-                q.getSentAt(), q.getAcceptedAt(), q.getRejectedAt(), q.getExpiredAt(), q.getCreatedAt(), q.getUpdatedAt());
+    private QuoteView view(CrmQuote q, CrmScope scope, boolean computeDecision) {
+        CrmDeal deal = q.getDeal();
+        String accountName = deal == null || deal.getAccount() == null ? null : deal.getAccount().getName();
+        String contactName = deal == null || deal.getPrimaryContact() == null ? null
+                : deal.getPrimaryContact().getContactName();
+        // Schema chưa có cột tên deal; dùng nhãn ổn định + account/contact để web không phải ghép 100 deal.
+        String dealName = deal == null ? null : "Deal #" + deal.getId();
+        boolean canL1 = computeDecision && canDecideL1(q, scope);
+        boolean canL2 = computeDecision && canDecideL2(q, scope);
+        return new QuoteView(q.getId(), q.getDealId(), q.getQuoteNo(), dealName, accountName, contactName,
+                q.getCountry(), q.getCurrency(), q.getDiscountPct(), q.getSubtotal(), q.getTotal(), q.getNote(),
+                q.getValidUntil(), q.getStatus(), q.getRevision(), q.getCreatedBy(), q.getSentAt(), q.getAcceptedAt(),
+                q.getRejectedAt(), q.getExpiredAt(), q.getCreatedAt(), q.getUpdatedAt(), canL1, canL2);
+    }
+
+    /** Quyền duyệt L1 theo đúng người xem, độc lập cờ scope: manager nước khác creator, admin chỉ khi không còn manager khác. */
+    private boolean canDecideL1(CrmQuote quote, CrmScope scope) {
+        if (quote.getStatus() != CrmQuoteStatus.PENDING_L1 || scope == null || scope.userId() == null
+                || Objects.equals(quote.getCreatedBy(), scope.userId())) return false;
+        String country = quote.getCountry();
+        boolean manager = scope.managerCountries().contains(country) || managers.isActiveManager(country, scope.userId());
+        return manager || (scope.admin() && !managers.hasActiveManagerOtherThan(country, quote.getCreatedBy()));
+    }
+
+    /** Quyền duyệt L2: admin, đang PENDING_L2, không phải creator và không phải người duyệt L1 gần nhất của revision này. */
+    private boolean canDecideL2(CrmQuote quote, CrmScope scope) {
+        if (quote.getStatus() != CrmQuoteStatus.PENDING_L2 || scope == null || !scope.admin()
+                || scope.userId() == null || Objects.equals(quote.getCreatedBy(), scope.userId())) return false;
+        return approvalRepository.findFirstByQuoteIdAndQuoteRevisionAndLevelAndDecisionOrderByDecidedAtDescIdDesc(
+                        quote.getId(), quote.getRevision(), CrmQuoteApprovalLevel.L1, CrmQuoteApprovalDecision.APPROVED)
+                .map(a -> !Objects.equals(a.getApproverUserId(), scope.userId()))
+                .orElse(true);
     }
 
     private static QuoteLineView lineView(CrmQuoteLine line) {

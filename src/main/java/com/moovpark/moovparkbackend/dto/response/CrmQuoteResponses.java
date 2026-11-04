@@ -17,10 +17,12 @@ public final class CrmQuoteResponses {
     }
 
     public record QuoteView(
-            Integer id, Integer dealId, String quoteNo, String country, String currency,
+            Integer id, Integer dealId, String quoteNo, String dealName, String accountName, String contactName,
+            String country, String currency,
             BigDecimal discountPct, BigDecimal subtotal, BigDecimal total, String note, LocalDate validUntil,
             CrmQuoteStatus status, Integer revision, Integer createdBy, LocalDateTime sentAt, LocalDateTime acceptedAt,
-            LocalDateTime rejectedAt, LocalDateTime expiredAt, LocalDateTime createdAt, LocalDateTime updatedAt) {}
+            LocalDateTime rejectedAt, LocalDateTime expiredAt, LocalDateTime createdAt, LocalDateTime updatedAt,
+            boolean canDecideL1, boolean canDecideL2) {}
 
     public record QuoteLineView(
             Long id, Integer planId, String planCode, String planName, CrmBillingCycle billingCycle,
@@ -54,4 +56,9 @@ public final class CrmQuoteResponses {
     public record DiscountPolicyView(
             Integer id, String country, Integer planId, BigDecimal repMaxPct, BigDecimal managerMaxPct,
             LocalDateTime updatedAt) {}
+
+    /** Một dòng catalog cho form báo giá; mỗi gói có thể có 2 dòng MONTHLY/YEARLY. */
+    public record PlanOptionView(
+            Integer planId, String code, String name, CrmBillingCycle billingCycle,
+            BigDecimal unitPrice, String currency, LocalDateTime validFrom, LocalDateTime validTo) {}
 }

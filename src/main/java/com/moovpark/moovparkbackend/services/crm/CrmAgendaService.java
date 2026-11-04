@@ -6,7 +6,10 @@ import com.moovpark.moovparkbackend.dto.response.CrmDailyResponses.PendingLead;
 import com.moovpark.moovparkbackend.dto.response.CrmDailyResponses.Summary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CrmQuoteStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmTaskType;
+import com.moovpark.moovparkbackend.repositories.CrmQuoteRepository;
+import com.moovpark.moovparkbackend.repositories.CrmQuoteSpecs;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -36,6 +39,7 @@ public class CrmAgendaService {
 
     private final JdbcTemplate jdbc;
     private final CrmViewerZone viewerZone;
+    private final CrmQuoteRepository quoteRepository;
 
     /** Nhóm của một mốc: -1 quá hạn, 0 hôm nay, 1 sắp tới. Tách ra thành hàm thuần để test đúng ranh giới nửa đêm. */
     static int bucket(LocalDateTime due, LocalDateTime todayStart, LocalDateTime tomorrowStart) {
@@ -130,17 +134,23 @@ public class CrmAgendaService {
     }
 
     /**
-     * Số liệu của thanh đầu trang và badge menu bằng MỘT câu SQL (nhiều truy vấn con): web gọi mỗi phút nên không được tốn
-     * sáu round trip. Hộp thư chỉ đếm thư của khách mình phụ trách.
+     * Số liệu của thanh đầu trang và badge menu. Các số cũ lấy bằng một câu SQL nhiều truy vấn con; pendingQuotes là
+     * một count riêng có áp phạm vi CrmScope (join quote→deal) để badge không lộ báo giá ngoài vùng.
      */
     @Transactional(readOnly = true)
     public Summary summary(User viewer) {
+        return summary(viewer, CrmScope.global(viewer.getId()));
+    }
+
+    /** Số liệu badge; pendingQuotes theo đúng phạm vi dữ liệu của người xem. */
+    @Transactional(readOnly = true)
+    public Summary summary(User viewer, CrmScope scope) {
         ZoneId zone = viewerZone.zoneOf(viewer);
         LocalDate today = LocalDate.now(zone);
         Timestamp todayStart = Timestamp.valueOf(CrmViewerZone.startOfDay(today, zone));
         Timestamp tomorrowStart = Timestamp.valueOf(CrmViewerZone.startOfDay(today.plusDays(1), zone));
         Integer me = viewer.getId();
-        return jdbc.queryForObject("""
+        Summary counts = jdbc.queryForObject("""
                 SELECT
                   (SELECT count(*) FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id
                      WHERE t.assignee_user_id = ? AND t.done_at IS NULL AND c.erased_at IS NULL AND t.due_at < ?) AS overdue,
@@ -154,7 +164,11 @@ public class CrmAgendaService {
                   (SELECT count(*) FROM crm_notifications n WHERE n.user_id = ? AND n.read_at IS NULL) AS notifications_unread
                 """,
                 (rs, i) -> new Summary(rs.getLong("overdue"), rs.getLong("due_today"), rs.getLong("leads_pending"),
-                        rs.getLong("inbox_open"), rs.getLong("inbox_unread"), rs.getLong("notifications_unread")),
+                        rs.getLong("inbox_open"), rs.getLong("inbox_unread"), rs.getLong("notifications_unread"), 0),
                 me, todayStart, me, todayStart, tomorrowStart, me, me, me, me);
+        long pendingQuotes = quoteRepository.count(CrmQuoteSpecs.visibleTo(scope)
+                .and((root, query, cb) -> root.get("status").in(CrmQuoteStatus.PENDING_L1, CrmQuoteStatus.PENDING_L2)));
+        return new Summary(counts.overdue(), counts.dueToday(), counts.leadsPending(), counts.inboxOpen(),
+                counts.inboxUnread(), counts.notificationsUnread(), pendingQuotes);
     }
 }
