@@ -1,12 +1,16 @@
 package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.CrmTemplate;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
+import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
+import com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
+import com.moovpark.moovparkbackend.repositories.CrmTemplateRepository;
 import com.moovpark.moovparkbackend.services.crm.CrmContactService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +36,7 @@ class CrmAccessIT extends RoleAuditTestSupport {
     @Autowired CrmContactService crmContactService;
     @Autowired com.moovpark.moovparkbackend.services.crm.UnsubscribeTokenService unsubscribeTokens;
     @Autowired CrmContactRepository crmContactRepository;
+    @Autowired CrmTemplateRepository crmTemplateRepository;
     @Autowired com.moovpark.moovparkbackend.repositories.CrmMessageRepository crmMessageRepository;
 
     private User admin() { return user("crm-admin", UserRole.SYSTEM_ADMIN); }
@@ -119,6 +124,95 @@ class CrmAccessIT extends RoleAuditTestSupport {
                             .header("Authorization", bearer(u)))
                     .andExpect(status().isAccepted());
         }
+    }
+
+    @Test
+    @DisplayName("Template v2: sales đọc variables/stats/layout thường, chỉ marketing được nhân bản")
+    void templateV2RoutesFollowMarketingRule() throws Exception {
+        CrmTemplate template = crmTemplateRepository.save(CrmTemplate.builder()
+                .name("Access " + uid()).kind(CrmTemplateKind.CAMPAIGN).subject("s").bodyMarkdown("b")
+                .layout(CrmTemplateLayout.NEWSLETTER).locale("vi").createdByUserId(1).build());
+
+        mockMvc.perform(get("/api/admin/crm/templates/variables").header("Authorization", bearer(sysSales())))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/admin/crm/templates/" + template.getId() + "/stats")
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/admin/crm/templates?layout=newsletter&page=0")
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/admin/crm/templates?kind=newsletter")
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/admin/crm/templates/" + template.getId() + "/duplicate")
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/crm/templates/" + template.getId() + "/duplicate")
+                        .header("Authorization", bearer(sysMarketing())))
+                .andExpect(status().isCreated());
+        mockMvc.perform(get("/api/admin/crm/templates/variables"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Campaign v2: sales bị 403 ở mọi route MKT; marketing/admin qua cổng quyền (404/201)")
+    void campaignV2RoutesFollowMarketingRule() throws Exception {
+        CrmTemplate template = crmTemplateRepository.save(CrmTemplate.builder()
+                .name("Campaign access " + uid()).kind(CrmTemplateKind.CAMPAIGN).subject("s").bodyMarkdown("b")
+                .layout(CrmTemplateLayout.NEWSLETTER).locale("vi").createdByUserId(1).build());
+        String draftBase = "{\"name\":\"Access\",\"templateId\":" + template.getId()
+                + ",\"filter\":{},\"country\":\"VN\",\"expectedCount\":0,\"clientRequestId\":\"";
+        String draftMarketing = draftBase + "access-mkt-" + uid() + "\"}";
+        String draftAdmin = draftBase + "access-admin-" + uid() + "\"}";
+        int missing = 999_999;
+
+        String[] paths = {
+                "/api/admin/crm/campaigns/" + missing + "/audience-preview",
+                "/api/admin/crm/campaigns/" + missing + "/email-preview"
+        };
+        for (String path : paths) {
+            mockMvc.perform(postOrGet(path).header("Authorization", bearer(sysSales())))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(postOrGet(path).header("Authorization", bearer(sysMarketing())))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(postOrGet(path).header("Authorization", bearer(admin())))
+                    .andExpect(status().isNotFound());
+        }
+
+        for (String path : new String[]{"/test", "/send"}) {
+            String url = "/api/admin/crm/campaigns/" + missing + path;
+            mockMvc.perform(post(url).header("Authorization", bearer(sysSales())))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post(url).header("Authorization", bearer(sysMarketing())))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(post(url).header("Authorization", bearer(admin())))
+                    .andExpect(status().isNotFound());
+        }
+
+        String scheduleBody = "{\"scheduledAt\":\"2030-01-01T09:00:00\",\"expectedCount\":0}";
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/" + missing + "/schedule"), scheduleBody)
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/" + missing + "/schedule"), scheduleBody)
+                        .header("Authorization", bearer(sysMarketing())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/" + missing + "/schedule"), scheduleBody)
+                        .header("Authorization", bearer(admin())))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/drafts"), draftMarketing)
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/drafts"), draftMarketing)
+                        .header("Authorization", bearer(sysMarketing())))
+                .andExpect(status().isCreated());
+        mockMvc.perform(json(post("/api/admin/crm/campaigns/drafts"), draftAdmin)
+                        .header("Authorization", bearer(admin())))
+                .andExpect(status().isCreated());
+    }
+
+    private MockHttpServletRequestBuilder postOrGet(String path) {
+        return path.contains("email-preview") ? get(path) : post(path);
     }
 
     @Test

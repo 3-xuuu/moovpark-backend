@@ -35,7 +35,24 @@ public class CrmTemplateRenderer {
     private static final Pattern VARIABLE = Pattern.compile("\\{\\{\\s*([a-z_]+)\\s*(?:\\|([^{}]*))?}}");
 
     /** Các biến có hỗ trợ, theo thứ tự hiển thị trong trình soạn. */
-    public static final List<String> VARIABLES = List.of("center_name", "contact_name", "province", "owner_name", "sender_name");
+    public static final List<Variable> VARIABLE_DEFINITIONS = List.of(
+            new Variable("center_name", "Khách hàng", "Tên trung tâm của khách", "Trung tâm Sao Mai", true),
+            new Variable("contact_name", "Khách hàng", "Tên người liên hệ", "Chị Lan", true),
+            new Variable("province", "Khách hàng", "Tỉnh/thành của khách", "Hà Nội", false),
+            new Variable("owner_name", "Người phụ trách", "Tên sales đang phụ trách khách", "Nguyễn Minh", false),
+            new Variable("sender_name", "Người gửi", "Tên người gửi thư (người bấm gửi hoặc người tạo chiến dịch)",
+                    "Trần Hà", false));
+
+    /** Tên biến để renderer kiểm tra thiếu dữ liệu; suy từ {@link #VARIABLE_DEFINITIONS}, không chép tay lần hai. */
+    public static final List<String> VARIABLES = VARIABLE_DEFINITIONS.stream().map(Variable::name).toList();
+
+    /**
+     * Mô tả một biến cho trình soạn mẫu.
+     *
+     * @param required true = nên có dữ liệu để thư không trống; không phải ràng buộc cứng, vì mẫu vẫn có thể dùng
+     *                 chữ dự phòng {@code {{biến|chữ dự phòng}}}
+     */
+    public record Variable(String name, String group, String description, String example, boolean required) {}
 
     private final CrmEmailLayout layoutBuilder;
 

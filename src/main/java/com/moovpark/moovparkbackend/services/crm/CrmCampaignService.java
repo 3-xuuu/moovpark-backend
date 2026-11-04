@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewCampaign;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignPreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignStats;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.CampaignView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.SampleRecipient;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -15,17 +16,21 @@ import com.moovpark.moovparkbackend.models.CrmCampaign;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmCampaignRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -34,9 +39,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -69,6 +77,8 @@ public class CrmCampaignService {
     private final CrmTemplateRenderer renderer;
     private final CrmUserNames userNames;
     private final UnsubscribeTokenService unsubscribeTokens;
+    private final CrmAuditService auditService;
+    private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbc;
     private final EntityManager em;
@@ -96,14 +106,18 @@ public class CrmCampaignService {
 
         long matching = contactRepository.count(base);
         long blocked = contactRepository.count(base.and(CrmContactSpecs.blockedFromCampaigns()));
-        Specification<CrmContact> eligibleSpec = eligibleSpec(base);
+        Specification<CrmContact> eligibleBeforeFrequency = base.and(eligibleOnly());
+        LocalDateTime cutoff = LocalDateTime.now().minus(CrmCampaignDraftService.FREQUENCY_WINDOW);
+        long frequencyCapped = contactRepository.count(eligibleBeforeFrequency.and(CrmContactSpecs.recentCampaignMail(cutoff)));
+        Specification<CrmContact> eligibleSpec = eligibleBeforeFrequency.and(
+                Specification.not(CrmContactSpecs.recentCampaignMail(cutoff)));
         long eligible = contactRepository.count(eligibleSpec);
 
         List<SampleRecipient> sample = contactRepository.findAll(eligibleSpec, PageRequest.of(0, SAMPLE_SIZE)).stream()
                 .map(c -> new SampleRecipient(c.getCenterName(), c.getContactName(), CrmContactService.maskEmail(c.getEmail())))
                 .toList();
         return new CampaignPreview((int) matching, (int) eligible, (int) blocked,
-                (int) (matching - blocked - eligible), MAX_RECIPIENTS, sample);
+                (int) (matching - blocked - eligible - frequencyCapped), MAX_RECIPIENTS, sample, (int) frequencyCapped);
     }
 
     // ───────────────────────── tạo ─────────────────────────
@@ -121,15 +135,27 @@ public class CrmCampaignService {
                     "Chưa cấu hình tên và địa chỉ công ty (APP_CRM_SENDER_IDENTITY) để in ở chân thư chiến dịch");
         }
         CrmTemplate template = requireCampaignTemplate(request.templateId());
-        List<CrmContact> recipients = contactRepository.findAll(eligibleSpec(CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId, scope)),
+        LocalDateTime now = LocalDateTime.now();
+        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId, scope);
+        List<CrmContact> candidates = contactRepository.findAll(eligibleSpec(base),
                 PageRequest.of(0, MAX_RECIPIENTS + 1)).getContent();
+
+        if (candidates.isEmpty()) {
+            throw new BusinessException("CRM_CAMPAIGN_NO_RECIPIENTS", "Không có khách nào đủ điều kiện nhận chiến dịch này");
+        }
+        if (candidates.size() > MAX_RECIPIENTS) {
+            throw new BusinessException("CRM_CAMPAIGN_TOO_MANY",
+                    "Chiến dịch tối đa " + MAX_RECIPIENTS + " người nhận. Hãy thu hẹp bộ lọc");
+        }
+        List<Integer> candidateIds = candidates.stream().map(CrmContact::getId).toList();
+        // Khoá trước khi đọc lại tần suất: hai campaign cũ chạy song song không cùng đọc "chưa ai nhận".
+        CrmCampaignLocks.lockQueue(jdbc);
+        Set<Integer> recent = new java.util.HashSet<>(messageRepository.findCampaignRecipientsSince(
+                now.minus(CrmCampaignDraftService.FREQUENCY_WINDOW), candidateIds));
+        List<CrmContact> recipients = candidates.stream().filter(c -> !recent.contains(c.getId())).toList();
 
         if (recipients.isEmpty()) {
             throw new BusinessException("CRM_CAMPAIGN_NO_RECIPIENTS", "Không có khách nào đủ điều kiện nhận chiến dịch này");
-        }
-        if (recipients.size() > MAX_RECIPIENTS) {
-            throw new BusinessException("CRM_CAMPAIGN_TOO_MANY",
-                    "Chiến dịch tối đa " + MAX_RECIPIENTS + " người nhận. Hãy thu hẹp bộ lọc");
         }
         if (recipients.size() != request.expectedCount()) {
             throw new BusinessException("CRM_CAMPAIGN_STALE",
@@ -137,8 +163,6 @@ public class CrmCampaignService {
                             + "). Hãy xem trước lại");
         }
 
-        LocalDateTime now = LocalDateTime.now();
-        Specification<CrmContact> base = CrmContactSpecs.fromFilter(request.filter().toContactFilter(), actorUserId, scope);
         // Số khớp bộ lọc và số bị loại ghi một lần lúc tạo: báo cáo chiến dịch cần "đã chọn bao nhiêu, loại bao nhiêu, vì sao".
         int matching = (int) contactRepository.count(base);
         CrmCampaign campaign = campaignRepository.save(CrmCampaign.builder()
@@ -174,8 +198,9 @@ public class CrmCampaignService {
                     "Template có biến mà một số khách chưa có dữ liệu (" + detail
                             + "). Thêm chữ dự phòng dạng {{biến|chữ dự phòng}} hoặc thu hẹp bộ lọc");
         }
-        messageRepository.saveAll(messages);
+        // Ghi exclusion TRƯỚC khi lưu thư của chiến dịch này: nếu sau, chính thư QUEUED vừa tạo sẽ bị tính là frequency cap.
         recordExclusions(campaign.getId(), base);
+        messageRepository.saveAll(messages);
         return toView(campaign, statsFor(List.of(campaign.getId())).get(campaign.getId()));
     }
 
@@ -202,6 +227,29 @@ public class CrmCampaignService {
                         ps.setInt(1, campaignId);
                         ps.setInt(2, c.getId());
                         ps.setString(3, exclusionReason(c));
+                        ps.setString(4, CrmContactService.domainOf(c.getEmail()));
+                    });
+            lastId = chunk.get(chunk.size() - 1).getId();
+            recorded += chunk.size();
+            em.clear();
+        }
+
+        // Khách đủ điều kiện consent/blocked nhưng bị trần tần suất: trước đây excluded_count trừ họ mà không có dòng lý do,
+        // nên báo cáo không trả lời được "vì sao không nhận". Ghi cùng transaction, cùng giới hạn 20.000 dòng.
+        Specification<CrmContact> frequencySpec = base.and(eligibleOnly()).and(CrmContactSpecs.recentCampaignMail(
+                LocalDateTime.now().minus(CrmCampaignDraftService.FREQUENCY_WINDOW)));
+        lastId = 0;
+        while (recorded < MAX_RECORDED_EXCLUSIONS) {
+            int after = lastId;
+            Specification<CrmContact> next = frequencySpec.and((root, query, cb) -> cb.greaterThan(root.get("id"), after));
+            int size = Math.min(EXCLUSION_BATCH, MAX_RECORDED_EXCLUSIONS - recorded);
+            List<CrmContact> chunk = contactRepository.findAll(next, PageRequest.of(0, size, Sort.by("id"))).getContent();
+            if (chunk.isEmpty()) break;
+            jdbc.batchUpdate("INSERT INTO crm_campaign_exclusions (campaign_id, contact_id, reason_code, recipient_domain) VALUES (?, ?, ?, ?)",
+                    chunk, chunk.size(), (ps, c) -> {
+                        ps.setInt(1, campaignId);
+                        ps.setInt(2, c.getId());
+                        ps.setString(3, "FREQUENCY_CAP");
                         ps.setString(4, CrmContactService.domainOf(c.getEmail()));
                     });
             lastId = chunk.get(chunk.size() - 1).getId();
@@ -235,6 +283,22 @@ public class CrmCampaignService {
         return campaigns.stream().map(c -> toView(c, stats.get(c.getId()))).toList();
     }
 
+    /**
+     * GET /campaigns có {@code page}: trả trang + tổng. WHY giữ {@link #list()} riêng: web cũ gọi không kèm page và
+     * nhận mảng; đổi hình dạng sẽ làm màn hình cũ trắng dù backend mới chạy đúng.
+     */
+    @Transactional(readOnly = true)
+    public PageResult<CampaignView> page(int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Page<CrmCampaign> result = campaignRepository.findAll(
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id"))));
+        List<Integer> ids = result.getContent().stream().map(CrmCampaign::getId).toList();
+        Map<Integer, CrmMessageRepository.CampaignStatsRow> stats = statsFor(ids);
+        List<CampaignView> items = result.getContent().stream().map(c -> toView(c, stats.get(c.getId()))).toList();
+        return new PageResult<>(items, result.getNumber(), result.getSize(), result.getTotalElements());
+    }
+
     @Transactional(readOnly = true)
     public CampaignView get(Integer id) {
         return toView(require(id), statsFor(List.of(id)).get(id));
@@ -249,13 +313,23 @@ public class CrmCampaignService {
      */
     @Transactional
     public CampaignView cancel(Integer id, Integer actorUserId) {
-        require(id); // 404 nếu không có
+        CrmCampaign campaign = require(id);
+        if (!campaign.getCreatedByUserId().equals(actorUserId) && !isAdmin(actorUserId)) {
+            throw new ResourceNotFoundException("Không tìm thấy chiến dịch " + id);
+        }
         LocalDateTime now = LocalDateTime.now();
         if (campaignRepository.cancelIfActive(id, now, actorUserId) > 0) {
             messageRepository.failQueuedOfCampaign(id, "Chiến dịch đã bị huỷ", now.minus(CrmOutboxService.LEASE));
+            auditService.record(CrmAuditService.CAMPAIGN_CANCELLED, actorUserId, null, id, Map.of("campaignId", id));
         }
         // Các UPDATE trên xoá persistence context, nên đọc lại để có trạng thái mới nhất.
         return toView(require(id), statsFor(List.of(id)).get(id));
+    }
+
+    private boolean isAdmin(Integer userId) {
+        return userRepository.findById(userId)
+                .map(u -> u.getRoles() != null && u.getRoles().contains(UserRole.SYSTEM_ADMIN))
+                .orElse(false);
     }
 
     // ───────────────────────── nội bộ ─────────────────────────
@@ -275,7 +349,8 @@ public class CrmCampaignService {
     }
 
     private Specification<CrmContact> eligibleSpec(Specification<CrmContact> base) {
-        return base.and(eligibleOnly());
+        return base.and(eligibleOnly()).and(Specification.not(
+                CrmContactSpecs.recentCampaignMail(LocalDateTime.now().minus(CrmCampaignDraftService.FREQUENCY_WINDOW))));
     }
 
     /** Số liệu của các chiến dịch trong một câu SQL. Chỉ đọc: chuyển sang DONE do {@code CrmOutboxService} làm. */
@@ -296,7 +371,9 @@ public class CrmCampaignService {
                 sentOnly + delivered + bounced + complained, delivered, bounced, complained,
                 row == null ? 0 : row.getFailed(), row == null ? 0 : row.getOpened(),
                 row == null ? 0 : row.getClicked(), row == null ? 0 : row.getUnsubscribed());
-        return new CampaignView(id, c.getName(), c.getTemplateId(), c.getStatus(), c.getCreatedAt(), c.getQueuedAt(), stats);
+        return new CampaignView(id, c.getName(), c.getTemplateId(), c.getStatus(), c.getCreatedAt(), c.getQueuedAt(), stats,
+                c.getScheduledAt() == null ? null : c.getScheduledAt().atOffset(ZoneOffset.UTC),
+                c.getCountry(), c.getExpectedCount(), c.getAudienceSavedViewId());
     }
 
     private String toJson(CampaignFilter filter) {

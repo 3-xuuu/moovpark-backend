@@ -230,6 +230,21 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
 
     List<CrmMessage> findByCampaignId(Integer campaignId);
 
+    /**
+     * Khách đã nhận hoặc đang chờ nhận thư chiến dịch từ mốc {@code since} (trần tần suất 1 khách/7 ngày). Đếm cả
+     * thư đã rời hệ thống ({@code sent_at}) lẫn thư QUEUED vừa xếp hàng, để hai chiến dịch liền nhau không cùng gửi.
+     */
+    @Query("""
+            SELECT DISTINCT m.contactId FROM CrmMessage m
+            WHERE m.campaignId IS NOT NULL
+              AND m.contactId IN :contactIds
+              AND (m.sentAt >= :since
+                   OR (m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+                       AND m.createdAt >= :since))
+            """)
+    List<Integer> findCampaignRecipientsSince(@Param("since") LocalDateTime since,
+                                              @Param("contactIds") java.util.Collection<Integer> contactIds);
+
     /** Gom số liệu của cả trang chiến dịch trong một câu SQL, tránh 9-10 COUNT cho từng chiến dịch. */
     @Query(value = """
             SELECT m.campaign_id AS "campaignId",

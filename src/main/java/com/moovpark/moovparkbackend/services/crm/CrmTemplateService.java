@@ -3,8 +3,11 @@ package com.moovpark.moovparkbackend.services.crm;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewTemplate;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RenderedPreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.StarterPackResult;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateStats;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateVariable;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateView;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
@@ -12,12 +15,20 @@ import com.moovpark.moovparkbackend.models.CrmTemplate;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout;
 import com.moovpark.moovparkbackend.repositories.CrmTemplateRepository;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /** Quản lý mẫu thư và xem trước. */
 @Service
@@ -31,6 +42,11 @@ public class CrmTemplateService {
     private final CrmTemplateRenderer renderer;
     private final CrmContactService contactService;
     private final CrmUserNames userNames;
+    private final CrmAuditService auditService;
+
+    /** Bộ lọc danh sách mẫu. {@code archived} null/false = mẫu đang dùng; true = mẫu đã lưu trữ. */
+    public record TemplateFilter(CrmTemplateKind kind, CrmTemplateLayout layout, String locale, String groupKey,
+                                 String q, Boolean archived) {}
 
     /**
      * Nạp mẫu thư để DÙNG (gửi 1-1 hoặc làm chiến dịch): 404 nếu không có, 400 nếu đã lưu trữ. Mẫu đã lưu trữ vẫn đọc
@@ -45,9 +61,122 @@ public class CrmTemplateService {
         return template;
     }
 
+    /** Nạp mẫu kể cả đã lưu trữ: dùng khi chiến dịch đã chốt snapshot và chỉ cần dòng template để tham chiếu. */
+    @Transactional(readOnly = true)
+    public CrmTemplate requireAny(Integer templateId) {
+        return templateRepository.findById(templateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy template " + templateId));
+    }
+
     @Transactional(readOnly = true)
     public List<TemplateView> list() {
-        return templateRepository.findByArchivedAtIsNullOrderByNameAsc().stream().map(this::toView).toList();
+        return list(new TemplateFilter(null, null, null, null, null, false));
+    }
+
+    /** Danh sách không phân trang, giữ shim mảng cho web cũ. */
+    @Transactional(readOnly = true)
+    public List<TemplateView> list(TemplateFilter filter) {
+        return templateRepository.findAll(specification(filter),
+                Sort.by(Sort.Direction.ASC, "name").and(Sort.by("id"))).stream().map(this::toView).toList();
+    }
+
+    /** Danh sách có trang; cùng bộ lọc với {@link #list(TemplateFilter)}. */
+    @Transactional(readOnly = true)
+    public PageResult<TemplateView> page(TemplateFilter filter, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Page<CrmTemplate> result = templateRepository.findAll(specification(filter),
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "name").and(Sort.by("id"))));
+        List<TemplateView> items = result.getContent().stream().map(this::toView).toList();
+        return new PageResult<>(items, result.getNumber(), result.getSize(), result.getTotalElements());
+    }
+
+    /**
+     * Metadata cho chip biến ở trình soạn. Nguồn duy nhất là {@link CrmTemplateRenderer#VARIABLE_DEFINITIONS}; endpoint
+     * không chép thêm danh sách biến thứ hai để renderer và UI không lệch nhau.
+     */
+    public List<TemplateVariable> variables() {
+        return CrmTemplateRenderer.VARIABLE_DEFINITIONS.stream()
+                .map(v -> new TemplateVariable(v.name(), v.group(), v.description(), v.example(), v.required()))
+                .toList();
+    }
+
+    /** Số lần dùng mẫu, gom trong một câu SQL (xem {@link CrmTemplateRepository#usageOf(Integer)}). */
+    @Transactional(readOnly = true)
+    public TemplateStats stats(Integer id) {
+        require(id); // 404 nếu mẫu không tồn tại
+        CrmTemplateRepository.Usage usage = templateRepository.usageOf(id);
+        LocalDateTime last = later(usage.getLastCampaignAt(), usage.getLastMessageAt());
+        return new TemplateStats(usage.getCampaignUses(), usage.getCampaignMessages(), usage.getOneToOneUses(),
+                last, usage.getActiveCampaigns());
+    }
+
+    /**
+     * Nhân bản mẫu thành mẫu mới độc lập. Giữ nguyên kind/layout/locale/group_key đúng yêu cầu; tên thêm " (bản sao)".
+     * Không sửa bản gốc, không đụng thư đã gửi (chúng vẫn trỏ mẫu cũ).
+     */
+    @Transactional
+    public TemplateView duplicate(Integer id, Integer actorUserId) {
+        CrmTemplate source = require(id);
+        CrmTemplate copy = templateRepository.save(CrmTemplate.builder()
+                .name(duplicateName(source.getName()))
+                .kind(source.getKind())
+                .subject(source.getSubject())
+                .bodyMarkdown(source.getBodyMarkdown())
+                .layout(source.getLayout())
+                .locale(source.getLocale())
+                .groupKey(source.getGroupKey())
+                .preheader(source.getPreheader())
+                .heroImageUrl(source.getHeroImageUrl())
+                .heroAlt(source.getHeroAlt())
+                .ctaLabel(source.getCtaLabel())
+                .ctaUrl(source.getCtaUrl())
+                .createdByUserId(actorUserId)
+                .build());
+        auditService.record(CrmAuditService.TEMPLATE_DUPLICATED, actorUserId, null, null,
+                Map.of("sourceTemplateId", id, "templateId", copy.getId()));
+        return toView(copy);
+    }
+
+    /**
+     * Nhận {@code kind} dạng chuỗi vì web có thể gửi loại mẫu (ONE_TO_ONE/CAMPAIGN) hoặc khung (LETTER/NEWSLETTER).
+     * Hai khái niệm này khác nhau trong model; nhận cả hai để bộ lọc cũ và lời gọi theo "kind" của web đều chạy.
+     */
+    public static TemplateFilter parseFilter(String kind, String layout, String locale, String groupKey,
+                                             String q, Boolean archived) {
+        CrmTemplateKind templateKind = null;
+        CrmTemplateLayout parsedLayout = parseLayout(layout);
+        if (kind != null && !kind.isBlank()) {
+            try {
+                templateKind = CrmTemplateKind.valueOf(kind.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException notKind) {
+                CrmTemplateLayout kindAsLayout;
+                try {
+                    kindAsLayout = CrmTemplateLayout.valueOf(kind.trim().toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException notLayout) {
+                    throw new BusinessException("CRM_TEMPLATE_FILTER_INVALID",
+                            "Loại mẫu phải là ONE_TO_ONE/CAMPAIGN hoặc LETTER/NEWSLETTER");
+                }
+                if (parsedLayout != null && parsedLayout != kindAsLayout) {
+                    throw new BusinessException("CRM_TEMPLATE_FILTER_INVALID",
+                            "Tham số kind và layout đang chỉ hai khung khác nhau");
+                }
+                parsedLayout = kindAsLayout;
+            }
+        }
+        return new TemplateFilter(templateKind, parsedLayout, blankToNull(locale), blankToNull(groupKey),
+                blankToNull(q), archived);
+    }
+
+    /** Layout nhận chữ thường/hoa như kind, tránh web gửi "newsletter" bị Spring trả 400. */
+    private static CrmTemplateLayout parseLayout(String layout) {
+        if (layout == null || layout.isBlank()) return null;
+        try {
+            return CrmTemplateLayout.valueOf(layout.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("CRM_TEMPLATE_FILTER_INVALID",
+                    "Khung mẫu phải là LETTER hoặc NEWSLETTER");
+        }
     }
 
     @Transactional
@@ -151,9 +280,55 @@ public class CrmTemplateService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy template " + id));
     }
 
+    /** Điều kiện lọc dùng chung cho list mảng và list trang; mọi trường null được bỏ khỏi SQL (không bind NULL). */
+    private static Specification<CrmTemplate> specification(TemplateFilter filter) {
+        TemplateFilter f = filter == null
+                ? new TemplateFilter(null, null, null, null, null, false) : filter;
+        return (root, query, cb) -> {
+            List<Predicate> all = new ArrayList<>();
+            // Mặc định chỉ mẫu đang dùng, giữ đúng hành vi GET /templates cũ; archived=true xem kho lưu trữ.
+            if (Boolean.TRUE.equals(f.archived())) {
+                all.add(cb.isNotNull(root.get("archivedAt")));
+            } else {
+                all.add(cb.isNull(root.get("archivedAt")));
+            }
+            if (f.kind() != null) all.add(cb.equal(root.get("kind"), f.kind()));
+            if (f.layout() != null) all.add(cb.equal(root.get("layout"), f.layout()));
+            if (f.locale() != null) all.add(cb.equal(cb.lower(root.get("locale")), f.locale().toLowerCase(Locale.ROOT)));
+            if (f.groupKey() != null) all.add(cb.equal(root.get("groupKey"), f.groupKey()));
+            if (f.q() != null) {
+                String pattern = "%" + escapeLike(f.q().toLowerCase(Locale.ROOT)) + "%";
+                // Chỉ tên và tiêu đề: tìm trong body sẽ quét TEXT lớn và dễ khớp từ vô nghĩa.
+                all.add(cb.or(cb.like(cb.lower(root.get("name")), pattern, '\\'),
+                        cb.like(cb.lower(root.get("subject")), pattern, '\\')));
+            }
+            return cb.and(all.toArray(new Predicate[0]));
+        };
+    }
+
+    /** Tên bản sao không vượt 120 ký tự của cột name. */
+    static String duplicateName(String sourceName) {
+        String suffix = " (bản sao)";
+        String name = sourceName == null ? "" : sourceName.trim();
+        if (name.length() + suffix.length() <= 120) return name + suffix;
+        return name.substring(0, 120 - suffix.length()).trim() + suffix;
+    }
+
+    /** Mốc dùng gần nhất của mẫu: chiến dịch hoặc thư, cái nào mới hơn. */
+    private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return a.isAfter(b) ? a : b;
+    }
+
+    /** Người dùng gõ % hoặc _ thì tìm đúng ký tự đó, không phải ký tự đại diện. */
+    private static String escapeLike(String s) {
+        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     private TemplateView toView(CrmTemplate t) {
         return new TemplateView(t.getId(), t.getName(), t.getKind(), t.getSubject(), t.getBodyMarkdown(), t.getUpdatedAt(),
                 t.getLayout(), t.getLocale(), t.getGroupKey(), t.getPreheader(), t.getHeroImageUrl(), t.getHeroAlt(),
-                t.getCtaLabel(), t.getCtaUrl());
+                t.getCtaLabel(), t.getCtaUrl(), t.getArchivedAt());
     }
 }

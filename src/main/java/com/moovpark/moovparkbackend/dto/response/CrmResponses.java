@@ -126,7 +126,19 @@ public final class CrmResponses {
             Integer id, String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
             LocalDateTime updatedAt,
             com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale, String groupKey,
-            String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl) {}
+            String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl,
+            /** Null = đang dùng; có mốc = đã lưu trữ. */
+            LocalDateTime archivedAt) {}
+
+    /** Một biến dùng được trong mẫu thư, cho chip biến ở trình soạn. */
+    public record TemplateVariable(String name, String group, String description, String example, boolean required) {}
+
+    /**
+     * Thống kê dùng mẫu. {@code campaignUses} đếm chiến dịch khác nhau (kể cả nháp), {@code campaignMessages} đếm thư
+     * chiến dịch đã tạo, {@code oneToOneUses} đếm thư 1:1. {@code activeCampaigns} chỉ QUEUED/SENDING.
+     */
+    public record TemplateStats(long campaignUses, long campaignMessages, long oneToOneUses,
+                                LocalDateTime lastUsedAt, long activeCampaigns) {}
 
     /** @param missing tên các biến không có giá trị và không có chữ dự phòng: nên điền hoặc thêm chữ dự phòng trước khi gửi */
     public record RenderedPreview(String subject, String html, java.util.List<String> missing) {}
@@ -183,13 +195,28 @@ public final class CrmResponses {
      * {@code blocked} = bị loại vì đã huỷ đăng ký/bounce/báo spam; {@code noConsent} = bị loại vì chưa đồng ý nhận bản tin.
      */
     public record CampaignPreview(int matching, int eligible, int blocked, int noConsent, int maxRecipients,
-                                  List<SampleRecipient> sample) {}
+                                  List<SampleRecipient> sample,
+                                  /** Khách đủ điều kiện khác nhưng đã nhận/đang chờ thư chiến dịch trong 7 ngày. */
+                                  int frequencyCapped) {}
 
     public record CampaignStats(long total, long queued, long sent, long delivered, long bounced, long complained,
                                 long failed, long opened, long clicked, long unsubscribed) {}
 
     public record CampaignView(Integer id, String name, Integer templateId, CrmCampaignStatus status,
-                               LocalDateTime createdAt, LocalDateTime queuedAt, CampaignStats stats) {}
+                               LocalDateTime createdAt, LocalDateTime queuedAt, CampaignStats stats,
+                               // Phase 5: nháp/hẹn giờ và thị trường. scheduledAt trả UTC (có offset) ở biên API.
+                               java.time.OffsetDateTime scheduledAt, String country, Integer expectedCount,
+                               Integer audienceSavedViewId) {}
+
+    /** Kết quả xem trước người nhận của chiến dịch nháp: đếm theo lý do loại và biến còn thiếu. */
+    public record CampaignAudiencePreview(int matching, int eligible, int outOfMarket, int blocked, int noConsent,
+                                          int frequencyCapped,
+                                          /** Chính xác khi quét đủ (≤5001 người); trên mức đó chỉ đếm phần đã quét vì campaign bị chặn. */
+                                          int missingVariables, int maxRecipients,
+                                          Integer expectedCount, boolean stale, boolean overLimit,
+                                          java.util.Map<String, Integer> excludedByReason,
+                                          java.util.Map<String, Integer> missingByVariable,
+                                          List<SampleRecipient> sample) {}
 
     /**
      * Sức khoẻ gửi thư trong cửa sổ trượt 7 ngày (mọi thư đã gửi, kể cả 1:1; chỉ bounce vĩnh viễn được đếm vào
