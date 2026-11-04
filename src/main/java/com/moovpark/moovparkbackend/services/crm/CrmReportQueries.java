@@ -78,6 +78,42 @@ public class CrmReportQueries {
     public record ContactReplyCounts(long repliedContacts, long outboundContacts) {
     }
 
+    /** Số liệu thô của một nhóm thư chiến dịch. */
+    public record CampaignCountsRaw(long campaigns, long sent, long delivered, long opened, long clicked, long replied,
+                                    long bounced, long complained, long unsubscribed) {
+    }
+
+    public record CampaignCountryRaw(String country, CampaignCountsRaw counts) {
+    }
+
+    public record CampaignTopRaw(Integer campaignId, String name, String status, String country,
+                                 CampaignCountsRaw counts) {
+    }
+
+    public record CampaignPointRaw(LocalDate bucket, CampaignCountsRaw counts) {
+    }
+
+    /** Deal LOST gom theo loại tiền để service cộng tiền và lấy trung bình có trọng số. */
+    public record LostTotalRaw(String currency, long deals, BigDecimal value, Double averageDays) {
+    }
+
+    public record LostReasonRaw(String reasonCode, String currency, long deals, BigDecimal value,
+                                Double averageDays) {
+    }
+
+    public record LostGroupRaw(String key, String label, String currency, long deals, BigDecimal value,
+                               Double averageDays) {
+    }
+
+    public record QuotePendingRaw(String currency, long pendingL1, long pendingL2, BigDecimal value) {
+    }
+
+    public record QuoteFlowRaw(long created, long sent, long accepted) {
+    }
+
+    public record QuoteApprovalRaw(long sample, Double p50Hours, Double p90Hours) {
+    }
+
     // ───────────────────────── pipeline ─────────────────────────
 
     /** Ảnh chụp deal đang mở, gom theo giai đoạn + loại tiền (kỳ không áp dụng cho snapshot). */
@@ -404,7 +440,255 @@ public class CrmReportQueries {
         return raw == null ? new ReplyRaw(0, null, null) : raw;
     }
 
-    // ───────────────────────── tiện ích ─────────────────────────
+    // ───────────────────────── campaign ─────────────────────────
+
+    /**
+     * Số liệu thư chiến dịch trong kỳ, tính theo ngày GỬI ({@code sent_at}): một thư thuộc đúng một kỳ, nên tử số và mẫu
+     * số của mọi tỷ lệ cùng một cohort. Dùng nguyên văn {@code COND_SENT}/{@code COND_RECEIVED} của báo cáo Q.3.
+     */
+    public CampaignCountsRaw campaignTotals(CrmScope scope, ReportWindow w, Filter f) {
+        var p = range(w);
+        return jdbc.queryForObject(campaignSelect("") + campaignFrom() + campaignWhere(scope, f, p), p,
+                (rs, i) -> campaignCounts(rs));
+    }
+
+    public List<CampaignCountryRaw> campaignByCountry(CrmScope scope, ReportWindow w, Filter f) {
+        var p = range(w);
+        return jdbc.query(campaignSelect("COALESCE(cp.country, 'UNKNOWN') AS country") + campaignFrom()
+                + campaignWhere(scope, f, p) + " GROUP BY 1 ORDER BY 1", p,
+                (rs, i) -> new CampaignCountryRaw(rs.getString("country"), campaignCounts(rs)));
+    }
+
+    /** Top chiến dịch theo số thư đã gửi; hoà thì id tăng dần để payload ổn định. */
+    public List<CampaignTopRaw> campaignTop(CrmScope scope, ReportWindow w, Filter f, int limit) {
+        var p = range(w);
+        p.addValue("limit", limit);
+        return jdbc.query(campaignSelect("m.campaign_id, COALESCE(NULLIF(TRIM(cp.name), ''), '#' || m.campaign_id)"
+                        + " AS name, cp.status, COALESCE(cp.country, 'UNKNOWN') AS country")
+                + campaignFrom() + campaignWhere(scope, f, p)
+                + " GROUP BY 1, 2, 3, 4 ORDER BY sent DESC, m.campaign_id LIMIT :limit", p,
+                (rs, i) -> new CampaignTopRaw(rs.getInt("campaign_id"), rs.getString("name"), rs.getString("status"),
+                        rs.getString("country"), campaignCounts(rs)));
+    }
+
+    /** Chuỗi theo ngày/tuần/tháng ở múi giờ người xem, cùng định nghĩa bucket với báo cáo hoạt động. */
+    public List<CampaignPointRaw> campaignSeries(CrmScope scope, ReportWindow w, Filter f, String granularity) {
+        var p = range(w);
+        p.addValue("bucket", granularity)
+                .addValue("serverZone", ZoneId.systemDefault().getId())
+                .addValue("viewerZone", w.zone().getId());
+        String bucket = "(date_trunc(:bucket, m.sent_at AT TIME ZONE :serverZone, :viewerZone)"
+                + " AT TIME ZONE :viewerZone)::date";
+        return jdbc.query(campaignSelect(bucket + " AS bucket") + campaignFrom() + campaignWhere(scope, f, p)
+                + " GROUP BY 1 ORDER BY 1", p,
+                (rs, i) -> new CampaignPointRaw(rs.getDate("bucket").toLocalDate(), campaignCounts(rs)));
+    }
+
+    private static String campaignFrom() {
+        return " FROM crm_messages m JOIN crm_contacts c ON c.id = m.contact_id"
+                + " JOIN crm_campaigns cp ON cp.id = m.campaign_id";
+    }
+
+    private static String campaignSelect(String extra) {
+        String prefix = extra == null || extra.isBlank() ? "" : extra + ", ";
+        return "SELECT " + prefix + """
+                       count(DISTINCT m.campaign_id) AS campaigns,
+                       count(*) FILTER (WHERE %s) AS sent,
+                       count(*) FILTER (WHERE %s) AS delivered,
+                       count(*) FILTER (WHERE m.opened_at IS NOT NULL) AS opened,
+                       count(*) FILTER (WHERE m.clicked_at IS NOT NULL) AS clicked,
+                       count(*) FILTER (WHERE m.replied_at IS NOT NULL) AS replied,
+                       count(*) FILTER (WHERE m.status = 'BOUNCED') AS bounced,
+                       count(*) FILTER (WHERE m.status = 'COMPLAINED') AS complained,
+                       count(*) FILTER (WHERE m.unsubscribed_at IS NOT NULL) AS unsubscribed
+                """.formatted(CrmCampaignReportService.COND_SENT, CrmCampaignReportService.COND_RECEIVED);
+    }
+
+    private static String campaignWhere(CrmScope scope, Filter f, MapSqlParameterSource p) {
+        StringBuilder where = new StringBuilder(
+                " WHERE m.campaign_id IS NOT NULL AND m.sent_at >= :from AND m.sent_at < :to");
+        appendFilter(where, p, "COALESCE(m.sent_by_user_id, c.owner_user_id)", "cp.country", f);
+        where.append(campaignScope(scope, p));
+        return where.toString();
+    }
+
+    /**
+     * Phạm vi chiến dịch = phạm vi khách nhận thư VÀ nước của chiến dịch. Chiến dịch cũ chưa có nước (NULL) chỉ GLOBAL
+     * thấy: báo cáo theo nước không thể xếp nó vào một thị trường, và ẩn còn hơn gán nhầm.
+     */
+    private static String campaignScope(CrmScope scope, MapSqlParameterSource p) {
+        if (scope == null) return " AND FALSE";
+        StringBuilder sql = new StringBuilder(CrmScopeSql.contacts(scope, p, "c"));
+        if (!scope.isGlobal()) {
+            if (scope.countries().isEmpty()) {
+                sql.append(" AND cp.country IS NOT NULL");
+            } else {
+                sql.append(" AND cp.country IN (:campScopeCountries)");
+                p.addValue("campScopeCountries", scope.countries());
+            }
+        }
+        return sql.toString();
+    }
+
+    private static CampaignCountsRaw campaignCounts(ResultSet rs) throws SQLException {
+        return new CampaignCountsRaw(rs.getLong("campaigns"), rs.getLong("sent"), rs.getLong("delivered"),
+                rs.getLong("opened"), rs.getLong("clicked"), rs.getLong("replied"), rs.getLong("bounced"),
+                rs.getLong("complained"), rs.getLong("unsubscribed"));
+    }
+
+    // ───────────────────────── lý do mất deal ─────────────────────────
+
+    /** Deal LOST trong kỳ theo {@code closed_at}, gom theo loại tiền. */
+    public List<LostTotalRaw> lostTotals(CrmScope scope, ReportWindow w, Filter f) {
+        var p = range(w);
+        return jdbc.query("""
+                SELECT d.currency, count(*) AS n, COALESCE(sum(%s), 0) AS value, avg(%s) AS avg_days
+                """.formatted(lostValue(), lostDays()) + lostFrom() + lostWhere(scope, f, p)
+                + " GROUP BY d.currency", p, (rs, i) -> new LostTotalRaw(rs.getString("currency"), rs.getLong("n"),
+                rs.getBigDecimal("value"), dbl(rs, "avg_days")));
+    }
+
+    /** Lý do mất: sự kiện LOST gần nhất có mã, fallback cột trên deal, cuối cùng UNKNOWN. */
+    public List<LostReasonRaw> lostReasons(CrmScope scope, ReportWindow w, Filter f) {
+        var p = range(w);
+        return jdbc.query("""
+                SELECT %s AS reason_code, d.currency, count(*) AS n, COALESCE(sum(%s), 0) AS value,
+                       avg(%s) AS avg_days
+                """.formatted(lostReason(), lostValue(), lostDays()) + lostFrom() + lostWhere(scope, f, p)
+                + " GROUP BY 1, 2 ORDER BY n DESC, reason_code", p, (rs, i) -> new LostReasonRaw(
+                rs.getString("reason_code"), rs.getString("currency"), rs.getLong("n"), rs.getBigDecimal("value"),
+                dbl(rs, "avg_days")));
+    }
+
+    /** Deal LOST trong kỳ gom theo nước hoặc người phụ trách. */
+    public List<LostGroupRaw> lostGroups(CrmScope scope, ReportWindow w, Filter f, boolean byOwner) {
+        var p = range(w);
+        String key = byOwner ? "COALESCE(d.owner_user_id::text, 'UNASSIGNED')" : "COALESCE(d.country, 'UNKNOWN')";
+        String join = byOwner ? " LEFT JOIN users u ON u.id = d.owner_user_id" : "";
+        String label = byOwner
+                ? "COALESCE(NULLIF(TRIM(u.full_name), ''), CASE WHEN d.owner_user_id IS NULL THEN 'Chưa gán'"
+                        + " ELSE '#' || d.owner_user_id END)"
+                : "COALESCE(d.country, 'UNKNOWN')";
+        return jdbc.query("""
+                SELECT %s AS key, %s AS label, d.currency, count(*) AS n, COALESCE(sum(%s), 0) AS value,
+                       avg(%s) AS avg_days
+                """.formatted(key, label, lostValue(), lostDays()) + lostFrom() + join + lostWhere(scope, f, p)
+                + " GROUP BY 1, 2, 3 ORDER BY 2, 1, 3", p, (rs, i) -> new LostGroupRaw(rs.getString("key"),
+                rs.getString("label"), rs.getString("currency"), rs.getLong("n"), rs.getBigDecimal("value"),
+                dbl(rs, "avg_days")));
+    }
+
+    private static String lostFrom() {
+        return """
+                 FROM crm_deals d
+                 LEFT JOIN crm_accounts a ON a.id = d.account_id
+                 LEFT JOIN LATERAL (
+                     SELECT e.reason_code, e.value
+                     FROM crm_deal_stage_events e
+                     WHERE e.deal_id = d.id AND e.to_stage = 'LOST'
+                     ORDER BY e.created_at DESC, e.id DESC LIMIT 1
+                 ) le ON TRUE
+                """;
+    }
+
+    private static String lostWhere(CrmScope scope, Filter f, MapSqlParameterSource p) {
+        StringBuilder where = new StringBuilder(" WHERE d.stage = 'LOST'"
+                + " AND d.closed_at >= :from AND d.closed_at < :to");
+        appendFilter(where, p, "d.owner_user_id", "d.country", f);
+        where.append(CrmScopeSql.deals(scope, p, "d", "a"));
+        return where.toString();
+    }
+
+    private static String lostReason() {
+        return "COALESCE(NULLIF(BTRIM(le.reason_code), ''), NULLIF(BTRIM(d.lost_reason_code), ''), 'UNKNOWN')";
+    }
+
+    private static String lostValue() {
+        return "COALESCE(le.value, d.value)";
+    }
+
+    private static String lostDays() {
+        return "extract(epoch FROM (d.closed_at - d.created_at)) / 86400.0";
+    }
+
+    // ───────────────────────── báo giá trong pipeline ─────────────────────────
+
+    /** Báo giá đang chờ duyệt (ảnh chụp hiện tại), gom theo loại tiền. Quyền theo deal. */
+    public List<QuotePendingRaw> quotePending(CrmScope scope, Filter f) {
+        var p = new MapSqlParameterSource();
+        StringBuilder where = new StringBuilder(" WHERE q.status IN ('PENDING_L1','PENDING_L2')");
+        appendFilter(where, p, "d.owner_user_id", "d.country", f);
+        where.append(CrmScopeSql.deals(scope, p, "d", "a"));
+        return jdbc.query("""
+                SELECT q.currency,
+                       count(*) FILTER (WHERE q.status = 'PENDING_L1') AS l1,
+                       count(*) FILTER (WHERE q.status = 'PENDING_L2') AS l2,
+                       COALESCE(sum(q.total) FILTER (WHERE q.status IN ('PENDING_L1','PENDING_L2')), 0) AS value
+                FROM crm_quotes q
+                JOIN crm_deals d ON d.id = q.deal_id
+                LEFT JOIN crm_accounts a ON a.id = d.account_id
+                """ + where + " GROUP BY q.currency ORDER BY q.currency", p,
+                (rs, i) -> new QuotePendingRaw(rs.getString("currency"), rs.getLong("l1"), rs.getLong("l2"),
+                        rs.getBigDecimal("value")));
+    }
+
+    /** Số báo giá tạo/gửi/khách chấp nhận trong kỳ; quyền theo deal. */
+    public QuoteFlowRaw quoteFlow(CrmScope scope, ReportWindow w, Filter f) {
+        var p = range(w);
+        StringBuilder where = new StringBuilder(" WHERE ((q.created_at >= :from AND q.created_at < :to)"
+                + " OR (q.sent_at >= :from AND q.sent_at < :to)"
+                + " OR (q.accepted_at >= :from AND q.accepted_at < :to))");
+        appendFilter(where, p, "d.owner_user_id", "d.country", f);
+        where.append(CrmScopeSql.deals(scope, p, "d", "a"));
+        QuoteFlowRaw raw = jdbc.queryForObject("""
+                SELECT count(*) FILTER (WHERE q.created_at >= :from AND q.created_at < :to) AS created,
+                       count(*) FILTER (WHERE q.sent_at >= :from AND q.sent_at < :to) AS sent,
+                       count(*) FILTER (WHERE q.accepted_at >= :from AND q.accepted_at < :to) AS accepted
+                FROM crm_quotes q
+                JOIN crm_deals d ON d.id = q.deal_id
+                LEFT JOIN crm_accounts a ON a.id = d.account_id
+                """ + where, p, (rs, i) -> new QuoteFlowRaw(rs.getLong("created"), rs.getLong("sent"),
+                rs.getLong("accepted")));
+        return raw == null ? new QuoteFlowRaw(0, 0, 0) : raw;
+    }
+
+    /**
+     * Thời gian duyệt = quyết định CUỐI CÙNG của revision hiện tại, và chỉ khi quyết định đó là APPROVED. Nhờ vậy báo
+     * giá còn PENDING_L2 (mới có L1 duyệt) hoặc đã bị L2 từ chối không lọt vào mẫu. {@code submitted_at} có từ V134;
+     * báo giá cũ/thiếu mốc dùng {@code created_at} (xem migration).
+     */
+    public QuoteApprovalRaw quoteApprovalTime(CrmScope scope, ReportWindow w, Filter f) {
+        var p = range(w);
+        StringBuilder where = new StringBuilder(
+                " WHERE qa.quote_revision = q.revision"
+                        + " AND q.status NOT IN ('PENDING_L1','PENDING_L2')");
+        appendFilter(where, p, "d.owner_user_id", "d.country", f);
+        where.append(CrmScopeSql.deals(scope, p, "d", "acct"));
+        QuoteApprovalRaw raw = jdbc.queryForObject("""
+                WITH ranked AS (
+                    SELECT DISTINCT ON (qa.quote_id)
+                           qa.quote_id, qa.decision, qa.decided_at, qa.id AS approval_id
+                    FROM crm_quote_approvals qa
+                    JOIN crm_quotes q ON q.id = qa.quote_id
+                    JOIN crm_deals d ON d.id = q.deal_id
+                    LEFT JOIN crm_accounts acct ON acct.id = d.account_id
+                """ + where + """
+                    ORDER BY qa.quote_id, qa.decided_at DESC, qa.id DESC
+                ), final_approval AS (
+                    SELECT quote_id, decided_at FROM ranked
+                    WHERE decision = 'APPROVED' AND decided_at >= :from AND decided_at < :to
+                )
+                SELECT count(*) AS sample,
+                       percentile_cont(0.5) WITHIN GROUP (
+                           ORDER BY extract(epoch FROM (f.decided_at - COALESCE(q.submitted_at, q.created_at))) / 3600.0
+                       ) AS p50,
+                       percentile_cont(0.9) WITHIN GROUP (
+                           ORDER BY extract(epoch FROM (f.decided_at - COALESCE(q.submitted_at, q.created_at))) / 3600.0
+                       ) AS p90
+                FROM final_approval f JOIN crm_quotes q ON q.id = f.quote_id
+                """, p, (rs, i) -> new QuoteApprovalRaw(rs.getLong("sample"), dbl(rs, "p50"), dbl(rs, "p90")));
+        return raw == null ? new QuoteApprovalRaw(0, null, null) : raw;
+    }
 
     private static String slaWhere(CrmScope scope, Filter f, MapSqlParameterSource p) {
         StringBuilder where = new StringBuilder(" WHERE c.sla_started_at IS NOT NULL"

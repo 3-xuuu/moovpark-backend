@@ -59,8 +59,36 @@ public final class CrmReportResponses {
                                  Double averageCycleDaysChange) {
     }
 
+    // ───────────────────────── pipeline: báo giá ─────────────────────────
+
+    /** Ảnh chụp báo giá đang chờ duyệt; tiền chờ tách theo loại tiền. */
+    public record QuotePending(long pendingL1, long pendingL2, List<MoneyTotal> value) {
+    }
+
+    /** Số báo giá tạo/gửi/khách chấp nhận trong kỳ. */
+    public record QuoteFlow(long created, long sent, long accepted) {
+    }
+
+    /**
+     * Thời gian duyệt (giờ) từ lúc gửi duyệt tới quyết định APPROVED cuối cùng của mỗi báo giá. Báo giá cũ/thiếu
+     * {@code submitted_at} dùng {@code created_at} làm mốc. Mẫu 0 thì p50/p90 null.
+     */
+    public record QuoteApprovalTime(long sample, Double p50Hours, Double p90Hours) {
+    }
+
+    public record QuoteDeltas(Delta created, Delta sent, Delta accepted) {
+    }
+
+    /**
+     * Khối báo giá trong pipeline. {@code pending} là ảnh chụp HIỆN TẠI; {@code flow}/{@code previous}/{@code deltas}
+     * theo kỳ. Quyền theo đúng phạm vi deal, không theo người tạo báo giá.
+     */
+    public record PipelineQuotes(QuotePending pending, QuoteFlow flow, QuoteApprovalTime approvalTime,
+                                 QuoteFlow previous, QuoteDeltas deltas) {
+    }
+
     public record PipelineReport(ReportMeta meta, PipelineOpen open, PipelineFlow flow, PipelineFlow previous,
-                                 PipelineDeltas deltas) {
+                                 PipelineDeltas deltas, PipelineQuotes quotes) {
     }
 
     // ───────────────────────── funnel ─────────────────────────
@@ -161,5 +189,69 @@ public final class CrmReportResponses {
     public record ResponseTimeReport(ReportMeta meta, SlaTotals totals, List<SlaBreakdown> byOwner,
                                      List<SlaBreakdown> byCountry, CampaignReplySla campaignReplies,
                                      SlaTotals previous, SlaDeltas deltas) {
+    }
+
+    // ───────────────────────── campaign ─────────────────────────
+
+    /**
+     * Số liệu thư chiến dịch trong kỳ. {@code sent}/{@code delivered} dùng đúng định nghĩa Q.3
+     * ({@code COND_SENT}/{@code COND_RECEIVED}), nên báo cáo 3 tầng và báo cáo một chiến dịch không lệch nhau.
+     */
+    public record CampaignCounts(long campaigns, long sent, long delivered, long opened, long clicked, long replied,
+                                 long bounced, long complained, long unsubscribed) {
+    }
+
+    /** Tỷ lệ campaign; mẫu số 0 thì {@code rate} null (web hiện "—"). */
+    public record CampaignRates(Rate delivery, Rate open, Rate click, Rate reply, Rate bounce, Rate complaint,
+                                Rate unsubscribe) {
+    }
+
+    /** Một dòng theo nước của chiến dịch; chiến dịch cũ country NULL gom vào {@code UNKNOWN} (chỉ GLOBAL thấy). */
+    public record CampaignCountry(String country, CampaignCounts counts, CampaignRates rates) {
+    }
+
+    /** Một chiến dịch trong top N, xếp theo {@code sent} giảm dần. */
+    public record CampaignTop(Integer campaignId, String name, String status, String country,
+                              CampaignCounts counts, CampaignRates rates) {
+    }
+
+    /** Một điểm của chuỗi thời gian; {@code bucket} là ngày đầu nhóm theo múi giờ người xem. */
+    public record CampaignPoint(LocalDate bucket, CampaignCounts counts, CampaignRates rates) {
+    }
+
+    public record CampaignDeltas(Delta campaigns, Delta sent, Delta delivered, Delta opened, Delta clicked,
+                                 Delta replied, Delta bounced, Delta complained, Delta unsubscribed) {
+    }
+
+    public record CampaignReport(ReportMeta meta, CampaignCounts totals, CampaignRates rates,
+                                 List<CampaignCountry> byCountry, List<CampaignTop> top,
+                                 List<CampaignPoint> series, String granularity, CampaignCounts previous,
+                                 CampaignDeltas deltas) {
+    }
+
+    // ───────────────────────── lý do mất deal ─────────────────────────
+
+    /** Tổng deal LOST trong kỳ; tiền tách theo loại tiền, ngày mở trung bình null khi không có deal. */
+    public record LostTotals(long deals, List<MoneyTotal> value, Double averageDays) {
+    }
+
+    /**
+     * Một lý do mất. {@code reasonCode} lấy từ sự kiện LOST gần nhất, fallback {@code crm_deals.lost_reason_code}, cả
+     * hai null thì {@code UNKNOWN}. {@code share} = số deal lý do này / tổng deal LOST trong kỳ.
+     */
+    public record LostReason(String reasonCode, long deals, Double share, List<MoneyTotal> value,
+                             Double averageDays) {
+    }
+
+    /** Gom theo nước hoặc người phụ trách; {@code key} là mã nước/id người, {@code label} để hiện. */
+    public record LostBreakdown(String key, String label, long deals, List<MoneyTotal> value, Double averageDays) {
+    }
+
+    public record LostDeltas(Delta deals, Double averageDaysChange) {
+    }
+
+    public record LostReasonsReport(ReportMeta meta, LostTotals totals, List<LostReason> reasons,
+                                    List<LostBreakdown> byCountry, List<LostBreakdown> byOwner,
+                                    LostTotals previous, LostDeltas deltas) {
     }
 }

@@ -7,17 +7,34 @@ import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ActivityPoin
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ActivityRates;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ActivityReport;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ActivitySnapshot;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignCounts;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignCountry;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignDeltas;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignPoint;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignRates;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignReport;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignTop;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignReplySla;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.FunnelConversion;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.FunnelCohort;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.FunnelDeltas;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.FunnelReport;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.LifecycleCount;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.LostBreakdown;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.LostDeltas;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.LostReason;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.LostReasonsReport;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.LostTotals;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.PipelineDeltas;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.PipelineFlow;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.PipelineOpen;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.PipelineQuotes;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.PipelineReport;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.PipelineStage;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.QuoteApprovalTime;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.QuoteDeltas;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.QuoteFlow;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.QuotePending;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.Rate;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ReportMeta;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ReportPeriod;
@@ -89,7 +106,8 @@ public class CrmReportService {
                 CrmReportMath.delta(flow.lost(), previous.lost()),
                 difference(flow.winRate().rate(), previous.winRate().rate()),
                 difference(flow.averageCycleDays(), previous.averageCycleDays()));
-        return new PipelineReport(meta(window, scope), open, flow, previous, deltas);
+        return new PipelineReport(meta(window, scope), open, flow, previous, deltas,
+                quotes(scope, window, filter));
     }
 
     private PipelineOpen open(List<CrmReportQueries.StageValue> rows) {
@@ -143,6 +161,31 @@ public class CrmReportService {
         Double avgCycle = cycleSamples == 0 ? null : round(cycleWeighted / cycleSamples);
         return new PipelineFlow(created, won, lost, CrmReportMath.money(createdMoney), CrmReportMath.money(wonMoney),
                 CrmReportMath.money(lostMoney), CrmReportMath.rate(won, won + lost), avgCycle);
+    }
+
+    // ───────────────────────── pipeline: báo giá ─────────────────────────
+
+    private PipelineQuotes quotes(CrmScope scope, ReportWindow window, CrmReportQueries.Filter filter) {
+        long pendingL1 = 0;
+        long pendingL2 = 0;
+        Map<String, BigDecimal> pendingValue = new LinkedHashMap<>();
+        for (CrmReportQueries.QuotePendingRaw row : queries.quotePending(scope, filter)) {
+            pendingL1 += row.pendingL1();
+            pendingL2 += row.pendingL2();
+            CrmReportMath.addMoney(pendingValue, row.currency(), row.value());
+        }
+        QuoteFlow flow = quoteFlow(queries.quoteFlow(scope, window, filter));
+        QuoteFlow previous = quoteFlow(queries.quoteFlow(scope, window.previous(), filter));
+        CrmReportQueries.QuoteApprovalRaw approval = queries.quoteApprovalTime(scope, window, filter);
+        return new PipelineQuotes(new QuotePending(pendingL1, pendingL2, CrmReportMath.money(pendingValue)), flow,
+                new QuoteApprovalTime(approval.sample(), hours(approval.p50Hours()), hours(approval.p90Hours())),
+                previous, new QuoteDeltas(CrmReportMath.delta(flow.created(), previous.created()),
+                CrmReportMath.delta(flow.sent(), previous.sent()),
+                CrmReportMath.delta(flow.accepted(), previous.accepted())));
+    }
+
+    private static QuoteFlow quoteFlow(CrmReportQueries.QuoteFlowRaw raw) {
+        return new QuoteFlow(raw.created(), raw.sent(), raw.accepted());
     }
 
     // ───────────────────────── funnel ─────────────────────────
@@ -338,6 +381,151 @@ public class CrmReportService {
                 minutes(raw.p90Minutes()));
     }
 
+    // ───────────────────────── campaign ─────────────────────────
+
+    @Transactional(readOnly = true)
+    public CampaignReport campaigns(User user, CrmScope scope, LocalDate from, LocalDate to, Integer ownerId,
+                                    String country, Integer limit, String granularity) {
+        scope = reportScope(user, scope);
+        ReportWindow window = window(user, from, to);
+        CrmReportQueries.Filter filter = CrmReportQueries.Filter.of(ownerId, country);
+        String bucket = granularity(granularity);
+        CampaignCounts totals = campaignCounts(queries.campaignTotals(scope, window, filter));
+        CampaignCounts previous = campaignCounts(queries.campaignTotals(scope, window.previous(), filter));
+        List<CampaignCountry> byCountry = queries.campaignByCountry(scope, window, filter).stream()
+                .map(r -> {
+                    CampaignCounts counts = campaignCounts(r.counts());
+                    return new CampaignCountry(r.country(), counts, campaignRates(counts));
+                }).toList();
+        List<CampaignTop> top = queries.campaignTop(scope, window, filter, topLimit(limit)).stream()
+                .map(r -> {
+                    CampaignCounts counts = campaignCounts(r.counts());
+                    return new CampaignTop(r.campaignId(), r.name(), r.status(), r.country(), counts,
+                            campaignRates(counts));
+                }).toList();
+        return new CampaignReport(meta(window, scope), totals, campaignRates(totals), byCountry, top,
+                campaignSeries(window, bucket, queries.campaignSeries(scope, window, filter, bucket)), bucket, previous,
+                campaignDeltas(totals, previous));
+    }
+
+    private static CampaignCounts campaignCounts(CrmReportQueries.CampaignCountsRaw raw) {
+        return new CampaignCounts(raw.campaigns(), raw.sent(), raw.delivered(), raw.opened(), raw.clicked(),
+                raw.replied(), raw.bounced(), raw.complained(), raw.unsubscribed());
+    }
+
+    private static CampaignRates campaignRates(CampaignCounts c) {
+        return new CampaignRates(CrmReportMath.rate(c.delivered(), c.sent()), CrmReportMath.rate(c.opened(),
+                c.delivered()), CrmReportMath.rate(c.clicked(), c.delivered()), CrmReportMath.rate(c.replied(),
+                c.delivered()), CrmReportMath.rate(c.bounced(), c.sent()), CrmReportMath.rate(c.complained(),
+                c.delivered()), CrmReportMath.rate(c.unsubscribed(), c.delivered()));
+    }
+
+    private static CampaignDeltas campaignDeltas(CampaignCounts c, CampaignCounts p) {
+        return new CampaignDeltas(CrmReportMath.delta(c.campaigns(), p.campaigns()),
+                CrmReportMath.delta(c.sent(), p.sent()), CrmReportMath.delta(c.delivered(), p.delivered()),
+                CrmReportMath.delta(c.opened(), p.opened()), CrmReportMath.delta(c.clicked(), p.clicked()),
+                CrmReportMath.delta(c.replied(), p.replied()), CrmReportMath.delta(c.bounced(), p.bounced()),
+                CrmReportMath.delta(c.complained(), p.complained()), CrmReportMath.delta(c.unsubscribed(),
+                p.unsubscribed()));
+    }
+
+    private static List<CampaignPoint> campaignSeries(ReportWindow window, String granularity,
+                                                      List<CrmReportQueries.CampaignPointRaw> raw) {
+        Map<LocalDate, CampaignCounts> byBucket = new LinkedHashMap<>();
+        raw.forEach(r -> byBucket.put(r.bucket(), campaignCounts(r.counts())));
+        LocalDate cursor = switch (granularity) {
+            case "WEEK" -> window.from().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            case "MONTH" -> window.from().withDayOfMonth(1);
+            default -> window.from();
+        };
+        List<CampaignPoint> out = new ArrayList<>();
+        while (!cursor.isAfter(window.to())) {
+            CampaignCounts counts = byBucket.getOrDefault(cursor, new CampaignCounts(0, 0, 0, 0, 0, 0, 0, 0, 0));
+            out.add(new CampaignPoint(cursor, counts, campaignRates(counts)));
+            cursor = switch (granularity) {
+                case "WEEK" -> cursor.plusWeeks(1);
+                case "MONTH" -> cursor.plusMonths(1);
+                default -> cursor.plusDays(1);
+            };
+        }
+        return out;
+    }
+
+    private static int topLimit(Integer limit) {
+        if (limit == null) return 10;
+        if (limit < 1 || limit > 100) {
+            throw new BusinessException("CRM_REPORT_LIMIT_INVALID", "Số chiến dịch top phải từ 1 đến 100");
+        }
+        return limit;
+    }
+
+    // ───────────────────────── lý do mất deal ─────────────────────────
+
+    @Transactional(readOnly = true)
+    public LostReasonsReport lostReasons(User user, CrmScope scope, LocalDate from, LocalDate to, Integer ownerId,
+                                         String country) {
+        scope = reportScope(user, scope);
+        ReportWindow window = window(user, from, to);
+        CrmReportQueries.Filter filter = CrmReportQueries.Filter.of(ownerId, country);
+        LostTotals totals = lostTotals(queries.lostTotals(scope, window, filter));
+        LostTotals previous = lostTotals(queries.lostTotals(scope, window.previous(), filter));
+        return new LostReasonsReport(meta(window, scope), totals, lostReasons(queries.lostReasons(scope, window, filter),
+                totals.deals()), lostGroups(queries.lostGroups(scope, window, filter, false)),
+                lostGroups(queries.lostGroups(scope, window, filter, true)), previous,
+                new LostDeltas(CrmReportMath.delta(totals.deals(), previous.deals()),
+                        difference(totals.averageDays(), previous.averageDays())));
+    }
+
+    private static LostTotals lostTotals(List<CrmReportQueries.LostTotalRaw> rows) {
+        long deals = 0;
+        double weightedDays = 0;
+        long daySamples = 0;
+        Map<String, BigDecimal> money = new LinkedHashMap<>();
+        for (CrmReportQueries.LostTotalRaw row : rows) {
+            deals += row.deals();
+            CrmReportMath.addMoney(money, row.currency(), row.value());
+            if (row.averageDays() != null) {
+                weightedDays += row.averageDays() * row.deals();
+                daySamples += row.deals();
+            }
+        }
+        return new LostTotals(deals, CrmReportMath.money(money),
+                daySamples == 0 ? null : round(weightedDays / daySamples));
+    }
+
+    private static List<LostReason> lostReasons(List<CrmReportQueries.LostReasonRaw> rows, long totalDeals) {
+        record Acc(String reason, long deals, double weightedDays, Map<String, BigDecimal> money) {}
+        Map<String, Acc> acc = new LinkedHashMap<>();
+        for (CrmReportQueries.LostReasonRaw row : rows) {
+            Acc current = acc.computeIfAbsent(row.reasonCode(), k -> new Acc(k, 0, 0, new LinkedHashMap<>()));
+            current.money.putIfAbsent(row.currency(), BigDecimal.ZERO);
+            long deals = current.deals + row.deals();
+            double weighted = current.weightedDays + (row.averageDays() == null ? 0 : row.averageDays() * row.deals());
+            CrmReportMath.addMoney(current.money(), row.currency(), row.value());
+            acc.put(row.reasonCode(), new Acc(current.reason(), deals, weighted, current.money()));
+        }
+        return acc.values().stream()
+                .sorted(Comparator.comparingLong(Acc::deals).reversed().thenComparing(Acc::reason))
+                .map(a -> new LostReason(a.reason(), a.deals(), CrmReportMath.ratio(a.deals(), totalDeals),
+                        CrmReportMath.money(a.money()),
+                        a.deals() == 0 ? null : round(a.weightedDays() / a.deals()))).toList();
+    }
+
+    private static List<LostBreakdown> lostGroups(List<CrmReportQueries.LostGroupRaw> rows) {
+        record Acc(String key, String label, long deals, double weightedDays, Map<String, BigDecimal> money) {}
+        Map<String, Acc> acc = new LinkedHashMap<>();
+        for (CrmReportQueries.LostGroupRaw row : rows) {
+            Acc current = acc.computeIfAbsent(row.key(), k -> new Acc(k, row.label(), 0, 0, new LinkedHashMap<>()));
+            current.money.putIfAbsent(row.currency(), BigDecimal.ZERO);
+            long deals = current.deals + row.deals();
+            double weighted = current.weightedDays + (row.averageDays() == null ? 0 : row.averageDays() * row.deals());
+            CrmReportMath.addMoney(current.money(), row.currency(), row.value());
+            acc.put(row.key(), new Acc(current.key(), current.label(), deals, weighted, current.money()));
+        }
+        return acc.values().stream().map(a -> new LostBreakdown(a.key(), a.label(), a.deals(),
+                CrmReportMath.money(a.money()), a.deals() == 0 ? null : round(a.weightedDays() / a.deals()))).toList();
+    }
+
     // ───────────────────────── tiện ích ─────────────────────────
 
     /**
@@ -380,6 +568,10 @@ public class CrmReportService {
     }
 
     private static Double minutes(Double value) {
+        return value == null ? null : round(value);
+    }
+
+    private static Double hours(Double value) {
         return value == null ? null : round(value);
     }
 

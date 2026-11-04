@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ActivityReport;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.CampaignReport;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.FunnelReport;
+import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.LostReasonsReport;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.PipelineReport;
 import com.moovpark.moovparkbackend.dto.response.CrmReportResponses.ResponseTimeReport;
 import com.moovpark.moovparkbackend.models.User;
@@ -82,5 +84,32 @@ public class AdminCrmReportController {
             @RequestParam(required = false) Integer ownerId,
             @RequestParam(required = false) String country) {
         return ResponseEntity.ok(reportService.responseTime(user, guard.scopeOf(user), from, to, ownerId, country));
+    }
+
+    @Operation(summary = "Chiến dịch: gửi/nhận/mở/bấm/trả lời/bounce/khiếu nại/huỷ, theo nước, top và chuỗi kỳ")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/campaigns")
+    public ResponseEntity<CampaignReport> campaigns(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer ownerId,
+            @RequestParam(required = false) String country,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(defaultValue = "DAY") String granularity) {
+        return ResponseEntity.ok(reportService.campaigns(user, guard.scopeOf(user), from, to, ownerId, country, limit,
+                granularity));
+    }
+
+    @Operation(summary = "Lý do mất deal: số deal/giá trị/ngày mở trung bình theo lý do, nước và sales; so kỳ trước")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/lost-reasons")
+    public ResponseEntity<LostReasonsReport> lostReasons(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer ownerId,
+            @RequestParam(required = false) String country) {
+        return ResponseEntity.ok(reportService.lostReasons(user, guard.scopeOf(user), from, to, ownerId, country));
     }
 }

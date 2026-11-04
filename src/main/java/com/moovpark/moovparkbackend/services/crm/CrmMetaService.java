@@ -97,8 +97,7 @@ public class CrmMetaService {
         f.put("leads", leadConfig.enabled());
         // Phase Z: Zalo OA vào Hộp thư (APP_CRM_ZALO_ENABLED). CHƯA kiểm với Zalo thật.
         f.put("zalo", zaloEnabled);
-        // Phase 6 slice 1: web chỉ gọi 4 endpoint pipeline/funnel/activity/response-time. Slice 2 (campaigns,
-        // lost-reasons, quotes) bật sau, không đổi cờ này cho tới khi đủ 6 endpoint.
+        // Phase 6: đủ 6 endpoint pipeline/funnel/activity/campaigns/response-time/lost-reasons.
         f.put("reports", true);
         // Chưa có: bật khi phase tương ứng xong.
         // Phase 2: Hôm nay, log nhanh, Hộp thư, soạn thư (hoàn tác, hẹn giờ, trả lời trong luồng).

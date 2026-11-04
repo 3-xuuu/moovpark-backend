@@ -107,6 +107,10 @@ public class CrmQuote {
     @Column(name = "created_by")
     private Integer createdBy;
 
+    /** Lúc bấm Gửi duyệt; mốc tính thời gian duyệt. Báo giá cũ có thể null (báo cáo fallback created_at). */
+    @Column(name = "submitted_at")
+    private LocalDateTime submittedAt;
+
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
 

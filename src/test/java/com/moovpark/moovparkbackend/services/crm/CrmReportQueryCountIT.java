@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mockingDetails;
@@ -42,17 +43,26 @@ class CrmReportQueryCountIT extends CrmScopeTestSupport {
     }
 
     @Test
-    @DisplayName("V133 có index toàn bảng cho created_at/closed_at của deal (phạm vi GLOBAL)")
+    @DisplayName("V133 có index toàn bảng cho created_at/closed_at của deal; V134 chỉ giữ index có query dùng")
     void reportIndexesForGlobalScopeExist() {
-        var indexes = jdbc.getJdbcTemplate().queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'crm_deals'", String.class);
-        assertTrue(indexes.contains("idx_crm_deals_created"));
-        assertTrue(indexes.contains("idx_crm_deals_closed"));
-        assertTrue(indexes.contains("idx_crm_deals_country_created"));
-        assertTrue(indexes.contains("idx_crm_deals_country_closed"));
+        var dealIndexes = jdbc.getJdbcTemplate().queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'crm_deals'", String.class);
+        assertTrue(dealIndexes.contains("idx_crm_deals_created"));
+        assertTrue(dealIndexes.contains("idx_crm_deals_closed"));
+        assertTrue(dealIndexes.contains("idx_crm_deals_country_created"));
+        assertTrue(dealIndexes.contains("idx_crm_deals_country_closed"));
+        assertFalse(dealIndexes.contains("idx_crm_deals_lost_reason"), "V133 (closed_at, stage) đã đủ");
+
+        var messageIndexes = jdbc.getJdbcTemplate().queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'crm_messages'", String.class);
+        assertTrue(messageIndexes.contains("idx_crm_messages_campaign_id_sent"));
+        assertFalse(messageIndexes.contains("idx_crm_messages_campaign_replied_at"), "không query nào dùng");
+        var approvalIndexes = jdbc.getJdbcTemplate().queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'crm_quote_approvals'", String.class);
+        assertTrue(approvalIndexes.contains("idx_crm_quote_approvals_decided"));
+        var eventIndexes = jdbc.getJdbcTemplate().queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'crm_deal_stage_events'", String.class);
+        assertFalse(eventIndexes.contains("idx_crm_deal_stage_events_lost"), "trùng (deal_id, created_at DESC) cũ");
     }
 
     @Test
-    @DisplayName("5 vs 50 khách và giám đốc 20 sales: cùng số câu SQL cho pipeline, funnel, activity, response-time")
+    @DisplayName("5 vs 50 khách và giám đốc 20 sales: cùng số câu SQL cho pipeline, funnel, activity, response-time, campaigns, lost-reasons")
     void allReportEndpointsHaveFixedQueryCount() {
         String tag = "qc" + uid();
         User small = user("Small", UserRole.SYSTEM_SALES);
@@ -92,6 +102,14 @@ class CrmReportQueryCountIT extends CrmScopeTestSupport {
                 count(spy, () -> service.responseTime(small, guard.scopeOf(small), from, to, small.getId(), null)),
                 count(spy, () -> service.responseTime(large, guard.scopeOf(large), from, to, large.getId(), null)),
                 count(spy, () -> service.responseTime(director, guard.scopeOf(director), from, to, null, null))});
+        calls.put("campaigns", new int[]{
+                count(spy, () -> service.campaigns(small, guard.scopeOf(small), from, to, small.getId(), null, 10, "DAY")),
+                count(spy, () -> service.campaigns(large, guard.scopeOf(large), from, to, large.getId(), null, 10, "DAY")),
+                count(spy, () -> service.campaigns(director, guard.scopeOf(director), from, to, null, null, 10, "DAY"))});
+        calls.put("lostReasons", new int[]{
+                count(spy, () -> service.lostReasons(small, guard.scopeOf(small), from, to, small.getId(), null)),
+                count(spy, () -> service.lostReasons(large, guard.scopeOf(large), from, to, large.getId(), null)),
+                count(spy, () -> service.lostReasons(director, guard.scopeOf(director), from, to, null, null))});
 
         calls.forEach((endpoint, counts) -> {
             assertTrue(counts[0] > 0, endpoint);

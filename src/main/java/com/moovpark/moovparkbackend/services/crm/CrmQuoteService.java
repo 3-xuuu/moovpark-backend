@@ -361,6 +361,7 @@ public class CrmQuoteService {
             next = CrmQuoteStatus.PENDING_L1;
         }
         quote.setStatus(next);
+        quote.setSubmittedAt(LocalDateTime.now(clock));
         quoteRepository.saveAndFlush(quote);
         audit(CrmAuditService.QUOTE_SUBMITTED, actor.getId(), quote,
                 Map.of("quoteId", quote.getId(), "discountPct", quote.getDiscountPct(), "nextStatus", next.name(),
