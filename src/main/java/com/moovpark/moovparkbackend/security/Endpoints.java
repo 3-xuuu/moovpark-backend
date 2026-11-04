@@ -23,6 +23,8 @@ public class Endpoints {
             "/api/public/tenants/**",
             // Trang xác nhận huỷ đăng ký chiến dịch CRM (GET chỉ hiện nút, không huỷ). Xem CrmUnsubscribeController.
             "/api/public/crm/unsubscribe",
+            // Khách mở link báo giá Phase D. Bảo mật = token HMAC trong path, kiểm ở CrmQuoteService.
+            "/api/crm/quotes/public/**",
             "/api/public/certificates/**", // tra cứu chứng chỉ theo mã (L4) — chỉ tên, khoá, ngày, trung tâm
             "/api/public/report-cards/**", // tra cứu chữ ký và dấu vân tay; không trả điểm/nhận xét
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
@@ -107,6 +109,8 @@ public class Endpoints {
             "/api/public/webhooks/zalo",
             // Huỷ đăng ký chiến dịch CRM: công khai (khách bấm từ thư), bảo mật bằng token HMAC trong link.
             "/api/public/crm/unsubscribe",
+            // Khách chấp nhận/từ chối báo giá: công khai, bảo mật bằng token HMAC trong path.
+            "/api/crm/quotes/public/**",
             "/api/auth/token",
             "/api/auth/token/refresh",
             "/api/auth/token/revoke",

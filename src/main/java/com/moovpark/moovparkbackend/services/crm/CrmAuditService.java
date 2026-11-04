@@ -60,6 +60,20 @@ public class CrmAuditService {
     public static final String ESCALATED = "ESCALATED";
     public static final String RECLAIMED = "RECLAIMED";
 
+    /** Phase D: mọi bước của báo giá và thay đổi khung chiết khấu. */
+    public static final String QUOTE_CREATED = "QUOTE_CREATED";
+    public static final String QUOTE_UPDATED = "QUOTE_UPDATED";
+    public static final String QUOTE_SUBMITTED = "QUOTE_SUBMITTED";
+    public static final String QUOTE_APPROVED_AUTO = "QUOTE_APPROVED_AUTO";
+    public static final String QUOTE_APPROVED_L1 = "QUOTE_APPROVED_L1";
+    public static final String QUOTE_APPROVED_L2 = "QUOTE_APPROVED_L2";
+    public static final String QUOTE_REJECTED = "QUOTE_REJECTED";
+    public static final String QUOTE_SENT = "QUOTE_SENT";
+    public static final String QUOTE_ACCEPTED = "QUOTE_ACCEPTED";
+    public static final String QUOTE_CUSTOMER_REJECTED = "QUOTE_CUSTOMER_REJECTED";
+    public static final String QUOTE_EXPIRED = "QUOTE_EXPIRED";
+    public static final String DISCOUNT_POLICY_CHANGED = "DISCOUNT_POLICY_CHANGED";
+
     private final CrmAuditEventRepository repository;
     private final ObjectMapper objectMapper;
 

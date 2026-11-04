@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmAccount;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmDeal;
+import com.moovpark.moovparkbackend.models.CrmQuote;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.CrmAccountDealSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmAccountRepository;
@@ -11,6 +12,8 @@ import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmDealRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import com.moovpark.moovparkbackend.repositories.CrmQuoteRepository;
+import com.moovpark.moovparkbackend.repositories.CrmQuoteSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmTaskRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
@@ -37,6 +40,7 @@ public class CrmAccessGuard {
     private final CrmTaskRepository taskRepository;
     private final CrmAccountRepository accountRepository;
     private final CrmDealRepository dealRepository;
+    private final CrmQuoteRepository quoteRepository;
 
     /** Nạp khách nếu người này được thấy, ngược lại 404. */
     public CrmContact requireContact(Integer id, User user) {
@@ -98,6 +102,16 @@ public class CrmAccessGuard {
         return dealRepository.findOne(CrmAccountDealSpecs.dealVisibleTo(scopeService.of(user))
                         .and((root, query, cb) -> cb.equal(root.get("id"), id)))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy deal " + id));
+    }
+
+    /**
+     * Nạp báo giá nếu deal của nó nằm trong phạm vi, ngược lại 404. Báo giá không có cột phạm vi riêng: quyền của báo
+     * giá là quyền của deal, nên một chỗ đổi luật vùng là cả hai đổi theo.
+     */
+    public CrmQuote requireQuote(Integer id, User user) {
+        return quoteRepository.findOne(CrmQuoteSpecs.visibleTo(scopeService.of(user))
+                        .and((root, query, cb) -> cb.equal(root.get("id"), id)))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy báo giá " + id));
     }
 
     public CrmScope scopeOf(User user) {

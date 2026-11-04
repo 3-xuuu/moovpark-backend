@@ -188,6 +188,14 @@ app:
           end: "18:00"
         locale: en
         sla-hours: 6
+    # Phase D: báo giá. PDF lấy pháp nhân từ markets.<CC>.quote-entity; thiếu thì fallback mail.sender-identity.
+    quotes:
+      # Khoá ký link báo giá. Để trống thì dùng chung CRM_UNSUBSCRIBE_SECRET; cả hai trống thì từ chối bước gửi.
+      link-secret: ${APP_CRM_QUOTES_LINK_SECRET:${CRM_UNSUBSCRIBE_SECRET:}}
+      public-base-url: ${APP_CRM_QUOTES_PUBLIC_BASE_URL:${APP_CRM_PUBLIC_BASE_URL:http://localhost:8080}}
+      # Job chuyển báo giá đã gửi quá hạn sang EXPIRED. Tắt bằng APP_CRM_QUOTES_EXPIRY_ENABLED=false.
+      expiry-enabled: ${APP_CRM_QUOTES_EXPIRY_ENABLED:true}
+      expiry-cron: "${APP_CRM_QUOTES_EXPIRY_CRON:0 15 1 * * *}"
     # Mui gio nghiep vu: "hom nay", gio lam viec va moc warm-up tinh theo mui gio nay (khong theo may chu).
     zone: ${APP_CRM_ZONE:Asia/Ho_Chi_Minh}
     workday:

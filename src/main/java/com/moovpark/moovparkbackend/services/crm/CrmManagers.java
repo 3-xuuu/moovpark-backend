@@ -25,20 +25,45 @@ public class CrmManagers {
     private final UserRepository userRepository;
 
     public Set<Integer> of(String country, Integer except) {
+        Set<Integer> ids = managerIds(country);
+        Set<Integer> active = new LinkedHashSet<>();
+        if (!ids.isEmpty()) {
+            userRepository.findAllById(ids).stream().filter(User::isEnabled).forEach(u -> active.add(u.getId()));
+        }
+        // Người tạo có thể là giám đốc duy nhất của nước: bỏ họ ra TRƯỚC khi xét rỗng, nếu không danh sách gửi duyệt
+        // rỗng và báo giá kẹt PENDING_L1. Rỗng thì rơi về admin đang hoạt động.
+        active.remove(except);
+        if (active.isEmpty()) {
+            userRepository.findByRole(UserRole.SYSTEM_ADMIN).stream().filter(User::isEnabled).forEach(u -> active.add(u.getId()));
+            active.remove(except);
+        }
+        return active;
+    }
+
+    /**
+     * Nước còn giám đốc đang hoạt động nào khác {@code exceptUserId} không. Người tạo báo giá có thể là giám đốc duy nhất
+     * của nước; khi đó admin phải được duyệt L1 thay, nếu không báo giá kẹt PENDING_L1 và không ai duyệt được.
+     */
+    public boolean hasActiveManagerOtherThan(String country, Integer exceptUserId) {
+        Set<Integer> ids = managerIds(country);
+        ids.remove(exceptUserId);
+        if (ids.isEmpty()) return false;
+        return userRepository.findAllById(ids).stream().anyMatch(User::isEnabled);
+    }
+
+    /** Người này có phải giám đốc đang hoạt động của nước không (kể cả admin vừa có dòng quản lý nước). */
+    public boolean isActiveManager(String country, Integer userId) {
+        if (userId == null || !managerIds(country).contains(userId)) return false;
+        return userRepository.findById(userId).map(User::isEnabled).orElse(false);
+    }
+
+    private Set<Integer> managerIds(String country) {
         Set<Integer> ids = new LinkedHashSet<>();
         if (country != null) {
             for (StaffTerritory t : territoryRepository.findByCountryAndManagerTrue(country)) {
                 ids.add(Math.toIntExact(t.getUserId()));
             }
         }
-        Set<Integer> active = new LinkedHashSet<>();
-        if (!ids.isEmpty()) {
-            userRepository.findAllById(ids).stream().filter(User::isEnabled).forEach(u -> active.add(u.getId()));
-        }
-        if (active.isEmpty()) {
-            userRepository.findByRole(UserRole.SYSTEM_ADMIN).stream().filter(User::isEnabled).forEach(u -> active.add(u.getId()));
-        }
-        active.remove(except);
-        return active;
+        return ids;
     }
 }

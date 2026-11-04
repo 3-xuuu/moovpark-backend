@@ -46,6 +46,9 @@ public class CrmNotificationService {
     // Phase C
     public static final String SLA_WARNING = "SLA_WARNING";
     public static final String SLA_BREACHED = "SLA_BREACHED";
+    // Phase D
+    /** Báo giá vừa vào bước chờ duyệt: gửi cho giám đốc nước (L1) hoặc HQ (L2). */
+    public static final String QUOTE_APPROVAL_NEEDED = "QUOTE_APPROVAL_NEEDED";
 
     /** Phát sau khi thông báo mới được ghi: listener AFTER_COMMIT gửi email nếu loại đó cần email. */
     public record Created(Long notificationId, Integer userId, String type) {

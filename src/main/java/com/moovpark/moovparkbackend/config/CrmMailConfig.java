@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.config;
 
 import com.moovpark.moovparkbackend.services.crm.CrmBusinessCalendar;
 import com.moovpark.moovparkbackend.services.crm.CrmMarkets;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,6 +10,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.Clock;
+import java.time.ZoneId;
 
 @Configuration
 @EnableConfigurationProperties(CrmProperties.class)
@@ -60,9 +62,18 @@ public class CrmMailConfig {
         return executor;
     }
 
+    /**
+     * Đồng hồ nghiệp vụ CRM: mọi "hôm nay"/năm của báo giá tính theo {@code app.crm.zone}, không theo múi giờ máy chủ.
+     * Job chạy 01:15 VN không được coi là hôm trước chỉ vì server đang UTC.
+     */
     @Bean
-    public CrmMarkets crmMarkets(CrmProperties properties) {
-        return new CrmMarkets(properties, Clock.systemDefaultZone());
+    public Clock crmClock(@Value("${app.crm.zone:Asia/Ho_Chi_Minh}") String zone) {
+        return Clock.system(ZoneId.of(zone));
+    }
+
+    @Bean
+    public CrmMarkets crmMarkets(CrmProperties properties, Clock crmClock) {
+        return new CrmMarkets(properties, crmClock);
     }
 
     /**

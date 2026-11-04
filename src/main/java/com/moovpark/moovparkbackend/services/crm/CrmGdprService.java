@@ -106,6 +106,13 @@ public class CrmGdprService {
                 WHERE a.id = (SELECT account_id FROM crm_contacts WHERE id = ?)
                   AND NOT EXISTS (SELECT 1 FROM crm_contacts o WHERE o.account_id = a.id AND o.id <> ? AND o.erased_at IS NULL)
                 """, ERASED_TEXT, "#c" + contactId, contactId, contactId);
+        // Báo giá đã gửi giữ snapshot tên khách để PDF không đổi sau khi gửi. Khi chủ dữ liệu yêu cầu xoá, bỏ phần khách
+        // khỏi snapshot; PDF sẽ đọc lại dữ liệu đã ẩn danh thay vì in tên cũ.
+        jdbc.update("""
+                UPDATE crm_quotes SET document_snapshot = jsonb_set(document_snapshot, '{customer}', '{}'::jsonb, true)
+                WHERE deal_id IN (SELECT id FROM crm_deals WHERE primary_contact_id = ?)
+                  AND document_snapshot IS NOT NULL
+                """, contactId);
 
         // Nhật ký chỉ ghi lý do (do admin nhập) và số lượng, không có dữ liệu cá nhân của khách.
         auditService.record(CrmAuditService.ERASED, actorUserId, contactId, null,

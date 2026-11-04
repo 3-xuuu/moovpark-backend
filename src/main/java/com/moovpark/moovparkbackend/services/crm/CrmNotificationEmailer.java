@@ -64,7 +64,8 @@ public class CrmNotificationEmailer {
         boolean digest = CrmNotificationService.DAILY_DIGEST.equals(event.type());
         boolean slaWarning = CrmNotificationService.SLA_WARNING.equals(event.type());
         boolean slaBreached = CrmNotificationService.SLA_BREACHED.equals(event.type());
-        if (!assigned && !digest && !slaWarning && !slaBreached) {
+        boolean quoteApproval = CrmNotificationService.QUOTE_APPROVAL_NEEDED.equals(event.type());
+        if (!assigned && !digest && !slaWarning && !slaBreached && !quoteApproval) {
             return;
         }
         try {
@@ -107,6 +108,19 @@ public class CrmNotificationEmailer {
                         : (vi ? "<p>" + count + " khách trong nước bạn quản lý sắp tới hạn phản hồi SLA.</p>"
                         : "<p>" + count + " contacts in a country you manage are close to their response SLA.</p>"))
                         + "<p><a href=\"" + link + "\">" + (vi ? "Mở danh sách" : "Open the list") + "</a></p>";
+            } else if (quoteApproval) {
+                JsonNode p = payloadOf(notification.getPayload());
+                String quoteNo = p.path("quoteNo").asText("");
+                String level = p.path("level").asText("");
+                String discount = p.path("discountPct").asText("");
+                String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/quotes/" + p.path("quoteId").asInt());
+                subject = vi ? "CRM: báo giá " + quoteNo + " cần bạn duyệt" : "CRM: quote " + quoteNo + " needs your approval";
+                body = (vi
+                        ? "<p>Báo giá <b>" + HtmlUtils.htmlEscape(quoteNo) + "</b> đang chờ duyệt cấp " + HtmlUtils.htmlEscape(level)
+                        + " với chiết khấu " + HtmlUtils.htmlEscape(discount) + "%.</p>"
+                        : "<p>Quote <b>" + HtmlUtils.htmlEscape(quoteNo) + "</b> is waiting for " + HtmlUtils.htmlEscape(level)
+                        + " approval at " + HtmlUtils.htmlEscape(discount) + "% discount.</p>")
+                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở báo giá" : "Open the quote") + "</a></p>";
             } else {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
                 subject = vi ? "Bạn có lead mới cần nhận" : "A new lead is waiting for you to accept";
