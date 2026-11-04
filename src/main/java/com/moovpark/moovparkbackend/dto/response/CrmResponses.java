@@ -128,7 +128,11 @@ public final class CrmResponses {
             com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale, String groupKey,
             String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl,
             /** Null = đang dùng; có mốc = đã lưu trữ. */
-            LocalDateTime archivedAt) {}
+            LocalDateTime archivedAt,
+            /** Số revision hiện tại; client gửi lại khi update. */
+            Integer revision,
+            /** Số liệu dùng mẫu, tính sẵn cho từng dòng để web không N+1. */
+            TemplateStats stats) {}
 
     /** Một biến dùng được trong mẫu thư, cho chip biến ở trình soạn. */
     public record TemplateVariable(String name, String group, String description, String example, boolean required) {}

@@ -144,6 +144,18 @@ class CrmAccessIT extends RoleAuditTestSupport {
         mockMvc.perform(get("/api/admin/crm/templates?kind=newsletter")
                         .header("Authorization", bearer(sysSales())))
                 .andExpect(status().isOk());
+        mockMvc.perform(get("/api/admin/crm/templates/" + template.getId())
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/admin/crm/templates/999999/test")
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/crm/templates/999999/test")
+                        .header("Authorization", bearer(sysMarketing())))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/admin/crm/templates/999999/test")
+                        .header("Authorization", bearer(admin())))
+                .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/admin/crm/templates/" + template.getId() + "/duplicate")
                         .header("Authorization", bearer(sysSales())))
                 .andExpect(status().isForbidden());

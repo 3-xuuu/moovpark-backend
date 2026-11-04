@@ -1,48 +1,84 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewTemplate;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.TestTemplate;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RenderedPreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.StarterPackResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateStats;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateVariable;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TestSent;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.integration.resend.MailGateway;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout;
+import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
+import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
+import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmTemplateRepository;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
-/** Quản lý mẫu thư và xem trước. */
+/** Quản lý mẫu thư, xem trước và gửi thử. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CrmTemplateService {
 
     /** Link huỷ đăng ký giả cho xem trước mẫu chiến dịch: chân thư hiện đúng như thư thật mà không có token thật. */
     private static final String PREVIEW_UNSUBSCRIBE_URL = "https://moovpark.com/unsubscribe/preview";
+    /** Cùng trần với gửi thử thư 1-1: 20 lần/ngày/người, dùng chung action TEST_SEND. */
+    public static final int TEST_SENDS_PER_DAY = 20;
 
     private final CrmTemplateRepository templateRepository;
     private final CrmTemplateRenderer renderer;
     private final CrmContactService contactService;
+    private final CrmContactRepository contactRepository;
     private final CrmUserNames userNames;
     private final CrmAuditService auditService;
+    private final CrmAuditEventRepository auditRepository;
+    private final MailGateway mailGateway;
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
+
+    @Value("${app.crm.mail.one-to-one-from}")
+    private String testFrom;
+
+    @Value("${app.crm.mail.campaign-from}")
+    private String campaignFrom;
+
+    @Value("${app.crm.mail.sender-identity:}")
+    private String senderIdentity;
+
+    @Value("${app.crm.mail.provider:log}")
+    private String mailProvider;
 
     /** Bộ lọc danh sách mẫu. {@code archived} null/false = mẫu đang dùng; true = mẫu đã lưu trữ. */
     public record TemplateFilter(CrmTemplateKind kind, CrmTemplateLayout layout, String locale, String groupKey,
@@ -73,22 +109,32 @@ public class CrmTemplateService {
         return list(new TemplateFilter(null, null, null, null, null, false));
     }
 
-    /** Danh sách không phân trang, giữ shim mảng cho web cũ. */
+    /** Danh sách không phân trang, giữ shim mảng cho web cũ; stats tính batch cho toàn bộ dòng trả về. */
     @Transactional(readOnly = true)
     public List<TemplateView> list(TemplateFilter filter) {
-        return templateRepository.findAll(specification(filter),
-                Sort.by(Sort.Direction.ASC, "name").and(Sort.by("id"))).stream().map(this::toView).toList();
+        List<CrmTemplate> rows = templateRepository.findAll(specification(filter),
+                Sort.by(Sort.Direction.ASC, "name").and(Sort.by("id")));
+        Map<Integer, TemplateStats> stats = statsFor(rows.stream().map(CrmTemplate::getId).toList());
+        return rows.stream().map(t -> toView(t, stats.get(t.getId()))).toList();
     }
 
-    /** Danh sách có trang; cùng bộ lọc với {@link #list(TemplateFilter)}. */
+    /** Danh sách có trang; stats chỉ tính cho các dòng của trang hiện tại. */
     @Transactional(readOnly = true)
     public PageResult<TemplateView> page(TemplateFilter filter, int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
         Page<CrmTemplate> result = templateRepository.findAll(specification(filter),
                 PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "name").and(Sort.by("id"))));
-        List<TemplateView> items = result.getContent().stream().map(this::toView).toList();
+        Map<Integer, TemplateStats> stats = statsFor(result.getContent().stream().map(CrmTemplate::getId).toList());
+        List<TemplateView> items = result.getContent().stream().map(t -> toView(t, stats.get(t.getId()))).toList();
         return new PageResult<>(items, result.getNumber(), result.getSize(), result.getTotalElements());
+    }
+
+    /** Chi tiết mẫu (kể cả đã lưu trữ) + stats, cho màn sửa không phải ghép hai lần list. */
+    @Transactional(readOnly = true)
+    public TemplateView get(Integer id) {
+        CrmTemplate template = require(id);
+        return toView(template, statsFor(List.of(id)).get(id));
     }
 
     /**
@@ -101,15 +147,25 @@ public class CrmTemplateService {
                 .toList();
     }
 
-    /** Số lần dùng mẫu, gom trong một câu SQL (xem {@link CrmTemplateRepository#usageOf(Integer)}). */
+    /** Số lần dùng mẫu, gom trong một câu SQL (xem {@link CrmTemplateRepository#usageOfIds}). */
     @Transactional(readOnly = true)
     public TemplateStats stats(Integer id) {
-        require(id); // 404 nếu mẫu không tồn tại
-        CrmTemplateRepository.Usage usage = templateRepository.usageOf(id);
-        LocalDateTime last = later(usage.getLastCampaignAt(), usage.getLastMessageAt());
-        return new TemplateStats(usage.getCampaignUses(), usage.getCampaignMessages(), usage.getOneToOneUses(),
-                last, usage.getActiveCampaigns());
+        return statsFor(List.of(require(id).getId())).getOrDefault(id, EMPTY_STATS);
     }
+
+    /** Một câu SQL cho cả danh sách id; mẫu chưa dùng nhận stats 0. */
+    private Map<Integer, TemplateStats> statsFor(List<Integer> ids) {
+        if (ids.isEmpty()) return Map.of();
+        Map<Integer, TemplateStats> out = new HashMap<>();
+        for (CrmTemplateRepository.Usage usage : templateRepository.usageOfIds(ids)) {
+            LocalDateTime last = later(usage.getLastCampaignAt(), usage.getLastMessageAt());
+            out.put(usage.getTemplateId(), new TemplateStats(usage.getCampaignUses(), usage.getCampaignMessages(),
+                    usage.getOneToOneUses(), last, usage.getActiveCampaigns()));
+        }
+        return out;
+    }
+
+    private static final TemplateStats EMPTY_STATS = new TemplateStats(0, 0, 0, null, 0);
 
     /**
      * Nhân bản mẫu thành mẫu mới độc lập. Giữ nguyên kind/layout/locale/group_key đúng yêu cầu; tên thêm " (bản sao)".
@@ -135,7 +191,7 @@ public class CrmTemplateService {
                 .build());
         auditService.record(CrmAuditService.TEMPLATE_DUPLICATED, actorUserId, null, null,
                 Map.of("sourceTemplateId", id, "templateId", copy.getId()));
-        return toView(copy);
+        return toView(copy, EMPTY_STATS);
     }
 
     /**
@@ -183,14 +239,30 @@ public class CrmTemplateService {
     public TemplateView create(SaveTemplate request, Integer actorUserId) {
         CrmTemplate t = CrmTemplate.builder().createdByUserId(actorUserId).build();
         apply(t, request);
-        return toView(templateRepository.save(t));
+        CrmTemplate saved = templateRepository.save(t);
+        return toView(saved, EMPTY_STATS);
     }
 
+    /**
+     * Sửa mẫu. {@code expectedRevision} null = client cũ, bỏ kiểm tra; khác revision hiện tại = 409 để không ghi đè
+     * bản người khác vừa sửa. Revision tăng sau mỗi lần sửa.
+     */
     @Transactional
     public TemplateView update(Integer id, SaveTemplate request) {
         CrmTemplate t = require(id);
+        if (request.expectedRevision() != null && !request.expectedRevision().equals(t.getRevision())) {
+            throw new ConflictException("CRM_TEMPLATE_CONFLICT",
+                    "Mẫu đã được sửa bởi người khác; hãy tải lại trước khi lưu");
+        }
         apply(t, request);
-        return toView(templateRepository.save(t));
+        try {
+            CrmTemplate saved = templateRepository.saveAndFlush(t);
+            return toView(saved, statsFor(List.of(id)).get(id));
+        } catch (OptimisticLockingFailureException concurrent) {
+            // @Version thấy revision đổi giữa lúc đọc và ghi: hai request cùng expectedRevision chỉ một thắng.
+            throw new ConflictException("CRM_TEMPLATE_CONFLICT",
+                    "Mẫu đã được sửa bởi người khác; hãy tải lại trước khi lưu");
+        }
     }
 
     /**
@@ -254,6 +326,61 @@ public class CrmTemplateService {
             t.setArchivedAt(LocalDateTime.now());
             templateRepository.save(t);
         }
+    }
+
+    /**
+     * Gửi thử một mẫu ĐÃ LƯU tới email người bấm. Không tạo crm_messages, không vào timeline; audit TEST_SEND và dùng
+     * chung trần 20 lần/ngày/người với gửi thử 1-1. contactId null thì render với dữ liệu rỗng và cảnh báo biến thiếu.
+     */
+    public TestSent sendTest(Integer id, TestTemplate request, Integer actorUserId, String actorEmail, CrmScope scope) {
+        if (actorEmail == null || actorEmail.isBlank()) {
+            throw new BusinessException("CRM_TEST_NO_EMAIL", "Tài khoản của bạn chưa có email để nhận thư thử");
+        }
+        CrmTemplate template = require(id);
+        Integer contactId = request == null ? null : request.contactId();
+        CrmContact contact = contactId == null ? CrmContact.builder().build()
+                : requireVisibleContact(contactId, scope);
+        var context = new CrmTemplateRenderer.Context(userNames.nameOf(actorUserId), userNames.nameOf(contact.getOwnerUserId()));
+        String unsubscribeUrl = template.getKind() == CrmTemplateKind.CAMPAIGN ? PREVIEW_UNSUBSCRIBE_URL : null;
+        CrmTemplateRenderer.Rendered mail = renderer.render(template, contact, unsubscribeUrl, senderIdentity, context);
+        if (!mail.missing().isEmpty()) {
+            log.warn("[CRM-TEMPLATE] gửi thử mẫu {} contact={} biến thiếu: {}", id, contactId, mail.missing());
+        }
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("templateId", id);
+        if (!mail.missing().isEmpty()) auditDetail.put("missing", mail.missing());
+
+        var reservation = tx.execute(status -> {
+            // Cùng ổ khoá với gửi thử chiến dịch/1-1: tổng TEST_SEND của một người không vượt 20/ngày.
+            jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtext('crm.test.send'), ?)", actorUserId);
+            long today = auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                    actorUserId, CrmAuditService.TEST_SEND, LocalDate.now().atStartOfDay());
+            if (today >= TEST_SENDS_PER_DAY) {
+                throw new BusinessException("CRM_TEST_LIMIT",
+                        "Hôm nay bạn đã gửi thử " + TEST_SENDS_PER_DAY + " thư, hãy thử lại vào ngày mai");
+            }
+            return auditService.record(CrmAuditService.TEST_SEND, actorUserId, contact.getId(), null, auditDetail);
+        });
+
+        try {
+            String from = template.getKind() == CrmTemplateKind.CAMPAIGN ? campaignFrom : testFrom;
+            mailGateway.send(new MailGateway.OutboundMail("template-test-" + UUID.randomUUID(), from, actorEmail.trim(),
+                    null, "[TEST] " + mail.subject(), mail.html(), mail.text(), Map.of(), Map.of()));
+        } catch (RuntimeException ex) {
+            tx.executeWithoutResult(status -> {
+                auditRepository.deleteById(reservation.getId());
+                auditService.record(CrmAuditService.TEST_SEND_FAILED, actorUserId, contact.getId(), null,
+                        Map.of("templateId", id, "error", ex.getClass().getSimpleName()));
+            });
+            throw new BusinessException("CRM_TEST_SEND_FAILED", "Gửi thử thất bại, chưa trừ lượt thử");
+        }
+        return new TestSent(CrmContactService.maskEmail(actorEmail), !"log".equalsIgnoreCase(mailProvider));
+    }
+
+    private CrmContact requireVisibleContact(Integer contactId, CrmScope scope) {
+        return contactRepository.findOne(CrmContactSpecs.visibleTo(scope)
+                        .and((root, query, cb) -> cb.equal(root.get("id"), contactId)))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách CRM " + contactId));
     }
 
     /** Dựng thử thư với dữ liệu một khách thật (nếu có) hoặc dữ liệu mẫu; không gửi, không ghi gì. */
@@ -326,9 +453,10 @@ public class CrmTemplateService {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
-    private TemplateView toView(CrmTemplate t) {
+    private TemplateView toView(CrmTemplate t, TemplateStats stats) {
         return new TemplateView(t.getId(), t.getName(), t.getKind(), t.getSubject(), t.getBodyMarkdown(), t.getUpdatedAt(),
                 t.getLayout(), t.getLocale(), t.getGroupKey(), t.getPreheader(), t.getHeroImageUrl(), t.getHeroAlt(),
-                t.getCtaLabel(), t.getCtaUrl(), t.getArchivedAt());
+                t.getCtaLabel(), t.getCtaUrl(), t.getArchivedAt(), t.getRevision() == null ? 0 : t.getRevision(),
+                stats == null ? EMPTY_STATS : stats);
     }
 }

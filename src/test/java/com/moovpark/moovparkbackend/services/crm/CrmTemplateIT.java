@@ -1,9 +1,16 @@
 package com.moovpark.moovparkbackend.services.crm;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.TestTemplate;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ConflictException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.integration.resend.MailGateway;
+import com.moovpark.moovparkbackend.integration.resend.MailGatewayException;
 import com.moovpark.moovparkbackend.models.CrmCampaign;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmCampaignStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
@@ -11,24 +18,44 @@ import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmCampaignRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 /** Phase 5: lọc mẫu, metadata biến, thống kê dùng mẫu và nhân bản. */
 @SpringBootTest
@@ -40,6 +67,11 @@ class CrmTemplateIT {
     @Autowired CrmContactRepository contactRepository;
     @Autowired CrmMessageRepository messageRepository;
     @Autowired CrmAuditEventRepository auditRepository;
+    @Autowired UserRepository userRepository;
+    @Autowired EntityManager entityManager;
+    @Autowired JdbcTemplate jdbc;
+
+    @MockBean MailGateway mailGateway;
 
     private String uid() {
         return UUID.randomUUID().toString().substring(0, 8);
@@ -133,6 +165,162 @@ class CrmTemplateIT {
     }
 
     @Test
+    @Transactional
+    @DisplayName("Danh sách/detail trả stats sẵn; stats của trang lấy trong một câu SQL")
+    void listAndDetailCarryStatsWithoutNPlusOne() {
+        String token = uid();
+        var template = templateService.create(template("StatsList " + token, CrmTemplateKind.CAMPAIGN,
+                CrmTemplateLayout.NEWSLETTER, "vi", "grp-list-" + token), 1);
+        CrmContact a = contact();
+        CrmContact b = contact();
+        CrmCampaign running = campaign("Đang chạy " + token, template.id(), CrmCampaignStatus.QUEUED);
+        message(a, running, template.id(), null);
+        message(b, null, template.id(), LocalDateTime.now());
+
+        entityManager.flush();
+        entityManager.clear();
+        Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+
+        var page = templateService.page(new CrmTemplateService.TemplateFilter(null, null,
+                null, null, token, false), 0, 20);
+
+        assertEquals(1, page.total());
+        var row = page.items().get(0);
+        assertEquals(template.id(), row.id());
+        assertEquals(1, row.stats().campaignUses());
+        assertEquals(1, row.stats().campaignMessages());
+        assertEquals(1, row.stats().oneToOneUses());
+        assertEquals(1, row.stats().activeCampaigns());
+        assertNotNull(row.stats().lastUsedAt());
+        assertTrue(statistics.getPrepareStatementCount() <= 3,
+                "list page + stats phải cố định câu SQL, thực tế=" + statistics.getPrepareStatementCount());
+
+        templateService.archive(template.id());
+        var detail = templateService.get(template.id());
+        assertNotNull(detail.archivedAt(), "detail đọc được mẫu đã lưu trữ");
+        assertEquals(1, detail.stats().campaignUses());
+    }
+
+    @Test
+    @DisplayName("Revision: create=0, update tăng, expectedRevision cũ trả 409")
+    void revisionRejectsStaleUpdate() {
+        var created = templateService.create(template("Revision " + uid(), CrmTemplateKind.CAMPAIGN,
+                CrmTemplateLayout.NEWSLETTER, "vi", "grp-rev-" + uid()), 1);
+        assertEquals(0, created.revision());
+
+        var updated = templateService.update(created.id(), saveWithRevision("Revision mới", "grp-rev", 0));
+        assertEquals(1, updated.revision());
+
+        ConflictException ex = assertThrows(ConflictException.class,
+                () -> templateService.update(created.id(), saveWithRevision("Revision trộm", "grp-rev", 0)));
+        assertEquals("CRM_TEMPLATE_CONFLICT", ex.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Gửi thử mẫu: [TEST], audit TEST_SEND, không tạo message, rate limit 20/ngày")
+    void templateTestSendAuditsAndRateLimits() {
+        User mkt = marketing();
+        CrmContact c = contact();
+        var template = templateService.create(template("TestSend " + uid(), CrmTemplateKind.CAMPAIGN,
+                CrmTemplateLayout.NEWSLETTER, "vi", "grp-test-" + uid()), mkt.getId());
+        List<MailGateway.OutboundMail> sent = new CopyOnWriteArrayList<>();
+        when(mailGateway.send(any())).thenAnswer(inv -> {
+            sent.add(inv.getArgument(0));
+            return new MailGateway.SendResult("test_" + UUID.randomUUID());
+        });
+        long before = auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                mkt.getId(), CrmAuditService.TEST_SEND, LocalDate.now().atStartOfDay());
+
+        var result = templateService.sendTest(template.id(), new TestTemplate(c.getId()), mkt.getId(), mkt.getEmail(), CrmScope.global(mkt.getId()));
+
+        assertTrue(sent.get(0).subject().startsWith("[TEST] "));
+        assertFalse(result.realMail(), "provider log phải báo chưa gửi thật");
+        assertEquals(1, sent.size());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM crm_messages WHERE template_id = ?",
+                Integer.class, template.id()));
+        assertEquals(before + 1, auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                mkt.getId(), CrmAuditService.TEST_SEND, LocalDate.now().atStartOfDay()));
+
+        for (int i = 1; i < CrmTemplateService.TEST_SENDS_PER_DAY; i++) {
+            templateService.sendTest(template.id(), new TestTemplate(c.getId()), mkt.getId(), mkt.getEmail(), CrmScope.global(mkt.getId()));
+        }
+        var error = assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                () -> templateService.sendTest(template.id(), new TestTemplate(c.getId()), mkt.getId(), mkt.getEmail(), CrmScope.global(mkt.getId())));
+        assertEquals("CRM_TEST_LIMIT", error.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Hai update song song cùng expectedRevision: một thắng, một 409")
+    void revisionRaceAllowsOnlyOneUpdate() throws Exception {
+        var created = templateService.create(template("RaceRev " + uid(), CrmTemplateKind.CAMPAIGN,
+                CrmTemplateLayout.NEWSLETTER, "vi", "grp-race-" + uid()), 1);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<String> first = pool.submit(() -> raceUpdate(created.id(), "Race A", start));
+            Future<String> second = pool.submit(() -> raceUpdate(created.id(), "Race B", start));
+            start.countDown();
+            List<String> outcomes = List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            assertEquals(1, outcomes.stream().filter("OK"::equals).count());
+            assertTrue(outcomes.contains("CRM_TEMPLATE_CONFLICT"));
+            assertEquals(1, templateService.get(created.id()).revision());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private String raceUpdate(Integer id, String name, CountDownLatch start) {
+        try {
+            start.await();
+            templateService.update(id, saveWithRevision(name, "grp-race", 0));
+            return "OK";
+        } catch (ConflictException ex) {
+            return ex.getErrorCode();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return "INTERRUPTED";
+        }
+    }
+
+    @Test
+    @DisplayName("Gửi thử với contactId ngoài CrmScope trả 404, không lộ email/PII")
+    void templateTestRejectsContactOutsideScope() {
+        User mkt = marketing();
+        CrmContact outside = contact("SG");
+        var template = templateService.create(template("Scope " + uid(), CrmTemplateKind.CAMPAIGN,
+                CrmTemplateLayout.NEWSLETTER, "vi", "grp-scope-" + uid()), mkt.getId());
+        CrmScope narrow = new CrmScope(CrmScope.Level.COUNTRIES, Set.of("VN"), mkt.getId(), List.of(), Set.of(), false);
+
+        assertThrows(ResourceNotFoundException.class, () -> templateService.sendTest(template.id(),
+                new TestTemplate(outside.getId()), mkt.getId(), mkt.getEmail(), narrow));
+    }
+
+    @Test
+    @DisplayName("Gửi thử lỗi: TEST_SEND_FAILED, không tiêu quota TEST_SEND")
+    void templateTestFailureDoesNotConsumeQuota() {
+        User mkt = marketing();
+        CrmContact c = contact();
+        var template = templateService.create(template("TestFail " + uid(), CrmTemplateKind.CAMPAIGN,
+                CrmTemplateLayout.NEWSLETTER, "vi", "grp-fail-" + uid()), mkt.getId());
+        when(mailGateway.send(any())).thenThrow(new MailGatewayException("provider down", true));
+        long before = auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                mkt.getId(), CrmAuditService.TEST_SEND, LocalDate.now().atStartOfDay());
+        long failedBefore = auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                mkt.getId(), CrmAuditService.TEST_SEND_FAILED, LocalDate.now().atStartOfDay());
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> templateService.sendTest(template.id(),
+                new TestTemplate(c.getId()), mkt.getId(), mkt.getEmail(), CrmScope.global(mkt.getId())));
+
+        assertEquals("CRM_TEST_SEND_FAILED", ex.getErrorCode());
+        assertEquals(before, auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                mkt.getId(), CrmAuditService.TEST_SEND, LocalDate.now().atStartOfDay()));
+        assertEquals(failedBefore + 1, auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
+                mkt.getId(), CrmAuditService.TEST_SEND_FAILED, LocalDate.now().atStartOfDay()));
+    }
+
+    @Test
     @DisplayName("Nhân bản tạo mẫu mới, giữ khung/ngôn ngữ/nhóm, không sửa bản gốc, có audit")
     void duplicateKeepsSourceAndAudits() {
         String token = uid();
@@ -161,13 +349,31 @@ class CrmTemplateIT {
         assertEquals(before + 2, after);
     }
 
+    private User marketing() {
+        return userRepository.save(User.builder()
+                .username("tpl-mkt-" + uid() + "@test.local")
+                .email("tpl-mkt-" + uid() + "@test.local")
+                .password("{noop}x").fullName("MKT").isActive(true)
+                .roles(Set.of(UserRole.SYSTEM_MARKETING)).build());
+    }
+
+    private SaveTemplate saveWithRevision(String name, String group, Integer expectedRevision) {
+        return new SaveTemplate(name, CrmTemplateKind.CAMPAIGN, "Tiêu đề " + name,
+                "Nội dung {{contact_name|anh/chị}}", CrmTemplateLayout.NEWSLETTER, "vi", group,
+                null, null, null, null, null, expectedRevision);
+    }
+
     private CrmContact contact() {
+        return contact("VN");
+    }
+
+    private CrmContact contact(String country) {
         return contactRepository.save(CrmContact.builder()
                 .email("tpl-" + uid() + "@example.com")
                 .centerName("TT " + uid())
                 .contactName("Lan")
                 .province("Hà Nội")
-                .country("VN")
+                .country(country)
                 .source(CrmSource.MANUAL)
                 .marketingConsent(CrmConsent.GRANTED)
                 .build());

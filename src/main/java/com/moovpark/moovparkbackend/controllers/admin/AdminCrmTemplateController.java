@@ -2,14 +2,17 @@ package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewTemplate;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.TestTemplate;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.RenderedPreview;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.StarterPackResult;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateStats;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateVariable;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.TemplateView;
+import com.moovpark.moovparkbackend.dto.response.CrmResponses.TestSent;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.security.CrmAccess;
+import com.moovpark.moovparkbackend.services.crm.CrmAccessGuard;
 import com.moovpark.moovparkbackend.services.crm.CrmTemplateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,6 +43,7 @@ public class AdminCrmTemplateController {
 
 
     private final CrmTemplateService templateService;
+    private final CrmAccessGuard guard;
 
     /**
      * Web cũ gọi không kèm {@code page} và nhận mảng; web mới gửi {@code page} và nhận trang. Nhận cả
@@ -74,6 +78,21 @@ public class AdminCrmTemplateController {
     @GetMapping("/{id}/stats")
     public ResponseEntity<TemplateStats> stats(@PathVariable Integer id) {
         return ResponseEntity.ok(templateService.stats(id));
+    }
+
+    @Operation(summary = "[CRM] Chi tiết một mẫu, kể cả đã lưu trữ, kèm stats")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @GetMapping("/{id}")
+    public ResponseEntity<TemplateView> get(@PathVariable Integer id) {
+        return ResponseEntity.ok(templateService.get(id));
+    }
+
+    @Operation(summary = "[MKT] Gửi thử mẫu tới email người bấm; không tạo thư/timeline")
+    @PreAuthorize(CrmAccess.MARKETING)
+    @PostMapping("/{id}/test")
+    public ResponseEntity<TestSent> test(@AuthenticationPrincipal User user, @PathVariable Integer id,
+                                         @RequestBody(required = false) TestTemplate request) {
+        return ResponseEntity.ok(templateService.sendTest(id, request, user.getId(), user.getEmail(), guard.scopeOf(user)));
     }
 
     @Operation(summary = "[MKT] Tạo template")

@@ -139,7 +139,18 @@ public final class CrmRequests {
             @Size(max = 500) String heroImageUrl,
             @Size(max = 200) String heroAlt,
             @Size(max = 80) String ctaLabel,
-            @Size(max = 500) String ctaUrl) {
+            @Size(max = 500) String ctaUrl,
+            /** Revision client đang thấy; null = client cũ, không kiểm tra xung đột. */
+            @Min(0) Integer expectedRevision) {
+
+        /** Dạng 12 tham số có trước revision; giữ để code/test cũ không phải sửa. */
+        public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
+                            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale,
+                            String groupKey, String preheader, String heroImageUrl, String heroAlt,
+                            String ctaLabel, String ctaUrl) {
+            this(name, kind, subject, bodyMarkdown, layout, locale, groupKey, preheader, heroImageUrl, heroAlt,
+                    ctaLabel, ctaUrl, null);
+        }
 
         /** Dạng 4 tham số có trước khi mẫu thư có khung thương hiệu: các trường khung để trống. */
         public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown) {
@@ -302,4 +313,7 @@ public final class CrmRequests {
 
     /** Gửi thử tới email của người bấm; {@code contactId} (tuỳ chọn) để cá nhân hoá như khách thật. */
     public record TestCampaign(Integer contactId) {}
+
+    /** Gửi thử một mẫu đã lưu; {@code contactId} null = dữ liệu mẫu/biến rỗng. */
+    public record TestTemplate(Integer contactId) {}
 }

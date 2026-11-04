@@ -68,6 +68,12 @@ public class CrmTemplate {
     @Column(name = "created_by_user_id", nullable = false)
     private Integer createdByUserId;
 
+    /** Tăng mỗi lần sửa nội dung; client gửi expectedRevision để tránh ghi đè bản người khác vừa sửa. */
+    @Version
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer revision = 0;
+
     /** Lưu trữ thay vì xoá: thư đã gửi vẫn trỏ về template này. */
     @Column(name = "archived_at")
     private LocalDateTime archivedAt;
