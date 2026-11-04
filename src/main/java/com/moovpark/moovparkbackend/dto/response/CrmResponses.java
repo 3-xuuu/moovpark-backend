@@ -272,7 +272,9 @@ public final class CrmResponses {
     /** Người đang đăng nhập và những việc họ được làm trong CRM, để web ẩn nút thay vì để người dùng bấm rồi nhận 403. */
     public record CrmMeView(Integer id, String fullName, List<String> roles, boolean canViewTeam, boolean canReveal,
                             boolean canExport, boolean canResume, boolean canGrantConsent, boolean canOwn,
-                            CrmScopeResponses.CrmScopeView scope) {}
+                            CrmScopeResponses.CrmScopeView scope,
+                            /** Múi giờ IANA của người xem, cùng nguồn với kỳ báo cáo ({@code period.zone}). */
+                            String viewerZone) {}
 
     /** Một người trong danh bạ CRM (để chọn người phụ trách, người nhận việc). {@code canOwn}: được giao khách/việc. */
     public record CrmUserView(Integer id, String fullName, List<String> roles, boolean canOwn) {}

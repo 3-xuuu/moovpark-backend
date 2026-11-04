@@ -47,6 +47,7 @@ public class CrmMetaService {
     private final CrmScopeService scopeService;
     private final StaffTerritoryRepository territoryRepository;
     private final CrmLeadConfig leadConfig;
+    private final CrmViewerZone viewerZone;
     @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
     private boolean zaloEnabled;
 
@@ -119,7 +120,7 @@ public class CrmMetaService {
                 scopeService.enabled(), scope.managerCountries().stream().sorted().toList());
         return new CrmMeView(user.getId(), user.getFullName(), crmRolesOf(user), CrmAccess.canViewTeam(user),
                 CrmAccess.canReveal(user), CrmAccess.canExport(user), CrmAccess.canResume(user),
-                CrmAccess.canGrantConsent(user), CrmAccess.canOwn(user), view);
+                CrmAccess.canGrantConsent(user), CrmAccess.canOwn(user), view, viewerZone.zoneOf(user).getId());
     }
 
     /** Nhân viên CRM đang hoạt động, sắp theo tên. Không trả email hay thông tin liên hệ riêng. */
