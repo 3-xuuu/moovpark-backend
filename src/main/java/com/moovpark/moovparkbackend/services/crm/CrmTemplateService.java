@@ -59,7 +59,6 @@ public class CrmTemplateService {
 
     private final CrmTemplateRepository templateRepository;
     private final CrmTemplateRenderer renderer;
-    private final CrmContactService contactService;
     private final CrmContactRepository contactRepository;
     private final CrmUserNames userNames;
     private final CrmAuditService auditService;
@@ -379,15 +378,16 @@ public class CrmTemplateService {
 
     private CrmContact requireVisibleContact(Integer contactId, CrmScope scope) {
         return contactRepository.findOne(CrmContactSpecs.visibleTo(scope)
-                        .and((root, query, cb) -> cb.equal(root.get("id"), contactId)))
+                        .and((root, query, cb) -> cb.equal(root.get("id"), contactId))
+                        .and((root, query, cb) -> cb.isNull(root.get("erasedAt"))))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách CRM " + contactId));
     }
 
     /** Dựng thử thư với dữ liệu một khách thật (nếu có) hoặc dữ liệu mẫu; không gửi, không ghi gì. */
     @Transactional(readOnly = true)
-    public RenderedPreview preview(PreviewTemplate request, Integer actorUserId) {
+    public RenderedPreview preview(PreviewTemplate request, Integer actorUserId, CrmScope scope) {
         CrmContact contact = request.contactId() != null
-                ? contactService.require(request.contactId())
+                ? requireVisibleContact(request.contactId(), scope)
                 : CrmContact.builder().centerName("Trung tâm Sao Mai").contactName("Chị Lan").build();
         requireHttps(request.heroImageUrl());
         requireHttps(request.ctaUrl());

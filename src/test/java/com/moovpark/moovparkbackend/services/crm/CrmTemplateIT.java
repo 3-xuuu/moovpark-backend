@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.crm;
 
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewTemplate;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.TestTemplate;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -318,6 +319,29 @@ class CrmTemplateIT {
                 mkt.getId(), CrmAuditService.TEST_SEND, LocalDate.now().atStartOfDay()));
         assertEquals(failedBefore + 1, auditRepository.countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(
                 mkt.getId(), CrmAuditService.TEST_SEND_FAILED, LocalDate.now().atStartOfDay()));
+    }
+
+    @Test
+    @DisplayName("Preview tôn trọng CrmScope: contact ngoài vùng/đã xoá trả 404, trong vùng render được")
+    void previewRespectsScopeAndErasedContact() {
+        User mkt = marketing();
+        CrmContact vn = contact("VN");
+        CrmContact sg = contact("SG");
+        CrmContact erased = contact("VN");
+        erased.setErasedAt(LocalDateTime.now());
+        contactRepository.save(erased);
+        CrmScope narrow = new CrmScope(CrmScope.Level.COUNTRIES, Set.of("VN"), mkt.getId(), List.of(), Set.of(), false);
+        CrmScope salesRep = new CrmScope(CrmScope.Level.REP, Set.of(), mkt.getId() + 1000, List.of(), Set.of(), false);
+
+        var inside = templateService.preview(new PreviewTemplate("Chào {{contact_name}}", "Xin chào", vn.getId()),
+                mkt.getId(), narrow);
+        assertTrue(inside.subject().contains("Lan"), "contact trong vùng phải render được");
+        assertThrows(ResourceNotFoundException.class, () -> templateService.preview(
+                new PreviewTemplate("Chào", "Nội dung", sg.getId()), mkt.getId(), narrow));
+        assertThrows(ResourceNotFoundException.class, () -> templateService.preview(
+                new PreviewTemplate("Chào", "Nội dung", erased.getId()), mkt.getId(), narrow));
+        assertThrows(ResourceNotFoundException.class, () -> templateService.preview(
+                new PreviewTemplate("Chào", "Nội dung", vn.getId()), mkt.getId(), salesRep));
     }
 
     @Test

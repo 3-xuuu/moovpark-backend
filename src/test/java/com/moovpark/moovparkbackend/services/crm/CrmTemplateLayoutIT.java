@@ -51,7 +51,7 @@ class CrmTemplateLayoutIT {
     @Test
     void previewUsesRequestedLayoutAndReportsMissingVariables() {
         var out = templateService.preview(new PreviewTemplate("Chào {{owner_name}}", "Nội dung", null,
-                CrmTemplateLayout.NEWSLETTER, "vi", "Pre", null, null, "Go", "https://moovpark.com/go"), 1);
+                CrmTemplateLayout.NEWSLETTER, "vi", "Pre", null, null, "Go", "https://moovpark.com/go"), 1, CrmScope.global(1));
 
         assertTrue(out.html().contains("Pre"), "preheader của khung bản tin");
         assertTrue(out.html().contains("https://moovpark.com/go"));
@@ -86,9 +86,9 @@ class CrmTemplateLayoutIT {
     @Test
     void oneToOnePreviewHasNoUnsubscribeFooterButCampaignPreviewHasIt() {
         var oneToOne = templateService.preview(new PreviewTemplate("s", "Nội dung", null, CrmTemplateLayout.LETTER, "vi",
-                null, null, null, null, null, CrmTemplateKind.ONE_TO_ONE), 1);
+                null, null, null, null, null, CrmTemplateKind.ONE_TO_ONE), 1, CrmScope.global(1));
         var campaign = templateService.preview(new PreviewTemplate("s", "Nội dung", null, CrmTemplateLayout.LETTER, "vi",
-                null, null, null, null, null, CrmTemplateKind.CAMPAIGN), 1);
+                null, null, null, null, null, CrmTemplateKind.CAMPAIGN), 1, CrmScope.global(1));
 
         assertFalse(oneToOne.html().contains("unsubscribe"), "thư 1-1 gửi thật không có chân huỷ đăng ký");
         assertTrue(campaign.html().contains("unsubscribe"));

@@ -135,6 +135,6 @@ public class AdminCrmTemplateController {
     @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/preview")
     public ResponseEntity<RenderedPreview> preview(@AuthenticationPrincipal User user, @Valid @RequestBody PreviewTemplate request) {
-        return ResponseEntity.ok(templateService.preview(request, user.getId()));
+        return ResponseEntity.ok(templateService.preview(request, user.getId(), guard.scopeOf(user)));
     }
 }
