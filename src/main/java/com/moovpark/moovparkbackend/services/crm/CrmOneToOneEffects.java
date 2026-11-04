@@ -30,7 +30,9 @@ public class CrmOneToOneEffects {
     /** Gọi trong transaction đánh dấu SENT. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void onSent(CrmMessage message) {
-        if (message.getCampaignId() != null) return;
+        // Thư tự động của chuỗi KHÔNG phải một lần sales liên hệ: không đẩy last_activity_at, không đóng việc "Trả lời
+        // khách", không tính phản hồi SLA. Veto/đóng việc của chuỗi do runner và webhook lo.
+        if (message.getCampaignId() != null || message.getSequenceEnrollmentId() != null) return;
         CrmContact contact = contactService.require(message.getContactId());
         LocalDateTime now = LocalDateTime.now();
         contact.setLastActivityAt(now);

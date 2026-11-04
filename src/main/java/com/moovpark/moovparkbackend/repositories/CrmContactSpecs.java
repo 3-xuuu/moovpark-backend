@@ -291,4 +291,21 @@ public final class CrmContactSpecs {
             return root.get("id").in(subquery);
         };
     }
+
+    /**
+     * Khách đã nhận hoặc đang chờ thư TỰ ĐỘNG của chuỗi từ mốc {@code since}. Cùng cửa sổ 7 ngày với chiến dịch: một khách
+     * không nhận hai loại thư marketing trong cùng một tuần (Phase 7b, tắt bằng {@code app.crm.sequence.respect-campaign-cap}).
+     */
+    public static Specification<CrmContact> recentSequenceMail(LocalDateTime since) {
+        return (root, query, cb) -> {
+            Subquery<Integer> subquery = query.subquery(Integer.class);
+            Root<CrmMessage> message = subquery.from(CrmMessage.class);
+            subquery.select(message.get("contactId")).where(
+                    cb.isNotNull(message.get("sequenceEnrollmentId")),
+                    cb.or(cb.greaterThanOrEqualTo(message.get("sentAt"), since),
+                            cb.and(cb.equal(message.get("status"), CrmMessageStatus.QUEUED),
+                                    cb.greaterThanOrEqualTo(message.get("createdAt"), since))));
+            return root.get("id").in(subquery);
+        };
+    }
 }

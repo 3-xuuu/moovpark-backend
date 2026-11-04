@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmSequenceEnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceKind;
 import com.moovpark.moovparkbackend.models.enums.CrmSequencePauseReason;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceThreadMode;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -40,7 +41,26 @@ public final class CrmSequenceResponses {
             CrmSequenceKind kind,
             CrmSequenceChannel channel,
             String title,
-            Integer delayWorkingDays) {
+            Integer delayWorkingDays,
+            Integer templateId,
+            CrmSequenceThreadMode threadMode) {
+    }
+
+    /** Số liệu thư của một bước AUTO_EMAIL; bước MANUAL trả toàn 0. */
+    public record SequenceStepStats(
+            Integer stepId,
+            Integer stepNo,
+            CrmSequenceKind kind,
+            String title,
+            long sent,
+            long delivered,
+            long opened,
+            long clicked,
+            long replied,
+            long bounced,
+            long complained,
+            long unsubscribed,
+            Double replyRate) {
     }
 
     /**
@@ -62,7 +82,19 @@ public final class CrmSequenceResponses {
             long tasksDoneLastDays,
             long repliedStops,
             Double finishRate,
-            Map<String, Integer> closeReasons) {
+            Map<String, Integer> closeReasons,
+            /** Thư tự động đã rời hệ thống (SENT/DELIVERED/BOUNCED/COMPLAINED), toàn thời gian. */
+            long sent,
+            long delivered,
+            long opened,
+            long clicked,
+            long replied,
+            long bounced,
+            long complained,
+            long unsubscribed,
+            /** replied / sent; null khi chưa gửi thư nào. */
+            Double replyRate,
+            List<SequenceStepStats> stepStats) {
     }
 
     public record SequenceDetail(SequenceRow sequence, List<SequenceStepView> steps, SequenceStats stats) {

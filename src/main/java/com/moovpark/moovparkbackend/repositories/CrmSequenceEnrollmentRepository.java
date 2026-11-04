@@ -30,6 +30,45 @@ public interface CrmSequenceEnrollmentRepository extends JpaRepository<CrmSequen
     List<Long> findIdsByStatusIn(@Param("statuses") Collection<CrmSequenceEnrollmentStatus> statuses,
                                  Pageable pageable);
 
+    /**
+     * Lượt đúng trạng thái và đã tới hạn. Runner gọi hai lần: ACTIVE để tạo việc/thư, PAUSED để dọn lượt lỗi thời
+     * (WON/LOST, GDPR, archive). Tách khỏi "mọi lượt đang mở" để một danh sách PAUSED lớn không chiếm hết batch 500 và
+     * làm đói lượt ACTIVE.
+     */
+    @Query("SELECT e.id FROM CrmSequenceEnrollment e WHERE e.status = :status AND e.nextRunAt <= :now "
+            + "ORDER BY e.nextRunAt ASC, e.id ASC")
+    List<Long> findDueIdsByStatus(@Param("status") CrmSequenceEnrollmentStatus status,
+                                  @Param("now") LocalDateTime now, Pageable pageable);
+
+    /**
+     * Lượt đã lỗi thời ở một trạng thái mở: khách WON/LOST, xoá GDPR, huỷ đăng ký/bounce/complaint, hoặc chuỗi bị archive.
+     * KHÔNG lọc {@code nextRunAt}: một lượt ACTIVE hẹn 10 ngày sau vẫn phải đóng ngay khi khách WON/LOST, nếu không
+     * partial unique index giữ khách đó và chặn đăng ký chuỗi mới. Các lượt đóng xong rời khỏi nhóm, tick sau lấy nhóm kế.
+     */
+    @Query("""
+            SELECT e.id FROM CrmSequenceEnrollment e
+            WHERE e.status = :status
+              AND (e.contactId IN (
+                       SELECT c.id FROM CrmContact c
+                       WHERE c.erasedAt IS NOT NULL OR c.unsubscribedAt IS NOT NULL
+                          OR c.bouncedAt IS NOT NULL OR c.complainedAt IS NOT NULL
+                          OR c.stage IN (com.moovpark.moovparkbackend.models.enums.CrmStage.WON,
+                                         com.moovpark.moovparkbackend.models.enums.CrmStage.LOST))
+                   OR e.sequenceId IN (
+                       SELECT s.id FROM CrmSequence s
+                       WHERE s.status = com.moovpark.moovparkbackend.models.enums.CrmSequenceStatus.ARCHIVED))
+            ORDER BY e.id ASC
+            """)
+    List<Long> findStaleIds(@Param("status") CrmSequenceEnrollmentStatus status, Pageable pageable);
+
+    default List<Long> findStaleActiveIds(Pageable pageable) {
+        return findStaleIds(CrmSequenceEnrollmentStatus.ACTIVE, pageable);
+    }
+
+    default List<Long> findStalePausedIds(Pageable pageable) {
+        return findStaleIds(CrmSequenceEnrollmentStatus.PAUSED, pageable);
+    }
+
     List<CrmSequenceEnrollment> findByContactIdInAndStatusIn(Collection<Integer> contactIds,
                                                              Collection<CrmSequenceEnrollmentStatus> statuses);
 

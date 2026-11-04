@@ -1,6 +1,6 @@
 package com.moovpark.moovparkbackend.models.enums;
 
-/** Lý do một lượt chuỗi đóng. COMPLETED = chạy hết bước; REPLIED = khách trả lời thật. */
+/** Lý do đóng một lượt chuỗi. CONSENT = khách rút/chưa có đồng ý nhận thư tự động (Phase 7b). */
 public enum CrmSequenceCloseReason {
     COMPLETED,
     REPLIED,
@@ -11,5 +11,6 @@ public enum CrmSequenceCloseReason {
     UNSUBSCRIBED,
     BOUNCED,
     COMPLAINED,
+    CONSENT,
     ERROR
 }

@@ -51,7 +51,8 @@ public class CrmUnsubscribeController {
     public ResponseEntity<String> unsubscribe(@RequestParam("t") String token) {
         var parsed = tokens.parse(token);
         if (parsed.isEmpty()) return invalid();
-        contactService.unsubscribe(parsed.get().contactId(), parsed.get().campaignId());
+        contactService.unsubscribe(parsed.get().contactId(), parsed.get().campaignId(),
+                parsed.get().sequenceEnrollmentId());
         return html(HttpStatus.OK, page(
                 "Đã huỷ đăng ký",
                 "<p>Bạn sẽ không nhận thêm thư giới thiệu từ MoovPark.<br>"

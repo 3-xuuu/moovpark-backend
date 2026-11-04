@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.Enrollment
 import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.SequenceDetail;
 import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.SequenceRow;
 import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.SequenceStats;
+import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.SequenceStepStats;
 import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.SequenceStepView;
 import com.moovpark.moovparkbackend.dto.response.CrmResponses.PageResult;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -21,11 +22,13 @@ import com.moovpark.moovparkbackend.models.CrmSequence;
 import com.moovpark.moovparkbackend.models.CrmSequenceEnrollment;
 import com.moovpark.moovparkbackend.models.CrmSequenceStep;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceChannel;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceCloseReason;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceEnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceKind;
 import com.moovpark.moovparkbackend.models.enums.CrmSequencePauseReason;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactSpecs;
 import com.moovpark.moovparkbackend.repositories.CrmSequenceEnrollmentRepository;
@@ -53,9 +56,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Chuỗi chăm sóc khách (Phase 7a). 7a chỉ có bước MANUAL: runner tạo việc cho sales, sales đánh dấu xong thì mới sang
- * bước kế. Mọi thao tác đọc/ghi đều kiểm {@link CrmSequenceConfig#enabled()} để bật cờ là bật cả cụm, không nửa bật nửa
- * tắt.
+ * Chuỗi chăm sóc khách (Phase 7a MANUAL + 7b AUTO_EMAIL). API quản lý gọi {@link #requireEnabled()} để bật cờ là bật cả
+ * cụm, không nửa bật nửa tắt. Các hook nội bộ {@code stopOpenForContact}/{@code onCustomerReply} cố ý KHÔNG kiểm cờ: dữ
+ * liệu cũ vẫn phải được dọn khi tính năng đã tắt trên máy chủ.
  *
  * <p>Phạm vi: danh sách chuỗi ai trong CRM cũng xem; sửa/archiv do người tạo hoặc admin. Đăng ký khách do sales/admin;
  * sales chỉ đăng ký khách mình phụ trách, giám đốc nước được đăng ký khách trong nước mình. Danh sách lượt và thao tác
@@ -98,6 +101,7 @@ public class CrmSequenceService {
     private final CrmContactRepository contactRepository;
     private final CrmSequenceConfig config;
     private final CrmMarkets markets;
+    private final CrmTemplateService templateService;
     private final CrmAccessGuard guard;
     private final CrmAuditService auditService;
     private final NamedParameterJdbcTemplate jdbc;
@@ -137,7 +141,7 @@ public class CrmSequenceService {
         String name = cleanName(request.name());
         CrmSequence sequence = sequenceRepository.saveAndFlush(CrmSequence.builder()
                 .name(name).description(cleanDescription(request.description()))
-                .kind(CrmSequenceKind.MANUAL).status(CrmSequenceStatus.ACTIVE)
+                .kind(kindOf(request.steps())).status(CrmSequenceStatus.ACTIVE)
                 .createdByUserId(actor.getId()).build());
         saveSteps(sequence.getId(), request.steps());
         auditService.record(CrmAuditService.SEQUENCE_CREATED, actor.getId(), null, null,
@@ -151,7 +155,7 @@ public class CrmSequenceService {
         CrmSequence sequence = sequenceOr404(id);
         List<SequenceStepView> steps = stepRepository.findBySequenceIdOrderByStepNoAsc(id).stream()
                 .map(s -> new SequenceStepView(s.getId(), s.getStepNo(), s.getKind(), s.getChannel(),
-                        s.getTitle(), s.getDelayWorkingDays()))
+                        s.getTitle(), s.getDelayWorkingDays(), s.getTemplateId(), s.getThreadMode()))
                 .toList();
         return new SequenceDetail(sequenceRow(sequence.getId()), steps, stats(id, 30));
     }
@@ -180,6 +184,7 @@ public class CrmSequenceService {
         }
         sequence.setName(cleanName(request.name()));
         sequence.setDescription(cleanDescription(request.description()));
+        if (stepsChanged) sequence.setKind(kindOf(request.steps()));
         try {
             sequenceRepository.saveAndFlush(sequence);
             if (stepsChanged) saveSteps(id, request.steps());
@@ -224,14 +229,19 @@ public class CrmSequenceService {
     public SequenceDetail duplicate(Integer id, User actor) {
         requireEnabled();
         CrmSequence source = sequenceOr404(id);
+        if (source.getKind() == CrmSequenceKind.AUTO_EMAIL && !config.autoEmail()) {
+            throw new BusinessException("CRM_SEQUENCE_AUTO_EMAIL_DISABLED",
+                    "Bước tự động gửi thư chưa được bật trên máy chủ này");
+        }
         String copyName = source.getName() + " (bản sao)";
         if (copyName.length() > 160) copyName = copyName.substring(0, 160);
         CrmSequence copy = sequenceRepository.saveAndFlush(CrmSequence.builder()
                 .name(copyName).description(source.getDescription())
-                .kind(CrmSequenceKind.MANUAL).status(CrmSequenceStatus.ACTIVE)
+                .kind(source.getKind()).status(CrmSequenceStatus.ACTIVE)
                 .createdByUserId(actor.getId()).build());
         List<StepInput> inputs = stepRepository.findBySequenceIdOrderByStepNoAsc(id).stream()
-                .map(s -> new StepInput(s.getTitle(), s.getChannel(), s.getDelayWorkingDays()))
+                .map(s -> new StepInput(s.getTitle(), s.getChannel(), s.getDelayWorkingDays(), s.getKind(),
+                        s.getTemplateId(), s.getThreadMode()))
                 .toList();
         saveSteps(copy.getId(), inputs);
         auditService.record(CrmAuditService.SEQUENCE_CREATED, actor.getId(), null, null,
@@ -249,9 +259,9 @@ public class CrmSequenceService {
         if (sequence.isArchived()) {
             throw new BusinessException("CRM_SEQUENCE_ARCHIVED", "Chuỗi đã lưu trữ, không đăng ký thêm khách");
         }
-        if (sequence.getKind() != CrmSequenceKind.MANUAL) {
+        if (sequence.getKind() == CrmSequenceKind.AUTO_EMAIL && !config.autoEmail()) {
             throw new BusinessException("CRM_SEQUENCE_AUTO_EMAIL_DISABLED",
-                    "Bước tự động gửi thư chưa được bật (Phase 7b)");
+                    "Bước tự động gửi thư chưa được bật trên máy chủ này");
         }
         if (!CrmAccess.canEnrollSequence(actor)) {
             throw new ForbiddenException("Chỉ sales hoặc admin được đăng ký khách vào chuỗi");
@@ -413,12 +423,67 @@ public class CrmSequenceService {
                 });
         long closed = finished + stopped;
         Double finishRate = closed == 0 ? null : Math.round(finished * 10000.0 / closed) / 10000.0;
+
+        // Số liệu thư tự động: một câu cho toàn chuỗi, một câu cho từng bước (kể cả bước MANUAL với toàn 0). Mọi mốc đếm
+        // trên thư thật (opened_at, clicked_at, replied_at, bounced_at...) nên webhook lặp không làm số liệu nhảy.
+        EmailStats totals = emailStats(sequenceId);
+        List<SequenceStepStats> stepStats = jdbc.query("""
+                        SELECT s.id, s.step_no, s.kind, s.title,
+                               count(m.id) FILTER (WHERE m.status IN ('SENT', 'DELIVERED', 'BOUNCED', 'COMPLAINED')) AS sent,
+                               count(m.id) FILTER (WHERE m.delivered_at IS NOT NULL) AS delivered,
+                               count(m.id) FILTER (WHERE m.opened_at IS NOT NULL) AS opened,
+                               count(m.id) FILTER (WHERE m.clicked_at IS NOT NULL) AS clicked,
+                               count(m.id) FILTER (WHERE m.replied_at IS NOT NULL) AS replied,
+                               count(m.id) FILTER (WHERE m.bounced_at IS NOT NULL) AS bounced,
+                               count(m.id) FILTER (WHERE m.complained_at IS NOT NULL) AS complained,
+                               count(m.id) FILTER (WHERE m.unsubscribed_at IS NOT NULL) AS unsubscribed
+                        FROM crm_sequence_steps s
+                        LEFT JOIN crm_sequence_step_runs r ON r.step_id = s.id
+                        LEFT JOIN crm_messages m ON m.id = r.message_id
+                        WHERE s.sequence_id = :id
+                        GROUP BY s.id, s.step_no, s.kind, s.title
+                        ORDER BY s.step_no
+                        """, p, (rs, n) -> new SequenceStepStats(rs.getInt("id"), rs.getInt("step_no"),
+                        CrmSequenceKind.valueOf(rs.getString("kind")), rs.getString("title"),
+                        rs.getLong("sent"), rs.getLong("delivered"), rs.getLong("opened"), rs.getLong("clicked"),
+                        rs.getLong("replied"), rs.getLong("bounced"), rs.getLong("complained"),
+                        rs.getLong("unsubscribed"), rate(rs.getLong("replied"), rs.getLong("sent"))));
         return new SequenceStats(total, active, paused, finished, stopped, window,
                 enrolledLastDays == null ? 0 : enrolledLastDays,
                 tasksCreated == null ? 0 : tasksCreated, tasksDone == null ? 0 : tasksDone,
                 tasksCreatedLastDays == null ? 0 : tasksCreatedLastDays,
                 tasksDoneLastDays == null ? 0 : tasksDoneLastDays,
-                replied == null ? 0 : replied, finishRate, closeReasons);
+                replied == null ? 0 : replied, finishRate, closeReasons,
+                totals.sent(), totals.delivered(), totals.opened(), totals.clicked(), totals.replied(),
+                totals.bounced(), totals.complained(), totals.unsubscribed(),
+                rate(totals.replied(), totals.sent()), stepStats);
+    }
+
+    private record EmailStats(long sent, long delivered, long opened, long clicked, long replied,
+                              long bounced, long complained, long unsubscribed) {
+    }
+
+    private EmailStats emailStats(Integer sequenceId) {
+        MapSqlParameterSource p = new MapSqlParameterSource("id", sequenceId);
+        return jdbc.queryForObject("""
+                SELECT count(m.id) FILTER (WHERE m.status IN ('SENT', 'DELIVERED', 'BOUNCED', 'COMPLAINED')) AS sent,
+                       count(m.id) FILTER (WHERE m.delivered_at IS NOT NULL) AS delivered,
+                       count(m.id) FILTER (WHERE m.opened_at IS NOT NULL) AS opened,
+                       count(m.id) FILTER (WHERE m.clicked_at IS NOT NULL) AS clicked,
+                       count(m.id) FILTER (WHERE m.replied_at IS NOT NULL) AS replied,
+                       count(m.id) FILTER (WHERE m.bounced_at IS NOT NULL) AS bounced,
+                       count(m.id) FILTER (WHERE m.complained_at IS NOT NULL) AS complained,
+                       count(m.id) FILTER (WHERE m.unsubscribed_at IS NOT NULL) AS unsubscribed
+                FROM crm_messages m
+                JOIN crm_sequence_enrollments e ON e.id = m.sequence_enrollment_id
+                WHERE e.sequence_id = :id
+                """, p, (rs, n) -> new EmailStats(rs.getLong("sent"), rs.getLong("delivered"),
+                rs.getLong("opened"), rs.getLong("clicked"), rs.getLong("replied"), rs.getLong("bounced"),
+                rs.getLong("complained"), rs.getLong("unsubscribed")));
+    }
+
+    private static Double rate(long numerator, long denominator) {
+        return denominator == 0 ? null : Math.round(numerator * 10000.0 / denominator) / 10000.0;
     }
 
     // ------------------------------------------------------------------ thao tác một lượt
@@ -542,6 +607,15 @@ public class CrmSequenceService {
         return stopped;
     }
 
+    /**
+     * Hook khi khách chuyển sang giai đoạn đóng (WON/LOST). Gọi ngay trong transaction đổi giai đoạn, không chờ runner tick:
+     * một lượt ACTIVE hẹn 10 ngày sau vẫn đang giữ partial unique index và chặn khách vào chuỗi mới.
+     */
+    @Transactional
+    public int onContactStageClosed(Integer contactId, CrmSequenceCloseReason reason) {
+        return stopOpenForContact(contactId, reason, LocalDateTime.now());
+    }
+
     /** Như trên cho cả trung tâm/account (một người cùng trung tâm trả lời hoặc bị chặn). */
     @Transactional
     public int stopOpenForAccount(Integer accountId, CrmSequenceCloseReason reason, LocalDateTime at) {
@@ -619,14 +693,46 @@ public class CrmSequenceService {
             throw new BusinessException("CRM_SEQUENCE_STEPS_LIMIT", "Mỗi chuỗi tối đa " + MAX_STEPS + " bước");
         }
         for (StepInput step : steps) {
-            if (step == null || step.channel() == null) {
-                throw new BusinessException("CRM_SEQUENCE_STEP_INVALID", "Bước chuỗi thiếu kênh liên hệ");
+            if (step == null) {
+                throw new BusinessException("CRM_SEQUENCE_STEP_INVALID", "Bước chuỗi trống");
             }
-            if (step.title() == null || step.title().isBlank() || step.title().trim().length() > 255) {
-                throw new BusinessException("CRM_SEQUENCE_STEP_INVALID", "Tiêu đề bước phải từ 1 đến 255 ký tự");
+            if (step.title() != null && step.title().trim().length() > 255) {
+                throw new BusinessException("CRM_SEQUENCE_STEP_INVALID", "Tiêu đề bước tối đa 255 ký tự");
             }
             if (step.delayWorkingDays() == null || step.delayWorkingDays() < 0 || step.delayWorkingDays() > 30) {
                 throw new BusinessException("CRM_SEQUENCE_DELAY_INVALID", "Độ trễ mỗi bước từ 0 đến 30 ngày làm việc");
+            }
+            CrmSequenceKind kind = step.kind() == null ? CrmSequenceKind.MANUAL : step.kind();
+            if (kind == CrmSequenceKind.MANUAL) {
+                if (step.channel() == null) {
+                    throw new BusinessException("CRM_SEQUENCE_STEP_INVALID", "Bước thủ công thiếu kênh liên hệ");
+                }
+                if (step.title() == null || step.title().isBlank()) {
+                    throw new BusinessException("CRM_SEQUENCE_STEP_INVALID", "Bước thủ công cần tiêu đề việc");
+                }
+                if (step.templateId() != null || step.threadMode() != null) {
+                    throw new BusinessException("CRM_SEQUENCE_STEP_INVALID",
+                            "Bước thủ công không dùng mẫu thư hay cách gửi tự động");
+                }
+            } else {
+                // Chấp nhận cả client cũ gửi kênh EMAIL cho bước tự động; lưu chuẩn hoá thành null theo schema 7b.
+                if (step.channel() != null && step.channel() != CrmSequenceChannel.EMAIL) {
+                    throw new BusinessException("CRM_SEQUENCE_STEP_INVALID",
+                            "Bước tự động chỉ dùng kênh EMAIL (hoặc để trống)");
+                }
+                if (step.templateId() == null || step.threadMode() == null) {
+                    throw new BusinessException("CRM_SEQUENCE_STEP_INVALID",
+                            "Bước tự động cần mẫu 1-1 và cách gửi Mở luồng/Trả lời");
+                }
+                if (!config.autoEmail()) {
+                    throw new BusinessException("CRM_SEQUENCE_AUTO_EMAIL_DISABLED",
+                            "Bước tự động gửi thư chưa được bật trên máy chủ này");
+                }
+                var template = templateService.requireUsable(step.templateId());
+                if (template.getKind() != CrmTemplateKind.ONE_TO_ONE) {
+                    throw new BusinessException("CRM_TEMPLATE_NOT_ONE_TO_ONE",
+                            "Bước tự động chỉ dùng mẫu 1-1, không dùng mẫu chiến dịch");
+                }
             }
         }
     }
@@ -634,11 +740,22 @@ public class CrmSequenceService {
     private void saveSteps(Integer sequenceId, List<StepInput> steps) {
         for (int i = 0; i < steps.size(); i++) {
             StepInput input = steps.get(i);
+            CrmSequenceKind kind = input.kind() == null ? CrmSequenceKind.MANUAL : input.kind();
+            String title = input.title() == null || input.title().isBlank()
+                    ? "Bước tự động " + (i + 1) : input.title().trim();
             stepRepository.save(CrmSequenceStep.builder()
-                    .sequenceId(sequenceId).stepNo(i + 1).kind(CrmSequenceKind.MANUAL)
-                    .channel(input.channel()).title(input.title().trim())
+                    .sequenceId(sequenceId).stepNo(i + 1).kind(kind)
+                    .channel(kind == CrmSequenceKind.MANUAL ? input.channel() : null)
+                    .title(title)
+                    .templateId(kind == CrmSequenceKind.AUTO_EMAIL ? input.templateId() : null)
+                    .threadMode(kind == CrmSequenceKind.AUTO_EMAIL ? input.threadMode() : null)
                     .delayWorkingDays(input.delayWorkingDays()).build());
         }
+    }
+
+    private static CrmSequenceKind kindOf(List<StepInput> steps) {
+        return steps.stream().anyMatch(s -> s != null && s.kind() == CrmSequenceKind.AUTO_EMAIL)
+                ? CrmSequenceKind.AUTO_EMAIL : CrmSequenceKind.MANUAL;
     }
 
     private static String cleanName(String name) {

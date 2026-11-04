@@ -100,7 +100,7 @@ public class CrmMetaService {
         f.put("zalo", zaloEnabled);
         // Phase 6: đủ 6 endpoint pipeline/funnel/activity/campaigns/response-time/lost-reasons.
         f.put("reports", true);
-        // Phase 7a: chuỗi MANUAL. sequenceAutoEmail luôn false ở 7a; web ẩn phần tự động gửi.
+        // Phase 7: chuỗi MANUAL (7a) và bước tự động gửi thư (7b) bật độc lập; web ẩn phần chưa bật.
         f.put("sequences", sequenceConfig.enabled());
         f.put("sequenceAutoEmail", sequenceConfig.autoEmail());
         // Chưa có: bật khi phase tương ứng xong.

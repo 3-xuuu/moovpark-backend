@@ -373,6 +373,8 @@ public class CrmContactService {
             dealService.syncStageFromContact(require(id), to, lostReason, actorUserId);
             if (to.isClosed()) {
                 slaService.clearById(id);
+                // Đóng chuỗi ngay, kể cả lượt ACTIVE hẹn ngày xa: unique index "một chuỗi mở/khách" sẽ chặn chuỗi mới.
+                sequenceService.onContactStageClosed(id, CrmSequenceCloseReason.STAGE_CLOSED);
                 entityManager.clear();
             }
             return toDetail(require(id));
@@ -381,7 +383,11 @@ public class CrmContactService {
         if (to != c.getStage()) {
             recordStage(c, to, actorUserId);
         }
-        if (to.isClosed()) slaService.clearOn(c);
+        if (to.isClosed()) {
+            slaService.clearOn(c);
+            // Xem nhánh expectedStage: đóng chuỗi ngay để nhả unique "một chuỗi mở/khách".
+            sequenceService.onContactStageClosed(id, CrmSequenceCloseReason.STAGE_CLOSED);
+        }
         c.setLostReason(lostReason);
         CrmContact saved = contactRepository.save(c);
         dealService.syncStageFromContact(saved, to, lostReason, actorUserId);
@@ -558,13 +564,24 @@ public class CrmContactService {
      */
     @Transactional
     public void unsubscribe(Integer id, Integer campaignId) {
+        unsubscribe(id, campaignId, null);
+    }
+
+    /**
+     * Như trên, kèm lượt chuỗi nếu link là token v3 của thư tự động: dừng chuỗi ngay và ghi dấu huỷ vào thư gần nhất của
+     * đúng lượt đó để số liệu bước/chuỗi không bị tính cho chiến dịch hay lượt khác.
+     */
+    @Transactional
+    public void unsubscribe(Integer id, Integer campaignId, Long sequenceEnrollmentId) {
         require(id); // 404 nếu không có
         LocalDateTime now = LocalDateTime.now();
         contactRepository.markUnsubscribed(id, now);
         // Huỷ đăng ký là chặn cứng: dừng chuỗi ngay, không chờ runner tick.
         sequenceService.stopOpenForContact(id, CrmSequenceCloseReason.UNSUBSCRIBED, now);
-        // Ghi cả vào thư chiến dịch để số liệu huỷ đúng chiến dịch, không tính cho mọi chiến dịch khách từng nhận.
-        if (campaignId != null) {
+        if (sequenceEnrollmentId != null) {
+            messageRepository.markUnsubscribedInSequence(sequenceEnrollmentId, id, now);
+        } else if (campaignId != null) {
+            // Ghi cả vào thư chiến dịch để số liệu huỷ đúng chiến dịch, không tính cho mọi chiến dịch khách từng nhận.
             messageRepository.markUnsubscribedInCampaign(id, campaignId, now);
         } else {
             messageRepository.markUnsubscribedInLatestCampaign(id, now);

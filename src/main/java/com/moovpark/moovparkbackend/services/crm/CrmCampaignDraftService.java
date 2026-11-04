@@ -108,6 +108,7 @@ public class CrmCampaignDraftService {
     private final CrmScopeService scopeService;
     private final UserRepository userRepository;
     private final CrmMarkets markets;
+    private final CrmSequenceConfig sequenceConfig;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbc;
     private final EntityManager em;
@@ -129,8 +130,8 @@ public class CrmCampaignDraftService {
                                    CrmTemplateService templateService, CrmTemplateRenderer renderer, CrmUserNames userNames,
                                    CrmAuditService auditService, UnsubscribeTokenService unsubscribeTokens,
                                    CrmScopeService scopeService, UserRepository userRepository, CrmMarkets markets,
-                                   ObjectMapper objectMapper, JdbcTemplate jdbc, EntityManager em,
-                                   PlatformTransactionManager transactionManager, MailGateway mailGateway) {
+                                   CrmSequenceConfig sequenceConfig, ObjectMapper objectMapper, JdbcTemplate jdbc,
+                                   EntityManager em, PlatformTransactionManager transactionManager, MailGateway mailGateway) {
         this.campaignRepository = campaignRepository;
         this.contactRepository = contactRepository;
         this.messageRepository = messageRepository;
@@ -145,6 +146,7 @@ public class CrmCampaignDraftService {
         this.scopeService = scopeService;
         this.userRepository = userRepository;
         this.markets = markets;
+        this.sequenceConfig = sequenceConfig;
         this.objectMapper = objectMapper;
         this.jdbc = jdbc;
         this.em = em;
@@ -302,8 +304,9 @@ public class CrmCampaignDraftService {
 
         Specification<CrmContact> beforeFrequency = noBlocked.and(consent);
         LocalDateTime cutoff = LocalDateTime.now().minus(FREQUENCY_WINDOW);
-        long frequencyCapped = contactRepository.count(beforeFrequency.and(CrmContactSpecs.recentCampaignMail(cutoff)));
-        Specification<CrmContact> remaining = beforeFrequency.and(Specification.not(CrmContactSpecs.recentCampaignMail(cutoff)));
+        Specification<CrmContact> recentMail = recentMarketingMail(cutoff);
+        long frequencyCapped = contactRepository.count(beforeFrequency.and(recentMail));
+        Specification<CrmContact> remaining = beforeFrequency.and(Specification.not(recentMail));
         long remainingCount = contactRepository.count(remaining);
         // Tối đa 5000 người nhận nên render đủ tới 5001 để đếm biến thiếu chính xác. Trên 5001 chỉ quét phần đầu và
         // chắc chắn overLimit, không dựng HTML cho hàng trăm nghìn khách.
@@ -584,6 +587,9 @@ public class CrmCampaignDraftService {
 
             List<Integer> ids = chunk.stream().map(CrmContact::getId).toList();
             Set<Integer> recent = new LinkedHashSet<>(messageRepository.findCampaignRecipientsSince(cutoff, ids));
+            if (sequenceConfig.respectCampaignCap()) {
+                recent.addAll(messageRepository.findSequenceRecipientsSince(cutoff, ids));
+            }
             var names = userNames.namesOf(nameIds(chunk, campaign.getCreatedByUserId()));
             List<ExclusionRow> exclusionRows = new ArrayList<>();
             List<MessageRow> messageRows = new ArrayList<>(chunk.size());
@@ -813,6 +819,13 @@ public class CrmCampaignDraftService {
 
     private CrmCampaignExclusionReason exclusionReason(CrmCampaign campaign, CrmContact contact, boolean recent) {
         return exclusionReason(contact, campaign.getCountry(), recent, markets.isGdpr(contact.getCountry()));
+    }
+
+    /** Trần 7 ngày dùng chung với thư tự động của chuỗi (xem {@code app.crm.sequence.respect-campaign-cap}). */
+    private Specification<CrmContact> recentMarketingMail(LocalDateTime cutoff) {
+        Specification<CrmContact> recent = CrmContactSpecs.recentCampaignMail(cutoff);
+        if (!sequenceConfig.respectCampaignCap()) return recent;
+        return recent.or(CrmContactSpecs.recentSequenceMail(cutoff));
     }
 
     private Specification<CrmContact> inMarket(String country) {

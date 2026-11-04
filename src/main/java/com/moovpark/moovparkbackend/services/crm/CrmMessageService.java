@@ -9,9 +9,12 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
+import com.moovpark.moovparkbackend.models.CrmTemplate;
 import com.moovpark.moovparkbackend.models.CrmUserSettings;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceThreadMode;
+import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
@@ -29,6 +32,7 @@ import java.time.ZoneId;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -57,8 +61,10 @@ public class CrmMessageService {
     private final CrmViewerZone viewerZone;
     private final CrmUserSettingsRepository settingsRepository;
     private final CrmInboxService inboxService;
+    private final UnsubscribeTokenService unsubscribeTokens;
 
     private final String oneToOneFrom;
+    private final String senderIdentity;
     private final int undoWindowSeconds;
     private final int dailyCap;
     private final int zaloWindowHours;
@@ -73,7 +79,9 @@ public class CrmMessageService {
                              MailGateway mailGateway, CrmAuditService auditService, CrmAuditEventRepository auditRepository,
                              CrmDeliverabilityGuard guard, CrmMarkets markets, CrmViewerZone viewerZone,
                              CrmUserSettingsRepository settingsRepository, CrmInboxService inboxService,
+                             UnsubscribeTokenService unsubscribeTokens,
                              @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom,
+                             @Value("${app.crm.mail.sender-identity:}") String senderIdentity,
                              @Value("${app.crm.mail.provider:log}") String mailProvider,
                              @Value("${app.crm.mail.undo-window-seconds:10}") int undoWindowSeconds,
                              @Value("${app.crm.mail.one-to-one-daily-cap:150}") int dailyCap,
@@ -93,7 +101,9 @@ public class CrmMessageService {
         this.viewerZone = viewerZone;
         this.settingsRepository = settingsRepository;
         this.inboxService = inboxService;
+        this.unsubscribeTokens = unsubscribeTokens;
         this.oneToOneFrom = oneToOneFrom;
+        this.senderIdentity = senderIdentity;
         this.mailProvider = mailProvider;
         this.undoWindowSeconds = undoWindowSeconds;
         this.dailyCap = dailyCap;
@@ -142,6 +152,94 @@ public class CrmMessageService {
 
     // ───────────────────────── xếp hàng ─────────────────────────
 
+    /** Yêu cầu dựng một thư cho bước AUTO_EMAIL của chuỗi. */
+    public record SequenceDraft(Integer contactId, Long enrollmentId, Integer templateId, int stepNo,
+                                CrmSequenceThreadMode threadMode, Integer senderUserId) {
+        /** Dạng không cần số bước (dùng ngoài runner, nơi không có run để chống trùng). */
+        public SequenceDraft(Integer contactId, Long enrollmentId, Integer templateId,
+                             CrmSequenceThreadMode threadMode, Integer senderUserId) {
+            this(contactId, enrollmentId, templateId, 0, threadMode, senderUserId);
+        }
+    }
+
+    /**
+     * Xếp hàng thư tự động của chuỗi (Phase 7b). Thư đi qua CÙNG outbox với thư 1-1 nhưng mang
+     * {@code sequence_enrollment_id} để làn gửi, veto và thống kê tách khỏi thư nhân viên.
+     *
+     * <p>Thư được dựng đầy đủ ngay lúc xếp hàng (mẫu, chân huỷ đăng ký v3, chữ ký của owner) để outbox chỉ còn việc gửi.
+     * Biến thiếu ném lỗi trước khi ghi hàng QUEUED: runner biến lỗi đó thành PAUSED chứ không gửi thư có chỗ trống.</p>
+     */
+    public Integer enqueueSequence(SequenceDraft draft) {
+        return enqueueSequence(draft, LocalDateTime.now());
+    }
+
+    public Integer enqueueSequence(SequenceDraft draft, LocalDateTime now) {
+        CrmContact contact = contactRepository.findById(draft.contactId())
+                .orElseThrow(() -> new BusinessException("CRM_CONTACT_NOT_FOUND", "Không tìm thấy khách " + draft.contactId()));
+        if (contact.getErasedAt() != null) {
+            throw new BusinessException("CRM_CONTACT_ERASED", "Khách đã xoá dữ liệu theo yêu cầu GDPR");
+        }
+        // Mirror queueOneToOne: email giả của khách chỉ có Zalo (hoặc email rỗng) không được vào outbox. Nếu lọt, Resend
+        // sẽ bounce ngay và làm bẩn uy tín domain gửi của mọi thư khác.
+        if (!hasDeliverableEmail(contact)) {
+            throw new BusinessException("CRM_CONTACT_NO_EMAIL",
+                    "Khách này mới chỉ có Zalo hoặc chưa có email thật. Hãy cập nhật email trước khi chạy chuỗi tự động");
+        }
+        CrmTemplate template = templateService.requireUsable(draft.templateId());
+        if (template.getKind() != CrmTemplateKind.ONE_TO_ONE) {
+            throw new BusinessException("CRM_TEMPLATE_NOT_ONE_TO_ONE",
+                    "Bước tự động của chuỗi chỉ dùng mẫu 1-1; mẫu chiến dịch không có đúng chân thư");
+        }
+        Integer sender = draft.senderUserId() == null ? contact.getOwnerUserId() : draft.senderUserId();
+        if (sender == null) {
+            throw new BusinessException("CRM_SEQUENCE_NO_SENDER", "Không xác định được người gửi thư tự động");
+        }
+        var names = userNames.namesOf(java.util.Arrays.asList(sender, contact.getOwnerUserId()));
+        CrmTemplateRenderer.Context context = CrmUserNames.context(names, sender, contact.getOwnerUserId());
+        String unsubscribeUrl = unsubscribeTokens.urlSequence(contact.getId(), draft.enrollmentId());
+        Rendered mail = renderer.render(template, contact, unsubscribeUrl, senderIdentity, context);
+        if (!mail.missing().isEmpty()) {
+            throw new BusinessException("CRM_MESSAGE_MISSING_VARIABLES",
+                    "Thư còn chỗ trống vì khách thiếu dữ liệu cho: " + String.join(", ", mail.missing()));
+        }
+        mail = withSignature(mail, sender);
+
+        String subject = mail.subject();
+        String inReplyTo = null;
+        String references = null;
+        if (draft.threadMode() == CrmSequenceThreadMode.REPLY) {
+            CrmMessage original = messageRepository
+                    .findLatestOutboundWithMessageId(contact.getId(), PageRequest.of(0, 1))
+                    .stream().findFirst().orElse(null);
+            if (original != null) {
+                inReplyTo = bracket(original.getMessageId());
+                references = references(contact.getId(), original);
+                subject = rePrefixed(subject, original.getSubject());
+            }
+        }
+        CrmMessage message = messageRepository.save(CrmMessage.builder()
+                .contactId(contact.getId())
+                .sequenceEnrollmentId(draft.enrollmentId())
+                .templateId(template.getId())
+                .direction(CrmMessageDirection.OUT)
+                .status(CrmMessageStatus.QUEUED)
+                .fromAddress(fromFor(contact, sender))
+                .subject(subject)
+                .html(mail.html())
+                .textBody(mail.text())
+                .recipientDomain(CrmContactService.domainOf(contact.getEmail()))
+                .replyToken(CrmTokens.newReplyToken())
+                .sentByUserId(sender)
+                // Không dùng clientRequestId của thư 1-1: bước có thể được chạy lại sau khi mẫu/dữ liệu được sửa, và
+                // UNIQUE(sent_by, client_request_id) sẽ chặn lần gửi lại đó. Unique (enrollment, step) của run mới là
+                // lớp chống trùng của chuỗi.
+                .inReplyTo(inReplyTo)
+                .referencesHeader(references)
+                .nextAttemptAt(now)
+                .build());
+        return message.getId();
+    }
+
     static final Duration MIN_SCHEDULE = Duration.ofMinutes(1);
     static final Duration MAX_SCHEDULE = Duration.ofDays(30);
     /** Số id gần nhất đưa vào header References: đủ để Gmail/Outlook gom luồng, không làm header phình ra. */
@@ -177,7 +275,7 @@ public class CrmMessageService {
             if (contact.getBouncedAt() != null || contact.getComplainedAt() != null) {
                 throw new BusinessException("CRM_CONTACT_BLOCKED", "Địa chỉ email này đã bị trả về hoặc báo spam, không gửi được");
             }
-            if (contact.getEmail() != null && contact.getEmail().endsWith("@zalo.invalid")) {
+            if (!hasDeliverableEmail(contact)) {
                 throw new BusinessException("CRM_CONTACT_NO_EMAIL", "Khách này mới chỉ có Zalo, chưa có email thật. Hãy nhắn Zalo hoặc cập nhật email");
             }
             LocalDateTime now = LocalDateTime.now();
@@ -392,5 +490,15 @@ public class CrmMessageService {
 
     private static boolean isBlank(String s) {
         return s == null || s.isBlank();
+    }
+
+    /**
+     * Địa chỉ thật để gửi thư: không rỗng và không phải email giả {@code @zalo.invalid} do luồng Zalo tạo. Dùng chung cho
+     * 1-1, thư tự động và outbox để ba đường không lệch quy tắc.
+     */
+    static boolean hasDeliverableEmail(CrmContact contact) {
+        String email = contact == null ? null : contact.getEmail();
+        return email != null && !email.isBlank()
+                && !email.trim().toLowerCase(Locale.ROOT).endsWith("@zalo.invalid");
     }
 }

@@ -83,6 +83,7 @@ public class CrmCampaignService {
     private final JdbcTemplate jdbc;
     private final EntityManager em;
     private final CrmMarkets markets;
+    private final CrmSequenceConfig sequenceConfig;
 
     @Value("${app.crm.mail.campaign-from}")
     private String campaignFrom;
@@ -108,9 +109,9 @@ public class CrmCampaignService {
         long blocked = contactRepository.count(base.and(CrmContactSpecs.blockedFromCampaigns()));
         Specification<CrmContact> eligibleBeforeFrequency = base.and(eligibleOnly());
         LocalDateTime cutoff = LocalDateTime.now().minus(CrmCampaignDraftService.FREQUENCY_WINDOW);
-        long frequencyCapped = contactRepository.count(eligibleBeforeFrequency.and(CrmContactSpecs.recentCampaignMail(cutoff)));
-        Specification<CrmContact> eligibleSpec = eligibleBeforeFrequency.and(
-                Specification.not(CrmContactSpecs.recentCampaignMail(cutoff)));
+        Specification<CrmContact> recentMail = recentMarketingMail(cutoff);
+        long frequencyCapped = contactRepository.count(eligibleBeforeFrequency.and(recentMail));
+        Specification<CrmContact> eligibleSpec = eligibleBeforeFrequency.and(Specification.not(recentMail));
         long eligible = contactRepository.count(eligibleSpec);
 
         List<SampleRecipient> sample = contactRepository.findAll(eligibleSpec, PageRequest.of(0, SAMPLE_SIZE)).stream()
@@ -150,8 +151,11 @@ public class CrmCampaignService {
         List<Integer> candidateIds = candidates.stream().map(CrmContact::getId).toList();
         // Khoá trước khi đọc lại tần suất: hai campaign cũ chạy song song không cùng đọc "chưa ai nhận".
         CrmCampaignLocks.lockQueue(jdbc);
-        Set<Integer> recent = new java.util.HashSet<>(messageRepository.findCampaignRecipientsSince(
-                now.minus(CrmCampaignDraftService.FREQUENCY_WINDOW), candidateIds));
+        LocalDateTime cutoff = now.minus(CrmCampaignDraftService.FREQUENCY_WINDOW);
+        Set<Integer> recent = new java.util.HashSet<>(messageRepository.findCampaignRecipientsSince(cutoff, candidateIds));
+        if (sequenceConfig.respectCampaignCap()) {
+            recent.addAll(messageRepository.findSequenceRecipientsSince(cutoff, candidateIds));
+        }
         List<CrmContact> recipients = candidates.stream().filter(c -> !recent.contains(c.getId())).toList();
 
         if (recipients.isEmpty()) {
@@ -236,7 +240,7 @@ public class CrmCampaignService {
 
         // Khách đủ điều kiện consent/blocked nhưng bị trần tần suất: trước đây excluded_count trừ họ mà không có dòng lý do,
         // nên báo cáo không trả lời được "vì sao không nhận". Ghi cùng transaction, cùng giới hạn 20.000 dòng.
-        Specification<CrmContact> frequencySpec = base.and(eligibleOnly()).and(CrmContactSpecs.recentCampaignMail(
+        Specification<CrmContact> frequencySpec = base.and(eligibleOnly()).and(recentMarketingMail(
                 LocalDateTime.now().minus(CrmCampaignDraftService.FREQUENCY_WINDOW)));
         lastId = 0;
         while (recorded < MAX_RECORDED_EXCLUSIONS) {
@@ -350,7 +354,17 @@ public class CrmCampaignService {
 
     private Specification<CrmContact> eligibleSpec(Specification<CrmContact> base) {
         return base.and(eligibleOnly()).and(Specification.not(
-                CrmContactSpecs.recentCampaignMail(LocalDateTime.now().minus(CrmCampaignDraftService.FREQUENCY_WINDOW))));
+                recentMarketingMail(LocalDateTime.now().minus(CrmCampaignDraftService.FREQUENCY_WINDOW))));
+    }
+
+    /**
+     * Trần 7 ngày của chiến dịch. Thư tự động của chuỗi cũng là thư marketing nên tính chung khi
+     * {@code app.crm.sequence.respect-campaign-cap=true} (mặc định): khách không nhận hai loại thư trong một tuần.
+     */
+    private Specification<CrmContact> recentMarketingMail(LocalDateTime cutoff) {
+        Specification<CrmContact> recent = CrmContactSpecs.recentCampaignMail(cutoff);
+        if (!sequenceConfig.respectCampaignCap()) return recent;
+        return recent.or(CrmContactSpecs.recentSequenceMail(cutoff));
     }
 
     /** Số liệu của các chiến dịch trong một câu SQL. Chỉ đọc: chuyển sang DONE do {@code CrmOutboxService} làm. */

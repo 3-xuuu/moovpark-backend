@@ -18,7 +18,9 @@ import java.util.OptionalInt;
  * <ul>
  *   <li>v1: {@code <contactId>.<HMAC>}: link trong các thư đã gửi trước đây, PHẢI hợp lệ mãi mãi;</li>
  *   <li>v2: {@code <contactId>.<campaignId>.<HMAC>}: thêm mã chiến dịch để biết lượt huỷ này thuộc chiến dịch nào
- *       (mỗi thành phần là base64url, HMAC-SHA256).</li>
+ *       (mỗi thành phần là base64url, HMAC-SHA256);</li>
+ *   <li>v3: {@code 3.<contactId>.<enrollmentId>.<HMAC>}: link trong thư tự động của chuỗi, để lượt huỷ dừng đúng chuỗi và
+ *       ghi số liệu vào đúng bước. Tiền tố {@code 3} giữ phân biệt với token v2 ba phần.</li>
  * </ul>
  *
  * <p>WHY HMAC chứ không phải id trơn: id khách tăng dần, ai cũng đoán được; không ký thì kẻ xấu huỷ đăng ký của
@@ -46,8 +48,8 @@ public class UnsubscribeTokenService {
         this.publicBaseUrl = publicBaseUrl.endsWith("/") ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
     }
 
-    /** Token đã giải mã và kiểm chữ ký. {@code campaignId} null với token v1. */
-    public record Parsed(int contactId, Integer campaignId) {}
+    /** Token đã giải mã và kiểm chữ ký. {@code campaignId} null với v1/v3; {@code sequenceEnrollmentId} chỉ có ở v3. */
+    public record Parsed(int contactId, Integer campaignId, Long sequenceEnrollmentId) {}
 
     /** Link huỷ đăng ký công khai (v1, không gắn chiến dịch). */
     public String url(int contactId) {
@@ -57,6 +59,11 @@ public class UnsubscribeTokenService {
     /** Link huỷ đăng ký công khai của một khách trong một chiến dịch. Dùng cho chân thư và header {@code List-Unsubscribe}. */
     public String url(int contactId, int campaignId) {
         return publicBaseUrl + "/api/public/crm/unsubscribe?t=" + sign(contactId, campaignId);
+    }
+
+    /** Link huỷ đăng ký trong thư tự động của một lượt chuỗi (token v3). */
+    public String urlSequence(int contactId, long enrollmentId) {
+        return publicBaseUrl + "/api/public/crm/unsubscribe?t=" + signSequence(contactId, enrollmentId);
     }
 
     public String sign(int contactId) {
@@ -72,6 +79,14 @@ public class UnsubscribeTokenService {
                 + "." + B64.encodeToString(mac("unsub:" + contactId + ":" + campaignId));
     }
 
+    public String signSequence(int contactId, long enrollmentId) {
+        requireSecret();
+        return "3."
+                + B64.encodeToString(Integer.toString(contactId).getBytes(StandardCharsets.UTF_8))
+                + "." + B64.encodeToString(Long.toString(enrollmentId).getBytes(StandardCharsets.UTF_8))
+                + "." + B64.encodeToString(mac("unsub-seq:" + contactId + ":" + enrollmentId));
+    }
+
     /** @return id khách nếu token đúng chữ ký (v1 hoặc v2); rỗng nếu sai hình dạng hoặc sai chữ ký (không phân biệt hai trường hợp). */
     public OptionalInt verify(String token) {
         return parse(token).map(p -> OptionalInt.of(p.contactId())).orElse(OptionalInt.empty());
@@ -83,13 +98,20 @@ public class UnsubscribeTokenService {
         try {
             if (parts.length == 2) {
                 int contactId = decodeInt(parts[0]);
-                return matches("unsub:" + contactId, parts[1]) ? Optional.of(new Parsed(contactId, null)) : Optional.empty();
+                return matches("unsub:" + contactId, parts[1])
+                        ? Optional.of(new Parsed(contactId, null, null)) : Optional.empty();
             }
             if (parts.length == 3) {
                 int contactId = decodeInt(parts[0]);
                 int campaignId = decodeInt(parts[1]);
                 return matches("unsub:" + contactId + ":" + campaignId, parts[2])
-                        ? Optional.of(new Parsed(contactId, campaignId)) : Optional.empty();
+                        ? Optional.of(new Parsed(contactId, campaignId, null)) : Optional.empty();
+            }
+            if (parts.length == 4 && "3".equals(parts[0])) {
+                int contactId = decodeInt(parts[1]);
+                long enrollmentId = Long.parseLong(new String(B64D.decode(parts[2]), StandardCharsets.UTF_8));
+                return matches("unsub-seq:" + contactId + ":" + enrollmentId, parts[3])
+                        ? Optional.of(new Parsed(contactId, null, enrollmentId)) : Optional.empty();
             }
         } catch (IllegalArgumentException malformed) {
             return Optional.empty();

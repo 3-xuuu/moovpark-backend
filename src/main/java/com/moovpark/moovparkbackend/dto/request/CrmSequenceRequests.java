@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceChannel;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceKind;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceThreadMode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -11,17 +13,28 @@ import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
-/** Yêu cầu tạo/sửa/đăng ký chuỗi (Phase 7a, chỉ bước MANUAL). */
+/** Yêu cầu tạo/sửa/đăng ký chuỗi (Phase 7b: bước MANUAL và AUTO_EMAIL). */
 public final class CrmSequenceRequests {
 
     private CrmSequenceRequests() {
     }
 
-    /** Một bước MANUAL: kênh, tiêu đề việc và số ngày làm việc chờ sau bước trước. */
+    /**
+     * Một bước: MANUAL dùng {@code channel} + {@code title}; AUTO_EMAIL dùng {@code templateId} + {@code threadMode}.
+     * Bỏ trống {@code kind} để tương thích client 7a (coi là MANUAL).
+     */
     public record StepInput(
-            @NotBlank @Size(max = 255) String title,
-            @NotNull CrmSequenceChannel channel,
-            @NotNull @Min(0) @Max(30) Integer delayWorkingDays) {
+            @Size(max = 255) String title,
+            CrmSequenceChannel channel,
+            @NotNull @Min(0) @Max(30) Integer delayWorkingDays,
+            CrmSequenceKind kind,
+            Integer templateId,
+            CrmSequenceThreadMode threadMode) {
+
+        /** Client 7a chỉ biết ba trường; mặc định bước MANUAL. */
+        public StepInput(String title, CrmSequenceChannel channel, Integer delayWorkingDays) {
+            this(title, channel, delayWorkingDays, CrmSequenceKind.MANUAL, null, null);
+        }
     }
 
     public record CreateSequence(

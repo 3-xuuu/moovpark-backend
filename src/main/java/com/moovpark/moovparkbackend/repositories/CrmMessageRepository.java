@@ -79,6 +79,7 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             SELECT COUNT(m) > 0 FROM CrmMessage m
             WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
               AND m.campaignId IS NULL
+              AND m.sequenceEnrollmentId IS NULL
               AND m.status IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED,
                                com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT,
                                com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED)
@@ -91,7 +92,7 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             SELECT MIN(m.scheduledAt) FROM CrmMessage m
             WHERE m.contactId = :contactId AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
               AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
-              AND m.campaignId IS NULL AND m.scheduledAt IS NOT NULL
+              AND m.campaignId IS NULL AND m.sequenceEnrollmentId IS NULL AND m.scheduledAt IS NOT NULL
             """)
     java.time.LocalDateTime earliestScheduled(@Param("contactId") Integer contactId);
 
@@ -105,7 +106,8 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     Optional<CrmMessage> findFirstByMessageIdAndDirection(String messageId, CrmMessageDirection direction);
 
     /**
-     * Luồng ưu tiên của outbox: thư 1-1 (và sau này thư của chuỗi) đến hạn gửi, id nhỏ trước.
+     * Luồng ưu tiên của outbox: thư 1-1 đến hạn gửi, id nhỏ trước. Thư của chuỗi có làn riêng sau làn này; nếu không loại
+     * {@code sequence_enrollment_id}, thư tự động sẽ chen trước và làm chậm thư nhân viên vừa bấm gửi.
      * WHY sắp theo id thay vì createdAt: id tăng theo thời gian tạo, và khớp thứ tự của chỉ mục từng phần
      * {@code idx_crm_messages_outbox_priority}, nên lấy lô tiếp theo không phải sắp xếp lại cả hàng đợi.
      */
@@ -113,10 +115,69 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
             SELECT m.id FROM CrmMessage m
             WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
               AND m.campaignId IS NULL
+              AND m.sequenceEnrollmentId IS NULL
               AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
             ORDER BY m.id ASC
             """)
     List<Integer> findDuePriorityIds(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /** Luồng thư tự động của chuỗi: sau 1-1, trước chiến dịch. */
+    @Query("""
+            SELECT m.id FROM CrmMessage m
+            WHERE m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+              AND m.campaignId IS NULL
+              AND m.sequenceEnrollmentId IS NOT NULL
+              AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now)
+            ORDER BY m.id ASC
+            """)
+    List<Integer> findDueSequenceIds(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /**
+     * Số thư tự động của một sales trong ngày: đếm thư đã xếp hàng lẫn đã đi. Thư FAILED/CANCELLED không tính vì không
+     * rời hệ thống. {@code COALESCE(sent_at, created_at)} để thư xếp hàng hôm qua nhưng gửi hôm nay vẫn vào hạn mức hôm nay.
+     */
+    @Query("""
+            SELECT COUNT(m) FROM CrmMessage m
+            WHERE m.sequenceEnrollmentId IS NOT NULL
+              AND m.sentByUserId = :ownerUserId
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.status IN :statuses
+              AND COALESCE(m.sentAt, m.createdAt) >= :since
+            """)
+    long countSequenceMailForOwnerSince(@Param("ownerUserId") Integer ownerUserId,
+                                        @Param("since") LocalDateTime since,
+                                        @Param("statuses") java.util.Collection<CrmMessageStatus> statuses);
+
+    /** Mốc thư chiến dịch gần nhất của khách (đã gửi hoặc đang chờ), null nếu chưa có. Dùng cho trần 7 ngày. */
+    @Query("""
+            SELECT MAX(COALESCE(m.sentAt, m.createdAt)) FROM CrmMessage m
+            WHERE m.contactId = :contactId AND m.campaignId IS NOT NULL
+              AND m.status IN (com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.SENT,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.DELIVERED,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.BOUNCED,
+                               com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.COMPLAINED)
+            """)
+    LocalDateTime latestCampaignMailAt(@Param("contactId") Integer contactId);
+
+    /** Có thư khách gửi tới sau mốc này: veto cuối trước khi gửi thư tự động. */
+    @Query("""
+            SELECT COUNT(m) > 0 FROM CrmMessage m
+            WHERE m.contactId = :contactId
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.IN
+              AND COALESCE(m.sentAt, m.createdAt) > :after
+            """)
+    boolean existsInboundAfter(@Param("contactId") Integer contactId, @Param("after") LocalDateTime after);
+
+    /** Thư đi gần nhất có Message-ID (bỏ chiến dịch) để bước REPLY nối đúng luồng. */
+    @Query("""
+            SELECT m FROM CrmMessage m
+            WHERE m.contactId = :contactId
+              AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
+              AND m.campaignId IS NULL AND m.messageId IS NOT NULL
+            ORDER BY COALESCE(m.sentAt, m.createdAt) DESC, m.id DESC
+            """)
+    List<CrmMessage> findLatestOutboundWithMessageId(@Param("contactId") Integer contactId, Pageable pageable);
 
     /** Luồng chiến dịch của outbox (đi qua {@code CrmCampaignThrottle}). Cùng lý do sắp theo id như luồng ưu tiên. */
     @Query("""
@@ -174,7 +235,8 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     /** Thư 1-1 của một người còn QUEUED và chưa bị outbox giành, gần giờ gửi nhất trước. */
     @Query("""
             SELECT m FROM CrmMessage m
-            WHERE m.sentByUserId = :userId AND m.campaignId IS NULL AND m.claimedAt IS NULL
+            WHERE m.sentByUserId = :userId AND m.campaignId IS NULL AND m.sequenceEnrollmentId IS NULL
+              AND m.claimedAt IS NULL
               AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
             ORDER BY m.nextAttemptAt ASC NULLS FIRST, m.id ASC
             """)
@@ -186,6 +248,7 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     @Query("""
             SELECT COUNT(m) FROM CrmMessage m
             WHERE m.sentByUserId = :userId AND m.campaignId IS NULL
+              AND m.sequenceEnrollmentId IS NULL
               AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.OUT
               AND m.status <> com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.CANCELLED
               AND m.createdAt >= :since
@@ -216,7 +279,8 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE CrmMessage m SET m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.CANCELLED
-            WHERE m.id = :id AND m.sentByUserId = :userId AND m.campaignId IS NULL AND m.claimedAt IS NULL
+            WHERE m.id = :id AND m.sentByUserId = :userId AND m.campaignId IS NULL
+              AND m.sequenceEnrollmentId IS NULL AND m.claimedAt IS NULL
               AND m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
             """)
     int cancelIfQueued(@Param("id") Integer id, @Param("userId") Integer userId);
@@ -243,6 +307,18 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
                        AND m.createdAt >= :since))
             """)
     List<Integer> findCampaignRecipientsSince(@Param("since") LocalDateTime since,
+                                              @Param("contactIds") java.util.Collection<Integer> contactIds);
+
+    /** Như trên cho thư TỰ ĐỘNG của chuỗi: chiến dịch không gửi cho khách vừa nhận thư chuỗi trong 7 ngày (Phase 7b). */
+    @Query("""
+            SELECT DISTINCT m.contactId FROM CrmMessage m
+            WHERE m.sequenceEnrollmentId IS NOT NULL
+              AND m.contactId IN :contactIds
+              AND (m.sentAt >= :since
+                   OR (m.status = com.moovpark.moovparkbackend.models.enums.CrmMessageStatus.QUEUED
+                       AND m.createdAt >= :since))
+            """)
+    List<Integer> findSequenceRecipientsSince(@Param("since") LocalDateTime since,
                                               @Param("contactIds") java.util.Collection<Integer> contactIds);
 
     /** Gom số liệu của cả trang chiến dịch trong một câu SQL, tránh 9-10 COUNT cho từng chiến dịch. */
@@ -414,6 +490,22 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
               AND NOT EXISTS (SELECT 1 FROM crm_messages WHERE contact_id = :contactId AND unsubscribed_at IS NOT NULL)
             """, nativeQuery = true)
     int markUnsubscribedInLatestCampaign(@Param("contactId") Integer contactId, @Param("at") LocalDateTime at);
+
+    /**
+     * Link huỷ của thư tự động: ghi vào thư GẦN NHẤT của đúng lượt chuỗi đó, để số liệu huỷ tính đúng bước/chuỗi. Chỉ
+     * lần đầu, bấm lại không đổi mốc.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            UPDATE crm_messages SET unsubscribed_at = :at
+            WHERE id = (SELECT id FROM crm_messages
+                        WHERE sequence_enrollment_id = :enrollmentId AND contact_id = :contactId
+                          AND status IN ('SENT', 'DELIVERED', 'BOUNCED', 'COMPLAINED')
+                        ORDER BY COALESCE(sent_at, created_at) DESC, id DESC LIMIT 1)
+              AND unsubscribed_at IS NULL
+            """, nativeQuery = true)
+    int markUnsubscribedInSequence(@Param("enrollmentId") Long enrollmentId, @Param("contactId") Integer contactId,
+                                   @Param("at") LocalDateTime at);
 
     interface WindowCounts {
         long getSent();

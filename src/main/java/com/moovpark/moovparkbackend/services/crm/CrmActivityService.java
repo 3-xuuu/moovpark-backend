@@ -201,7 +201,9 @@ public class CrmActivityService {
     private TimelineItem messageItem(CrmMessage m) {
         boolean incoming = m.getDirection() == CrmMessageDirection.IN;
         // Thư chiến dịch và thư tự động (vắng mặt, bounce) là do hệ thống sinh, không phải một người làm.
-        boolean system = m.getCampaignId() != null || CrmScoreService.AUTO_REPLY_SENDER.equals(m.getFromAddress());
+        // Thư tự động của chuỗi là thư hệ thống: không hiện như một lần sales nhắn khách trong dòng thời gian.
+        boolean system = m.getCampaignId() != null || m.getSequenceEnrollmentId() != null
+                || CrmScoreService.AUTO_REPLY_SENDER.equals(m.getFromAddress());
         return new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
                 m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
                 incoming || "ZALO".equals(m.getChannel()) ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId(),

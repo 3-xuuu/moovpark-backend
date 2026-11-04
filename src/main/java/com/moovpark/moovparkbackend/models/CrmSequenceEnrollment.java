@@ -41,7 +41,7 @@ public class CrmSequenceEnrollment {
     private CrmSequenceCloseReason closeReason;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "pause_reason", length = 16)
+    @Column(name = "pause_reason", length = 24)
     private CrmSequencePauseReason pauseReason;
 
     @Column(name = "paused_at")

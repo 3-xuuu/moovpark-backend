@@ -196,11 +196,17 @@ app:
       # Job chuyển báo giá đã gửi quá hạn sang EXPIRED. Tắt bằng APP_CRM_QUOTES_EXPIRY_ENABLED=false.
       expiry-enabled: ${APP_CRM_QUOTES_EXPIRY_ENABLED:true}
       expiry-cron: "${APP_CRM_QUOTES_EXPIRY_CRON:0 15 1 * * *}"
-    # Phase 7a: chuỗi chăm sóc bước MANUAL. TAT mac dinh; bat bang APP_CRM_SEQUENCE_ENABLED=true.
-    # Runner quet 60 giay/lan. auto-email co dinh false o 7a (7b moi bat).
+    # Phase 7: chuỗi chăm sóc. TAT mac dinh; bat bang APP_CRM_SEQUENCE_ENABLED=true.
+    # Runner quet 60 giay/lan. Buoc AUTO_EMAIL (7b) con phai bat rieng APP_CRM_SEQUENCE_AUTO_EMAIL_ENABLED=true.
     sequence:
       enabled: ${APP_CRM_SEQUENCE_ENABLED:false}
-      auto-email: false
+      auto-email-enabled: ${APP_CRM_SEQUENCE_AUTO_EMAIL_ENABLED:false}
+      # 40 thu tu dong/sales/ngay; 0 = khong gioi han. Dem ca QUEUED lan da gui.
+      daily-cap-per-owner: ${APP_CRM_SEQUENCE_DAILY_CAP_PER_OWNER:40}
+      # Khach vua nhan chien dich thi khong nhan thu tu dong trong 7 ngay, va nguoc lai.
+      respect-campaign-cap: ${APP_CRM_SEQUENCE_RESPECT_CAMPAIGN_CAP:true}
+      # Cau dao deliverability dang khoa thi doi thu tu dong chung nay phut.
+      guard-retry-minutes: ${APP_CRM_SEQUENCE_GUARD_RETRY_MINUTES:30}
       delay-ms: ${APP_CRM_SEQUENCE_DELAY_MS:60000}
       initial-delay-ms: ${APP_CRM_SEQUENCE_INITIAL_DELAY_MS:60000}
     # Mui gio nghiep vu: "hom nay", gio lam viec va moc warm-up tinh theo mui gio nay (khong theo may chu).

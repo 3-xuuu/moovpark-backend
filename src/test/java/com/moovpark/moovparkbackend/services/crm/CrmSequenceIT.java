@@ -2,6 +2,13 @@ package com.moovpark.moovparkbackend.services.crm;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.CrmRequests.ContactFilter;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.CampaignFilter;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.ChangeStage;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateCampaign;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.PreviewCampaign;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.SaveTemplate;
+import com.moovpark.moovparkbackend.dto.request.CrmRequests.SendMessage;
 import com.moovpark.moovparkbackend.dto.request.CrmSequenceRequests.CreateSequence;
 import com.moovpark.moovparkbackend.dto.request.CrmSequenceRequests.EnrollContacts;
 import com.moovpark.moovparkbackend.dto.request.CrmSequenceRequests.StepInput;
@@ -12,21 +19,31 @@ import com.moovpark.moovparkbackend.dto.response.CrmSequenceResponses.SequenceDe
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.integration.resend.MailGateway;
+import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmSequenceEnrollment;
+import com.moovpark.moovparkbackend.models.CrmUserSettings;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceChannel;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceCloseReason;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceEnrollmentStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceKind;
 import com.moovpark.moovparkbackend.models.enums.CrmSequencePauseReason;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceThreadMode;
+import com.moovpark.moovparkbackend.models.enums.CrmStage;
+import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmSequenceEnrollmentRepository;
+import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -38,6 +55,8 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +71,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Chuồi MANUAL (Phase 7a): tạo việc, chờ việc xong, chống trùng, giới hạn một chuỗi/khách, phạm vi quyền và các đường
@@ -60,8 +84,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(properties = {
         "app.crm.scope-enabled=true",
         "app.crm.sequence.enabled=true",
+        "app.crm.sequence.auto-email-enabled=true",
+        "app.crm.sequence.daily-cap-per-owner=40",
+        "app.crm.sequence.respect-campaign-cap=true",
         "app.crm.sequence.delay-ms=86400000",
-        "app.crm.sequence.initial-delay-ms=86400000"
+        "app.crm.sequence.initial-delay-ms=86400000",
+        // Cầu dao tắt để dữ liệu của lớp test khác không làm thư tự động bị dời 30 phút.
+        "app.crm.mail.guard.enabled=false"
 })
 @ActiveProfiles("test")
 class CrmSequenceIT extends CrmScopeTestSupport {
@@ -88,6 +117,16 @@ class CrmSequenceIT extends CrmScopeTestSupport {
     @Autowired CrmGdprService gdprService;
     @Autowired CrmZaloInboundService zaloInboundService;
     @Autowired CrmExportService exportService;
+    @Autowired CrmOutboxService outboxService;
+    @Autowired CrmTemplateService templateService;
+    @Autowired CrmCampaignService campaignService;
+    @Autowired CrmWebhookService webhookService;
+    @Autowired CrmMessageService messageService;
+    @Autowired CrmActivityService activityService;
+    @Autowired CrmSequenceQuota sequenceQuota;
+    @Autowired CrmUserSettingsRepository settingsRepository;
+    @Autowired UnsubscribeTokenService unsubscribeTokens;
+    @MockBean MailGateway mailGateway;
 
     /** Giờ làm việc cố định để runner không phụ thuộc lúc CI chạy (đêm/cuối tuần sẽ dời bước). */
     private LocalDateTime workNow() {
@@ -111,8 +150,52 @@ class CrmSequenceIT extends CrmScopeTestSupport {
         return sequenceService.create(new CreateSequence("Chuỗi " + uid(), "test", steps), actor);
     }
 
+    private Integer oneToOneTemplate(User actor, String subject, String body) {
+        return templateService.create(new SaveTemplate("Mẫu tự động " + uid(), CrmTemplateKind.ONE_TO_ONE,
+                subject, body), actor.getId()).id();
+    }
+
+    private SequenceDetail autoSequence(User actor, Integer templateId, int... delays) {
+        List<StepInput> steps = new ArrayList<>();
+        for (int i = 0; i < delays.length; i++) {
+            steps.add(new StepInput("Tự động " + (i + 1), null, delays[i], CrmSequenceKind.AUTO_EMAIL,
+                    templateId, CrmSequenceThreadMode.NEW));
+        }
+        return sequenceService.create(new CreateSequence("Chuỗi tự động " + uid(), "test", steps), actor);
+    }
+
+    private List<Integer> messageIds(Long enrollmentId) {
+        return jdbc.queryForList("SELECT id FROM crm_messages WHERE sequence_enrollment_id = ? ORDER BY id",
+                Integer.class, enrollmentId);
+    }
+
+    private void sendOk() {
+        when(mailGateway.send(any())).thenAnswer(inv -> new MailGateway.SendResult("re_" + UUID.randomUUID()));
+    }
+
+    private void insertSequenceSends(Integer contactId, Long enrollmentId, Integer sender, LocalDateTime at, int count) {
+        jdbc.update("""
+                INSERT INTO crm_messages
+                    (contact_id, sequence_enrollment_id, direction, status, from_address, subject, html, text_body,
+                     sent_by_user_id, sent_at, created_at)
+                SELECT ?, ?, 'OUT', 'SENT', 'sales@moovpark.com', 'Đã gửi', '<p>x</p>', 'x', ?, ?, ?
+                FROM generate_series(1, ?)
+                """, contactId, enrollmentId, sender, Timestamp.valueOf(at), Timestamp.valueOf(at), count);
+    }
+
+    private static org.mockito.ArgumentMatcher<MailGateway.OutboundMail> forMessage(Integer id) {
+        return mail -> ("crm-msg-" + id).equals(mail.idempotencyKey());
+    }
+
     private Integer newContact(User owner, String country) {
         return contact("seq-" + uid(), country, null, owner.getId());
+    }
+
+    private Integer contactWithEmail(String email, User owner) {
+        Integer id = contactService.create(new CreateContact(email, "TT " + uid(), "Lan", null,
+                "Hà Nội", "VN", "test")).id();
+        setOwner(id, owner.getId());
+        return id;
     }
 
     private EnrollResult enroll(Integer sequenceId, Integer contactId, User actor) {
@@ -770,6 +853,575 @@ class CrmSequenceIT extends CrmScopeTestSupport {
         assertEquals(2, scopedCsv.split("\r\n").length, "scope sales chỉ còn khách của mình");
         assertTrue(scopedCsv.contains("\r\n" + active + ","));
         assertFalse(scopedCsv.contains("\r\n" + paused + ","), "không lộ khách ngoài scope");
+    }
+
+    // ───────────────────────── Phase 7b: AUTO_EMAIL ─────────────────────────
+
+    @Test
+    @DisplayName("AUTO_EMAIL 2 bước: runner xếp thư, outbox gửi, bước kế tính từ lúc gửi, hết bước FINISHED")
+    void autoEmailTwoStepsSendsThenFinishes() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung cho {{center_name}}");
+        SequenceDetail seq = autoSequence(admin, templateId, 0, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+        sendOk();
+
+        runner.runDue(now);
+        List<Integer> first = messageIds(enrollmentId);
+        assertEquals(1, first.size());
+        assertEquals("QUEUED", jdbc.queryForObject("SELECT status FROM crm_messages WHERE id = ?", String.class,
+                first.get(0)));
+        assertNotNull(jdbc.queryForObject("SELECT sequence_enrollment_id FROM crm_messages WHERE id = ?",
+                Long.class, first.get(0)));
+        assertEquals("MESSAGE_QUEUED", jdbc.queryForObject(
+                "SELECT status FROM crm_sequence_step_runs WHERE enrollment_id = ?", String.class, enrollmentId));
+        String queuedHtml = jdbc.queryForObject("SELECT html FROM crm_messages WHERE id = ?", String.class, first.get(0));
+        assertTrue(queuedHtml.contains("unsubscribe?t=3."), "chân thư tự động phải có link huỷ v3");
+
+        outboxService.processOutboxAt(now);
+        verify(mailGateway).send(argThat(mail -> ("crm-msg-" + first.get(0)).equals(mail.idempotencyKey())
+                && mail.headers().getOrDefault("List-Unsubscribe", "").contains("?t=3.")
+                && "List-Unsubscribe=One-Click".equals(mail.headers().get("List-Unsubscribe-Post"))));
+        assertEquals("SENT", jdbc.queryForObject("SELECT status FROM crm_messages WHERE id = ?", String.class,
+                first.get(0)));
+        assertEquals(Timestamp.valueOf(now), jdbc.queryForObject("SELECT sent_at FROM crm_messages WHERE id = ?",
+                Timestamp.class, first.get(0)));
+        // Không làm mới "lần liên hệ cuối": thư tự động không phải sales vừa nói chuyện với khách.
+        assertNull(jdbc.queryForObject("SELECT last_activity_at FROM crm_contacts WHERE id = ?", Timestamp.class,
+                contactId));
+        boolean systemInTimeline = activityService.timeline(contactId, 0, 50).items().stream()
+                .anyMatch(i -> first.get(0).equals(i.messageId()) && i.isSystem());
+        assertTrue(systemInTimeline, "thư tự động phải là dòng hệ thống trong timeline");
+
+        runner.runDue(now.plusMinutes(1));
+        List<Integer> both = messageIds(enrollmentId);
+        assertEquals(2, both.size());
+        assertEquals("QUEUED", jdbc.queryForObject("SELECT status FROM crm_messages WHERE id = ?", String.class,
+                both.get(1)));
+        outboxService.processOutboxAt(now.plusMinutes(2));
+        runner.runDue(now.plusMinutes(3));
+
+        CrmSequenceEnrollment finished = reload(enrollmentId);
+        assertEquals(CrmSequenceEnrollmentStatus.FINISHED, finished.getStatus());
+        assertEquals(CrmSequenceCloseReason.COMPLETED, finished.getCloseReason());
+        assertEquals(2, messageIds(enrollmentId).size());
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM crm_sequence_step_runs "
+                + "WHERE enrollment_id = ? AND status = 'COMPLETED'", Integer.class, enrollmentId));
+
+        var stats = sequenceService.stats(seq.sequence().id(), 30);
+        assertEquals(2, stats.sent());
+        assertEquals(2, stats.stepStats().size());
+        assertEquals(1, stats.stepStats().get(0).sent());
+        assertEquals(1, stats.stepStats().get(1).sent());
+        assertEquals(0.0, stats.replyRate());
+
+        Integer repliedId = both.get(0);
+        jdbc.update("UPDATE crm_messages SET replied_at = ? WHERE id = ?", Timestamp.valueOf(now), repliedId);
+        var afterReply = sequenceService.stats(seq.sequence().id(), 30);
+        assertEquals(1, afterReply.replied());
+        assertEquals(0.5, afterReply.replyRate());
+    }
+
+    @Test
+    @DisplayName("AUTO_EMAIL crash/2 tick/2 tick song song: một bước chỉ một thư")
+    void autoEmailDuplicateTicksCreateOneMessage() throws Exception {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+
+        runner.runDue(now);
+        runner.runDue(now.plusSeconds(1));
+        assertEquals(1, messageIds(enrollmentId).size());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM crm_sequence_step_runs WHERE enrollment_id = ?",
+                Integer.class, enrollmentId));
+
+        Integer other = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), other, admin);
+        Long otherEnrollment = enrollmentOf(other);
+        setDue(otherEnrollment, now.minusMinutes(1));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            var one = pool.submit(() -> runner.runDue(now.plusSeconds(2)));
+            var two = pool.submit(() -> runner.runDue(now.plusSeconds(2)));
+            one.get(20, TimeUnit.SECONDS);
+            two.get(20, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, messageIds(otherEnrollment).size());
+    }
+
+    @Test
+    @DisplayName("AUTO_EMAIL đã đủ 40 thư/sales/ngày: dời sang ngày làm việc kế, không tạo thư thứ 41")
+    void autoEmailDailyCapDefersToNextWorkday() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        jdbc.update("""
+                INSERT INTO crm_messages
+                    (contact_id, sequence_enrollment_id, direction, status, from_address, subject, html, text_body,
+                     sent_by_user_id, sent_at, created_at)
+                SELECT ?, ?, 'OUT', 'SENT', 'sales@moovpark.com', 'Đã gửi', '<p>x</p>', 'x', ?, ?, ?
+                FROM generate_series(1, 40)
+                """, contactId, enrollmentId, admin.getId(), Timestamp.valueOf(now), Timestamp.valueOf(now));
+        setDue(enrollmentId, now.minusMinutes(1));
+
+        runner.runDue(now);
+
+        assertEquals(40, messageIds(enrollmentId).size());
+        CrmSequenceEnrollment deferred = reload(enrollmentId);
+        assertEquals(CrmSequenceEnrollmentStatus.ACTIVE, deferred.getStatus());
+        assertTrue(deferred.getNextRunAt().isAfter(now.plusHours(8)),
+                "hạn mức ngày phải dời sang ngày làm việc kế: " + deferred.getNextRunAt());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crm_sequence_step_runs WHERE enrollment_id = ?",
+                Integer.class, enrollmentId));
+
+        // Outbox cũng phải tôn trọng trần: một thư đã QUEUED không được gửi khi sales đã gửi đủ 40 hôm nay.
+        jdbc.update("""
+                INSERT INTO crm_messages
+                    (contact_id, sequence_enrollment_id, template_id, direction, status, from_address, subject,
+                     html, text_body, sent_by_user_id, next_attempt_at, created_at)
+                VALUES (?, ?, ?, 'OUT', 'QUEUED', 'sales@moovpark.com', 'Chờ', '<p>x</p>', 'x', ?, ?, ?)
+                """, contactId, enrollmentId, templateId, admin.getId(), Timestamp.valueOf(now.plusMinutes(1)),
+                Timestamp.valueOf(now.plusMinutes(1)));
+        Integer queuedId = jdbc.queryForObject("SELECT id FROM crm_messages WHERE sequence_enrollment_id = ? "
+                + "AND status = 'QUEUED'", Integer.class, enrollmentId);
+        sendOk();
+        outboxService.processOutboxAt(now.plusMinutes(1));
+        assertEquals("QUEUED", jdbc.queryForObject("SELECT status FROM crm_messages WHERE id = ?", String.class,
+                queuedId));
+        assertTrue(jdbc.queryForObject("SELECT next_attempt_at FROM crm_messages WHERE id = ?", Timestamp.class,
+                queuedId).toLocalDateTime().isAfter(now.plusHours(8)));
+        verify(mailGateway, never()).send(argThat(forMessage(queuedId)));
+    }
+
+    @Test
+    @DisplayName("AUTO_EMAIL ngoài giờ làm: dời sang đầu giờ làm kế tiếp, không tạo thư")
+    void autoEmailOutsideWorkingHoursDefers() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+
+        LocalDateTime saturdayMorning = LocalDateTime.of(2026, 11, 7, 10, 0);
+        setDue(enrollmentId, saturdayMorning.minusMinutes(1));
+        runner.runDue(saturdayMorning);
+
+        assertEquals(0, messageIds(enrollmentId).size());
+        assertEquals(LocalDateTime.of(2026, 11, 9, 8, 0), reload(enrollmentId).getNextRunAt());
+    }
+
+    @Test
+    @DisplayName("Khách trả lời trước khi outbox gửi: thư tự động bị veto, chuỗi REPLIED")
+    void autoEmailReplyVetoesQueuedMessage() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+        runner.runDue(now);
+        Integer messageId = messageIds(enrollmentId).get(0);
+        sendOk();
+
+        sequenceService.onCustomerReply(contactId, false, now.plusSeconds(1));
+        outboxService.processOutboxAt(now.plusSeconds(2));
+
+        CrmSequenceEnrollment stopped = reload(enrollmentId);
+        assertEquals(CrmSequenceEnrollmentStatus.STOPPED, stopped.getStatus());
+        assertEquals(CrmSequenceCloseReason.REPLIED, stopped.getCloseReason());
+        assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM crm_messages WHERE id = ?", String.class,
+                messageId));
+        assertEquals("SEQUENCE_STOPPED", jdbc.queryForObject("SELECT failure_code FROM crm_messages WHERE id = ?",
+                String.class, messageId));
+        verify(mailGateway, never()).send(argThat(forMessage(messageId)));
+    }
+
+    @Test
+    @DisplayName("Bounce vĩnh viễn và complaint dừng chuỗi qua webhook, kể cả thư tự động đã gửi")
+    void bounceAndComplaintStopSequence() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer bouncedContact = newContact(admin, "AQ");
+        Integer complainedContact = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), bouncedContact, admin);
+        enroll(seq.sequence().id(), complainedContact, admin);
+        Long bouncedEnrollment = enrollmentOf(bouncedContact);
+        Long complainedEnrollment = enrollmentOf(complainedContact);
+        LocalDateTime now = workNow();
+        setDue(bouncedEnrollment, now.minusMinutes(1));
+        setDue(complainedEnrollment, now.minusMinutes(1));
+        sendOk();
+        runner.runDue(now);
+        outboxService.processOutboxAt(now);
+
+        String bouncedProvider = jdbc.queryForObject("SELECT provider_id FROM crm_messages WHERE sequence_enrollment_id = ?",
+                String.class, bouncedEnrollment);
+        String complainedProvider = jdbc.queryForObject("SELECT provider_id FROM crm_messages WHERE sequence_enrollment_id = ?",
+                String.class, complainedEnrollment);
+        webhookService.handle("msg_" + uid(), "{\"type\":\"email.bounced\",\"created_at\":\"2026-11-04T05:00:00Z\","
+                + "\"data\":{\"email_id\":\"" + bouncedProvider + "\",\"bounce\":{\"type\":\"permanent\","
+                + "\"message\":\"mailbox not found\"}}}");
+        webhookService.handle("msg_" + uid(), "{\"type\":\"email.complained\",\"created_at\":\"2026-11-04T05:01:00Z\","
+                + "\"data\":{\"email_id\":\"" + complainedProvider + "\"}}");
+
+        assertEquals(CrmSequenceCloseReason.BOUNCED, reload(bouncedEnrollment).getCloseReason());
+        assertEquals(CrmSequenceCloseReason.COMPLAINED, reload(complainedEnrollment).getCloseReason());
+        assertEquals(CrmSequenceEnrollmentStatus.STOPPED, reload(bouncedEnrollment).getStatus());
+        assertEquals(CrmSequenceEnrollmentStatus.STOPPED, reload(complainedEnrollment).getStatus());
+    }
+
+    @Test
+    @DisplayName("Mẫu bị lưu trữ: trước khi xếp thư thì PAUSED TEMPLATE_ARCHIVED; sau khi xếp thì outbox veto rồi pause")
+    void autoEmailTemplateArchivePauses() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+        templateService.archive(templateId);
+
+        runner.runDue(now);
+        assertEquals(0, messageIds(enrollmentId).size());
+        CrmSequenceEnrollment paused = reload(enrollmentId);
+        assertEquals(CrmSequenceEnrollmentStatus.PAUSED, paused.getStatus());
+        assertEquals(CrmSequencePauseReason.TEMPLATE_ARCHIVED, paused.getPauseReason());
+
+        // Nhánh sau khi thư đã xếp hàng: outbox thấy mẫu archived, đóng thư; runner lần sau pause lượt.
+        User secondAdmin = admin();
+        Integer secondTemplate = oneToOneTemplate(secondAdmin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail secondSeq = autoSequence(secondAdmin, secondTemplate, 0);
+        Integer secondContact = newContact(secondAdmin, "AQ");
+        enroll(secondSeq.sequence().id(), secondContact, secondAdmin);
+        Long secondEnrollment = enrollmentOf(secondContact);
+        setDue(secondEnrollment, now.minusMinutes(1));
+        sendOk();
+        runner.runDue(now.plusSeconds(1));
+        Integer messageId = messageIds(secondEnrollment).get(0);
+        templateService.archive(secondTemplate);
+        outboxService.processOutboxAt(now.plusSeconds(2));
+
+        assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM crm_messages WHERE id = ?", String.class,
+                messageId));
+        assertEquals("TEMPLATE_ARCHIVED", jdbc.queryForObject("SELECT failure_code FROM crm_messages WHERE id = ?",
+                String.class, messageId));
+        verify(mailGateway, never()).send(argThat(forMessage(messageId)));
+        runner.runDue(now.plusMinutes(2));
+        CrmSequenceEnrollment secondPaused = reload(secondEnrollment);
+        assertEquals(CrmSequenceEnrollmentStatus.PAUSED, secondPaused.getStatus());
+        assertEquals(CrmSequencePauseReason.TEMPLATE_ARCHIVED, secondPaused.getPauseReason());
+        assertEquals(0, secondPaused.getCurrentStepNo(), "trả con trỏ để resume chạy lại đúng bước");
+    }
+
+    @Test
+    @DisplayName("Khách thiếu biến của mẫu: PAUSED MISSING_VARIABLES, không gửi thư có chỗ trống")
+    void autoEmailMissingVariablesPauses() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        jdbc.update("UPDATE crm_contacts SET contact_name = NULL WHERE id = ?", contactId);
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+
+        runner.runDue(now);
+
+        assertEquals(0, messageIds(enrollmentId).size());
+        CrmSequenceEnrollment paused = reload(enrollmentId);
+        assertEquals(CrmSequenceEnrollmentStatus.PAUSED, paused.getStatus());
+        assertEquals(CrmSequencePauseReason.MISSING_VARIABLES, paused.getPauseReason());
+    }
+
+    @Test
+    @DisplayName("Khách vừa nhận chiến dịch trong 7 ngày: runner dời bước tự động; campaign cũng loại khách vừa nhận thư chuỗi")
+    void campaignAndSequenceRespectSevenDayCap() {
+        User admin = admin();
+        String campaignGroup = "seqcap-cd-" + uid();
+        String sequenceGroup = "seqcap-sq-" + uid();
+        Integer contactId = contact(campaignGroup, "AQ", null, admin.getId());
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+
+        Integer campaignTemplate = templateService.create(new SaveTemplate("CD " + uid(), CrmTemplateKind.CAMPAIGN,
+                "Bản tin " + uid(), "Xin chào {{contact_name}}"), admin.getId()).id();
+        CampaignFilter campaignFilter = new CampaignFilter(null, null, null, null, null, campaignGroup, null);
+        campaignService.create(new CreateCampaign("Đợt " + uid(), campaignTemplate, campaignFilter, 1), admin.getId(),
+                CrmScope.global(admin.getId()));
+
+        setDue(enrollmentId, now.minusMinutes(1));
+        runner.runDue(now);
+        assertEquals(0, messageIds(enrollmentId).size());
+        assertTrue(reload(enrollmentId).getNextRunAt().isAfter(now.plusDays(6)));
+
+        // Chiều ngược: khách vừa nhận thư chuỗi hôm nay bị campaign audience loại khỏi nhóm của mình.
+        Integer sequenceContact = contact(sequenceGroup, "AQ", null, admin.getId());
+        enroll(seq.sequence().id(), sequenceContact, admin);
+        Long sequenceEnrollment = enrollmentOf(sequenceContact);
+        jdbc.update("""
+                INSERT INTO crm_messages
+                    (contact_id, sequence_enrollment_id, direction, status, from_address, subject, html, text_body,
+                     sent_by_user_id, sent_at, created_at)
+                VALUES (?, ?, 'OUT', 'SENT', 'sales@moovpark.com', 'Tự động', '<p>x</p>', 'x', ?, ?, ?)
+                """, sequenceContact, sequenceEnrollment, admin.getId(), Timestamp.valueOf(now), Timestamp.valueOf(now));
+        CampaignFilter sequenceFilter = new CampaignFilter(null, null, null, null, null, sequenceGroup, null);
+        var preview = campaignService.preview(new PreviewCampaign(campaignTemplate, sequenceFilter));
+        assertEquals(1, preview.frequencyCapped());
+        assertEquals(0, preview.eligible());
+    }
+
+    @Test
+    @DisplayName("ACTIVE hẹn ngày xa vẫn đóng ngay khi WON/LOST; erased/unsub được sweep dù next_run_at tương lai")
+    void futureActiveEnrollmentClosesOnStaleState() {
+        User admin = admin();
+        SequenceDetail first = sequence(admin, 0);
+        SequenceDetail second = sequence(admin, 0);
+        LocalDateTime future = workNow().plusDays(10);
+
+        Integer wonContact = newContact(admin, "AQ");
+        enroll(first.sequence().id(), wonContact, admin);
+        Long wonEnrollment = enrollmentOf(wonContact);
+        setDue(wonEnrollment, future);
+        contactService.changeStage(wonContact, new ChangeStage(CrmStage.WON, null, null), admin.getId());
+        assertEquals(CrmSequenceCloseReason.STAGE_CLOSED, reload(wonEnrollment).getCloseReason());
+        assertEquals(CrmSequenceEnrollmentStatus.STOPPED, reload(wonEnrollment).getStatus());
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM crm_sequence_enrollments WHERE contact_id = ? "
+                + "AND status IN ('ACTIVE', 'PAUSED')", Integer.class, wonContact), "unique open phải được nhả");
+        // Mở lại khách rồi đăng ký chuỗi mới: unique không còn giữ lượt cũ.
+        contactService.changeStage(wonContact, new ChangeStage(CrmStage.NEW, null, null), admin.getId());
+        assertEquals(1, enroll(second.sequence().id(), wonContact, admin).enrolled());
+
+        Integer lostContact = newContact(admin, "AQ");
+        enroll(first.sequence().id(), lostContact, admin);
+        Long lostEnrollment = enrollmentOf(lostContact);
+        setDue(lostEnrollment, future);
+        contactService.changeStage(lostContact, new ChangeStage(CrmStage.LOST, "Giá cao", null), admin.getId());
+        assertEquals(CrmSequenceCloseReason.STAGE_CLOSED, reload(lostEnrollment).getCloseReason());
+
+        Integer erasedContact = newContact(admin, "AQ");
+        enroll(first.sequence().id(), erasedContact, admin);
+        Long erasedEnrollment = enrollmentOf(erasedContact);
+        setDue(erasedEnrollment, future);
+        jdbc.update("UPDATE crm_contacts SET erased_at = ? WHERE id = ?", Timestamp.valueOf(workNow()), erasedContact);
+        runner.runDue(workNow());
+        assertEquals(CrmSequenceCloseReason.CONTACT_ERASED, reload(erasedEnrollment).getCloseReason());
+
+        Integer unsubContact = newContact(admin, "AQ");
+        enroll(first.sequence().id(), unsubContact, admin);
+        Long unsubEnrollment = enrollmentOf(unsubContact);
+        setDue(unsubEnrollment, future);
+        jdbc.update("UPDATE crm_contacts SET unsubscribed_at = ? WHERE id = ?", Timestamp.valueOf(workNow()),
+                unsubContact);
+        runner.runDue(workNow());
+        assertEquals(CrmSequenceCloseReason.UNSUBSCRIBED, reload(unsubEnrollment).getCloseReason());
+    }
+
+    @Test
+    @DisplayName("Email giả Zalo/null bị chặn ở enqueue và runner: PAUSED NO_EMAIL, không tạo thư")
+    void autoEmailFakeZaloEmailPauses() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = contactWithEmail("zalo-" + uid() + "@zalo.invalid", admin);
+        assertEquals("GRANTED", jdbc.queryForObject("SELECT marketing_consent FROM crm_contacts WHERE id = ?",
+                String.class, contactId));
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+
+        BusinessException direct = assertThrows(BusinessException.class, () -> messageService.enqueueSequence(
+                new CrmMessageService.SequenceDraft(contactId, enrollmentId, templateId,
+                        CrmSequenceThreadMode.NEW, admin.getId())));
+        assertEquals("CRM_CONTACT_NO_EMAIL", direct.getErrorCode());
+        assertFalse(CrmMessageService.hasDeliverableEmail(CrmContact.builder().email(null).build()));
+
+        runner.runDue(now);
+        assertEquals(0, messageIds(enrollmentId).size());
+        CrmSequenceEnrollment paused = reload(enrollmentId);
+        assertEquals(CrmSequenceEnrollmentStatus.PAUSED, paused.getStatus());
+        assertEquals(CrmSequencePauseReason.NO_EMAIL, paused.getPauseReason());
+    }
+
+    @Test
+    @DisplayName("Hạn mức ngày tính theo múi giờ sales, không theo nước khách")
+    void quotaUsesOwnerTimezone() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        settingsRepository.save(CrmUserSettings.builder().userId(admin.getId()).zone("Pacific/Kiritimati")
+                .updatedAt(workNow()).build());
+        LocalDateTime now = workNow().withHour(20);
+
+        // 12:00 giờ máy chủ: cùng ngày theo lịch VN của khách, nhưng đã sang ngày hôm sau theo Kiritimati (UTC+14).
+        insertSequenceSends(contactId, enrollmentId, admin.getId(), now.minusHours(8), 40);
+        assertEquals(0, sequenceQuota.countToday(admin.getId(), now));
+        insertSequenceSends(contactId, enrollmentId, admin.getId(), now.minusHours(1), 1);
+        assertEquals(1, sequenceQuota.countToday(admin.getId(), now));
+    }
+
+    @Test
+    @DisplayName("Bước REPLY nối In-Reply-To/References vào thư đi gần nhất của luồng")
+    void autoEmailReplyThreadsToLatestMessage() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = sequenceService.create(new CreateSequence("Chuỗi thread " + uid(), "test", List.of(
+                new StepInput("Một", null, 0, CrmSequenceKind.AUTO_EMAIL, templateId, CrmSequenceThreadMode.NEW),
+                new StepInput("Hai", null, 0, CrmSequenceKind.AUTO_EMAIL, templateId, CrmSequenceThreadMode.REPLY))),
+                admin);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+        sendOk();
+
+        runner.runDue(now);
+        Integer first = messageIds(enrollmentId).get(0);
+        jdbc.update("UPDATE crm_messages SET message_id = ? WHERE id = ?", "<thread-" + uid() + "@test>", first);
+        String firstHeader = jdbc.queryForObject("SELECT message_id FROM crm_messages WHERE id = ?", String.class,
+                first);
+        outboxService.processOutboxAt(now);
+        runner.runDue(now.plusMinutes(1));
+
+        Integer second = messageIds(enrollmentId).get(1);
+        assertEquals(firstHeader, jdbc.queryForObject("SELECT in_reply_to FROM crm_messages WHERE id = ?",
+                String.class, second));
+        assertTrue(jdbc.queryForObject("SELECT subject FROM crm_messages WHERE id = ?", String.class, second)
+                .startsWith("Re: "));
+        assertTrue(jdbc.queryForObject("SELECT references_header FROM crm_messages WHERE id = ?", String.class, second)
+                .contains(firstHeader));
+    }
+
+    @Test
+    @DisplayName("Outbox giữ thứ tự làn: 1-1 trước chuỗi, chuỗi trước chiến dịch")
+    void outboxLaneOrderIsPriorityThenSequenceThenCampaign() {
+        User admin = admin();
+        LocalDateTime now = workNow();
+        List<String> order = new CopyOnWriteArrayList<>();
+        when(mailGateway.send(any())).thenAnswer(inv -> {
+            MailGateway.OutboundMail mail = inv.getArgument(0);
+            order.add(mail.idempotencyKey());
+            return new MailGateway.SendResult("re_" + UUID.randomUUID());
+        });
+
+        Integer oneContact = newContact(admin, "AQ");
+        Integer oneMessage = messageService.queueOneToOne(oneContact, new SendMessage(null, "1-1", "Nội dung"),
+                admin.getId()).messageId();
+        jdbc.update("UPDATE crm_messages SET next_attempt_at = ? WHERE id = ?", Timestamp.valueOf(now), oneMessage);
+
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer sequenceContact = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), sequenceContact, admin);
+        Long enrollmentId = enrollmentOf(sequenceContact);
+        setDue(enrollmentId, now.minusMinutes(1));
+        runner.runDue(now);
+        Integer sequenceMessage = messageIds(enrollmentId).get(0);
+
+        String group = "lane-" + uid();
+        Integer campaignContact = contact(group, "AQ", null, admin.getId());
+        Integer campaignTemplate = templateService.create(new SaveTemplate("Lane " + uid(), CrmTemplateKind.CAMPAIGN,
+                "Bản tin " + uid(), "Xin chào {{contact_name}}"), admin.getId()).id();
+        CampaignFilter filter = new CampaignFilter(null, null, null, null, null, group, null);
+        var campaign = campaignService.create(new CreateCampaign("Lane " + uid(), campaignTemplate, filter, 1),
+                admin.getId(), CrmScope.global(admin.getId()));
+        Integer campaignMessage = jdbc.queryForObject("SELECT id FROM crm_messages WHERE campaign_id = ?",
+                Integer.class, campaign.id());
+
+        outboxService.processOutboxAt(now.plusSeconds(5));
+
+        int one = order.indexOf("crm-msg-" + oneMessage);
+        int sequence = order.indexOf("crm-msg-" + sequenceMessage);
+        int campaignIndex = order.indexOf("crm-msg-" + campaignMessage);
+        assertTrue(one >= 0 && sequence >= 0 && campaignIndex >= 0, "cả ba làn phải được gửi: " + order);
+        assertTrue(one < sequence, "1-1 phải trước chuỗi: " + order);
+        assertTrue(sequence < campaignIndex, "chuỗi phải trước chiến dịch: " + order);
+    }
+
+    @Test
+    @DisplayName("Hai runner song song ở ranh giới hạn mức: chỉ một thư thứ 40 được xếp, không vượt trần")
+    void quotaRaceAtBoundaryQueuesOnlyOne() throws Exception {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer firstContact = newContact(admin, "AQ");
+        Integer secondContact = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), firstContact, admin);
+        enroll(seq.sequence().id(), secondContact, admin);
+        Long firstEnrollment = enrollmentOf(firstContact);
+        Long secondEnrollment = enrollmentOf(secondContact);
+        LocalDateTime now = workNow();
+        insertSequenceSends(firstContact, firstEnrollment, admin.getId(), now, 39);
+        setDue(firstEnrollment, now.minusMinutes(1));
+        setDue(secondEnrollment, now.minusMinutes(1));
+
+        runConcurrently(() -> runner.runDue(now), () -> runner.runDue(now));
+
+        int total = jdbc.queryForObject("SELECT count(*) FROM crm_messages WHERE sequence_enrollment_id IN (?, ?)",
+                Integer.class, firstEnrollment, secondEnrollment);
+        assertEquals(40, total, "39 thư cũ + đúng một thư mới");
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM crm_sequence_step_runs "
+                + "WHERE enrollment_id IN (?, ?)", Integer.class, firstEnrollment, secondEnrollment));
+    }
+
+    @Test
+    @DisplayName("Token huỷ v3 mang đúng lượt chuỗi; bấm huỷ dừng chuỗi và ghi số liệu vào thư gần nhất")
+    void sequenceUnsubscribeTokenStopsEnrollment() {
+        User admin = admin();
+        Integer templateId = oneToOneTemplate(admin, "Chào {{contact_name}}", "Nội dung");
+        SequenceDetail seq = autoSequence(admin, templateId, 0);
+        Integer contactId = newContact(admin, "AQ");
+        enroll(seq.sequence().id(), contactId, admin);
+        Long enrollmentId = enrollmentOf(contactId);
+        LocalDateTime now = workNow();
+        setDue(enrollmentId, now.minusMinutes(1));
+        sendOk();
+        runner.runDue(now);
+        Integer messageId = messageIds(enrollmentId).get(0);
+        outboxService.processOutboxAt(now);
+
+        String token = unsubscribeTokens.signSequence(contactId, enrollmentId);
+        var parsed = unsubscribeTokens.parse(token).orElseThrow();
+        assertEquals(contactId, parsed.contactId());
+        assertEquals(enrollmentId, parsed.sequenceEnrollmentId());
+        assertNull(parsed.campaignId());
+
+        contactService.unsubscribe(parsed.contactId(), parsed.campaignId(), parsed.sequenceEnrollmentId());
+
+        CrmSequenceEnrollment stopped = reload(enrollmentId);
+        assertEquals(CrmSequenceEnrollmentStatus.STOPPED, stopped.getStatus());
+        assertEquals(CrmSequenceCloseReason.UNSUBSCRIBED, stopped.getCloseReason());
+        assertNotNull(jdbc.queryForObject("SELECT unsubscribed_at FROM crm_messages WHERE id = ?", Timestamp.class,
+                messageId));
     }
 
 }

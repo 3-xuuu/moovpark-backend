@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceChannel;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceKind;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceThreadMode;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Nationalized;
@@ -9,8 +10,9 @@ import org.hibernate.annotations.Nationalized;
 import java.time.LocalDateTime;
 
 /**
- * Một bước của chuỗi. 7a chỉ nhận bước MANUAL: {@code channel} + {@code title} để runner tạo việc cho sales.
- * {@code delayWorkingDays} tính từ lúc bước trước xong (bước 1 tính từ lúc đăng ký).
+ * Một bước của chuỗi. Bước MANUAL dùng {@code channel} + {@code title} để runner tạo việc cho sales; bước AUTO_EMAIL
+ * (Phase 7b) dùng {@code templateId} + {@code threadMode}. {@code delayWorkingDays} tính từ lúc bước trước xong (bước 1
+ * tính từ lúc đăng ký).
  */
 @Entity
 @Table(name = "crm_sequence_steps")
@@ -43,6 +45,14 @@ public class CrmSequenceStep {
     @Nationalized
     @Column(length = 255)
     private String title;
+
+    /** Phase 7b: mẫu 1:1 dùng cho bước AUTO_EMAIL. Bước MANUAL luôn null. */
+    @Column(name = "template_id")
+    private Integer templateId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "thread_mode", length = 10)
+    private CrmSequenceThreadMode threadMode;
 
     @Column(name = "delay_working_days", nullable = false)
     @Builder.Default

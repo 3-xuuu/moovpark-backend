@@ -34,6 +34,24 @@ class UnsubscribeTokenServiceTest {
     }
 
     @Test
+    @DisplayName("v3: token mang khách và lượt chuỗi, không lẫn với v2 ba phần")
+    void sequenceTokenRoundTrip() {
+        var v3 = tokens.parse(tokens.signSequence(42, 9001L)).orElseThrow();
+        assertEquals(42, v3.contactId());
+        assertEquals(9001L, v3.sequenceEnrollmentId());
+        assertEquals(null, v3.campaignId());
+        assertEquals(OptionalInt.of(42), tokens.verify(tokens.signSequence(42, 9001L)));
+        assertTrue(tokens.urlSequence(42, 9001L).contains("?t=3."));
+
+        // Sửa mã lượt chuỗi làm chữ ký sai.
+        String[] parts = tokens.signSequence(42, 9001L).split("\\.");
+        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
+        String otherEnrollment = parts[0] + "." + parts[1] + "."
+                + b64.encodeToString("9002".getBytes(StandardCharsets.UTF_8)) + "." + parts[3];
+        assertTrue(tokens.parse(otherEnrollment).isEmpty());
+    }
+
+    @Test
     @DisplayName("Link trong thư đã gửi trước đây (v1, đúng định dạng cũ) vẫn hợp lệ mãi mãi")
     void legacyV1TokenStaysValid() throws Exception {
         Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
