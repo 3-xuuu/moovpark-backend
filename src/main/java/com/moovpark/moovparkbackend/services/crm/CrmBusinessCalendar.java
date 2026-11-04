@@ -145,6 +145,42 @@ public class CrmBusinessCalendar {
         return total;
     }
 
+    /**
+     * Đầu ngày làm việc KẾ TIẾP, tính cả hôm nay nếu còn trước giờ làm. Trong giờ làm hoặc sau giờ làm thì sang ngày
+     * làm việc sau: dùng cho hạn "đầu ngày làm việc kế tiếp" của chuỗi và các bước chờ qua đêm.
+     */
+    public Instant nextWorkingDayStart(Instant start) {
+        ZonedDateTime t = start.atZone(zone);
+        LocalDate day = t.toLocalDate();
+        if (isWorkday(day) && t.toLocalTime().isBefore(workStart)) {
+            return at(day, workStart).toInstant();
+        }
+        return at(nextWorkday(day), workStart).toInstant();
+    }
+
+    /**
+     * Mốc sau {@code days} ngày LÀM VIỆC. {@code days = 0} nghĩa là ngay nếu đang trong giờ làm, còn ngoài giờ/ngày
+     * nghỉ thì đầu giờ làm kế tiếp. {@code days > 0} luôn tính từ NGÀY KẾ TIẾP: thứ 6 18:00 + 1 ngày = thứ 2 08:00;
+     * thứ 2 07:59 + 1 ngày = thứ 3 08:00 (không phải hôm nay 08:00).
+     */
+    public Instant plusWorkingDays(Instant start, int days) {
+        if (days < 0) {
+            throw new IllegalArgumentException("days phải không âm: " + days);
+        }
+        ZonedDateTime t = start.atZone(zone);
+        if (days == 0) {
+            if (isWorkday(t.toLocalDate()) && !t.toLocalTime().isBefore(workStart) && t.toLocalTime().isBefore(workEnd)) {
+                return start;
+            }
+            return nextWorkingDayStart(start);
+        }
+        LocalDate day = nextWorkday(t.toLocalDate());
+        for (int i = 1; i < days; i++) {
+            day = nextWorkday(day);
+        }
+        return at(day, workStart).toInstant();
+    }
+
     /** Đưa mốc về trong giờ làm: đang trong giờ thì giữ, trước giờ làm của ngày làm việc thì đầu giờ, ngoài ra là đầu giờ ngày làm kế. */
     private ZonedDateTime alignToWorkingTime(ZonedDateTime t) {
         LocalDate day = t.toLocalDate();

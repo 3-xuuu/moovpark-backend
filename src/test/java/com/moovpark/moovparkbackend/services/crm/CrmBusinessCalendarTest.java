@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Set;
 import java.util.TimeZone;
 
@@ -159,5 +160,71 @@ class CrmBusinessCalendarTest {
         assertEquals(java.time.Duration.ofMinutes(150), cal.workingTimeBetween(vn("2026-10-30T16:00:00"), vn("2026-11-02T09:00:00")));
         assertEquals(java.time.Duration.ZERO, cal.workingTimeBetween(vn("2026-11-02T09:00:00"), vn("2026-10-30T16:00:00")));
         assertEquals(java.time.Duration.ofHours(1), cal.workingTimeBetween(vn("2026-11-02T08:00:00"), vn("2026-11-02T09:00:00")));
+    }
+
+    // ───────────── plusWorkingDays / nextWorkingDayStart (Phase 7a: độ trễ chuỗi) ─────────────
+
+    @Test
+    @DisplayName("plusWorkingDays: thứ 6 18:00, delay 0 → thứ 2 08:00")
+    void plusWorkingDaysFridayEveningDelayZeroMovesToMonday() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-30T00:00:00Z"));
+
+        assertEquals(vn("2026-11-02T08:00:00"), cal.plusWorkingDays(vn("2026-10-30T18:00:00"), 0));
+        assertEquals(vn("2026-11-02T08:00:00"), cal.nextWorkingDayStart(vn("2026-10-30T18:00:00")));
+    }
+
+    @Test
+    @DisplayName("plusWorkingDays: delay 1 từ thứ 6 18:00 → thứ 2; delay 2 → thứ 3")
+    void plusWorkingDaysCountsOnlyWorkdays() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-30T00:00:00Z"));
+
+        assertEquals(vn("2026-11-02T08:00:00"), cal.plusWorkingDays(vn("2026-10-30T18:00:00"), 1));
+        assertEquals(vn("2026-11-03T08:00:00"), cal.plusWorkingDays(vn("2026-10-30T18:00:00"), 2));
+    }
+
+    @Test
+    @DisplayName("plusWorkingDays: ngày lễ thứ 2 bị bỏ qua, thứ 6 18:00 + 0 → thứ 3 08:00")
+    void plusWorkingDaysSkipsHoliday() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-30T00:00:00Z"), LocalDate.of(2026, 11, 2));
+
+        assertEquals(vn("2026-11-03T08:00:00"), cal.plusWorkingDays(vn("2026-10-30T18:00:00"), 0));
+    }
+
+    @Test
+    @DisplayName("plusWorkingDays: cuối năm, 31/12 18:00 + 0, nghỉ 1/1 và cuối tuần → thứ 2 4/1 08:00")
+    void plusWorkingDaysYearEnd() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-12-31T00:00:00Z"), LocalDate.of(2027, 1, 1));
+
+        assertEquals(vn("2027-01-04T08:00:00"), cal.plusWorkingDays(vn("2026-12-31T18:00:00"), 0));
+    }
+
+    @Test
+    @DisplayName("plusWorkingDays: đổi giờ mùa hè ở Berlin vẫn giữ 08:00 giờ địa phương")
+    void plusWorkingDaysKeepsLocalStartAcrossDst() {
+        ZoneId berlin = ZoneId.of("Europe/Berlin");
+        CrmBusinessCalendar cal = new CrmBusinessCalendar(berlin, LocalTime.of(8, 0), LocalTime.of(17, 30), Set.of(),
+                Clock.fixed(Instant.parse("2026-03-27T00:00:00Z"), ZoneId.of("UTC")));
+        Instant start = ZonedDateTime.of(LocalDateTime.of(2026, 3, 27, 18, 0), berlin).toInstant();
+
+        ZonedDateTime result = cal.plusWorkingDays(start, 0).atZone(berlin);
+        assertEquals(LocalDateTime.of(2026, 3, 30, 8, 0), result.toLocalDateTime());
+        assertEquals("+02:00", result.getOffset().getId());
+    }
+
+    @Test
+    @DisplayName("nextWorkingDayStart: trước giờ làm trong ngày làm việc thì giữ hôm nay 08:00")
+    void nextWorkingDayStartBeforeWorkStaysSameDay() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-10-30T00:00:00Z"));
+
+        assertEquals(vn("2026-10-30T08:00:00"), cal.nextWorkingDayStart(vn("2026-10-30T07:00:00")));
+    }
+
+    @Test
+    @DisplayName("Delay > 0 trước 08:00 vẫn sang NGÀY KẾ: 07:59 + 1 = hôm sau 08:00, 08:00 + 1 cũng hôm sau")
+    void plusWorkingDaysBeforeWorkStartMovesToNextDay() {
+        CrmBusinessCalendar cal = calendar(Instant.parse("2026-11-02T00:00:00Z"));
+
+        assertEquals(vn("2026-11-03T08:00:00"), cal.plusWorkingDays(vn("2026-11-02T07:59:00"), 1));
+        assertEquals(vn("2026-11-03T08:00:00"), cal.plusWorkingDays(vn("2026-11-02T08:00:00"), 1));
     }
 }

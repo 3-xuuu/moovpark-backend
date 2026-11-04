@@ -37,6 +37,10 @@ public class CrmMessage {
     @Column(name = "campaign_id")
     private Integer campaignId;
 
+    /** Lượt chuỗi đã tạo thư này; 7a chưa ghi, để 7b dùng cho bước AUTO_EMAIL. */
+    @Column(name = "sequence_enrollment_id")
+    private Long sequenceEnrollmentId;
+
     @Column(name = "template_id")
     private Integer templateId;
 

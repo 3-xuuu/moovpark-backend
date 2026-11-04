@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.crm;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmContact;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceCloseReason;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,6 +39,7 @@ public class CrmGdprService {
     private final JdbcTemplate jdbc;
     private final CrmAuditService auditService;
     private final CrmContactService contactService;
+    private final CrmSequenceService sequenceService;
 
     /** Kết quả của việc xoá: số dòng liên quan đã bị xoá nội dung ở từng bảng (để trả lời chủ dữ liệu). */
     public record ErasureResult(Integer contactId, LocalDateTime erasedAt, int notes, int tasks, int messages, int events) {
@@ -96,6 +98,9 @@ public class CrmGdprService {
         // Phase 2: thư 1-1 đang chờ hoặc hẹn giờ của khách này không được gửi nữa (nội dung đã xoá, địa chỉ đã thay bằng chuỗi giả).
         jdbc.update("UPDATE crm_messages SET status = 'CANCELLED' WHERE contact_id = ? AND direction = 'OUT' AND status = 'QUEUED' "
                 + "AND claimed_at IS NULL AND campaign_id IS NULL", contactId);
+
+        // Xoá dữ liệu là chặn cứng: không để chuỗi tạo thêm việc cho khách đã ẩn danh.
+        sequenceService.stopOpenForContact(contactId, CrmSequenceCloseReason.CONTACT_ERASED, now);
 
         // Phase B: tên trung tâm và lý do mất deal là bản sao của dữ liệu khách. Deal chỉ mang chữ tự do (lost_note); account
         // chỉ bị ẩn danh khi không còn người liên hệ nào khác (tên trung tâm của một tổ chức nhiều người không phải dữ liệu

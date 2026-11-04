@@ -66,11 +66,13 @@ public class CrmInboundService {
     private final CrmScoreService scoreService;
     private final InboundHtmlSanitizer sanitizer;
     private final CrmInboxService inboxService;
+    private final CrmSequenceService sequenceService;
     private final String replyDomain;
 
     public CrmInboundService(CrmContactService contactService, CrmContactRepository contactRepository,
                              CrmMessageRepository messageRepository, CrmEventRepository eventRepository,
                              CrmScoreService scoreService, InboundHtmlSanitizer sanitizer, CrmInboxService inboxService,
+                             CrmSequenceService sequenceService,
                              @Value("${app.crm.mail.reply-domain}") String replyDomain) {
         this.contactService = contactService;
         this.contactRepository = contactRepository;
@@ -79,6 +81,7 @@ public class CrmInboundService {
         this.scoreService = scoreService;
         this.sanitizer = sanitizer;
         this.inboxService = inboxService;
+        this.sequenceService = sequenceService;
         this.replyDomain = replyDomain.toLowerCase(Locale.ROOT);
     }
 
@@ -162,6 +165,8 @@ public class CrmInboundService {
             contactRepository.touchReply(contact.getId(), now, now);
             inboxService.onCustomerReply(contact, saved);
         }
+        // Chuỗi: thư thật dừng, thư tự động vắng mặt tạm dừng 5 ngày làm việc (Phase 7a).
+        sequenceService.onCustomerReply(contact.getId(), auto, now);
         scoreService.recompute(contact.getId());
 
         // Chỉ lưu dấu vết tối thiểu: payload gốc chứa địa chỉ email người gửi/nhận (dữ liệu cá nhân).

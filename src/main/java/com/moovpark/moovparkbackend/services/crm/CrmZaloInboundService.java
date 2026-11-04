@@ -48,6 +48,7 @@ public class CrmZaloInboundService {
     private final CrmEventRepository eventRepository;
     private final CrmInboxService inboxService;
     private final CrmScoreService scoreService;
+    private final CrmSequenceService sequenceService;
 
     @Transactional
     public Outcome handle(JsonNode event) {
@@ -79,6 +80,8 @@ public class CrmZaloInboundService {
                 .providerId(msgId).sentAt(at).build());
         contactRepository.touchReply(contact.getId(), at, now);
         inboxService.onCustomerReply(contact, saved);
+        // Tin Zalo cũng là khách trả lời: dừng mọi chuỗi đang mở (ưu tiên account nếu có).
+        sequenceService.onCustomerReply(contact.getId(), false, at);
         scoreService.recompute(contact.getId());
         // Chỉ ghi dấu vết tối thiểu: không lưu nội dung tin hay id người dùng.
         eventRepository.save(CrmEvent.builder().svixId(eventKey).type("zalo.user_send_text").messageId(saved.getId())

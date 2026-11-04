@@ -85,6 +85,15 @@ public class CrmAuditService {
     public static final String QUOTE_EXPIRED = "QUOTE_EXPIRED";
     public static final String DISCOUNT_POLICY_CHANGED = "DISCOUNT_POLICY_CHANGED";
 
+    /** Phase 7a: vòng đời chuỗi và lượt đăng ký. */
+    public static final String SEQUENCE_CREATED = "SEQUENCE_CREATED";
+    public static final String SEQUENCE_UPDATED = "SEQUENCE_UPDATED";
+    public static final String SEQUENCE_ARCHIVED = "SEQUENCE_ARCHIVED";
+    public static final String SEQUENCE_ENROLLED = "SEQUENCE_ENROLLED";
+    public static final String SEQUENCE_PAUSED = "SEQUENCE_PAUSED";
+    public static final String SEQUENCE_RESUMED = "SEQUENCE_RESUMED";
+    public static final String SEQUENCE_STOPPED = "SEQUENCE_STOPPED";
+
     private final CrmAuditEventRepository repository;
     private final ObjectMapper objectMapper;
 

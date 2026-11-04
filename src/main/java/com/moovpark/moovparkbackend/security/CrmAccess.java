@@ -56,6 +56,11 @@ public final class CrmAccess {
         return user.isEnabled() && (has(user, UserRole.SYSTEM_SALES) || has(user, UserRole.SYSTEM_ADMIN));
     }
 
+    /** Phase 7a: marketing soạn chuỗi nhưng KHÔNG đăng ký khách; sales và admin đăng ký. */
+    public static boolean canEnrollSequence(User user) {
+        return has(user, UserRole.SYSTEM_ADMIN) || has(user, UserRole.SYSTEM_SALES);
+    }
+
     private static boolean has(User user, UserRole role) {
         return user.getRoles() != null && user.getRoles().contains(role);
     }

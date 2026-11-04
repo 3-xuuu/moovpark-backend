@@ -23,6 +23,7 @@ import com.moovpark.moovparkbackend.models.CrmStageEvent;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
 import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceCloseReason;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
@@ -78,6 +79,7 @@ public class CrmContactService {
     private final CrmSubdivisions subdivisions;
     private final CrmAssignmentService assignmentService;
     private final CrmSlaService slaService;
+    private final CrmSequenceService sequenceService;
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
@@ -559,6 +561,8 @@ public class CrmContactService {
         require(id); // 404 nếu không có
         LocalDateTime now = LocalDateTime.now();
         contactRepository.markUnsubscribed(id, now);
+        // Huỷ đăng ký là chặn cứng: dừng chuỗi ngay, không chờ runner tick.
+        sequenceService.stopOpenForContact(id, CrmSequenceCloseReason.UNSUBSCRIBED, now);
         // Ghi cả vào thư chiến dịch để số liệu huỷ đúng chiến dịch, không tính cho mọi chiến dịch khách từng nhận.
         if (campaignId != null) {
             messageRepository.markUnsubscribedInCampaign(id, campaignId, now);

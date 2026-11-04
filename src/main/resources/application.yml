@@ -196,6 +196,13 @@ app:
       # Job chuyển báo giá đã gửi quá hạn sang EXPIRED. Tắt bằng APP_CRM_QUOTES_EXPIRY_ENABLED=false.
       expiry-enabled: ${APP_CRM_QUOTES_EXPIRY_ENABLED:true}
       expiry-cron: "${APP_CRM_QUOTES_EXPIRY_CRON:0 15 1 * * *}"
+    # Phase 7a: chuỗi chăm sóc bước MANUAL. TAT mac dinh; bat bang APP_CRM_SEQUENCE_ENABLED=true.
+    # Runner quet 60 giay/lan. auto-email co dinh false o 7a (7b moi bat).
+    sequence:
+      enabled: ${APP_CRM_SEQUENCE_ENABLED:false}
+      auto-email: false
+      delay-ms: ${APP_CRM_SEQUENCE_DELAY_MS:60000}
+      initial-delay-ms: ${APP_CRM_SEQUENCE_INITIAL_DELAY_MS:60000}
     # Mui gio nghiep vu: "hom nay", gio lam viec va moc warm-up tinh theo mui gio nay (khong theo may chu).
     zone: ${APP_CRM_ZONE:Asia/Ho_Chi_Minh}
     workday:

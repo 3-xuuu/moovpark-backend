@@ -48,6 +48,7 @@ public class CrmMetaService {
     private final StaffTerritoryRepository territoryRepository;
     private final CrmLeadConfig leadConfig;
     private final CrmViewerZone viewerZone;
+    private final CrmSequenceConfig sequenceConfig;
     @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
     private boolean zaloEnabled;
 
@@ -99,13 +100,16 @@ public class CrmMetaService {
         f.put("zalo", zaloEnabled);
         // Phase 6: đủ 6 endpoint pipeline/funnel/activity/campaigns/response-time/lost-reasons.
         f.put("reports", true);
+        // Phase 7a: chuỗi MANUAL. sequenceAutoEmail luôn false ở 7a; web ẩn phần tự động gửi.
+        f.put("sequences", sequenceConfig.enabled());
+        f.put("sequenceAutoEmail", sequenceConfig.autoEmail());
         // Chưa có: bật khi phase tương ứng xong.
         // Phase 2: Hôm nay, log nhanh, Hộp thư, soạn thư (hoàn tác, hẹn giờ, trả lời trong luồng).
         for (String ready : List.of("today", "quickLog", "inbox", "composer")) {
             f.put(ready, true);
         }
         for (String later : List.of("contactRecord", "pipelineV2",
-                "contactsTableV2", "templatesV2", "campaignsV2", "sequences", "export")) {
+                "contactsTableV2", "templatesV2", "campaignsV2", "export")) {
             f.put(later, false);
         }
         return f;

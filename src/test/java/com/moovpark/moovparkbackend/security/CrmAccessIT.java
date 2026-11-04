@@ -22,6 +22,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -221,6 +223,67 @@ class CrmAccessIT extends RoleAuditTestSupport {
         mockMvc.perform(json(post("/api/admin/crm/campaigns/drafts"), draftAdmin)
                         .header("Authorization", bearer(admin())))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("Sequence 7a: 3 role CRM vào route; marketing không enroll; cờ tắt trả 400 CRM_SEQUENCE_DISABLED")
+    void sequenceRoutesFollowRoleAndFlag() throws Exception {
+        String create = "{\"name\":\"Access\",\"steps\":[{\"title\":\"Gọi\",\"channel\":\"CALL\",\"delayWorkingDays\":0}]}";
+
+        // Mặc định sequence TẮT: cả 3 role CRM đều tới service và nhận đúng mã lỗi, không phải 403.
+        for (User u : new User[]{admin(), sysSales(), sysMarketing()}) {
+            mockMvc.perform(get("/api/admin/crm/sequences").header("Authorization", bearer(u)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+            mockMvc.perform(json(post("/api/admin/crm/sequences"), create).header("Authorization", bearer(u)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+        }
+
+        // Enroll chỉ sales/admin: marketing bị chặn ở cổng quyền trước khi service kiểm cờ.
+        String enroll = "{\"contactIds\":[1]}";
+        mockMvc.perform(json(post("/api/admin/crm/sequences/1/enroll"), enroll)
+                        .header("Authorization", bearer(sysMarketing())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/admin/crm/sequences/1/enroll"), enroll)
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+
+        // Mọi route còn lại đi qua requireEnabled trước khi đọc id: cờ tắt thì 400, không phải 404.
+        String update = "{\"expectedVersion\":1,\"name\":\"Access\"}";
+        mockMvc.perform(get("/api/admin/crm/sequences/1").header("Authorization", bearer(sysSales())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+        mockMvc.perform(json(put("/api/admin/crm/sequences/1"), update)
+                        .header("Authorization", bearer(sysSales())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+        for (String path : new String[]{"/api/admin/crm/sequences/1/archive", "/api/admin/crm/sequences/1/duplicate"}) {
+            mockMvc.perform(post(path).header("Authorization", bearer(sysSales())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+        }
+        mockMvc.perform(get("/api/admin/crm/sequences/1/enrollments").header("Authorization", bearer(sysSales())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+        mockMvc.perform(get("/api/admin/crm/sequences/1/stats").header("Authorization", bearer(sysSales())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+        for (String action : new String[]{"pause", "resume", "stop"}) {
+            mockMvc.perform(post("/api/admin/crm/sequences/enrollments/1/" + action)
+                            .header("Authorization", bearer(sysMarketing())))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post("/api/admin/crm/sequences/enrollments/1/" + action)
+                            .header("Authorization", bearer(sysSales())))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("CRM_SEQUENCE_DISABLED"));
+        }
+
+        User outsider = user("seq-outsider", UserRole.SYSTEM_ACCOUNTANT);
+        mockMvc.perform(get("/api/admin/crm/sequences").header("Authorization", bearer(outsider)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/crm/sequences")).andExpect(status().isUnauthorized());
     }
 
     private MockHttpServletRequestBuilder postOrGet(String path) {

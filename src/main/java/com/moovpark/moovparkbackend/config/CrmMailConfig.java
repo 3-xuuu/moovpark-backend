@@ -63,6 +63,23 @@ public class CrmMailConfig {
     }
 
     /**
+     * Executor riêng cho runner chuỗi (Phase 7). Tách khỏi nhận lead và gửi thư: runner giữ transaction ngắn nhưng có
+     * thể chạy 100 lượt mỗi tick; xếp sau outbox sẽ làm việc của sales trễ.
+     */
+    @Bean(name = "crmSequenceExecutor")
+    public TaskExecutor crmSequenceExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(1);
+        executor.setThreadNamePrefix("crm-seq-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * Đồng hồ nghiệp vụ CRM: mọi "hôm nay"/năm của báo giá tính theo {@code app.crm.zone}, không theo múi giờ máy chủ.
      * Job chạy 01:15 VN không được coi là hôm trước chỉ vì server đang UTC.
      */

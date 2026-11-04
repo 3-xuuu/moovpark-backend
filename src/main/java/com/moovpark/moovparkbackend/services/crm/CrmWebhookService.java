@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.CrmEvent;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.CrmMessageClick;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
+import com.moovpark.moovparkbackend.models.enums.CrmSequenceCloseReason;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageClickRepository;
@@ -58,6 +59,7 @@ public class CrmWebhookService {
     private final CrmScoreService scoreService;
     private final CrmInboundService inboundService;
     private final MailGateway mailGateway;
+    private final CrmSequenceService sequenceService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate tx;
 
@@ -65,6 +67,7 @@ public class CrmWebhookService {
                              CrmEventRepository eventRepository, CrmMessageClickRepository clickRepository,
                              CrmScoreService scoreService,
                              CrmInboundService inboundService, MailGateway mailGateway,
+                             CrmSequenceService sequenceService,
                              ObjectMapper objectMapper, PlatformTransactionManager transactionManager) {
         this.messageRepository = messageRepository;
         this.contactRepository = contactRepository;
@@ -73,6 +76,7 @@ public class CrmWebhookService {
         this.scoreService = scoreService;
         this.inboundService = inboundService;
         this.mailGateway = mailGateway;
+        this.sequenceService = sequenceService;
         this.objectMapper = objectMapper;
         this.tx = new TransactionTemplate(transactionManager);
     }
@@ -182,6 +186,7 @@ public class CrmWebhookService {
                 // Chỉ bounce vĩnh viễn (hộp thư không tồn tại) mới chặn khách; hộp thư đầy tạm thời thì không.
                 if (BOUNCE_PERMANENT.equals(bounceType)) {
                     contactRepository.markBounced(contactId, occurredAt);
+                    sequenceService.stopOpenForContact(contactId, CrmSequenceCloseReason.BOUNCED, occurredAt);
                 }
             }
             case "email.suppressed" -> {
@@ -190,10 +195,12 @@ public class CrmWebhookService {
                 messageRepository.markBounced(messageId, "Suppressed", null, CrmDeliveryReasonClassifier.SUPPRESSED,
                         "Địa chỉ nằm trong danh sách chặn của nhà cung cấp gửi thư", occurredAt);
                 contactRepository.markBounced(contactId, occurredAt);
+                sequenceService.stopOpenForContact(contactId, CrmSequenceCloseReason.BOUNCED, occurredAt);
             }
             case "email.complained" -> {
                 messageRepository.markComplained(messageId, occurredAt);
                 contactRepository.markComplained(contactId, occurredAt);
+                sequenceService.stopOpenForContact(contactId, CrmSequenceCloseReason.COMPLAINED, occurredAt);
             }
             case "email.failed" -> {
                 // Trước đây thư lỗi mất luôn lý do. Resend báo lý do ở data.failed.reason (ví dụ reached_daily_quota).

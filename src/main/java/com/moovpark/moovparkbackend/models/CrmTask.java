@@ -54,6 +54,10 @@ public class CrmTask {
     @Column(name = "source_message_id")
     private Integer sourceMessageId;
 
+    /** Lượt chuỗi đã tạo việc này (Phase 7a); null với việc ngoài chuỗi. */
+    @Column(name = "sequence_enrollment_id")
+    private Long sequenceEnrollmentId;
+
     @Column(name = "completed_by_user_id")
     private Integer completedByUserId;
 
