@@ -134,7 +134,9 @@ public final class CrmResponses {
             /** Số revision hiện tại; client gửi lại khi update. */
             Integer revision,
             /** Số liệu dùng mẫu, tính sẵn cho từng dòng để web không N+1. */
-            TemplateStats stats) {}
+            TemplateStats stats,
+            /** Khối của khung BLOCKS; null với khung khác. */
+            java.util.List<com.moovpark.moovparkbackend.services.crm.CrmBlocks.Block> blocks) {}
 
     /** Một biến dùng được trong mẫu thư, cho chip biến ở trình soạn. */
     public record TemplateVariable(String name, String group, String description, String example, boolean required) {}

@@ -141,7 +141,18 @@ public final class CrmRequests {
             @Size(max = 80) String ctaLabel,
             @Size(max = 500) String ctaUrl,
             /** Revision client đang thấy; null = client cũ, không kiểm tra xung đột. */
-            @Min(0) Integer expectedRevision) {
+            @Min(0) Integer expectedRevision,
+            /** Khối của khung BLOCKS (chỉ mẫu chiến dịch); null với khung khác. Được kiểm bởi {@code CrmBlocks.validate}. */
+            java.util.List<com.moovpark.moovparkbackend.services.crm.CrmBlocks.Block> blocks) {
+
+        /** Dạng 13 tham số có trước khối; giữ để code/test cũ không phải sửa. */
+        public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
+                            com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale,
+                            String groupKey, String preheader, String heroImageUrl, String heroAlt,
+                            String ctaLabel, String ctaUrl, Integer expectedRevision) {
+            this(name, kind, subject, bodyMarkdown, layout, locale, groupKey, preheader, heroImageUrl, heroAlt,
+                    ctaLabel, ctaUrl, expectedRevision, null);
+        }
 
         /** Dạng 12 tham số có trước revision; giữ để code/test cũ không phải sửa. */
         public SaveTemplate(String name, CrmTemplateKind kind, String subject, String bodyMarkdown,
@@ -149,7 +160,7 @@ public final class CrmRequests {
                             String groupKey, String preheader, String heroImageUrl, String heroAlt,
                             String ctaLabel, String ctaUrl) {
             this(name, kind, subject, bodyMarkdown, layout, locale, groupKey, preheader, heroImageUrl, heroAlt,
-                    ctaLabel, ctaUrl, null);
+                    ctaLabel, ctaUrl, null, null);
         }
 
         /** Dạng 4 tham số có trước khi mẫu thư có khung thương hiệu: các trường khung để trống. */
@@ -175,16 +186,25 @@ public final class CrmRequests {
              * Loại mẫu đang soạn. Chỉ CAMPAIGN có chân thư huỷ đăng ký; thư 1-1 gửi đi không có, nên xem trước 1-1 cũng không
              * được hiện. Null (client cũ) = CAMPAIGN, đúng hành vi trước đây.
              */
-            CrmTemplateKind kind) {
+            CrmTemplateKind kind,
+            /** Khối đang soạn khi {@code layout == BLOCKS}; xem trước dựng từ đây chứ không từ {@code bodyMarkdown}. */
+            java.util.List<com.moovpark.moovparkbackend.services.crm.CrmBlocks.Block> blocks) {
+
+        public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId,
+                               com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale,
+                               String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl,
+                               CrmTemplateKind kind) {
+            this(subject, bodyMarkdown, contactId, layout, locale, preheader, heroImageUrl, heroAlt, ctaLabel, ctaUrl, kind, null);
+        }
 
         public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId,
                                com.moovpark.moovparkbackend.models.enums.CrmTemplateLayout layout, String locale,
                                String preheader, String heroImageUrl, String heroAlt, String ctaLabel, String ctaUrl) {
-            this(subject, bodyMarkdown, contactId, layout, locale, preheader, heroImageUrl, heroAlt, ctaLabel, ctaUrl, null);
+            this(subject, bodyMarkdown, contactId, layout, locale, preheader, heroImageUrl, heroAlt, ctaLabel, ctaUrl, null, null);
         }
 
         public PreviewTemplate(String subject, String bodyMarkdown, Integer contactId) {
-            this(subject, bodyMarkdown, contactId, null, null, null, null, null, null, null, null);
+            this(subject, bodyMarkdown, contactId, null, null, null, null, null, null, null, null, null);
         }
     }
 

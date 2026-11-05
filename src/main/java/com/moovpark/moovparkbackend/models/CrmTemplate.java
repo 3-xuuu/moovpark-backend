@@ -63,6 +63,10 @@ public class CrmTemplate {
     @Nationalized
     @Column(name = "cta_label", length = 80)
     private String ctaLabel;
+    /** JSON danh sách khối của khung BLOCKS; null với LETTER/NEWSLETTER. Đọc qua {@code CrmBlocks.parse}. */
+    @Column(columnDefinition = "TEXT")
+    private String blocks;
+
     @Column(name = "cta_url", length = 500)
     private String ctaUrl;
     @Column(name = "created_by_user_id", nullable = false)
