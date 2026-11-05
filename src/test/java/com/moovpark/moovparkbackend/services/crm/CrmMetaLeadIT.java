@@ -489,12 +489,13 @@ class CrmMetaLeadIT extends CrmScopeTestSupport {
     }
 
     @Test
-    @DisplayName("Lỗi Graph cũ bị xoá khi lead kế tiếp xử lý thành công")
-    void successfulLeadClearsLastError() {
+    @DisplayName("Lỗi Graph cũ vẫn giữ lastError; lead thành công cập nhật lastSuccessAt")
+    void successfulLeadKeepsLastErrorButRecordsSuccess() {
         String badLeadgen = leadgen();
         when(meta.fetchLead(eq(badLeadgen), eq(PAGE_TOKEN))).thenThrow(new IllegalStateException("Meta API error"));
         assertThrows(IllegalStateException.class, () -> metaLeadService.handle(PAGE_ID, badLeadgen));
-        assertNotNull(metaLeadService.status().lastError());
+        String error = metaLeadService.status().lastError();
+        assertNotNull(error);
 
         String email = "meta-clear-" + uid8() + "@example.com";
         String goodLeadgen = leadgen();
@@ -505,7 +506,35 @@ class CrmMetaLeadIT extends CrmScopeTestSupport {
                 ],"form_id":"F-CLEAR"}
                 """.formatted(email)));
 
-        assertNull(metaLeadService.status().lastError());
-        assertNull(metaLeadService.status().lastErrorAt());
+        var status = metaLeadService.status();
+        assertEquals(error, status.lastError(), "giữ lỗi cũ để admin biết đã từng lỗi");
+        assertNotNull(status.lastSuccessAt());
+    }
+
+    @Test
+    @DisplayName("Key tiếng Việt có dấu: Số điện thoại/Họ tên/Ngày sinh/Địa chỉ bị redact")
+    void vietnameseSensitiveKeysAreRedacted() {
+        String email = "meta-vn-note-" + uid8() + "@example.com";
+        String leadgen = leadgen();
+        String json = """
+                {"field_data":[
+                  {"name":"email","values":["%s"]},
+                  {"name":"Số điện thoại","values":["0908888777"]},
+                  {"name":"Họ tên","values":["Nguyễn Văn Bí"]},
+                  {"name":"Ngày sinh","values":["01/01/1990"]},
+                  {"name":"Địa chỉ","values":["12 Lê Lợi"]},
+                  {"name":"Chương trình","values":["Piano cho bé"]}
+                ],"form_id":"F-VN"}
+                """.formatted(email);
+
+        assertEquals(CrmMetaLeadService.Outcome.APPLIED, handle(leadgen, json));
+
+        CrmContact c = contacts.findByEmail(email).orElseThrow();
+        assertFalse(c.getSourceNote().contains("0908888777"), c.getSourceNote());
+        assertFalse(c.getSourceNote().contains("Nguyễn Văn Bí"), c.getSourceNote());
+        assertFalse(c.getSourceNote().contains("01/01/1990"), c.getSourceNote());
+        assertFalse(c.getSourceNote().contains("12 Lê Lợi"), c.getSourceNote());
+        assertTrue(c.getSourceNote().contains("Chương trình: Piano cho bé"), c.getSourceNote());
+        assertTrue(c.getSourceNote().contains("[đã ẩn]"), c.getSourceNote());
     }
 }

@@ -25,4 +25,15 @@ class MetaGraphClientTokenTest {
         assertFalse(safe.contains(encoded), safe);
         assertTrue(safe.contains("access_token=***"), safe);
     }
+
+    @Test
+    @DisplayName("Lược page ID khỏi URL lỗi subscribe")
+    void redactsPageId() {
+        String pageId = "900000000000123";
+        String safe = MetaGraphClient.redactPageId(
+                "POST https://graph.facebook.com/v21.0/" + pageId + "/subscribed_apps", pageId);
+
+        assertFalse(safe.contains(pageId), safe);
+        assertTrue(safe.contains("9000****0123"), safe);
+    }
 }

@@ -186,8 +186,10 @@ public class MetaGraphClient {
         try {
             restTemplate.exchange(url, HttpMethod.POST, null, JsonNode.class);
         } catch (RuntimeException e) {
-            // RestTemplate thường nhét cả URL (kèm access_token) vào message. Không ném cause để stack trace không lộ token.
-            throw new IllegalStateException("Meta subscribe page failed: " + redactToken(e.getMessage(), pageToken));
+            // RestTemplate thường nhét cả URL (kèm access_token + page id) vào message. Không ném cause để stack trace
+            // không lộ token/page id.
+            String safe = redactPageId(redactToken(e.getMessage(), pageToken), pageId);
+            throw new IllegalStateException("Meta subscribe page failed: " + safe);
         }
         log.info("Meta: subscribed page {} fields={}", pageId, fields);
     }
@@ -202,7 +204,8 @@ public class MetaGraphClient {
             restTemplate.exchange(url, HttpMethod.DELETE, null, JsonNode.class);
             log.info("Meta: unsubscribed page {}", pageId);
         } catch (Exception e) {
-            log.warn("Meta: unsubscribe page {} thất bại: {}", pageId, redactToken(e.getMessage(), pageToken));
+            log.warn("Meta: unsubscribe page {} thất bại: {}", pageId,
+                    redactPageId(redactToken(e.getMessage(), pageToken), pageId));
         }
     }
 
@@ -286,6 +289,15 @@ public class MetaGraphClient {
             safe = safe.replace(URLEncoder.encode(token, StandardCharsets.UTF_8), "***");
         }
         return safe.replaceAll("(?i)(access_token=)[^&\\s\"']+", "$1***");
+    }
+
+    /** Page ID không phải bí mật cấp App nhưng không cần lộ nguyên trong log/response lỗi. */
+    static String redactPageId(String message, String pageId) {
+        String safe = message == null ? "" : message;
+        if (pageId == null || pageId.isBlank()) return safe;
+        String masked = pageId.length() <= 8 ? "****"
+                : pageId.substring(0, 4) + "****" + pageId.substring(pageId.length() - 4);
+        return safe.replace(pageId, masked);
     }
 
     /**

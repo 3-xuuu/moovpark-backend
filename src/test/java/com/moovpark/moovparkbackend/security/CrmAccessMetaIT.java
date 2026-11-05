@@ -120,8 +120,11 @@ class CrmAccessMetaIT extends RoleAuditTestSupport {
         assertEquals(400, response.getStatus());
         assertFalse(body.contains(PAGE_TOKEN), body);
         assertFalse(body.contains(encoded), body);
-        assertFalse(metaLeadService.status().lastError().contains(PAGE_TOKEN));
-        assertFalse(metaLeadService.status().lastError().contains(encoded));
+        assertFalse(body.contains(PAGE_ID), body);
+        String lastError = metaLeadService.status().lastError();
+        assertFalse(lastError.contains(PAGE_TOKEN), lastError);
+        assertFalse(lastError.contains(encoded), lastError);
+        assertFalse(lastError.contains(PAGE_ID), lastError);
     }
 
     @Test

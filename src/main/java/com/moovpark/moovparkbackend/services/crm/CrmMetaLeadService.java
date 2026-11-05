@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -77,6 +78,12 @@ public class CrmMetaLeadService {
             "(?i)(e.?mail|phone|mobile|sdt|so.?dien.?thoai|dien.?thoai|address|dia.?chi|cccd|cmnd|can.?cuoc|"
                     + "passport|ho.?chieu|birth|dob|ngay.?sinh|sinh.?nhat|bank|tai.?khoan|ho.?ten|full.?name|"
                     + "first.?name|last.?name|contact.?name)");
+    /**
+     * Free-text câu hỏi tự do vẫn có thể chứa email/SĐT dù tên câu hỏi vô hại. Lược cả value khớp dạng này;
+     * không cố đoán tên/địa chỉ vì sẽ làm mất câu trả lời hợp lệ.
+     */
+    private static final Pattern EMAIL_VALUE = Pattern.compile("(?i)[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}");
+    private static final Pattern PHONE_VALUE = Pattern.compile("(?<!\\d)(?:\\+?\\d[\\d\\s.-]{7,}\\d)(?!\\d)");
 
     private final MetaGraphClient meta;
     private final CrmProperties properties;
@@ -95,16 +102,20 @@ public class CrmMetaLeadService {
     /** Lỗi gần nhất chỉ giữ trong bộ nhớ: đủ cho màn trạng thái vận hành, không ghi PII/token xuống DB. */
     private volatile String lastError;
     private volatile LocalDateTime lastErrorAt;
+    /** Lần xử lý lead/subscribe thành công gần nhất. Giữ lastError cũ để admin biết đã từng lỗi gì. */
+    private volatile LocalDateTime lastSuccessAt;
 
     public enum Outcome { APPLIED, DUPLICATE, IGNORED }
 
     /**
      * @param lastLeadAt       lần nhận lead Meta gần nhất (chỉ lead đã áp dụng, không tính bản ghi trùng/bỏ qua)
      * @param leads24h         số lead Meta đã áp dụng trong 24 giờ
-     * @param lastError        lỗi gần nhất đã lược token, null nếu chưa lỗi từ lúc khởi động
+     * @param lastError        lỗi gần nhất đã lược token + page ID, null nếu chưa lỗi từ lúc khởi động
+     * @param lastSuccessAt    lần xử lý thành công gần nhất; null nếu chưa thành công từ lúc khởi động
      */
     public record Status(boolean enabled, boolean configured, String pageIdMasked, LocalDateTime lastLeadAt,
-                         Integer lastLeadContactId, long leads24h, String lastError, LocalDateTime lastErrorAt) {
+                         Integer lastLeadContactId, long leads24h, String lastError, LocalDateTime lastErrorAt,
+                         LocalDateTime lastSuccessAt) {
     }
 
     public boolean enabled() {
@@ -156,7 +167,7 @@ public class CrmMetaLeadService {
             throw new BusinessException("CRM_META_SUBSCRIBE_FAILED",
                     "Không đăng ký được webhook Meta cho page " + maskPageId(pageId()) + ". Kiểm tra quyền/token rồi thử lại");
         }
-        clearError();
+        markSuccess();
         auditService.record(CrmAuditService.META_PAGE_SUBSCRIBED, actorUserId, null, null,
                 Map.of("pageId", maskPageId(pageId()), "fields", "leadgen"));
         return status();
@@ -172,7 +183,7 @@ public class CrmMetaLeadService {
         }
         long leads24h = eventRepository.countByTypeAndOccurredAtAfter(EVENT_TYPE, LocalDateTime.now().minusHours(24));
         return new Status(enabled(), configured(), maskPageId(pageId()), lastLeadAt, lastContactId, leads24h,
-                lastError, lastErrorAt);
+                sanitizePageId(lastError), lastErrorAt, lastSuccessAt);
     }
 
     public boolean configured() {
@@ -248,7 +259,7 @@ public class CrmMetaLeadService {
         boolean routedNow = routingService.routeNew(contact);
         notify(contact, leadgenId, created, routedNow);
         saveEvent(eventKey, contact.getId(), leadgenId, parsed, EVENT_TYPE);
-        clearError();
+        markSuccess();
 
         log.info("Meta lead: nhận leadgen {} thành khách {} (nguồn META_LEAD, tạo mới={})",
                 leadgenId, contact.getId(), created);
@@ -328,7 +339,7 @@ public class CrmMetaLeadService {
                 case "email", "email_address" -> email = value;
                 case "country", "country_code", "country_name" -> country = value;
                 case "province", "state", "city" -> province = value;
-                default -> extras.add(key + ": " + redactField(lower, value));
+                default -> extras.add(key + ": " + redactField(key, value));
             }
         }
         String name = fullName;
@@ -338,9 +349,25 @@ public class CrmMetaLeadService {
                 lead.path("ad_id").asText(null), lead.path("platform").asText(null), extras);
     }
 
-    /** Giá trị câu hỏi có khoá nhạy cảm không lưu thô vào note; chỉ giữ tên câu hỏi. */
-    private static String redactField(String lowerKey, String value) {
-        return SENSITIVE_FIELD.matcher(lowerKey).find() ? "[đã ẩn]" : value;
+    /**
+     * Giá trị câu hỏi có khoá nhạy cảm không lưu thô vào note; chỉ giữ tên câu hỏi. Khoá tiếng Việt được bỏ dấu
+     * (NFD + {@code đ→d}) trước khi so, nếu không "Số điện thoại"/"Họ tên" sẽ lọt qua regex ASCII.
+     */
+    private static String redactField(String key, String value) {
+        String normalized = normalizeKey(key);
+        if (SENSITIVE_FIELD.matcher(normalized).find()
+                || EMAIL_VALUE.matcher(value).find()
+                || PHONE_VALUE.matcher(value).find()) {
+            return "[đã ẩn]";
+        }
+        return value;
+    }
+
+    static String normalizeKey(String key) {
+        if (key == null) return "";
+        String lower = key.toLowerCase(Locale.ROOT);
+        String ascii = Normalizer.normalize(lower, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return ascii.replace('đ', 'd');
     }
 
     private static String values(JsonNode field) {
@@ -437,14 +464,23 @@ public class CrmMetaLeadService {
         }
         // Query access_token có thể bị URL-encode khác kiểu trên: lược cả tham số, không chỉ đúng chuỗi token.
         message = message.replaceAll("(?i)(access_token=)[^&\\s\"']+", "$1***");
+        message = sanitizePageId(message);
         lastError = message.length() <= MAX_ERROR ? message : message.substring(0, MAX_ERROR);
         lastErrorAt = LocalDateTime.now();
         log.warn("Meta lead: lỗi xử lý page {}: {}", maskPageId(pageId()), lastError);
     }
 
-    private void clearError() {
-        lastError = null;
-        lastErrorAt = null;
+    private void markSuccess() {
+        lastSuccessAt = LocalDateTime.now();
+    }
+
+    /** Không để status trả nguyên page ID khi exception Graph chứa URL/path. */
+    private String sanitizePageId(String message) {
+        String configured = pageId();
+        if (message == null || configured == null || configured.isBlank()) {
+            return message;
+        }
+        return message.replace(configured, maskPageId(configured));
     }
 
     private String pageId() {
