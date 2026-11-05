@@ -49,7 +49,8 @@ public class CrmAssignmentJob {
         dispatch(expiryRunning, EXPIRY_LOCK_KEY, "expiry", this::processExpired);
     }
 
-    @Scheduled(cron = "${app.crm.leads.stale-cron:0 5 * * * *}")
+    // zone: cùng múi giờ CRM với các job cron khác; thiếu thì cron chạy theo giờ máy chủ.
+    @Scheduled(cron = "${app.crm.leads.stale-cron:0 5 * * * *}", zone = "${app.crm.zone:Asia/Ho_Chi_Minh}")
     public void stale() {
         dispatch(staleRunning, STALE_LOCK_KEY, "stale", this::processStale);
     }

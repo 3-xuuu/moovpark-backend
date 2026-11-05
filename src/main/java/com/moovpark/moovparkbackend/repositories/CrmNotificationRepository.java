@@ -39,5 +39,10 @@ public interface CrmNotificationRepository extends JpaRepository<CrmNotification
     @Query("UPDATE CrmNotification n SET n.emailedAt = :now WHERE n.id = :id AND n.emailedAt IS NULL")
     int claimEmail(@Param("id") Long id, @Param("now") LocalDateTime now);
 
+    /** Đánh dấu email đã hoãn. Điều kiện chống ghi đè: thông báo đã gửi hoặc đã hoãn thì giữ nguyên. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE CrmNotification n SET n.emailDeferredAt = :now WHERE n.id = :id AND n.emailedAt IS NULL AND n.emailDeferredAt IS NULL")
+    int markDeferred(@Param("id") Long id, @Param("now") LocalDateTime now);
+
     List<CrmNotification> findByDedupeKey(String dedupeKey);
 }

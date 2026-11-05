@@ -52,6 +52,10 @@ public class CrmUserSettings {
     @Column(name = "away_until")
     private LocalDateTime awayUntil;
 
+    /** Giờ nhận tóm tắt sáng theo giờ địa phương của người dùng; null = 08:00. */
+    @Column(name = "digest_at")
+    private java.time.LocalTime digestAt;
+
     @Column(name = "notification_prefs", columnDefinition = "TEXT")
     private String notificationPrefs;
 
