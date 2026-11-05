@@ -33,6 +33,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * khách CRM chính là các trung tâm, không để trung tâm tự đọc; (2) MKT không đổi giai đoạn bán, sales không soạn
  * template hay chạy đồng bộ; (3) webhook Resend không ký thì bị từ chối dù không cần đăng nhập.</p>
  */
+// Mặc định sản xuất của sequence đã BẬT (application.yml); test này kiểm đường "cờ tắt" nên ghim tắt tại đây.
+// WHY ghim thay vì bỏ test: ma trận quyền ở trạng thái tắt (400 CRM_SEQUENCE_DISABLED thay vì 403) vẫn phải đúng khi vận hành tắt cờ.
+@org.springframework.test.context.TestPropertySource(properties = {
+        "app.crm.sequence.enabled=false", "app.crm.sequence.auto-email-enabled=false"})
 class CrmAccessIT extends RoleAuditTestSupport {
 
     @Autowired CrmContactService crmContactService;
@@ -230,7 +234,7 @@ class CrmAccessIT extends RoleAuditTestSupport {
     void sequenceRoutesFollowRoleAndFlag() throws Exception {
         String create = "{\"name\":\"Access\",\"steps\":[{\"title\":\"Gọi\",\"channel\":\"CALL\",\"delayWorkingDays\":0}]}";
 
-        // Mặc định sequence TẮT: cả 3 role CRM đều tới service và nhận đúng mã lỗi, không phải 403.
+        // Cờ sequence TẮT (ghim ở đầu lớp): cả 3 role CRM đều tới service và nhận đúng mã lỗi, không phải 403.
         for (User u : new User[]{admin(), sysSales(), sysMarketing()}) {
             mockMvc.perform(get("/api/admin/crm/sequences").header("Authorization", bearer(u)))
                     .andExpect(status().isBadRequest())

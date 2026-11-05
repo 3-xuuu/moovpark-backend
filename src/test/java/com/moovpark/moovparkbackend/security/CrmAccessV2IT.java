@@ -145,7 +145,7 @@ class CrmAccessV2IT extends RoleAuditTestSupport {
         assertEquals(10, json.path("undoSeconds").asInt());
         assertEquals(5000, json.path("limits").path("maxCampaignRecipients").asInt());
         assertTrue(json.path("features").path("reveal").asBoolean());
-        assertFalse(json.path("features").path("sequences").asBoolean(), "tính năng của phase sau chưa bật");
+        assertTrue(json.path("features").path("sequences").asBoolean(), "sequence bật theo mặc định sản xuất (application.yml)");
         assertTrue(json.path("lostReasons").size() > 0 && json.path("callOutcomes").size() > 0);
 
         assertEquals(403, mockMvc.perform(get("/api/admin/crm/config").header("Authorization", bearer(user("center", UserRole.CENTER)))).andReturn().getResponse().getStatus());
