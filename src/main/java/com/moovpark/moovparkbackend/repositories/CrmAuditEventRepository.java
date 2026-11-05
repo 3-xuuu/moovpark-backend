@@ -12,6 +12,8 @@ public interface CrmAuditEventRepository extends JpaRepository<CrmAuditEvent, Lo
         org.springframework.data.jpa.repository.JpaSpecificationExecutor<CrmAuditEvent> {
 
     /** Số lần một người đã làm một thao tác từ mốc {@code since}: nền cho giới hạn mỗi ngày (reveal, export). */
+    boolean existsByContactIdAndActionAndCreatedAtGreaterThanEqual(Integer contactId, String action, LocalDateTime since);
+
     long countByActorUserIdAndActionAndCreatedAtGreaterThanEqual(Integer actorUserId, String action, LocalDateTime since);
 
     /** Lần gần nhất một thao tác xảy ra (ví dụ mở lại cầu dao). */

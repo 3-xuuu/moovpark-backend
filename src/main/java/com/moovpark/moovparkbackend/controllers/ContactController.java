@@ -37,7 +37,9 @@ public class ContactController {
             @NotBlank(message = "country is required") String country,
             String company,
             @NotBlank(message = "inquiryType is required") String inquiryType,
-            @NotBlank(message = "message is required") String message
+            @NotBlank(message = "message is required") String message,
+            /** Ô tuỳ chọn "tôi muốn nhận tin và ưu đãi" (không tick sẵn). Tick chỉ kích hoạt email xác nhận, chưa phải đồng ý. */
+            Boolean newsletterOptIn
     ) {}
 
     @Operation(summary = "[WEB] Submit contact inquiry form")
@@ -93,7 +95,7 @@ public class ContactController {
     private void saveToCrm(ContactRequest request) {
         try {
             crmInquiryService.recordWebInquiry(request.fullName(), request.email(), request.country(),
-                    request.company(), request.inquiryType(), request.message());
+                    request.company(), request.inquiryType(), request.message(), Boolean.TRUE.equals(request.newsletterOptIn()));
         } catch (Exception ex) {
             log.warn("Contact form saved to inbox but not to CRM: {}", ex.getClass().getSimpleName());
         }

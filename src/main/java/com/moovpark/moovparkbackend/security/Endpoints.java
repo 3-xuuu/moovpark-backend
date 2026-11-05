@@ -23,6 +23,8 @@ public class Endpoints {
             "/api/public/tenants/**",
             // Trang xác nhận huỷ đăng ký chiến dịch CRM (GET chỉ hiện nút, không huỷ). Xem CrmUnsubscribeController.
             "/api/public/crm/unsubscribe",
+            // Xác nhận đồng ý nhận bản tin (double opt-in): công khai, bảo mật bằng token HMAC trong link. Xem CrmConfirmController.
+            "/api/public/crm/confirm-newsletter",
             // Khách mở link báo giá Phase D. Bảo mật = token HMAC trong path, kiểm ở CrmQuoteService.
             "/api/crm/quotes/public/**",
             "/api/public/certificates/**", // tra cứu chứng chỉ theo mã (L4) — chỉ tên, khoá, ngày, trung tâm
@@ -109,6 +111,8 @@ public class Endpoints {
             "/api/public/webhooks/zalo",
             // Huỷ đăng ký chiến dịch CRM: công khai (khách bấm từ thư), bảo mật bằng token HMAC trong link.
             "/api/public/crm/unsubscribe",
+            // Xác nhận đồng ý nhận bản tin (double opt-in): công khai, bảo mật bằng token HMAC trong link. Xem CrmConfirmController.
+            "/api/public/crm/confirm-newsletter",
             // Khách chấp nhận/từ chối báo giá: công khai, bảo mật bằng token HMAC trong path.
             "/api/crm/quotes/public/**",
             "/api/auth/token",

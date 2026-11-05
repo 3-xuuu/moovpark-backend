@@ -547,6 +547,40 @@ public class CrmContactService {
         return toDetail(contactRepository.save(c));
     }
 
+    /** Kết quả xác nhận đồng ý từ link trong email. */
+    public enum OptInOutcome { CONFIRMED, ALREADY, NOT_ELIGIBLE }
+
+    /** Căn cứ ghi vào hồ sơ khi khách xác nhận: ô tuỳ chọn trên form + bấm link trong email gửi tới chính địa chỉ đó. */
+    static final String FORM_OPT_IN_BASIS = "Khách tick ô nhận bản tin ở form liên hệ web và xác nhận bằng link gửi tới email của họ (double opt-in)";
+
+    /**
+     * Khách bấm link xác nhận trong email (đường duy nhất biến ô tick trên form thành đồng ý thật).
+     *
+     * <p>WHY phải xác nhận qua email mà không ghi đồng ý ngay khi tick: form công khai không xác minh được người điền là chủ
+     * email. Nếu tick là đủ thì ai cũng đăng ký bản tin cho email người khác. Bấm được link trong thư gửi tới địa chỉ đó mới
+     * chứng minh người bấm kiểm soát hộp thư (đòi hỏi của EU/UK GDPR và thông lệ cho thư quảng cáo).</p>
+     *
+     * <p>Chỉ nâng từ NOT_GIVEN. Khách đã rút lại đồng ý, đã huỷ đăng ký, bounce hoặc báo spam KHÔNG được bật lại bằng đường
+     * này: một link cũ nằm trong hộp thư không được thắng quyết định từ chối sau đó.</p>
+     */
+    @Transactional
+    public OptInOutcome confirmFormOptIn(Integer contactId, String emailFingerprint) {
+        CrmContact c = contactRepository.findById(contactId).orElse(null);
+        if (c == null || c.getErasedAt() != null) return OptInOutcome.NOT_ELIGIBLE;
+        // Email đã đổi sau khi gửi link: link này chưa từng được địa chỉ mới xác nhận.
+        if (!UnsubscribeTokenService.emailFingerprint(c.getEmail()).equals(emailFingerprint)) return OptInOutcome.NOT_ELIGIBLE;
+        if (c.getMarketingConsent() == CrmConsent.GRANTED && !c.isBlockedFromCampaigns()) return OptInOutcome.ALREADY;
+        if (c.getMarketingConsent() != CrmConsent.NOT_GIVEN || c.isBlockedFromCampaigns()
+                || c.getEmailKind() == CrmEmailKind.PLACEHOLDER) {
+            return OptInOutcome.NOT_ELIGIBLE;
+        }
+        applyConsent(c, CrmConsent.GRANTED, FORM_OPT_IN_BASIS, null);
+        contactRepository.save(c);
+        auditService.record(CrmAuditService.CONSENT_CHANGE, null, contactId, null,
+                Map.of("from", CrmConsent.NOT_GIVEN.name(), "to", CrmConsent.GRANTED.name(), "basis", FORM_OPT_IN_BASIS));
+        return OptInOutcome.CONFIRMED;
+    }
+
     private static final int MIN_CONSENT_BASIS = 10;
 
     private static void applyConsent(CrmContact c, CrmConsent status, String basis, Integer actorUserId) {
