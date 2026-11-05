@@ -207,11 +207,12 @@ app:
       # Job chuyển báo giá đã gửi quá hạn sang EXPIRED. Tắt bằng APP_CRM_QUOTES_EXPIRY_ENABLED=false.
       expiry-enabled: ${APP_CRM_QUOTES_EXPIRY_ENABLED:true}
       expiry-cron: "${APP_CRM_QUOTES_EXPIRY_CRON:0 15 1 * * *}"
-    # Phase 7: chuỗi chăm sóc. TAT mac dinh; bat bang APP_CRM_SEQUENCE_ENABLED=true.
-    # Runner quet 60 giay/lan. Buoc AUTO_EMAIL (7b) con phai bat rieng APP_CRM_SEQUENCE_AUTO_EMAIL_ENABLED=true.
+    # Phase 7: chuỗi chăm sóc. BAT mac dinh (tat bang APP_CRM_SEQUENCE_ENABLED=false).
+    # Runner quet 60 giay/lan. Buoc AUTO_EMAIL (7b) cung BAT mac dinh: TU GUI THU THAT toi khach ngay khi deploy;
+    # tat rieng bang APP_CRM_SEQUENCE_AUTO_EMAIL_ENABLED=false. Moi truong da dat bien thi gia tri bien thang.
     sequence:
-      enabled: ${APP_CRM_SEQUENCE_ENABLED:false}
-      auto-email-enabled: ${APP_CRM_SEQUENCE_AUTO_EMAIL_ENABLED:false}
+      enabled: ${APP_CRM_SEQUENCE_ENABLED:true}
+      auto-email-enabled: ${APP_CRM_SEQUENCE_AUTO_EMAIL_ENABLED:true}
       # 40 thu tu dong/sales/ngay; 0 = khong gioi han. Dem ca QUEUED lan da gui.
       daily-cap-per-owner: ${APP_CRM_SEQUENCE_DAILY_CAP_PER_OWNER:40}
       # Khach vua nhan chien dich thi khong nhan thu tu dong trong 7 ngay, va nguoc lai.
