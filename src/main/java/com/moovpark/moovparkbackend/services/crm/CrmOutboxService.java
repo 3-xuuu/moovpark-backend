@@ -468,16 +468,16 @@ public class CrmOutboxService {
     }
 
     /**
-     * Reply-To của thư. Thư 1-1 và thư tự động của chuỗi có người gửi cụ thể: dùng địa chỉ giống người thật
-     * ({@code "Lan Nguyen" <lan.nguyen@reply...>}) để khách không thấy một chuỗi token như bot. Thư chiến dịch và mọi trường
-     * hợp không đặt được alias vẫn dùng {@code r+<token>@reply...} như cũ.
+     * Reply-To của thư. Thư 1-1, thư tự động của chuỗi và thư chiến dịch đều có người gửi cụ thể (người tạo chiến dịch):
+     * dùng địa chỉ giống người thật ({@code "Lan Nguyen" <lan.nguyen@reply...>}) để khách không thấy một chuỗi token như
+     * bot. Mọi trường hợp không đặt được alias vẫn dùng {@code r+<token>@reply...} như cũ.
      *
      * <p>WHY vẫn an toàn khi bỏ token khỏi địa chỉ: thư trả lời được ghép lại bằng In-Reply-To/References (Message-ID thư ta
      * gửi), rồi bằng địa chỉ người gửi; xem {@link CrmInboundService}. Token cũ vẫn được nhận để thư đã gửi trước đây
      * không bị mất.</p>
      */
     private String replyToFor(CrmMessage m) {
-        if (m.getCampaignId() == null && m.getSentByUserId() != null) {
+        if (m.getSentByUserId() != null) {
             try {
                 // Đường nhanh: đa số người gửi đã có alias, không cần mở transaction riêng.
                 String alias = replyAliases.find(m.getSentByUserId()).orElseGet(() -> replyAliases.ensureAlias(m.getSentByUserId()));
