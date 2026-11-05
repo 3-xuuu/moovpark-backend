@@ -165,14 +165,14 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
     }
 
     @Test
-    @DisplayName("Người gửi hiển thị \"Tên | MoovPark\" kèm địa chỉ; chữ ký của người gửi nối cuối thư")
+    @DisplayName("Người gửi hiển thị \"Tên\" kèm địa chỉ, không có hậu tố thương hiệu; chữ ký của người gửi nối cuối thư")
     void senderAndSignature() {
         User me = user("Trần Lan", UserRole.SYSTEM_SALES);
         settingsRepository.save(CrmUserSettings.builder().userId(me.getId()).signature("Lan Trần\nSales MoovPark").build());
         var queued = messageService.queueOneToOne(contactOf(me), plain(null, null, null), me.getId());
 
         CrmMessage m = message(queued.messageId());
-        assertTrue(m.getFromAddress().startsWith("\"Trần Lan | MoovPark\" <"), m.getFromAddress());
+        assertTrue(m.getFromAddress().startsWith("\"Trần Lan\" <"), m.getFromAddress());
         assertTrue(m.getHtml().contains("Lan Trần<br>Sales MoovPark"));
         assertTrue(m.getTextBody().contains("-- \nLan Trần\nSales MoovPark"));
     }

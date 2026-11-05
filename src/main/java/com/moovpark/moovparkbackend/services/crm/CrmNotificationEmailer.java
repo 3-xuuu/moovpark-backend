@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.crm;
 
+import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.repositories.CrmNotificationRepository;
 import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
@@ -38,6 +39,7 @@ public class CrmNotificationEmailer {
     private final CrmUserSettingsRepository settingsRepository;
     private final UserRepository userRepository;
     private final EmailService emailService;
+    private final CrmMessageRepository messageRepository;
 
     @Value("${app.crm.leads.web-base-url:https://moovpark.com}")
     private String webBaseUrl;
@@ -65,7 +67,8 @@ public class CrmNotificationEmailer {
         boolean slaWarning = CrmNotificationService.SLA_WARNING.equals(event.type());
         boolean slaBreached = CrmNotificationService.SLA_BREACHED.equals(event.type());
         boolean quoteApproval = CrmNotificationService.QUOTE_APPROVAL_NEEDED.equals(event.type());
-        if (!assigned && !digest && !slaWarning && !slaBreached && !quoteApproval) {
+        boolean replied = CrmNotificationService.CUSTOMER_REPLIED.equals(event.type());
+        if (!assigned && !digest && !slaWarning && !slaBreached && !quoteApproval && !replied) {
             return;
         }
         try {
@@ -74,11 +77,16 @@ public class CrmNotificationEmailer {
             if (user == null || notification == null || user.getEmail() == null || !user.isEnabled()) {
                 return;
             }
+            // Báo có thư trả lời: tuỳ chọn của từng sales. OFF thì không gửi và cũng không "giành" thông báo.
+            var settings = settingsRepository.findById(user.getId()).orElse(null);
+            String replyCopy = settings == null ? "NOTIFY" : settings.getReplyCopy();
+            if (replied && "OFF".equals(replyCopy)) {
+                return;
+            }
             if (notificationRepository.claimEmail(event.notificationId(), LocalDateTime.now()) == 0) {
                 return;
             }
-            boolean vi = settingsRepository.findById(user.getId())
-                    .map(s -> s.getLocale() == null || s.getLocale().toLowerCase().startsWith("vi")).orElse(true);
+            boolean vi = settings == null || settings.getLocale() == null || settings.getLocale().toLowerCase().startsWith("vi");
             String subject;
             String body;
             if (digest) {
@@ -121,6 +129,22 @@ public class CrmNotificationEmailer {
                         : "<p>Quote <b>" + HtmlUtils.htmlEscape(quoteNo) + "</b> is waiting for " + HtmlUtils.htmlEscape(level)
                         + " approval at " + HtmlUtils.htmlEscape(discount) + "% discount.</p>")
                         + "<p><a href=\"" + link + "\">" + (vi ? "Mở báo giá" : "Open the quote") + "</a></p>";
+            } else if (replied) {
+                String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/inbox");
+                subject = vi ? "Khách vừa trả lời thư của bạn" : "A customer replied to your email";
+                // FULL kèm đoạn đầu nội dung; NOTIFY chỉ có liên kết, không chứa dữ liệu khách trong hộp thư cá nhân.
+                String excerpt = "";
+                if ("FULL".equals(replyCopy)) {
+                    Integer messageId = payloadOf(notification.getPayload()).path("messageId").asInt(0);
+                    excerpt = messageId == 0 ? "" : messageRepository.findById(messageId).map(m -> m.getTextBody())
+                            .filter(t -> t != null && !t.isBlank())
+                            .map(t -> "<blockquote style=\"margin:12px 0;padding:8px 12px;border-left:3px solid #ccc;color:#444\">"
+                                    + HtmlUtils.htmlEscape(t.length() > 600 ? t.substring(0, 600) + "…" : t).replace("\n", "<br>")
+                                    + "</blockquote>").orElse("");
+                }
+                body = (vi ? "<p>Khách vừa trả lời thư bạn đã gửi. Hãy trả lời ngay trong CRM để thư được ghi lại đầy đủ (trả lời trực tiếp từ email này sẽ không vào CRM).</p>"
+                        : "<p>A customer replied to your email. Reply inside the CRM so the conversation is recorded (replying from this email will not reach the CRM).</p>")
+                        + excerpt + "<p><a href=\"" + link + "\">" + (vi ? "Mở hộp thư CRM" : "Open the CRM inbox") + "</a></p>";
             } else {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
                 subject = vi ? "Bạn có lead mới cần nhận" : "A new lead is waiting for you to accept";

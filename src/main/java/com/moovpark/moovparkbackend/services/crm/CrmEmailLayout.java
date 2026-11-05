@@ -60,6 +60,8 @@ public class CrmEmailLayout {
     private final String siteUrl;
     private final String privacyUrl;
     private final boolean signatureLogo;
+    /** Chữ ký có dải màu và wordmark (true) hay chữ thuần (false, mặc định). */
+    private final boolean brandedSignature;
 
     private final Parser parser = Parser.builder().build();
     private final HtmlRenderer letterRenderer = renderer(false);
@@ -67,21 +69,23 @@ public class CrmEmailLayout {
 
     public CrmEmailLayout(
             @Value("${app.crm.brand.name:MoovPark}") String brandName,
-            @Value("${app.crm.brand.logo-url:https://moovpark.com/images/branding/moovpark-logo.png}") String logoUrl,
+            @Value("${app.crm.brand.logo-url:https://www.moovpark.com/images/branding/moovpark-logo.png}") String logoUrl,
             @Value("${app.crm.brand.site-url:https://moovpark.com}") String siteUrl,
             @Value("${app.crm.brand.privacy-url:}") String privacyUrl,
-            @Value("${app.crm.brand.signature-logo:false}") boolean signatureLogo) {
+            @Value("${app.crm.brand.signature-logo:false}") boolean signatureLogo,
+            @Value("${app.crm.brand.signature-branded:false}") boolean brandedSignature) {
         this.brandName = brandName;
         this.logoUrl = logoUrl;
         this.siteUrl = siteUrl;
         this.privacyUrl = privacyUrl;
         this.signatureLogo = signatureLogo;
+        this.brandedSignature = brandedSignature;
     }
 
     /** Dùng khi không có Spring (test đơn vị): cấu hình mặc định của MoovPark. */
     public static CrmEmailLayout withDefaults() {
-        return new CrmEmailLayout("MoovPark", "https://moovpark.com/images/branding/moovpark-logo.png",
-                "https://moovpark.com", "", false);
+        return new CrmEmailLayout("MoovPark", "https://www.moovpark.com/images/branding/moovpark-logo.png",
+                "https://moovpark.com", "", false, false);
     }
 
     /** Các phần của một thư cần dựng. {@code bodyMarkdown} đã thay biến nhưng CHƯA render sang HTML. */
@@ -122,6 +126,7 @@ public class CrmEmailLayout {
 
     /** Chữ ký bằng chữ: dải 3 màu nhỏ, tên đậm, "Moov" xanh + "Park" cam đậm, website. Logo nhỏ chỉ khi bật trong cấu hình. */
     private String signature(String senderName, boolean vi) {
+        if (!brandedSignature) return plainSignature(senderName);
         StringBuilder sb = new StringBuilder("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:20px 0 0\"><tr><td style=\"padding:0\">")
                 .append(stripe(24, 3, 3)).append("</td></tr><tr><td style=\"padding:10px 0 0;font-family:").append(FONT)
                 .append(";font-size:14px;line-height:1.6;color:").append(MUTED).append("\">")
@@ -133,6 +138,19 @@ public class CrmEmailLayout {
                     .append("\" width=\"96\" style=\"display:block;border:0;height:auto;margin-top:8px\">");
         }
         return sb.append("</td></tr></table>").toString();
+    }
+
+    /**
+     * Chữ ký chữ thuần mặc định: một đoạn văn, tên đậm, dòng thứ hai là tên thương hiệu và website dạng chữ thường.
+     * WHY: bảng dải màu, wordmark nhiều màu và ảnh là dấu hiệu của thư marketing; thư 1-1 trông như thư người viết thì
+     * Gmail dễ xếp vào hộp Chính hơn tab Quảng cáo.
+     */
+    private String plainSignature(String senderName) {
+        return "<p style=\"margin:20px 0 0;font-family:" + FONT + ";font-size:14px;line-height:1.6;color:" + MUTED + "\">"
+                + "<strong>" + EmailLayout.esc(senderName) + "</strong><br>"
+                + EmailLayout.esc(brandName) + " · "
+                + "<a href=\"" + attr(siteUrl) + "\" style=\"color:" + MUTED + "\">"
+                + EmailLayout.esc(siteUrl.replaceFirst("^https?://", "")) + "</a></p>";
     }
 
     private static String wordmark() {

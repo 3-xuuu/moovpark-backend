@@ -26,6 +26,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +53,7 @@ class CrmInboundIT {
     @Autowired CrmContactRepository contactRepository;
     @Autowired CrmMessageRepository messageRepository;
     @Autowired CrmEventRepository eventRepository;
+    @Autowired CrmReplyAliasService replyAliases;
 
     @MockBean MailGateway mailGateway;
 
@@ -138,6 +140,44 @@ class CrmInboundIT {
 
         assertEquals(1, incoming(c).size());
         assertEquals(CrmSource.MANUAL, contactRepository.findById(c.getId()).orElseThrow().getSource(), "không tạo khách mới");
+    }
+
+    @Test
+    @DisplayName("Reply-To thư 1-1 là alias giống người thật (không token); khách trả lời chỉ có References vẫn khớp đúng thư gốc")
+    void aliasReplyToAndReferencesMatching() {
+        String alias = "sales.test." + uid();
+        replyAliases.set(1, alias);
+        String contactEmail = freshEmail();
+        CrmContact c = newContact(contactEmail);
+        CrmMessage out = sentOut(c);
+
+        var sent = org.mockito.ArgumentCaptor.forClass(MailGateway.OutboundMail.class);
+        verify(mailGateway, org.mockito.Mockito.atLeastOnce()).send(sent.capture());
+        String replyTo = sent.getAllValues().stream().filter(m -> ("crm-msg-" + out.getId()).equals(m.idempotencyKey()))
+                .findFirst().orElseThrow().replyTo();
+        assertTrue(replyTo.contains("<" + alias + "@" + DOMAIN + ">"), replyTo);
+        assertFalse(replyTo.contains("r+"), "không còn token trong Reply-To: " + replyTo);
+
+        String messageId = "<out-" + uid() + "@resend.example>";
+        webhookService.handle("msg_" + uid(), "{\"type\":\"email.delivered\",\"created_at\":\"2026-10-28T05:00:00Z\",\"data\":{\"email_id\":\""
+                + out.getProviderId() + "\",\"message_id\":\"" + messageId + "\"}}");
+
+        // Người lạ biết Message-ID của ta nhưng không phải khách: References KHÔNG được gắn thư vào hồ sơ khách này.
+        String forged = newEmailId();
+        when(mailGateway.fetchReceived(forged)).thenReturn(mail("<p>gia mao</p>", "gia mao", Map.of("references", messageId)));
+        webhookService.handle("msg_" + uid(), receivedPayload(forged, "ke-la-" + uid() + "@somewhere.vn", alias + "@" + DOMAIN));
+        assertEquals(0, incoming(c).size(), "References giả mạo không được vào hồ sơ khách");
+        assertNull(messageRepository.findById(out.getId()).orElseThrow().getRepliedAt());
+
+        // Khách thật trả lời tới alias, header chỉ còn References (In-Reply-To trống).
+        String emailId = newEmailId();
+        when(mailGateway.fetchReceived(emailId)).thenReturn(mail("<p>ok</p>", "ok",
+                Map.of("references", "<xa-" + uid() + "@x> " + messageId)));
+        webhookService.handle("msg_" + uid(), receivedPayload(emailId, contactEmail, alias + "@" + DOMAIN));
+
+        assertEquals(1, incoming(c).size());
+        assertEquals(CrmSource.MANUAL, contactRepository.findById(c.getId()).orElseThrow().getSource(), "không tạo khách mới");
+        assertNotNull(messageRepository.findById(out.getId()).orElseThrow().getRepliedAt(), "thư gốc được đánh dấu đã trả lời");
     }
 
     @Test

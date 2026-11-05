@@ -36,8 +36,9 @@ import java.util.regex.Pattern;
  *
  * <p>Ghép thư về khách, theo thứ tự tin cậy giảm dần:</p>
  * <ol>
- *   <li>token trong địa chỉ nhận {@code r+<token>@reply...} — ta tự cấp khi gửi, khách bấm Reply là có sẵn;</li>
- *   <li>header {@code In-Reply-To} khớp {@code Message-ID} thư ta gửi — khi hộp thư của khách bỏ mất phần "+token";</li>
+ *   <li>token trong địa chỉ nhận {@code r+<token>@reply...} — thư chiến dịch và thư 1-1 kiểu cũ;</li>
+ *   <li>header {@code In-Reply-To}, rồi {@code References}, khớp {@code Message-ID} thư ta gửi — đường chính của thư 1-1 mới,
+ *       vì Reply-To của chúng là alias giống người thật ({@code lan.nguyen@reply...}), không chứa token;</li>
  *   <li>địa chỉ người gửi khớp một khách đã có;</li>
  *   <li>không khớp gì: tạo khách mới nguồn {@code INBOUND}, gắn tag chưa xác minh và chưa đồng ý nhận bản tin — thư của
  *       người thật không được mất, nhưng cũng không được tự động thành người nhận chiến dịch.</li>
@@ -56,6 +57,7 @@ public class CrmInboundService {
     private static final Pattern ANGLE_ADDRESS = Pattern.compile("<([^<>]+)>");
     private static final Pattern EMAIL_ID = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private static final Pattern REPLY_LOCAL = Pattern.compile("^r\\+([0-9a-f]{32})$");
+    private static final int REFERENCES_SCAN_MAX = 20;
     private static final int SUBJECT_MAX = 255;
     private static final int TEXT_MAX = 20_000;
 
@@ -124,7 +126,9 @@ public class CrmInboundService {
         if (eventRepository.existsBySvixId(svixId) || messageRepository.findByProviderId(c.emailId()).isPresent()) {
             return Outcome.DUPLICATE;
         }
-        CrmContact contact = resolveContact(c, mail);
+        // Tra thư gốc đúng một lần: dùng cho cả việc ghép khách lẫn đánh dấu "đã trả lời".
+        Optional<CrmMessage> original = originalOf(c, mail);
+        CrmContact contact = resolveContact(c, original);
         if (contact == null) {
             log.warn("[CRM-INBOUND] bỏ qua thư {}: không có người gửi hợp lệ và không khớp khách nào", c.emailId());
             return Outcome.IGNORED;
@@ -157,7 +161,7 @@ public class CrmInboundService {
 
         // Ghi "đã trả lời" vào thư gốc để báo cáo chiến dịch đếm được số người trả lời. Thư tự động (vắng mặt) không phải trả lời.
         if (!auto) {
-            originalOf(c, mail).ifPresent(original -> messageRepository.markReplied(original.getId(), now));
+            original.ifPresent(o -> messageRepository.markReplied(o.getId(), now));
         }
         // UPDATE có mục tiêu: lưu cả entity sẽ ghi đè giai đoạn/người phụ trách mà sales vừa đổi.
         // Thư tự động KHÔNG làm mới "lần liên hệ cuối": máy trả lời vắng mặt không phải khách đang quan tâm.
@@ -179,7 +183,13 @@ public class CrmInboundService {
 
     // ───────────────────────── ghép khách ─────────────────────────
 
-    /** Thư gửi đi mà thư đến này trả lời: khớp theo token trong địa chỉ trả lời, rồi theo header In-Reply-To. */
+    /**
+     * Thư gửi đi mà thư đến này trả lời. Thứ tự tin cậy: token trong địa chỉ ({@code r+<token>}, thư kiểu cũ và chiến dịch),
+     * rồi In-Reply-To, rồi từng Message-ID trong References từ mới tới cũ.
+     *
+     * <p>WHY có References: thư 1-1 giờ dùng địa chỉ trả lời giống người thật (không có token), nên việc ghép dựa vào header.
+     * Khi khách trả lời một thư giữa chuỗi, hoặc client của họ chỉ giữ References, In-Reply-To có thể trống.</p>
+     */
     private Optional<CrmMessage> originalOf(Candidate c, ReceivedMail mail) {
         if (c.replyToken() != null) {
             Optional<CrmMessage> byToken = messageRepository.findByReplyToken(c.replyToken());
@@ -187,21 +197,48 @@ public class CrmInboundService {
         }
         String inReplyTo = header(mail, "in-reply-to");
         if (inReplyTo != null) {
-            return messageRepository.findFirstByMessageIdAndDirection(inReplyTo.trim(), CrmMessageDirection.OUT);
+            Optional<CrmMessage> byHeader = messageRepository.findFirstByMessageIdAndDirection(inReplyTo.trim(), CrmMessageDirection.OUT);
+            if (byHeader.isPresent()) return byHeader;
+        }
+        return originalByReferences(header(mail, "references"), c.fromAddress());
+    }
+
+    /**
+     * Một truy vấn cho tối đa {@value #REFERENCES_SCAN_MAX} Message-ID cuối của References; lấy id gần thư này nhất trong số
+     * khớp.
+     *
+     * <p>WHY bắt buộc địa chỉ người gửi trùng khách của thư gốc: References là header người gửi tự điền, không xác thực.
+     * Không có kiểm tra này, ai biết một Message-ID của ta (nằm trong mọi thư ta đã gửi họ) có thể gắn thư giả vào hồ sơ
+     * khách khác, đánh dấu "đã trả lời", dừng chuỗi và cộng điểm. Cái giá: khách trả lời từ hộp thư khác với hộp ta gửi
+     * thì không ghép được bằng References và rơi xuống bước ghép theo email người gửi.</p>
+     */
+    private Optional<CrmMessage> originalByReferences(String references, String senderAddress) {
+        if (references == null) return Optional.empty();
+        List<String> ids = new ArrayList<>(List.of(references.trim().split("\\s+")));
+        ids.removeIf(String::isBlank);
+        if (ids.isEmpty()) return Optional.empty();
+        List<String> tail = ids.subList(Math.max(0, ids.size() - REFERENCES_SCAN_MAX), ids.size());
+        List<CrmMessage> found = messageRepository.findByMessageIdInAndDirection(tail, CrmMessageDirection.OUT);
+        if (found.isEmpty()) return Optional.empty();
+
+        Integer senderContactId;
+        try {
+            senderContactId = contactRepository.findByEmail(CrmContactService.normalizeEmail(senderAddress))
+                    .map(CrmContact::getId).orElse(null);
+        } catch (BusinessException invalidAddress) {
+            return Optional.empty();
+        }
+        if (senderContactId == null) return Optional.empty();
+        for (int i = tail.size() - 1; i >= 0; i--) {
+            for (CrmMessage m : found) {
+                if (tail.get(i).equals(m.getMessageId()) && senderContactId.equals(m.getContactId())) return Optional.of(m);
+            }
         }
         return Optional.empty();
     }
 
-    private CrmContact resolveContact(Candidate c, ReceivedMail mail) {
-        if (c.replyToken() != null) {
-            Optional<CrmMessage> byToken = messageRepository.findByReplyToken(c.replyToken());
-            if (byToken.isPresent()) return contactRepository.findById(byToken.get().getContactId()).orElse(null);
-        }
-        String inReplyTo = header(mail, "in-reply-to");
-        if (inReplyTo != null) {
-            Optional<CrmMessage> byHeader = messageRepository.findFirstByMessageIdAndDirection(inReplyTo.trim(), CrmMessageDirection.OUT);
-            if (byHeader.isPresent()) return contactRepository.findById(byHeader.get().getContactId()).orElse(null);
-        }
+    private CrmContact resolveContact(Candidate c, Optional<CrmMessage> original) {
+        if (original.isPresent()) return contactRepository.findById(original.get().getContactId()).orElse(null);
         // Kiểm tra địa chỉ TRƯỚC khi gọi upsert, không bắt lỗi của nó: upsert chạy trong cùng transaction, một ngoại lệ đi
         // qua nó đánh dấu transaction là rollback-only dù ta có catch — rồi commit vỡ với UnexpectedRollbackException.
         String sender;

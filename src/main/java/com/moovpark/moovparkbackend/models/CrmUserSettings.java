@@ -55,6 +55,15 @@ public class CrmUserSettings {
     @Column(name = "notification_prefs", columnDefinition = "TEXT")
     private String notificationPrefs;
 
+    /** Phần trước @ của địa chỉ trả lời, ví dụ {@code lan.nguyen}. Sinh lười ở lần gửi đầu, luôn chữ thường, duy nhất. */
+    @Column(name = "reply_alias", length = 64)
+    private String replyAlias;
+
+    /** Bản sao thư khách trả lời về hộp thư của sales: {@code OFF}, {@code NOTIFY} (chỉ báo có thư) hoặc {@code FULL}. */
+    @Column(name = "reply_copy", nullable = false, length = 10)
+    @Builder.Default
+    private String replyCopy = "NOTIFY";
+
     @Column(name = "updated_at", nullable = false)
     @Builder.Default
     private LocalDateTime updatedAt = LocalDateTime.now();

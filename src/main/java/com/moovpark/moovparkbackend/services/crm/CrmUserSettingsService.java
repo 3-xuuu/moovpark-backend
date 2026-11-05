@@ -22,18 +22,25 @@ public class CrmUserSettingsService {
     private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2,3}$");
 
     public record View(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
-                       LocalDateTime awayUntil, boolean away, String signature, String zone, boolean digestEnabled) {
+                       LocalDateTime awayUntil, boolean away, String signature, String zone, boolean digestEnabled,
+                       String replyAlias, String replyCopy, String replyDomain) {
     }
 
     public record Update(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
-                         LocalDateTime awayUntil, String signature, String zone, Boolean digestEnabled) {
+                         LocalDateTime awayUntil, String signature, String zone, Boolean digestEnabled,
+                         String replyAlias, String replyCopy) {
     }
 
+    private static final java.util.Set<String> REPLY_COPY_MODES = java.util.Set.of("OFF", "NOTIFY", "FULL");
+
     private final CrmUserSettingsRepository repository;
+    private final CrmReplyAliasService replyAliases;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.mail.reply-domain}")
+    private String replyDomain;
 
     @Transactional(readOnly = true)
     public View get(Integer userId) {
-        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false, null, null, true));
+        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false, null, null, true, null, "NOTIFY", replyDomain));
     }
 
     /** Ghi đè toàn bộ các trường cài đặt (PUT): trường null nghĩa là xoá giá trị đó. */
@@ -68,15 +75,31 @@ public class CrmUserSettingsService {
         }
         s.setZone(zone);
         // null nghĩa là bật (mặc định). Chỉ lưu khi người dùng tắt.
+        // Chế độ bản sao thư trả lời: không gửi lên thì giữ nguyên, giá trị lạ bị từ chối thay vì lưu im lặng.
+        if (request.replyCopy() != null) {
+            String mode = request.replyCopy().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!REPLY_COPY_MODES.contains(mode)) {
+                throw new BusinessException("CRM_REPLY_COPY_INVALID", "Bản sao thư trả lời chỉ nhận OFF, NOTIFY hoặc FULL");
+            }
+            s.setReplyCopy(mode);
+        }
+        // Đổi alias: gọi sau khi lưu các trường khác; lỗi trùng/sai dạng làm transaction này rollback toàn bộ.
+        // PUT ghi đè: alias trống nghĩa là xoá, lần gửi sau sẽ tự tạo lại từ tên hiển thị.
+        boolean aliasCleared = request.replyAlias() == null || request.replyAlias().isBlank();
+        if (aliasCleared) s.setReplyAlias(null);
+        boolean aliasChanged = !aliasCleared && !request.replyAlias().trim().equalsIgnoreCase(s.getReplyAlias());
         s.setNotificationPrefs(CrmReminderService.withDigest(s.getNotificationPrefs(), !Boolean.FALSE.equals(request.digestEnabled())));
         s.setUpdatedAt(LocalDateTime.now());
-        return view(repository.save(s));
+        CrmUserSettings saved = repository.save(s);
+        if (aliasChanged) replyAliases.set(userId, request.replyAlias());
+        return view(repository.findById(userId).orElse(saved));
     }
 
     private View view(CrmUserSettings s) {
         return new View(s.getDisplayName(), s.getLocale(), s.languageList(), s.getAwayFrom(), s.getAwayUntil(),
                 s.awayAt(LocalDateTime.now()), s.getSignature(), s.getZone(),
-                !CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.DIGEST_OFF));
+                !CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.DIGEST_OFF),
+                s.getReplyAlias(), s.getReplyCopy(), replyDomain);
     }
 
     private static String blankToNull(String v) {
