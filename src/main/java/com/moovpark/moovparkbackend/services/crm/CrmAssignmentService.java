@@ -402,7 +402,9 @@ public class CrmAssignmentService {
     @Transactional
     public int notifyStale(LocalDateTime now, int maxLeads) {
         LocalDateTime cutoff = now.minusDays(config.staleDays());
-        String week = now.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) + "W" + now.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);
+        // Tuần ISO tính theo ngày của múi giờ CRM, không theo giờ máy chủ (UTC): quanh nửa đêm chủ nhật máy chủ còn ở tuần cũ.
+        java.time.LocalDate crmDay = markets.defaultCalendar().dateOf(now);
+        String week = crmDay.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) + "W" + crmDay.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);
         int created = 0;
         int afterId = 0;
         int seen = 0;

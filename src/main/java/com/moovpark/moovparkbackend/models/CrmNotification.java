@@ -53,6 +53,13 @@ public class CrmNotification {
     @Column(name = "emailed_at")
     private LocalDateTime emailedAt;
 
+    /** Email bị hoãn vì người nhận đang ngoài giờ làm việc; được gộp vào tóm tắt sáng ({@link #emailDigestedAt}). */
+    @Column(name = "email_deferred_at")
+    private LocalDateTime emailDeferredAt;
+
+    @Column(name = "email_digested_at")
+    private LocalDateTime emailDigestedAt;
+
     @Column(name = "dedupe_key", nullable = false, length = 120)
     private String dedupeKey;
 }

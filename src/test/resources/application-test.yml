@@ -70,6 +70,10 @@ app:
     # Job dem khong duoc chay nen trong test; test goi CrmScoreService.recomputeAll() bang tay.
     score-recompute:
       enabled: false
+    notifications:
+      # Email thông báo ngoài giờ làm việc được hoãn vào tóm tắt sáng. Tắt trong test để kết quả không phụ thuộc giờ máy chạy test;
+      # các test của tính năng này (CrmDailyMailIT, nhóm "ngoài giờ") bật lại và truyền giờ cố định.
+      defer-off-hours: false
     mail:
       outbox-enabled: false
       # Test xếp hàng rồi gọi outbox ngay: không chờ cửa sổ Hoàn tác 10 giây (hành vi này có test riêng).

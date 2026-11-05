@@ -51,6 +51,20 @@ public class CrmViewerZone {
                 .map(markets::calendarFor).orElseGet(markets::defaultCalendar);
     }
 
+    /**
+     * Người này có đang trong giờ làm việc ngay lúc {@code now} không: giờ địa phương của họ nằm trong giờ làm của lịch
+     * nước họ, và hôm đó là ngày làm việc (không phải cuối tuần hay ngày lễ của nước đó).
+     *
+     * <p>WHY giờ địa phương của NGƯỜI NHẬN chứ không phải giờ máy chủ hay giờ khách: email thông báo đánh thức người đọc,
+     * nên "đêm" là đêm của họ. Múi giờ tự chọn trong cài đặt thắng múi giờ của nước, giống mọi nơi khác của CRM.</p>
+     */
+    public boolean isWorkingNow(Integer userId, java.time.Instant now) {
+        var local = now.atZone(zoneOf(userId));
+        CrmBusinessCalendar calendar = calendarOf(userId);
+        var time = local.toLocalTime();
+        return calendar.isWorkday(local.toLocalDate()) && !time.isBefore(calendar.workStart()) && time.isBefore(calendar.workEnd());
+    }
+
     /** 00:00 của {@code day} theo {@code zone}, đổi sang giờ máy chủ để so với cột thời gian trong DB. */
     public static LocalDateTime startOfDay(LocalDate day, ZoneId zone) {
         return day.atStartOfDay(zone).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();

@@ -23,12 +23,12 @@ public class CrmUserSettingsService {
 
     public record View(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
                        LocalDateTime awayUntil, boolean away, String signature, String zone, boolean digestEnabled,
-                       String replyAlias, String replyCopy, String replyDomain) {
+                       String replyAlias, String replyCopy, String replyDomain, String digestAt, boolean alwaysEmail) {
     }
 
     public record Update(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
                          LocalDateTime awayUntil, String signature, String zone, Boolean digestEnabled,
-                         String replyAlias, String replyCopy) {
+                         String replyAlias, String replyCopy, String digestAt, Boolean alwaysEmail) {
     }
 
     private static final java.util.Set<String> REPLY_COPY_MODES = java.util.Set.of("OFF", "NOTIFY", "FULL");
@@ -40,7 +40,7 @@ public class CrmUserSettingsService {
 
     @Transactional(readOnly = true)
     public View get(Integer userId) {
-        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false, null, null, true, null, "NOTIFY", replyDomain));
+        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false, null, null, true, null, "NOTIFY", replyDomain, "08:00", false));
     }
 
     /** Ghi đè toàn bộ các trường cài đặt (PUT): trường null nghĩa là xoá giá trị đó. */
@@ -89,6 +89,14 @@ public class CrmUserSettingsService {
         if (aliasCleared) s.setReplyAlias(null);
         boolean aliasChanged = !aliasCleared && !request.replyAlias().trim().equalsIgnoreCase(s.getReplyAlias());
         s.setNotificationPrefs(CrmReminderService.withDigest(s.getNotificationPrefs(), !Boolean.FALSE.equals(request.digestEnabled())));
+        // "Luôn gửi email ngay": chỉ bật khi client gửi true; không gửi (client cũ) thì giữ nguyên giá trị đang có.
+        if (request.alwaysEmail() != null) {
+            s.setNotificationPrefs(CrmReminderService.withToken(s.getNotificationPrefs(), CrmReminderService.ALWAYS_EMAIL, request.alwaysEmail()));
+        }
+        // Như alwaysEmail: client cũ không gửi trường này thì giữ giá trị đang có; chuỗi rỗng là "về mặc định".
+        if (request.digestAt() != null) {
+            s.setDigestAt(parseDigestAt(request.digestAt()));
+        }
         s.setUpdatedAt(LocalDateTime.now());
         CrmUserSettings saved = repository.save(s);
         if (aliasChanged) replyAliases.set(userId, request.replyAlias());
@@ -99,7 +107,26 @@ public class CrmUserSettingsService {
         return new View(s.getDisplayName(), s.getLocale(), s.languageList(), s.getAwayFrom(), s.getAwayUntil(),
                 s.awayAt(LocalDateTime.now()), s.getSignature(), s.getZone(),
                 !CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.DIGEST_OFF),
-                s.getReplyAlias(), s.getReplyCopy(), replyDomain);
+                s.getReplyAlias(), s.getReplyCopy(), replyDomain,
+                (s.getDigestAt() == null ? CrmReminderService.DIGEST_AT : s.getDigestAt()).toString(),
+                CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.ALWAYS_EMAIL));
+    }
+
+    /** "HH:mm" → giờ nhận tóm tắt; trống = mặc định (null). Chỉ nhận giờ tròn 5 phút trong 05:00-11:55: ngoài khoảng đó vô nghĩa với "tóm tắt buổi sáng". */
+    static java.time.LocalTime parseDigestAt(String value) {
+        if (value == null || value.isBlank()) return null;
+        java.time.LocalTime t;
+        try {
+            t = java.time.LocalTime.parse(value.trim());
+        } catch (java.time.DateTimeException bad) {
+            throw new BusinessException("CRM_DIGEST_AT_INVALID", "Giờ nhận tóm tắt phải có dạng HH:mm, ví dụ 08:00");
+        }
+        // Giây và nano giây bị từ chối thay vì lặng lẽ cắt: giá trị lưu phải đúng là một lựa chọn của ô chọn giờ ở web.
+        if (t.getSecond() != 0 || t.getNano() != 0 || t.getMinute() % 5 != 0 || t.isBefore(java.time.LocalTime.of(5, 0)) || t.isAfter(java.time.LocalTime.of(11, 55))) {
+            throw new BusinessException("CRM_DIGEST_AT_INVALID", "Giờ nhận tóm tắt từ 05:00 đến 11:55, chia hết cho 5 phút");
+        }
+        // 08:00 là mặc định: không lưu để đổi mặc định sau này tự áp dụng cho người chưa chọn.
+        return t.equals(CrmReminderService.DIGEST_AT) ? null : t;
     }
 
     private static String blankToNull(String v) {

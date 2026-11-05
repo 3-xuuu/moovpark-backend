@@ -22,5 +22,8 @@ public interface StaffTerritoryRepository extends JpaRepository<StaffTerritory, 
     /** Giám đốc của nước (cờ is_manager, mọi vai): người nhận cảnh báo lead của nước đó. */
     List<StaffTerritory> findByCountryAndManagerTrue(String country);
 
+    /** Mọi dòng giám đốc nước: nguồn người nhận tóm tắt sáng của quản lý. */
+    List<StaffTerritory> findByManagerTrue();
+
     void deleteByUserIdAndCountryAndRole(Long userId, String country, String role);
 }

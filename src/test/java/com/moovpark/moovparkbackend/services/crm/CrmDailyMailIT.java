@@ -38,6 +38,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -61,6 +62,8 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
     @Autowired CrmTaskService taskService;
     @Autowired CrmMessageRepository messageRepository;
     @Autowired CrmUserSettingsRepository settingsRepository;
+    @Autowired CrmNotificationEmailer notificationEmailer;
+    @Autowired com.moovpark.moovparkbackend.repositories.StaffTerritoryRepository territoryRepository;
 
     private User sales(String name) {
         return user(name, UserRole.SYSTEM_SALES);
@@ -418,5 +421,161 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
                 .notificationPrefs(CrmReminderService.DIGEST_OFF).build());
         reminderService.sendDigests(Instant.parse("2026-11-03T01:00:00Z"));
         assertEquals(1, notifications(me.getId(), CrmNotificationService.DAILY_DIGEST));
+    }
+
+    // ------------------------------------------------------------------ ngoài giờ: hoãn email, tóm tắt sáng
+
+    /** Bật hoãn ngoài giờ (test profile tắt để các test khác không phụ thuộc giờ chạy), chạy {@code body}, rồi trả lại. */
+    private void withDeferral(Runnable body) {
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(notificationEmailer);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "deferOffHours", true);
+        try {
+            body.run();
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "deferOffHours", false);
+        }
+    }
+
+    private Long leadAssigned(User to) {
+        return jdbc.queryForObject("INSERT INTO crm_notifications (user_id, type, dedupe_key) VALUES (?, 'LEAD_ASSIGNED', ?) RETURNING id",
+                Long.class, to.getId(), "t:" + uid() + ":" + to.getId());
+    }
+
+    private boolean deferred(Long notificationId) {
+        return jdbc.queryForObject("SELECT email_deferred_at IS NOT NULL FROM crm_notifications WHERE id = ?", Boolean.class, notificationId);
+    }
+
+    @Test
+    @DisplayName("Email lead mới: trong giờ làm việc của người nhận thì gửi ngay; đêm, cuối tuần thì hoãn (chuông vẫn có)")
+    void emailDeferredOutsideWorkingHours() {
+        User me = sales("A");
+        settingsRepository.save(CrmUserSettings.builder().userId(me.getId()).zone("Asia/Ho_Chi_Minh").build());
+        Instant tuesday10 = Instant.parse("2026-11-03T03:00:00Z");     // thứ Ba 10:00 VN
+        Instant tuesday23 = Instant.parse("2026-11-03T16:00:00Z");     // thứ Ba 23:00 VN
+        Instant saturday10 = Instant.parse("2026-11-07T03:00:00Z");    // thứ Bảy 10:00 VN
+
+        withDeferral(() -> {
+            Long night = leadAssigned(me);
+            notificationEmailer.onCreated(new CrmNotificationService.Created(night, me.getId(), "LEAD_ASSIGNED"), tuesday23);
+            assertTrue(deferred(night), "đêm: hoãn");
+            Long weekend = leadAssigned(me);
+            notificationEmailer.onCreated(new CrmNotificationService.Created(weekend, me.getId(), "LEAD_ASSIGNED"), saturday10);
+            assertTrue(deferred(weekend), "cuối tuần: hoãn");
+            verify(emailService, never()).sendEmail(eq(me.getEmail()), anyString(), anyString());
+
+            Long day = leadAssigned(me);
+            notificationEmailer.onCreated(new CrmNotificationService.Created(day, me.getId(), "LEAD_ASSIGNED"), tuesday10);
+            assertFalse(deferred(day), "trong giờ: gửi ngay");
+            verify(emailService, times(1)).sendEmail(eq(me.getEmail()), anyString(), anyString());
+        });
+    }
+
+    @Test
+    @DisplayName("Người chọn \"luôn gửi email ngay\" vẫn nhận ngoài giờ")
+    void alwaysEmailSkipsDeferral() {
+        User me = sales("A");
+        settingsRepository.save(CrmUserSettings.builder().userId(me.getId()).zone("Asia/Ho_Chi_Minh")
+                .notificationPrefs(CrmReminderService.ALWAYS_EMAIL).build());
+
+        withDeferral(() -> {
+            Long id = leadAssigned(me);
+            notificationEmailer.onCreated(new CrmNotificationService.Created(id, me.getId(), "LEAD_ASSIGNED"), Instant.parse("2026-11-03T16:00:00Z"));
+            assertFalse(deferred(id));
+            verify(emailService, times(1)).sendEmail(eq(me.getEmail()), anyString(), anyString());
+        });
+    }
+
+    @Test
+    @DisplayName("Tóm tắt sáng gộp các thông báo đã hoãn (kể cả khi không còn việc nào khác) và chỉ gộp một lần")
+    void digestCollectsDeferredOnce() {
+        User me = sales("A");
+        settingsRepository.save(CrmUserSettings.builder().userId(me.getId()).zone("Asia/Ho_Chi_Minh").build());
+        Long night = leadAssigned(me);
+        withDeferral(() -> notificationEmailer.onCreated(
+                new CrmNotificationService.Created(night, me.getId(), "LEAD_ASSIGNED"), Instant.parse("2026-11-03T16:00:00Z")));
+        assertTrue(deferred(night));
+
+        reminderService.sendDigests(Instant.parse("2026-11-04T01:00:00Z"));    // thứ Tư 08:00 VN
+
+        assertEquals(1, notifications(me.getId(), CrmNotificationService.DAILY_DIGEST), "chỉ có thông báo hoãn cũng đủ để gửi tóm tắt");
+        String payload = jdbc.queryForObject("SELECT payload FROM crm_notifications WHERE user_id = ? AND type = 'DAILY_DIGEST'", String.class, me.getId());
+        assertTrue(payload.contains("\"deferredLeads\":1"), payload);
+        assertNotNull(jdbc.queryForObject("SELECT email_digested_at FROM crm_notifications WHERE id = ?", Object.class, night), "đã đánh dấu gộp");
+
+        reminderService.sendDigests(Instant.parse("2026-11-05T01:00:00Z"));    // thứ Năm: không còn gì để gộp
+        assertEquals(1, notifications(me.getId(), CrmNotificationService.DAILY_DIGEST));
+    }
+
+    @Test
+    @DisplayName("Giờ nhận tóm tắt tuỳ chỉnh: 09:30 thì 08:00 không gửi, 09:30 gửi; giờ ngoài 05:00-11:55 bị từ chối")
+    void customDigestTime() {
+        User me = sales("A");
+        settingsRepository.save(CrmUserSettings.builder().userId(me.getId()).zone("Asia/Ho_Chi_Minh")
+                .digestAt(java.time.LocalTime.of(9, 30)).build());
+        taskDue(contactOf(me), me, LocalDateTime.now().minusDays(1));
+
+        reminderService.sendDigests(Instant.parse("2026-11-02T01:00:00Z"));    // 08:00 VN
+        assertEquals(0, notifications(me.getId(), CrmNotificationService.DAILY_DIGEST));
+        reminderService.sendDigests(Instant.parse("2026-11-02T02:30:00Z"));    // 09:30 VN
+        assertEquals(1, notifications(me.getId(), CrmNotificationService.DAILY_DIGEST));
+
+        assertNull(CrmUserSettingsService.parseDigestAt(""));
+        assertNull(CrmUserSettingsService.parseDigestAt("08:00"), "bằng mặc định thì không lưu");
+        assertEquals(java.time.LocalTime.of(9, 30), CrmUserSettingsService.parseDigestAt("09:30"));
+        for (String bad : new String[]{"04:55", "12:00", "08:07", "tám giờ", "08:05:30", "08:00:30"}) {
+            assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class, () -> CrmUserSettingsService.parseDigestAt(bad), bad);
+        }
+    }
+
+    @Test
+    @DisplayName("Chỉ hoãn khi có tóm tắt sẽ gửi: người tắt tóm tắt, hoặc không phải sales/giám đốc (admin), nhận email ngay cả ngoài giờ")
+    void noDeferralWithoutADigest() {
+        User digestOff = sales("A");
+        settingsRepository.save(CrmUserSettings.builder().userId(digestOff.getId()).zone("Asia/Ho_Chi_Minh")
+                .notificationPrefs(CrmReminderService.DIGEST_OFF).build());
+        User admin = user("Ad", UserRole.SYSTEM_ADMIN);
+        settingsRepository.save(CrmUserSettings.builder().userId(admin.getId()).zone("Asia/Ho_Chi_Minh").build());
+        Instant night = Instant.parse("2026-11-03T16:00:00Z");
+
+        withDeferral(() -> {
+            for (User u : new User[]{digestOff, admin}) {
+                Long id = leadAssigned(u);
+                notificationEmailer.onCreated(new CrmNotificationService.Created(id, u.getId(), "LEAD_ASSIGNED"), night);
+                assertFalse(deferred(id), u.getRoles() + ": không có tóm tắt nào để chờ thì gửi ngay, không để mất");
+                verify(emailService, times(1)).sendEmail(eq(u.getEmail()), anyString(), anyString());
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("Tóm tắt không đi trước giờ bắt đầu làm việc của nước: người ở SG (làm từ 09:00) nhận lúc 09:00, không phải 08:00")
+    void digestNeverBeforeWorkStart() {
+        User me = sales("A");
+        settingsRepository.save(CrmUserSettings.builder().userId(me.getId()).build());
+        territoryRepository.save(com.moovpark.moovparkbackend.models.StaffTerritory.builder()
+                .userId(me.getId().longValue()).country("SG").role("SALES").build());
+        taskDue(contactOf(me), me, LocalDateTime.now().minusDays(1));
+
+        reminderService.sendDigests(Instant.parse("2026-11-03T00:00:00Z"));    // thứ Ba 08:00 giờ Singapore
+        assertEquals(0, notifications(me.getId(), CrmNotificationService.DAILY_DIGEST));
+        reminderService.sendDigests(Instant.parse("2026-11-03T01:00:00Z"));    // 09:00 giờ Singapore
+        assertEquals(1, notifications(me.getId(), CrmNotificationService.DAILY_DIGEST));
+    }
+
+    @Test
+    @DisplayName("Giám đốc nước nhận thêm bức tranh của nước mình: khách quá SLA và lead đang chờ nhận")
+    void managerDigestShowsTeamPicture() {
+        User manager = user("M", UserRole.SYSTEM_SALES);
+        settingsRepository.save(CrmUserSettings.builder().userId(manager.getId()).zone("Asia/Ho_Chi_Minh").build());
+        territoryRepository.save(com.moovpark.moovparkbackend.models.StaffTerritory.builder()
+                .userId(manager.getId().longValue()).country("VN").role("SALES").manager(true).build());
+        User rep = sales("R");
+        Integer breached = contactOf(rep);
+        jdbc.update("UPDATE crm_contacts SET sla_status = 'BREACHED' WHERE id = ?", breached);
+
+        reminderService.sendDigests(Instant.parse("2026-11-04T01:00:00Z"));    // thứ Tư 08:00 VN
+
+        String payload = jdbc.queryForObject("SELECT payload FROM crm_notifications WHERE user_id = ? AND type = 'DAILY_DIGEST'", String.class, manager.getId());
+        assertTrue(payload.contains("\"teamBreached\":") && !payload.contains("\"teamBreached\":0"), payload);
     }
 }

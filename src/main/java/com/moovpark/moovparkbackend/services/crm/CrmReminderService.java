@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.CrmUserSettings;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
+import com.moovpark.moovparkbackend.repositories.StaffTerritoryRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,7 +20,10 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Nhắc việc (FOLLOW_UP_DUE, TASK_OVERDUE) và email tóm tắt buổi sáng (DAILY_DIGEST).
@@ -40,6 +44,8 @@ public class CrmReminderService {
     private static final Duration OVERDUE_LOOKBACK = Duration.ofDays(30);
     private static final int BATCH = 1000;
     static final String DIGEST_OFF = "digest:off";
+    /** Người dùng muốn nhận email thông báo ngay cả ngoài giờ làm việc (không hoãn vào tóm tắt sáng). */
+    static final String ALWAYS_EMAIL = "email:always";
 
     private final JdbcTemplate jdbc;
     private final CrmNotificationService notificationService;
@@ -47,6 +53,7 @@ public class CrmReminderService {
     private final CrmViewerZone viewerZone;
     private final UserRepository userRepository;
     private final CrmUserSettingsRepository settingsRepository;
+    private final StaffTerritoryRepository territoryRepository;
 
     /**
      * Nhắc việc đến hạn (trong {@code DUE_LOOKBACK} qua) và việc quá hạn trên 24 giờ.
@@ -85,39 +92,121 @@ public class CrmReminderService {
     }
 
     /**
-     * Tạo thông báo tóm tắt cho mỗi sales mà lúc này là 08:00-08:30 giờ địa phương của họ, trong ngày làm việc, có việc để báo
-     * và chưa tắt tóm tắt. Email đi kèm do {@code CrmNotificationEmailer} gửi sau commit.
+     * Tạo thông báo tóm tắt cho mỗi sales VÀ mỗi giám đốc nước mà lúc này là giờ nhận tóm tắt (mặc định 08:00, đổi được trong
+     * cài đặt) trong cửa sổ {@value #DIGEST_WINDOW_MINUTES} phút, theo giờ địa phương của họ, vào ngày làm việc của nước họ.
+     * Email đi kèm do {@code CrmNotificationEmailer} gửi sau commit.
+     *
+     * <p>Mỗi người nhận ĐÚNG MỘT bản mỗi ngày (khoá chống trùng theo người và ngày), gồm: việc của chính họ, các thông báo
+     * bị hoãn vì đến lúc họ ngoài giờ làm việc ({@code email_deferred_at}), và với giám đốc là bức tranh của nước mình quản
+     * (khách quá SLA, lead đang chờ nhận). Không có gì để báo thì bỏ qua.</p>
      *
      * @return số bản tóm tắt mới
      */
     @Transactional
     public int sendDigests(Instant now) {
         int created = 0;
-        for (User user : userRepository.findByRole(UserRole.SYSTEM_SALES)) {
+        // Mốc cắt lấy MỘT lần: chỉ các thông báo hoãn trước mốc này được đếm và đánh dấu "đã gộp". Một thông báo bị hoãn giữa
+        // lúc đếm và lúc đánh dấu (transaction khác) sẽ ở lại cho bản tóm tắt sau, không bị đánh dấu mà chưa từng được báo.
+        LocalDateTime cutoff = LocalDateTime.now();
+        Map<Integer, User> recipients = new LinkedHashMap<>();
+        Map<Integer, Set<String>> managed = managedCountries();
+        userRepository.findByRole(UserRole.SYSTEM_SALES).forEach(u -> recipients.put(u.getId(), u));
+        if (!managed.isEmpty()) userRepository.findAllById(managed.keySet()).forEach(u -> recipients.putIfAbsent(u.getId(), u));
+
+        // Một truy vấn cho cài đặt của mọi người nhận thay vì mỗi người một lần.
+        Map<Integer, CrmUserSettings> settingsById = new java.util.HashMap<>();
+        settingsRepository.findAllById(recipients.keySet()).forEach(s -> settingsById.put(s.getUserId(), s));
+
+        for (User user : recipients.values()) {
             if (!user.isEnabled()) continue;
             ZoneId zone = viewerZone.zoneOf(user);
             ZonedDateTime local = now.atZone(zone);
             LocalTime t = local.toLocalTime();
-            if (t.isBefore(DIGEST_AT) || !t.isBefore(DIGEST_AT.plusMinutes(DIGEST_WINDOW_MINUTES))) continue;
-            // Kiểm tắt tóm tắt SAU cửa sổ giờ: phần lớn lần chạy trong ngày không rơi vào cửa sổ nên khỏi tra cài đặt từng người.
-            if (digestOff(user.getId())) continue;
+            CrmUserSettings settings = settingsById.get(user.getId());
+            LocalTime configured = settings != null && settings.getDigestAt() != null ? settings.getDigestAt() : DIGEST_AT;
+            // Không gửi trước giờ bắt đầu làm việc của nước họ: thông báo đến trong khoảng (giờ nhận, giờ bắt đầu) bị hoãn vì
+            // chưa phải giờ làm việc, và khoá chống trùng chỉ cho một bản mỗi ngày. Nếu bản tóm tắt đi sớm hơn giờ bắt đầu,
+            // chúng phải đợi tới sáng hôm sau.
+            LocalTime workStart = viewerZone.calendarOf(user.getId()).workStart();
+            LocalTime at = configured.isBefore(workStart) ? workStart : configured;
+            if (t.isBefore(at) || !t.isBefore(at.plusMinutes(DIGEST_WINDOW_MINUTES))) continue;
+            if (settings != null && hasToken(settings.getNotificationPrefs(), DIGEST_OFF)) continue;
             LocalDate day = local.toLocalDate();
             if (!viewerZone.calendarOf(user.getId()).isWorkday(day)) continue;
+
             Summary s = agendaService.summary(user);
-            if (s.overdue() + s.dueToday() + s.leadsPending() + s.inboxUnread() == 0) continue;
-            Map<String, Object> payload = Map.of("overdue", s.overdue(), "dueToday", s.dueToday(), "leadsPending", s.leadsPending(),
-                    "inboxUnread", s.inboxUnread());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("overdue", s.overdue());
+            payload.put("dueToday", s.dueToday());
+            payload.put("leadsPending", s.leadsPending());
+            payload.put("inboxUnread", s.inboxUnread());
+            long total = s.overdue() + s.dueToday() + s.leadsPending() + s.inboxUnread();
+
+            Map<String, Long> deferred = deferredCounts(user.getId(), cutoff);
+            deferred.forEach(payload::put);
+            total += deferred.values().stream().mapToLong(Long::longValue).sum();
+
+            Set<String> countries = managed.get(user.getId());
+            if (countries != null && !countries.isEmpty()) {
+                long[] team = teamCounts(countries);
+                payload.put("teamBreached", team[0]);
+                payload.put("teamPending", team[1]);
+                total += team[0] + team[1];
+            }
+            if (total == 0) continue;
+
             if (notificationService.notify(user.getId(), CrmNotificationService.DAILY_DIGEST, null, payload,
                     "digest:" + user.getId() + ":" + day) != null) {
                 created++;
+                // Chỉ đánh dấu "đã gộp" khi bản tóm tắt thật sự được tạo: nếu khoá chống trùng chặn (đã có bản hôm nay) thì
+                // các thông báo hoãn vẫn chờ bản sau, không bị mất.
+                markDigested(user.getId(), cutoff);
             }
         }
         return created;
     }
 
-    private boolean digestOff(Integer userId) {
-        return settingsRepository.findById(userId).map(CrmUserSettings::getNotificationPrefs)
-                .map(p -> hasToken(p, DIGEST_OFF)).orElse(false);
+    /** Nước mà mỗi người là giám đốc (chỉ người có ít nhất một nước). */
+    private Map<Integer, Set<String>> managedCountries() {
+        Map<Integer, Set<String>> out = new LinkedHashMap<>();
+        territoryRepository.findByManagerTrue().forEach(t -> out
+                .computeIfAbsent(Math.toIntExact(t.getUserId()), k -> new LinkedHashSet<>()).add(t.getCountry()));
+        return out;
+    }
+
+    /**
+     * Số thông báo đã hoãn của một người, nhóm theo loại, dưới tên khoá của payload tóm tắt (chỉ khoá có giá trị > 0).
+     */
+    private Map<String, Long> deferredCounts(Integer userId, LocalDateTime cutoff) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        jdbc.query("SELECT type, count(*) AS n FROM crm_notifications WHERE user_id = ? AND email_deferred_at IS NOT NULL "
+                + "AND email_digested_at IS NULL AND email_deferred_at <= ? GROUP BY type", rs -> {
+            String key = switch (rs.getString("type")) {
+                case CrmNotificationService.LEAD_ASSIGNED -> "deferredLeads";
+                case CrmNotificationService.SLA_WARNING, CrmNotificationService.SLA_BREACHED -> "deferredSla";
+                case CrmNotificationService.QUOTE_APPROVAL_NEEDED -> "deferredQuotes";
+                case CrmNotificationService.CUSTOMER_REPLIED -> "deferredReplies";
+                default -> null;
+            };
+            if (key != null) out.merge(key, rs.getLong("n"), Long::sum);
+        }, userId, Timestamp.valueOf(cutoff));
+        return out;
+    }
+
+    /** Chỉ các loại {@link #deferredCounts} biết đếm: loại khác không bao giờ bị hoãn, nhưng đánh dấu hẹp vẫn an toàn hơn. */
+    private void markDigested(Integer userId, LocalDateTime cutoff) {
+        jdbc.update("UPDATE crm_notifications SET email_digested_at = ? WHERE user_id = ? AND email_deferred_at IS NOT NULL "
+                + "AND email_digested_at IS NULL AND email_deferred_at <= ? AND type IN ('LEAD_ASSIGNED', 'SLA_WARNING', "
+                + "'SLA_BREACHED', 'QUOTE_APPROVAL_NEEDED', 'CUSTOMER_REPLIED')",
+                Timestamp.valueOf(LocalDateTime.now()), userId, Timestamp.valueOf(cutoff));
+    }
+
+    /** {@code [khách quá SLA, lead chờ nhận]} ở các nước, trong MỘT truy vấn (FILTER thay vì hai lần quét). */
+    private long[] teamCounts(Set<String> countries) {
+        String in = String.join(",", java.util.Collections.nCopies(countries.size(), "?"));
+        return jdbc.queryForObject("SELECT count(*) FILTER (WHERE sla_status = 'BREACHED'), "
+                + "count(*) FILTER (WHERE assignment_status = 'PENDING') FROM crm_contacts WHERE erased_at IS NULL AND country IN ("
+                + in + ")", (rs, i) -> new long[]{rs.getLong(1), rs.getLong(2)}, countries.toArray());
     }
 
     /** {@code notification_prefs} là danh sách token cách nhau dấu phẩy (ví dụ {@code digest:off}); so khớp đúng token, không tìm chuỗi con. */
@@ -131,13 +220,18 @@ public class CrmReminderService {
 
     /** Bật/tắt token tóm tắt mà giữ nguyên các token khác của người dùng. Trả null khi không còn token nào. */
     static String withDigest(String prefs, boolean enabled) {
+        return withToken(prefs, DIGEST_OFF, !enabled);
+    }
+
+    /** Thêm ({@code present}) hoặc bỏ một token khỏi danh sách, giữ nguyên các token khác. Trả null khi không còn token nào. */
+    static String withToken(String prefs, String token, boolean present) {
         java.util.LinkedHashSet<String> tokens = new java.util.LinkedHashSet<>();
         if (prefs != null) {
             for (String t : prefs.split(",")) {
-                if (!t.isBlank() && !t.trim().equals(DIGEST_OFF)) tokens.add(t.trim());
+                if (!t.isBlank() && !t.trim().equals(token)) tokens.add(t.trim());
             }
         }
-        if (!enabled) tokens.add(DIGEST_OFF);
+        if (present) tokens.add(token);
         return tokens.isEmpty() ? null : String.join(",", tokens);
     }
 }
