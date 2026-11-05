@@ -105,6 +105,9 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     /** Dự phòng khi địa chỉ Reply-To mất token: ghép qua header In-Reply-To. Chỉ xét thư ta GỬI. */
     Optional<CrmMessage> findFirstByMessageIdAndDirection(String messageId, CrmMessageDirection direction);
 
+    /** Một truy vấn cho cả chuỗi References thay vì mỗi Message-ID một lần. */
+    java.util.List<CrmMessage> findByMessageIdInAndDirection(java.util.Collection<String> messageIds, CrmMessageDirection direction);
+
     /**
      * Luồng ưu tiên của outbox: thư 1-1 đến hạn gửi, id nhỏ trước. Thư của chuỗi có làn riêng sau làn này; nếu không loại
      * {@code sequence_enrollment_id}, thư tự động sẽ chen trước và làm chậm thư nhân viên vừa bấm gửi.

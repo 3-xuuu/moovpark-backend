@@ -7,6 +7,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface CrmUserSettingsRepository extends JpaRepository<CrmUserSettings, Integer> {
 
+    java.util.Optional<CrmUserSettings> findByReplyAlias(String replyAlias);
+
     /** Id những người đang vắng mặt tại {@code now}: một truy vấn nhỏ thay vì đọc cài đặt từng người ứng viên. */
     @org.springframework.data.jpa.repository.Query("""
             SELECT s.userId FROM CrmUserSettings s

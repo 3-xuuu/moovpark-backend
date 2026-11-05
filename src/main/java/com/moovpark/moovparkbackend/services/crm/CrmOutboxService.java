@@ -93,6 +93,8 @@ public class CrmOutboxService {
     private final TransactionTemplate tx;
 
     private final String replyDomain;
+    private final CrmReplyAliasService replyAliases;
+    private final CrmUserNames userNames;
     private final int batchSize;
     private final int maxAttempts;
     /**
@@ -112,6 +114,7 @@ public class CrmOutboxService {
                             CrmTemplateRepository templateRepository, CrmSequenceQuota sequenceQuota,
                             CrmSequenceConfig sequenceConfig, PlatformTransactionManager transactionManager,
                             com.moovpark.moovparkbackend.integration.zalo.ZaloGateway zaloGateway,
+                            CrmReplyAliasService replyAliases, CrmUserNames userNames,
                             @Value("${app.crm.zalo.window-hours:48}") int zaloWindowHours,
                             @Value("${app.crm.mail.reply-domain}") String replyDomain,
                             @Value("${app.crm.mail.outbox-batch-size:20}") int batchSize,
@@ -120,6 +123,8 @@ public class CrmOutboxService {
         this.contactService = contactService;
         this.oneToOneEffects = oneToOneEffects;
         this.zaloGateway = zaloGateway;
+        this.replyAliases = replyAliases;
+        this.userNames = userNames;
         this.zaloWindowHours = zaloWindowHours;
         this.messageRepository = messageRepository;
         this.campaignRepository = campaignRepository;
@@ -458,8 +463,31 @@ public class CrmOutboxService {
             if (m.getReferencesHeader() != null) headers.put("References", m.getReferencesHeader());
         }
         return new Prepared(new OutboundMail("crm-msg-" + m.getId(), m.getFromAddress(), c.getEmail(),
-                "r+" + m.getReplyToken() + "@" + replyDomain, m.getSubject(), m.getHtml(), m.getTextBody(),
+                replyToFor(m), m.getSubject(), m.getHtml(), m.getTextBody(),
                 headers, Map.of("crm_message_id", String.valueOf(m.getId()))));
+    }
+
+    /**
+     * Reply-To của thư. Thư 1-1 và thư tự động của chuỗi có người gửi cụ thể: dùng địa chỉ giống người thật
+     * ({@code "Lan Nguyen" <lan.nguyen@reply...>}) để khách không thấy một chuỗi token như bot. Thư chiến dịch và mọi trường
+     * hợp không đặt được alias vẫn dùng {@code r+<token>@reply...} như cũ.
+     *
+     * <p>WHY vẫn an toàn khi bỏ token khỏi địa chỉ: thư trả lời được ghép lại bằng In-Reply-To/References (Message-ID thư ta
+     * gửi), rồi bằng địa chỉ người gửi; xem {@link CrmInboundService}. Token cũ vẫn được nhận để thư đã gửi trước đây
+     * không bị mất.</p>
+     */
+    private String replyToFor(CrmMessage m) {
+        if (m.getCampaignId() == null && m.getSentByUserId() != null) {
+            try {
+                // Đường nhanh: đa số người gửi đã có alias, không cần mở transaction riêng.
+                String alias = replyAliases.find(m.getSentByUserId()).orElseGet(() -> replyAliases.ensureAlias(m.getSentByUserId()));
+                if (alias != null) return replyAliases.replyToHeader(alias, userNames.nameOf(m.getSentByUserId()));
+            } catch (RuntimeException ex) {
+                // Đua tạo alias trùng (unique index) hoặc lỗi DB tạm: thư vẫn đi bằng địa chỉ token, không bị coi là gửi lỗi.
+                log.warn("[CRM-OUTBOX] không tạo được alias trả lời cho user {}: {}", m.getSentByUserId(), ex.getClass().getSimpleName());
+            }
+        }
+        return "r+" + m.getReplyToken() + "@" + replyDomain;
     }
 
     /** Gửi một tin Zalo đã giành được: kiểm lại điều kiện, gọi Zalo ngoài transaction, rồi ghi SENT. */

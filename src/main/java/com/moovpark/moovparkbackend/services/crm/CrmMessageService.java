@@ -420,8 +420,11 @@ public class CrmMessageService {
     }
 
     /**
-     * Người gửi hiển thị: {@code "<tên sales> | MoovPark" <địa chỉ của thị trường>}. Địa chỉ lấy theo nước của khách (thị trường
+     * Người gửi hiển thị: {@code "<tên sales>" <địa chỉ của thị trường>}. Địa chỉ lấy theo nước của khách (thị trường
      * có địa chỉ gửi riêng thì dùng), không thì địa chỉ 1-1 chung. Tên bỏ ký tự phá cú pháp header.
+     *
+     * <p>WHY không còn hậu tố " | MoovPark": thư 1-1 cần giống thư một người viết cho một người. Hậu tố thương hiệu kèm ký
+     * tự "|" là kiểu tên người gửi của thư quảng cáo, và là một trong các tín hiệu đẩy thư vào tab Quảng cáo của Gmail.</p>
      */
     String fromFor(CrmContact contact, Integer actorUserId) {
         String address = markets.forCountry(contact.getCountry()).senderEmail();
@@ -432,7 +435,7 @@ public class CrmMessageService {
         String name = userNames.nameOf(actorUserId);
         if (name == null || name.isBlank()) return oneToOneFrom;
         String clean = name.replaceAll("[\"<>\\r\\n]", " ").trim();
-        return "\"" + clean + " | MoovPark\" <" + address + ">";
+        return "\"" + clean + "\" <" + address + ">";
     }
 
     /** Chữ ký (nếu người gửi có đặt) nối cuối thư, ở cả bản HTML và bản chữ. */
