@@ -32,6 +32,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class CrmNotificationService {
 
+    /** Lead mới chưa chia được cho ai: báo marketing/giám đốc để xử lý. */
+    public static final String LEAD_CREATED = "LEAD_CREATED";
     public static final String LEAD_ASSIGNED = "LEAD_ASSIGNED";
     public static final String LEAD_DECLINED = "LEAD_DECLINED";
     public static final String LEAD_EXPIRED = "LEAD_EXPIRED";

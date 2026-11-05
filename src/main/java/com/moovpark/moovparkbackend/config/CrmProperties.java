@@ -77,7 +77,16 @@ public record CrmProperties(
     public record Meta(
             @DefaultValue({"Chọn đối thủ", "Giá cao", "Chưa có nhu cầu", "Không liên lạc được", "Tự làm nội bộ"}) List<String> lostReasons,
             @DefaultValue({"CONNECTED", "NO_ANSWER", "VOICEMAIL", "WRONG_NUMBER", "CALL_BACK_LATER"}) List<String> callOutcomes,
-            @DefaultValue("10") int undoSeconds) {
+            @DefaultValue("10") int undoSeconds,
+            /**
+             * Phase E1: Lead Ads của page Moov đổ thẳng vào CRM. Tắt mặc định để deploy code trước khi cấu hình Page
+             * không làm webhook CRM nhận nhầm. Bật cần đủ page-id + page-token và App Meta đã cấu hình.
+             */
+            @DefaultValue("false") boolean enabled,
+            /** ID page Moov sở hữu (không phải page của trung tâm). Rỗng = chưa cấu hình. */
+            String pageId,
+            /** Page Access Token của page Moov, cấp quyền leads_retrieval. Bí mật: không trả ra API/log. */
+            String pageToken) {
     }
 
     /**

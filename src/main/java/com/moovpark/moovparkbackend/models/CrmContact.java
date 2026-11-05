@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmEmailKind;
 import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSlaStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
@@ -55,6 +56,15 @@ public class CrmContact {
     @Column(name = "email", nullable = false, columnDefinition = "TEXT")
     @Convert(converter = EncryptedStringConverter.class)
     private String email;
+
+    /**
+     * REAL (địa chỉ khách cung cấp) hoặc PLACEHOLDER (địa chỉ giữ chỗ cho lead chỉ có SĐT). Cột hẹp để mọi truy vấn
+     * gửi thư loại PLACEHOLDER mà không phải suy theo domain.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "email_kind", nullable = false, length = 20)
+    @Builder.Default
+    private CrmEmailKind emailKind = CrmEmailKind.REAL;
 
     /** HMAC-SHA256(email chuẩn hoá) — UNIQUE, là khoá chống trùng khi đồng bộ và nhập file. */
     @Column(name = "email_hash", nullable = false, length = 64)
@@ -148,6 +158,14 @@ public class CrmContact {
     /** Nguồn/đồng ý nhận thư (NĐ 13/2023): bắt buộc khi nhập file, ghi lại để truy vết. */
     @Column(name = "consent_note", length = 500)
     private String consentNote;
+
+    /**
+     * Nội dung form nguồn (form_id, campaign, ad_id, câu hỏi tuỳ biến của Lead Ads). Tách khỏi {@link #consentNote}:
+     * đây là dữ liệu bán hàng, không phải căn cứ pháp lý.
+     */
+    @Nationalized
+    @Column(name = "source_note", columnDefinition = "TEXT")
+    private String sourceNote;
 
     /**
      * Đồng ý nhận thư MARKETING (chiến dịch). Thư 1-1 do nhân viên chủ động viết không cần đồng ý này. Chỉ GRANTED mới
@@ -250,9 +268,10 @@ public class CrmContact {
         }
     }
 
-    /** Ba mốc chặn cứng, không phụ thuộc đồng ý. */
+    /** Mốc chặn cứng, không phụ thuộc đồng ý. Email giả của lead chỉ có SĐT cũng là chặn cứng. */
     public boolean isBlockedFromCampaigns() {
-        return unsubscribedAt != null || bouncedAt != null || complainedAt != null;
+        return emailKind == CrmEmailKind.PLACEHOLDER
+                || unsubscribedAt != null || bouncedAt != null || complainedAt != null;
     }
 
     @PrePersist

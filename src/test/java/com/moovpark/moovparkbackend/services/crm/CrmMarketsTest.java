@@ -22,7 +22,7 @@ class CrmMarketsTest {
 
     private static CrmProperties props(String defaultCountry, Map<String, List<String>> regions, Map<String, CrmProperties.Market> markets) {
         return new CrmProperties("Asia/Ho_Chi_Minh", new CrmProperties.Workday("08:00", "17:30"), List.of("2026-11-02"),
-                new CrmProperties.Campaign(40, null, List.of(150)), new CrmProperties.Meta(List.of(), List.of(), 10),
+                new CrmProperties.Campaign(40, null, List.of(150)), new CrmProperties.Meta(List.of(), List.of(), 10, false, null, null),
                 defaultCountry, regions, markets);
     }
 

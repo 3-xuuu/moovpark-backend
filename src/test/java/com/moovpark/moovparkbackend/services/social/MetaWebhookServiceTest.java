@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.SocialProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.SocialConnectionRepository;
 import com.moovpark.moovparkbackend.services.LeadService;
+import com.moovpark.moovparkbackend.services.crm.CrmMetaLeadService;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,7 @@ class MetaWebhookServiceTest {
     private LeadService leadService;
     private TokenCipher cipher;
     private ObjectMapper objectMapper;
+    private CrmMetaLeadService crmMetaLeadService;
 
     private MetaWebhookService service;
 
@@ -57,9 +59,10 @@ class MetaWebhookServiceTest {
         leadService = mock(LeadService.class);
         cipher = mock(TokenCipher.class);
         objectMapper = new ObjectMapper();
+        crmMetaLeadService = mock(CrmMetaLeadService.class);
 
         service = new MetaWebhookService(
-                meta, connectionRepository, partnerRepository, leadService, cipher, objectMapper);
+                meta, connectionRepository, partnerRepository, leadService, cipher, objectMapper, crmMetaLeadService);
 
         when(meta.verifySignature(anyString(), anyString())).thenReturn(true);
         when(cipher.decrypt(CIPHERTEXT)).thenReturn(PLAINTEXT);

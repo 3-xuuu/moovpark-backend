@@ -62,6 +62,11 @@ public class CrmAuditService {
     /** Phase Z: admin thay token của Zalo OA. */
     public static final String ZALO_TOKEN_SET = "ZALO_TOKEN_SET";
 
+    /** Phase E1: admin đăng ký webhook leadgen cho page Moov. Không ghi token. */
+    public static final String META_PAGE_SUBSCRIBED = "META_PAGE_SUBSCRIBED";
+    /** Phase E1: lead Meta nâng email giữ chỗ thành email thật (đổi danh tính liên hệ). */
+    public static final String META_LEAD_EMAIL_UPGRADED = "META_LEAD_EMAIL_UPGRADED";
+
     /** Phase L: nhật ký vòng đời một lần gán lead. */
     public static final String ASSIGNED = "ASSIGNED";
     public static final String ACCEPTED = "ACCEPTED";

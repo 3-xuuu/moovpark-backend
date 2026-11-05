@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.CrmSequenceEnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.services.crm.CrmScope;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
+import com.moovpark.moovparkbackend.models.enums.CrmEmailKind;
 import com.moovpark.moovparkbackend.models.enums.CrmStage;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Order;
@@ -249,7 +250,9 @@ public final class CrmContactSpecs {
         return (root, query, cb) -> cb.or(
                 cb.isNotNull(root.get("unsubscribedAt")),
                 cb.isNotNull(root.get("bouncedAt")),
-                cb.isNotNull(root.get("complainedAt")));
+                cb.isNotNull(root.get("complainedAt")),
+                // Lead Ads chỉ có SĐT dùng email giả @meta.invalid: không bao giờ là người nhận chiến dịch.
+                cb.equal(root.get("emailKind"), CrmEmailKind.PLACEHOLDER));
     }
 
     /** Khách có căn cứ đồng ý nhận thư marketing. Chiến dịch chỉ gửi cho nhóm này. */

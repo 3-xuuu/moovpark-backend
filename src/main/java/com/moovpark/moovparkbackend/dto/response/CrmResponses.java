@@ -45,6 +45,8 @@ public final class CrmResponses {
     public record ContactDetail(
             Integer id, String centerName, String contactName, String emailMasked, String phoneMasked,
             String province, String country, CrmSource source, Integer partnerId, String consentNote,
+            /** Nội dung form nguồn (Lead Ads): form/campaign/ad + câu hỏi tuỳ biến. Null với nguồn khác. */
+            String sourceNote,
             Integer ownerUserId, CrmStage stage, String lostReason, BigDecimal expectedValue, int score,
             LocalDateTime nextFollowUpAt, LocalDateTime lastActivityAt,
             LocalDateTime unsubscribedAt, LocalDateTime bouncedAt, LocalDateTime complainedAt,

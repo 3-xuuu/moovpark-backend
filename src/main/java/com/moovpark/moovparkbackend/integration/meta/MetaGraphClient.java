@@ -11,6 +11,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -182,7 +183,12 @@ public class MetaGraphClient {
                 .queryParam("subscribed_fields", fields)
                 .queryParam("access_token", pageToken)
                 .toUriString();
-        restTemplate.exchange(url, HttpMethod.POST, null, JsonNode.class);
+        try {
+            restTemplate.exchange(url, HttpMethod.POST, null, JsonNode.class);
+        } catch (RuntimeException e) {
+            // RestTemplate thường nhét cả URL (kèm access_token) vào message. Không ném cause để stack trace không lộ token.
+            throw new IllegalStateException("Meta subscribe page failed: " + redactToken(e.getMessage(), pageToken));
+        }
         log.info("Meta: subscribed page {} fields={}", pageId, fields);
     }
 
@@ -196,7 +202,7 @@ public class MetaGraphClient {
             restTemplate.exchange(url, HttpMethod.DELETE, null, JsonNode.class);
             log.info("Meta: unsubscribed page {}", pageId);
         } catch (Exception e) {
-            log.warn("Meta: unsubscribe page {} thất bại: {}", pageId, e.getMessage());
+            log.warn("Meta: unsubscribe page {} thất bại: {}", pageId, redactToken(e.getMessage(), pageToken));
         }
     }
 
@@ -214,7 +220,11 @@ public class MetaGraphClient {
                 .queryParam("fields", "field_data,created_time,form_id,ad_id,campaign_name,platform")
                 .queryParam("access_token", pageToken)
                 .toUriString();
-        return getJson(url);
+        try {
+            return getJson(url);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Meta lead fetch failed: " + redactToken(e.getMessage(), pageToken));
+        }
     }
 
     // ─────────────────────────── Chữ ký webhook ───────────────────────────
@@ -266,6 +276,16 @@ public class MetaGraphClient {
 
     private static boolean notBlank(String s) {
         return s != null && !s.isBlank();
+    }
+
+    /** Lược token dạng thô, URL-encoded và mọi query {@code access_token=...} khỏi message Graph. */
+    static String redactToken(String message, String token) {
+        String safe = message == null ? "" : message;
+        if (token != null && !token.isBlank()) {
+            safe = safe.replace(token, "***");
+            safe = safe.replace(URLEncoder.encode(token, StandardCharsets.UTF_8), "***");
+        }
+        return safe.replaceAll("(?i)(access_token=)[^&\\s\"']+", "$1***");
     }
 
     /**

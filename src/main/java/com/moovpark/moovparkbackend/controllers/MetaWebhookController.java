@@ -52,8 +52,14 @@ public class MetaWebhookController {
     public ResponseEntity<String> receive(
             @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
             @RequestBody(required = false) String rawBody) {
-        boolean ok = service.handleEvent(rawBody == null ? "" : rawBody, signature);
-        return ok ? ResponseEntity.ok("EVENT_RECEIVED")
-                  : ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        MetaWebhookService.Result result = service.handleEventResult(rawBody == null ? "" : rawBody, signature);
+        if (!result.signatureValid()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (result.failedLeads() > 0) {
+            // Meta chỉ retry khi non-2xx. Event đã xử lý xong vẫn được giữ; replay bỏ qua nhờ svix_id.
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("RETRY_LATER");
+        }
+        return ResponseEntity.ok("EVENT_RECEIVED");
     }
 }

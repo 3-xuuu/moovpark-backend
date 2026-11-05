@@ -158,6 +158,14 @@ app:
     scope-enabled: ${APP_CRM_SCOPE_ENABLED:false}
     # Nuoc mac dinh cho khach khong ghi nuoc; nuoc nay dung lich goc (zone/workday/holidays ben duoi).
     default-country: ${APP_CRM_DEFAULT_COUNTRY:VN}
+    # Phase E1: Lead Ads cua page Moov (khong phai page trung tam) do vao CRM. TAT mac dinh.
+    # Bat can: APP_CRM_META_ENABLED=true + page-id + page-token (Page token co quyen leads_retrieval) va App Meta
+    # (app.meta.app-id/app-secret/redirect-uri) da cau hinh. Webhook van dung endpoint /api/public/meta/webhook va
+    # chu ky App Secret nhu luong tenant.
+    meta:
+      enabled: ${APP_CRM_META_ENABLED:false}
+      page-id: ${APP_CRM_META_PAGE_ID:}
+      page-token: ${APP_CRM_META_PAGE_TOKEN:}
     # Phase Z: Zalo OA vao Hop thu. TAT mac dinh. CHUA kiem voi Zalo that: duong dan/dinh dang lay tu ma nguon cong dong, doi chieu
     # tai lieu chinh thuc truoc khi bat tren prod. provider=log (mac dinh) chi ghi log, khong nhan tin that; provider=zalo can
     # app-id, app-secret, oa-secret va token OA (PUT /api/admin/crm/zalo/tokens).

@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmStageEvent;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.models.enums.CrmEmailKind;
 import com.moovpark.moovparkbackend.models.enums.CrmLifecycle;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceCloseReason;
 import com.moovpark.moovparkbackend.models.enums.CrmSource;
@@ -172,7 +173,9 @@ public class CrmContactService {
         created.setPhoneHash(phoneHash(created.getPhone(), created.getCountry()));
         // Người điền form hay tự viết thư tới chỉ hỏi thông tin, chưa đồng ý nhận bản tin. Các nguồn còn lại là dữ liệu
         // nhân viên nhập/nhập file/đồng bộ kèm căn cứ (consentNote), giữ đúng hành vi cũ là đủ điều kiện vào chiến dịch.
-        boolean askedOnly = cmd.source() == CrmSource.WEB_CONTACT || cmd.source() == CrmSource.INBOUND;
+        // Lead Ads cũng là khách tự điền form: chỉ hỏi thông tin, chưa đồng ý nhận bản tin.
+        boolean askedOnly = cmd.source() == CrmSource.WEB_CONTACT || cmd.source() == CrmSource.INBOUND
+                || cmd.source() == CrmSource.META_LEAD;
         applyGeo(created);
         // Nước GDPR không bao giờ được backfill GRANTED: "nguồn nhân viên nhập" không phải căn cứ đồng ý theo GDPR.
         boolean grantByDefault = !askedOnly && !markets.isGdpr(created.getCountry());
@@ -527,6 +530,10 @@ public class CrmContactService {
                 throw new BusinessException("CRM_CONSENT_BASIS_REQUIRED",
                         "Cần ghi căn cứ khách đồng ý (ở đâu, khi nào, bằng cách nào), ít nhất " + MIN_CONSENT_BASIS + " ký tự");
             }
+            if (c.getEmailKind() == CrmEmailKind.PLACEHOLDER) {
+                throw new BusinessException("CRM_CONSENT_PLACEHOLDER",
+                        "Khách này chỉ có email giữ chỗ từ Meta/Zalo. Hãy cập nhật email thật trước khi ghi nhận đồng ý");
+            }
             if (c.isBlockedFromCampaigns()) {
                 throw new BusinessException("CRM_CONSENT_BLOCKED",
                         "Khách đã huỷ đăng ký, bounce hoặc báo spam; chỉ khách tự đăng ký lại mới đồng ý nhận thư được");
@@ -675,7 +682,7 @@ public class CrmContactService {
     /** Gắn điểm tách theo nguồn vào bản chi tiết (chỉ ở GET, xem {@code ContactDetail#scoreBreakdown}). */
     private ContactDetail withScore(ContactDetail d, Integer id) {
         return new ContactDetail(d.id(), d.centerName(), d.contactName(), d.emailMasked(), d.phoneMasked(), d.province(),
-                d.country(), d.source(), d.partnerId(), d.consentNote(), d.ownerUserId(), d.stage(), d.lostReason(),
+                d.country(), d.source(), d.partnerId(), d.consentNote(), d.sourceNote(), d.ownerUserId(), d.stage(), d.lostReason(),
                 d.expectedValue(), d.score(), d.nextFollowUpAt(), d.lastActivityAt(), d.unsubscribedAt(), d.bouncedAt(),
                 d.complainedAt(), d.createdAt(), d.tags(), d.marketingConsent(), d.consentBasis(), d.consentAt(),
                 d.subdivisionCode(), d.ownerAssignedAt(), d.erasedAt(), d.assignmentStatus(), d.acceptExpiresAt(),
@@ -704,7 +711,7 @@ public class CrmContactService {
     private ContactDetail toDetail(CrmContact c) {
         return new ContactDetail(c.getId(), c.getCenterName(), c.getContactName(), maskEmail(c.getEmail()),
                 maskPhone(c.getPhone()), c.getProvince(), c.getCountry(), c.getSource(), c.getPartnerId(),
-                c.getConsentNote(), c.getOwnerUserId(), c.getStage(), c.getLostReason(), c.getExpectedValue(),
+                c.getConsentNote(), c.getSourceNote(), c.getOwnerUserId(), c.getStage(), c.getLostReason(), c.getExpectedValue(),
                 c.getScore(), c.getNextFollowUpAt(), c.getLastActivityAt(), c.getUnsubscribedAt(), c.getBouncedAt(),
                 c.getComplainedAt(), c.getCreatedAt(), Set.copyOf(c.getTags()),
                 c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt(), c.getSubdivisionCode(),

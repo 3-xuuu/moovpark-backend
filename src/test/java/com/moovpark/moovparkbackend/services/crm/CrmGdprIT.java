@@ -50,6 +50,8 @@ class CrmGdprIT extends CrmScopeTestSupport {
                 .sentAt(LocalDateTime.now()).build());
         jdbc.update("INSERT INTO crm_events (svix_id, type, contact_id, payload, occurred_at) VALUES (?, 'email.delivered', ?, ?, now())",
                 "msg_" + uid(), id, "{\"to\":\"" + email + "\"}");
+        jdbc.update("UPDATE crm_contacts SET source_note = ? WHERE id = ?",
+                "form_id: F1\nso_dien_thoai: [đã ẩn]", id);
         return id;
     }
 
@@ -69,6 +71,7 @@ class CrmGdprIT extends CrmScopeTestSupport {
         assertNull(row.get("contact_name"));
         assertNull(row.get("center_name"));
         assertNull(row.get("consent_note"));
+        assertNull(row.get("source_note"), "nội dung form Lead Ads cũng là PII");
         assertEquals("erased-" + id + "@erased.invalid", row.get("email"), "email thay bằng chuỗi giả");
         assertEquals(hashBefore, row.get("email_hash"), "hash GIỮ NGUYÊN để chặn nhập lại");
         assertEquals("WITHDRAWN", row.get("marketing_consent"));
@@ -133,6 +136,7 @@ class CrmGdprIT extends CrmScopeTestSupport {
         @SuppressWarnings("unchecked") Map<String, Object> contact = (Map<String, Object>) out.get("contact");
         assertEquals(email, contact.get("email"));
         assertEquals("0901234567", contact.get("phone"));
+        assertTrue(String.valueOf(contact.get("sourceNote")).contains("form_id: F1"));
         assertEquals(1, ((java.util.List<?>) out.get("notes")).size());
         assertEquals(1, ((java.util.List<?>) out.get("tasks")).size());
         assertEquals(1, ((java.util.List<?>) out.get("messages")).size());

@@ -70,6 +70,7 @@ public class CrmGdprService {
         jdbc.update("""
                 UPDATE crm_contacts SET
                     email = ?, phone = NULL, contact_name = NULL, center_name = NULL, consent_note = NULL, lost_reason = NULL,
+                    source_note = NULL,
                     consent_basis = NULL, marketing_consent = 'WITHDRAWN', consent_at = ?, unsubscribed_at = COALESCE(unsubscribed_at, ?),
                     next_follow_up_at = NULL, erased_at = ?, updated_at = ?,
                     sla_status = 'NONE', sla_started_at = NULL, sla_due_at = NULL, first_response_at = NULL, sla_breached_at = NULL
@@ -139,6 +140,8 @@ public class CrmGdprService {
         contact.put("province", c.getProvince());
         contact.put("country", c.getCountry());
         contact.put("source", c.getSource());
+        // Nội dung form Lead Ads (đã lược câu hỏi nhạy cảm lúc nhận) là dữ liệu của chủ dữ liệu.
+        contact.put("sourceNote", c.getSourceNote());
         contact.put("stage", c.getStage());
         contact.put("ownerUserId", c.getOwnerUserId());
         contact.put("createdAt", c.getCreatedAt());

@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.models.enums.LeadSource;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.SocialConnectionRepository;
 import com.moovpark.moovparkbackend.services.LeadService;
+import com.moovpark.moovparkbackend.services.crm.CrmMetaLeadService;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +44,7 @@ public class MetaWebhookService {
     private final LeadService leadService;
     private final TokenCipher cipher;
     private final ObjectMapper objectMapper;
+    private final CrmMetaLeadService crmMetaLeadService;
 
     /**
      * Tên câu hỏi tuỳ biến được coi là "phụ huynh quan tâm chương trình nào". Tên field do
@@ -63,38 +65,64 @@ public class MetaWebhookService {
     }
 
     /**
-     * Xử lý event POST. Trả về true nếu chữ ký hợp lệ (controller trả 200); false → 403.
+     * Kết quả một lần nhận webhook. {@code signatureValid=false} → 403. {@code failedLeads>0} → 500 để Meta retry;
+     * event đã xử lý thành công vẫn nằm trong DB và lần replay sẽ bỏ qua nhờ khoá chống trùng.
+     */
+    public record Result(boolean signatureValid, int failedLeads) {
+    }
+
+    /**
+     * Xử lý event POST. Giữ wrapper boolean cho caller cũ/test: true chỉ khi chữ ký hợp lệ VÀ không có lead CRM lỗi.
      *
-     * <p>Sau khi chữ ký hợp lệ, mọi lỗi xử lý từng entry được NUỐT và log — Meta tắt
-     * webhook nếu nhận nhiều non-200, nên không được để một lead hỏng chặn cả luồng.</p>
+     * <p>Lead của page Moov lỗi Graph/DB phải trả non-200 để Meta gửi lại. Page tenant giữ hành vi cũ: lỗi một entry
+     * không làm hỏng cả webhook (tenant không có retry riêng).</p>
      */
     public boolean handleEvent(String rawBody, String signature) {
+        Result result = handleEventResult(rawBody, signature);
+        return result.signatureValid() && result.failedLeads() == 0;
+    }
+
+    /** Như {@link #handleEvent} nhưng tách rõ lỗi chữ ký (403) với lỗi xử lý lead CRM (500). */
+    public Result handleEventResult(String rawBody, String signature) {
         if (!meta.verifySignature(rawBody, signature)) {
             log.warn("Meta webhook: chữ ký sai — từ chối.");
-            return false;
+            return new Result(false, 0);
         }
+        int failed = 0;
         try {
             JsonNode root = objectMapper.readTree(rawBody);
             for (JsonNode entry : root.path("entry")) {
                 String pageId = entry.path("id").asText(null);
                 if (pageId == null) continue;
                 try {
-                    processEntry(pageId, entry);
+                    failed += processEntry(pageId, entry);
                 } catch (Exception e) {
-                    log.error("Meta webhook: lỗi xử lý entry page {}: {}", pageId, e.getMessage(), e);
+                    log.error("Meta webhook: lỗi xử lý entry page {} ({}): {}", pageId,
+                            e.getClass().getSimpleName(), safeMessage(e.getMessage()), e);
+                    // Chỉ lead CRM cần Meta retry; page tenant chưa có cơ chế replay riêng.
+                    try {
+                        if (crmMetaLeadService.handlesPage(pageId)) failed++;
+                    } catch (RuntimeException ignored) {
+                        // Không để lỗi phụ che lỗi chính.
+                    }
                 }
             }
         } catch (Exception e) {
-            log.error("Meta webhook: body không parse được: {}", e.getMessage());
+            log.error("Meta webhook: body không parse được: {}", safeMessage(e.getMessage()));
         }
-        return true;
+        return new Result(true, failed);
     }
 
-    private void processEntry(String pageId, JsonNode entry) {
+    private int processEntry(String pageId, JsonNode entry) {
+        // Page Moov (CRM) không thuộc trung tâm nào: xử lý trước khi tra SocialConnection. Page lạ vẫn đi đường tenant
+        // cũ và bị bỏ qua nếu chưa gắn — hành vi không đổi.
+        if (crmMetaLeadService.handlesPage(pageId)) {
+            return processCrmEntry(pageId, entry);
+        }
         SocialConnection conn = connectionRepository.findByPageId(pageId).orElse(null);
         if (conn == null) {
             log.info("Meta webhook: page {} chưa gắn trung tâm nào — bỏ qua.", pageId);
-            return;
+            return 0;
         }
         String pageToken = cipher.decrypt(conn.getPageAccessToken());
 
@@ -108,6 +136,33 @@ public class MetaWebhookService {
             JsonNode lead = meta.fetchLead(leadgenId, pageToken);
             createLead(conn, lead);
         }
+        return 0;
+    }
+
+    /**
+     * Lead của page Moov: xử lý TỪNG change, đếm số lead lỗi. Vẫn cố các lead còn lại trong entry, nhưng trả số lỗi để
+     * controller cho Meta 500 và retry; lead đã thành công có event chống trùng nên replay không tạo bản ghi thứ hai.
+     */
+    private int processCrmEntry(String pageId, JsonNode entry) {
+        int failed = 0;
+        for (JsonNode change : entry.path("changes")) {
+            if (!"leadgen".equals(change.path("field").asText())) {
+                continue;
+            }
+            String leadgenId = change.path("value").path("leadgen_id").asText(null);
+            if (leadgenId == null || leadgenId.isBlank()) {
+                continue;
+            }
+            try {
+                crmMetaLeadService.handle(pageId, leadgenId);
+            } catch (Exception e) {
+                failed++;
+                // Service đã ghi lastError (đã lược token/PII); log thêm leadgen_id để đối chiếu lần Meta retry.
+                log.warn("Meta webhook: lead CRM page {} leadgen {} lỗi ({}), sẽ retry", pageId, leadgenId,
+                        e.getClass().getSimpleName());
+            }
+        }
+        return failed;
     }
 
     /** Map field_data của Meta → PublicLeadRequest và đẩy vào phễu (tái dùng submitFromWebhook). */
@@ -213,5 +268,10 @@ public class MetaWebhookService {
         if (a == null || a.isBlank()) return b;
         if (b == null || b.isBlank()) return a;
         return (a + " " + b).trim();
+    }
+
+    /** Không log nguyên URL Graph có access_token khi RestTemplate ném lỗi. */
+    private static String safeMessage(String message) {
+        return message == null ? "" : message.replaceAll("(?i)(access_token=)[^&\\s\"']+", "$1***");
     }
 }

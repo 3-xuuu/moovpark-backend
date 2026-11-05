@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
 import com.moovpark.moovparkbackend.models.CrmUserSettings;
+import com.moovpark.moovparkbackend.models.enums.CrmEmailKind;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
 import com.moovpark.moovparkbackend.models.enums.CrmSequenceThreadMode;
@@ -179,11 +180,11 @@ public class CrmMessageService {
         if (contact.getErasedAt() != null) {
             throw new BusinessException("CRM_CONTACT_ERASED", "Khách đã xoá dữ liệu theo yêu cầu GDPR");
         }
-        // Mirror queueOneToOne: email giả của khách chỉ có Zalo (hoặc email rỗng) không được vào outbox. Nếu lọt, Resend
-        // sẽ bounce ngay và làm bẩn uy tín domain gửi của mọi thư khác.
+        // Mirror queueOneToOne: email giả của khách chỉ có Zalo/Meta (hoặc email rỗng) không được vào outbox. Nếu lọt,
+        // Resend sẽ bounce ngay và làm bẩn uy tín domain gửi của mọi thư khác.
         if (!hasDeliverableEmail(contact)) {
             throw new BusinessException("CRM_CONTACT_NO_EMAIL",
-                    "Khách này mới chỉ có Zalo hoặc chưa có email thật. Hãy cập nhật email trước khi chạy chuỗi tự động");
+                    "Khách này chỉ có email giữ chỗ từ Zalo/Meta hoặc chưa có email thật. Hãy cập nhật email trước khi chạy chuỗi tự động");
         }
         CrmTemplate template = templateService.requireUsable(draft.templateId());
         if (template.getKind() != CrmTemplateKind.ONE_TO_ONE) {
@@ -276,7 +277,8 @@ public class CrmMessageService {
                 throw new BusinessException("CRM_CONTACT_BLOCKED", "Địa chỉ email này đã bị trả về hoặc báo spam, không gửi được");
             }
             if (!hasDeliverableEmail(contact)) {
-                throw new BusinessException("CRM_CONTACT_NO_EMAIL", "Khách này mới chỉ có Zalo, chưa có email thật. Hãy nhắn Zalo hoặc cập nhật email");
+                throw new BusinessException("CRM_CONTACT_NO_EMAIL",
+                        "Khách này chỉ có email giữ chỗ từ Zalo/Meta, chưa có email thật. Hãy cập nhật email trước khi gửi");
             }
             LocalDateTime now = LocalDateTime.now();
             LocalDateTime sendAfter = sendAfter(request.scheduledAt(), now);
@@ -497,8 +499,11 @@ public class CrmMessageService {
      * 1-1, thư tự động và outbox để ba đường không lệch quy tắc.
      */
     static boolean hasDeliverableEmail(CrmContact contact) {
-        String email = contact == null ? null : contact.getEmail();
-        return email != null && !email.isBlank()
-                && !email.trim().toLowerCase(Locale.ROOT).endsWith("@zalo.invalid");
+        if (contact == null || contact.getEmailKind() == CrmEmailKind.PLACEHOLDER) return false;
+        String email = contact.getEmail();
+        if (email == null || email.isBlank()) return false;
+        String lower = email.trim().toLowerCase(Locale.ROOT);
+        // Địa chỉ giữ chỗ của các kênh khác (Zalo/Meta) không phải hộp thư thật.
+        return !lower.endsWith("@zalo.invalid") && !lower.endsWith("@meta.invalid");
     }
 }
