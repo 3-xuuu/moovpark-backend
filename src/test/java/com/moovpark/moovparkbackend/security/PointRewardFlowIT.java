@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PointRewardRule;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.PointWalletOwnerType;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
@@ -170,8 +171,9 @@ class PointRewardFlowIT extends RoleAuditTestSupport {
 
     private int bonusOf(User parentUser) {
         Integer parentId = parentRepository.findByUserId(parentUser.getId()).orElseThrow().getId();
+        // Only PARENT wallets: a teacher wallet from another test can share the same numeric owner id.
         return walletRepository.findAll().stream()
-                .filter(w -> w.getOwnerId().equals(parentId))
+                .filter(w -> w.getOwnerType() == PointWalletOwnerType.PARENT && w.getOwnerId().equals(parentId))
                 .mapToInt(w -> w.getBonusBalance()).sum();
     }
 
