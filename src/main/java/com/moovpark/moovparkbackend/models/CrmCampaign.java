@@ -105,6 +105,10 @@ public class CrmCampaign {
     @Column(name = "locale_snapshot", length = 10)
     private String localeSnapshot;
 
+    /** Khối chụp cùng lúc khi khung là BLOCKS. */
+    @Column(name = "blocks_snapshot", columnDefinition = "TEXT")
+    private String blocksSnapshot;
+
     /** Bộ lọc đã lưu làm nguồn người nhận; null = dùng {@link #filters}. */
     @Column(name = "audience_saved_view_id")
     private Integer audienceSavedViewId;

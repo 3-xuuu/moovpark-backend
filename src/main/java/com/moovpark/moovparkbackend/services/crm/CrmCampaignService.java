@@ -92,6 +92,8 @@ public class CrmCampaignService {
     @Value("${app.crm.mail.sender-identity:}")
     private String senderIdentity;
 
+    private final CrmBrandKitService brandKits;
+
     // ───────────────────────── xem trước ─────────────────────────
 
     /** Không có phạm vi: dành cho test. Controller phải truyền phạm vi của người dùng. */
@@ -131,9 +133,10 @@ public class CrmCampaignService {
 
     @Transactional
     public CampaignView create(CreateCampaign request, Integer actorUserId, CrmScope scope) {
-        if (senderIdentity == null || senderIdentity.isBlank()) {
+        String fromBrand = brandKits.legalAddress(null);
+        if ((senderIdentity == null || senderIdentity.isBlank()) && (fromBrand == null || fromBrand.isBlank())) {
             throw new BusinessException("CRM_CAMPAIGN_NOT_CONFIGURED",
-                    "Chưa cấu hình tên và địa chỉ công ty (APP_CRM_SENDER_IDENTITY) để in ở chân thư chiến dịch");
+                    "Chưa có tên và địa chỉ công ty để in ở chân thư chiến dịch: nhập ở Cài đặt > Thương hiệu thư hoặc đặt APP_CRM_SENDER_IDENTITY");
         }
         CrmTemplate template = requireCampaignTemplate(request.templateId());
         LocalDateTime now = LocalDateTime.now();

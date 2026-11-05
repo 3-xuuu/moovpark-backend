@@ -121,6 +121,9 @@ public class CrmCampaignDraftService {
     @Value("${app.crm.mail.sender-identity:}")
     private String senderIdentity;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private CrmBrandKitService brandKits;
+
     @Value("${app.crm.mail.provider:log}")
     private String mailProvider;
 
@@ -739,12 +742,15 @@ public class CrmCampaignDraftService {
                 && campaign.getLayoutSnapshot() != null;
     }
 
+    /** Địa chỉ pháp nhân in ở chân thư: brand kit (mặc định toàn cầu) nếu có nhập, không thì cấu hình yml. */
     private String requireSenderIdentity() {
-        if (senderIdentity == null || senderIdentity.isBlank()) {
+        String fromBrand = brandKits.legalAddress(null);
+        String identity = fromBrand != null && !fromBrand.isBlank() ? fromBrand : senderIdentity;
+        if (identity == null || identity.isBlank()) {
             throw new ConflictException("CRM_CAMPAIGN_NOT_CONFIGURED",
-                    "Chưa cấu hình tên và địa chỉ công ty (APP_CRM_SENDER_IDENTITY) để in ở chân thư chiến dịch");
+                    "Chưa có tên và địa chỉ công ty để in ở chân thư chiến dịch: nhập ở Cài đặt > Thương hiệu thư hoặc đặt APP_CRM_SENDER_IDENTITY");
         }
-        return senderIdentity;
+        return identity;
     }
 
     /** Chốt toàn bộ nội dung + khung tại một mốc. Sửa mẫu sau đó không làm đổi thư đã duyệt. */
@@ -758,6 +764,7 @@ public class CrmCampaignDraftService {
         campaign.setCtaLabelSnapshot(template.getCtaLabel());
         campaign.setCtaUrlSnapshot(template.getCtaUrl());
         campaign.setLocaleSnapshot(template.getLocale());
+        campaign.setBlocksSnapshot(template.getBlocks());
     }
 
     /**
@@ -790,8 +797,11 @@ public class CrmCampaignDraftService {
         String ctaLabel = snapshot ? campaign.getCtaLabelSnapshot() : template.getCtaLabel();
         String ctaUrl = snapshot ? campaign.getCtaUrlSnapshot() : template.getCtaUrl();
         String locale = snapshot ? campaign.getLocaleSnapshot() : template.getLocale();
+        // Khối đi cùng nguồn với khung: chiến dịch cũ chưa có snapshot khung thì khung lấy từ mẫu sống, khối cũng phải vậy,
+        // nếu không mẫu được đổi sang BLOCKS sau này sẽ ra thư chỉ có chân thư.
+        String blocks = snapshot && campaign.getLayoutSnapshot() != null ? campaign.getBlocksSnapshot() : template.getBlocks();
         return renderer.render(layout, subject, body, preheader, heroUrl, heroAlt, ctaLabel, ctaUrl, locale, contact,
-                unsubscribeUrl, identity, context);
+                unsubscribeUrl, identity, context, blocks);
     }
 
     /** Lý do loại theo thứ tự ưu tiên; null = còn phải dựng thử để biết có thiếu biến hay không. */

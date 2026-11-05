@@ -55,14 +55,19 @@ public class CrmTemplateRenderer {
     public record Variable(String name, String group, String description, String example, boolean required) {}
 
     private final CrmEmailLayout layoutBuilder;
+    /** Null khi dùng ngoài Spring (test đơn vị): luôn dựng bằng thương hiệu mặc định. */
+    private final CrmBrandKitService brandKits;
+    private final CrmBlockRenderer blockRenderer;
 
     public CrmTemplateRenderer() {
-        this(CrmEmailLayout.withDefaults());
+        this(CrmEmailLayout.withDefaults(), null);
     }
 
     @Autowired
-    public CrmTemplateRenderer(CrmEmailLayout layoutBuilder) {
+    public CrmTemplateRenderer(CrmEmailLayout layoutBuilder, CrmBrandKitService brandKits) {
         this.layoutBuilder = layoutBuilder;
+        this.brandKits = brandKits;
+        this.blockRenderer = new CrmBlockRenderer(layoutBuilder);
     }
 
     /**
@@ -95,7 +100,7 @@ public class CrmTemplateRenderer {
         CrmTemplateLayout layout = template.getLayout() != null ? template.getLayout() : CrmTemplateLayout.defaultFor(template.getKind());
         return build(layout, template.getSubject(), template.getBodyMarkdown(), template.getPreheader(),
                 template.getHeroImageUrl(), template.getHeroAlt(), template.getCtaLabel(), template.getCtaUrl(),
-                template.getLocale(), contact, unsubscribeUrl, senderIdentity, context);
+                template.getLocale(), contact, unsubscribeUrl, senderIdentity, context, null, template.getBlocks());
     }
 
     /** Dùng cho xem trước và cho thư soạn tay không qua template (khung thư tay LETTER). */
@@ -105,7 +110,7 @@ public class CrmTemplateRenderer {
 
     public Rendered render(String subject, String bodyMarkdown, CrmContact contact, String unsubscribeUrl, Context context) {
         return build(CrmTemplateLayout.LETTER, subject, bodyMarkdown, null, null, null, null, null, null, contact,
-                unsubscribeUrl, null, context);
+                unsubscribeUrl, null, context, null, null);
     }
 
     /** Xem trước một mẫu đang soạn (chưa lưu): đủ các trường khung như khi lưu rồi gửi. */
@@ -113,39 +118,73 @@ public class CrmTemplateRenderer {
                            String heroAlt, String ctaLabel, String ctaUrl, String locale, CrmContact contact,
                            String unsubscribeUrl, String senderIdentity, Context context) {
         return build(layout, subject, bodyMarkdown, preheader, heroUrl, heroAlt, ctaLabel, ctaUrl, locale, contact,
-                unsubscribeUrl, senderIdentity, context);
+                unsubscribeUrl, senderIdentity, context, null, null);
+    }
+
+    /** Như trên nhưng có {@code blocksJson}: danh sách khối khi {@code layout == BLOCKS} (xem {@link CrmBlocks}). */
+    public Rendered render(CrmTemplateLayout layout, String subject, String bodyMarkdown, String preheader, String heroUrl,
+                           String heroAlt, String ctaLabel, String ctaUrl, String locale, CrmContact contact,
+                           String unsubscribeUrl, String senderIdentity, Context context, String blocksJson) {
+        return build(layout, subject, bodyMarkdown, preheader, heroUrl, heroAlt, ctaLabel, ctaUrl, locale, contact,
+                unsubscribeUrl, senderIdentity, context, null, blocksJson);
+    }
+
+    /**
+     * Xem trước brand kit: dựng thư mẫu bằng thương hiệu CHƯA lưu. Cùng đường dựng với thư thật (cùng khung, cùng biến).
+     */
+    public Rendered renderWithBrand(CrmBrand brand, CrmTemplateLayout layout, String subject, String bodyMarkdown,
+                                    String preheader, String heroUrl, String heroAlt, String ctaLabel, String ctaUrl,
+                                    String locale, CrmContact contact, String unsubscribeUrl, String senderIdentity,
+                                    Context context) {
+        return build(layout, subject, bodyMarkdown, preheader, heroUrl, heroAlt, ctaLabel, ctaUrl, locale, contact,
+                unsubscribeUrl, senderIdentity, context, brand, null);
     }
 
     private Rendered build(CrmTemplateLayout layout, String subject, String bodyMarkdown, String preheader, String heroUrl,
                            String heroAlt, String ctaLabel, String ctaUrl, String locale, CrmContact contact,
-                           String unsubscribeUrl, String senderIdentity, Context context) {
+                           String unsubscribeUrl, String senderIdentity, Context context, CrmBrand brandOverride,
+                           String blocksJson) {
+        // Thương hiệu theo nước của khách (thư chiến dịch cũng theo nước của khách vì chiến dịch nhắm đúng một nước).
+        CrmBrand brand = brandOverride != null ? brandOverride
+                : brandKits != null ? brandKits.resolve(contact == null ? null : contact.getCountry()) : layoutBuilder.defaultBrand();
         Set<String> missing = new LinkedHashSet<>();
         Function<String, String> raw = name -> value(name, contact, context);
 
         // Tiêu đề trước: danh sách biến thiếu hiện theo thứ tự người soạn đọc (tiêu đề, thân, preheader, nút).
         String renderedSubject = substitute(subject == null ? "" : subject, raw, false, missing).replaceAll("[\\r\\n]+", " ").trim();
-        String body = substitute(layoutBuilder.body(bodyMarkdown, layout), raw, true, missing);
+        // Khung BLOCKS dựng thân từ các khối; trường bodyMarkdown của mẫu chỉ là bản chữ để tìm kiếm, không dùng ở đây.
+        boolean blocks = layout == CrmTemplateLayout.BLOCKS;
+        String body = blocks ? "" : substitute(layoutBuilder.body(bodyMarkdown, layout, brand), raw, true, missing);
         String renderedPreheader = preheader == null ? null : substitute(preheader, raw, false, missing).replaceAll("[\\r\\n]+", " ").trim();
         String renderedCta = ctaLabel == null ? null : substitute(ctaLabel, raw, false, missing).replaceAll("[\\r\\n]+", " ").trim();
 
         String senderName = context == null ? null : context.senderName();
+        // Địa chỉ pháp nhân của brand kit thắng cấu hình yml; thư 1-1 thường (senderIdentity null) vẫn không có dòng này.
+        String identity = senderIdentity == null ? null
+                : (brand.legalAddress() != null && !brand.legalAddress().isBlank() ? brand.legalAddress() : senderIdentity);
         CrmEmailLayout.Parts parts = new CrmEmailLayout.Parts(renderedSubject, body, renderedPreheader, heroUrl, heroAlt,
-                renderedCta, ctaUrl, unsubscribeUrl, senderIdentity, senderName, locale);
+                renderedCta, ctaUrl, unsubscribeUrl, identity, senderName, locale, brand);
+        if (blocks) {
+            CrmBlockRenderer.Output out = blockRenderer.render(CrmBlocks.parse(blocksJson), parts, brand,
+                    t -> substitute(t, raw, false, missing), h -> substitute(h, raw, true, missing));
+            return new Rendered(renderedSubject, layoutBuilder.blocksDocument(parts, out.rows()),
+                    plainText(layout, out.text(), parts, brand), List.copyOf(missing));
+        }
         String html = layoutBuilder.wrap(layout, parts);
-        return new Rendered(renderedSubject, html, plainText(layout, body, parts), List.copyOf(missing));
+        return new Rendered(renderedSubject, html, plainText(layout, EmailLayout.toPlainText(body), parts, brand), List.copyOf(missing));
     }
 
     /**
      * Bản text của thư. Dựng từ phần thân và các dòng chân thư, KHÔNG từ trọn HTML: tài liệu bản tin có thẻ style,
      * chữ xem trước ẩn và ô số... cho ra rác nếu chỉ bỏ thẻ.
      */
-    private static String plainText(CrmTemplateLayout layout, String bodyHtml, CrmEmailLayout.Parts p) {
-        StringBuilder sb = new StringBuilder(EmailLayout.toPlainText(bodyHtml));
+    private static String plainText(CrmTemplateLayout layout, String bodyText, CrmEmailLayout.Parts p, CrmBrand brand) {
+        StringBuilder sb = new StringBuilder(bodyText);
         if (layout == CrmTemplateLayout.NEWSLETTER && p.ctaLabel() != null && !p.ctaLabel().isBlank() && CrmEmailLayout.heroOk(p.ctaUrl())) {
             sb.append("\n\n").append(p.ctaLabel()).append(": ").append(p.ctaUrl());
         }
         if (p.senderName() != null && !p.senderName().isBlank() && layout == CrmTemplateLayout.LETTER) {
-            sb.append("\n\n-- \n").append(p.senderName().trim()).append("\nMoovPark");
+            sb.append("\n\n-- \n").append(p.senderName().trim()).append("\n").append(brand.name());
         }
         if (p.unsubscribeUrl() != null) {
             boolean vi = p.locale() == null || p.locale().isBlank() || p.locale().toLowerCase(Locale.ROOT).startsWith("vi");

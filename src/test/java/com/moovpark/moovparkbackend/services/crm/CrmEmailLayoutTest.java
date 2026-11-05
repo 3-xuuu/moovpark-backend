@@ -130,4 +130,76 @@ class CrmEmailLayoutTest {
 
         assertFalse(out.subject().contains("\n") || out.subject().contains("\r"));
     }
+
+    // ---------------------------------------------------------------- brand kit
+
+    private static CrmBrand brand(String logo, String logoDark, String accent, String font, java.util.Map<String, String> social) {
+        return new CrmBrand("Acme", logo, logoDark, 120, "#112233", "#445566", accent, "#222222", "#f0f0f0", "#0a0a0a", font,
+                "Acme Co", "Learn more", null, "https://acme.example", "https://acme.example/privacy", social, "Dòng chữ chân thư", "PLAIN");
+    }
+
+    private CrmTemplateRenderer.Rendered withBrand(CrmTemplateLayout layout, CrmBrand brand, String ctaUrl) {
+        return renderer.renderWithBrand(brand, layout, "Chào", "Xin chào **bạn** [link](https://acme.example/x)", "pre", null, null,
+                "Đăng ký", ctaUrl, "vi", contact("Sao Mai", "Lan"), layout == CrmTemplateLayout.NEWSLETTER ? UNSUB : null,
+                "Acme Co, 1 Main St", new CrmTemplateRenderer.Context("Minh", null));
+    }
+
+    @Test
+    void brandColorsFontLogoAndFooterAppearInNewsletter() {
+        var out = withBrand(CrmTemplateLayout.NEWSLETTER,
+                brand("https://cdn.example/logo.png", null, "#ff0000", "GEORGIA", java.util.Map.of("facebook", "https://fb.example/acme")),
+                "https://acme.example/go");
+
+        assertTrue(out.html().contains("https://cdn.example/logo.png"), "logo của brand");
+        assertFalse(out.html().contains("moovpark-logo.png"), "không còn logo mặc định");
+        assertTrue(out.html().contains("#ff0000"), "màu nhấn ở nút");
+        assertTrue(out.html().contains("#112233"), "màu chính ở link");
+        assertTrue(out.html().contains("Georgia"), "font của brand");
+        assertTrue(out.html().contains("Acme Co") && out.html().contains("Learn more"), "tên công ty và khẩu hiệu ở chân thư");
+        assertTrue(out.html().contains("Dòng chữ chân thư"), "chữ chân thư");
+        assertTrue(out.html().contains("https://fb.example/acme") && out.html().contains(">Facebook<"), "liên kết mạng xã hội");
+        assertTrue(out.html().contains("https://acme.example/privacy"));
+        assertFalse(out.html().contains("Edutainment for all"), "không còn khẩu hiệu MoovPark");
+        assertTrue(out.html().contains("Acme Co, 1 Main St"), "địa chỉ pháp nhân");
+    }
+
+    @Test
+    void darkLogoIsSwappedInByDarkModeCss() {
+        var out = withBrand(CrmTemplateLayout.NEWSLETTER,
+                brand("https://cdn.example/light.png", "https://cdn.example/dark.png", "#ff0000", "SYSTEM", java.util.Map.of()), null);
+
+        assertTrue(out.html().contains("https://cdn.example/dark.png"));
+        assertTrue(out.html().contains(".mp-logo-l{display:none!important}"), "bản sáng ẩn trong chế độ tối");
+        assertFalse(out.html().contains(".mp-logo{background:#ffffff!important}"), "có logo tối thì không cần ô trắng");
+    }
+
+    @Test
+    void noLogoShowsBrandNameAsTextAndNoBrokenImage() {
+        var out = withBrand(CrmTemplateLayout.NEWSLETTER, brand(null, null, "#ff0000", "SYSTEM", java.util.Map.of()), null);
+
+        assertFalse(out.html().contains("<img"), "không có logo thì không có thẻ ảnh");
+        assertTrue(out.html().contains(">Acme<"), "tên thương hiệu bằng chữ ở đầu thư");
+    }
+
+    @Test
+    void socialLinksOnlyHttpsAndKnownNetworks() {
+        var out = withBrand(CrmTemplateLayout.NEWSLETTER,
+                brand("https://cdn.example/logo.png", null, "#ff0000", "SYSTEM",
+                        java.util.Map.of("facebook", "http://insecure.example", "tiktok", "https://tiktok.example/acme", "evil", "https://evil.example")),
+                null);
+
+        assertFalse(out.html().contains("insecure.example"), "http bị bỏ");
+        assertFalse(out.html().contains("evil.example"), "mạng không có trong danh sách bị bỏ");
+        assertTrue(out.html().contains("https://tiktok.example/acme"));
+    }
+
+    @Test
+    void letterUsesBrandNameAndFontInPlainSignature() {
+        var out = withBrand(CrmTemplateLayout.LETTER, brand("https://cdn.example/logo.png", null, "#ff0000", "ARIAL", java.util.Map.of()), null);
+
+        assertFalse(out.html().contains("<img"), "thư 1-1 vẫn không có ảnh dù brand có logo");
+        assertTrue(out.html().contains("Acme"), "chữ ký dùng tên thương hiệu của brand");
+        assertFalse(out.html().contains("MoovPark"));
+        assertTrue(out.text().contains("Acme"));
+    }
 }

@@ -186,6 +186,7 @@ public class CrmTemplateService {
                 .heroAlt(source.getHeroAlt())
                 .ctaLabel(source.getCtaLabel())
                 .ctaUrl(source.getCtaUrl())
+                .blocks(source.getBlocks())
                 .createdByUserId(actorUserId)
                 .build());
         auditService.record(CrmAuditService.TEMPLATE_DUPLICATED, actorUserId, null, null,
@@ -274,8 +275,21 @@ public class CrmTemplateService {
         t.setName(r.name().trim());
         t.setKind(r.kind());
         t.setSubject(r.subject().trim());
-        t.setBodyMarkdown(r.bodyMarkdown());
         t.setLayout(r.layout() != null ? r.layout() : CrmTemplateLayout.defaultFor(r.kind()));
+        if (t.getLayout() == CrmTemplateLayout.BLOCKS) {
+            // Khung BLOCKS chỉ cho thư chiến dịch: thư 1-1 phải trông như người viết, không dựng từ khối.
+            if (r.kind() != CrmTemplateKind.CAMPAIGN) {
+                throw new BusinessException("CRM_TEMPLATE_BLOCKS_KIND", "Khung khối chỉ dùng cho mẫu chiến dịch");
+            }
+            List<CrmBlocks.Block> blocks = CrmBlocks.validate(r.blocks());
+            if (blocks.isEmpty()) throw new BusinessException("CRM_TEMPLATE_BLOCKS_INVALID", "Thư cần ít nhất một khối");
+            t.setBlocks(CrmBlocks.toJson(blocks));
+            // bodyMarkdown là bản chữ để tìm kiếm và để hiện ở danh sách; luôn suy từ khối, không tin giá trị client gửi.
+            t.setBodyMarkdown(derivedBody(blocks));
+        } else {
+            t.setBlocks(null);
+            t.setBodyMarkdown(r.bodyMarkdown());
+        }
         t.setLocale(blankToNull(r.locale()));
         t.setGroupKey(blankToNull(r.groupKey()));
         t.setPreheader(blankToNull(r.preheader()));
@@ -283,6 +297,24 @@ public class CrmTemplateService {
         t.setHeroAlt(blankToNull(r.heroAlt()));
         t.setCtaLabel(blankToNull(r.ctaLabel()));
         t.setCtaUrl(blankToNull(r.ctaUrl()));
+    }
+
+    /** Chữ của các khối (tiêu đề, đoạn văn, nút) nối lại, tối đa 20.000 ký tự: bản tóm tắt cho tìm kiếm. */
+    static String derivedBody(List<CrmBlocks.Block> blocks) {
+        StringBuilder sb = new StringBuilder();
+        appendText(blocks, sb);
+        String text = sb.toString().trim();
+        if (text.isEmpty()) text = "(thư dựng từ khối)";
+        return text.length() > 20_000 ? text.substring(0, 20_000) : text;
+    }
+
+    private static void appendText(List<CrmBlocks.Block> blocks, StringBuilder sb) {
+        for (CrmBlocks.Block b : blocks) {
+            for (String key : List.of("text", "markdown", "label")) {
+                if (b.prop(key) != null) sb.append(b.prop(key)).append("\n\n");
+            }
+            if (b.columns() != null) b.columns().forEach(col -> appendText(col, sb));
+        }
     }
 
     private static void requireHttps(String url) {
@@ -394,11 +426,13 @@ public class CrmTemplateService {
         // Xem trước dùng đúng khung và chân thư như thư thật; người gửi là người đang xem, người phụ trách theo khách.
         var context = new CrmTemplateRenderer.Context(userNames.nameOf(actorUserId), userNames.nameOf(contact.getOwnerUserId()));
         CrmTemplateLayout layout = request.layout() != null ? request.layout() : CrmTemplateLayout.LETTER;
+        // Khối kiểm như khi lưu: xem trước không được dựng thứ mà lưu sẽ từ chối.
+        String blocksJson = layout == CrmTemplateLayout.BLOCKS ? CrmBlocks.toJson(CrmBlocks.validate(request.blocks())) : null;
         // Thư 1-1 gửi thật không có chân huỷ đăng ký (xem CrmMessageService), nên xem trước 1-1 cũng không được có.
         String unsubscribeUrl = request.kind() == CrmTemplateKind.ONE_TO_ONE ? null : PREVIEW_UNSUBSCRIBE_URL;
         CrmTemplateRenderer.Rendered out = renderer.render(layout, request.subject(), request.bodyMarkdown(),
                 request.preheader(), request.heroImageUrl(), request.heroAlt(), request.ctaLabel(), request.ctaUrl(),
-                request.locale(), contact, unsubscribeUrl, null, context);
+                request.locale(), contact, unsubscribeUrl, null, context, blocksJson);
         return new RenderedPreview(out.subject(), out.html(), out.missing());
     }
 
@@ -457,6 +491,6 @@ public class CrmTemplateService {
         return new TemplateView(t.getId(), t.getName(), t.getKind(), t.getSubject(), t.getBodyMarkdown(), t.getUpdatedAt(),
                 t.getLayout(), t.getLocale(), t.getGroupKey(), t.getPreheader(), t.getHeroImageUrl(), t.getHeroAlt(),
                 t.getCtaLabel(), t.getCtaUrl(), t.getArchivedAt(), t.getRevision() == null ? 0 : t.getRevision(),
-                stats == null ? EMPTY_STATS : stats);
+                stats == null ? EMPTY_STATS : stats, t.getBlocks() == null ? null : CrmBlocks.parse(t.getBlocks()));
     }
 }
