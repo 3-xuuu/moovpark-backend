@@ -81,6 +81,15 @@ class CrmDeliverabilityEventsIT {
         return view;
     }
 
+    /** Lùi thư của một chiến dịch ra ngoài cửa sổ trần tần suất 7 ngày (test kịch bản gửi lại sau một tuần). */
+    private void ageCampaign(CampaignView campaign) {
+        jdbcTemplate.update("""
+                UPDATE crm_messages SET sent_at = sent_at - INTERVAL '8 days',
+                                        created_at = created_at - INTERVAL '8 days'
+                WHERE campaign_id = ?
+                """, campaign.id());
+    }
+
     private CrmMessage messageOf(CampaignView campaign, CrmContact contact) {
         return messageRepository.findByCampaignId(campaign.id()).stream()
                 .filter(m -> m.getContactId().equals(contact.getId())).findFirst().orElseThrow();
@@ -129,9 +138,11 @@ class CrmDeliverabilityEventsIT {
         assertNotNull(messageRepository.findById(m.getId()).orElseThrow().getClickedAt());
         assertEquals(5, contactRepository.findById(c.getId()).orElseThrow().getScore());
 
-        // Khách thứ hai chỉ bấm link huỷ.
-        CrmContact other = contact(g);
-        CampaignView second = sentCampaign(g, 2);
+        // Khách thứ hai chỉ bấm link huỷ. Nhóm riêng: trần 7 ngày của Phase 5 không cho gửi chiến dịch thứ hai
+        // cho cùng một khách trong cùng một tuần.
+        String otherGroup = "g" + uid();
+        CrmContact other = contact(otherGroup);
+        CampaignView second = sentCampaign(otherGroup, 1);
         CrmMessage om = messageOf(second, other);
         event("email.clicked", om.getProviderId(),
                 ",\"click\":{\"link\":\"https://api.example.test/api/public/crm/unsubscribe?t=abc.def\"}");
@@ -147,7 +158,9 @@ class CrmDeliverabilityEventsIT {
         String g = "g" + uid();
         CrmContact c = contact(g);
         CampaignView first = sentCampaign(g, 1);
-        // Chiến dịch thứ hai gửi sau cho cùng khách (khách chưa huỷ nên vẫn đủ điều kiện).
+        // Chiến dịch thứ hai gửi sau cho cùng khách, nhưng phải lùi thư chiến dịch đầu ra ngoài cửa sổ 7 ngày của
+        // trần tần suất Phase 5 — đây là kịch bản "tuần sau gửi tiếp", không phải hai chiến dịch liền nhau.
+        ageCampaign(first);
         CampaignView second = sentCampaign(g, 1);
 
         contactService.unsubscribe(c.getId(), first.id());
