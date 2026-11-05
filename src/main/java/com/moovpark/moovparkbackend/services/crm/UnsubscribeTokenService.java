@@ -51,6 +51,65 @@ public class UnsubscribeTokenService {
     /** Token đã giải mã và kiểm chữ ký. {@code campaignId} null với v1/v3; {@code sequenceEnrollmentId} chỉ có ở v3. */
     public record Parsed(int contactId, Integer campaignId, Long sequenceEnrollmentId) {}
 
+    /** Link xác nhận đồng ý nhận bản tin (double opt-in) gửi trong email xác nhận sau khi khách tick ô đồng ý ở form web. */
+    public String confirmUrl(int contactId, String email) {
+        return publicBaseUrl + "/api/public/crm/confirm-newsletter?t=" + signConfirm(contactId, email);
+    }
+
+    /** Link xác nhận chỉ có hiệu lực chừng này: một link cũ nằm lâu trong hộp thư không còn là bằng chứng đồng ý. */
+    static final java.time.Duration CONFIRM_TTL = java.time.Duration.ofDays(7);
+
+    /** Nội dung đã xác thực trong token xác nhận. {@code emailFingerprint} dùng để so với email hiện tại của khách. */
+    public record ConfirmClaim(int contactId, String emailFingerprint) {}
+
+    /**
+     * Token xác nhận đồng ý: {@code c.<contactId>.<hạn>.<dấu vân tay email>.<HMAC>}. Phần được ký mang tiền tố
+     * {@code confirm:}, nên token huỷ đăng ký KHÔNG xác nhận được đồng ý và ngược lại.
+     *
+     * <p>WHY gắn hạn và dấu vân tay email vào chữ ký: link chỉ chứng minh "người bấm kiểm soát hộp thư NHẬN thư". Nếu sau đó
+     * nhân viên đổi email của khách, link cũ phải mất hiệu lực, nếu không ai giữ link cũ sẽ ghi đồng ý cho một địa chỉ chưa
+     * từng xác nhận.</p>
+     */
+    public String signConfirm(int contactId, String email) {
+        requireSecret();
+        long exp = java.time.Instant.now().plus(CONFIRM_TTL).getEpochSecond();
+        String fp = emailFingerprint(email);
+        return "c." + B64.encodeToString(Integer.toString(contactId).getBytes(StandardCharsets.UTF_8))
+                + "." + B64.encodeToString(Long.toString(exp).getBytes(StandardCharsets.UTF_8))
+                + "." + fp
+                + "." + B64.encodeToString(mac("confirm:" + contactId + ":" + exp + ":" + fp));
+    }
+
+    /** @return nội dung nếu là token xác nhận đúng chữ ký và chưa hết hạn; rỗng nếu sai hình dạng, sai chữ ký, hết hạn hoặc là loại token khác. */
+    public Optional<ConfirmClaim> parseConfirm(String token) {
+        if (token == null || secret == null || secret.isBlank()) return Optional.empty();
+        String[] parts = token.split("\\.", -1);
+        try {
+            if (parts.length == 5 && "c".equals(parts[0])) {
+                int contactId = decodeInt(parts[1]);
+                long exp = Long.parseLong(new String(B64D.decode(parts[2]), StandardCharsets.UTF_8));
+                String fp = parts[3];
+                if (!matches("confirm:" + contactId + ":" + exp + ":" + fp, parts[4])) return Optional.empty();
+                if (java.time.Instant.now().getEpochSecond() > exp) return Optional.empty();
+                return Optional.of(new ConfirmClaim(contactId, fp));
+            }
+        } catch (IllegalArgumentException malformed) {
+            return Optional.empty();
+        }
+        return Optional.empty();
+    }
+
+    /** 12 ký tự đầu của SHA-256(email thường): đủ để phát hiện đổi email, không lộ email trong URL. */
+    public static String emailFingerprint(String email) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256")
+                    .digest((email == null ? "" : email.trim().toLowerCase(java.util.Locale.ROOT)).getBytes(StandardCharsets.UTF_8));
+            return B64.encodeToString(d).substring(0, 12);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("SHA-256 không khả dụng", e);
+        }
+    }
+
     /** Link huỷ đăng ký công khai (v1, không gắn chiến dịch). */
     public String url(int contactId) {
         return publicBaseUrl + "/api/public/crm/unsubscribe?t=" + sign(contactId);

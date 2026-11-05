@@ -29,6 +29,8 @@ public class CrmAuditService {
     public static final String GUARD_RESUME = "GUARD_RESUME";
     public static final String CONTACT_REVEAL = "CONTACT_REVEAL";
     public static final String CONSENT_CHANGE = "CONSENT_CHANGE";
+    /** Đã gửi email xác nhận đồng ý nhận bản tin cho khách tick ô đồng ý ở form web (chưa phải đồng ý). */
+    public static final String CONSENT_REQUESTED = "CONSENT_REQUESTED";
     public static final String CONTACTS_EXPORT = "CONTACTS_EXPORT";
     public static final String BULK_ACTION = "BULK_ACTION";
     /** Phase 4: xuất danh sách khách che email/SĐT (mọi nhân viên CRM); bản đầy đủ dùng {@link #CONTACTS_EXPORT}. */

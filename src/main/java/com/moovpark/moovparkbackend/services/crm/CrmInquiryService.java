@@ -8,7 +8,12 @@ import com.moovpark.moovparkbackend.models.enums.CrmSource;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
 import com.moovpark.moovparkbackend.services.crm.CrmContactService.UpsertCommand;
+import com.moovpark.moovparkbackend.models.enums.CrmConsent;
+import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
+import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +32,7 @@ import java.time.LocalDateTime;
  * <p>WHY {@code from_address} là hằng số chứ không phải email khách: cột này không mã hoá; email khách chỉ được
  * nằm trong cột đã mã hoá của {@code crm_contacts}.</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CrmInquiryService {
@@ -44,10 +50,27 @@ public class CrmInquiryService {
     private final CrmContactRepository contactRepository;
     private final CrmMessageRepository messageRepository;
     private final CrmScoreService scoreService;
+    private final CrmAuditService auditService;
+    private final CrmAuditEventRepository auditRepository;
+    private final UnsubscribeTokenService confirmTokens;
+    private final EmailService emailService;
+
+    /** Một email xác nhận mỗi khách mỗi 24 giờ: chặn dùng form làm máy gửi thư rác tới email người khác. */
+    static final java.time.Duration CONFIRM_COOLDOWN = java.time.Duration.ofHours(24);
 
     @Transactional
     public void recordWebInquiry(String fullName, String email, String country, String company,
                                  String inquiryType, String message) {
+        recordWebInquiry(fullName, email, country, company, inquiryType, message, false);
+    }
+
+    /**
+     * @param newsletterOptIn khách tick ô "tôi muốn nhận tin và ưu đãi" (không tick sẵn). Tick KHÔNG ghi đồng ý: chỉ gửi email
+     *                        xác nhận; đồng ý chỉ có khi khách bấm link ({@code CrmContactService#confirmFormOptIn}).
+     */
+    @Transactional
+    public void recordWebInquiry(String fullName, String email, String country, String company,
+                                 String inquiryType, String message, boolean newsletterOptIn) {
         var outcome = contactService.upsert(new UpsertCommand(email, company, fullName, null, null, country,
                 CrmSource.WEB_CONTACT, null, null,
                 "Tự gửi form liên hệ trên website — chỉ hỏi thông tin, chưa đồng ý nhận bản tin"));
@@ -67,6 +90,61 @@ public class CrmInquiryService {
         contact.setLastActivityAt(now);
         contactRepository.save(contact);
         scoreService.recompute(contact.getId());
+        if (newsletterOptIn) requestOptInConfirmation(contact);
+    }
+
+    /**
+     * Gửi email xác nhận khi khách chưa đồng ý, có email thật, chưa bị chặn và chưa được gửi trong 24 giờ qua. Gửi SAU commit:
+     * nếu transaction lùi lại thì không có thư nào nói tới một khách không tồn tại. Lỗi gửi chỉ ghi log, không làm hỏng form.
+     */
+    private static final java.util.regex.Pattern SINGLE_ADDRESS = java.util.regex.Pattern.compile("^[^\\s,;<>\"@]+@[^\\s,;<>\"@]+\\.[^\\s,;<>\"@]+$");
+
+    private void requestOptInConfirmation(CrmContact contact) {
+        if (contact.getMarketingConsent() != CrmConsent.NOT_GIVEN || contact.isBlockedFromCampaigns()
+                || !CrmMessageService.hasDeliverableEmail(contact) || !SINGLE_ADDRESS.matcher(contact.getEmail().trim()).matches()) {
+            // Form vẫn nhận mọi email (không đổi hành vi cũ); chỉ KHÔNG gửi thư xác nhận tới chuỗi không phải đúng một địa chỉ.
+            return;
+        }
+        Integer id = contact.getId();
+        LocalDateTime since = LocalDateTime.now().minus(CONFIRM_COOLDOWN);
+        if (auditRepository.existsByContactIdAndActionAndCreatedAtGreaterThanEqual(id, CrmAuditService.CONSENT_REQUESTED, since)) {
+            return;
+        }
+        String to = contact.getEmail();
+        String link;
+        try {
+            link = confirmTokens.confirmUrl(id, contact.getEmail());
+        } catch (RuntimeException notConfigured) {
+            // Thiếu khoá ký (CRM_UNSUBSCRIBE_SECRET): không gửi được link, form vẫn thành công.
+            log.warn("[CRM-OPTIN] không tạo được link xác nhận: {}", notConfigured.getClass().getSimpleName());
+            return;
+        }
+        auditService.record(CrmAuditService.CONSENT_REQUESTED, null, id, null, java.util.Map.of("source", "web-contact-form"));
+        Runnable send = () -> {
+            try {
+                emailService.sendEmail(to,
+                        "Xác nhận nhận tin từ MoovPark / Confirm MoovPark updates",
+                        EmailLayout.wrap("Xác nhận đăng ký nhận tin / Confirm your subscription",
+                                EmailLayout.p("Bạn vừa chọn nhận tin và ưu đãi từ MoovPark khi gửi form liên hệ. Bấm nút dưới đây để xác nhận. "
+                                        + "Nếu không phải bạn, hãy bỏ qua thư này: bạn sẽ không nhận bản tin.")
+                                        + EmailLayout.p("You chose to receive news and offers from MoovPark when you sent our contact form. "
+                                        + "Click the button below to confirm. If this was not you, ignore this email and you will not be subscribed.")
+                                        + EmailLayout.button(link, "Xác nhận / Confirm")));
+            } catch (RuntimeException ex) {
+                log.warn("[CRM-OPTIN] gửi email xác nhận lỗi: {}", ex.getClass().getSimpleName());
+            }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            send.run();
+                        }
+                    });
+        } else {
+            send.run();
+        }
     }
 
     private static String cut(String s, int max) {
