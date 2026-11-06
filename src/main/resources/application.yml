@@ -244,8 +244,8 @@ app:
       logo-url: ${APP_CRM_BRAND_LOGO_URL:https://www.moovpark.com/images/branding/moovpark-logo.png}
       site-url: ${APP_CRM_BRAND_SITE_URL:https://moovpark.com}
       privacy-url: ${APP_CRM_BRAND_PRIVACY_URL:https://moovpark.com/privacy-policy}
-      # Logo nho trong chu ky thu 1-1: mac dinh tat de thu vao hop Chinh cua Gmail.
-      signature-logo: ${APP_CRM_BRAND_SIGNATURE_LOGO:false}
+      # Logo nho (120px) trong chu ky thu 1-1 cua sales (06/11: bat mac dinh theo yeu cau). Tat neu thu bi xep vao tab Quang cao.
+      signature-logo: ${APP_CRM_BRAND_SIGNATURE_LOGO:true}
     mail:
       provider: ${APP_CRM_MAIL_PROVIDER:log}
       resend:

@@ -82,8 +82,18 @@ public class CrmTemplateRenderer {
     }
 
     /** Dữ liệu ngoài hồ sơ khách mà biến cần: người gửi và người phụ trách (tên hiển thị). */
-    public record Context(String senderName, String ownerName) {
+    public record Context(String senderName, String ownerName, CrmEmailLayout.Signer signer) {
         public static final Context NONE = new Context(null, null);
+
+        public Context(String senderName, String ownerName) {
+            this(senderName, ownerName, null);
+        }
+
+        /** Thêm chữ ký đầy đủ của người gửi (thư 1-1, chuỗi, xem trước). Tên trong chữ ký thắng {@code senderName}. */
+        public Context withSigner(CrmEmailLayout.Signer signer) {
+            if (signer == null) return this;
+            return new Context(signer.hasName() ? signer.name() : senderName, ownerName, signer);
+        }
     }
 
     /** @param unsubscribeUrl link huỷ đăng ký; bắt buộc với thư chiến dịch (Gmail/Yahoo và NĐ 91/2020), null với thư 1-1 */
@@ -159,11 +169,16 @@ public class CrmTemplateRenderer {
         String renderedCta = ctaLabel == null ? null : substitute(ctaLabel, raw, false, missing).replaceAll("[\\r\\n]+", " ").trim();
 
         String senderName = context == null ? null : context.senderName();
+        CrmEmailLayout.Signer signer = context == null ? null : context.signer();
         // Địa chỉ pháp nhân của brand kit thắng cấu hình yml; thư 1-1 thường (senderIdentity null) vẫn không có dòng này.
         String identity = senderIdentity == null ? null
                 : (brand.legalAddress() != null && !brand.legalAddress().isBlank() ? brand.legalAddress() : senderIdentity);
-        CrmEmailLayout.Parts parts = new CrmEmailLayout.Parts(renderedSubject, body, renderedPreheader, heroUrl, heroAlt,
-                renderedCta, ctaUrl, unsubscribeUrl, identity, senderName, locale, brand);
+        // Mẫu 1-1 dạng bản tin (khung NEWSLETTER) không có chỗ chữ ký riêng như khung LETTER: nối khối chữ ký sau thân thư. Chỉ vào
+        // bản HTML; bản chữ dựng từ `body` gốc + signerText ở plainText nên không bị lặp. Chiến dịch không có signer.
+        String htmlBody = layout == CrmTemplateLayout.NEWSLETTER && signer != null && signer.hasName()
+                ? body + layoutBuilder.signerBlock(brand, signer) : body;
+        CrmEmailLayout.Parts parts = new CrmEmailLayout.Parts(renderedSubject, htmlBody, renderedPreheader, heroUrl, heroAlt,
+                renderedCta, ctaUrl, unsubscribeUrl, identity, senderName, locale, brand, signer);
         if (blocks) {
             CrmBlockRenderer.Output out = blockRenderer.render(CrmBlocks.parse(blocksJson), parts, brand,
                     t -> substitute(t, raw, false, missing), h -> substitute(h, raw, true, missing));
@@ -183,7 +198,9 @@ public class CrmTemplateRenderer {
         if (layout == CrmTemplateLayout.NEWSLETTER && p.ctaLabel() != null && !p.ctaLabel().isBlank() && CrmEmailLayout.heroOk(p.ctaUrl())) {
             sb.append("\n\n").append(p.ctaLabel()).append(": ").append(p.ctaUrl());
         }
-        if (p.senderName() != null && !p.senderName().isBlank() && layout == CrmTemplateLayout.LETTER) {
+        if ((layout == CrmTemplateLayout.LETTER || layout == CrmTemplateLayout.NEWSLETTER) && p.signer() != null && p.signer().hasName()) {
+            sb.append(CrmEmailLayout.signerText(brand, p.signer()));
+        } else if (p.senderName() != null && !p.senderName().isBlank() && layout == CrmTemplateLayout.LETTER) {
             sb.append("\n\n-- \n").append(p.senderName().trim()).append("\n").append(brand.name());
         }
         if (p.unsubscribeUrl() != null) {

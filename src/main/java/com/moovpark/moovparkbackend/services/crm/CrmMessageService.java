@@ -10,7 +10,6 @@ import com.moovpark.moovparkbackend.exceptions.ConflictException;
 import com.moovpark.moovparkbackend.models.CrmContact;
 import com.moovpark.moovparkbackend.models.CrmMessage;
 import com.moovpark.moovparkbackend.models.CrmTemplate;
-import com.moovpark.moovparkbackend.models.CrmUserSettings;
 import com.moovpark.moovparkbackend.models.enums.CrmEmailKind;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageDirection;
 import com.moovpark.moovparkbackend.models.enums.CrmMessageStatus;
@@ -19,7 +18,6 @@ import com.moovpark.moovparkbackend.models.enums.CrmTemplateKind;
 import com.moovpark.moovparkbackend.repositories.CrmAuditEventRepository;
 import com.moovpark.moovparkbackend.repositories.CrmContactRepository;
 import com.moovpark.moovparkbackend.repositories.CrmMessageRepository;
-import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import com.moovpark.moovparkbackend.services.crm.CrmTemplateRenderer.Rendered;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -60,7 +58,6 @@ public class CrmMessageService {
     private final CrmDeliverabilityGuard guard;
     private final CrmMarkets markets;
     private final CrmViewerZone viewerZone;
-    private final CrmUserSettingsRepository settingsRepository;
     private final CrmInboxService inboxService;
     private final UnsubscribeTokenService unsubscribeTokens;
 
@@ -79,7 +76,7 @@ public class CrmMessageService {
                              CrmTemplateRenderer renderer, CrmUserNames userNames, PlatformTransactionManager transactionManager,
                              MailGateway mailGateway, CrmAuditService auditService, CrmAuditEventRepository auditRepository,
                              CrmDeliverabilityGuard guard, CrmMarkets markets, CrmViewerZone viewerZone,
-                             CrmUserSettingsRepository settingsRepository, CrmInboxService inboxService,
+                             CrmInboxService inboxService,
                              UnsubscribeTokenService unsubscribeTokens,
                              @Value("${app.crm.mail.one-to-one-from}") String oneToOneFrom,
                              @Value("${app.crm.mail.sender-identity:}") String senderIdentity,
@@ -100,7 +97,6 @@ public class CrmMessageService {
         this.guard = guard;
         this.markets = markets;
         this.viewerZone = viewerZone;
-        this.settingsRepository = settingsRepository;
         this.inboxService = inboxService;
         this.unsubscribeTokens = unsubscribeTokens;
         this.oneToOneFrom = oneToOneFrom;
@@ -196,14 +192,14 @@ public class CrmMessageService {
             throw new BusinessException("CRM_SEQUENCE_NO_SENDER", "Không xác định được người gửi thư tự động");
         }
         var names = userNames.namesOf(java.util.Arrays.asList(sender, contact.getOwnerUserId()));
-        CrmTemplateRenderer.Context context = CrmUserNames.context(names, sender, contact.getOwnerUserId());
+        CrmTemplateRenderer.Context context = CrmUserNames.context(names, sender, contact.getOwnerUserId())
+                .withSigner(userNames.signerOf(sender));
         String unsubscribeUrl = unsubscribeTokens.urlSequence(contact.getId(), draft.enrollmentId());
         Rendered mail = renderer.render(template, contact, unsubscribeUrl, senderIdentity, context);
         if (!mail.missing().isEmpty()) {
             throw new BusinessException("CRM_MESSAGE_MISSING_VARIABLES",
                     "Thư còn chỗ trống vì khách thiếu dữ liệu cho: " + String.join(", ", mail.missing()));
         }
-        mail = withSignature(mail, sender);
 
         String subject = mail.subject();
         String inReplyTo = null;
@@ -290,7 +286,7 @@ public class CrmMessageService {
                         "Gửi thư đang tạm dừng do tỷ lệ thư trả về cao; chỉ trả lời được khách đã từng nhận thư của Moov");
             }
 
-            Rendered mail = withSignature(compose(request, contact, actorUserId), actorUserId);
+            Rendered mail = compose(request, contact, actorUserId);
             // Chặn ở server, không chỉ ở nút Gửi trên web: gọi API trực tiếp hoặc xem trước lỗi thì web không chặn được.
             if (!mail.missing().isEmpty()) {
                 throw new BusinessException("CRM_MESSAGE_MISSING_VARIABLES",
@@ -432,21 +428,10 @@ public class CrmMessageService {
             Matcher m = Pattern.compile("<([^>]+)>").matcher(oneToOneFrom);
             address = m.find() ? m.group(1) : oneToOneFrom.trim();
         }
-        String name = userNames.nameOf(actorUserId);
+        String name = userNames.displayNameOf(actorUserId);
         if (name == null || name.isBlank()) return oneToOneFrom;
         String clean = name.replaceAll("[\"<>\\r\\n]", " ").trim();
         return "\"" + clean + "\" <" + address + ">";
-    }
-
-    /** Chữ ký (nếu người gửi có đặt) nối cuối thư, ở cả bản HTML và bản chữ. */
-    private Rendered withSignature(Rendered mail, Integer actorUserId) {
-        String signature = settingsRepository.findById(actorUserId).map(CrmUserSettings::getSignature)
-                .filter(sig -> sig != null && !sig.isBlank()).map(String::trim).orElse(null);
-        if (signature == null) return mail;
-        String html = mail.html() + "<p style=\"margin-top:16px;color:#555;font-size:13px\">"
-                + org.springframework.web.util.HtmlUtils.htmlEscape(signature).replace("\n", "<br>") + "</p>";
-        String text = mail.text() + "\n\n-- \n" + signature;
-        return new Rendered(mail.subject(), html, text, mail.missing());
     }
 
     private static String bracket(String messageId) {
@@ -483,7 +468,8 @@ public class CrmMessageService {
 
     private Rendered compose(SendMessage request, CrmContact contact, Integer actorUserId) {
         var names = userNames.namesOf(java.util.Arrays.asList(actorUserId, contact.getOwnerUserId()));
-        var context = CrmUserNames.context(names, actorUserId, contact.getOwnerUserId());
+        // Chữ ký đi cùng context nên xem trước, gửi thử và gửi thật cho ra đúng một thư.
+        var context = CrmUserNames.context(names, actorUserId, contact.getOwnerUserId()).withSigner(userNames.signerOf(actorUserId));
         if (request.templateId() != null) {
             return renderer.render(templateService.requireUsable(request.templateId()), contact, null, null, context);
         }

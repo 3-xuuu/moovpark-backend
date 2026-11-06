@@ -33,8 +33,33 @@ public class CrmUserSettings {
     @Column(name = "display_name", length = 120)
     private String displayName;
 
+    /** Chữ ký chữ tự do kiểu cũ. Chỉ dùng khi người dùng chưa điền các ô chữ ký có cấu trúc bên dưới. */
     @Column(columnDefinition = "TEXT")
     private String signature;
+
+    /** Chức danh trong chữ ký, ví dụ "Chuyên viên kinh doanh". */
+    @Column(name = "job_title", length = 80)
+    private String jobTitle;
+
+    @Column(length = 30)
+    private String phone;
+
+    /** Số Zalo; chữ ký dựng link {@code https://zalo.me/<số>}. */
+    @Column(length = 30)
+    private String zalo;
+
+    /** Một dòng ngắn cuối chữ ký (giờ làm việc, lời chào...). */
+    @Column(name = "signature_note", length = 300)
+    private String signatureNote;
+
+    /** Đã điền ít nhất một ô chữ ký có cấu trúc: từ đó bỏ qua chữ ký tự do kiểu cũ. */
+    public boolean hasStructuredSignature() {
+        return notBlank(jobTitle) || notBlank(phone) || notBlank(zalo) || notBlank(signatureNote);
+    }
+
+    private static boolean notBlank(String v) {
+        return v != null && !v.isBlank();
+    }
 
     @Column(length = 40)
     private String zone;

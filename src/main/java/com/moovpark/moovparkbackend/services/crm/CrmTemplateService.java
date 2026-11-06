@@ -371,7 +371,8 @@ public class CrmTemplateService {
         Integer contactId = request == null ? null : request.contactId();
         CrmContact contact = contactId == null ? CrmContact.builder().build()
                 : requireVisibleContact(contactId, scope);
-        var context = new CrmTemplateRenderer.Context(userNames.nameOf(actorUserId), userNames.nameOf(contact.getOwnerUserId()));
+        var context = new CrmTemplateRenderer.Context(userNames.nameOf(actorUserId), userNames.nameOf(contact.getOwnerUserId()))
+                .withSigner(userNames.signerOf(actorUserId));
         String unsubscribeUrl = template.getKind() == CrmTemplateKind.CAMPAIGN ? PREVIEW_UNSUBSCRIBE_URL : null;
         CrmTemplateRenderer.Rendered mail = renderer.render(template, contact, unsubscribeUrl, senderIdentity, context);
         if (!mail.missing().isEmpty()) {
@@ -424,7 +425,8 @@ public class CrmTemplateService {
         requireHttps(request.heroImageUrl());
         requireHttps(request.ctaUrl());
         // Xem trước dùng đúng khung và chân thư như thư thật; người gửi là người đang xem, người phụ trách theo khách.
-        var context = new CrmTemplateRenderer.Context(userNames.nameOf(actorUserId), userNames.nameOf(contact.getOwnerUserId()));
+        var context = new CrmTemplateRenderer.Context(userNames.nameOf(actorUserId), userNames.nameOf(contact.getOwnerUserId()))
+                .withSigner(userNames.signerOf(actorUserId));
         CrmTemplateLayout layout = request.layout() != null ? request.layout() : CrmTemplateLayout.LETTER;
         // Khối kiểm như khi lưu: xem trước không được dựng thứ mà lưu sẽ từ chối.
         String blocksJson = layout == CrmTemplateLayout.BLOCKS ? CrmBlocks.toJson(CrmBlocks.validate(request.blocks())) : null;
