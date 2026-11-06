@@ -108,6 +108,8 @@ public class CrmTerritoryRuleService {
         Set<String> countries = new TreeSet<>();
         territoryRepository.findByRole(SALES).forEach(t -> countries.add(t.getCountry()));
         ruleRepository.findAll().forEach(r -> countries.add(r.getCountry()));
+        // Nước người xem làm giám đốc luôn hiện, kể cả khi chưa có sales hay quy tắc nào (giám đốc marketing chỉ có dòng marketing).
+        countries.addAll(scope.managerCountries());
         countries.removeIf(c -> !scope.canReassignIn(c));
 
         List<CountryOverview> out = new ArrayList<>();

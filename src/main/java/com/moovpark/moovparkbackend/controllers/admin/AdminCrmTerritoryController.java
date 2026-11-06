@@ -48,14 +48,14 @@ public class AdminCrmTerritoryController {
     }
 
     @Operation(summary = "[GĐ] Quy tắc chia vùng của các nước tôi quản")
-    @PreAuthorize(CrmAccess.SALES)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/territory-rules")
     public List<RuleView> rules(@AuthenticationPrincipal User user, @RequestParam(required = false) String country) {
         return ruleService.list(guard.scopeOf(user), country);
     }
 
     @Operation(summary = "[GĐ] Thêm quy tắc: khách ở (nước, tỉnh) chia cho sales này")
-    @PreAuthorize(CrmAccess.SALES)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/territory-rules")
     public ResponseEntity<RuleView> addRule(@AuthenticationPrincipal User user, @Valid @RequestBody AddRuleRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ruleService.add(user, guard.scopeOf(user), request.country(),
@@ -63,7 +63,7 @@ public class AdminCrmTerritoryController {
     }
 
     @Operation(summary = "[GĐ] Xoá một quy tắc chia vùng")
-    @PreAuthorize(CrmAccess.SALES)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @DeleteMapping("/territory-rules/{id}")
     public ResponseEntity<Void> removeRule(@AuthenticationPrincipal User user, @PathVariable Integer id) {
         ruleService.remove(guard.scopeOf(user), id);
@@ -71,7 +71,7 @@ public class AdminCrmTerritoryController {
     }
 
     @Operation(summary = "[GĐ] Từng nước tôi quản: khách chưa gán, số sales, số quy tắc, tỉnh chưa có quy tắc")
-    @PreAuthorize(CrmAccess.SALES)
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @GetMapping("/territory-rules/overview")
     public List<CountryOverview> overview(@AuthenticationPrincipal User user) {
         return ruleService.overview(guard.scopeOf(user));

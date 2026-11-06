@@ -102,6 +102,26 @@ class CrmAccessIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Quy tắc vùng: giám đốc marketing mở được màn (không bị 403); quyền sửa theo nước do service quyết định")
+    void marketingDirectorCanOpenTerritoryScreen() throws Exception {
+        // WHY: menu hiện "Territory rules" cho giám đốc marketing nhưng endpoint từng chỉ cho admin/sales nên màn báo
+        // "Could not load territory rules". Cổng vai trò ở đây chỉ cần là "nhân viên CRM"; ai được sửa nước nào do
+        // CrmTerritoryRuleService kiểm theo danh sách nước người đó làm giám đốc.
+        for (User u : new User[]{admin(), sysSales(), sysMarketing()}) {
+            mockMvc.perform(get("/api/admin/crm/territory-rules").header("Authorization", bearer(u)))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/admin/crm/territory-rules/overview").header("Authorization", bearer(u)))
+                    .andExpect(status().isOk());
+        }
+        // Nút Re-route: marketing qua được cổng vai trò, nhưng không phải giám đốc nên service trả 403 (không phải 500).
+        mockMvc.perform(post("/api/admin/crm/contacts/route").header("Authorization", bearer(sysMarketing())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/crm/territory-rules")
+                        .header("Authorization", bearer(user("crm-acct-terr", UserRole.SYSTEM_ACCOUNTANT))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("Template và đồng bộ khách: marketing và admin được, sales bị 403")
     void onlyMarketingManagesTemplatesAndSync() throws Exception {
         String template = "{\"name\":\"Chào\",\"kind\":\"ONE_TO_ONE\",\"subject\":\"Chào {{center_name}}\",\"bodyMarkdown\":\"Xin chào\"}";
@@ -344,7 +364,7 @@ class CrmAccessIT extends RoleAuditTestSupport {
         org.junit.jupiter.api.Assertions.assertEquals(CrmSource.WEB_CONTACT, c.getSource());
         org.junit.jupiter.api.Assertions.assertEquals("Trung tâm Hoa Sen", c.getCenterName());
         org.junit.jupiter.api.Assertions.assertTrue(
-                crmContactService.detail(c.getId()).tags().contains("chua-dong-y-ban-tin"));
+                crmContactService.detail(c.getId()).tags().contains("no-newsletter-consent"));
         long inbound = crmMessageRepository.findByContactIdOrderByCreatedAtDesc(c.getId()).size();
         org.junit.jupiter.api.Assertions.assertEquals(2, inbound, "mỗi lần gửi form là một thư đến trong hồ sơ");
     }

@@ -115,7 +115,7 @@ public class CrmInboundService {
 
         String from = data.path("from").asText("");
         List<String> attachments = new ArrayList<>();
-        data.path("attachments").forEach(a -> attachments.add(a.path("filename").asText("(không tên)")));
+        data.path("attachments").forEach(a -> attachments.add(a.path("filename").asText("(unnamed)")));
         return new Candidate(emailId, addressOf(from), displayNameOf(from), data.path("subject").asText(""),
                 data.path("message_id").asText(null), token, attachments);
     }
@@ -138,7 +138,7 @@ public class CrmInboundService {
         String html = sanitizer.sanitize(mail.html());
         String text = firstNonBlank(mail.text(), EmailLayout.toPlainText(html));
         if (!c.attachmentNames().isEmpty()) {
-            text = text + "\n[Đính kèm, chưa hiển thị: " + String.join(", ", c.attachmentNames()) + "]";
+            text = text + "\n[Attachments not shown: " + String.join(", ", c.attachmentNames()) + "]";
         }
         LocalDateTime now = LocalDateTime.now();
 
