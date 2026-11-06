@@ -31,9 +31,13 @@ import static com.moovpark.moovparkbackend.services.PdfRenderSupport.esc;
 /**
  * PDF báo giá (Phase D slice 2a), bản tiếng Việt hoặc tiếng Anh.
  *
- * <p>Pháp nhân lấy từ {@code app.crm.markets.<CC>.quoteEntity}. Nhà nước chưa khai báo pháp nhân vẫn phải in được:
+ * <p>Header chỉ có logo MoovPark và chữ "BÁO GIÁ" kèm số (yêu cầu 06/11). Pháp nhân (tên, địa chỉ, MST) lấy từ
+ * {@code app.crm.markets.<CC>.quoteEntity} và in nhỏ ở chân trang. Nước chưa khai báo pháp nhân vẫn phải in được:
  * fallback về {@code app.crm.mail.sender-identity} và ghi WARN, KHÔNG chặn tạo PDF. Thiếu địa chỉ/MST thì chỉ in phần
  * có dữ liệu — báo giá không được vỡ vì cấu hình thiếu một trường.</p>
+ *
+ * <p>Logo đọc từ classpath thành data URI: PDF tự chứa, không gọi mạng lúc render (giống chứng chỉ Academy). Logo theo
+ * nước trong brand kit là URL ngoài nên không dùng ở đây.</p>
  *
  * <p>Mọi số lấy từ snapshot trên báo giá/dòng, không đọc lại {@code plan_pricing}. Nhờ vậy PDF tải lại sau khi admin
  * đổi giá vẫn đúng con số khách đã nhận.</p>
@@ -44,6 +48,9 @@ import static com.moovpark.moovparkbackend.services.PdfRenderSupport.esc;
 public class CrmQuotePdfService {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    /** Cùng file logo với thư CRM (500x130). Null khi thiếu file: header rơi về chữ "MoovPark". */
+    static final String LOGO_DATA_URI = PdfRenderSupport.classpathImageDataUri("/certificates/moovpark-logo.png");
 
     private final PdfRenderSupport pdf;
     private final CrmMarkets markets;
@@ -101,26 +108,29 @@ public class CrmQuotePdfService {
                 <html><head><meta charset="utf-8"/><style>
                 @page{size:A4;margin:16mm 14mm}
                 body{font-family:'DejaVu Sans';font-size:9.5pt;color:#111;line-height:1.35}
-                h1{font-size:20pt;margin:0;text-align:right;color:#0f172a}
+                h1{font-size:20pt;margin:0;text-align:right;color:#0b1f3a}
                 .muted{color:#555}.small{font-size:8pt}.c{text-align:center}.n{text-align:right;white-space:nowrap}
                 .head{width:100%%;border-collapse:collapse}.head td{vertical-align:top}
-                .seller{font-weight:bold;font-size:11pt}.seller div{font-weight:normal;font-size:8.5pt;color:#444}
+                .logo{width:46mm;height:auto}.wordmark{font-size:18pt;font-weight:bold;color:#074694}
+                .stripe{width:100%%;border-collapse:collapse;margin-top:3mm}.stripe td{height:1.2mm;padding:0}
                 .meta{width:100%%;border-collapse:collapse;margin:8mm 0 5mm}
                 .meta td{padding:1.2mm 0;vertical-align:top}.meta td:first-child{color:#555;width:32mm}
                 table.lines{width:100%%;border-collapse:collapse;margin-top:2mm}
-                table.lines th{background:#f1f5f9;border-bottom:1.5pt solid #0f172a;padding:2mm 1.5mm;text-align:left;font-size:8.5pt}
+                table.lines th{background:#eef9fb;border-bottom:1.5pt solid #0b1f3a;padding:2mm 1.5mm;text-align:left;font-size:8.5pt}
                 table.lines td{border-bottom:0.5pt solid #ddd;padding:2mm 1.5mm;vertical-align:top}
                 table.lines th.n,table.lines td.n{text-align:right}
                 .totals{width:62%%;margin-left:38%%;border-collapse:collapse;margin-top:3mm}
                 .totals td{padding:1.2mm 0}.totals td:last-child{text-align:right;white-space:nowrap}
-                .totals .grand td{border-top:1.2pt solid #0f172a;font-weight:bold;font-size:12pt;padding-top:2mm}
+                .totals .grand td{border-top:1.2pt solid #0b1f3a;font-weight:bold;font-size:12pt;padding-top:2mm}
                 .note{border:0.8pt solid #cbd5e1;background:#f8fafc;padding:3mm;margin-top:6mm;font-size:9pt}
                 .foot{margin-top:10mm;border-top:0.5pt solid #ccc;padding-top:2mm;font-size:8pt;color:#555;text-align:center}
+                .foot b{color:#0b1f3a}
                 </style></head><body>
                 <table class='head'><tr>
-                  <td class='seller'>%s%s%s%s</td>
+                  <td>%s</td>
                   <td><h1>%s</h1><div class='muted n small'>%s</div></td>
                 </tr></table>
+                <table class='stripe'><tr><td style='width:50%%;background:#074694'></td><td style='width:30%%;background:#50cddf'></td><td style='width:20%%;background:#ff924e'></td></tr></table>
 
                 <table class='meta'>
                   <tr><td>%s</td><td><b>%s</b></td></tr>
@@ -141,13 +151,10 @@ public class CrmQuotePdfService {
                   <tr class='grand'><td>%s</td><td>%s</td></tr>
                 </table>
                 %s
-                <div class='foot'>%s</div>
+                <div class='foot'>%s<div>%s</div></div>
                 </body></html>
                 """.formatted(
-                esc(seller.name()),
-                seller.address() == null ? "" : "<div>" + esc(seller.address()) + "</div>",
-                seller.taxId() == null ? "" : "<div>" + esc(l.taxId) + ": " + esc(seller.taxId()) + "</div>",
-                "",
+                logo(),
                 esc(l.title),
                 esc(quote.getQuoteNo()),
                 esc(l.quoteNo), esc(quote.getQuoteNo()),
@@ -161,7 +168,22 @@ public class CrmQuotePdfService {
                 esc(discountLabel), discountValue,
                 esc(l.total), money(quote.getTotal(), quote.getCurrency(), vi),
                 note,
-                esc(seller.name()) + " · " + esc(l.footer));
+                sellerLine(seller, l),
+                esc(l.footer));
+    }
+
+    /** Logo (XHTML phải tự đóng thẻ img). Thiếu file thì in chữ để header không trống. */
+    private static String logo() {
+        return LOGO_DATA_URI == null ? "<span class='wordmark'>MoovPark</span>"
+                : "<img class='logo' src='" + LOGO_DATA_URI + "' alt='MoovPark'/>";
+    }
+
+    /** Dòng pháp nhân ở chân trang: tên đậm, sau đó địa chỉ và MST nếu có. */
+    private static String sellerLine(Seller seller, Labels l) {
+        StringBuilder line = new StringBuilder("<b>").append(esc(seller.name())).append("</b>");
+        if (seller.address() != null) line.append(" · ").append(esc(seller.address()));
+        if (seller.taxId() != null) line.append(" · ").append(esc(l.taxId)).append(": ").append(esc(seller.taxId()));
+        return line.toString();
     }
 
     /** Ngôn ngữ: ưu tiên tham số {@code lang}, không có thì locale của thị trường báo giá, cuối cùng là tiếng Anh. */

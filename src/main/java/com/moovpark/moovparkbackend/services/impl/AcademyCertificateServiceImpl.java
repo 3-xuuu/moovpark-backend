@@ -27,11 +27,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.InputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
 import java.util.List;
 
 import static com.moovpark.moovparkbackend.services.PdfRenderSupport.esc;
@@ -61,16 +59,8 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
      * gói sẵn trong JAR, base64 tự chứa nên chạy giống hệt ở mọi môi trường
      * (dev/Docker), không phụ thuộc đường dẫn ổ đĩa hay mạng.
      */
-    private static final String MOOVPARK_LOGO_DATA_URI = loadClasspathImageDataUri("/certificates/moovpark-logo.png");
-
-    private static String loadClasspathImageDataUri(String classpathPath) {
-        try (InputStream in = AcademyCertificateServiceImpl.class.getResourceAsStream(classpathPath)) {
-            if (in == null) return null;
-            return "data:image/png;base64," + Base64.getEncoder().encodeToString(in.readAllBytes());
-        } catch (Exception e) {
-            return null;
-        }
-    }
+    private static final String MOOVPARK_LOGO_DATA_URI =
+            PdfRenderSupport.classpathImageDataUri("/certificates/moovpark-logo.png");
 
     private final AcademyCertificateRepository certificateRepository;
     private final AcademyCourseRepository courseRepository;

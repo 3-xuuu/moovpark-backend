@@ -501,16 +501,44 @@ class CrmQuoteIT extends CrmScopeTestSupport {
     }
 
     @Test
-    @DisplayName("Thiếu pháp nhân nước → chặn gửi khách, báo giá vẫn APPROVED")
-    void sendWithoutQuoteEntity_isBlocked() {
+    @DisplayName("Thiếu pháp nhân nước vẫn gửi được (06/11): báo giá SENT, PDF vẫn in được")
+    void sendWithoutQuoteEntity_isAllowed() throws Exception {
         User rep = salesIn("SeRep", "SE", false);
         int planId = plan();
         Integer dealId = dealIn(rep, "SE");
         QuoteDetail created = create(rep, dealId, planId, "0", 1);
         quoteService.submit(created.quote().id(), rep);
 
-        assertThrows(ConflictException.class, () -> quoteService.send(created.quote().id(), rep));
-        assertEquals(CrmQuoteStatus.APPROVED, reload(rep, created.quote().id()).getStatus());
+        quoteService.send(created.quote().id(), rep);
+        var sent = reload(rep, created.quote().id());
+        assertEquals(CrmQuoteStatus.SENT, sent.getStatus());
+        assertTrue(pdfText(quotePdfService.render(sent, "en")).contains("QUOTATION"));
+        // Bản chụp luôn có tên người bán: không có thì PDF đọc lại cấu hình sống và đổi theo pháp nhân khai báo sau này.
+        Object seller = sent.getDocumentSnapshot().get("seller");
+        assertTrue(seller instanceof Map<?, ?> m && m.get("name") != null, "snapshot seller có tên: " + seller);
+    }
+
+    @Test
+    @DisplayName("Header PDF chỉ có logo + chữ BÁO GIÁ; pháp nhân (tên, địa chỉ, MST) nằm ở chân trang")
+    void pdfHeaderShowsLogoOnly_sellerInFooter() {
+        User rep = sales("Rep", false);
+        int planId = plan();
+        policy(hq(), planId, "10", "20");
+        Integer dealId = deal(rep);
+        QuoteDetail created = create(rep, dealId, planId, "0", 1);
+        quoteService.submit(created.quote().id(), rep);
+        quoteService.send(created.quote().id(), rep);
+
+        String html = quotePdfService.html(reload(rep, created.quote().id()), "vi");
+        String header = html.substring(html.indexOf("<table class='head'>"), html.indexOf("<table class='meta'>"));
+        assertTrue(header.contains("<img class='logo' src='data:image/png;base64,"), "header có logo nhúng sẵn");
+        assertTrue(header.contains("BÁO GIÁ"));
+        assertFalse(header.contains("MoovPark Test DK"), "tên pháp nhân không còn ở header");
+        assertFalse(header.contains("Copenhagen"), "địa chỉ không còn ở header");
+        String footer = html.substring(html.indexOf("<div class='foot'>"));
+        assertTrue(footer.contains("MoovPark Test DK"));
+        assertTrue(footer.contains("1 Test Street, Copenhagen"));
+        assertTrue(footer.contains("MST: DK12345678"));
     }
 
     @Test

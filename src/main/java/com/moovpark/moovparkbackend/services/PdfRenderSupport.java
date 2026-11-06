@@ -113,6 +113,19 @@ public class PdfRenderSupport {
     }
 
     /**
+     * Đọc ảnh PNG đóng gói trong JAR thành data URI. PDF tự chứa nên render giống nhau ở mọi môi trường và không gọi
+     * mạng. Trả null khi thiếu file để nơi gọi tự in chữ thay ảnh.
+     */
+    public static String classpathImageDataUri(String classpathPath) {
+        try (java.io.InputStream in = PdfRenderSupport.class.getResourceAsStream(classpathPath)) {
+            if (in == null) return null;
+            return "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(in.readAllBytes());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
      * Đổi giá trị ảnh đã lưu thành {@code src} dùng được trong OpenHTMLtoPDF.
      *
      * <p>WHY: FileService trả PATH TƯƠNG ĐỐI ("/uploads/x.png"); {@link #toPdf} gọi
