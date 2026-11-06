@@ -247,7 +247,7 @@ class CrmScopeIT extends CrmScopeTestSupport {
         Integer accountId = contactRepository.findById(contactId).orElseThrow().getAccountId();
         var account = accountRepository.findById(accountId).orElseThrow();
         Integer dealId = dealService.create(account, new com.moovpark.moovparkbackend.dto.request.CrmAccountRequests.CreateDeal(
-                contactId, rep.getId(), null, null), rep.getId(), CrmScope.global(null)).deal().id();
+                contactId, rep.getId(), null, null, null), rep.getId(), CrmScope.global(null)).deal().id();
 
         guard.requireAccount(accountId, vn);
         guard.requireDeal(dealId, vn);

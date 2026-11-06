@@ -144,7 +144,8 @@ public class CrmReportQueries {
                        count(*) FILTER (WHERE d.stage = 'WON' AND d.closed_at >= :from AND d.closed_at < :to) AS won,
                        count(*) FILTER (WHERE d.stage = 'LOST' AND d.closed_at >= :from AND d.closed_at < :to) AS lost,
                        COALESCE(sum(d.value) FILTER (WHERE d.created_at >= :from AND d.created_at < :to), 0) AS created_value,
-                       COALESCE(sum(d.value) FILTER (WHERE d.stage = 'WON' AND d.closed_at >= :from AND d.closed_at < :to), 0) AS won_value,
+                       -- won_value: giá trị chụp lúc chốt (V144); deal WON trước V144 đã được điền từ value.
+                       COALESCE(sum(COALESCE(d.won_value, d.value)) FILTER (WHERE d.stage = 'WON' AND d.closed_at >= :from AND d.closed_at < :to), 0) AS won_value,
                        COALESCE(sum(d.value) FILTER (WHERE d.stage = 'LOST' AND d.closed_at >= :from AND d.closed_at < :to), 0) AS lost_value,
                        avg(extract(epoch FROM (d.closed_at - d.created_at)) / 86400.0)
                            FILTER (WHERE d.stage IN ('WON','LOST') AND d.closed_at >= :from AND d.closed_at < :to) AS avg_days

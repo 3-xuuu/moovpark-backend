@@ -38,7 +38,7 @@ class CrmPipelineQueryCountIT extends CrmScopeTestSupport {
             Integer contactId = contactService.create(new CreateContact("qc-" + uid() + "@example.com", "TT qc " + uid(), "Lan",
                     null, null, "VN", "test")).id();
             var account = accountRepository.findById(contactRepository.findById(contactId).orElseThrow().getAccountId()).orElseThrow();
-            dealService.create(account, new CreateDeal(contactId, rep.getId(), new BigDecimal("10"), null), rep.getId(), CrmScope.global(null));
+            dealService.create(account, new CreateDeal(contactId, rep.getId(), new BigDecimal("10"), null, null), rep.getId(), CrmScope.global(null));
         }
     }
 

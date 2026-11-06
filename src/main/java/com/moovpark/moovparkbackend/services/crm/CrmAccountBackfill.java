@@ -137,6 +137,8 @@ public class CrmAccountBackfill {
         CrmDeal deal = dealRepository.save(CrmDeal.builder()
                 .accountId(account.getId()).primaryContactId(c.getId()).ownerUserId(c.getOwnerUserId())
                 .country(account.getCountry()).currency(CrmDealService.currencyFor(account.getCountry()))
+                // Trung tâm đã có deal WON thì deal sinh thêm là gia hạn (cùng luật với CrmDealService.dealKindFor).
+                .dealKind(dealRepository.existsByAccountIdAndStage(account.getId(), CrmStage.WON) ? "RENEWAL" : "NEW")
                 .value(c.getExpectedValue() == null ? BigDecimal.ZERO : c.getExpectedValue())
                 .stage(stage).stageEnteredAt(entered).closedAt(stage.isClosed() ? entered : null)
                 .lostReasonCode(stage == CrmStage.LOST ? "OTHER" : null)

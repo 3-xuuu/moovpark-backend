@@ -114,7 +114,7 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         Integer c2 = newContact("TT deal " + suffix, "VN", "Hà");
         CrmAccount account = accountRepository.findById(accountOf(c1)).orElseThrow();
 
-        var created = dealService.create(account, new CreateDeal(c1, rep.getId(), new BigDecimal("1500000"), null), rep.getId(), CrmScope.global(null));
+        var created = dealService.create(account, new CreateDeal(c1, rep.getId(), new BigDecimal("1500000"), null, null), rep.getId(), CrmScope.global(null));
         Integer dealId = created.deal().id();
         assertEquals(CrmStage.NEW, created.deal().stage());
         assertEquals("VND", created.deal().currency());
@@ -138,7 +138,7 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         assertEquals(CrmLifecycle.CUSTOMER, contactRepository.findById(c1).orElseThrow().getLifecycle());
         assertEquals(CrmLifecycle.CUSTOMER, contactRepository.findById(c2).orElseThrow().getLifecycle(), "cả trung tâm");
 
-        var lostDeal = dealService.create(account, new CreateDeal(c2, null, null, null), rep.getId(), CrmScope.global(null));
+        var lostDeal = dealService.create(account, new CreateDeal(c2, null, null, null, null), rep.getId(), CrmScope.global(null));
         var lost = dealService.changeStage(lostDeal.deal().id(),
                 new ChangeDealStage(CrmStage.LOST, "price", "Quá đắt", null), rep.getId());
         assertEquals("PRICE", lost.deal().lostReasonCode());
@@ -151,7 +151,7 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         User rep = user("Rep", UserRole.SYSTEM_SALES);
         Integer c = newContact("TT sg " + uid(), "SG", "Tan");
         CrmAccount account = accountRepository.findById(accountOf(c)).orElseThrow();
-        assertEquals("USD", dealService.create(account, new CreateDeal(c, rep.getId(), null, null), rep.getId(), CrmScope.global(null)).deal().currency());
+        assertEquals("USD", dealService.create(account, new CreateDeal(c, rep.getId(), null, null, null), rep.getId(), CrmScope.global(null)).deal().currency());
     }
 
     @Test
@@ -163,8 +163,8 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         Integer foreign = newContact("TT b " + uid(), "VN", "Hà");
         CrmAccount account = accountRepository.findById(accountOf(mine)).orElseThrow();
 
-        assertThrows(BusinessException.class, () -> dealService.create(account, new CreateDeal(foreign, null, null, null), rep.getId(), CrmScope.global(null)));
-        assertThrows(BusinessException.class, () -> dealService.create(account, new CreateDeal(mine, marketer.getId(), null, null), rep.getId(), CrmScope.global(null)));
+        assertThrows(BusinessException.class, () -> dealService.create(account, new CreateDeal(foreign, null, null, null, null), rep.getId(), CrmScope.global(null)));
+        assertThrows(BusinessException.class, () -> dealService.create(account, new CreateDeal(mine, marketer.getId(), null, null, null), rep.getId(), CrmScope.global(null)));
     }
 
     @Test
@@ -194,7 +194,7 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
                 "không lộ khách của đồng nghiệp");
 
         CrmAccount account = accountRepository.findById(accountId).orElseThrow();
-        Integer dealOfB = dealService.create(account, new CreateDeal(ofB, b.getId(), new BigDecimal("100"), null), b.getId(), CrmScope.global(null)).deal().id();
+        Integer dealOfB = dealService.create(account, new CreateDeal(ofB, b.getId(), new BigDecimal("100"), null, null), b.getId(), CrmScope.global(null)).deal().id();
         assertThrows(ResourceNotFoundException.class, () -> guard.requireDeal(dealOfB, a));
         guard.requireDeal(dealOfB, b);
         assertTrue(accountDetailService.detail(account, guard.scopeOf(a)).deals().stream().noneMatch(d -> d.id().equals(dealOfB)),
@@ -273,9 +273,9 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         CrmAccount account = accountRepository.findById(accountOf(c)).orElseThrow();
 
         assertThrows(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class,
-                () -> dealService.create(account, new CreateDeal(null, other.getId(), null, null), rep.getId(), guard.scopeOf(rep)));
-        dealService.create(account, new CreateDeal(null, rep.getId(), null, null), rep.getId(), guard.scopeOf(rep)); // tự nhận thì được
-        var given = dealService.create(account, new CreateDeal(null, other.getId(), null, null), director.getId(), guard.scopeOf(director));
+                () -> dealService.create(account, new CreateDeal(null, other.getId(), null, null, null), rep.getId(), guard.scopeOf(rep)));
+        dealService.create(account, new CreateDeal(null, rep.getId(), null, null, null), rep.getId(), guard.scopeOf(rep)); // tự nhận thì được
+        var given = dealService.create(account, new CreateDeal(null, other.getId(), null, null, null), director.getId(), guard.scopeOf(director));
         assertEquals(other.getId(), given.deal().ownerUserId());
     }
 
@@ -287,7 +287,7 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         contactService.changeStage(id, new ChangeStage(CrmStage.PROPOSAL, null, null), null);
         CrmAccount account = accountRepository.findById(accountOf(id)).orElseThrow();
 
-        dealService.create(account, new CreateDeal(id, rep.getId(), new BigDecimal("10"), null), rep.getId(), CrmScope.global(null));
+        dealService.create(account, new CreateDeal(id, rep.getId(), new BigDecimal("10"), null, null), rep.getId(), CrmScope.global(null));
         var contact = contactRepository.findById(id).orElseThrow();
         assertEquals(CrmStage.PROPOSAL, contact.getStage());
     }
@@ -312,7 +312,7 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         User rep = user("Rep", UserRole.SYSTEM_SALES);
         Integer c = newContact("TT đúp " + uid(), "VN", "Lan");
         CrmAccount account = accountRepository.findById(accountOf(c)).orElseThrow();
-        Integer dealId = dealService.create(account, new CreateDeal(c, rep.getId(), null, null), rep.getId(), CrmScope.global(null)).deal().id();
+        Integer dealId = dealService.create(account, new CreateDeal(c, rep.getId(), null, null, null), rep.getId(), CrmScope.global(null)).deal().id();
 
         var first = dealService.changeStage(dealId, new ChangeDealStage(CrmStage.WON, null, null, null), rep.getId());
         var again = dealService.changeStage(dealId, new ChangeDealStage(CrmStage.WON, null, null, null), rep.getId());
@@ -326,7 +326,7 @@ class CrmAccountDealIT extends CrmScopeTestSupport {
         User rep = user("Rep", UserRole.SYSTEM_SALES);
         Integer id = newContact("TT liên hệ " + uid(), "VN", "Lan");
         CrmAccount account = accountRepository.findById(accountOf(id)).orElseThrow();
-        Integer dealId = dealService.create(account, new CreateDeal(id, rep.getId(), null, null), rep.getId(), CrmScope.global(null)).deal().id();
+        Integer dealId = dealService.create(account, new CreateDeal(id, rep.getId(), null, null, null), rep.getId(), CrmScope.global(null)).deal().id();
 
         new org.springframework.transaction.support.TransactionTemplate(txManager).executeWithoutResult(s ->
                 contactService.markContactedIfNew(contactRepository.findById(id).orElseThrow(), rep.getId()));

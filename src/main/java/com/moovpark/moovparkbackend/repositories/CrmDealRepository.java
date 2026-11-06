@@ -14,6 +14,8 @@ import java.util.Optional;
 
 public interface CrmDealRepository extends JpaRepository<CrmDeal, Integer>, JpaSpecificationExecutor<CrmDeal> {
 
+    boolean existsByAccountIdAndStage(Integer accountId, com.moovpark.moovparkbackend.models.enums.CrmStage stage);
+
     List<CrmDeal> findByAccountIdOrderByCreatedAtDesc(Integer accountId);
 
     /** Deal của khách với tư cách người liên hệ chính, trừ các giai đoạn bị loại. Service chọn "deal chính" trong danh sách này. */

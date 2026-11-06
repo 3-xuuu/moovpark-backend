@@ -110,6 +110,7 @@ public class CrmQuoteService {
     private final CrmAccountRepository accountRepository;
     private final CrmContactRepository contactRepository;
     private final CrmDealService dealService;
+    private final CrmCommissionService commissionService;
     private final CrmAuditService auditService;
     private final CrmNotificationService notificationService;
     private final CrmManagers managers;
@@ -514,8 +515,12 @@ public class CrmQuoteService {
         quoteRepository.saveAndFlush(quote);
 
         if (deal.getStage() == CrmStage.WON) {
-            // Deal đã WON từ trước và chưa có báo giá nào được chấp nhận: cập nhật giá trị theo báo giá khách vừa nhận.
-            dealService.update(deal, new UpdateDeal(quote.getTotal(), null, false));
+            // Deal đã WON từ trước và chưa có báo giá nào được chấp nhận: cập nhật giá trị theo báo giá khách vừa nhận. Kế toán đã
+            // xác nhận thu thì giá trị chốt bị khoá: bỏ qua bước này (khách vẫn chấp nhận được), không để việc sửa giá trị làm
+            // 409 và huỷ luôn lần chấp nhận của khách với thông báo nội bộ.
+            if (!commissionService.isValueLocked(deal.getId())) {
+                dealService.update(deal, new UpdateDeal(quote.getTotal(), null, false));
+            }
         } else {
             dealService.changeStage(quote.getDealId(),
                     new ChangeDealStage(CrmStage.WON, null, null, null, quote.getTotal()), null);

@@ -161,6 +161,10 @@ app:
     scope-enabled: ${APP_CRM_SCOPE_ENABLED:false}
     # Nuoc mac dinh cho khach khong ghi nuoc; nuoc nay dung lich goc (zone/workday/holidays ben duoi).
     default-country: ${APP_CRM_DEFAULT_COUNTRY:VN}
+    # Hoa hong sales theo tien da thu (06/11). TAT mac dinh: bat sau khi admin da nhap bang % va ra lai loai deal (NEW/RENEWAL)
+    # cua cac deal da WON. Tat thi deal WON khong tao dong hoa hong moi (dong da co van xu ly duoc).
+    commission:
+      enabled: ${APP_CRM_COMMISSION_ENABLED:false}
     # Phase E1: Lead Ads cua page Moov (khong phai page trung tam) do vao CRM. TAT mac dinh.
     # Bat can: APP_CRM_META_ENABLED=true + page-id + page-token (Page token co quyen leads_retrieval) va App Meta
     # (app.meta.app-id/app-secret/redirect-uri) da cau hinh. Webhook van dung endpoint /api/public/meta/webhook va

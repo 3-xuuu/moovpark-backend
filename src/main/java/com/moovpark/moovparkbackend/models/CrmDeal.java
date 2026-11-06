@@ -66,6 +66,11 @@ public class CrmDeal {
     @Column(nullable = false, length = 3)
     private String currency;
 
+    /** NEW (khách mới) hoặc RENEWAL (gia hạn): bảng % hoa hồng tách theo loại này. */
+    @Column(name = "deal_kind", nullable = false, length = 10)
+    @Builder.Default
+    private String dealKind = "NEW";
+
     @Column(name = "expected_close_on")
     private LocalDate expectedCloseOn;
 

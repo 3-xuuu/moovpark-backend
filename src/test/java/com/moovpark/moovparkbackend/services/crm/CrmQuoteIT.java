@@ -519,6 +519,28 @@ class CrmQuoteIT extends CrmScopeTestSupport {
     }
 
     @Test
+    @DisplayName("Kế toán đã xác nhận thu thì khách vẫn chấp nhận được báo giá trên deal đã WON (không 409), giá trị chốt không đổi")
+    void customerAccepts_whenCommissionLocked_stillAccepted() {
+        User rep = sales("Rep", false);
+        int planId = plan();
+        policy(hq(), planId, "10", "20");
+        Integer dealId = deal(rep);
+        jdbc.update("UPDATE crm_deals SET stage = 'WON', closed_at = now(), value = 500, won_value = 500 WHERE id = ?", dealId);
+        jdbc.update("""
+                INSERT INTO crm_commissions (deal_id, owner_user_id, country, currency, deal_kind, won_value, won_at, status,
+                                             suggested_pct, final_pct, collected_amount, commission_amount)
+                VALUES (?, ?, ?, 'USD', 'NEW', 500, now(), 'COLLECTED', 10, 10, 500, 50)
+                """, dealId, rep.getId(), COUNTRY);
+        QuoteDetail created = create(rep, dealId, planId, "0", 1);
+        quoteService.submit(created.quote().id(), rep);
+        QuoteSendResult sent = quoteService.send(created.quote().id(), rep);
+
+        assertEquals(CrmQuoteStatus.ACCEPTED, quoteService.accept(sent.token()).status());
+        assertEquals(0, new BigDecimal("500").compareTo(
+                jdbc.queryForObject("SELECT value FROM crm_deals WHERE id = ?", BigDecimal.class, dealId)));
+    }
+
+    @Test
     @DisplayName("Header PDF chỉ có logo + chữ BÁO GIÁ; pháp nhân (tên, địa chỉ, MST) nằm ở chân trang")
     void pdfHeaderShowsLogoOnly_sellerInFooter() {
         User rep = sales("Rep", false);
