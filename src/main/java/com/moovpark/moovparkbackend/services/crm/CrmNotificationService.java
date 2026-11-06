@@ -45,6 +45,8 @@ public class CrmNotificationService {
     public static final String FOLLOW_UP_DUE = "FOLLOW_UP_DUE";
     public static final String TASK_OVERDUE = "TASK_OVERDUE";
     public static final String DAILY_DIGEST = "DAILY_DIGEST";
+    /** Giám đốc nước vừa tạo tài khoản sales (màn Đội của tôi): báo mọi admin để HQ biết và khoá kịp nếu bất thường. */
+    public static final String TEAM_MEMBER_CREATED = "TEAM_MEMBER_CREATED";
     // Phase C
     public static final String SLA_WARNING = "SLA_WARNING";
     public static final String SLA_BREACHED = "SLA_BREACHED";

@@ -11,6 +11,8 @@ public interface StaffTerritoryRepository extends JpaRepository<StaffTerritory, 
 
     List<StaffTerritory> findByCountryAndRole(String country, String role);
 
+    List<StaffTerritory> findByCountryInAndRole(java.util.Collection<String> countries, String role);
+
     List<StaffTerritory> findByUserIdAndRole(Long userId, String role);
 
     List<StaffTerritory> findByRole(String role);

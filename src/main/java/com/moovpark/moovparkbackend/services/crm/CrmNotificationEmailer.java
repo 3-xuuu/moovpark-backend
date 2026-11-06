@@ -100,7 +100,8 @@ public class CrmNotificationEmailer {
         boolean slaBreached = CrmNotificationService.SLA_BREACHED.equals(event.type());
         boolean quoteApproval = CrmNotificationService.QUOTE_APPROVAL_NEEDED.equals(event.type());
         boolean replied = CrmNotificationService.CUSTOMER_REPLIED.equals(event.type());
-        if (!assigned && !digest && !slaWarning && !slaBreached && !quoteApproval && !replied) {
+        boolean teamCreated = CrmNotificationService.TEAM_MEMBER_CREATED.equals(event.type());
+        if (!assigned && !digest && !slaWarning && !slaBreached && !quoteApproval && !replied && !teamCreated) {
             return;
         }
         try {
@@ -176,6 +177,20 @@ public class CrmNotificationEmailer {
                         : "<p>Quote <b>" + HtmlUtils.htmlEscape(quoteNo) + "</b> is waiting for " + HtmlUtils.htmlEscape(level)
                         + " approval at " + HtmlUtils.htmlEscape(discount) + "% discount.</p>")
                         + "<p><a href=\"" + link + "\">" + (vi ? "Mở báo giá" : "Open the quote") + "</a></p>";
+            } else if (teamCreated) {
+                JsonNode p = payloadOf(notification.getPayload());
+                String member = HtmlUtils.htmlEscape(p.path("memberName").asText(""));
+                String director = HtmlUtils.htmlEscape(p.path("createdByName").asText(""));
+                String country = HtmlUtils.htmlEscape(p.path("country").asText(""));
+                String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/system/sales");
+                subject = vi ? "CRM: giám đốc " + p.path("createdByName").asText("") + " vừa tạo tài khoản sales"
+                        : "CRM: director " + p.path("createdByName").asText("") + " created a sales account";
+                body = (vi
+                        ? "<p><b>" + director + "</b> vừa tạo tài khoản sales <b>" + member + "</b> ở nước " + country
+                        + ". Nếu không đúng, hãy khoá tài khoản này.</p>"
+                        : "<p><b>" + director + "</b> created the sales account <b>" + member + "</b> in " + country
+                        + ". If this is unexpected, lock the account.</p>")
+                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở danh sách sales" : "Open sales accounts") + "</a></p>";
             } else if (replied) {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/inbox");
                 subject = vi ? "Khách vừa trả lời thư của bạn" : "A customer replied to your email";

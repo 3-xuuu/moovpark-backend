@@ -119,9 +119,10 @@ public class AdminStaffTerritoryController {
         return ResponseEntity.ok(Map.of("success", true));
     }
 
+    /** Xoá vùng (kèm dọn luật tỉnh của người đó ở nước ấy: xem {@code StaffTerritoryService.removeTerritory}). */
     @DeleteMapping("/{userId}/{country}/{role}")
     public ResponseEntity<?> remove(@PathVariable Long userId, @PathVariable String country, @PathVariable String role) {
-        territoryRepository.deleteByUserIdAndCountryAndRole(userId, country.toUpperCase(), role.toUpperCase());
+        territoryService.removeTerritory(userId, country, role);
         return ResponseEntity.noContent().build();
     }
 }

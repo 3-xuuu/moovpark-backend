@@ -156,6 +156,76 @@ public class CrmReportQueries {
                 dbl(rs, "avg_days")));
     }
 
+    // ───────────────────────── đội (màn Đội của tôi) ─────────────────────────
+
+    /**
+     * Theo từng sales và loại tiền: deal đang mở (ảnh chụp hiện tại), deal WON/LOST và doanh thu chốt trong kỳ. Một câu cho
+     * cả đội (GROUP BY), số truy vấn không tăng theo số sales.
+     */
+    public List<OwnerDeals> dealsByOwner(CrmScope scope, ReportWindow w, Filter f) {
+        var p = range(w);
+        StringBuilder where = new StringBuilder(" WHERE d.owner_user_id IS NOT NULL AND (d.stage NOT IN ('WON','LOST')"
+                + " OR (d.closed_at >= :from AND d.closed_at < :to))");
+        appendFilter(where, p, "d.owner_user_id", "d.country", f);
+        where.append(CrmScopeSql.deals(scope, p, "d", "a"));
+        return jdbc.query("""
+                SELECT d.owner_user_id, d.currency,
+                       count(*) FILTER (WHERE d.stage NOT IN ('WON','LOST')) AS open_deals,
+                       COALESCE(sum(d.value) FILTER (WHERE d.stage NOT IN ('WON','LOST')), 0) AS open_value,
+                       count(*) FILTER (WHERE d.stage = 'WON') AS won,
+                       count(*) FILTER (WHERE d.stage = 'LOST') AS lost,
+                       COALESCE(sum(COALESCE(d.won_value, d.value)) FILTER (WHERE d.stage = 'WON'), 0) AS won_value
+                FROM crm_deals d LEFT JOIN crm_accounts a ON a.id = d.account_id
+                """ + where + " GROUP BY d.owner_user_id, d.currency", p, (rs, i) -> new OwnerDeals(
+                rs.getInt("owner_user_id"), rs.getString("currency"), rs.getLong("open_deals"), rs.getBigDecimal("open_value"),
+                rs.getLong("won"), rs.getLong("lost"), rs.getBigDecimal("won_value")));
+    }
+
+    public record OwnerDeals(Integer ownerId, String currency, long openDeals, BigDecimal openValue, long won, long lost,
+                             BigDecimal wonValue) {
+    }
+
+    /**
+     * Ảnh chụp hiện tại theo từng sales: lead chờ nhận, lead quá hạn nhận, khách ngâm (cùng định nghĩa với
+     * {@link #activitySnapshot}) và việc quá hạn. Hai câu GROUP BY, không phụ thuộc số sales.
+     */
+    public List<OwnerSnapshot> snapshotByOwner(CrmScope scope, Filter f, int staleDays, LocalDateTime now) {
+        var p = new MapSqlParameterSource("now", Timestamp.valueOf(now))
+                .addValue("staleCutoff", Timestamp.valueOf(now.minusDays(staleDays)));
+        StringBuilder where = new StringBuilder(" WHERE c.erased_at IS NULL AND c.owner_user_id IS NOT NULL");
+        appendFilter(where, p, "c.owner_user_id", "c.country", f);
+        where.append(CrmScopeSql.contacts(scope, p, "c"));
+        Map<Integer, long[]> byOwner = new java.util.LinkedHashMap<>();
+        jdbc.query("""
+                SELECT c.owner_user_id,
+                       count(*) FILTER (WHERE c.assignment_status = 'PENDING') AS pending,
+                       count(*) FILTER (WHERE c.assignment_status = 'PENDING' AND c.accept_expires_at < :now) AS overdue,
+                       count(*) FILTER (WHERE COALESCE(c.assignment_status, 'ACCEPTED') = 'ACCEPTED'
+                           AND c.stage NOT IN ('WON','LOST')
+                           AND COALESCE(c.last_activity_at, c.owner_assigned_at, c.created_at) < :staleCutoff) AS stale
+                FROM crm_contacts c
+                """ + where + " GROUP BY c.owner_user_id", p, rs -> {
+            byOwner.put(rs.getInt("owner_user_id"), new long[]{rs.getLong("pending"), rs.getLong("overdue"), rs.getLong("stale"), 0});
+        });
+        // Việc quá hạn đếm theo người được giao việc, chỉ trên khách trong phạm vi (cùng điều kiện như trên).
+        var tp = new MapSqlParameterSource("now", Timestamp.valueOf(now));
+        StringBuilder tw = new StringBuilder(" WHERE t.done_at IS NULL AND t.due_at < :now AND c.erased_at IS NULL");
+        appendFilter(tw, tp, "t.assignee_user_id", "c.country", f);
+        tw.append(CrmScopeSql.contacts(scope, tp, "c"));
+        jdbc.query("""
+                SELECT t.assignee_user_id, count(*) AS overdue_tasks
+                FROM crm_tasks t JOIN crm_contacts c ON c.id = t.contact_id
+                """ + tw + " GROUP BY t.assignee_user_id", tp, rs -> {
+            byOwner.computeIfAbsent(rs.getInt("assignee_user_id"), k -> new long[4])[3] = rs.getLong("overdue_tasks");
+        });
+        List<OwnerSnapshot> out = new ArrayList<>();
+        byOwner.forEach((id, v) -> out.add(new OwnerSnapshot(id, v[0], v[1], v[2], v[3])));
+        return out;
+    }
+
+    public record OwnerSnapshot(Integer ownerId, long pendingLeads, long overdueLeads, long staleLeads, long overdueTasks) {
+    }
+
     // ───────────────────────── funnel ─────────────────────────
 
     public long funnelCohortSize(CrmScope scope, ReportWindow w, Filter f) {

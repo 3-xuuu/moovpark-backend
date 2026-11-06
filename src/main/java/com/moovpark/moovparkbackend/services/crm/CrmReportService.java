@@ -532,12 +532,19 @@ public class CrmReportService {
      * Báo cáo là mặt đọc rộng nhất của CRM. Khi {@code app.crm.scope-enabled=false} (mặc định cũ), mọi người có
      * {@code CrmScope} GLOBAL để không đổi hành vi danh sách; riêng báo cáo, sales chỉ thấy khách của mình. Admin và
      * marketing vẫn giữ GLOBAL. Đây là chốt an toàn cho báo cáo 3 tầng, không đổi phạm vi các màn khác.
+     *
+     * <p>Giám đốc nước (06/11): thấy cả nước mình quản cộng khách của chính mình, kể cả khi cờ phạm vi tắt. Trước đây họ bị
+     * ép về REP nên màn báo cáo và màn Đội của tôi chỉ hiện số của riêng họ.</p>
      */
-    private CrmScope reportScope(User user, CrmScope scope) {
+    CrmScope reportScope(User user, CrmScope scope) {
         if (scope == null || scopeService.enabled()) return scope;
         Set<UserRole> roles = user.getRoles();
         if (roles.contains(UserRole.SYSTEM_ADMIN) || roles.contains(UserRole.SYSTEM_MARKETING)) return scope;
         if (roles.contains(UserRole.SYSTEM_SALES)) {
+            Set<String> managed = scope.managerCountries();
+            if (!managed.isEmpty()) {
+                return new CrmScope(CrmScope.Level.COUNTRIES, managed, user.getId(), List.of(), managed, false);
+            }
             return new CrmScope(CrmScope.Level.REP, Set.of(), user.getId(), List.of(), Set.of(), false);
         }
         return scope;
@@ -546,6 +553,23 @@ public class CrmReportService {
     private static String label(CrmReportQueries.ActivityRaw raw, Integer userId) {
         if (userId == null) return "Chưa gán";
         return raw.names().getOrDefault(userId, "#" + userId);
+    }
+
+    /** Deal theo từng sales trong phạm vi báo cáo của người xem (màn Đội của tôi). */
+    public List<CrmReportQueries.OwnerDeals> dealsByOwner(User user, CrmScope scope, LocalDate from, LocalDate to, String country) {
+        CrmScope s = reportScope(user, scope);
+        return queries.dealsByOwner(s, window(user, from, to), CrmReportQueries.Filter.of(null, country));
+    }
+
+    /** Ảnh chụp lead chờ/quá hạn/ngâm và việc quá hạn theo từng sales. */
+    public List<CrmReportQueries.OwnerSnapshot> snapshotByOwner(User user, CrmScope scope, String country) {
+        CrmScope s = reportScope(user, scope);
+        return queries.snapshotByOwner(s, CrmReportQueries.Filter.of(null, country), leadConfig.staleDays(), LocalDateTime.now());
+    }
+
+    /** Kỳ báo cáo đã chuẩn hoá (múi giờ người xem, mặc định đầu tháng tới nay, tối đa 366 ngày). */
+    public ReportWindow windowFor(User user, LocalDate from, LocalDate to) {
+        return window(user, from, to);
     }
 
     private ReportWindow window(User user, LocalDate from, LocalDate to) {

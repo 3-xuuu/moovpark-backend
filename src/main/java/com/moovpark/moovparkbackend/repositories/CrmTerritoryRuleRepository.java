@@ -13,5 +13,12 @@ public interface CrmTerritoryRuleRepository extends JpaRepository<CrmTerritoryRu
 
     List<CrmTerritoryRule> findByUserId(Integer userId);
 
+    /** Một câu cho cả đội (màn Đội của tôi), thay cho một câu mỗi nhân viên. */
+    List<CrmTerritoryRule> findByUserIdIn(java.util.Collection<Integer> userIds);
+
+    /** Xoá luật tỉnh của một người ở một nước (khi bỏ vùng sales của họ ở nước đó). */
+    @org.springframework.data.jpa.repository.Modifying
+    int deleteByUserIdAndCountry(Integer userId, String country);
+
     boolean existsByCountry(String country);
 }

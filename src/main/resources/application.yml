@@ -165,6 +165,9 @@ app:
     # cua cac deal da WON. Tat thi deal WON khong tao dong hoa hong moi (dong da co van xu ly duoc).
     commission:
       enabled: ${APP_CRM_COMMISSION_ENABLED:false}
+    # Man "Doi cua toi": so tai khoan sales mot giam doc nuoc duoc tao moi ngay (admin khong bi gioi han).
+    team:
+      daily-create-cap: ${APP_CRM_TEAM_DAILY_CREATE_CAP:5}
     # Phase E1: Lead Ads cua page Moov (khong phai page trung tam) do vao CRM. TAT mac dinh.
     # Bat can: APP_CRM_META_ENABLED=true + page-id + page-token (Page token co quyen leads_retrieval) va App Meta
     # (app.meta.app-id/app-secret/redirect-uri) da cau hinh. Webhook van dung endpoint /api/public/meta/webhook va
