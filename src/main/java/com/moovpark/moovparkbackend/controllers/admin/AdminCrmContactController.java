@@ -169,7 +169,8 @@ public class AdminCrmContactController {
     }
 
     @Operation(summary = "[GĐ] Chia lại khách chưa có người phụ trách trong phạm vi của mình (tối đa 1.000)")
-    @PreAuthorize(CrmAccess.SALES)
+    // ALL_CRM vì giám đốc marketing cũng dùng nút "Re-route" ở màn Quy tắc vùng; rerouteUnassigned tự chặn người không phải giám đốc/admin.
+    @PreAuthorize(CrmAccess.ALL_CRM)
     @PostMapping("/contacts/route")
     public ResponseEntity<CrmRoutingService.RouteResult> route(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(routingService.rerouteUnassigned(user, guard.scopeOf(user)));

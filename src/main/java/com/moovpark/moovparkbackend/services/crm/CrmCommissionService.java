@@ -483,8 +483,8 @@ public class CrmCommissionService {
         String where = where(viewer, filter, params);
         params.addValue("limit", EXPORT_LIMIT);
         List<Row> rows = jdbc.query(SELECT_ROWS + where + " ORDER BY c.won_at DESC, c.id DESC LIMIT :limit", params, this::row);
-        StringBuilder sb = new StringBuilder("﻿"); // BOM để Excel đọc đúng tiếng Việt
-        sb.append("id,deal_id,trung_tam,sales,nuoc,loai,tien_te,gia_tri_chot,ngay_chot,da_thu,pct_goi_y,pct_chot,ly_do_pct,hoa_hong,trang_thai,ngay_duyet,ngay_chi,so_chung_tu\n");
+        StringBuilder sb = new StringBuilder("﻿"); // BOM để Excel đọc đúng ký tự có dấu trong tên trung tâm/sales; tên cột dùng tiếng Anh cho nhân viên nước ngoài
+        sb.append("id,deal_id,center,sales,country,deal_kind,currency,won_value,won_date,collected,suggested_pct,final_pct,pct_reason,commission,status,approved_date,paid_date,payment_ref\n");
         for (Row r : rows) {
             sb.append(r.id()).append(',').append(r.dealId()).append(',').append(csv(r.accountName())).append(',')
                     .append(csv(r.ownerName())).append(',').append(r.country()).append(',').append(r.dealKind()).append(',')

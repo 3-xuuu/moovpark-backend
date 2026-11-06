@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.repositories.CrmUserSettingsRepository;
 import com.moovpark.moovparkbackend.repositories.StaffTerritoryRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,6 +22,8 @@ import org.springframework.web.util.HtmlUtils;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Gửi email ngay cho thông báo LEAD_ASSIGNED, bằng mail hệ thống của app (không phải Resend của chiến dịch), theo ngôn ngữ
@@ -76,9 +79,11 @@ public class CrmNotificationEmailer {
         return territoryRepository.findByUserId(user.getId().longValue()).stream().anyMatch(t -> t.isManager());
     }
 
-    /** Một dòng của tóm tắt; dòng bằng 0 bỏ đi cho thư gọn. */
-    private static String line(String label, long n) {
-        return n == 0 ? "" : "<li>" + label + ": <b>" + n + "</b></li>";
+    /** Thêm một hàng "nhãn, số" vào bảng tóm tắt; số 0 bỏ đi cho thư gọn. */
+    private static void addRow(List<String> rows, String label, long n) {
+        if (n == 0) return;
+        rows.add(label);
+        rows.add(String.valueOf(n));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -130,24 +135,41 @@ public class CrmNotificationEmailer {
             }
             boolean vi = settings == null || settings.getLocale() == null || settings.getLocale().toLowerCase().startsWith("vi");
             String subject;
+            String title;
             String body;
             if (digest) {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/today");
                 JsonNode p = payloadOf(notification.getPayload());
-                String items = (vi
-                        ? line("Việc quá hạn", p.path("overdue").asLong()) + line("Việc hôm nay", p.path("dueToday").asLong())
-                        + line("Lead chờ nhận", p.path("leadsPending").asLong()) + line("Thư chưa đọc", p.path("inboxUnread").asLong())
-                        + line("Lead mới giao ngoài giờ", p.path("deferredLeads").asLong()) + line("Cảnh báo SLA ngoài giờ", p.path("deferredSla").asLong())
-                        + line("Báo giá chờ duyệt ngoài giờ", p.path("deferredQuotes").asLong()) + line("Khách trả lời ngoài giờ", p.path("deferredReplies").asLong())
-                        + line("Khách quá SLA ở nước bạn quản", p.path("teamBreached").asLong()) + line("Lead đang chờ nhận ở nước bạn quản", p.path("teamPending").asLong())
-                        : line("Overdue tasks", p.path("overdue").asLong()) + line("Due today", p.path("dueToday").asLong())
-                        + line("Leads waiting", p.path("leadsPending").asLong()) + line("Unread replies", p.path("inboxUnread").asLong())
-                        + line("New leads assigned off-hours", p.path("deferredLeads").asLong()) + line("SLA alerts off-hours", p.path("deferredSla").asLong())
-                        + line("Quotes awaiting approval off-hours", p.path("deferredQuotes").asLong()) + line("Customer replies off-hours", p.path("deferredReplies").asLong())
-                        + line("Contacts past SLA in your countries", p.path("teamBreached").asLong()) + line("Leads waiting in your countries", p.path("teamPending").asLong()));
+                List<String> rows = new ArrayList<>();
+                if (vi) {
+                    addRow(rows, "Việc quá hạn", p.path("overdue").asLong());
+                    addRow(rows, "Việc hôm nay", p.path("dueToday").asLong());
+                    addRow(rows, "Lead chờ nhận", p.path("leadsPending").asLong());
+                    addRow(rows, "Thư chưa đọc", p.path("inboxUnread").asLong());
+                    addRow(rows, "Lead mới giao ngoài giờ", p.path("deferredLeads").asLong());
+                    addRow(rows, "Cảnh báo SLA ngoài giờ", p.path("deferredSla").asLong());
+                    addRow(rows, "Báo giá chờ duyệt ngoài giờ", p.path("deferredQuotes").asLong());
+                    addRow(rows, "Khách trả lời ngoài giờ", p.path("deferredReplies").asLong());
+                    addRow(rows, "Khách quá SLA ở nước bạn quản", p.path("teamBreached").asLong());
+                    addRow(rows, "Lead đang chờ nhận ở nước bạn quản", p.path("teamPending").asLong());
+                } else {
+                    addRow(rows, "Overdue tasks", p.path("overdue").asLong());
+                    addRow(rows, "Due today", p.path("dueToday").asLong());
+                    addRow(rows, "Leads waiting", p.path("leadsPending").asLong());
+                    addRow(rows, "Unread replies", p.path("inboxUnread").asLong());
+                    addRow(rows, "New leads assigned off-hours", p.path("deferredLeads").asLong());
+                    addRow(rows, "SLA alerts off-hours", p.path("deferredSla").asLong());
+                    addRow(rows, "Quotes awaiting approval off-hours", p.path("deferredQuotes").asLong());
+                    addRow(rows, "Customer replies off-hours", p.path("deferredReplies").asLong());
+                    addRow(rows, "Contacts past SLA in your countries", p.path("teamBreached").asLong());
+                    addRow(rows, "Leads waiting in your countries", p.path("teamPending").asLong());
+                }
                 subject = vi ? "Hôm nay bạn có việc cần làm trong CRM" : "Your CRM day at a glance";
-                body = "<p>" + (vi ? "Tóm tắt buổi sáng của bạn:" : "Your morning summary:") + "</p><ul>" + items + "</ul>"
-                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở Hôm nay" : "Open Today") + "</a></p>";
+                title = vi ? "Tóm tắt buổi sáng của bạn" : "Your morning summary";
+                // Không có dòng nào (tóm tắt rỗng) thì bỏ bảng: bảng không hàng là HTML hỏng.
+                body = EmailLayout.p(vi ? "Đây là những việc đang chờ bạn trong CRM:" : "Here is what is waiting for you in the CRM:")
+                        + (rows.isEmpty() ? "" : EmailLayout.table(rows.toArray(String[]::new)))
+                        + EmailLayout.button(link, vi ? "Mở Hôm nay" : "Open Today");
             } else if (slaWarning || slaBreached) {
                 JsonNode p = payloadOf(notification.getPayload());
                 int count = Math.max(1, p.path("count").asInt(1));
@@ -158,12 +180,16 @@ public class CrmNotificationEmailer {
                 subject = slaBreached
                         ? (vi ? "CRM: " + count + " khách đã quá hạn phản hồi" : "CRM: " + count + " contacts are past their response SLA")
                         : (vi ? "CRM: " + count + " khách sắp quá hạn phản hồi" : "CRM: " + count + " contacts are close to their response SLA");
-                body = (slaBreached
-                        ? (vi ? "<p>" + count + " khách trong nước bạn quản lý đã quá hạn phản hồi SLA. Hãy kiểm tra và nhắc người phụ trách.</p>"
-                        : "<p>" + count + " contacts in a country you manage are past their response SLA. Check them and follow up with the owner.</p>")
-                        : (vi ? "<p>" + count + " khách trong nước bạn quản lý sắp tới hạn phản hồi SLA.</p>"
-                        : "<p>" + count + " contacts in a country you manage are close to their response SLA.</p>"))
-                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở danh sách" : "Open the list") + "</a></p>";
+                title = slaBreached ? (vi ? "Khách đã quá hạn phản hồi" : "Contacts past their response SLA")
+                        : (vi ? "Khách sắp quá hạn phản hồi" : "Contacts close to their response SLA");
+                body = EmailLayout.badge(slaBreached ? (vi ? "Quá hạn SLA" : "SLA breached") : (vi ? "Sắp quá hạn" : "Due soon"))
+                        + EmailLayout.table(vi ? "Số khách" : "Contacts", String.valueOf(count))
+                        + (slaBreached
+                        ? EmailLayout.p(vi ? "Khách trong nước bạn quản lý đã quá hạn phản hồi SLA. Hãy kiểm tra và nhắc người phụ trách."
+                        : "Contacts in a country you manage are past their response SLA. Check them and follow up with the owner.")
+                        : EmailLayout.p(vi ? "Khách trong nước bạn quản lý sắp tới hạn phản hồi SLA."
+                        : "Contacts in a country you manage are close to their response SLA."))
+                        + EmailLayout.button(link, vi ? "Mở danh sách" : "Open the list");
             } else if (quoteApproval) {
                 JsonNode p = payloadOf(notification.getPayload());
                 String quoteNo = p.path("quoteNo").asText("");
@@ -171,52 +197,57 @@ public class CrmNotificationEmailer {
                 String discount = p.path("discountPct").asText("");
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/quotes/" + p.path("quoteId").asInt());
                 subject = vi ? "CRM: báo giá " + quoteNo + " cần bạn duyệt" : "CRM: quote " + quoteNo + " needs your approval";
-                body = (vi
-                        ? "<p>Báo giá <b>" + HtmlUtils.htmlEscape(quoteNo) + "</b> đang chờ duyệt cấp " + HtmlUtils.htmlEscape(level)
-                        + " với chiết khấu " + HtmlUtils.htmlEscape(discount) + "%.</p>"
-                        : "<p>Quote <b>" + HtmlUtils.htmlEscape(quoteNo) + "</b> is waiting for " + HtmlUtils.htmlEscape(level)
-                        + " approval at " + HtmlUtils.htmlEscape(discount) + "% discount.</p>")
-                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở báo giá" : "Open the quote") + "</a></p>";
+                title = vi ? "Báo giá cần bạn duyệt" : "A quote needs your approval";
+                body = EmailLayout.table(
+                        vi ? "Báo giá" : "Quote", EmailLayout.esc(quoteNo),
+                        vi ? "Cấp duyệt" : "Approval level", EmailLayout.esc(level),
+                        vi ? "Chiết khấu" : "Discount", EmailLayout.esc(discount) + "%")
+                        + EmailLayout.button(link, vi ? "Mở báo giá" : "Open the quote");
             } else if (teamCreated) {
                 JsonNode p = payloadOf(notification.getPayload());
-                String member = HtmlUtils.htmlEscape(p.path("memberName").asText(""));
-                String director = HtmlUtils.htmlEscape(p.path("createdByName").asText(""));
-                String country = HtmlUtils.htmlEscape(p.path("country").asText(""));
+                String member = EmailLayout.esc(p.path("memberName").asText(""));
+                String director = EmailLayout.esc(p.path("createdByName").asText(""));
+                String country = EmailLayout.esc(p.path("country").asText(""));
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/system/sales");
                 subject = vi ? "CRM: giám đốc " + p.path("createdByName").asText("") + " vừa tạo tài khoản sales"
                         : "CRM: director " + p.path("createdByName").asText("") + " created a sales account";
-                body = (vi
-                        ? "<p><b>" + director + "</b> vừa tạo tài khoản sales <b>" + member + "</b> ở nước " + country
-                        + ". Nếu không đúng, hãy khoá tài khoản này.</p>"
-                        : "<p><b>" + director + "</b> created the sales account <b>" + member + "</b> in " + country
-                        + ". If this is unexpected, lock the account.</p>")
-                        + "<p><a href=\"" + link + "\">" + (vi ? "Mở danh sách sales" : "Open sales accounts") + "</a></p>";
+                title = vi ? "Có tài khoản sales mới" : "A new sales account was created";
+                body = EmailLayout.table(
+                        vi ? "Tài khoản sales" : "Sales account", member,
+                        vi ? "Nước" : "Country", country,
+                        vi ? "Người tạo" : "Created by", director)
+                        + EmailLayout.callout(vi ? "Nếu việc này không đúng, hãy khoá tài khoản ngay."
+                        : "If this is unexpected, lock the account right away.")
+                        + EmailLayout.button(link, vi ? "Mở danh sách sales" : "Open sales accounts");
             } else if (replied) {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/inbox");
                 subject = vi ? "Khách vừa trả lời thư của bạn" : "A customer replied to your email";
+                title = vi ? "Khách vừa trả lời thư của bạn" : "A customer replied to your email";
                 // FULL kèm đoạn đầu nội dung; NOTIFY chỉ có liên kết, không chứa dữ liệu khách trong hộp thư cá nhân.
                 String excerpt = "";
                 if ("FULL".equals(replyCopy)) {
                     Integer messageId = payloadOf(notification.getPayload()).path("messageId").asInt(0);
                     excerpt = messageId == 0 ? "" : messageRepository.findById(messageId).map(m -> m.getTextBody())
                             .filter(t -> t != null && !t.isBlank())
-                            .map(t -> "<blockquote style=\"margin:12px 0;padding:8px 12px;border-left:3px solid #ccc;color:#444\">"
-                                    + HtmlUtils.htmlEscape(t.length() > 600 ? t.substring(0, 600) + "…" : t).replace("\n", "<br>")
-                                    + "</blockquote>").orElse("");
+                            .map(t -> EmailLayout.callout(EmailLayout.esc(t.length() > 600 ? t.substring(0, 600) + "…" : t)
+                                    .replace("\n", "<br>"))).orElse("");
                 }
-                body = (vi ? "<p>Khách vừa trả lời thư bạn đã gửi. Hãy trả lời ngay trong CRM để thư được ghi lại đầy đủ (trả lời trực tiếp từ email này sẽ không vào CRM).</p>"
-                        : "<p>A customer replied to your email. Reply inside the CRM so the conversation is recorded (replying from this email will not reach the CRM).</p>")
-                        + excerpt + "<p><a href=\"" + link + "\">" + (vi ? "Mở hộp thư CRM" : "Open the CRM inbox") + "</a></p>";
+                body = EmailLayout.p(vi ? "Khách vừa trả lời thư bạn đã gửi."
+                        : "A customer replied to the email you sent.")
+                        + excerpt
+                        + EmailLayout.small(vi ? "Hãy trả lời ngay trong CRM để thư được ghi lại đầy đủ (trả lời trực tiếp từ email này sẽ không vào CRM)."
+                        : "Reply inside the CRM so the conversation is recorded (replying from this email will not reach the CRM).")
+                        + EmailLayout.button(link, vi ? "Mở hộp thư CRM" : "Open the CRM inbox");
             } else {
                 String link = HtmlUtils.htmlEscape(webBaseUrl + "/admin/crm/contacts/" + notification.getContactId());
                 subject = vi ? "Bạn có lead mới cần nhận" : "A new lead is waiting for you to accept";
-                body = vi
-                        ? "<p>Bạn vừa được giao một lead mới. Hãy nhận hoặc từ chối trong thời hạn để lead không bị chia lại.</p>"
-                        + "<p><a href=\"" + link + "\">Mở lead</a></p>"
-                        : "<p>A new lead was assigned to you. Accept or decline it in time, otherwise it is reassigned.</p>"
-                        + "<p><a href=\"" + link + "\">Open the lead</a></p>";
+                title = vi ? "Bạn có lead mới" : "You have a new lead";
+                body = EmailLayout.p(vi ? "Bạn vừa được giao một lead mới." : "A new lead was just assigned to you.")
+                        + EmailLayout.callout(vi ? "Hãy nhận hoặc từ chối trong thời hạn để lead không bị chia lại cho người khác."
+                        : "Accept or decline it in time, otherwise it is reassigned to someone else.")
+                        + EmailLayout.button(link, vi ? "Mở lead" : "Open the lead");
             }
-            emailService.sendEmail(user.getEmail(), subject, body);
+            emailService.sendEmail(user.getEmail(), subject, EmailLayout.wrap(title, body + EmailLayout.signature()));
         } catch (RuntimeException ex) {
             // Không để lỗi mail lan ra: lần gán đã commit, chuông trong app vẫn báo.
             log.warn("CRM lead email failed: {}", ex.getClass().getSimpleName());

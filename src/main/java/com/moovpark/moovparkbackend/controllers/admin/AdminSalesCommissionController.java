@@ -73,7 +73,7 @@ public class AdminSalesCommissionController {
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         byte[] body = service.exportCsv(user, new Filter(status, country, ownerId, from, to)).getBytes(StandardCharsets.UTF_8);
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"hoa-hong-sales.csv\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"sales-commissions.csv\"")
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .body(body);
     }

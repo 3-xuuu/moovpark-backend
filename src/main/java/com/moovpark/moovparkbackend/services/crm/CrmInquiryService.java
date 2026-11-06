@@ -42,7 +42,7 @@ public class CrmInquiryService {
      * tạo khách; link huỷ đăng ký không thêm tag vì bản app cũ chặn bằng {@code unsubscribed_at}. Chiến dịch KHÔNG kiểm
      * tag này mà kiểm {@code marketing_consent}.
      */
-    public static final String NO_NEWSLETTER_TAG = "chua-dong-y-ban-tin";
+    public static final String NO_NEWSLETTER_TAG = "no-newsletter-consent";
     private static final int SUBJECT_MAX = 255;
     private static final int BODY_MAX = 5000;
 
