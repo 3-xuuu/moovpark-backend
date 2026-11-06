@@ -65,7 +65,7 @@ public class CrmEmailLayout {
             @Value("${app.crm.brand.logo-url:https://www.moovpark.com/images/branding/moovpark-logo.png}") String logoUrl,
             @Value("${app.crm.brand.site-url:https://moovpark.com}") String siteUrl,
             @Value("${app.crm.brand.privacy-url:}") String privacyUrl,
-            @Value("${app.crm.brand.signature-logo:false}") boolean signatureLogo,
+            @Value("${app.crm.brand.signature-logo:true}") boolean signatureLogo,
             @Value("${app.crm.brand.signature-branded:false}") boolean brandedSignature) {
         this.signatureLogo = signatureLogo;
         this.defaultBrand = new CrmBrand(brandName, logoUrl, null, 160, BLUE, CYAN, ORANGE, BODY, PAGE_BG, NAVY, "SYSTEM",
@@ -89,7 +89,25 @@ public class CrmEmailLayout {
     /** Các phần của một thư cần dựng. {@code bodyMarkdown} đã thay biến nhưng CHƯA render sang HTML. */
     public record Parts(String subject, String bodyHtml, String preheader, String heroImageUrl, String heroAlt,
                         String ctaLabel, String ctaUrl, String unsubscribeUrl, String senderIdentity, String senderName,
-                        String locale, CrmBrand brand) {}
+                        String locale, CrmBrand brand, Signer signer) {
+
+        public Parts(String subject, String bodyHtml, String preheader, String heroImageUrl, String heroAlt,
+                     String ctaLabel, String ctaUrl, String unsubscribeUrl, String senderIdentity, String senderName,
+                     String locale, CrmBrand brand) {
+            this(subject, bodyHtml, preheader, heroImageUrl, heroAlt, ctaLabel, ctaUrl, unsubscribeUrl, senderIdentity,
+                    senderName, locale, brand, null);
+        }
+    }
+
+    /**
+     * Chữ ký của sales (Cài đặt cá nhân). Logo, tên công ty và website KHÔNG nằm ở đây mà lấy từ brand kit, để sales không
+     * đổi được phần thương hiệu. {@code legacyText} là ô chữ ký tự do kiểu cũ, chỉ có khi người đó chưa điền ô mới nào.
+     */
+    public record Signer(String name, String title, String phone, String zalo, String note, String legacyText) {
+        public boolean hasName() {
+            return name != null && !name.isBlank();
+        }
+    }
 
     /** Markdown → HTML đã gắn style theo khung. Giá trị biến được thế vào SAU bước này (xem CrmTemplateRenderer). */
     public String body(String markdown, CrmTemplateLayout layout) {
@@ -138,7 +156,8 @@ public class CrmEmailLayout {
         StringBuilder sb = new StringBuilder();
         sb.append("<div style=\"margin:0;padding:0;font-family:").append(b.fontStack()).append(";font-size:16px;line-height:1.6;color:#1f2937\">")
                 .append(p.bodyHtml());
-        if (p.senderName() != null && !p.senderName().isBlank()) sb.append(signature(b, p.senderName().trim()));
+        if (p.signer() != null && p.signer().hasName()) sb.append(signerBlock(b, p.signer()));
+        else if (p.senderName() != null && !p.senderName().isBlank()) sb.append(signature(b, p.senderName().trim()));
         if (p.unsubscribeUrl() != null) {
             sb.append("<p style=\"margin:24px 0 0;padding-top:12px;border-top:1px solid #e5e7eb;font-size:12px;line-height:1.6;color:")
                     .append(MUTED).append("\">")
@@ -179,6 +198,80 @@ public class CrmEmailLayout {
                 + EmailLayout.esc(b.name()) + " · "
                 + "<a href=\"" + attr(b.siteUrl()) + "\" style=\"color:" + MUTED + "\">"
                 + EmailLayout.esc(b.siteUrl().replaceFirst("^https?://", "")) + "</a></p>";
+    }
+
+    /**
+     * Chữ ký kiểu Gmail: bảng hai cột, logo nhỏ bên trái (khi bật {@code app.crm.brand.signature-logo}), bên phải là tên,
+     * chức danh, công ty, điện thoại, Zalo, website và một dòng ghi chú. Dùng bảng vì Outlook không hiểu flexbox.
+     *
+     * <p>WHY một khối duy nhất: trước đây thư LETTER có khối tên tự động cộng thêm ô chữ ký tự do nối cuối, nên khách thấy
+     * hai chữ ký. Khối này thay cả hai.</p>
+     */
+    public String signerBlock(CrmBrand b, Signer s) {
+        String font = b.fontStack();
+        StringBuilder text = new StringBuilder();
+        text.append("<strong style=\"font-size:15px;color:").append(b.footerBg()).append("\">").append(EmailLayout.esc(s.name().trim())).append("</strong>");
+        if (notBlank(s.title())) text.append("<br>").append(EmailLayout.esc(s.title().trim()));
+        text.append("<br>").append(b.brandedSignature() ? wordmark(b) : "<span style=\"font-weight:700;color:" + b.footerBg() + "\">" + EmailLayout.esc(b.name()) + "</span>");
+        if (notBlank(s.legacyText())) {
+            text.append("<br>").append(EmailLayout.esc(s.legacyText().trim()).replace("\n", "<br>"));
+        }
+        StringBuilder contact = new StringBuilder();
+        if (notBlank(s.phone())) {
+            contact.append(phoneLabel(s.phone(), "tel:" + dialable(s.phone()), b));
+        }
+        if (notBlank(s.zalo())) {
+            if (contact.length() > 0) contact.append(" · ");
+            contact.append("Zalo ").append(phoneLabel(s.zalo(), "https://zalo.me/" + digits(s.zalo()), b));
+        }
+        if (contact.length() > 0) text.append("<br>").append(contact);
+        if (notBlank(b.siteUrl())) {
+            text.append("<br><a href=\"").append(attr(b.siteUrl())).append("\" style=\"color:").append(b.primary()).append(";text-decoration:none\">")
+                    .append(EmailLayout.esc(b.siteUrl().replaceFirst("^https?://", "").replaceFirst("/$", ""))).append("</a>");
+        }
+        if (notBlank(s.note())) {
+            text.append("<br><span style=\"font-size:12px;color:").append(MUTED).append("\">").append(EmailLayout.esc(s.note().trim())).append("</span>");
+        }
+
+        StringBuilder sb = new StringBuilder("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:24px 0 0;border-collapse:collapse\"><tr>");
+        if (signatureLogo && notBlank(b.logoUrl())) {
+            sb.append("<td style=\"padding:2px 14px 0 0;vertical-align:top;border-right:3px solid ").append(b.secondary()).append("\">")
+                    .append("<a href=\"").append(attr(b.siteUrl())).append("\"><img src=\"").append(attr(b.logoUrl())).append("\" alt=\"").append(attr(b.name()))
+                    .append("\" width=\"120\" style=\"display:block;border:0;height:auto;width:120px\"></a></td>");
+            sb.append("<td style=\"padding:0 0 0 14px;");
+        } else {
+            sb.append("<td style=\"padding:0 0 0 12px;border-left:3px solid ").append(b.secondary()).append(";");
+        }
+        sb.append("vertical-align:top;font-family:").append(font).append(";font-size:13px;line-height:1.55;color:").append(MUTED).append("\">")
+                .append(text).append("</td></tr></table>");
+        return sb.toString();
+    }
+
+    /** Bản chữ của {@link #signerBlock}: sau dấu {@code -- } theo quy ước chữ ký thư thuần. */
+    public static String signerText(CrmBrand b, Signer s) {
+        StringBuilder sb = new StringBuilder("\n\n-- \n").append(s.name().trim());
+        if (notBlank(s.title())) sb.append("\n").append(s.title().trim());
+        sb.append("\n").append(b.name());
+        if (notBlank(s.legacyText())) sb.append("\n").append(s.legacyText().trim());
+        if (notBlank(s.phone())) sb.append("\n").append(s.phone().trim());
+        if (notBlank(s.zalo())) sb.append("\nZalo: ").append(s.zalo().trim());
+        if (notBlank(b.siteUrl())) sb.append("\n").append(b.siteUrl());
+        if (notBlank(s.note())) sb.append("\n").append(s.note().trim());
+        return sb.toString();
+    }
+
+    private static String phoneLabel(String shown, String href, CrmBrand b) {
+        return "<a href=\"" + attr(href) + "\" style=\"color:" + b.primary() + ";text-decoration:none\">" + EmailLayout.esc(shown.trim()) + "</a>";
+    }
+
+    /** Số để quay: giữ dấu + đầu và chữ số. */
+    private static String dialable(String phone) {
+        String t = phone.trim();
+        return (t.startsWith("+") ? "+" : "") + digits(t);
+    }
+
+    private static String digits(String phone) {
+        return phone.replaceAll("[^0-9]", "");
     }
 
     /** Tên thương hiệu in đậm màu chính. Riêng "MoovPark" giữ cách viết hai màu "Moov" + "Park" của logo. */

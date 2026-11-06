@@ -278,6 +278,31 @@ public class CrmAssignmentService {
         return true;
     }
 
+    /**
+     * Người nhận vừa bị khoá tài khoản (màn Đội của tôi): mọi lead đang chờ họ nhận bị huỷ và chia lại như lead quá hạn
+     * (routing bỏ qua người đã khoá; hết lượt thì lên hàng chờ của giám đốc). Gọi SAU khi đã tắt tài khoản trong cùng
+     * transaction, để routing không chọn lại chính người này.
+     *
+     * @return số lead đã trả về
+     */
+    @Transactional
+    public int releasePendingOf(Integer userId, Integer actorUserId) {
+        int released = 0;
+        for (CrmLeadAssignment a : assignmentRepository.findByToUserIdAndStatus(userId, CrmLeadAssignment.PENDING)) {
+            if (assignmentRepository.decideIfPending(a.getId(), CrmLeadAssignment.CANCELLED, LocalDateTime.now(), actorUserId,
+                    "OWNER_LOCKED", null) == 0) {
+                continue;
+            }
+            CrmContact contact = requireContact(a.getContactId());
+            if (contact.getErasedAt() != null) continue;
+            Set<Integer> excluded = new LinkedHashSet<>(assignmentRepository.refusedBy(contact.getId()));
+            excluded.add(userId);
+            pickOrEscalate(contact, excluded, a.getAttempt() + 1, "locked:" + a.getId());
+            released++;
+        }
+        return released;
+    }
+
     // ------------------------------------------------------------------ chuyển / giao / thu hồi
 
     /**

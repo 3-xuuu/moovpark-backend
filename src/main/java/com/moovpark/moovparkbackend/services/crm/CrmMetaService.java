@@ -49,6 +49,7 @@ public class CrmMetaService {
     private final CrmLeadConfig leadConfig;
     private final CrmViewerZone viewerZone;
     private final CrmSequenceConfig sequenceConfig;
+    private final CrmCommissionService commissionService;
     @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
     private boolean zaloEnabled;
 
@@ -105,6 +106,8 @@ public class CrmMetaService {
         // Phase 7: chuỗi MANUAL (7a) và bước tự động gửi thư (7b) bật độc lập; web ẩn phần chưa bật.
         f.put("sequences", sequenceConfig.enabled());
         f.put("sequenceAutoEmail", sequenceConfig.autoEmail());
+        // Hoa hồng sales (APP_CRM_COMMISSION_ENABLED): web hiện "Doanh thu của tôi" và bảng % khi bật.
+        f.put("commission", commissionService.enabled());
         // Chưa có: bật khi phase tương ứng xong.
         // Phase 2: Hôm nay, log nhanh, Hộp thư, soạn thư (hoàn tác, hẹn giờ, trả lời trong luồng).
         for (String ready : List.of("today", "quickLog", "inbox", "composer")) {

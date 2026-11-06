@@ -69,6 +69,7 @@ public class CrmDealService {
     private final CrmAuditService auditService;
     private final CrmSlaService slaService;
     private final jakarta.persistence.EntityManager entityManager;
+    private final CrmCommissionService commissionService;
 
     static String currencyFor(String country) {
         return "VN".equals(country) ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
@@ -126,6 +127,7 @@ public class CrmDealService {
         CrmDeal deal = dealRepository.save(CrmDeal.builder()
                 .accountId(account.getId()).primaryContactId(primary == null ? null : primary.getId()).ownerUserId(owner)
                 .country(account.getCountry()).currency(currencyFor(account.getCountry()))
+                .dealKind(dealKindFor(account.getId(), request.dealKind()))
                 .value(request.value() == null ? BigDecimal.ZERO : request.value())
                 .expectedCloseOn(request.expectedCloseOn()).build());
         dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).toStage(CrmStage.NEW).actorUserId(actorUserId)
@@ -143,10 +145,15 @@ public class CrmDealService {
     @Transactional
     public DealDetail update(CrmDeal deal, UpdateDeal request) {
         requireNotErased(deal);
+        boolean wonValueChanged = deal.getStage() == CrmStage.WON && request.value() != null
+                && (deal.getValue() == null || deal.getValue().compareTo(request.value()) != 0);
         if (request.value() != null) deal.setValue(request.value());
         if (request.clearExpectedCloseOn()) deal.setExpectedCloseOn(null);
         else if (request.expectedCloseOn() != null) deal.setExpectedCloseOn(request.expectedCloseOn());
-        dealRepository.save(deal);
+        // Flush trước: móc hoa hồng đọc giá trị mới bằng JDBC trong cùng transaction.
+        dealRepository.saveAndFlush(deal);
+        // Giá trị đổi sau WON: won_value (ảnh chụp lúc chốt) giữ nguyên; kế toán đã xác nhận thu thì 409, huỷ cả lần sửa này.
+        if (wonValueChanged) commissionService.requireValueEditable(deal.getId());
         // Deal đã đóng chỉ đổi số liệu: không sao lại giai đoạn đã đóng lên khách đang được làm lại.
         if (deal.isOpen() && deal.getPrimaryContactId() != null) mirrorToContact(deal.getPrimaryContactId(), null);
         return detail(deal);
@@ -207,6 +214,9 @@ public class CrmDealService {
         if (dealRepository.changeStageIfCurrent(deal.getId(), expected, to, closedAt, code, note, now) == 0) {
             return false;
         }
+        // Hoa hồng đi cùng transaction đổi giai đoạn: hoa hồng đã duyệt chặn mở lại deal (409 rollback cả lần đổi này).
+        if (expected == CrmStage.WON) commissionService.onReopened(deal.getId());
+        if (to == CrmStage.WON) commissionService.onWon(deal.getId());
         if (to != expected) {
             dealEventRepository.save(CrmDealStageEvent.builder().dealId(deal.getId()).fromStage(expected).toStage(to).actorUserId(actorUserId)
                     .reasonCode(code).value(deal.getValue()).via(via).build());
@@ -274,6 +284,8 @@ public class CrmDealService {
         CrmDeal deal = dealRepository.save(CrmDeal.builder()
                 .accountId(account.getId()).primaryContactId(c.getId()).ownerUserId(c.getOwnerUserId())
                 .country(account.getCountry()).currency(currencyFor(account.getCountry()))
+                // Cùng luật với deal tạo ở màn mới: trung tâm đã từng chốt thì là gia hạn, để hoa hồng tra đúng mức.
+                .dealKind(dealKindFor(account.getId(), null))
                 .value(c.getExpectedValue() == null ? BigDecimal.ZERO : c.getExpectedValue())
                 .stage(to).stageEnteredAt(now).closedAt(to.isClosed() ? now : null)
                 .lostReasonCode(to == CrmStage.LOST ? "OTHER" : null).lostNote(to == CrmStage.LOST ? lostReason : null)
@@ -282,7 +294,14 @@ public class CrmDealService {
                 .reasonCode(deal.getLostReasonCode()).value(deal.getValue()).via("CONTACT").build());
         if (to == CrmStage.WON) {
             contactRepository.raiseLifecycleByAccount(account.getId(), CrmLifecycle.CUSTOMER, CrmLifecycle.below(CrmLifecycle.CUSTOMER));
+            commissionService.onWon(deal.getId());
         }
+    }
+
+    /** Loại deal: theo yêu cầu nếu có; không thì RENEWAL khi trung tâm đã từng chốt một deal, NEW khi chưa. */
+    private String dealKindFor(Integer accountId, String requested) {
+        if (requested != null && !requested.isBlank()) return requested.trim().toUpperCase(java.util.Locale.ROOT);
+        return dealRepository.existsByAccountIdAndStage(accountId, CrmStage.WON) ? "RENEWAL" : "NEW";
     }
 
     /** Khách → deal: sales sửa "giá trị dự kiến" trên khách (màn cũ) thì deal mở chính đổi theo. */

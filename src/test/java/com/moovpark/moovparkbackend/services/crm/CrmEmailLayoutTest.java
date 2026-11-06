@@ -194,6 +194,36 @@ class CrmEmailLayoutTest {
     }
 
     @Test
+    void signerBlock_hasLogoWhenEnabled_andEscapesFields() {
+        var layout = new CrmEmailLayout("MoovPark", "https://www.moovpark.com/images/branding/moovpark-logo.png",
+                "https://moovpark.com", "", true, false);
+        var signer = new CrmEmailLayout.Signer("Lan \"Trần\"", "Sales <Lead>", "090 123", "0901234567", null, null);
+        String html = layout.signerBlock(layout.defaultBrand(), signer);
+
+        assertTrue(html.contains("moovpark-logo.png"), "logo thương hiệu trong chữ ký");
+        assertTrue(html.contains("width=\"120\""));
+        assertTrue(html.contains("Sales &lt;Lead&gt;"));
+        assertFalse(html.contains("<Lead>"));
+        assertTrue(html.contains("tel:090123"));
+        assertTrue(html.contains("https://zalo.me/0901234567"));
+
+        var noLogo = CrmEmailLayout.withDefaults().signerBlock(layout.defaultBrand(), signer);
+        assertFalse(noLogo.contains("<img"), "tắt cờ signature-logo thì không có ảnh");
+    }
+
+    @Test
+    void newsletterLayoutOneToOne_getsSingleSignerBlock() {
+        var signer = new CrmEmailLayout.Signer("Lan Trần", "Sales", "0901234567", null, null, null);
+        var out = renderer.render(CrmTemplateLayout.NEWSLETTER, "Bản tin", "Nội dung", null, null, null, null, null, "vi",
+                contact("Sao Mai", "Lan"), null, null, new CrmTemplateRenderer.Context("Lan Trần", null).withSigner(signer));
+        assertEquals(1, out.html().split("Lan Trần", -1).length - 1, "chữ ký xuất hiện đúng một lần trong HTML");
+        assertTrue(out.html().contains("tel:0901234567"));
+        assertEquals(1, out.text().split("\n-- \n", -1).length - 1, "bản chữ có đúng một khối chữ ký");
+        assertTrue(out.text().contains("0901234567"));
+        assertFalse(out.text().contains("<"), "bản chữ không lẫn thẻ HTML của chữ ký");
+    }
+
+    @Test
     void letterUsesBrandNameAndFontInPlainSignature() {
         var out = withBrand(CrmTemplateLayout.LETTER, brand("https://cdn.example/logo.png", null, "#ff0000", "ARIAL", java.util.Map.of()), null);
 

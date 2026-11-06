@@ -64,7 +64,7 @@ class CrmReportScopeOffIT {
     private void deal(User owner, Integer contactId) {
         CrmAccount account = accountRepository.findById(contactRepository.findById(contactId).orElseThrow().getAccountId())
                 .orElseThrow();
-        dealService.create(account, new CreateDeal(contactId, owner.getId(), new BigDecimal("10"), null), owner.getId(),
+        dealService.create(account, new CreateDeal(contactId, owner.getId(), new BigDecimal("10"), null, null), owner.getId(),
                 CrmScope.global(null));
     }
 

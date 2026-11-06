@@ -20,27 +20,41 @@ import java.util.regex.Pattern;
 public class CrmUserSettingsService {
 
     private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2,3}$");
+    /** Số điện thoại/Zalo: chữ số, dấu +, khoảng trắng, chấm, gạch, ngoặc. Chặn chữ để giá trị không thành link lạ. */
+    static final Pattern PHONE = Pattern.compile("^\\+?[0-9 ().-]{6,29}$");
 
     public record View(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
                        LocalDateTime awayUntil, boolean away, String signature, String zone, boolean digestEnabled,
-                       String replyAlias, String replyCopy, String replyDomain, String digestAt, boolean alwaysEmail) {
+                       String replyAlias, String replyCopy, String replyDomain, String digestAt, boolean alwaysEmail,
+                       String jobTitle, String phone, String zalo, String signatureNote) {
     }
 
     public record Update(String displayName, String locale, List<String> languages, LocalDateTime awayFrom,
                          LocalDateTime awayUntil, String signature, String zone, Boolean digestEnabled,
-                         String replyAlias, String replyCopy, String digestAt, Boolean alwaysEmail) {
+                         String replyAlias, String replyCopy, String digestAt, Boolean alwaysEmail,
+                         String jobTitle, String phone, String zalo, String signatureNote) {
+    }
+
+    /** Giá trị chữ ký đang gõ (chưa lưu) để xem trước. */
+    public record SignatureDraft(String displayName, String jobTitle, String phone, String zalo, String signatureNote) {
+    }
+
+    public record SignaturePreview(String html, String text) {
     }
 
     private static final java.util.Set<String> REPLY_COPY_MODES = java.util.Set.of("OFF", "NOTIFY", "FULL");
 
     private final CrmUserSettingsRepository repository;
     private final CrmReplyAliasService replyAliases;
+    private final CrmUserNames userNames;
+    private final CrmEmailLayout layout;
+    private final CrmBrandKitService brandKits;
     @org.springframework.beans.factory.annotation.Value("${app.crm.mail.reply-domain}")
     private String replyDomain;
 
     @Transactional(readOnly = true)
     public View get(Integer userId) {
-        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false, null, null, true, null, "NOTIFY", replyDomain, "08:00", false));
+        return repository.findById(userId).map(this::view).orElseGet(() -> new View(null, null, List.of(), null, null, false, null, null, true, null, "NOTIFY", replyDomain, "08:00", false, null, null, null, null));
     }
 
     /** Ghi đè toàn bộ các trường cài đặt (PUT): trường null nghĩa là xoá giá trị đó. */
@@ -65,6 +79,11 @@ public class CrmUserSettingsService {
             throw new BusinessException("CRM_SIGNATURE_TOO_LONG", "Chữ ký tối đa 1000 ký tự");
         }
         s.setSignature(signature);
+        // Các ô chữ ký mới: client cũ không gửi (null) thì giữ nguyên; chuỗi rỗng là xoá.
+        if (request.jobTitle() != null) s.setJobTitle(limited(request.jobTitle(), 80, "Chức danh"));
+        if (request.phone() != null) s.setPhone(phone(request.phone(), "Số điện thoại"));
+        if (request.zalo() != null) s.setZalo(phone(request.zalo(), "Số Zalo"));
+        if (request.signatureNote() != null) s.setSignatureNote(limited(request.signatureNote(), 300, "Ghi chú chữ ký"));
         String zone = blankToNull(request.zone());
         if (zone != null) {
             try {
@@ -103,13 +122,47 @@ public class CrmUserSettingsService {
         return view(repository.findById(userId).orElse(saved));
     }
 
+    /**
+     * Chữ ký dựng từ giá trị chưa lưu, đúng khối sẽ nằm cuối thư 1-1. Kiểm tra giống lúc lưu nên lỗi hiện ngay khi gõ.
+     * Thương hiệu là bộ mặc định toàn cầu (người dùng không gắn với một nước; thư thật lấy brand theo nước của khách).
+     */
+    @Transactional(readOnly = true)
+    public SignaturePreview signaturePreview(Integer userId, SignatureDraft draft) {
+        String name = blankToNull(draft.displayName());
+        if (name == null) name = userNames.nameOf(userId);
+        if (name == null) name = "MoovPark";
+        CrmEmailLayout.Signer signer = new CrmEmailLayout.Signer(limited(name, 120, "Tên hiển thị"),
+                limited(draft.jobTitle(), 80, "Chức danh"), phone(draft.phone(), "Số điện thoại"),
+                phone(draft.zalo(), "Số Zalo"), limited(draft.signatureNote(), 300, "Ghi chú chữ ký"), null);
+        CrmBrand brand = brandKits.resolve(null);
+        return new SignaturePreview(layout.signerBlock(brand, signer), CrmEmailLayout.signerText(brand, signer).strip());
+    }
+
     private View view(CrmUserSettings s) {
         return new View(s.getDisplayName(), s.getLocale(), s.languageList(), s.getAwayFrom(), s.getAwayUntil(),
                 s.awayAt(LocalDateTime.now()), s.getSignature(), s.getZone(),
                 !CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.DIGEST_OFF),
                 s.getReplyAlias(), s.getReplyCopy(), replyDomain,
                 (s.getDigestAt() == null ? CrmReminderService.DIGEST_AT : s.getDigestAt()).toString(),
-                CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.ALWAYS_EMAIL));
+                CrmReminderService.hasToken(s.getNotificationPrefs(), CrmReminderService.ALWAYS_EMAIL),
+                s.getJobTitle(), s.getPhone(), s.getZalo(), s.getSignatureNote());
+    }
+
+    private static String limited(String value, int max, String label) {
+        String v = blankToNull(value);
+        if (v != null && v.length() > max) {
+            throw new BusinessException("CRM_SIGNATURE_FIELD_TOO_LONG", label + " tối đa " + max + " ký tự");
+        }
+        // Một dòng: xuống dòng trong chức danh/ghi chú làm vỡ bảng chữ ký và bản chữ của thư.
+        return v == null ? null : v.replaceAll("[\\r\\n]+", " ");
+    }
+
+    private static String phone(String value, String label) {
+        String v = blankToNull(value);
+        if (v != null && !PHONE.matcher(v).matches()) {
+            throw new BusinessException("CRM_SIGNATURE_PHONE_INVALID", label + " chỉ gồm chữ số, dấu +, khoảng trắng, chấm, gạch");
+        }
+        return v;
     }
 
     /** "HH:mm" → giờ nhận tóm tắt; trống = mặc định (null). Chỉ nhận giờ tròn 5 phút trong 05:00-11:55: ngoài khoảng đó vô nghĩa với "tóm tắt buổi sáng". */

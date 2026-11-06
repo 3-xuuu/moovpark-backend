@@ -63,7 +63,7 @@ class CrmReportIT extends CrmScopeTestSupport {
     private Integer deal(User owner, Integer contactId, String value, CrmStage stage) {
         Integer accountId = contactRepository.findById(contactId).orElseThrow().getAccountId();
         CrmAccount account = accountRepository.findById(accountId).orElseThrow();
-        Integer id = dealService.create(account, new CreateDeal(contactId, owner.getId(), new BigDecimal(value), null),
+        Integer id = dealService.create(account, new CreateDeal(contactId, owner.getId(), new BigDecimal(value), null, null),
                 owner.getId(), CrmScope.global(null)).deal().id();
         if (stage != CrmStage.NEW) {
             dealService.changeStage(id, new ChangeDealStage(stage, stage == CrmStage.LOST ? "PRICE" : null, null, null),
@@ -76,7 +76,7 @@ class CrmReportIT extends CrmScopeTestSupport {
     private Integer unownedDeal(User actor, Integer contactId, String value) {
         Integer accountId = contactRepository.findById(contactId).orElseThrow().getAccountId();
         CrmAccount account = accountRepository.findById(accountId).orElseThrow();
-        return dealService.create(account, new CreateDeal(contactId, null, new BigDecimal(value), null),
+        return dealService.create(account, new CreateDeal(contactId, null, new BigDecimal(value), null, null),
                 actor.getId(), CrmScope.global(null)).deal().id();
     }
 

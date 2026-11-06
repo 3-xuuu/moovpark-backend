@@ -24,7 +24,9 @@ public final class CrmAccountRequests {
             Integer primaryContactId,
             Integer ownerUserId,
             @DecimalMin("0") @DecimalMax("999999999999.99") BigDecimal value,
-            LocalDate expectedCloseOn) {}
+            LocalDate expectedCloseOn,
+            /** NEW (khách mới) hoặc RENEWAL (gia hạn). Trống: RENEWAL nếu trung tâm từng có deal WON, không thì NEW. */
+            @jakarta.validation.constraints.Pattern(regexp = "NEW|RENEWAL") String dealKind) {}
 
     public record ChangeDealStage(
             @NotNull CrmStage stage,

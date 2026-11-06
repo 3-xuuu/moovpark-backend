@@ -134,7 +134,7 @@ class CrmExportIT extends CrmScopeTestSupport {
         User rep = user("Rep", UserRole.SYSTEM_SALES);
         Integer contactId = contactWith("ex" + uid(), "TT sự kiện " + uid(), "ex-" + uid() + "@example.com");
         var account = accountRepository.findById(contactRepository.findById(contactId).orElseThrow().getAccountId()).orElseThrow();
-        Integer dealId = dealService.create(account, new CreateDeal(contactId, rep.getId(), new BigDecimal("500"), null), rep.getId(), CrmScope.global(null)).deal().id();
+        Integer dealId = dealService.create(account, new CreateDeal(contactId, rep.getId(), new BigDecimal("500"), null, null), rep.getId(), CrmScope.global(null)).deal().id();
         dealService.changeStage(dealId, new ChangeDealStage(CrmStage.LOST, "PRICE", "đắt", null), rep.getId());
 
         var rows = jdbc.queryForList("SELECT to_stage, reason_code, value, via FROM crm_deal_stage_events WHERE deal_id = ? ORDER BY id", dealId);

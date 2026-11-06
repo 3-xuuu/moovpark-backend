@@ -176,8 +176,32 @@ class CrmDailyMailIT extends CrmScopeTestSupport {
 
         CrmMessage m = message(queued.messageId());
         assertTrue(m.getFromAddress().startsWith("\"Trần Lan\" <"), m.getFromAddress());
-        assertTrue(m.getHtml().contains("Lan Trần<br>Sales MoovPark"));
-        assertTrue(m.getTextBody().contains("-- \nLan Trần\nSales MoovPark"));
+        assertTrue(m.getHtml().contains("Lan Trần<br>Sales MoovPark"), "chữ ký tự do kiểu cũ vẫn hiện khi chưa điền ô mới");
+        assertTrue(m.getTextBody().contains("-- \nTrần Lan\n"));
+        assertTrue(m.getTextBody().contains("Lan Trần\nSales MoovPark"));
+        assertEquals(1, m.getTextBody().split("\n-- \n", -1).length - 1, "chỉ một khối chữ ký");
+    }
+
+    @Test
+    @DisplayName("Chữ ký có cấu trúc: tên hiển thị, chức danh, SĐT, Zalo trong một khối; xem trước cũng có chữ ký")
+    void structuredSignature_singleBlock_andInPreview() {
+        User me = user("Trần Lan", UserRole.SYSTEM_SALES);
+        settingsRepository.save(CrmUserSettings.builder().userId(me.getId()).displayName("Lan Trần").jobTitle("Chuyên viên <b>kinh doanh</b>")
+                .phone("+84 901 234 567").zalo("0901234567").signatureNote("Làm việc T2-T6").signature("CŨ không được in").build());
+        Integer contact = contactOf(me);
+
+        var preview = messageService.preview(contact, plain(null, null, null), me.getId());
+        assertTrue(preview.html().contains("Chuyên viên &lt;b&gt;kinh doanh&lt;/b&gt;"), "chức danh được escape");
+        assertTrue(preview.html().contains("href=\"tel:+84901234567\""));
+        assertTrue(preview.html().contains("href=\"https://zalo.me/0901234567\""));
+
+        var queued = messageService.queueOneToOne(contact, plain(null, null, null), me.getId());
+        CrmMessage m = message(queued.messageId());
+        assertTrue(m.getFromAddress().startsWith("\"Lan Trần\" <"), "From dùng tên hiển thị: " + m.getFromAddress());
+        assertFalse(m.getHtml().contains("CŨ không được in"), "đã có chữ ký mới thì bỏ chữ ký tự do");
+        assertEquals(1, m.getTextBody().split("\n-- \n", -1).length - 1, "chỉ một khối chữ ký");
+        assertTrue(m.getTextBody().contains("Zalo: 0901234567"));
+        assertTrue(m.getTextBody().contains("Làm việc T2-T6"));
     }
 
     // ------------------------------------------------------------------ hộp thư

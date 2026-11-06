@@ -40,7 +40,7 @@ class CrmPipelineIT extends CrmScopeTestSupport {
         Integer contactId = contactService.create(new com.moovpark.moovparkbackend.dto.request.CrmRequests.CreateContact(
                 "pl-" + uid() + "@example.com", center, "Lan", null, null, country, "test")).id();
         var account = accountRepository.findById(contactRepository.findById(contactId).orElseThrow().getAccountId()).orElseThrow();
-        Integer dealId = dealService.create(account, new CreateDeal(contactId, rep.getId(), value, null), rep.getId(), CrmScope.global(null)).deal().id();
+        Integer dealId = dealService.create(account, new CreateDeal(contactId, rep.getId(), value, null, null), rep.getId(), CrmScope.global(null)).deal().id();
         if (stage != CrmStage.NEW) {
             dealService.changeStage(dealId, new ChangeDealStage(stage, stage == CrmStage.LOST ? "PRICE" : null, null, null), rep.getId());
         }

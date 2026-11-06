@@ -55,7 +55,7 @@ class CrmReportQuotesIT extends CrmScopeTestSupport {
     private Integer deal(User owner, Integer contactId, String value) {
         Integer accountId = contactRepository.findById(contactId).orElseThrow().getAccountId();
         CrmAccount account = accountRepository.findById(accountId).orElseThrow();
-        return dealService.create(account, new CreateDeal(contactId, owner.getId(), new BigDecimal(value), null),
+        return dealService.create(account, new CreateDeal(contactId, owner.getId(), new BigDecimal(value), null, null),
                 owner.getId(), CrmScope.global(null)).deal().id();
     }
 

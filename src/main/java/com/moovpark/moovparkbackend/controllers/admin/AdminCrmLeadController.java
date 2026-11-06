@@ -179,4 +179,12 @@ public class AdminCrmLeadController {
                                                       @RequestBody CrmUserSettingsService.Update request) {
         return settingsService.update(user.getId(), request);
     }
+
+    @Operation(summary = "[CRM] Xem trước chữ ký thư từ giá trị đang gõ (chưa lưu)")
+    @PreAuthorize(CrmAccess.ALL_CRM)
+    @PostMapping("/settings/me/signature-preview")
+    public CrmUserSettingsService.SignaturePreview previewSignature(@AuthenticationPrincipal User user,
+                                                                    @RequestBody CrmUserSettingsService.SignatureDraft draft) {
+        return settingsService.signaturePreview(user.getId(), draft);
+    }
 }

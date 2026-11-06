@@ -18,6 +18,8 @@ public interface CrmLeadAssignmentRepository extends JpaRepository<CrmLeadAssign
 
     Optional<CrmLeadAssignment> findFirstByContactIdAndStatus(Integer contactId, String status);
 
+    List<CrmLeadAssignment> findByToUserIdAndStatus(Integer toUserId, String status);
+
     List<CrmLeadAssignment> findByContactIdOrderByCreatedAtDescIdDesc(Integer contactId);
 
     /**

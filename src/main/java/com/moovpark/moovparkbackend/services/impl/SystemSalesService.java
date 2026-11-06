@@ -44,16 +44,25 @@ public class SystemSalesService {
 
     @Transactional
     public SystemSalesItem create(CreateSystemSales request) {
-        if (userRepository.existsByEmail(request.email())) {
-            throw new BusinessException("Email is already in use: " + request.email());
+        return toItem(createAccount(request.fullName(), request.email(), request.phone()));
+    }
+
+    /**
+     * Tạo tài khoản SYSTEM_SALES với mật khẩu tạm gửi qua email. Dùng chung cho admin (màn Nhân sự nền tảng) và giám đốc nước
+     * (màn Đội của tôi, {@code CrmTeamService}) để hai đường không lệch quy tắc. Nơi gọi tự kiểm quyền.
+     */
+    @Transactional
+    public User createAccount(String fullName, String email, String phone) {
+        if (userRepository.existsByEmail(email)) {
+            throw new BusinessException("EMAIL_IN_USE", "Email is already in use: " + email);
         }
 
         String rawPassword = passwordGenerator.generate(12);
         User user = User.builder()
-                .username(request.email())
-                .email(request.email())
-                .fullName(request.fullName())
-                .phoneNumber(request.phone())
+                .username(email)
+                .email(email)
+                .fullName(fullName)
+                .phoneNumber(phone)
                 .password(passwordEncoder.encode(rawPassword))
                 .isActive(true)
                 .roles(Set.of(UserRole.SYSTEM_SALES))
@@ -61,10 +70,23 @@ public class SystemSalesService {
         userRepository.save(user);
 
         // Tái dùng template "tài khoản mới" — role hiển thị để user biết quyền.
-        emailService.sendNewAccountEmail(request.email(), request.email(), rawPassword, "System Sales");
+        emailService.sendNewAccountEmail(email, email, rawPassword, "System Sales");
 
-        log.info("System sales created: {}", request.email());
-        return toItem(user);
+        log.info("System sales created: {}", email);
+        return user;
+    }
+
+    /**
+     * Đặt mật khẩu tạm mới và gửi email cho chính chủ tài khoản. Mật khẩu không trả về cho người bấm (giám đốc/admin chỉ
+     * biết là đã gửi), nên người quản lý không đăng nhập thay nhân viên được.
+     */
+    @Transactional
+    public void sendNewTemporaryPassword(User user) {
+        String rawPassword = passwordGenerator.generate(12);
+        user.setPassword(passwordEncoder.encode(rawPassword));
+        userRepository.save(user);
+        emailService.sendNewAccountEmail(user.getEmail(), user.getEmail(), rawPassword, "System Sales");
+        log.info("System sales temporary password re-sent: user {}", user.getId());
     }
 
     /**

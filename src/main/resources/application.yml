@@ -161,6 +161,13 @@ app:
     scope-enabled: ${APP_CRM_SCOPE_ENABLED:false}
     # Nuoc mac dinh cho khach khong ghi nuoc; nuoc nay dung lich goc (zone/workday/holidays ben duoi).
     default-country: ${APP_CRM_DEFAULT_COUNTRY:VN}
+    # Hoa hong sales theo tien da thu (06/11). TAT mac dinh: bat sau khi admin da nhap bang % va ra lai loai deal (NEW/RENEWAL)
+    # cua cac deal da WON. Tat thi deal WON khong tao dong hoa hong moi (dong da co van xu ly duoc).
+    commission:
+      enabled: ${APP_CRM_COMMISSION_ENABLED:false}
+    # Man "Doi cua toi": so tai khoan sales mot giam doc nuoc duoc tao moi ngay (admin khong bi gioi han).
+    team:
+      daily-create-cap: ${APP_CRM_TEAM_DAILY_CREATE_CAP:5}
     # Phase E1: Lead Ads cua page Moov (khong phai page trung tam) do vao CRM. TAT mac dinh.
     # Bat can: APP_CRM_META_ENABLED=true + page-id + page-token (Page token co quyen leads_retrieval) va App Meta
     # (app.meta.app-id/app-secret/redirect-uri) da cau hinh. Webhook van dung endpoint /api/public/meta/webhook va
@@ -244,8 +251,8 @@ app:
       logo-url: ${APP_CRM_BRAND_LOGO_URL:https://www.moovpark.com/images/branding/moovpark-logo.png}
       site-url: ${APP_CRM_BRAND_SITE_URL:https://moovpark.com}
       privacy-url: ${APP_CRM_BRAND_PRIVACY_URL:https://moovpark.com/privacy-policy}
-      # Logo nho trong chu ky thu 1-1: mac dinh tat de thu vao hop Chinh cua Gmail.
-      signature-logo: ${APP_CRM_BRAND_SIGNATURE_LOGO:false}
+      # Logo nho (120px) trong chu ky thu 1-1 cua sales (06/11: bat mac dinh theo yeu cau). Tat neu thu bi xep vao tab Quang cao.
+      signature-logo: ${APP_CRM_BRAND_SIGNATURE_LOGO:true}
     mail:
       provider: ${APP_CRM_MAIL_PROVIDER:log}
       resend:

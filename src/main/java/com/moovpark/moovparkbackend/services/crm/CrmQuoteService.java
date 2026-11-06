@@ -49,6 +49,7 @@ import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -92,6 +93,7 @@ import java.util.Set;
  * <p>DRAFT sửa được; APPROVED bị sửa thì về DRAFT và phải duyệt lại; PENDING/SENT/đã đóng không sửa. Khách chấp nhận
  * trên link ký làm deal WON với giá trị bằng tổng báo giá. Mọi bước ghi {@link CrmAuditService}.</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CrmQuoteService {
@@ -108,6 +110,7 @@ public class CrmQuoteService {
     private final CrmAccountRepository accountRepository;
     private final CrmContactRepository contactRepository;
     private final CrmDealService dealService;
+    private final CrmCommissionService commissionService;
     private final CrmAuditService auditService;
     private final CrmNotificationService notificationService;
     private final CrmManagers managers;
@@ -117,6 +120,9 @@ public class CrmQuoteService {
     private final CrmQuoteTokenService tokenService;
     private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
+
+    @org.springframework.beans.factory.annotation.Value("${app.crm.mail.sender-identity:}")
+    private String senderIdentity;
 
     // ───────────────────────── Đọc ─────────────────────────
 
@@ -509,8 +515,12 @@ public class CrmQuoteService {
         quoteRepository.saveAndFlush(quote);
 
         if (deal.getStage() == CrmStage.WON) {
-            // Deal đã WON từ trước và chưa có báo giá nào được chấp nhận: cập nhật giá trị theo báo giá khách vừa nhận.
-            dealService.update(deal, new UpdateDeal(quote.getTotal(), null, false));
+            // Deal đã WON từ trước và chưa có báo giá nào được chấp nhận: cập nhật giá trị theo báo giá khách vừa nhận. Kế toán đã
+            // xác nhận thu thì giá trị chốt bị khoá: bỏ qua bước này (khách vẫn chấp nhận được), không để việc sửa giá trị làm
+            // 409 và huỷ luôn lần chấp nhận của khách với thông báo nội bộ.
+            if (!commissionService.isValueLocked(deal.getId())) {
+                dealService.update(deal, new UpdateDeal(quote.getTotal(), null, false));
+            }
         } else {
             dealService.changeStage(quote.getDealId(),
                     new ChangeDealStage(CrmStage.WON, null, null, null, quote.getTotal()), null);
@@ -796,19 +806,27 @@ public class CrmQuoteService {
     }
 
     /**
-     * Chặn gửi khách khi pháp nhân của nước chưa đủ. PDF nội bộ vẫn được phép fallback sender identity, nhưng link ký
-     * gửi ra ngoài là văn bản pháp lý: thiếu tên/địa chỉ/MST thì không được phát hành.
+     * Pháp nhân của nước để chụp vào báo giá lúc gửi. Từ 06/11 thiếu pháp nhân KHÔNG chặn gửi nữa (quyết định của user):
+     * header PDF chỉ còn logo, pháp nhân in ở chân trang khi có. Thiếu thì ghi WARN và chụp các trường null; PDF rơi về
+     * sender identity như bản nội bộ.
      */
-    private CrmProperties.QuoteEntity requireQuoteEntity(CrmQuote quote) {
+    private CrmProperties.QuoteEntity quoteEntityOrEmpty(CrmQuote quote) {
         var market = markets.forCountry(quote.getCountry());
         CrmProperties.QuoteEntity entity = market.configured() ? market.quoteEntity() : null;
         if (entity == null || blank(entity.name()) || blank(entity.address()) || blank(entity.taxId())) {
-            throw new ConflictException("CRM_QUOTE_ENTITY_MISSING",
-                    "Chưa cấu hình pháp nhân cho nước " + quote.getCountry()
-                            + ". Cần app.crm.markets." + quote.getCountry()
-                            + ".quote-entity.name/address/tax-id trước khi gửi khách");
+            log.warn("CRM quote {}: pháp nhân nước {} chưa đủ (app.crm.markets.{}.quote-entity), vẫn gửi",
+                    quote.getId(), quote.getCountry(), quote.getCountry());
         }
-        return entity;
+        // Tên LUÔN có trong bản chụp: PDF coi bản chụp không tên là "chưa chụp" và đọc lại cấu hình sống, nên PDF của báo giá đã
+        // gửi sẽ đổi theo cấu hình pháp nhân thêm vào sau. Thiếu pháp nhân thì chụp đúng thứ PDF sẽ in (danh tính người gửi mail).
+        String name = entity == null ? null : blankToNullText(entity.name());
+        if (name == null) name = blank(senderIdentity) ? "MoovPark" : senderIdentity.trim();
+        return new CrmProperties.QuoteEntity(name, entity == null ? null : blankToNullText(entity.address()),
+                entity == null ? null : blankToNullText(entity.taxId()));
+    }
+
+    private static String blankToNullText(String value) {
+        return blank(value) ? null : value.trim();
     }
 
     /** L2 phải do người khác L1 duyệt, nếu không một admin có thể duyệt trọn hai cấp. */
@@ -1038,7 +1056,7 @@ public class CrmQuoteService {
      * làm bản khách đã nhận thay đổi.
      */
     private Map<String, Object> captureDocumentSnapshot(CrmQuote quote) {
-        CrmProperties.QuoteEntity seller = requireQuoteEntity(quote);
+        CrmProperties.QuoteEntity seller = quoteEntityOrEmpty(quote);
         CrmDeal deal = dealRepository.findById(quote.getDealId()).orElse(null);
         CrmAccount account = deal == null || deal.getAccountId() == null ? null
                 : accountRepository.findById(deal.getAccountId()).orElse(null);
