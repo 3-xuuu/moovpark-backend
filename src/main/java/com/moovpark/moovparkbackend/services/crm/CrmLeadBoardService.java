@@ -51,7 +51,8 @@ public class CrmLeadBoardService {
     public record RepRow(Integer userId, String name, long open, long pending, long accepted, long declined, long expired) {
     }
 
-    public record QueueRow(Integer contactId, String country, String assignmentStatus, LocalDateTime since) {
+    /** {@code centerName}: tên trung tâm để giám đốc nhận ra lead trong hàng chờ (trước đây chỉ có #id). */
+    public record QueueRow(Integer contactId, String country, String assignmentStatus, LocalDateTime since, String centerName) {
     }
 
     public record CountRow(String key, long count) {
@@ -236,11 +237,11 @@ public class CrmLeadBoardService {
     private List<QueueRow> queue(Clause cc, String open) {
         List<Object> args = new ArrayList<>(cc.args);
         args.add(QUEUE_LIMIT);
-        return jdbc.query("SELECT c.id, c.country, c.assignment_status, COALESCE(c.owner_assigned_at, c.created_at) AS since FROM crm_contacts c "
+        return jdbc.query("SELECT c.id, c.country, c.assignment_status, c.center_name, COALESCE(c.owner_assigned_at, c.created_at) AS since FROM crm_contacts c "
                         + "WHERE (c.assignment_status = 'ESCALATED' OR c.owner_user_id IS NULL) AND " + open + cc.sql
                         + " ORDER BY since, c.id LIMIT ?",
                 (rs, i) -> new QueueRow(rs.getInt("id"), rs.getString("country"), rs.getString("assignment_status"),
-                        rs.getTimestamp("since").toLocalDateTime()), args.toArray());
+                        rs.getTimestamp("since").toLocalDateTime(), rs.getString("center_name")), args.toArray());
     }
 
     private List<CountRow> countRows(String sql, List<Object> args) {
