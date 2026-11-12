@@ -206,7 +206,7 @@ public class CrmActivityService {
                 || CrmScoreService.AUTO_REPLY_SENDER.equals(m.getFromAddress());
         return new TimelineItem(incoming ? "MESSAGE_IN" : "MESSAGE_OUT",
                 m.getSentAt() != null ? m.getSentAt() : m.getCreatedAt(), m.getSubject(),
-                incoming || "ZALO".equals(m.getChannel()) ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId(),
+                incoming || !"EMAIL".equals(m.getChannel()) ? plainPreview(m) : null, m.getSentByUserId(), m.getStatus().name(), m.getId(),
                 m.getChannel(), "MESSAGE:" + m.getId(), null, null, null, null, system);
     }
 
@@ -329,8 +329,8 @@ public class CrmActivityService {
     private String plainPreview(CrmMessage m) {
         String text = m.getTextBody() != null && !m.getTextBody().isBlank()
                 ? m.getTextBody() : EmailLayout.toPlainText(m.getHtml());
-        // Tin Zalo tối đa 2.000 ký tự: đủ ngắn để trả nguyên, nếu không khung đọc không có chỗ nào xem được phần sau.
-        int max = "ZALO".equals(m.getChannel()) ? 2_000 : TIMELINE_DETAIL_MAX;
+        // Tin Zalo/WhatsApp tối đa 2.000/4.096 ký tự: đủ ngắn để trả nguyên, nếu không khung đọc không có chỗ nào xem được phần sau.
+        int max = "WHATSAPP".equals(m.getChannel()) ? 4_096 : "ZALO".equals(m.getChannel()) ? 2_000 : TIMELINE_DETAIL_MAX;
         return text.length() <= max ? text : text.substring(0, max) + "…";
     }
 

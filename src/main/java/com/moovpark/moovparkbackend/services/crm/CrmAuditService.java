@@ -63,6 +63,8 @@ public class CrmAuditService {
     public static final String ZALO_LINK = "ZALO_LINK";
     /** Phase Z: admin thay token của Zalo OA. */
     public static final String ZALO_TOKEN_SET = "ZALO_TOKEN_SET";
+    /** Phase E2: gắn hoặc gỡ số WhatsApp của khách (số không đưa vào nhật ký). */
+    public static final String WHATSAPP_LINK = "WHATSAPP_LINK";
 
     /** Phase E1: admin đăng ký webhook leadgen cho page Moov. Không ghi token. */
     public static final String META_PAGE_SUBSCRIBED = "META_PAGE_SUBSCRIBED";

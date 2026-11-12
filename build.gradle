@@ -74,6 +74,14 @@ dependencies {
     // jsoup — loc HTML cua thu DEN (nguoi la gui) truoc khi luu/hien thi (InboundHtmlSanitizer).
     // WHY lo loc o BE thay vi tin iframe sandbox: hai lop. Sandbox chan script neu loc sot, loc chan sot neu sandbox bi go.
     implementation 'org.jsoup:jsoup:1.21.2'
+    // Web Push (VAPID) cho thong bao trinh duyet cua CRM. Thu vien lo phan ma hoa AES-GCM/JWT;
+    // khong tu viet crypto. Keo theo BouncyCastle + jose4j + Apache HttpClient.
+    implementation 'nl.martijndwars:web-push:5.1.2'
+    // BC la optional trong POM cua web-push: phai khai bao truc tiep thi javac moi thay provider.
+    implementation 'org.bouncycastle:bcprov-jdk15on:1.70'
+    implementation 'org.bitbucket.b_c:jose4j:0.7.9'
+    // HttpResponse la kieu tra ve cua PushService; POM cua web-push de async client o scope runtime.
+    implementation 'org.apache.httpcomponents:httpcore:4.4.16'
     // OpenHTMLtoPDF — render Term Report PDF tu HTML/CSS thuan Java (khong can headless Chrome).
     // WHY: Term Report la document co cau truc (sections/criteria) + theme (logo/orientation/
     //   pageSize). Compose HTML server-side roi xuat PDF -> consistent, khong them ha tang.

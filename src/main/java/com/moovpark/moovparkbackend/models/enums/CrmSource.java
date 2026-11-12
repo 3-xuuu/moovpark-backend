@@ -8,5 +8,6 @@ public enum CrmSource {
     IMPORT,             // MKT nhập file Excel
     MANUAL,             // Nhân viên nhập tay
     INBOUND,            // Người lạ tự viết thư tới địa chỉ nhận của CRM (chưa xác minh)
-    META_LEAD           // Lead Ads của page Moov (Facebook/Instagram) đổ về CRM
+    META_LEAD,          // Lead Ads của page Moov (Facebook/Instagram) đổ về CRM
+    LINKEDIN_LEAD       // Lead Gen Forms của LinkedIn đổ về CRM
 }

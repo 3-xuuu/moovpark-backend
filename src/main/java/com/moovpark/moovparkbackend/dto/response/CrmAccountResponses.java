@@ -40,10 +40,23 @@ public final class CrmAccountResponses {
     /** Talent: yêu cầu tuyển dụng của các người liên hệ trong trung tâm, và số placement đang chạy qua partner. */
     public record TalentBlock(List<InquiryBrief> inquiries, long activePlacements) {}
 
+    /** Một gợi ý up-sell / cross-sell tính từ dữ liệu MoovOS + quota. Mã để web dịch, không trả chữ tiếng Việt. */
+    public record SuggestedAction(
+            String code, String kind, int priority,
+            /** Gói đang dùng, nếu biết. */
+            String planName,
+            /** Tài nguyên gần trần: STUDENT, TEACHER, CLASS, STAFF; null với gợi ý khác. */
+            String resource,
+            Integer used, Integer limit, Integer percent,
+            /** Số ngày còn lại tới hạn gói/trial; âm = đã quá hạn. */
+            Long daysLeft,
+            /** Tên PlanFeature còn thiếu (RECRUITMENT, ADVANCED_REPORTS...); null với gợi ý khác. */
+            String feature) {}
+
     public record AccountDetail(
             Integer id, String name, String country, String subdivisionCode, Integer partnerId, Integer ownerUserId,
             LocalDateTime createdAt, List<ContactSummary> contacts, List<DealView> deals,
-            MoovOsBlock moovos, TalentBlock talent) {}
+            MoovOsBlock moovos, TalentBlock talent, List<SuggestedAction> suggestions) {}
 
     /**
      * Kết quả backfill. {@code dryRun} = true thì chưa ghi gì, các số là số SẼ tạo; plan yêu cầu in số liệu này trước khi

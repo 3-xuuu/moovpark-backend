@@ -227,13 +227,13 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     @Query("UPDATE CrmMessage m SET m.providerId = :providerId WHERE m.id = :id AND m.providerId IS NULL")
     int recordProviderId(@Param("id") Integer id, @Param("providerId") String providerId);
 
-    /** Lúc tin Zalo đến gần nhất của khách: mốc mở cửa sổ trả lời. Null nếu chưa có tin nào. */
+    /** Lúc tin của kênh đến gần nhất của khách: mốc mở cửa sổ trả lời. Null nếu chưa có tin nào. */
     @Query("""
             SELECT MAX(COALESCE(m.sentAt, m.createdAt)) FROM CrmMessage m
-            WHERE m.contactId = :contactId AND m.channel = 'ZALO'
+            WHERE m.contactId = :contactId AND m.channel = :channel
               AND m.direction = com.moovpark.moovparkbackend.models.enums.CrmMessageDirection.IN
             """)
-    LocalDateTime lastZaloInboundAt(@Param("contactId") Integer contactId);
+    LocalDateTime lastInboundAt(@Param("contactId") Integer contactId, @Param("channel") String channel);
 
     /** Thư 1-1 của một người còn QUEUED và chưa bị outbox giành, gần giờ gửi nhất trước. */
     @Query("""

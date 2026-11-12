@@ -244,6 +244,7 @@ public class CrmTaskService {
             case ZALO -> "Nhắn Zalo";
             case EMAIL -> "Gửi email";
             case MEETING -> "Họp / demo";
+            case WHATSAPP -> "Nhắn WhatsApp";
             case OTHER -> "Theo dõi khách";
         };
     }

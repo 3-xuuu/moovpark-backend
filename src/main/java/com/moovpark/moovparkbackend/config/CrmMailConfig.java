@@ -80,6 +80,24 @@ public class CrmMailConfig {
     }
 
     /**
+     * Executor riêng cho thông báo ngoài (Slack/Teams). Một luồng, hàng đợi nhỏ: webhook chậm không được giữ luồng request và
+     * cũng không chen vào executor gửi thư/lead. Hàng đợi đầy thì bỏ thông báo ngoài, chuông trong app vẫn còn.
+     */
+    @Bean(name = "crmNotifyExecutor")
+    public TaskExecutor crmNotifyExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(20);
+        executor.setThreadNamePrefix("crm-notify-");
+        // Hàng đợi đầy thì bỏ thông báo ngoài, không ném lỗi ngược vào request đã commit; chuông trong app vẫn còn.
+        executor.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * Đồng hồ nghiệp vụ CRM: mọi "hôm nay"/năm của báo giá tính theo {@code app.crm.zone}, không theo múi giờ máy chủ.
      * Job chạy 01:15 VN không được coi là hôm trước chỉ vì server đang UTC.
      */

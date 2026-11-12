@@ -118,6 +118,10 @@ public class CrmContact {
     @Column(name = "zalo_user_id", length = 40)
     private String zaloUserId;
 
+    /** Số WhatsApp (wa_id) để ghép tin WhatsApp đến. Duy nhất. Bị xoá khi khách xoá dữ liệu (GDPR). */
+    @Column(name = "whatsapp_user_id", length = 40)
+    private String whatsAppUserId;
+
     /** Lần cuối khách trả lời bằng thư thật (thư tự động không tính). */
     @Column(name = "last_replied_at")
     private LocalDateTime lastRepliedAt;

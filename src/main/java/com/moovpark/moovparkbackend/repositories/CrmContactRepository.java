@@ -65,6 +65,8 @@ public interface CrmContactRepository extends JpaRepository<CrmContact, Integer>
 
     Optional<CrmContact> findByZaloUserId(String zaloUserId);
 
+    Optional<CrmContact> findByWhatsAppUserId(String whatsAppUserId);
+
     /** Khách vừa trả lời bằng thư thật: ghi lần trả lời cuối và đẩy mốc hoạt động tới (không bao giờ lùi). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

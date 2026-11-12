@@ -56,6 +56,8 @@ public final class CrmResponses {
             String assignmentStatus, LocalDateTime acceptExpiresAt,
             /** Đã gắn id Zalo (chỉ cờ, không trả id). */
             boolean zaloLinked,
+            /** Đã gắn số WhatsApp (chỉ cờ, không trả số). */
+            boolean whatsappLinked,
             Integer accountId, CrmLifecycle lifecycle,
             /** Tên người phụ trách (web khỏi tra thêm); null khi chưa gán. */
             String ownerName,

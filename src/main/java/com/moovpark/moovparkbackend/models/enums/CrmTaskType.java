@@ -6,5 +6,6 @@ public enum CrmTaskType {
     ZALO,
     EMAIL,
     MEETING,
-    OTHER
+    OTHER,
+    WHATSAPP
 }

@@ -149,8 +149,8 @@ public class CrmContactService {
             if (isBlank(c.getProvince())) c.setProvince(trimOrNull(cmd.province()));
             if (isBlank(c.getCountry())) c.setCountry(trimOrNull(cmd.country()));
             if (c.getPartnerId() == null) c.setPartnerId(cmd.partnerId());
-            c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
             applyGeo(c);
+            c.setPhoneHash(phoneHash(c.getPhone(), c.getCountry()));
             // Khách cũ chưa có account (trước khi chạy backfill) được gắn khi đồng bộ chạm tới.
             if (c.getAccountId() == null) accountService.ensureFor(c);
             return new UpsertOutcome(contactRepository.save(c), false);
@@ -170,13 +170,13 @@ public class CrmContactService {
                 .partnerId(cmd.partnerId())
                 .consentNote(trimOrNull(cmd.consentNote()))
                 .build();
-        created.setPhoneHash(phoneHash(created.getPhone(), created.getCountry()));
         // Người điền form hay tự viết thư tới chỉ hỏi thông tin, chưa đồng ý nhận bản tin. Các nguồn còn lại là dữ liệu
         // nhân viên nhập/nhập file/đồng bộ kèm căn cứ (consentNote), giữ đúng hành vi cũ là đủ điều kiện vào chiến dịch.
         // Lead Ads cũng là khách tự điền form: chỉ hỏi thông tin, chưa đồng ý nhận bản tin.
         boolean askedOnly = cmd.source() == CrmSource.WEB_CONTACT || cmd.source() == CrmSource.INBOUND
-                || cmd.source() == CrmSource.META_LEAD;
+                || cmd.source() == CrmSource.META_LEAD || cmd.source() == CrmSource.LINKEDIN_LEAD;
         applyGeo(created);
+        created.setPhoneHash(phoneHash(created.getPhone(), created.getCountry()));
         // Nước GDPR không bao giờ được backfill GRANTED: "nguồn nhân viên nhập" không phải căn cứ đồng ý theo GDPR.
         boolean grantByDefault = !askedOnly && !markets.isGdpr(created.getCountry());
         applyConsent(created, grantByDefault ? CrmConsent.GRANTED : CrmConsent.NOT_GIVEN,
@@ -720,7 +720,7 @@ public class CrmContactService {
                 d.expectedValue(), d.score(), d.nextFollowUpAt(), d.lastActivityAt(), d.unsubscribedAt(), d.bouncedAt(),
                 d.complainedAt(), d.createdAt(), d.tags(), d.marketingConsent(), d.consentBasis(), d.consentAt(),
                 d.subdivisionCode(), d.ownerAssignedAt(), d.erasedAt(), d.assignmentStatus(), d.acceptExpiresAt(),
-                d.zaloLinked(), d.accountId(), d.lifecycle(), d.ownerName(), d.unverified(),
+                d.zaloLinked(), d.whatsappLinked(), d.accountId(), d.lifecycle(), d.ownerName(), d.unverified(),
                 d.slaStatus(), d.slaStartedAt(), d.slaDueAt(), d.firstResponseAt(), d.slaBreachedAt(),
                 scoreService.breakdown(id));
     }
@@ -751,15 +751,17 @@ public class CrmContactService {
                 c.getMarketingConsent(), c.getConsentBasis(), c.getConsentAt(), c.getSubdivisionCode(),
                 c.getOwnerAssignedAt(), c.getErasedAt(),
                 c.getAssignmentStatus(), c.getAcceptExpiresAt(), c.getZaloUserId() != null,
+                c.getWhatsAppUserId() != null,
                 c.getAccountId(), c.getLifecycle(),
                 c.getOwnerUserId() == null ? null : userNames.nameOf(c.getOwnerUserId()),
                 isUnverified(c), c.getSlaStatus(), c.getSlaStartedAt(), c.getSlaDueAt(), c.getFirstResponseAt(),
                 c.getSlaBreachedAt(), null);
     }
 
-    /** Người lạ tự gửi thư tới hoặc nhắn Zalo: chưa ai xác minh họ là trung tâm thật. */
+    /** Người lạ tự gửi thư tới, nhắn Zalo hoặc WhatsApp: chưa ai xác minh họ là trung tâm thật. */
     private static boolean isUnverified(CrmContact c) {
-        return c.getSource() == CrmSource.INBOUND || c.getTags().contains("zalo-chua-xac-minh");
+        return c.getSource() == CrmSource.INBOUND || c.getTags().contains("zalo-chua-xac-minh")
+                || c.getTags().contains(CrmWhatsAppInboundService.UNVERIFIED_TAG);
     }
 
     /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn}. */

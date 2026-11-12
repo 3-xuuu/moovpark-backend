@@ -24,6 +24,7 @@ public record CrmProperties(
         @DefaultValue List<String> holidays,
         @DefaultValue Campaign campaign,
         @DefaultValue Meta meta,
+        @DefaultValue WhatsApp whatsapp,
         /** Nước mặc định cho khách không ghi nước, và nước dùng lịch/múi giờ gốc ở trên. ISO-2. */
         @DefaultValue("VN") String defaultCountry,
         /** Khu vực → danh sách nước (ISO-2), ví dụ APAC, EU, EMEA. Để giám đốc khu vực và lọc theo khu vực. */
@@ -33,6 +34,11 @@ public record CrmProperties(
          * {@code holidays}). Nước {@link #defaultCountry} luôn có, lấy giá trị gốc nếu không khai báo.
          */
         @DefaultValue Map<String, Market> markets) {
+
+    /** WhatsApp tắt, dùng trong test dựng trực tiếp. */
+    public static WhatsApp whatsAppOff() {
+        return new WhatsApp(false, "log", null, null, null, null, "https://graph.facebook.com/v21.0", 24);
+    }
 
     /**
      * Một thị trường (một nước). Trường để trống thì dùng giá trị gốc của {@link CrmProperties} hoặc mặc định ghi ở từng trường.
@@ -87,6 +93,26 @@ public record CrmProperties(
             String pageId,
             /** Page Access Token của page Moov, cấp quyền leads_retrieval. Bí mật: không trả ra API/log. */
             String pageToken) {
+    }
+
+    /**
+     * Phase E: WhatsApp Cloud API (Meta) vào Hộp thư. {@code log} chỉ ghi log; {@code whatsapp} gọi Graph API.
+     *
+     * @param phoneNumberId id số gửi của doanh nghiệp (không phải số điện thoại), dùng trong URL gửi tin
+     * @param accessToken   system-user token của Meta. Bí mật: không trả ra API/log.
+     * @param verifyToken   chuỗi tự đặt, dùng cho bước Meta xác minh webhook (GET hub.verify_token)
+     * @param appSecret     App Secret của app Meta, dùng kiểm chữ ký X-Hub-Signature-256
+     * @param windowHours   cửa sổ trả lời tin tư vấn sau tin cuối của khách (Cloud API mặc định 24 giờ)
+     */
+    public record WhatsApp(
+            @DefaultValue("false") boolean enabled,
+            @DefaultValue("log") String provider,
+            String phoneNumberId,
+            String accessToken,
+            String verifyToken,
+            String appSecret,
+            @DefaultValue("https://graph.facebook.com/v21.0") String apiBaseUrl,
+            @DefaultValue("24") int windowHours) {
     }
 
     /**

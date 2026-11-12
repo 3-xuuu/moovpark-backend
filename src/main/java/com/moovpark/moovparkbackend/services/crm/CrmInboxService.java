@@ -60,10 +60,13 @@ public class CrmInboxService {
             return;
         }
         boolean zalo = "ZALO".equals(message.getChannel());
+        boolean whatsapp = "WHATSAPP".equals(message.getChannel());
+        String title = whatsapp ? "Trả lời khách (WhatsApp)" : zalo ? "Trả lời khách (Zalo)" : "Trả lời khách";
+        String type = whatsapp ? "WHATSAPP" : zalo ? "ZALO" : "EMAIL";
         jdbc.update("INSERT INTO crm_tasks (contact_id, title, due_at, assignee_user_id, created_by_user_id, type, source, source_message_id) "
                         + "VALUES (?, ?, ?, ?, ?, ?, 'REPLY', ?) ON CONFLICT DO NOTHING",
-                contact.getId(), zalo ? "Trả lời khách (Zalo)" : "Trả lời khách", Timestamp.valueOf(LocalDateTime.now()), owner, owner,
-                zalo ? "ZALO" : "EMAIL", message.getId());
+                contact.getId(), title, Timestamp.valueOf(LocalDateTime.now()), owner, owner,
+                type, message.getId());
         notificationService.notify(owner, CrmNotificationService.CUSTOMER_REPLIED, contact.getId(),
                 Map.of("messageId", message.getId()), "replied:" + message.getId());
         // Phase C: khách gửi thư/tin mới = mở lần đo SLA mới cho người phụ trách. Trả lời tự động không đi vào đây.
@@ -111,7 +114,7 @@ public class CrmInboxService {
                         + "left(regexp_replace(COALESCE(m.text_body, ''), '\\s+', ' ', 'g'), " + SNIPPET_MAX + ") AS snippet, "
                         + "COALESCE(m.sent_at, m.created_at) AS received_at, m.read_at, m.done_at, c.owner_user_id, "
                         + "c.sla_status, c.sla_due_at, "
-                        + "EXISTS (SELECT 1 FROM crm_contact_tags g WHERE g.contact_id = c.id AND g.tag IN ('" + CrmInboundService.UNVERIFIED_TAG + "', '" + CrmZaloInboundService.UNVERIFIED_TAG + "')) AS unverified"
+                        + "EXISTS (SELECT 1 FROM crm_contact_tags g WHERE g.contact_id = c.id AND g.tag IN ('" + CrmInboundService.UNVERIFIED_TAG + "', '" + CrmZaloInboundService.UNVERIFIED_TAG + "', '" + CrmWhatsAppInboundService.UNVERIFIED_TAG + "')) AS unverified"
                         + from + where + " ORDER BY COALESCE(m.sent_at, m.created_at) DESC, m.id DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new InboxRow(rs.getString("channel"), rs.getInt("id"), rs.getInt("contact_id"), rs.getString("center_name"), rs.getString("contact_name"),
                         rs.getString("subject"), rs.getString("snippet"), rs.getTimestamp("received_at").toLocalDateTime(),

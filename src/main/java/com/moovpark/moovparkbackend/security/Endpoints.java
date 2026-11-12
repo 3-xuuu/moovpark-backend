@@ -27,6 +27,8 @@ public class Endpoints {
             "/api/public/crm/confirm-newsletter",
             // Khách mở link báo giá Phase D. Bảo mật = token HMAC trong path, kiểm ở CrmQuoteService.
             "/api/crm/quotes/public/**",
+            // Meta xác minh webhook WhatsApp Cloud API (GET hub.challenge); token kiểm trong CrmWhatsAppWebhookController.
+            "/api/public/webhooks/whatsapp",
             "/api/public/certificates/**", // tra cứu chứng chỉ theo mã (L4) — chỉ tên, khoá, ngày, trung tâm
             "/api/public/report-cards/**", // tra cứu chữ ký và dấu vân tay; không trả điểm/nhận xét
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
@@ -109,6 +111,10 @@ public class Endpoints {
             "/api/public/webhooks/resend",
             // Webhook Zalo OA → CRM: Zalo gọi server-to-server; bảo mật = chữ ký X-ZEvent-Signature kiểm trong CrmZaloWebhookController.
             "/api/public/webhooks/zalo",
+            // Webhook WhatsApp Cloud API → CRM: Meta gọi server-to-server; bảo mật = X-Hub-Signature-256 kiểm trong CrmWhatsAppWebhookController.
+            "/api/public/webhooks/whatsapp",
+            // Webhook LinkedIn Lead Gen → CRM; bảo mật = X-LI-Signature HMAC kiểm trong CrmLinkedInWebhookController.
+            "/api/public/webhooks/linkedin",
             // Huỷ đăng ký chiến dịch CRM: công khai (khách bấm từ thư), bảo mật bằng token HMAC trong link.
             "/api/public/crm/unsubscribe",
             // Xác nhận đồng ý nhận bản tin (double opt-in): công khai, bảo mật bằng token HMAC trong link. Xem CrmConfirmController.

@@ -52,6 +52,14 @@ public class CrmMetaService {
     private final CrmCommissionService commissionService;
     @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
     private boolean zaloEnabled;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.suggestions.enabled:true}")
+    private boolean suggestionsEnabled;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.notifications.external.enabled:false}")
+    private boolean externalNotificationsEnabled;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.push.enabled:false}")
+    private boolean pushEnabled;
+    @org.springframework.beans.factory.annotation.Value("${app.crm.linkedin.enabled:false}")
+    private boolean linkedInEnabled;
 
     @org.springframework.beans.factory.annotation.Value("${app.crm.sla.enabled:true}")
     private boolean slaEnabled;
@@ -99,10 +107,20 @@ public class CrmMetaService {
         f.put("leads", leadConfig.enabled());
         // Phase Z: Zalo OA vào Hộp thư (APP_CRM_ZALO_ENABLED). CHƯA kiểm với Zalo thật.
         f.put("zalo", zaloEnabled);
+        // Phase E2: WhatsApp Cloud API vào Hộp thư (APP_CRM_WHATSAPP_ENABLED).
+        f.put("whatsapp", properties.whatsapp().enabled());
         // Phase E1: Lead Ads page Moov đổ vào CRM (APP_CRM_META_ENABLED).
         f.put("metaLeads", properties.meta().enabled());
         // Phase 6: đủ 6 endpoint pipeline/funnel/activity/campaigns/response-time/lost-reasons.
         f.put("reports", true);
+        // Phase E3: gợi ý up-sell/cross-sell từ dữ liệu MoovOS + quota (APP_CRM_SUGGESTIONS_ENABLED).
+        f.put("suggestions", suggestionsEnabled);
+        // Phase E4: đẩy thông báo quan trọng ra Slack/Teams (APP_CRM_EXTERNAL_NOTIFICATIONS_ENABLED).
+        f.put("externalNotifications", externalNotificationsEnabled);
+        // Phase E4: Web Push trên trình duyệt (APP_CRM_PUSH_ENABLED).
+        f.put("push", pushEnabled);
+        // Phase E5: LinkedIn Lead Gen (APP_CRM_LINKEDIN_ENABLED).
+        f.put("linkedinLeads", linkedInEnabled);
         // Phase 7: chuỗi MANUAL (7a) và bước tự động gửi thư (7b) bật độc lập; web ẩn phần chưa bật.
         f.put("sequences", sequenceConfig.enabled());
         f.put("sequenceAutoEmail", sequenceConfig.autoEmail());

@@ -36,6 +36,7 @@ public class CrmAccountDetailService {
     private final TalentPlacementRepository placementRepository;
     private final CrmContactService contactService;
     private final CrmDealService dealService;
+    private final CrmSuggestionService suggestionService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     /**
@@ -50,10 +51,12 @@ public class CrmAccountDetailService {
                 .and((root, query, cb) -> cb.equal(root.get("accountId"), account.getId())));
         // Deal theo cùng luật: deal ngoài phạm vi không lộ giá trị cho người không được thấy.
         var deals = dealService.visibleDealsOf(account.getId(), scope);
+        var moovos = moovOs(account);
+        var talent = talent(account, scope);
         return new AccountDetail(account.getId(), account.getName(), account.getCountry(), account.getSubdivisionCode(),
                 account.getPartnerId(), account.getOwnerUserId(), account.getCreatedAt(),
                 contacts.stream().map(contactService::toSummary).toList(), deals,
-                moovOs(account), talent(account));
+                moovos, talent, suggestionService.suggest(account, moovos, talent));
     }
 
     private com.moovpark.moovparkbackend.dto.response.CrmAccountResponses.UsageBrief usage(Integer accountId, Integer partnerId) {
@@ -82,11 +85,11 @@ public class CrmAccountDetailService {
      * Yêu cầu tuyển dụng không gắn partner_id (xem {@code EmployerInquiry}); nối qua người liên hệ có nguồn
      * EMPLOYER_INQUIRY của chính trung tâm này. Placement đi theo partner nên chỉ có khi account đã nối tenant.
      */
-    private TalentBlock talent(CrmAccount account) {
-        List<Integer> inquiryIds = contactRepository.findAll((root, query, cb) -> cb.and(
+    private TalentBlock talent(CrmAccount account, CrmScope scope) {
+        List<Integer> inquiryIds = contactRepository.findAll(CrmContactSpecs.visibleTo(scope).and((root, query, cb) -> cb.and(
                         cb.equal(root.get("accountId"), account.getId()),
                         cb.equal(root.get("source"), CrmSource.EMPLOYER_INQUIRY),
-                        cb.isNotNull(root.get("sourceRefId"))))
+                        cb.isNotNull(root.get("sourceRefId")))))
                 .stream().map(CrmContact::getSourceRefId).distinct().toList();
         var inquiries = inquiryRepository.findAllById(inquiryIds).stream()
                 .map(q -> new InquiryBrief(q.getId(), String.valueOf(q.getStatus()), q.getCreatedAt()))

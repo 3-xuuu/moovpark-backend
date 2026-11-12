@@ -189,6 +189,61 @@ app:
       oauth-url: ${ZALO_OAUTH_URL:https://oauth.zaloapp.com/v4/oa/access_token}
       # Cua so tra loi tin tu van: so gio sau tin cuoi cua khach (cong dong ghi 48 gio).
       window-hours: ${APP_CRM_ZALO_WINDOW_HOURS:48}
+    # Phase E: WhatsApp Cloud API (Meta). provider=log chi ghi log; provider=whatsapp can phone-number-id + access-token
+    # va app Meta da cau hinh webhook (verify-token + app-secret). Mac dinh TAT.
+    whatsapp:
+      enabled: ${APP_CRM_WHATSAPP_ENABLED:false}
+      provider: ${APP_CRM_WHATSAPP_PROVIDER:log}
+      phone-number-id: ${APP_CRM_WHATSAPP_PHONE_NUMBER_ID:}
+      access-token: ${APP_CRM_WHATSAPP_TOKEN:}
+      verify-token: ${APP_CRM_WHATSAPP_VERIFY_TOKEN:}
+      app-secret: ${APP_CRM_WHATSAPP_APP_SECRET:}
+      api-base-url: ${APP_CRM_WHATSAPP_API_BASE_URL:https://graph.facebook.com/v21.0}
+      # Cloud API cho tra loi tin tu van trong 24 gio sau tin cuoi cua khach.
+      window-hours: ${APP_CRM_WHATSAPP_WINDOW_HOURS:24}
+    # Phase E3: goi y up-sell/cross-sell trong ho so trung tam. Tinh luc mo ho so, khong luu bang.
+    suggestions:
+      enabled: ${APP_CRM_SUGGESTIONS_ENABLED:true}
+      # Bao gia han khi con <= so ngay nay.
+      expiry-days: ${APP_CRM_SUGGESTIONS_EXPIRY_DAYS:30}
+      # Bao nang goi khi mot tai nguyen dung >= phan tram nay cua tran (50-100).
+      usage-percent: ${APP_CRM_SUGGESTIONS_USAGE_PERCENT:80}
+      # Toi da so goi y tra ve (1-6).
+      max-items: ${APP_CRM_SUGGESTIONS_MAX_ITEMS:3}
+    notifications:
+      external:
+        # Phase E4: day thong bao CRM quan trong ra Slack/Teams. Mac dinh TAT vi can webhook URL.
+        enabled: ${APP_CRM_EXTERNAL_NOTIFICATIONS_ENABLED:false}
+        provider: ${APP_CRM_EXTERNAL_NOTIFICATIONS_PROVIDER:slack}
+        # Incoming webhook URL (Slack hoac Teams). Bi mat: khong tra ra API/log.
+        webhook-url: ${APP_CRM_EXTERNAL_NOTIFICATIONS_WEBHOOK_URL:}
+        # Danh sach loai thong bao, cach nhau dau phay.
+        events: ${APP_CRM_EXTERNAL_NOTIFICATIONS_EVENTS:LEAD_ASSIGNED,CUSTOMER_REPLIED,SLA_BREACHED,QUOTE_APPROVAL_NEEDED,COMMISSION_PAID}
+        timeout-ms: ${APP_CRM_EXTERNAL_NOTIFICATIONS_TIMEOUT_MS:5000}
+        # URL web de tao link trong tin nhan; mac dinh cung app.crm.leads.web-base-url neu dat.
+        web-base-url: ${APP_CRM_EXTERNAL_NOTIFICATIONS_WEB_BASE_URL:https://moovpark.com}
+    # Phase E4: Web Push tren trinh duyet. Can cap khoa VAPID (public/private, base64url) moi bat duoc.
+    push:
+      enabled: ${APP_CRM_PUSH_ENABLED:false}
+      public-key: ${APP_CRM_PUSH_PUBLIC_KEY:}
+      private-key: ${APP_CRM_PUSH_PRIVATE_KEY:}
+      subject: ${APP_CRM_PUSH_SUBJECT:mailto:it@moovpark.com}
+      ttl-seconds: ${APP_CRM_PUSH_TTL_SECONDS:3600}
+      events: ${APP_CRM_PUSH_EVENTS:LEAD_ASSIGNED,CUSTOMER_REPLIED,SLA_BREACHED,QUOTE_APPROVAL_NEEDED,COMMISSION_PAID}
+      web-base-url: ${APP_CRM_PUSH_WEB_BASE_URL:https://moovpark.com}
+      # Chi nhan endpoint cua cac nha cung cap push; tranh bien server thanh proxy SSRF.
+      allowed-hosts: ${APP_CRM_PUSH_ALLOWED_HOSTS:fcm.googleapis.com,android.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com,notify.windows.com}
+    # Phase E5: LinkedIn Lead Gen. Can app LinkedIn duoc duyet Marketing API; URL lay lead de trong duoc cau hinh.
+    linkedin:
+      enabled: ${APP_CRM_LINKEDIN_ENABLED:false}
+      access-token: ${APP_CRM_LINKEDIN_ACCESS_TOKEN:}
+      # Mau URL lay lead; ho tro {leadId} va {formId}. Vi du REST leadForms cua tai khoan da duoc cap quyen.
+      lead-url-template: ${APP_CRM_LINKEDIN_LEAD_URL_TEMPLATE:}
+      api-version: ${APP_CRM_LINKEDIN_API_VERSION:202601}
+      # Bi mat kiem chu ky X-LI-Signature; bat buoc de nhan webhook.
+      webhook-secret: ${APP_CRM_LINKEDIN_WEBHOOK_SECRET:}
+      connect-timeout-ms: ${APP_CRM_LINKEDIN_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${APP_CRM_LINKEDIN_READ_TIMEOUT_MS:20000}
     # Khu vuc -> nuoc (ISO-2), de giam doc khu vuc va loc theo khu vuc.
     regions:
       APAC: VN,SG,TH,MY,ID,PH,KH,LA,MM,JP,KR,TW,HK,AU,NZ,IN

@@ -41,7 +41,8 @@ class CrmCampaignThrottleTest {
     private CrmCampaignThrottle throttle(int perMinute, String warmupStart) {
         var campaign = new CrmProperties.Campaign(perMinute, warmupStart, CAPS);
         var props = new CrmProperties("Asia/Ho_Chi_Minh", new CrmProperties.Workday("08:00", "17:30"), List.of(), campaign,
-                new CrmProperties.Meta(List.of(), List.of(), 10, false, null, null), "VN", java.util.Map.of(), java.util.Map.of());
+                new CrmProperties.Meta(List.of(), List.of(), 10, false, null, null), CrmProperties.whatsAppOff(),
+                "VN", java.util.Map.of(), java.util.Map.of());
         return new CrmCampaignThrottle(messages, calendar, props);
     }
 

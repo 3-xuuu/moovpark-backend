@@ -105,6 +105,8 @@ public class CrmOutboxService {
     private final CrmOneToOneEffects oneToOneEffects;
     private final com.moovpark.moovparkbackend.integration.zalo.ZaloGateway zaloGateway;
     private final int zaloWindowHours;
+    private final com.moovpark.moovparkbackend.integration.whatsapp.WhatsAppGateway whatsAppGateway;
+    private final int whatsAppWindowHours;
 
     public CrmOutboxService(CrmContactService contactService, CrmMessageRepository messageRepository,
                             CrmCampaignRepository campaignRepository, MailGateway mailGateway,
@@ -114,8 +116,10 @@ public class CrmOutboxService {
                             CrmTemplateRepository templateRepository, CrmSequenceQuota sequenceQuota,
                             CrmSequenceConfig sequenceConfig, PlatformTransactionManager transactionManager,
                             com.moovpark.moovparkbackend.integration.zalo.ZaloGateway zaloGateway,
+                            com.moovpark.moovparkbackend.integration.whatsapp.WhatsAppGateway whatsAppGateway,
                             CrmReplyAliasService replyAliases, CrmUserNames userNames,
                             @Value("${app.crm.zalo.window-hours:48}") int zaloWindowHours,
+                            @Value("${app.crm.whatsapp.window-hours:24}") int whatsAppWindowHours,
                             @Value("${app.crm.mail.reply-domain}") String replyDomain,
                             @Value("${app.crm.mail.outbox-batch-size:20}") int batchSize,
                             @Value("${app.crm.mail.max-attempts:5}") int maxAttempts,
@@ -123,9 +127,11 @@ public class CrmOutboxService {
         this.contactService = contactService;
         this.oneToOneEffects = oneToOneEffects;
         this.zaloGateway = zaloGateway;
+        this.whatsAppGateway = whatsAppGateway;
         this.replyAliases = replyAliases;
         this.userNames = userNames;
         this.zaloWindowHours = zaloWindowHours;
+        this.whatsAppWindowHours = whatsAppWindowHours;
         this.messageRepository = messageRepository;
         this.campaignRepository = campaignRepository;
         this.mailGateway = mailGateway;
@@ -370,9 +376,10 @@ public class CrmOutboxService {
         // Bước 1 (transaction ngắn): giành quyền gửi. 0 dòng = node khác đã lấy thư này.
         Integer claimed = tx.execute(s -> messageRepository.claimForSending(id, now, now.plus(LEASE)));
         if (claimed == null || claimed == 0) return Outcome.SKIPPED;
-        // Kênh Zalo đi đường riêng (gateway khác, không có tiêu đề/HTML); email giữ nguyên bên dưới.
+        // Kênh Zalo/WhatsApp đi đường riêng (gateway khác, không có tiêu đề/HTML); email giữ nguyên bên dưới.
         String channel = tx.execute(s -> messageRepository.findById(id).map(CrmMessage::getChannel).orElse("EMAIL"));
         if ("ZALO".equals(channel)) return sendZaloOne(id, now);
+        if ("WHATSAPP".equals(channel)) return sendWhatsAppOne(id, now);
 
         try {
             // Bước 2 (transaction ngắn): đọc dữ liệu cần gửi và kiểm tra LẠI điều kiện gửi.
@@ -508,7 +515,7 @@ public class CrmOutboxService {
                     fail(m, FailureCode.SUPPRESSED, "Khách đã xoá dữ liệu hoặc không còn liên kết Zalo");
                     return null;
                 }
-                LocalDateTime lastIn = messageRepository.lastZaloInboundAt(c.getId());
+                LocalDateTime lastIn = messageRepository.lastInboundAt(c.getId(), "ZALO");
                 if (lastIn == null || lastIn.isBefore(LocalDateTime.now().minusHours(zaloWindowHours))) {
                     // Cửa sổ có thể đóng giữa lúc xếp hàng (thư hẹn giờ): Zalo sẽ từ chối, nên đóng ngay thay vì gọi vô ích.
                     fail(m, FailureCode.SUPPRESSED, "Hết cửa sổ trả lời Zalo trước khi gửi");
@@ -536,6 +543,53 @@ public class CrmOutboxService {
         } catch (RuntimeException ex) {
             recordFailure(id, "Lỗi không lường trước: " + ex.getClass().getSimpleName(), true);
             log.debug("[CRM-ZALO] chi tiết lỗi tin {}", id, ex);
+            return Outcome.SKIPPED;
+        }
+    }
+
+    /** Gửi một tin WhatsApp đã giành được: kiểm lại điều kiện, gọi Meta ngoài transaction, rồi ghi SENT. */
+    private Outcome sendWhatsAppOne(Integer id, LocalDateTime now) {
+        try {
+            record WhatsAppPrepared(String waUserId, String text) {}
+            WhatsAppPrepared prepared = tx.execute(s -> {
+                CrmMessage m = messageRepository.findById(id).orElseThrow();
+                if (m.getStatus() != CrmMessageStatus.QUEUED) return null;
+                if (m.getProviderId() != null) {
+                    // Tin đã được Meta nhận ở lần trước nhưng lúc ghi SENT bị lỗi: chỉ ghi nốt, TUYỆT ĐỐI không gửi lại.
+                    markSent(id, m.getProviderId(), now);
+                    return null;
+                }
+                CrmContact c = contactService.require(m.getContactId());
+                if (c.getErasedAt() != null || c.getWhatsAppUserId() == null) {
+                    fail(m, FailureCode.SUPPRESSED, "Khách đã xoá dữ liệu hoặc không còn liên kết WhatsApp");
+                    return null;
+                }
+                LocalDateTime lastIn = messageRepository.lastInboundAt(c.getId(), "WHATSAPP");
+                if (lastIn == null || lastIn.isBefore(LocalDateTime.now().minusHours(whatsAppWindowHours))) {
+                    // Cửa sổ có thể đóng giữa lúc xếp hàng: Meta sẽ từ chối, nên đóng ngay thay vì gọi vô ích.
+                    fail(m, FailureCode.SUPPRESSED, "Hết cửa sổ trả lời WhatsApp trước khi gửi");
+                    return null;
+                }
+                return new WhatsAppPrepared(c.getWhatsAppUserId(), m.getTextBody());
+            });
+            if (prepared == null) return Outcome.SKIPPED;
+            var result = whatsAppGateway.sendText(prepared.waUserId(), prepared.text());
+            String providerId = result.messageId() == null || result.messageId().isBlank() ? "whatsapp-sent" : result.messageId();
+            // Ghi dấu "đã gửi" NGAY: nếu markSent bên dưới lỗi, lần sau thấy providerId và chỉ ghi nốt.
+            tx.executeWithoutResult(s -> messageRepository.recordProviderId(id, providerId));
+            try {
+                tx.executeWithoutResult(s -> markSent(id, providerId, now));
+            } catch (RuntimeException ex) {
+                log.error("[CRM-WHATSAPP] tin {} đã gửi nhưng ghi trạng thái lỗi: {}", id, ex.getClass().getSimpleName());
+            }
+            return Outcome.SENT;
+        } catch (com.moovpark.moovparkbackend.integration.whatsapp.WhatsAppGatewayException ex) {
+            recordFailure(id, ex.getMessage(), ex.isRetryable());
+            // SKIPPED: recordFailure đã đặt backoff cho tin này; không để lỗi WhatsApp dừng cả lượt gửi email.
+            return Outcome.SKIPPED;
+        } catch (RuntimeException ex) {
+            recordFailure(id, "Lỗi không lường trước: " + ex.getClass().getSimpleName(), true);
+            log.debug("[CRM-WHATSAPP] chi tiết lỗi tin {}", id, ex);
             return Outcome.SKIPPED;
         }
     }
