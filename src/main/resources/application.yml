@@ -137,6 +137,24 @@ application:
         expiration: 604800000         # 7 ngày (milliseconds)
 
 app:
+  bot-protection:
+    mode: ${BOT_PROTECTION_MODE:OFF}
+    secret-key: ${TURNSTILE_SECRET_KEY:}
+    verify-url: ${TURNSTILE_VERIFY_URL:https://challenges.cloudflare.com/turnstile/v0/siteverify}
+    connect-timeout-ms: ${TURNSTILE_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${TURNSTILE_READ_TIMEOUT_MS:2000}
+    # Per-action override of mode, e.g. main_contact=ENFORCE,talent_employer=ENFORCE. Unlisted actions use mode.
+    action-modes: ${BOT_PROTECTION_ACTION_MODES:}
+  # Real client IP for rate limits and bot verification. X-Forwarded-For is read ONLY when the direct
+  # peer is in trusted-proxies, from the right. Behind a CDN, add its ranges or set client-ip-header
+  # (e.g. CF-Connecting-IP); otherwise every visitor resolves to the CDN edge address.
+  network:
+    trusted-proxies: ${APP_TRUSTED_PROXIES:127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
+    client-ip-header: ${APP_CLIENT_IP_HEADER:}
+  # memory = per-instance counters (correct for ONE backend instance).
+  # database = counters shared through PostgreSQL; use it as soon as a second instance runs.
+  rate-limit:
+    store: ${APP_RATE_LIMIT_STORE:memory}
   # Phase 1 evidence workspace: upload is off until an operator enables it.
   evidence:
     upload-enabled: ${APP_EVIDENCE_UPLOAD_ENABLED:false}

@@ -1,25 +1,19 @@
 package com.moovpark.moovparkbackend.services;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Chặn spam intake public bằng cửa sổ trượt theo IP + tenant.
+ * Chặn spam intake public bằng cửa sổ cố định, nhiều bucket độc lập: theo IP (mọi form), theo (IP, tenant
+ * hoặc endpoint) và theo tenant (mọi IP).
  *
- * <p>WHY in-memory, không Redis/bucket4j: endpoint intake là điểm public DUY NHẤT
- * ghi vào {@code leads}, lưu lượng hợp lệ rất thấp (vài lead/ngày/trường). Thêm
- * hạ tầng cho một endpoint là đắt hơn giá trị. Đánh đổi đã biết: đếm theo từng
- * instance, nên khi scale ngang thì hạn mức thực tế = limit × số instance. Chấp
- * nhận được vì đây là lớp chặn bot thô, không phải cơ chế tính phí.</p>
- *
- * <p>Không dùng {@code @Scheduled} để dọn: mỗi lần ghi có xác suất quét bảng, nên
- * bảng không phình vô hạn mà cũng không cần thêm scheduler.</p>
+ * <p>WHY không Redis/bucket4j: lưu lượng hợp lệ rất thấp, thêm hạ tầng cho lớp chặn thô là đắt hơn giá trị.
+ * Nơi lưu counter là {@link RateLimitStore}: mặc định in-memory (đúng với 1 instance), khi chạy nhiều
+ * instance đặt {@code app.rate-limit.store=database} để các instance dùng chung counter, nếu không hạn mức
+ * thực tế = limit × số instance.</p>
  */
 @Slf4j
 @Component
@@ -27,6 +21,10 @@ public class LeadIntakeRateLimiter {
 
     /** Form công khai: một con người, một tay. Số request tối đa mỗi (IP, tenant). */
     private static final int MAX_FORM_PER_WINDOW = 5;
+    /** Mọi form public cộng lại, theo IP. Chặn bot xoay vòng giữa các form để né hạn mức từng form. */
+    private static final int MAX_PER_IP_ACROSS_FORMS = 10;
+    /** Mọi IP cộng lại, theo tenant, mỗi giờ. Trần cho một chiến dịch spam phân tán. Cần chỉnh theo dữ liệu thật. */
+    private static final int MAX_PER_TENANT_PER_HOUR = 100;
     /** UUID verification links are unguessable and may be opened repeatedly by a school NAT. */
     private static final int MAX_VERIFICATION_PER_WINDOW = 60;
 
@@ -38,17 +36,37 @@ public class LeadIntakeRateLimiter {
     private static final int MAX_WEBHOOK_PER_WINDOW = 300;
 
     private static final Duration WINDOW = Duration.ofMinutes(10);
-    /** Quét dọn khi bảng vượt ngưỡng này. */
-    private static final int SWEEP_THRESHOLD = 1_000;
+    private static final Duration TENANT_WINDOW = Duration.ofHours(1);
 
-    private record Counter(Instant windowStart, AtomicInteger hits) {}
+    private final RateLimitStore store;
+    private final MeterRegistry meters;
 
-    private final Map<String, Counter> counters = new ConcurrentHashMap<>();
+    public LeadIntakeRateLimiter(RateLimitStore store, MeterRegistry meters) {
+        this.store = store;
+        this.meters = meters;
+    }
 
     /** Form công khai trên trang tenant. @return true nếu request được phép đi tiếp. */
     public boolean tryAcquireForm(String clientIp, String tenantSlug) {
-        return tryAcquire("form|" + clientIp + "|" + tenantSlug, MAX_FORM_PER_WINDOW,
-                () -> log.warn("Lead form rate limit hit: ip={} tenant={}", clientIp, tenantSlug));
+        return tryAcquireIpWide(clientIp, "tenant_form") && tryAcquireKeyed(clientIp, tenantSlug);
+    }
+
+    /**
+     * Một (IP, khoá) — không cộng vào hạn mức theo IP của mọi form. Dành cho trang công khai không phải form
+     * intake (xác thực chứng chỉ...), để chúng không ăn hạn mức của form liên hệ cùng IP.
+     */
+    public boolean tryAcquireKeyed(String clientIp, String key) {
+        return tryAcquire("tenant_form", "form|" + clientIp + "|" + key, MAX_FORM_PER_WINDOW, WINDOW,
+                () -> log.warn("Lead form rate limit hit: key={}", key));
+    }
+
+    /**
+     * Trần theo tenant cho MỌI IP. Chỉ gọi SAU khi request đã qua xác minh người thật: nếu tính trước, vài IP
+     * gửi request rác (token sai, webhook sai chữ ký) là đủ làm tenant bị khoá form cả giờ.
+     */
+    public boolean tryAcquireTenantTotal(String tenantSlug) {
+        return tryAcquire("tenant_total", "tenant|" + tenantSlug, MAX_PER_TENANT_PER_HOUR, TENANT_WINDOW,
+                () -> log.warn("Tenant-wide intake limit hit: tenant={}", tenantSlug));
     }
 
     /**
@@ -56,13 +74,21 @@ public class LeadIntakeRateLimiter {
      * khách trong CRM nên là đích của bot gửi spam hàng loạt.
      */
     public boolean tryAcquireContactForm(String clientIp) {
-        return tryAcquire("contact|" + clientIp, MAX_FORM_PER_WINDOW,
-                () -> log.warn("Contact form rate limit hit: ip={}", clientIp));
+        return tryAcquireIpWide(clientIp, "contact")
+                && tryAcquire("contact", "contact|" + clientIp, MAX_FORM_PER_WINDOW, WINDOW,
+                        () -> log.warn("Contact form rate limit hit"));
+    }
+
+    /** Form public không thuộc tenant, phân bucket theo endpoint và IP. */
+    public boolean tryAcquirePublicIntake(String clientIp, String endpoint) {
+        return tryAcquireIpWide(clientIp, endpoint)
+                && tryAcquire(endpoint, "public|" + endpoint + "|" + clientIp, MAX_FORM_PER_WINDOW, WINDOW,
+                        () -> log.warn("Public intake rate limit hit: endpoint={}", endpoint));
     }
 
     public boolean tryAcquireVerification(String clientIp, String documentType) {
-        return tryAcquire("verify|" + clientIp + "|" + documentType, MAX_VERIFICATION_PER_WINDOW,
-                () -> log.warn("Document verification rate limit hit: ip={} type={}", clientIp, documentType));
+        return tryAcquire("verification", "verify|" + clientIp + "|" + documentType, MAX_VERIFICATION_PER_WINDOW, WINDOW,
+                () -> log.warn("Document verification rate limit hit: type={}", documentType));
     }
 
     /**
@@ -74,30 +100,28 @@ public class LeadIntakeRateLimiter {
      * bằng cách đổi IP nguồn.</p>
      */
     public boolean tryAcquireWebhook(String tenantSlug) {
-        return tryAcquire("hook|" + tenantSlug, MAX_WEBHOOK_PER_WINDOW,
+        return tryAcquire("webhook", "hook|" + tenantSlug, MAX_WEBHOOK_PER_WINDOW, WINDOW,
                 () -> log.warn("Lead webhook rate limit hit: tenant={}", tenantSlug));
     }
 
-    private boolean tryAcquire(String key, int maxPerWindow, Runnable onReject) {
-        Instant now = Instant.now();
+    private boolean tryAcquireIpWide(String clientIp, String bucketLabel) {
+        return tryAcquire(bucketLabel, "ip|" + clientIp, MAX_PER_IP_ACROSS_FORMS, WINDOW,
+                () -> log.warn("Per-IP intake limit hit: bucket={}", bucketLabel));
+    }
 
-        if (counters.size() > SWEEP_THRESHOLD) {
-            counters.entrySet().removeIf(e -> expired(e.getValue(), now));
-        }
-
-        Counter counter = counters.compute(key, (k, existing) ->
-                (existing == null || expired(existing, now))
-                        ? new Counter(now, new AtomicInteger(0))
-                        : existing);
-
-        if (counter.hits().incrementAndGet() > maxPerWindow) {
+    /**
+     * @param bucketLabel low-cardinality metric label (never an IP, slug or other identifier)
+     */
+    private boolean tryAcquire(String bucketLabel, String key, int maxPerWindow, Duration window, Runnable onReject) {
+        if (store.increment(key, window) > maxPerWindow) {
             onReject.run();
+            meters.counter("public_intake_rate_limited_total", "endpoint", safeLabel(bucketLabel)).increment();
             return false;
         }
         return true;
     }
 
-    private static boolean expired(Counter c, Instant now) {
-        return c.windowStart().plus(WINDOW).isBefore(now);
+    private static String safeLabel(String label) {
+        return label != null && label.matches("[a-z0-9_]{1,40}") ? label : "invalid";
     }
 }

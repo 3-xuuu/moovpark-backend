@@ -1,9 +1,18 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.ApproveRegistrationRequest;
+import com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.PublicRegistrationRequest;
+import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
 import com.moovpark.moovparkbackend.models.EventRegistration;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
+import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
+import com.moovpark.moovparkbackend.services.security.BotVerificationService;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import com.moovpark.moovparkbackend.services.security.PublicIntakeDeduplicationService;
+import com.moovpark.moovparkbackend.services.security.RequestOrigin;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -21,17 +30,54 @@ import java.util.Map;
 @Tag(name = "EventRegistration", description = "Quan ly dang ky tham gia event")
 public class EventRegistrationController {
 
+    private static final String PUBLIC_ENDPOINT = "event_register";
+    private static final java.time.Duration DUPLICATE_COOLDOWN = java.time.Duration.ofHours(24);
+
     private final EventRegistrationService registrationService;
+    private final LeadIntakeRateLimiter rateLimiter;
+    private final BotVerificationService botVerification;
+    private final ClientIpResolver ipResolver;
+    private final PublicIntakeDeduplicationService deduplication;
 
     // --- PUBLIC ---
 
     @Operation(summary = "[PUBLIC] Visitor dang ky tham gia event")
     @PostMapping("/public/events/{eventId}/register")
     public ResponseEntity<?> submitRegistration(
+            HttpServletRequest http,
             @PathVariable Integer eventId,
-            @RequestBody EventRegistration body) {
-        body.setEventId(eventId); // force eventId tu URL, ignore body
-        EventRegistration saved = registrationService.submitRegistration(body);
+            @Valid @RequestBody PublicRegistrationRequest body) {
+        String clientIp = ipResolver.resolve(http);
+        if (!rateLimiter.tryAcquirePublicIntake(clientIp, PUBLIC_ENDPOINT)) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
+        }
+        botVerification.verify(body.botToken(), PUBLIC_ENDPOINT, RequestOrigin.hostname(http), clientIp);
+
+        // Cùng một người vừa đăng ký cùng sự kiện: trả thành công, không thêm đăng ký và không báo lại cho staff.
+        String email = body.customerEmail() == null ? "" : body.customerEmail().trim().toLowerCase(java.util.Locale.ROOT);
+        String phone = body.customerPhone() == null ? "" : body.customerPhone().replaceAll("[^0-9]", "");
+        var claim = deduplication.claim(PUBLIC_ENDPOINT, DUPLICATE_COOLDOWN, String.valueOf(eventId), email, phone,
+                body.customerName().trim().toLowerCase(java.util.Locale.ROOT), String.valueOf(body.numberOfPeople()));
+        if (!claim.accepted()) {
+            return ResponseEntity.status(201).body(Map.of(
+                    "status", "PENDING",
+                    "message", "Registration received. We'll contact you shortly to confirm."));
+        }
+
+        EventRegistration registration = new EventRegistration();
+        registration.setEventId(eventId); // eventId luôn lấy từ URL
+        registration.setCustomerName(body.customerName());
+        registration.setCustomerPhone(body.customerPhone());
+        registration.setCustomerEmail(body.customerEmail());
+        registration.setNumberOfPeople(body.numberOfPeople());
+        registration.setNotes(body.notes());
+        EventRegistration saved;
+        try {
+            saved = registrationService.submitRegistration(registration);
+        } catch (RuntimeException saveFailure) {
+            deduplication.release(claim);
+            throw saveFailure;
+        }
         // Tra ve 201 + DTO toi thieu (tranh leak data noi bo).
         return ResponseEntity.status(201).body(Map.of(
                 "id", saved.getId(),
@@ -137,4 +183,5 @@ public class EventRegistrationController {
     public ResponseEntity<?> getPublicTicket(@PathVariable String ticketCode) {
         return ResponseEntity.ok(registrationService.getPublicTicket(ticketCode));
     }
+
 }

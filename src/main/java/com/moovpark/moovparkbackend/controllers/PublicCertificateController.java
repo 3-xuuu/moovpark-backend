@@ -63,7 +63,7 @@ public class PublicCertificateController {
     }
 
     private void throttle(HttpServletRequest http) {
-        if (!rateLimiter.tryAcquireForm(clientIp(http), "certificate-verify")) {
+        if (!rateLimiter.tryAcquireKeyed(clientIp(http), "certificate-verify")) {
             throw new RateLimitedException("Too many attempts. Please try again later.");
         }
     }

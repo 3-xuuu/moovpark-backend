@@ -103,7 +103,13 @@ public class LeadRequests {
              * điền; bot điền hết mọi input nên sẽ lộ. Có giá trị → bỏ lead im lặng và
              * vẫn trả 200, để bot không học được cách né.
              */
-            String website
+            String website,
+            /**
+             * Token xác minh người thật từ form web. Webhook ký HMAC không gửi field này.
+             * Không bao giờ lưu hay log.
+             */
+            @Size(max = 2048, message = "Verification token is too long")
+            String botToken
     ) {}
 
     /** Kéo-thả đổi stage. */

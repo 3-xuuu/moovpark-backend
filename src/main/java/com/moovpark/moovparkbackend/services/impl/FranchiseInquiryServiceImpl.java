@@ -52,6 +52,16 @@ public class FranchiseInquiryServiceImpl implements FranchiseInquiryService {
         repository.save(entity);
 
         // Gate download: chỉ trả URL cẩm nang SAU khi đã lưu lead.
+        return guideUrlOf(partner);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String guideUrl(String slug) {
+        return guideUrlOf(publicWebsitePolicy.requireOpenPublicSite(slug));
+    }
+
+    private String guideUrlOf(Partner partner) {
         return franchisePageRepository.findByPartnerId(partner.getId())
                 .map(fp -> fp.getGuideFileUrl())
                 .filter(url -> url != null && !url.isBlank())

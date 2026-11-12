@@ -8,6 +8,9 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
 import com.moovpark.moovparkbackend.services.PublicWebsitePolicy;
 import com.moovpark.moovparkbackend.services.TrialService;
+import com.moovpark.moovparkbackend.services.security.BotVerificationService;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import com.moovpark.moovparkbackend.services.security.RequestOrigin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,9 +33,13 @@ import java.util.Map;
 @Tag(name = "Public trial classes", description = "Public trial slots and booking")
 public class PublicTrialController {
 
+    private static final String BOT_ACTION = "trial_booking";
+
     private final TrialService trialService;
     private final PublicWebsitePolicy publicWebsitePolicy;
     private final LeadIntakeRateLimiter rateLimiter;
+    private final BotVerificationService botVerification;
+    private final ClientIpResolver ipResolver;
 
     @Operation(summary = "[PUBLIC] Sessions of a school that accept a trial student")
     @GetMapping("/api/public/tenants/{slug}/trial-slots")
@@ -47,20 +54,19 @@ public class PublicTrialController {
                                   @Valid @RequestBody PublicTrialBookingRequest request) {
         // Honeypot trước rate limit, cùng lý do với form lead: bot tự lộ thì không cần tính vào hạn mức của IP đó.
         if (request.website() != null && !request.website().isBlank()) {
-            log.info("Trial booking honeypot tripped: tenant={} ip={}", slug, clientIp(http));
+            log.info("Trial booking honeypot tripped: tenant={} ip={}", slug, ipResolver.resolve(http));
             return ResponseEntity.ok(Map.of("success", true));
         }
-        if (!rateLimiter.tryAcquireForm(clientIp(http), slug)) {
+        if (!rateLimiter.tryAcquireForm(ipResolver.resolve(http), slug)) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
+        }
+        // Xác minh TRƯỚC khi giữ chỗ: không có bằng chứng người thật thì không đụng tới số ghế.
+        botVerification.verify(request.botToken(), BOT_ACTION, RequestOrigin.hostname(http), ipResolver.resolve(http));
+        if (!rateLimiter.tryAcquireTenantTotal(slug)) {
             throw new RateLimitedException("Too many submissions. Please try again later.");
         }
         PublicTrialBookingResult result = trialService.bookPublic(slug, request);
         return ResponseEntity.ok(result);
     }
 
-    /** Sau reverse proxy, {@code getRemoteAddr()} là IP của proxy — lấy hop đầu của XFF. */
-    private static String clientIp(HttpServletRequest http) {
-        String xff = http.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
-        return http.getRemoteAddr();
-    }
 }

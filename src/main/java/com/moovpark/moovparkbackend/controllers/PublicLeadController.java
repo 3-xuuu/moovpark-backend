@@ -9,6 +9,9 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
 import com.moovpark.moovparkbackend.services.LeadService;
+import com.moovpark.moovparkbackend.services.security.BotVerificationService;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import com.moovpark.moovparkbackend.services.security.RequestOrigin;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,10 +32,11 @@ import java.util.Map;
 /**
  * Public lead intake — form/fanpage/Zalo đẩy phụ huynh tiềm năng vào phễu.
  *
- * <p>Đây là điểm public DUY NHẤT ghi vào {@code leads}, nên có ba lớp chặn:</p>
+ * <p>Đây là điểm public DUY NHẤT ghi vào {@code leads}, nên có bốn lớp chặn:</p>
  * <ol>
  *   <li><b>Rate limit</b> theo (IP, tenant) — chặn flood.</li>
  *   <li><b>Honeypot</b> ở form web — bot điền mọi input nên tự lộ.</li>
+ *   <li><b>Turnstile</b> sau rate-limit — xác minh người thật trước khi ghi lead.</li>
  *   <li><b>HMAC</b> ở webhook fanpage/Zalo — bên gọi là server, không phải người,
  *       nên ký được bằng {@code partners.intake_token}.</li>
  * </ol>
@@ -46,9 +50,12 @@ public class PublicLeadController {
     /** Nguồn chân lý ở {@link LeadService} — service dạy tenant đặt header nào. */
     private static final String SIGNATURE_HEADER = LeadService.SIGNATURE_HEADER;
     private static final String HMAC_ALGO = "HmacSHA256";
+    private static final String BOT_ACTION = "tenant_lead";
 
     private final LeadService service;
     private final LeadIntakeRateLimiter rateLimiter;
+    private final BotVerificationService botVerification;
+    private final ClientIpResolver ipResolver;
     private final PartnerRepository partnerRepository;
     private final ObjectMapper objectMapper;
     private final Validator validator;
@@ -66,11 +73,17 @@ public class PublicLeadController {
         // nó vào hạn mức. Vẫn trả 200 y như thành công — báo lỗi là dạy bot biết field
         // nào cần bỏ trống.
         if (request.website() != null && !request.website().isBlank()) {
-            log.info("Lead intake honeypot tripped: tenant={} ip={}", slug, clientIp(http));
+            log.info("Lead intake honeypot tripped: tenant={} ip={}", slug, ipResolver.resolve(http));
             return ResponseEntity.ok(Map.of("success", true));
         }
 
-        if (!rateLimiter.tryAcquireForm(clientIp(http), slug)) {
+        if (!rateLimiter.tryAcquireForm(ipResolver.resolve(http), slug)) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
+        }
+
+        // Chỉ form web đi qua đây. Webhook ký HMAC ở method dưới không bao giờ cần token.
+        botVerification.verify(request.botToken(), BOT_ACTION, RequestOrigin.hostname(http), ipResolver.resolve(http));
+        if (!rateLimiter.tryAcquireTenantTotal(slug)) {
             throw new RateLimitedException("Too many submissions. Please try again later.");
         }
 
@@ -106,7 +119,7 @@ public class PublicLeadController {
             throw rejectUnsigned(http, slug, new ForbiddenException("Webhook intake is not enabled for this school."));
         }
         if (signature == null || !constantTimeEquals(signature, hmacHex(rawBody, secret))) {
-            log.warn("Lead webhook bad signature: tenant={} ip={}", slug, clientIp(http));
+            log.warn("Lead webhook bad signature: tenant={} ip={}", slug, ipResolver.resolve(http));
             throw rejectUnsigned(http, slug, new ForbiddenException("Invalid webhook signature."));
         }
 
@@ -140,20 +153,12 @@ public class PublicLeadController {
      *         và trình biên dịch thấy luồng kết thúc tại đó.
      */
     private RuntimeException rejectUnsigned(HttpServletRequest http, String slug, RuntimeException toThrow) {
-        if (!rateLimiter.tryAcquireForm(clientIp(http), slug)) {
+        if (!rateLimiter.tryAcquireForm(ipResolver.resolve(http), slug)) {
             return new RateLimitedException("Too many failed webhook attempts. Please try again later.");
         }
         return toThrow;
     }
 
-    /** Sau reverse proxy, {@code getRemoteAddr()} là IP của proxy — lấy hop đầu của XFF. */
-    private static String clientIp(HttpServletRequest http) {
-        String xff = http.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return http.getRemoteAddr();
-    }
 
     private static String hmacHex(String payload, String secret) throws Exception {
         Mac mac = Mac.getInstance(HMAC_ALGO);

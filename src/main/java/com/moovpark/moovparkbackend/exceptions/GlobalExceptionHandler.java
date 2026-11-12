@@ -112,6 +112,17 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    @ExceptionHandler(BotVerificationUnavailableException.class)
+    public ProblemDetail handleBotVerificationUnavailable(BotVerificationUnavailableException ex) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+        problemDetail.setTitle("Human Verification Unavailable");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/bot-verification-unavailable"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", ex.getMessage());
+        problemDetail.setProperty("errorCode", BotVerificationUnavailableException.ERROR_CODE);
+        return problemDetail;
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusinessException(BusinessException ex) {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());

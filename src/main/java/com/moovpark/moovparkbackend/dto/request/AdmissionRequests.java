@@ -63,7 +63,9 @@ public final class AdmissionRequests {
             @NotNull Integer scheduleId,
             @Size(max = 1000) String note,
             /** Honeypot: người thật không bao giờ điền. */
-            String website
+            String website,
+            /** Token xác minh người thật; không bao giờ lưu hay log. */
+            @Size(max = 2048) String botToken
     ) {}
 
     /** Điểm danh buổi học thử: chỉ ATTENDED hoặc NO_SHOW. */

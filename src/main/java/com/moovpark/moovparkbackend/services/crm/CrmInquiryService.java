@@ -61,7 +61,7 @@ public class CrmInquiryService {
     @Transactional
     public void recordWebInquiry(String fullName, String email, String country, String company,
                                  String inquiryType, String message) {
-        recordWebInquiry(fullName, email, country, company, inquiryType, message, false);
+        recordWebInquiry(fullName, email, country, company, inquiryType, message, null, false);
     }
 
     /**
@@ -71,7 +71,13 @@ public class CrmInquiryService {
     @Transactional
     public void recordWebInquiry(String fullName, String email, String country, String company,
                                  String inquiryType, String message, boolean newsletterOptIn) {
-        var outcome = contactService.upsert(new UpsertCommand(email, company, fullName, null, null, country,
+        recordWebInquiry(fullName, email, country, company, inquiryType, message, null, newsletterOptIn);
+    }
+
+    @Transactional
+    public void recordWebInquiry(String fullName, String email, String country, String company,
+                                 String inquiryType, String message, String phone, boolean newsletterOptIn) {
+        var outcome = contactService.upsert(new UpsertCommand(email, company, fullName, phone, null, country,
                 CrmSource.WEB_CONTACT, null, null,
                 "Tự gửi form liên hệ trên website — chỉ hỏi thông tin, chưa đồng ý nhận bản tin"));
         // Khách MỚI từ form được upsert đặt NOT_GIVEN (kèm tag phản chiếu); khách đã có từ nguồn khác giữ nguyên đồng ý.

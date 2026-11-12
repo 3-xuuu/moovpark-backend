@@ -3,19 +3,30 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.models.EmployerInquiry;
 import com.moovpark.moovparkbackend.models.enums.EmployerInquiryStatus;
 import com.moovpark.moovparkbackend.repositories.EmployerInquiryRepository;
+import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
+import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
+import com.moovpark.moovparkbackend.services.security.BotVerificationService;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import com.moovpark.moovparkbackend.services.security.RequestOrigin;
+import com.moovpark.moovparkbackend.services.security.PublicIntakeDeduplicationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -29,19 +40,48 @@ import java.util.Map;
 @Tag(name = "Employer Inquiries", description = "Lead trung tâm muốn đăng tin tuyển dụng (talent.moovpark.com)")
 public class EmployerInquiryController {
 
+    private static final String ENDPOINT = "talent_employer";
+    private static final String BOT_ACTION = "talent_employer";
+    private static final Duration DUPLICATE_COOLDOWN = Duration.ofHours(24);
+
     private final EmployerInquiryRepository repository;
+    private final LeadIntakeRateLimiter rateLimiter;
+    private final BotVerificationService botVerification;
+    private final ClientIpResolver ipResolver;
+    private final PublicIntakeDeduplicationService deduplication;
+    private final Validator validator;
 
     @Operation(summary = "[PUBLIC] Gửi form 'muốn đăng tin tuyển dụng'")
     @PostMapping("/api/public/talent/employer-inquiries")
-    public ResponseEntity<Map<String, Boolean>> submit(@Valid @RequestBody CreateRequest request) {
-        repository.save(EmployerInquiry.builder()
-                .name(request.name().trim())
-                .email(request.email().trim().toLowerCase())
-                .centerName(request.centerName().trim())
-                .phone(request.phone())
-                .build());
-        log.info("Employer inquiry submitted: email={}, center={}", request.email(), request.centerName());
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("success", true));
+    public ResponseEntity<Map<String, Boolean>> submit(@RequestBody CreateRequest request, HttpServletRequest http) {
+        String clientIp = ipResolver.resolve(http);
+        if (!rateLimiter.tryAcquirePublicIntake(clientIp, ENDPOINT)) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
+        }
+        botVerification.verify(request.botToken(), BOT_ACTION, RequestOrigin.hostname(http), clientIp);
+        var violations = validator.validate(request);
+        if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
+
+        CreateRequest normalized = request.normalized();
+        String canonicalPhone = normalized.phone() == null
+                ? "" : normalized.phone().replaceAll("[^0-9]", "");
+        var claim = deduplication.claim(ENDPOINT, DUPLICATE_COOLDOWN,
+                normalized.email(), canonicalPhone, normalized.name(), normalized.centerName());
+        if (!claim.accepted()) return created();
+
+        try {
+            repository.save(EmployerInquiry.builder()
+                    .name(normalized.name())
+                    .email(normalized.email())
+                    .centerName(normalized.centerName())
+                    .phone(normalized.phone())
+                    .build());
+            log.info("Employer inquiry submitted");
+            return created();
+        } catch (RuntimeException saveFailure) {
+            deduplication.release(claim);
+            throw saveFailure;
+        }
     }
 
     @Operation(summary = "[ADMIN] Danh sách lead trung tâm muốn đăng tin")
@@ -62,9 +102,21 @@ public class EmployerInquiryController {
     }
 
     public record CreateRequest(
-            @NotBlank String name,
-            @NotBlank @Email String email,
-            @NotBlank String centerName,
-            String phone) {
+            @NotBlank @Size(max = 150) String name,
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(max = 200) String centerName,
+            @Size(max = 40) String phone,
+            @Size(max = 2048) String botToken) {
+
+        CreateRequest normalized() {
+            return new CreateRequest(name.trim(), email.trim().toLowerCase(Locale.ROOT), centerName.trim(),
+                    phone == null || phone.isBlank() ? null : phone.trim(), botToken);
+        }
     }
+
+    private static ResponseEntity<Map<String, Boolean>> created() {
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("success", true));
+    }
+
+
 }

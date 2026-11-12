@@ -1,10 +1,27 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
 
 public class EventRegistrationRequests {
+
+    /**
+     * Đăng ký sự kiện từ khách vãng lai. Có chủ đích KHÔNG bind thẳng vào entity: client không được
+     * chạm tới status, ticketCode, partnerId... Service vẫn ép lại các field nhạy cảm và kẹp số người.
+     */
+    public record PublicRegistrationRequest(
+            @NotBlank @Size(max = 255) String customerName,
+            @NotBlank @Size(max = 50) String customerPhone,
+            @Email @Size(max = 255) String customerEmail,
+            Integer numberOfPeople,
+            @Size(max = 1000) String notes,
+            /** Token xác minh người thật; không bao giờ lưu hay log. */
+            @Size(max = 2048) String botToken
+    ) {}
 
     /**
      * Admin duyệt đăng ký sự kiện.

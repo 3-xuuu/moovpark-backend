@@ -351,7 +351,7 @@ class CrmAccessIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Form liên hệ website: khách vào CRM kèm câu hỏi, gắn tag chưa đồng ý nhận bản tin; gửi lại không tạo trùng")
+    @DisplayName("Form liên hệ website: khách vào CRM kèm câu hỏi; gửi lại không tạo thêm side effect")
     void contactFormFeedsCrm() throws Exception {
         String email = "form-" + uid() + "@example.com";
         String body = "{\"fullName\":\"Chị Hoa\",\"email\":\"" + email + "\",\"country\":\"VN\","
@@ -366,16 +366,16 @@ class CrmAccessIT extends RoleAuditTestSupport {
         org.junit.jupiter.api.Assertions.assertTrue(
                 crmContactService.detail(c.getId()).tags().contains("no-newsletter-consent"));
         long inbound = crmMessageRepository.findByContactIdOrderByCreatedAtDesc(c.getId()).size();
-        org.junit.jupiter.api.Assertions.assertEquals(2, inbound, "mỗi lần gửi form là một thư đến trong hồ sơ");
+        org.junit.jupiter.api.Assertions.assertEquals(1, inbound, "fingerprint 24 giờ chặn thư đến trùng");
     }
 
     @Test
-    @DisplayName("Form liên hệ vẫn trả 200 dù email không hợp lệ cho CRM (CRM lỗi không làm hỏng form)")
-    void contactFormSurvivesCrmFailure() throws Exception {
+    @DisplayName("Form liên hệ từ chối email sai trước mọi side effect")
+    void contactFormRejectsInvalidEmail() throws Exception {
         String body = "{\"fullName\":\"A\",\"email\":\"khong-hop-le\",\"country\":\"VN\","
                 + "\"inquiryType\":\"Demo\",\"message\":\"hi\"}";
 
-        mockMvc.perform(json(post("/api/contact"), body)).andExpect(status().isOk());
+        mockMvc.perform(json(post("/api/contact"), body)).andExpect(status().isBadRequest());
     }
 
     @Test

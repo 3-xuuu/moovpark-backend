@@ -13,6 +13,9 @@ public interface FranchiseInquiryService {
      */
     String submitInquiry(String slug, CreateFranchiseInquiryRequest request);
 
+    /** URL cẩm nang của partner (null nếu chưa cấu hình). Dùng khi lead trùng được bỏ qua mà khách vẫn cần tải. */
+    String guideUrl(String slug);
+
     Page<FranchiseInquiryResponse> getInquiries(int partnerId, int page, int size);
 
     void updateStatus(Integer id, int partnerId, UpdateFranchiseInquiryStatusRequest request);

@@ -4,12 +4,21 @@ import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
 import com.moovpark.moovparkbackend.services.crm.CrmInquiryService;
+import com.moovpark.moovparkbackend.services.crm.CrmCountries;
+import com.moovpark.moovparkbackend.services.security.BotVerificationService;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import com.moovpark.moovparkbackend.services.security.RequestOrigin;
+import com.moovpark.moovparkbackend.services.security.PublicIntakeDeduplicationService;
+import com.moovpark.moovparkbackend.utils.PhoneCanonicalizer;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.Valid;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Validator;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +27,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
@@ -27,53 +38,97 @@ import java.util.Map;
 @Tag(name = "Contact", description = "Submit contact forms and inquiries")
 public class ContactController {
 
+    private static final String ENDPOINT = "contact";
+    private static final String BOT_ACTION = "main_contact";
+    private static final Duration DUPLICATE_COOLDOWN = Duration.ofHours(24);
+
     private final EmailService emailService;
     private final CrmInquiryService crmInquiryService;
     private final LeadIntakeRateLimiter rateLimiter;
+    private final BotVerificationService botVerification;
+    private final ClientIpResolver ipResolver;
+    private final PublicIntakeDeduplicationService deduplication;
+    private final Validator validator;
 
     public record ContactRequest(
-            @NotBlank(message = "fullName is required") String fullName,
-            @NotBlank(message = "email is required") String email,
-            @NotBlank(message = "country is required") String country,
-            String company,
-            @NotBlank(message = "inquiryType is required") String inquiryType,
-            @NotBlank(message = "message is required") String message,
+            @NotBlank(message = "fullName is required") @Size(max = 255) String fullName,
+            @NotBlank(message = "email is required") @Email @Size(max = 254) String email,
+            @Size(max = 40) String phone,
+            @NotBlank(message = "country is required") @Size(max = 120) String country,
+            @Size(max = 255) String company,
+            @NotBlank(message = "inquiryType is required") @Size(max = 255) String inquiryType,
+            @NotBlank(message = "message is required") @Size(max = 5000) String message,
             /** Ô tuỳ chọn "tôi muốn nhận tin và ưu đãi" (không tick sẵn). Tick chỉ kích hoạt email xác nhận, chưa phải đồng ý. */
-            Boolean newsletterOptIn
-    ) {}
+            Boolean newsletterOptIn,
+            @Size(max = 2048) String botToken,
+            String website
+    ) {
+        ContactRequest normalized() {
+            return new ContactRequest(trim(fullName), trim(email).toLowerCase(Locale.ROOT), trimToNull(phone),
+                    trim(country), trimToNull(company), trim(inquiryType), trim(message), newsletterOptIn,
+                    botToken, website);
+        }
+
+        private static String trim(String value) {
+            return value == null ? "" : value.trim();
+        }
+
+        private static String trimToNull(String value) {
+            String trimmed = trim(value);
+            return trimmed.isEmpty() ? null : trimmed;
+        }
+    }
 
     @Operation(summary = "[WEB] Submit contact inquiry form")
     @PostMapping
-    public ResponseEntity<?> submitContact(@Valid @RequestBody ContactRequest request, HttpServletRequest http) {
+    public ResponseEntity<?> submitContact(@RequestBody ContactRequest request, HttpServletRequest http) {
+        if (request.website() != null && !request.website().isBlank()) {
+            log.info("Contact intake honeypot tripped");
+            return success();
+        }
+
         // Ngoài try/catch: lỗi 429 phải tới được GlobalExceptionHandler, không bị đổi thành 500 bởi catch bên dưới.
-        if (!rateLimiter.tryAcquireContactForm(clientIp(http))) {
+        if (!rateLimiter.tryAcquireContactForm(ipResolver.resolve(http))) {
             throw new RateLimitedException("Too many submissions. Please try again later.");
         }
+
+        botVerification.verify(request.botToken(), BOT_ACTION, RequestOrigin.hostname(http), ipResolver.resolve(http));
+        var violations = validator.validate(request);
+        if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
+
+        ContactRequest normalized = request.normalized();
+        String countryCode = CrmCountries.normalize(normalized.country());
+        String canonicalPhone = PhoneCanonicalizer.toE164(normalized.phone(), countryCode).orElse("");
+        var claim = deduplication.claim(ENDPOINT, DUPLICATE_COOLDOWN,
+                normalized.fullName(), normalized.email(), canonicalPhone, countryCode,
+                normalized.company(), normalized.inquiryType(), normalized.message(),
+                String.valueOf(Boolean.TRUE.equals(normalized.newsletterOptIn())));
+        if (!claim.accepted()) return success();
+
         try {
             // Send Email to Admin/Sales
             String adminEmail = "contact@moovpark.com";
-            String subject = "New inquiry: " + request.inquiryType() + " from " + request.fullName();
+            String subject = "New inquiry: " + normalized.inquiryType() + " from " + normalized.fullName();
             String html = EmailLayout.wrap("New contact inquiry",
                     EmailLayout.p("A new inquiry was submitted through the website contact form.")
                             + EmailLayout.table(
-                                    "Name", EmailLayout.esc(request.fullName()),
-                                    "Email", EmailLayout.esc(request.email()),
-                                    "Country", EmailLayout.esc(request.country()),
-                                    "Company", request.company() != null && !request.company().trim().isEmpty()
-                                            ? EmailLayout.esc(request.company()) : "—",
-                                    "Inquiry type", EmailLayout.esc(request.inquiryType()))
+                                    "Name", EmailLayout.esc(normalized.fullName()),
+                                    "Email", EmailLayout.esc(normalized.email()),
+                                    "Phone", normalized.phone() == null ? "—" : EmailLayout.esc(normalized.phone()),
+                                    "Country", EmailLayout.esc(normalized.country()),
+                                    "Company", normalized.company() != null
+                                            ? EmailLayout.esc(normalized.company()) : "—",
+                                    "Inquiry type", EmailLayout.esc(normalized.inquiryType()))
                             + EmailLayout.h2("Message")
-                            + EmailLayout.callout(EmailLayout.esc(request.message()).replace("\n", "<br>")));
+                            + EmailLayout.callout(EmailLayout.esc(normalized.message()).replace("\n", "<br>")));
 
             emailService.sendEmail(adminEmail, subject, html);
-            saveToCrm(request);
+            saveToCrm(normalized);
 
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "message", "Thank you! Your message has been sent successfully."
-            ));
+            return success();
         } catch (Exception ex) {
-            log.error("Failed to submit contact form: {}", ex.getMessage());
+            deduplication.release(claim);
+            log.error("Failed to submit contact form: {}", ex.getClass().getSimpleName());
             return ResponseEntity.status(500).body(Map.of(
                     "success", false,
                     "message", "An error occurred while submitting your message. Please try again later."
@@ -81,11 +136,13 @@ public class ContactController {
         }
     }
 
-    /** Sau reverse proxy, {@code getRemoteAddr()} là IP của proxy: lấy hop đầu của XFF (cùng cách với form lead). */
-    private static String clientIp(HttpServletRequest http) {
-        String xff = http.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
-        return http.getRemoteAddr();
+
+
+    private static ResponseEntity<Map<String, Object>> success() {
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Thank you! Your message has been sent successfully."
+        ));
     }
 
     /**
@@ -95,7 +152,8 @@ public class ContactController {
     private void saveToCrm(ContactRequest request) {
         try {
             crmInquiryService.recordWebInquiry(request.fullName(), request.email(), request.country(),
-                    request.company(), request.inquiryType(), request.message(), Boolean.TRUE.equals(request.newsletterOptIn()));
+                    request.company(), request.inquiryType(), request.message(), request.phone(),
+                    Boolean.TRUE.equals(request.newsletterOptIn()));
         } catch (Exception ex) {
             log.warn("Contact form saved to inbox but not to CRM: {}", ex.getClass().getSimpleName());
         }
