@@ -23,4 +23,7 @@ public interface FileService {
 
     /** Deletes a file given its relative path. */
     void deleteFile(String path);
+
+    /** Deletes an owned private file; storage failures must reach the caller. */
+    void deletePrivateFile(String path);
 }

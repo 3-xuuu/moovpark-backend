@@ -107,6 +107,20 @@ public class FileServiceImpl implements FileService {
         }
     }
 
+    @Override
+    public void deletePrivateFile(String relativePath) {
+        if (relativePath == null || relativePath.isBlank()) return;
+        try {
+            Path root = Paths.get(baseDir).toAbsolutePath().normalize();
+            Path path = root.resolve(relativePath.replaceFirst("^/", "")).normalize();
+            if (!path.startsWith(root)) throw new BusinessException("Invalid private file location.");
+            Files.deleteIfExists(path);
+            tenantStorageObjectRepository.deleteByFileUrl(relativePath);
+        } catch (Exception e) {
+            throw new BusinessException("Could not delete private file. Please retry.");
+        }
+    }
+
     private String extractExtension(String filename) {
         if (filename == null || !filename.contains(".")) return "";
         return filename.substring(filename.lastIndexOf('.'));

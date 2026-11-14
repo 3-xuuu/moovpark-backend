@@ -61,12 +61,32 @@ public class TalentSelfController {
     private final com.moovpark.moovparkbackend.services.JobApplicationService jobApplicationService;
     private final com.moovpark.moovparkbackend.repositories.TalentCertificateRepository certificateRepository;
 
+    private final com.moovpark.moovparkbackend.services.talent.TalentPrivacyService privacyService;
+
     @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
     @GetMapping("/me")
     @Transactional(readOnly = true)
     public ResponseEntity<ProfileView> me(@AuthenticationPrincipal UserDetails principal) {
         TalentProfile profile = resolveSelf(principal);
         return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
+    }
+
+    @DeleteMapping("/me/cv")
+    @Transactional
+    public ResponseEntity<Void> deleteCv(@AuthenticationPrincipal UserDetails principal) {
+        privacyService.deleteCv(resolveSelf(principal));
+        return ResponseEntity.noContent().build();
+    }
+
+    public record EraseRequest(@jakarta.validation.constraints.Pattern(regexp = "DELETE") String confirmation) {}
+
+    @DeleteMapping("/me")
+    @Transactional
+    public ResponseEntity<Void> eraseMe(@AuthenticationPrincipal UserDetails principal,
+            @jakarta.validation.Valid @RequestBody EraseRequest request) {
+        if (!"DELETE".equals(request.confirmation())) throw new BusinessException("Confirm deletion with DELETE.");
+        privacyService.erase(resolveSelf(principal));
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "Cập nhật hồ sơ ứng viên")
@@ -189,6 +209,7 @@ public class TalentSelfController {
             @RequestPart("file") MultipartFile file) {
         TalentProfile profile = resolveSelf(principal);
         String url = fileService.saveDocumentFile(file, "talent-cv", 10 * 1024 * 1024);
+        fileService.deletePrivateFile(profile.getCvUrl());
         profile.setCvUrl(url);
         talentProfileRepository.save(profile);
         return ResponseEntity.ok(Map.of("url", url));

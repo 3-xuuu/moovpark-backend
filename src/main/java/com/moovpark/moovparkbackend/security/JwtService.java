@@ -99,6 +99,9 @@ public class JwtService {
     public boolean isTokenValid(String token, UserDetails userDetails) {
         try {
             final String username = extractUsername(token);
+            boolean talent = userDetails.getAuthorities().stream()
+                    .anyMatch(a -> a.getAuthority().equals("ROLE_TALENT"));
+            if (talent && !String.valueOf(extractProfileId(token)).equals(userDetails.getPassword())) return false;
             return username.equals(userDetails.getUsername()) && !isTokenExpired(token);
         } catch (ExpiredJwtException ex) {
             log.debug("Token expired: {}", ex.getMessage());

@@ -1,0 +1,2 @@
+# Design
+Use explicit public center DTOs, never serialize Partner. Store encrypted parent contact in a dedicated request entity. Resolve partner ownership server-side. Create draft jobs through JobPostService to retain delegation, feature, and quota behavior. Anonymize Talent profile in place so historical placements retain foreign keys. Remove private recruitment notes and cancel pending interviews. Reject JWT profileId mismatch after email re-registration. Reuse existing Talent styles and main blog WordPress source.

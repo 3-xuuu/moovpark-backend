@@ -249,7 +249,7 @@ public class AppConfig {
         return email -> talentProfileRepository.findByEmail(email)
                 .map(profile -> org.springframework.security.core.userdetails.User.builder()
                         .username(profile.getEmail())
-                        .password("N/A")
+                        .password(profile.getId().toString())
                         .roles("TALENT")
                         .build())
                 .orElseThrow(() -> new UsernameNotFoundException("Talent profile not found: " + email));

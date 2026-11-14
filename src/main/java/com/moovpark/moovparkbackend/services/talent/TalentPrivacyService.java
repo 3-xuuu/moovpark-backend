@@ -1,0 +1,73 @@
+package com.moovpark.moovparkbackend.services.talent;
+
+import com.moovpark.moovparkbackend.models.TalentProfile;
+import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
+import com.moovpark.moovparkbackend.models.enums.InterviewStatus;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class TalentPrivacyService {
+    private final FileService files;
+    private final TalentProfileRepository profiles;
+    private final TalentCertificateRepository certificates;
+    private final JobApplicationRepository applications;
+    private final JobInterviewRepository interviews;
+    private final SavedJobRepository savedJobs;
+    private final EntityManager entityManager;
+
+    @Transactional
+    public void deleteCv(TalentProfile profile) {
+        files.deletePrivateFile(profile.getCvUrl());
+        profile.setCvUrl(null);
+        profiles.save(profile);
+    }
+
+    @Transactional
+    public void erase(TalentProfile profile) {
+        deleteCv(profile);
+        var ownedCertificates = certificates.findByTalentProfileIdOrderByIdAsc(profile.getId());
+        for (var certificate : ownedCertificates) files.deletePrivateFile(certificate.getFileUrl());
+        certificates.deleteAll(ownedCertificates);
+        savedJobs.deleteAll(savedJobs.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId()));
+        var ownedApplications = applications.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId());
+        for (var application : ownedApplications) {
+            application.setNote(null);
+            application.setRating(null);
+            if (!application.getStage().isTerminal()) application.moveTo(ApplicationStage.REJECTED);
+            applications.save(application);
+        }
+        if (!ownedApplications.isEmpty()) {
+            var ownedInterviews = interviews.findByJobApplicationIdInOrderByScheduledAtDesc(
+                    ownedApplications.stream().map(a -> a.getId()).toList());
+            for (var interview : ownedInterviews) {
+                interview.setNote(null);
+                interview.setHybeliveCode(null);
+                interview.setHybeliveDeepLink(null);
+                if (interview.getStatus() == InterviewStatus.SCHEDULED || interview.getStatus() == InterviewStatus.LIVE)
+                    interview.setStatus(InterviewStatus.CANCELLED);
+            }
+            interviews.saveAll(ownedInterviews);
+        }
+        entityManager.createQuery("delete from TalentOtpCode c where c.emailHash = :hash or c.email = :email")
+                .setParameter("hash", IdentityBlindIndex.hashOf(profile.getEmail()))
+                .setParameter("email", profile.getEmail()).executeUpdate();
+        profile.setEmail("deleted-" + UUID.randomUUID() + "@deleted.invalid");
+        profile.setFullName("Deleted candidate");
+        profile.setPhone(null); profile.setHeadline(null); profile.setYearsExp(null);
+        profile.setBio(null); profile.setSkills(null); profile.setVideoUrl(null);
+        profile.setCountry(null); profile.setProvince(null); profile.setOpenToWork(false);
+        profile.setSubjects(null); profile.setGradeLevels(null); profile.setCertificates(null);
+        profile.setTeachLatitude(null); profile.setTeachLongitude(null); profile.setTeachRadiusKm(null);
+        profile.setTeachOnline(false); profile.setAvailability(null);
+        profile.setIdentityVerifiedAt(null); profile.setIdentityVerifiedByUserId(null);
+        profiles.saveAndFlush(profile);
+    }
+}

@@ -147,6 +147,18 @@ public class GcsFileServiceImpl implements FileService {
         }
     }
 
+    @Override
+    public void deletePrivateFile(String url) {
+        if (url == null || url.isBlank()) return;
+        if (!url.startsWith(publicBaseUrl + "/")) throw new BusinessException("Unrecognized private file location.");
+        try {
+            storage.delete(BlobId.of(bucket, url.substring(publicBaseUrl.length() + 1)));
+            tenantStorageObjectRepository.deleteByFileUrl(url);
+        } catch (Exception e) {
+            throw new BusinessException("Could not delete private file. Please retry.");
+        }
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     /** Upload bytes len GCS, tra URL CDN cong khai. */
