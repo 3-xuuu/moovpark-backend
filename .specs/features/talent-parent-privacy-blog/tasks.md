@@ -23,7 +23,7 @@ Tests: AC4–AC6 outcome checks
 Gate: Backend
 
 ### T2: Center request API
-Status: pending
+Status: complete; TalentParentRequestIT passed (3 tests)
 Where: Center DTO/service/controller, request entity/repository/migration, security endpoints, tests
 Depends on: none
 Tests: AC1–AC3 outcome checks

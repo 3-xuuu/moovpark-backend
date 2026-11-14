@@ -1,0 +1,84 @@
+package com.moovpark.moovparkbackend.security;
+
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.*;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class TalentParentRequestIT extends RoleAuditTestSupport {
+    @Autowired TalentParentRequestRepository requests;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    @Autowired JobPostRepository jobs;
+    @MockBean FlexibleAddonService addons;
+    private Partner center() {
+        var p = rootCenter("Talent-center"); p.setSlug("talent-center-" + uid());
+        p.setIntroduction("Public introduction"); return partnerRepository.save(p);
+    }
+    private String body(boolean consent) {
+        return """
+            {"parentName":"Parent private", "parentPhone":"0901234567", "parentEmail":"parent@test.local",
+            "subject":"Math", "gradeLevel":"Grade 5", "schedule":"Monday evenings",
+            "location":"District 1", "budget":"200000 VND/session", "note":"Private requirements", "consent":%s}
+            """.formatted(consent);
+    }
+    @Test void publicDirectoryFiltersInactiveAndNeverExposesParentData() throws Exception {
+        var active = center(); var inactive = center(); inactive.setStatus(PartnerStatus.SUSPENDED); partnerRepository.save(inactive);
+        mockMvc.perform(get("/api/public/talent/centers").param("q", active.getName()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].slug").value(active.getSlug()))
+            .andExpect(jsonPath("$.content[0].userId").doesNotExist());
+        mockMvc.perform(get("/api/public/talent/centers/"+inactive.getSlug())).andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/public/talent/centers/"+inactive.getSlug()+"/requests")
+            .contentType("application/json").content(body(true))).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/public/talent/centers").param("page","-1")).andExpect(status().isBadRequest());
+    }
+    @Test void requestRequiresConsentAndCreatesPrivatePendingRecord() throws Exception {
+        var p = center(); String url = "/api/public/talent/centers/"+p.getSlug()+"/requests";
+        mockMvc.perform(post(url).contentType("application/json").content(body(false))).andExpect(status().isBadRequest());
+        assertThat(requests.findByPartnerIdOrderByCreatedAtDesc(p.getId(),org.springframework.data.domain.PageRequest.of(0,20))).isEmpty();
+        mockMvc.perform(post(url).contentType("application/json").content(body(true)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        var r = requests.findByPartnerIdOrderByCreatedAtDesc(p.getId(),org.springframework.data.domain.PageRequest.of(0,20)).getContent().getFirst();
+        assertThat(r.getParentName()).isEqualTo("Parent private"); assertThat(r.getSubject()).isEqualTo("Math");
+        assertThat(r.getStatus()).isEqualTo("PENDING"); assertThat(r.getJobPostId()).isNull(); assertThat(r.getConsentedAt()).isNotNull();
+        mockMvc.perform(get("/api/public/talent/centers/"+p.getSlug())).andExpect(status().isOk())
+            .andExpect(jsonPath("$.parentName").doesNotExist());
+        mockMvc.perform(get("/api/partner/job-posts/parent-requests")).andExpect(status().isUnauthorized());
+        var other = center();
+        mockMvc.perform(get("/api/partner/job-posts/parent-requests").header("Authorization",bearer(ownerUserOf(other))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+        mockMvc.perform(post("/api/partner/job-posts/parent-requests/"+r.getId()+"/reject")
+            .header("Authorization",bearer(ownerUserOf(other)))).andExpect(status().isNotFound());
+    }
+    @Test void ownerAcceptsOnceIntoDraftAndCanRejectOwnRequest() throws Exception {
+        var p = center();
+        mockMvc.perform(post("/api/public/talent/centers/"+p.getSlug()+"/requests").contentType("application/json").content(body(true)))
+            .andExpect(status().isOk());
+        var r = requests.findByPartnerIdOrderByCreatedAtDesc(p.getId(),org.springframework.data.domain.PageRequest.of(0,20)).getContent().getFirst();
+        var category = jobCategoryRepository.save(JobCategory.builder().groupCode("TEACHING").code("pr-"+uid())
+            .slug("pr-"+uid()).name("Tutor").track(JobCategoryTrack.TEACHER).needsSystemAccount(true).isActive(true).build());
+        String payload = "{\"jobCategoryId\":"+category.getId()+",\"title\":\"Tutor Math\",\"employmentType\":\"PART_TIME\",\"country\":\"VN\"}";
+        String url = "/api/partner/job-posts/parent-requests/"+r.getId()+"/accept";
+        var response = mockMvc.perform(post(url).header("Authorization",bearer(ownerUserOf(p))).contentType("application/json").content(payload))
+            .andExpect(status().isOk()).andReturn();
+        int id = objectMapper.readTree(response.getResponse().getContentAsString()).get("id").asInt();
+        var job = jobs.findById(id).orElseThrow();
+        assertThat(job.getStatus()).isEqualTo(JobPostStatus.DRAFT); assertThat(job.getPartnerId()).isEqualTo(p.getId());
+        assertThat(job.getContactName()).isNull(); assertThat(job.getContactPhone()).isNull();
+        assertThat(requests.findById(r.getId()).orElseThrow().getJobPostId()).isEqualTo(id);
+        assertThat(requests.findById(r.getId()).orElseThrow().getStatus()).isEqualTo("ACCEPTED");
+        mockMvc.perform(post(url).header("Authorization",bearer(ownerUserOf(p))).contentType("application/json").content(payload))
+            .andExpect(status().isBadRequest());
+        var rejected = requests.save(TalentParentRequest.builder().partnerId(p.getId()).parentName("Parent")
+            .parentPhone("0901234567").subject("Math").gradeLevel("5").schedule("Mon").location("City").budget("200k")
+            .consentedAt(java.time.LocalDateTime.now()).build());
+        mockMvc.perform(post("/api/partner/job-posts/parent-requests/"+rejected.getId()+"/reject").header("Authorization",bearer(ownerUserOf(p))))
+            .andExpect(status().isOk());
+        assertThat(requests.findById(rejected.getId()).orElseThrow().getStatus()).isEqualTo("REJECTED");
+    }
+}

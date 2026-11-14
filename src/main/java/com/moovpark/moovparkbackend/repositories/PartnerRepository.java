@@ -40,6 +40,16 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     // ──────────────────── Public Tenant (Subdomain) Queries ────────────────────
 
     /** Resolve tenant subdomain slug → Partner (public endpoint). */
+    @org.springframework.data.jpa.repository.Query("""
+        select p from Partner p where p.type = com.moovpark.moovparkbackend.models.enums.PartnerType.CENTER
+        and p.status = com.moovpark.moovparkbackend.models.enums.PartnerStatus.ACTIVATE
+        and p.parentId is null and p.slug is not null and trim(p.slug) <> ''
+        and (:q = '' or lower(p.name) like lower(concat('%', :q, '%'))
+             or lower(p.province) like lower(concat('%', :q, '%')))
+        order by p.name, p.id
+        """)
+    org.springframework.data.domain.Page<Partner> findPublicTalentCenters(String q, org.springframework.data.domain.Pageable pageable);
+
     Optional<Partner> findBySlug(String slug);
 
     boolean existsBySlug(String slug);

@@ -33,6 +33,7 @@ public class Endpoints {
             "/api/public/report-cards/**", // tra cứu chữ ký và dấu vân tay; không trả điểm/nhận xét
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
             "/api/public/job-categories/**", // taxonomy nganh nghe — dung chung talent site + form Staff/Teacher trong /admin
+            "/api/public/talent/centers", "/api/public/talent/centers/*",
             "/api/public/talent/fee-rate", // muc phi Talent mac dinh — trang "Danh cho trung tam" tren talent.moovpark.com
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
             "/api/public/schedules/**",
@@ -186,6 +187,7 @@ public class Endpoints {
             // Trung tâm quan tâm đăng tin tuyển dụng — talent.moovpark.com/employer.
             // Không gắn partner_id (chưa là khách MoovPark), xem EmployerInquiry.java.
             "/api/public/talent/employer-inquiries",
+            "/api/public/talent/centers/*/requests",
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────
