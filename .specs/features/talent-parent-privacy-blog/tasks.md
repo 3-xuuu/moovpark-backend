@@ -51,7 +51,7 @@ Tests: AC8 outcome checks
 Gate: Web
 
 ### T6: Independent validation
-Status: pending
+Status: complete; independent review PASS, 6/6 mutations killed, final production build exit 0, browser flows PASS
 Where: Cross-layer checks and validation report
 Depends on: T3, T4, T5
 Tests: AC1–AC8 outcome checks

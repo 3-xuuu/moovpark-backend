@@ -1,0 +1,48 @@
+{
+  "backend_mutations": [
+    {
+      "test": "erasureRemovesIdentityAndRejectsOldTokenAfterRecreation()",
+      "message": "org.opentest4j.AssertionFailedError: \nexpected: null\n but was: \"PRIMARY\""
+    },
+    {
+      "test": "botRejectionDoesNotPersistParentData()",
+      "message": "java.lang.AssertionError: Status expected:<400> but was:<200>"
+    }
+  ],
+  "blog_mutations": [
+    {
+      "name": "baseline-final",
+      "exit": 0,
+      "result": "PASS",
+      "output": ""
+    },
+    {
+      "name": "wrong query category",
+      "exit": 1,
+      "result": "FAIL",
+      "output": "node:assert:150\n  throw new AssertionError(obj);\n  ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'All'\n- 'MoovTalent'"
+    },
+    {
+      "name": "remove localized slug normalization",
+      "exit": 1,
+      "result": "FAIL",
+      "output": "node:assert:150\n  throw new AssertionError(obj);\n  ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'Technology'\n- 'MoovTalent'"
+    },
+    {
+      "name": "remove talent priority",
+      "exit": 1,
+      "result": "FAIL",
+      "output": "node:assert:150\n  throw new AssertionError(obj);\n  ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ 'Technology'\n- 'MoovTalent'"
+    },
+    {
+      "name": "restore inherited-key leak",
+      "exit": 1,
+      "result": "FAIL",
+      "output": "node:assert:150\n  throw new AssertionError(obj);\n  ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n+ actual - expected\n\n+ [Function: Object]\n- 'All'"
+    }
+  ],
+  "isolation": {
+    "/data/projects/source/moovpark/moovpark-backend/src/main/java/com/moovpark/moovparkbackend/services/talent/TalentPrivacyService.java": true,
+    "/data/projects/source/moovpark/moovpark-backend/src/main/java/com/moovpark/moovparkbackend/controllers/TalentCenterController.java": true
+  }
+}

@@ -33,7 +33,7 @@ Parents discover centers and submit tutoring needs. Centers review requests priv
 ## Requirement Traceability
 | ID | Acceptance criteria | Status |
 | --- | --- | --- |
-| TALENT-1 | AC1–AC3 | implementing |
-| TALENT-2 | AC4–AC6 | implementing |
-| TALENT-3 | AC7 | implementing |
-| TALENT-4 | AC8 | implementing |
+| TALENT-1 | AC1–AC3 | verified |
+| TALENT-2 | AC4–AC6 | verified |
+| TALENT-3 | AC7 | verified |
+| TALENT-4 | AC8 | verified |

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "com.moovpark.moovparkbackend.security.TalentParentRequestIT",
+    "tests": "5",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "com.moovpark.moovparkbackend.security.TalentPrivacyIT",
+    "tests": "3",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "com.moovpark.moovparkbackend.security.TalentVerificationIT",
+    "tests": "1",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  }
+]
