@@ -16,6 +16,8 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
     @Autowired com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     @Autowired JobPostRepository jobs;
     @MockBean FlexibleAddonService addons;
+    @MockBean com.moovpark.moovparkbackend.services.security.BotVerificationService bots;
+    @org.springframework.boot.test.mock.mockito.SpyBean com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter limiter;
     private Partner center() {
         var p = rootCenter("Talent-center"); p.setSlug("talent-center-" + uid());
         p.setIntroduction("Public introduction"); return partnerRepository.save(p);
@@ -29,9 +31,19 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
     }
     @Test void publicDirectoryFiltersInactiveAndNeverExposesParentData() throws Exception {
         var active = center(); var inactive = center(); inactive.setStatus(PartnerStatus.SUSPENDED); partnerRepository.save(inactive);
+        for (int variant = 0; variant < 4; variant++) {
+            var hidden = center(); hidden.setName(active.getName()+" hidden "+variant);
+            if (variant == 0) hidden.setType(PartnerType.COMPLEX);
+            if (variant == 1) hidden.setSlug("");
+            if (variant == 2) hidden.setSlug(null);
+            if (variant == 3) hidden.setParentId(active.getId());
+            partnerRepository.save(hidden);
+        }
+        inactive.setName(active.getName()+" suspended"); partnerRepository.save(inactive);
         mockMvc.perform(get("/api/public/talent/centers").param("q", active.getName()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].slug").value(active.getSlug()))
-            .andExpect(jsonPath("$.content[0].userId").doesNotExist());
+            .andExpect(jsonPath("$.content[0].userId").doesNotExist())
+            .andExpect(jsonPath("$.content.length()").value(1)).andExpect(jsonPath("$.size").value(20));
         mockMvc.perform(get("/api/public/talent/centers/"+inactive.getSlug())).andExpect(status().isNotFound());
         mockMvc.perform(post("/api/public/talent/centers/"+inactive.getSlug()+"/requests")
             .contentType("application/json").content(body(true))).andExpect(status().isNotFound());
@@ -55,6 +67,24 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
         mockMvc.perform(post("/api/partner/job-posts/parent-requests/"+r.getId()+"/reject")
             .header("Authorization",bearer(ownerUserOf(other)))).andExpect(status().isNotFound());
     }
+    @Test void botRejectionDoesNotPersistParentData() throws Exception {
+        var p = center();
+        org.mockito.Mockito.doThrow(new com.moovpark.moovparkbackend.exceptions.BotVerificationFailedException())
+            .when(bots).verify(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("talent_parent_request"),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        mockMvc.perform(post("/api/public/talent/centers/"+p.getSlug()+"/requests")
+            .contentType("application/json").content(body(true))).andExpect(status().isBadRequest());
+        assertThat(requests.findByPartnerIdOrderByCreatedAtDesc(p.getId(),org.springframework.data.domain.PageRequest.of(0,20))).isEmpty();
+    }
+    @Test void rateLimitRejectsBeforeBotVerificationAndPersistence() throws Exception {
+        var p = center();
+        org.mockito.Mockito.doReturn(false).when(limiter).tryAcquireForm(org.mockito.ArgumentMatchers.anyString(),
+            org.mockito.ArgumentMatchers.eq("talent-parent:"+p.getSlug()));
+        mockMvc.perform(post("/api/public/talent/centers/"+p.getSlug()+"/requests")
+            .contentType("application/json").content(body(true))).andExpect(status().isTooManyRequests());
+        org.mockito.Mockito.verifyNoInteractions(bots);
+        assertThat(requests.findByPartnerIdOrderByCreatedAtDesc(p.getId(),org.springframework.data.domain.PageRequest.of(0,20))).isEmpty();
+    }
     @Test void ownerAcceptsOnceIntoDraftAndCanRejectOwnRequest() throws Exception {
         var p = center();
         mockMvc.perform(post("/api/public/talent/centers/"+p.getSlug()+"/requests").contentType("application/json").content(body(true)))
@@ -64,6 +94,12 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
             .slug("pr-"+uid()).name("Tutor").track(JobCategoryTrack.TEACHER).needsSystemAccount(true).isActive(true).build());
         String payload = "{\"jobCategoryId\":"+category.getId()+",\"title\":\"Tutor Math\",\"employmentType\":\"PART_TIME\",\"country\":\"VN\"}";
         String url = "/api/partner/job-posts/parent-requests/"+r.getId()+"/accept";
+        var other = center();
+        long before = jobs.count();
+        mockMvc.perform(post(url).header("Authorization",bearer(ownerUserOf(other))).contentType("application/json").content(payload))
+            .andExpect(status().isNotFound());
+        assertThat(jobs.count()).isEqualTo(before);
+        assertThat(requests.findById(r.getId()).orElseThrow().getStatus()).isEqualTo("PENDING");
         var response = mockMvc.perform(post(url).header("Authorization",bearer(ownerUserOf(p))).contentType("application/json").content(payload))
             .andExpect(status().isOk()).andReturn();
         int id = objectMapper.readTree(response.getResponse().getContentAsString()).get("id").asInt();

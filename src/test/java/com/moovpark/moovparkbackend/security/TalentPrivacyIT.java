@@ -19,6 +19,8 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
     @Autowired JobPostRepository jobPostRepository;
     @Autowired JobInterviewRepository interviews;
     @Autowired SavedJobRepository savedJobs;
+    @Autowired TalentOtpCodeRepository otpCodes;
+    @Autowired TalentPlacementRepository placements;
     @org.springframework.boot.test.mock.mockito.MockBean com.moovpark.moovparkbackend.services.FileService fileService;
     private String token(TalentProfile p) {
         return "Bearer " + jwtService.generateTokenForSubject(p.getEmail(), Map.of("role", "TALENT", "profileId", p.getId()));
@@ -26,6 +28,9 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
     private TalentProfile profile() {
         return profileRepository.save(TalentProfile.builder().email("privacy-" + uid() + "@test.local")
                 .fullName("Private Name").phone("0901234567").bio("private bio")
+                .headline("Private headline").yearsExp(5).skills("Math").videoUrl("https://example.test/video")
+                .country("VN").province("HCMC").subjects("MATH").gradeLevels("PRIMARY").certificates("Legacy certificate")
+                .teachRadiusKm(20).teachOnline(true).availability("MON_MORNING").identityVerifiedAt(LocalDateTime.now())
                 .cvUrl("talent-cv/private.pdf").teachLatitude(10.1).teachLongitude(106.1).build());
     }
     @Test void deleteOwnCvAndRequireConfirmation() throws Exception {
@@ -55,6 +60,12 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
         var own = profile(); var other = profile();
         String email = own.getEmail(), oldToken = token(own);
         var center = rootCenter("privacy");
+        var employedUser = teacherOf(center);
+        own.setConvertedUserId(employedUser.getId());
+        own.setIdentityVerifiedByUserId(center.getUserId());
+        own = profileRepository.save(own);
+        otpCodes.save(TalentOtpCode.builder().email(email).code("123456").expiresAt(LocalDateTime.now().plusMinutes(10)).build());
+        otpCodes.save(TalentOtpCode.builder().email(other.getEmail()).code("654321").expiresAt(LocalDateTime.now().plusMinutes(10)).build());
         var category = jobCategoryRepository.save(JobCategory.builder().groupCode("TEACHING")
                 .code("private-" + uid()).slug("private-" + uid()).name("Tutor")
                 .track(JobCategoryTrack.TEACHER).needsSystemAccount(true).isActive(true).build());
@@ -63,6 +74,15 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
                 .status(JobPostStatus.PUBLISHED).build());
         var application = applicationRepository.save(JobApplication.builder().jobPostId(job.getId())
                 .talentProfileId(own.getId()).note("private interview feedback").rating(5).build());
+        var hiredJob = jobPostRepository.save(JobPost.builder().partnerId(center.getId()).jobCategoryId(category.getId())
+                .title("Hired tutor").slug("hired-"+uid()).employmentType(EmploymentType.PART_TIME).country("VN")
+                .status(JobPostStatus.CLOSED).build());
+        var hiredApplication = applicationRepository.save(JobApplication.builder().jobPostId(hiredJob.getId())
+                .talentProfileId(own.getId()).stage(ApplicationStage.HIRED).note("Hired private note").build());
+        var teacher = teacherRepository.findByUserId(employedUser.getId()).orElseThrow();
+        var placement = placements.save(TalentPlacement.builder().rootPartnerId(center.getId()).teacherId(teacher.getId())
+                .jobApplicationId(hiredApplication.getId()).sessionFee(200000).currencyCode("VND").feeRateBps(500)
+                .validFrom(java.time.LocalDate.now()).build());
         var interview = interviews.save(JobInterview.builder().jobApplicationId(application.getId())
                 .scheduledAt(LocalDateTime.now().plusDays(1)).note("private note").hybeliveCode("private-room").build());
         savedJobs.save(SavedJob.builder().talentProfileId(own.getId()).jobPostId(job.getId()).build());
@@ -77,6 +97,23 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
         assertThat(erased.getPhone()).isNull(); assertThat(erased.getCvUrl()).isNull();
         assertThat(erased.getBio()).isNull(); assertThat(erased.getTeachLatitude()).isNull();
         assertThat(erased.getOpenToWork()).isFalse();
+        assertThat(erased.getHeadline()).isNull(); assertThat(erased.getYearsExp()).isNull();
+        assertThat(erased.getSkills()).isNull(); assertThat(erased.getVideoUrl()).isNull();
+        assertThat(erased.getCountry()).isNull(); assertThat(erased.getProvince()).isNull();
+        assertThat(erased.getSubjects()).isNull(); assertThat(erased.getGradeLevels()).isNull();
+        assertThat(erased.getCertificates()).isNull(); assertThat(erased.getTeachLongitude()).isNull();
+        assertThat(erased.getTeachRadiusKm()).isNull(); assertThat(erased.isTeachOnline()).isFalse();
+        assertThat(erased.getAvailability()).isNull(); assertThat(erased.getIdentityVerifiedAt()).isNull();
+        assertThat(erased.getIdentityVerifiedByUserId()).isNull();
+        assertThat(otpCodes.findTopByEmailOrderByCreatedAtDesc(email)).isEmpty();
+        assertThat(otpCodes.findTopByEmailOrderByCreatedAtDesc(other.getEmail())).isPresent();
+        assertThat(erased.getConvertedUserId()).isEqualTo(employedUser.getId());
+        assertThat(userRepository.findById(employedUser.getId())).isPresent();
+        assertThat(teacherRepository.findById(teacher.getId()).orElseThrow().getFullName()).isEqualTo(teacher.getFullName());
+        assertThat(placements.findById(placement.getId()).orElseThrow().getJobApplicationId()).isEqualTo(hiredApplication.getId());
+        assertThat(placements.findById(placement.getId()).orElseThrow().getSessionFee()).isEqualTo(200000);
+        assertThat(applicationRepository.findById(hiredApplication.getId()).orElseThrow().getStage()).isEqualTo(ApplicationStage.HIRED);
+        assertThat(applicationRepository.findById(hiredApplication.getId()).orElseThrow().getNote()).isNull();
         assertThat(certificates.countByTalentProfileId(own.getId())).isZero();
         verify(fileService).deletePrivateFile("talent-certificates/private.pdf");
         var erasedApplication = applicationRepository.findById(application.getId()).orElseThrow();

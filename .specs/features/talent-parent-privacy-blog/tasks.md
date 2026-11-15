@@ -23,7 +23,7 @@ Tests: AC4–AC6 outcome checks
 Gate: Backend
 
 ### T2: Center request API
-Status: complete; TalentParentRequestIT passed (3 tests)
+Status: complete; TalentParentRequestIT passed (5 tests), including bot/rate rejection and cross-center ownership
 Where: Center DTO/service/controller, request entity/repository/migration, security endpoints, tests
 Depends on: none
 Tests: AC1–AC3 outcome checks
@@ -44,7 +44,7 @@ Tests: AC7 outcome checks
 Gate: Web
 
 ### T5: Shared Talent blog category
-Status: complete; eight category assertions, TypeScript and focused lint passed; WordPress category moovtalent created as term 143
+Status: complete; twelve category assertions, TypeScript and focused lint passed; WordPress category moovtalent created as term 143
 Where: Blog category mapping/filter and Talent navigation
 Depends on: none
 Tests: AC8 outcome checks
