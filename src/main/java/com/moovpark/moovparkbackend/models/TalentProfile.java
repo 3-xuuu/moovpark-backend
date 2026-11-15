@@ -26,6 +26,10 @@ import org.hibernate.annotations.Nationalized;
 @AllArgsConstructor
 public class TalentProfile extends BaseEntity {
 
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(columnDefinition = "TEXT", nullable = false, unique = true)
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;

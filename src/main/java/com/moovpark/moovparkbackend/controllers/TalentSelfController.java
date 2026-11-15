@@ -189,7 +189,7 @@ public class TalentSelfController {
         var certificate = certificateRepository.findByIdAndTalentProfileId(certificateId, profile.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Certificate not found."));
         certificateRepository.delete(certificate);
-        if (certificate.getFileUrl() != null) fileService.deleteFile(certificate.getFileUrl());
+        if (certificate.getFileUrl() != null) fileService.deletePrivateFile(certificate.getFileUrl());
         return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
     }
 
@@ -385,8 +385,10 @@ public class TalentSelfController {
         if (principal == null) {
             throw new ResourceNotFoundException("Could not identify the signed-in candidate.");
         }
-        return talentProfileRepository.findByEmail(principal.getUsername())
-                .orElseThrow(() -> new ResourceNotFoundException("Candidate profile not found."));
+        var profile = org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                ? talentProfileRepository.findByEmail(principal.getUsername())
+                : talentProfileRepository.findByEmailForUpdate(principal.getUsername());
+        return profile.orElseThrow(() -> new ResourceNotFoundException("Candidate profile not found."));
     }
 
     public record ProfileView(

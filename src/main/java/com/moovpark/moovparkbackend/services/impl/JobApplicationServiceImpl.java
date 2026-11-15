@@ -122,7 +122,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         // có tên + SĐT chỉ thiếu CV thì nộp kèm CV ngay tại đây là hợp lệ, bắt họ
         // quay lại trang hồ sơ tải lên rồi mới cho nộp là thừa một vòng.
         if (cvFile != null && !cvFile.isEmpty()) {
-            profile.setCvUrl(fileService.saveFile(cvFile, "job-applications"));
+            String nextCv = fileService.saveDocumentFile(cvFile, "job-applications", 10 * 1024 * 1024);
+            fileService.deletePrivateFile(profile.getCvUrl());
+            profile.setCvUrl(nextCv);
             talentProfileRepository.save(profile);
         }
 

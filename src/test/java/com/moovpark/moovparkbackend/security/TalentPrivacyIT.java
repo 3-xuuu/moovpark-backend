@@ -40,6 +40,17 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
         assertThat(profileRepository.findById(other.getId()).orElseThrow().getCvUrl()).isEqualTo("talent-cv/private.pdf");
         verify(fileService).deletePrivateFile("talent-cv/private.pdf");
     }
+    @Test void storageFailureKeepsDeletionRetryable() throws Exception {
+        var own = profile();
+        org.mockito.Mockito.doThrow(new com.moovpark.moovparkbackend.exceptions.BusinessException("Storage unavailable"))
+                .when(fileService).deletePrivateFile("talent-cv/private.pdf");
+        mockMvc.perform(delete("/api/talent/me").header("Authorization", token(own))
+                .contentType("application/json").content("{\"confirmation\":\"DELETE\"}"))
+                .andExpect(status().isBadRequest());
+        var retained = profileRepository.findById(own.getId()).orElseThrow();
+        assertThat(retained.getEmail()).isEqualTo(own.getEmail());
+        assertThat(retained.getCvUrl()).isEqualTo("talent-cv/private.pdf");
+    }
     @Test void erasureRemovesIdentityAndRejectsOldTokenAfterRecreation() throws Exception {
         var own = profile(); var other = profile();
         String email = own.getEmail(), oldToken = token(own);

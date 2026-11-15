@@ -167,7 +167,8 @@ public class GcsFileServiceImpl implements FileService {
         BlobInfo info = BlobInfo.newBuilder(BlobId.of(bucket, objectName))
                 .setContentType(contentType)
                 // 1 nam, immutable — an toan vi ten la UUID (noi dung khong doi).
-                .setCacheControl("public, max-age=31536000, immutable")
+                .setCacheControl(folder.startsWith("talent-") || folder.equals("job-applications")
+                        ? "private, no-store, max-age=0" : "public, max-age=31536000, immutable")
                 // WHY content-disposition theo type:
                 //   File served tu cdn.moovpark.com. SVG/HTML/XML chua JS -> render inline
                 //   = XSS. Ep "attachment" cho MOI type khong chac an toan (browser tai ve,
