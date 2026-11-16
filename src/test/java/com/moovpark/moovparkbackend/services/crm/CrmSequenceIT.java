@@ -132,7 +132,8 @@ class CrmSequenceIT extends CrmScopeTestSupport {
     private LocalDateTime workNow() {
         LocalDate day = LocalDate.now();
         while (day.getDayOfWeek() == DayOfWeek.SATURDAY || day.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            day = day.plusDays(1);
+            // Keep the quota window at or before actual message creation, including weekend CI runs.
+            day = day.minusDays(1);
         }
         return LocalDateTime.of(day, LocalTime.of(10, 0));
     }
