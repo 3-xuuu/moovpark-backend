@@ -40,6 +40,11 @@ public final class LegalPageValidator {
             }
             LegalDoc doc = e.getValue();
             if (doc == null) continue;
+            if (doc.getBadge() == null && doc.getTitle() == null && doc.getSubtitle() == null
+                    && doc.getSections() == null) {
+                // Body lạ (field không thuộc LegalDoc) bị Jackson bỏ qua → doc rỗng: từ chối thay vì lưu im lặng.
+                throw new BusinessException("Page \"" + pageKey + "\" has no valid content");
+            }
 
             checkLength(doc.getBadge(), MAX_TITLE_LENGTH, "Label of page \"" + pageKey + "\"");
             checkLength(doc.getTitle(), MAX_TITLE_LENGTH, "Title of page \"" + pageKey + "\"");

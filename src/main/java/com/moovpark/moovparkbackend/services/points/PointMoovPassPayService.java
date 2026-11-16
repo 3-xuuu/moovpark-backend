@@ -82,6 +82,11 @@ public class PointMoovPassPayService {
     @Transactional(readOnly = true)
     public int quotePoints(Owner owner, Integer requestId) {
         MoovPassTopUpRequest request = ownedRequest(owner, requestId);
+        // WHY: giá chốt (totalAmount) chỉ có sau khi trung tâm duyệt — báo giá trước đó từng NPE → 500.
+        if (request.getStatus() != MoovPassTopUpRequestStatus.APPROVED || request.getTotalAmount() == null) {
+            throw new BusinessException("POINT_MP_TOPUP_NOT_PAYABLE",
+                    "This top-up request is not approved yet or has already been paid.");
+        }
         PointProgram program = requireProgramFor(request, owner);
         return pointsFor(request.getTotalAmount(), program);
     }

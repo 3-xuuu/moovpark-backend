@@ -123,8 +123,10 @@ public class AssignmentServiceImpl implements AssignmentService {
 
         // WHY: Clean up all polymorphic attachments + physical files for assignment and its submissions
         cleanupAttachments(AttachableType.ASSIGNMENT, id);
-        submissionRepository.findByAssignmentId(id).forEach(s ->
-                cleanupAttachments(AttachableType.SUBMISSION, s.getId()));
+        List<AssignmentSubmission> submissions = submissionRepository.findByAssignmentId(id);
+        submissions.forEach(s -> cleanupAttachments(AttachableType.SUBMISSION, s.getId()));
+        // WHY: FK assignment_submissions.assignment_id không cascade — xóa bài tập khi còn bài nộp sẽ vỡ FK → 500.
+        submissionRepository.deleteAll(submissions);
 
         assignmentRepository.delete(assignment);
     }

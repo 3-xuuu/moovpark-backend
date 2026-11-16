@@ -265,7 +265,15 @@ public class ScheduleServiceImpl implements ScheduleService {
     public void deleteSchedule(Integer scheduleId) {
         ClassSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Schedule not found"));
-        scheduleRepository.delete(schedule);
+        try {
+            scheduleRepository.delete(schedule);
+            // WHY flush ngay: FK (điểm danh, check-in, bài tập, đơn nghỉ) chỉ nổ khi flush; để tới commit
+            // thì lỗi thoát khỏi method và thành 500 thay vì 409 có thông điệp.
+            scheduleRepository.flush();
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new com.moovpark.moovparkbackend.exceptions.ConflictException("SCHEDULE_IN_USE",
+                    "Schedule already has attendance, check-ins, assignments or leave requests. Cancel it instead of deleting.");
+        }
     }
 
     @Override
@@ -275,7 +283,13 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .filter(s -> !s.getDate().isBefore(fromDate) && !s.getDate().isAfter(toDate))
                 .collect(Collectors.toList());
 
-        scheduleRepository.deleteAll(schedules);
+        try {
+            scheduleRepository.deleteAll(schedules);
+            scheduleRepository.flush();
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new com.moovpark.moovparkbackend.exceptions.ConflictException("SCHEDULE_IN_USE",
+                    "Some schedules already have attendance, check-ins, assignments or leave requests. Cancel them instead of deleting.");
+        }
     }
 
     @Override
