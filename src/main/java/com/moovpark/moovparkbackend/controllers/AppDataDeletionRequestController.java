@@ -38,6 +38,13 @@ public class AppDataDeletionRequestController {
         return ResponseEntity.ok(toItem(saved));
     }
 
+    @Operation(summary = "[APP] Phụ huynh rút yêu cầu xoá dữ liệu còn PENDING")
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<Item> cancel(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        return ResponseEntity.ok(toItem(requestService.cancel(user.getId(), id)));
+    }
+
     @Operation(summary = "[APP] Lịch sử yêu cầu xoá dữ liệu của phụ huynh")
     @GetMapping
     @PreAuthorize("hasRole('PARENT')")

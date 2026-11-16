@@ -4,5 +4,7 @@ package com.moovpark.moovparkbackend.models.enums;
 public enum DataDeletionRequestStatus {
     PENDING,
     COMPLETED,
-    REJECTED
+    REJECTED,
+    /** TC-C-17: phụ huynh tự rút yêu cầu khi còn PENDING. Không đụng dữ liệu học viên. */
+    CANCELLED
 }

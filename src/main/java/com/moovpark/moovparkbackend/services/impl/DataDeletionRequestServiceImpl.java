@@ -72,6 +72,25 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
     }
 
     @Override
+    @Transactional
+    public DataDeletionRequest cancel(Integer parentUserId, Integer requestId) {
+        Parent parent = parentRepository.findByUserId(parentUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Parent not found for user: " + parentUserId));
+        DataDeletionRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Data deletion request not found: " + requestId));
+        if (!parent.getId().equals(request.getRequestedByParentId())) {
+            throw new ForbiddenException("You can only cancel your own data deletion request.");
+        }
+        if (request.getStatus() != DataDeletionRequestStatus.PENDING) {
+            throw new BusinessException("The request has already been processed (status: " + request.getStatus() + ").");
+        }
+        request.setStatus(DataDeletionRequestStatus.CANCELLED);
+        request.setResolvedAt(LocalDateTime.now());
+        request.setResolutionNote("Cancelled by parent");
+        return requestRepository.save(request);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<DataDeletionRequest> listForParent(Integer parentUserId) {
         Parent parent = parentRepository.findByUserId(parentUserId)

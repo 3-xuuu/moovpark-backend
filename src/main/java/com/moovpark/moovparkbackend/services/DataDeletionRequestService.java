@@ -22,6 +22,14 @@ public interface DataDeletionRequestService {
      */
     DataDeletionRequest submit(Integer parentUserId, Integer studentId, String reason);
 
+    /**
+     * Phụ huynh rút yêu cầu của chính mình khi còn PENDING (TC-C-17). Không đụng dữ liệu học viên.
+     *
+     * @throws com.moovpark.moovparkbackend.exceptions.ForbiddenException yêu cầu không phải của phụ huynh này
+     * @throws com.moovpark.moovparkbackend.exceptions.BusinessException yêu cầu không còn PENDING
+     */
+    DataDeletionRequest cancel(Integer parentUserId, Integer requestId);
+
     /** Lịch sử yêu cầu của chính phụ huynh (mọi trạng thái). */
     List<DataDeletionRequest> listForParent(Integer parentUserId);
 
