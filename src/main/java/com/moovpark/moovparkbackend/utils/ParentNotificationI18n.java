@@ -108,6 +108,8 @@ public final class ParentNotificationI18n {
         SCHEDULE_CANCELLED_TITLE, SCHEDULE_CANCELLED_BODY, SCHEDULE_CANCELLED_MAKEUP_BODY,
         /** Giáo viên được giao / không còn phụ trách buổi. {0}=lớp, {1}=ngày, {2}=giờ. */
         SCHEDULE_TEACHER_ASSIGNED_BODY, SCHEDULE_TEACHER_REMOVED_BODY,
+        /** Điểm danh buổi học (TC-B-12). {0}=tên bé, {1}=lớp, {2}=ngày. */
+        ATTENDANCE_TITLE, ATTENDANCE_PRESENT_BODY, ATTENDANCE_ABSENT_BODY, ATTENDANCE_LATE_BODY,
         /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
         LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
         /** Học nợ buổi (A3-01). Phụ huynh: {0}=số buổi nợ, {1}=lớp, {2}=nợ tối đa. Lễ tân: {0}=tên bé, {1}=lớp, {2}=số buổi nợ. */
@@ -622,6 +624,42 @@ public final class ParentNotificationI18n {
                 "Anda tidak lagi bertanggungjawab ke atas sesi kelas %1$s pada %2$s jam %3$s.",
                 "Vous n'êtes plus responsable de la séance de la classe %1$s du %2$s à %3$s.",
                 "Ya no está a cargo de la sesión de la clase %1$s del %2$s a las %3$s.");
+        reg(Key.ATTENDANCE_TITLE,
+                "Điểm danh buổi học",
+                "Class attendance",
+                "课堂考勤",
+                "เช็กชื่อเข้าเรียน",
+                "Kehadiran kelas",
+                "Kehadiran kelas",
+                "Présence au cours",
+                "Asistencia a clase");
+        reg(Key.ATTENDANCE_PRESENT_BODY,
+                "%1$s có mặt ở lớp %2$s ngày %3$s.",
+                "%1$s attended class %2$s on %3$s.",
+                "%1$s 已出席 %2$s 班 %3$s 的课。",
+                "%1$s เข้าเรียนชั้น %2$s วันที่ %3$s",
+                "%1$s hadir di kelas %2$s tanggal %3$s.",
+                "%1$s hadir di kelas %2$s pada %3$s.",
+                "%1$s était présent(e) au cours %2$s le %3$s.",
+                "%1$s asistió a la clase %2$s el %3$s.");
+        reg(Key.ATTENDANCE_ABSENT_BODY,
+                "%1$s vắng mặt ở lớp %2$s ngày %3$s.",
+                "%1$s was absent from class %2$s on %3$s.",
+                "%1$s 缺席了 %2$s 班 %3$s 的课。",
+                "%1$s ขาดเรียนชั้น %2$s วันที่ %3$s",
+                "%1$s tidak hadir di kelas %2$s tanggal %3$s.",
+                "%1$s tidak hadir di kelas %2$s pada %3$s.",
+                "%1$s était absent(e) du cours %2$s le %3$s.",
+                "%1$s faltó a la clase %2$s el %3$s.");
+        reg(Key.ATTENDANCE_LATE_BODY,
+                "%1$s đến muộn ở lớp %2$s ngày %3$s.",
+                "%1$s arrived late to class %2$s on %3$s.",
+                "%1$s 迟到了 %2$s 班 %3$s 的课。",
+                "%1$s มาสายชั้น %2$s วันที่ %3$s",
+                "%1$s terlambat ke kelas %2$s tanggal %3$s.",
+                "%1$s lewat ke kelas %2$s pada %3$s.",
+                "%1$s est arrivé(e) en retard au cours %2$s le %3$s.",
+                "%1$s llegó tarde a la clase %2$s el %3$s.");
         reg(Key.ADMISSION_TRIAL_BOOKED_TITLE,
                 "Đã đặt học thử",
                 "Trial class booked",

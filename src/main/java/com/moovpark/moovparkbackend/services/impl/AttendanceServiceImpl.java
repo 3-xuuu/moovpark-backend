@@ -87,6 +87,9 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final AcademicPeriodRepository academicPeriodRepository;
     private final AttendanceCorrectionRepository correctionRepository;
     private final com.moovpark.moovparkbackend.services.GuardianAccessService guardianAccess;
+    private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
+    private final com.moovpark.moovparkbackend.services.TenantLanguageService tenantLanguageService;
+    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
 
     /** Q10: giáo viên sửa điểm danh tự do trong ngần này giờ kể từ giờ bắt đầu buổi; 0 = không giới hạn. */
     static final int DEFAULT_EDIT_WINDOW_HOURS = 48;
@@ -200,6 +203,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         Optional<Attendance> existing = attendanceRepository
                 .findByClassScheduleIdAndStudentId(scheduleId, studentId);
 
+        AttendanceStatus previousStatus = existing.map(Attendance::getStatus).orElse(null);
         Attendance attendance;
         if (existing.isPresent()) {
             attendance = existing.get();
@@ -227,6 +231,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setRecordedByTeacherId(schedule.getTeacherId());
 
         Attendance saved = attendanceRepository.save(attendance);
+        AttendanceStatus statusNow = finalStatus;
+        studentRepository.findById(studentId)
+                .ifPresent(st -> notifyParentsOfAttendance(schedule, st, previousStatus, statusNow));
         // Sổ buổi học: giáo viên điểm danh cũng tiêu buổi (trước đây chỉ quét cổng mới trừ). Idempotent: học viên đã
         // quét cổng rồi thì không trừ lần hai; sửa có mặt → vắng thì hoàn lại.
         // Học bù: buổi tiêu từ thẻ của LỚP GỐC, không phải lớp đang ngồi.
@@ -237,6 +244,40 @@ public class AttendanceServiceImpl implements AttendanceService {
             makeupService.syncAttendance(makeup, sessionLedgerService.consumes(finalStatus, ledgerClassId, studentId));
         }
         return saved;
+    }
+
+    /**
+     * TC-B-12: báo phụ huynh (và người giám hộ phụ được nhận tin) khi điểm danh được ghi hoặc đổi trạng thái. Chỉ báo có
+     * mặt / vắng / đi muộn; trạng thái nghỉ phép đã có luồng thông báo riêng. Không bao giờ làm hỏng việc điểm danh:
+     * lỗi gửi chỉ ghi log.
+     */
+    void notifyParentsOfAttendance(ClassSchedule schedule, com.moovpark.moovparkbackend.models.Student student, AttendanceStatus previous, AttendanceStatus now) {
+        try {
+            if (now == previous) return;
+            var bodyKey = switch (now) {
+                case PRESENT -> com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.ATTENDANCE_PRESENT_BODY;
+                case ABSENT -> com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.ATTENDANCE_ABSENT_BODY;
+                case LATE -> com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.ATTENDANCE_LATE_BODY;
+                default -> null;
+            };
+            if (bodyKey == null || student.getRootTenantId() == null) return;
+            String className = classRepository.findById(schedule.getClassId())
+                    .map(ClassEntity::getClassName).orElse("");
+            String lang = tenantLanguageService.uiLangFor(student.getRootTenantId());
+            String title = com.moovpark.moovparkbackend.utils.ParentNotificationI18n.t(lang,
+                    com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.ATTENDANCE_TITLE);
+            String body = com.moovpark.moovparkbackend.utils.ParentNotificationI18n.t(lang, bodyKey,
+                    student.getFullName() == null ? "" : student.getFullName(), className == null ? "" : className,
+                    schedule.getDate() == null ? "" : schedule.getDate().toString());
+            for (Integer parentId : guardianAccess.noticeRecipientParentIds(student)) {
+                parentRepository.findById(parentId).map(com.moovpark.moovparkbackend.models.Parent::getUserId)
+                        .ifPresent(userId -> notificationService.notifyParentUser(
+                                student.getRootTenantId(), userId, title, body, null));
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Could not notify parents of attendance (student {}, schedule {}): {}",
+                    student.getId(), schedule.getId(), ex.getMessage());
+        }
     }
 
     /**
