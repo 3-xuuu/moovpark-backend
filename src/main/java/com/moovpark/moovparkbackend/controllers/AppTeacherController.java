@@ -47,6 +47,7 @@ public class AppTeacherController {
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
     private final StudentClassRepository studentClassRepository;
+    private final com.moovpark.moovparkbackend.services.TenantClock tenantClock;
 
     // ──────────────────── Profile ────────────────────
 
@@ -340,6 +341,8 @@ public class AppTeacherController {
         dto.put("avatar",   teacher.getAvatar() != null ? teacher.getAvatar() : "");
         dto.put("email",    teacher.getEmail() != null ? teacher.getEmail() : "");
         dto.put("dateOfBirth", teacher.getDateOfBirth() != null ? teacher.getDateOfBirth().toString() : "");
+        // TC-I-12: "hôm nay"/tuần của teacher web tính theo múi giờ trung tâm, không theo trình duyệt.
+        dto.put("timezone", tenantClock.zoneOf(teacher.getRootTenantId()).getId());
 
         List<Map<String, Object>> certsList = teacher.getCertificates() != null
                 ? teacher.getCertificates().stream().map(c -> {
