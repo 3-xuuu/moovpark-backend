@@ -65,6 +65,32 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                                                @Param("to") LocalDate to,
                                                @Param("status") ScheduleStatus status);
 
+    /**
+     * TC-B-03: số buổi của LỚP KHÁC trùng giờ với khung đang xếp mà có học viên đang học ở cả hai lớp. Một học viên không
+     * thể ngồi hai lớp cùng lúc. {@code excludeId} = id buổi đang sửa (dùng 0 khi tạo mới, không buổi nào có id 0).
+     */
+    @Query("""
+            SELECT COUNT(cs) FROM ClassSchedule cs
+            WHERE cs.date = :date AND cs.status = :status
+              AND cs.classId <> :classId AND cs.id <> :excludeId
+              AND cs.startTime < :endTime AND cs.endTime > :startTime
+              AND cs.classId IN (
+                  SELECT sc2.classId FROM StudentClass sc2
+                  WHERE sc2.isWithdrawn = false AND sc2.studentId IN (
+                      SELECT sc.studentId FROM StudentClass sc
+                      WHERE sc.classId = :classId AND sc.isWithdrawn = false))
+            """)
+    long countStudentOverlap(@Param("classId") Integer classId, @Param("date") LocalDate date,
+                             @Param("startTime") LocalTime startTime, @Param("endTime") LocalTime endTime,
+                             @Param("excludeId") Integer excludeId, @Param("status") ScheduleStatus status);
+
+    default boolean existsStudentConflict(Integer classId, LocalDate date, LocalTime startTime, LocalTime endTime,
+                                          Integer excludeId) {
+        if (classId == null || date == null || startTime == null || endTime == null) return false;
+        return countStudentOverlap(classId, date, startTime, endTime, excludeId == null ? 0 : excludeId,
+                ScheduleStatus.SCHEDULED) > 0;
+    }
+
     default boolean existsConflict(Integer teacherId, Integer classId, LocalDate date, 
                                   LocalTime startTime, LocalTime endTime, ScheduleStatus status) {
         return existsConflictCount(teacherId, classId, date, startTime, endTime, status.name()) > 0;

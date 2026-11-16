@@ -112,7 +112,9 @@ public class ScheduleServiceImpl implements ScheduleService {
     public boolean hasConflict(Integer teacherId, Integer classId,
                                 LocalDate date, LocalTime startTime, LocalTime endTime) {
         return scheduleRepository.existsConflict(
-                teacherId, classId, date, startTime, endTime, ScheduleStatus.SCHEDULED);
+                teacherId, classId, date, startTime, endTime, ScheduleStatus.SCHEDULED)
+                // TC-B-03: học viên đang học ở cả hai lớp không thể ngồi hai buổi trùng giờ.
+                || scheduleRepository.existsStudentConflict(classId, date, startTime, endTime, null);
     }
 
     @Override
@@ -223,7 +225,9 @@ public class ScheduleServiceImpl implements ScheduleService {
 
         // Check conflicts excluding self
         if (scheduleRepository.existsConflictExclude(
-                schedule.getId(), newTeacherId, schedule.getClassId(), newDate, newStartTime, newEndTime, ScheduleStatus.SCHEDULED)) {
+                schedule.getId(), newTeacherId, schedule.getClassId(), newDate, newStartTime, newEndTime, ScheduleStatus.SCHEDULED)
+                || scheduleRepository.existsStudentConflict(schedule.getClassId(), newDate, newStartTime, newEndTime,
+                        schedule.getId())) {
             throw new IllegalStateException("Schedule conflict detected for the updated time/teacher!");
         }
 
