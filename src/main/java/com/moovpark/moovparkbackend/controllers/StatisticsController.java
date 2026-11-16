@@ -37,12 +37,20 @@ public class StatisticsController {
         return callerContextService.resolve(user).partnerId();
     }
 
+    /**
+     * Như {@link #scopeNodeOf(User)} nhưng cho phép chọn một chi nhánh để lọc (TC-H-01). Id do client gửi chỉ được dùng khi
+     * nằm trong phạm vi của caller ({@code requireNodeInScope} ném 403 nếu không), nên bộ lọc không mở rộng quyền xem.
+     */
+    private Integer scopeNodeOf(User user, Integer requestedNodeId) {
+        return callerContextService.requireNodeInScope(callerContextService.resolve(user), requestedNodeId);
+    }
+
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC','RECEPTION','SALES','ACCOUNTANT')")
     @GetMapping("/students")
     public ResponseEntity<StudentStatsResult> getStudentStats(
             @RequestParam(required = false) Integer partnerId, @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(statisticsService.getStudentRegistrationStats(
-                scopeNodeOf(user)));
+                scopeNodeOf(user, partnerId)));
     }
 
     @Operation(summary = "Teacher monthly statistics (check-in rate)")
@@ -54,7 +62,7 @@ public class StatisticsController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(statisticsService.getTeacherMonthlyStats(
-                scopeNodeOf(user), fromDate, toDate));
+                scopeNodeOf(user, partnerId), fromDate, toDate));
     }
 
     // ──────────────────── Partner Admin Endpoints ────────────────────
@@ -69,7 +77,7 @@ public class StatisticsController {
         //   se khien service detect isRoot=false → query zone scope → tra 0
         //   ngay ca khi pool root co teacher/student. Xem getPartnerDashboardKpi
         //   trong StatisticsServiceImpl.
-        Integer effectiveId = scopeNodeOf(user);
+        Integer effectiveId = scopeNodeOf(user, partnerId);
         return ResponseEntity.ok(statisticsService.getPartnerDashboardKpi(effectiveId));
     }
 
@@ -78,7 +86,7 @@ public class StatisticsController {
     public ResponseEntity<StudentDistributionStats> getStudentDistribution(
             @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer effectiveId = scopeNodeOf(user);
+        Integer effectiveId = scopeNodeOf(user, partnerId);
         return ResponseEntity.ok(statisticsService.getStudentDistribution(effectiveId));
     }
 
@@ -121,7 +129,7 @@ public class StatisticsController {
             toDate = LocalDate.now();
 
         return ResponseEntity.ok(statisticsService.getCenterDashboard(
-                scopeNodeOf(user), fromDate, toDate));
+                scopeNodeOf(user, centerId), fromDate, toDate));
     }
 
     // L12 (docs/ROLE_FUNCTION_MAP.md §7): GET /center/revenue đã xoá — tính doanh thu thẳng từ
