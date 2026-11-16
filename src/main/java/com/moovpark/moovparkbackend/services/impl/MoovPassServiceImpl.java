@@ -51,6 +51,7 @@ import java.util.stream.Collectors;
 public class MoovPassServiceImpl implements MoovPassService {
 
     private final MoovPassKeyRepository moovPassKeyRepository;
+    private final StudentRepository studentRepository;
     private final MoovPassScanLogRepository scanLogRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
@@ -258,6 +259,7 @@ public class MoovPassServiceImpl implements MoovPassService {
         long todayCount = scanLogRepository.countByStaffIdAndScannedDate(staffId, today);
         long totalCount = scanLogRepository.countByStaffId(staffId);
 
+        java.util.Map<Integer, String> studentNames = studentNamesOf(logs);
         List<MoovPassResponses.ScanLogDetailDto> logDtos = logs.stream().map(log -> 
             new MoovPassResponses.ScanLogDetailDto(
                     log.getMoovPassKeyId(),
@@ -266,11 +268,22 @@ public class MoovPassServiceImpl implements MoovPassService {
                     log.getStaffId(),
                     log.getPartner() != null ? log.getPartner().getName() : "Unknown Partner",
                     log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : null,
-                    log.getMoovPassKey() != null ? log.getMoovPassKey().getPassType() : null
+                    log.getMoovPassKey() != null ? log.getMoovPassKey().getPassType() : null,
+                    studentNames.get(log.getMoovPassKey() != null ? log.getMoovPassKey().getStudentId() : null)
             )
         ).collect(Collectors.toList());
 
         return new MoovPassResponses.TodayHistoryResponse(todayCount, totalCount, logDtos);
+    }
+
+    /** Tên học viên theo thẻ, tra một lần cho cả danh sách (TC-H-09). */
+    private java.util.Map<Integer, String> studentNamesOf(List<MoovPassScanLog> logs) {
+        java.util.Set<Integer> ids = logs.stream().map(l -> l.getMoovPassKey() == null ? null : l.getMoovPassKey().getStudentId())
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        if (ids.isEmpty()) return java.util.Map.of();
+        java.util.Map<Integer, String> names = new java.util.HashMap<>();
+        studentRepository.findAllById(ids).forEach(st -> names.put(st.getId(), st.getFullName()));
+        return names;
     }
 
     @Override
@@ -295,6 +308,7 @@ public class MoovPassServiceImpl implements MoovPassService {
         long todayCount = scanLogRepository.countByStaffIdAndScannedDate(staffId, today);
         long totalCount = scanLogRepository.countByStaffId(staffId);
 
+        java.util.Map<Integer, String> studentNames = studentNamesOf(logs);
         List<MoovPassResponses.ScanLogDetailDto> logDtos = logs.stream().map(log ->
                 new MoovPassResponses.ScanLogDetailDto(
                         log.getMoovPassKeyId(),
@@ -303,7 +317,8 @@ public class MoovPassServiceImpl implements MoovPassService {
                         log.getStaffId(),
                         log.getPartner() != null ? log.getPartner().getName() : "Unknown Partner",
                         log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : null,
-                        log.getMoovPassKey() != null ? log.getMoovPassKey().getPassType() : null
+                        log.getMoovPassKey() != null ? log.getMoovPassKey().getPassType() : null,
+                        studentNames.get(log.getMoovPassKey() != null ? log.getMoovPassKey().getStudentId() : null)
                 )
         ).collect(Collectors.toList());
 

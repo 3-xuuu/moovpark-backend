@@ -83,7 +83,9 @@ public class MoovPassResponses {
             Integer staffId,
             String partnerName,
             String keyCode,
-            Integer passType
+            Integer passType,
+            /** TC-H-09: tên học viên của thẻ để tra lịch sử theo tên; null nếu thẻ chưa gắn học viên. */
+            String studentName
     ) {}
 
     public record TodayHistoryResponse(
