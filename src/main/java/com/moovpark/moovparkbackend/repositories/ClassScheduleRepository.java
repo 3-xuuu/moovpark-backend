@@ -435,4 +435,28 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         @Param("fromDate") LocalDate fromDate,
                         @Param("toDate") LocalDate toDate);
 
+        /**
+         * Như {@link #findByParentAndPartnerAndDateRange} nhưng theo DANH SÁCH học viên được phép xem — gồm cả con của
+         * người khác mà phụ huynh là người giám hộ phụ (TC-C-02).
+         */
+        @Query("""
+                        SELECT cs FROM ClassSchedule cs
+                        JOIN FETCH cs.classEntity
+                        JOIN FETCH cs.teacher
+                        LEFT JOIN FETCH cs.partner
+                        LEFT JOIN FETCH cs.scheduleLessons
+                        WHERE (cs.partnerId = :partnerId OR cs.partner.parentId = :partnerId)
+                          AND cs.date BETWEEN :fromDate AND :toDate
+                          AND cs.classId IN (
+                              SELECT sc.classId FROM StudentClass sc
+                              WHERE sc.studentId IN :studentIds AND sc.isWithdrawn = false
+                          )
+                        ORDER BY cs.date ASC, cs.startTime ASC
+                        """)
+        List<ClassSchedule> findByStudentIdsAndPartnerAndDateRange(
+                        @Param("studentIds") java.util.Collection<Integer> studentIds,
+                        @Param("partnerId") Integer partnerId,
+                        @Param("fromDate") LocalDate fromDate,
+                        @Param("toDate") LocalDate toDate);
+
 }

@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 public class ScheduleServiceImpl implements ScheduleService {
 
     private final ClassScheduleRepository scheduleRepository;
+    private final com.moovpark.moovparkbackend.services.GuardianAccessService guardianAccess;
     private final ClassScheduleLessonRepository scheduleLessonRepository;
     private final ClassRepository classRepository;
     private final LessonRepository lessonRepository;
@@ -755,8 +756,10 @@ public class ScheduleServiceImpl implements ScheduleService {
         //      do timezone offset. ResolveDateRange handle edge case đó.
         LocalDate[] dates = ResolveDateRange.resolveDateRange(fromDate, toDate);
 
-        List<ClassSchedule> schedules = scheduleRepository.findByParentAndPartnerAndDateRange(
-                parentId, partnerId, dates[0], dates[1]);
+        // TC-C-02: lịch gồm cả lớp của con mà phụ huynh là người giám hộ phụ được quyền xem.
+        List<Integer> viewable = guardianAccess.viewableStudentIds(parentId);
+        List<ClassSchedule> schedules = viewable.isEmpty() ? List.of()
+                : scheduleRepository.findByStudentIdsAndPartnerAndDateRange(viewable, partnerId, dates[0], dates[1]);
 
         return mapBatch(schedules, parentId);
     }

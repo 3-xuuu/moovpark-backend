@@ -31,6 +31,7 @@ public class ParentServiceImpl implements ParentService {
     private final ParentRepository parentRepository;
     private final UserRepository userRepository;
     private final StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.services.GuardianAccessService guardianAccess;
 
     @Override
     @Transactional(readOnly = true)
@@ -71,7 +72,8 @@ public class ParentServiceImpl implements ParentService {
     public List<StudentOfParentDto> listStudentsByParent(Integer parentId) {
         // WHY findByParentId (derived query): đơn giản, ko cần JOIN nặng — mobile
         //      chỉ hiển thị basic info của từng con.
-        return studentRepository.findByParentId(parentId).stream()
+        // TC-C-02: gồm cả con của người khác mà phụ huynh này là người giám hộ phụ được quyền xem.
+        return studentRepository.findAllById(guardianAccess.viewableStudentIds(parentId)).stream()
                 .map(StudentOfParentDto::from)
                 .toList();
     }

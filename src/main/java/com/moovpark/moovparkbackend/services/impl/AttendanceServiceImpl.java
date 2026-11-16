@@ -86,6 +86,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final ClassPeriodRepository classPeriodRepository;
     private final AcademicPeriodRepository academicPeriodRepository;
     private final AttendanceCorrectionRepository correctionRepository;
+    private final com.moovpark.moovparkbackend.services.GuardianAccessService guardianAccess;
 
     /** Q10: giáo viên sửa điểm danh tự do trong ngần này giờ kể từ giờ bắt đầu buổi; 0 = không giới hạn. */
     static final int DEFAULT_EDIT_WINDOW_HOURS = 48;
@@ -712,7 +713,9 @@ public class AttendanceServiceImpl implements AttendanceService {
         var student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
 
-        if (!requestingParentId.equals(student.getParentId())) {
+        // TC-C-02: người giám hộ phụ có quyền VIEW cũng xem được điểm danh của con đó.
+        if (!guardianAccess.has(requestingParentId, student,
+                com.moovpark.moovparkbackend.services.GuardianAccessService.Right.VIEW)) {
             log.warn("Parent {} attempted to read attendance of student {} belonging to parent {}",
                     requestingParentId, studentId, student.getParentId());
             throw new ForbiddenException("You may only view attendance of your own children.");
