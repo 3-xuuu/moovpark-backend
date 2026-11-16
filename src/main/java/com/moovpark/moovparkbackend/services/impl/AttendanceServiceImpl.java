@@ -110,6 +110,27 @@ public class AttendanceServiceImpl implements AttendanceService {
         return records.size();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<Integer, java.util.List<Integer>> missingRoster(
+            java.util.List<com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest> records) {
+        java.util.Map<Integer, java.util.Set<Integer>> submitted = new java.util.LinkedHashMap<>();
+        for (var r : records) {
+            submitted.computeIfAbsent(r.scheduleId(), k -> new java.util.HashSet<>()).add(r.studentId());
+        }
+        java.util.Map<Integer, java.util.List<Integer>> missing = new java.util.LinkedHashMap<>();
+        for (var entry : submitted.entrySet()) {
+            ClassSchedule schedule = scheduleRepository.findById(entry.getKey()).orElse(null);
+            if (schedule == null || schedule.getClassId() == null) continue;
+            java.util.List<Integer> absentFromBatch = studentClassRepository
+                    .findStudentIdsByClassIdAndStatusIn(schedule.getClassId(),
+                            java.util.List.of(com.moovpark.moovparkbackend.models.enums.EnrollmentStatus.ACTIVE))
+                    .stream().filter(id -> !entry.getValue().contains(id)).sorted().toList();
+            if (!absentFromBatch.isEmpty()) missing.put(entry.getKey(), absentFromBatch);
+        }
+        return missing;
+    }
+
     @Transactional
     public Attendance recordAttendance(Integer scheduleId, Integer studentId, Integer teacherId,
                                        String status, String note) {

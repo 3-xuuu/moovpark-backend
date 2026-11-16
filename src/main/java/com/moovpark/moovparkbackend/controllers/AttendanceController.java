@@ -85,7 +85,16 @@ public class AttendanceController {
                                                   @AuthenticationPrincipal User user) {
         Integer teacherId = requireTeacher(user, null);
         int saved = attendanceService.recordAttendanceBatch(teacherId, request.records());
-        return ResponseEntity.ok(Map.of("success", true, "saved", saved));
+        // TC-B-12: roster thiếu học viên không chặn (giáo viên có thể điểm danh dần) nhưng phải được báo.
+        var missing = attendanceService.missingRoster(request.records());
+        if (missing == null || missing.isEmpty()) {
+            return ResponseEntity.ok(Map.of("success", true, "saved", saved));
+        }
+        var warnings = missing.entrySet().stream()
+                .<Map<String, Object>>map(e -> Map.of("code", "ROSTER_INCOMPLETE", "scheduleId", e.getKey(),
+                        "missingStudentIds", e.getValue()))
+                .toList();
+        return ResponseEntity.ok(Map.of("success", true, "saved", saved, "warnings", warnings));
     }
 
     /**

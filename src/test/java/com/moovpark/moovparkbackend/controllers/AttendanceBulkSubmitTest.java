@@ -85,4 +85,20 @@ class AttendanceBulkSubmitTest {
                 new AttendanceRequest(1, 10, "PRESENT", null))), user)).isInstanceOf(ForbiddenException.class);
         verifyNoInteractions(attendanceService);
     }
+
+    @Test
+    @DisplayName("Roster thiếu học viên: vẫn lưu nhưng trả warnings ROSTER_INCOMPLETE kèm danh sách thiếu (TC-B-12)")
+    void warnsWhenTheRosterIsIncomplete() {
+        var records = List.of(new AttendanceRequest(1, 10, "PRESENT", null));
+        when(attendanceService.recordAttendanceBatch(42, records)).thenReturn(1);
+        when(attendanceService.missingRoster(records)).thenReturn(Map.of(1, List.of(11, 12)));
+
+        var res = controller.submitAttendanceBulk(new AttendanceBulkRequest(records), user);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> body = (Map<String, Object>) res.getBody();
+        assertThat(body).containsEntry("saved", 1);
+        assertThat(body.get("warnings")).isEqualTo(List.of(
+                Map.of("code", "ROSTER_INCOMPLETE", "scheduleId", 1, "missingStudentIds", List.of(11, 12))));
+    }
 }

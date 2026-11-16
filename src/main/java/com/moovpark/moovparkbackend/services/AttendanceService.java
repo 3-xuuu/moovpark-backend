@@ -20,6 +20,13 @@ public interface AttendanceService {
     int recordAttendanceBatch(Integer teacherId,
             java.util.List<com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest> records);
 
+    /**
+     * Học viên đang học của lớp mà lô điểm danh KHÔNG có dòng nào (scheduleId → studentIds). Chỉ để cảnh báo giáo viên
+     * (TC-B-12): lô vẫn được lưu, không chặn. Rỗng = roster đủ.
+     */
+    java.util.Map<Integer, java.util.List<Integer>> missingRoster(
+            java.util.List<com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest> records);
+
     Attendance recordAttendance(Integer scheduleId, Integer studentId, Integer teacherId,
                                 String status, String note);
 
