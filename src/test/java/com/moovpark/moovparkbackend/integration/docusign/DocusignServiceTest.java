@@ -1,8 +1,17 @@
 package com.moovpark.moovparkbackend.integration.docusign;
 
+import com.moovpark.moovparkbackend.models.Investment;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -38,5 +47,31 @@ class DocusignServiceTest {
         List<Map<String, Object>> dateTabs = (List<Map<String, Object>>) tabs.get("dateSignedTabs");
         assertEquals("281", dateTabs.get(0).get("yPosition"));
         assertEquals("dd/MM/yyyy", dateTabs.get(0).get("dateFormat"));
+    }
+
+    @Test
+    void downloadMapsUpstreamFailureToBadGatewayNotInternalError() throws Exception {
+        DocusignService service = new DocusignService(null, null, null, null, null);
+        KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
+        gen.initialize(2048);
+        KeyPair pair = gen.generateKeyPair();
+        String pem = "-----BEGIN PRIVATE KEY-----\n"
+                + Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(pair.getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----";
+        ReflectionTestUtils.setField(service, "enabled", true);
+        for (String f : new String[]{"integrationKey", "userId", "accountId", "moovparkSignerName",
+                "moovparkSignerEmail", "webhookUrl", "webhookHmacSecret"}) {
+            ReflectionTestUtils.setField(service, f, "x");
+        }
+        ReflectionTestUtils.setField(service, "privateKeyPem", pem);
+        ReflectionTestUtils.setField(service, "oauthHost", "docusign.invalid");
+        ReflectionTestUtils.setField(service, "apiBaseUrl", "https://docusign.invalid/restapi");
+        ReflectionTestUtils.setField(service, "http", RestClient.builder()
+                .requestFactory((uri, method) -> { throw new IOException("upstream down"); }).build());
+        Investment investment = new Investment();
+        investment.setDocusignEnvelopeId("env-1");
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.download(investment));
+        assertEquals(HttpStatus.BAD_GATEWAY, ex.getStatusCode());
     }
 }

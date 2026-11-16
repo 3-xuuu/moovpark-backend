@@ -65,7 +65,7 @@ public class ReportRequests {
             // Ảnh minh hoạ (mascot)
             String illustration1Url,
             String illustration2Url,
-            List<SectionInput> sections
+            List<@Valid SectionInput> sections
     ) {}
 
     public record SectionInput(
@@ -73,7 +73,7 @@ public class ReportRequests {
             /** Canonical skill key; null cho section chưa map. */
             String skillKey,
             Integer sortOrder,
-            List<CriterionInput> criteria
+            List<@Valid CriterionInput> criteria
     ) {}
 
     public record CriterionInput(

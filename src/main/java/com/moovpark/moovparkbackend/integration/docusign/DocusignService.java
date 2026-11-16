@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -91,8 +92,14 @@ public class DocusignService {
     public byte[] download(Investment i) {
         requireConfigured();
         if (i.getDocusignEnvelopeId() == null) throw new IllegalStateException("DocuSign envelope has not been created");
-        return http.get().uri(api("/envelopes/" + i.getDocusignEnvelopeId() + "/documents/combined"))
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()).retrieve().body(byte[].class);
+        try {
+            return http.get().uri(api("/envelopes/" + i.getDocusignEnvelopeId() + "/documents/combined"))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()).retrieve().body(byte[].class);
+        } catch (RuntimeException e) {
+            // DocuSign từ chối hoặc không phản hồi: lỗi của dịch vụ ngoài, không phải lỗi nội bộ → 502, không phải 500.
+            log.warn("Could not download DocuSign envelope {}: {}", i.getDocusignEnvelopeId(), e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "DocuSign document is not available");
+        }
     }
 
     @Transactional
