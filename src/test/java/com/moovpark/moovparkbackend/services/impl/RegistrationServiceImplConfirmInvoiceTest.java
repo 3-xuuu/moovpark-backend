@@ -562,6 +562,20 @@ class RegistrationServiceImplConfirmInvoiceTest {
         verifyNoInteractions(revenueLedgerService);
     }
 
+    @Test
+    void paidCashRegistrationMustUseExitInsteadOfSilentRevenueReversal() {
+        // TC-E-02: huỷ đăng ký đã thu tiền không được đảo doanh thu âm thầm khi charge vẫn PAID, hoá đơn vẫn CONFIRMED.
+        var registration=paidRegistration();registration.setStatus(RegistrationStatus.CONFIRMED);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        when(invoiceRepository.findByRegistrationRequestId(1)).thenReturn(List.of(Invoice.builder()
+                .status(com.moovpark.moovparkbackend.models.enums.InvoiceStatus.CONFIRMED)
+                .paymentMethod(InvoicePaymentMethod.CASH).amount(new BigDecimal("400000")).build()));
+        assertThatThrownBy(() -> service.cancelConfirmed(1,10,"changed mind")).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("withdrawal");
+        assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
+        verifyNoInteractions(moovPassKeyService,revenueLedgerService);
+    }
+
     // ── P4.5: đơn vị nhà của học viên lấy theo lớp đầu tiên được xác nhận ──
 
     private Student confirmWithClassAt(Partner classNode, Partner root, Integer existingBranch) {

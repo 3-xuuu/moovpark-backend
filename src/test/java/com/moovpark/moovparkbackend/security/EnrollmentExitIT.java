@@ -229,11 +229,13 @@ class EnrollmentExitIT extends RoleAuditTestSupport {
         assertThat(ledgerSum(started.root(), "REGISTRATION_REVERSAL")).isZero();
 
         Enrolled fresh = enrolled("ExitGuardFresh", 10, 0, "1000000", null);
-        MvcResult allowed = mockMvc.perform(MockMvcRequestBuilders.patch("/api/partner/registrations/"
+        // TC-E-02 (quyết định 2026-11-16): đã thu tiền thật thì kể cả chưa học buổi nào cũng không đảo doanh thu âm thầm
+        // — phải đi đường rút lớp để chọn hoàn tiền hoặc credit.
+        MvcResult stillBlocked = mockMvc.perform(MockMvcRequestBuilders.patch("/api/partner/registrations/"
                         + fresh.registration().getId() + "/cancel").param("reason", "entered by mistake")
                 .header("Authorization", bearer(ownerUserOf(fresh.root())))).andReturn();
-        assertThat(allowed.getResponse().getStatus()).as(body(allowed)).isEqualTo(200);
-        assertThat(ledgerSum(fresh.root(), "REGISTRATION_REVERSAL")).isEqualByComparingTo("-1000000");
+        assertThat(stillBlocked.getResponse().getStatus()).as(body(stillBlocked)).isBetween(400, 409);
+        assertThat(ledgerSum(fresh.root(), "REGISTRATION_REVERSAL")).isZero();
     }
 
     @Test

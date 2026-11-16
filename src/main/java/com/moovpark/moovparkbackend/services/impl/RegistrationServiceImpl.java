@@ -761,6 +761,14 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                         requestId,InvoiceStatus.CONFIRMED)) {
             throw new BusinessException("TUITION_CREDIT_EXIT_REQUIRED","Use enrollment withdrawal to return this tuition credit to its ledger.");
         }
+        // TC-E-02: đã thu tiền thật (hoá đơn CONFIRMED có số tiền > 0) thì không đảo doanh thu âm thầm — charge vẫn PAID,
+        // hoá đơn vẫn CONFIRMED, không có bản ghi hoàn tiền/credit. Bắt đi luồng rút lớp để chọn REFUND hoặc CREDIT.
+        if (reverseRevenue && invoiceRepository.findByRegistrationRequestId(requestId).stream()
+                .anyMatch(i -> i.getStatus()==InvoiceStatus.CONFIRMED && i.getAmount()!=null
+                        && i.getAmount().signum()>0)) {
+            throw new BusinessException("PAID_REGISTRATION_EXIT_REQUIRED",
+                    "This registration is already paid. Use enrollment withdrawal to refund it or turn it into credit.");
+        }
         request.cancelAfterConfirmed(reason); // Rich Domain: guard CONFIRMED
         registrationRepository.save(request);
 
