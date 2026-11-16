@@ -9,7 +9,19 @@ package com.moovpark.moovparkbackend.exceptions;
  * không đi qua filter chain của Security nên sẽ rơi vào handler chung → 500.</p>
  */
 public class ForbiddenException extends RuntimeException {
+    private final String errorCode;
+
     public ForbiddenException(String message) {
+        this(null, message);
+    }
+
+    /** {@code errorCode}: mã máy đọc (vd ATTENDANCE_WINDOW_CLOSED) để client phân biệt các lý do bị từ chối. */
+    public ForbiddenException(String errorCode, String message) {
         super(message);
+        this.errorCode = errorCode;
+    }
+
+    public String getErrorCode() {
+        return errorCode;
     }
 }

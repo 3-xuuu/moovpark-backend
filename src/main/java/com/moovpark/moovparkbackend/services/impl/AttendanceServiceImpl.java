@@ -622,7 +622,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         LocalDateTime start = LocalDateTime.of(schedule.getDate(),
                 schedule.getStartTime() == null ? LocalTime.MIDNIGHT : schedule.getStartTime());
         if (windowHours > 0 && clock.now(node).isAfter(start.plusHours(windowHours))) {
-            throw new BusinessException("ATTENDANCE_WINDOW_CLOSED",
+            // TC-B-15: quá cửa sổ sửa tự do là thiếu QUYỀN của giáo viên (403), không phải dữ liệu sai (400).
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException("ATTENDANCE_WINDOW_CLOSED",
                     "The attendance of this session can no longer be edited by the teacher; ask the academic office.");
         }
     }

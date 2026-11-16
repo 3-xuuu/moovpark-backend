@@ -98,6 +98,9 @@ public class GlobalExceptionHandler {
         problemDetail.setType(URI.create("https://moovpark.com/errors/forbidden"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", ex.getMessage());
+        if (ex.getErrorCode() != null) {
+            problemDetail.setProperty("errorCode", ex.getErrorCode());
+        }
         return problemDetail;
     }
 

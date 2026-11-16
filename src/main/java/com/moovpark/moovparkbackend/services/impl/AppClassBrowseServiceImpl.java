@@ -115,6 +115,14 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
                 .toList();
     }
 
+    /** Vị trí 1-based của đơn trong hàng chờ đã sắp theo thứ tự mời (đến trước ra trước); null nếu không còn trong hàng. */
+    static Integer waitlistPosition(List<RegistrationRequest> queue, Integer registrationId) {
+        for (int i = 0; i < queue.size(); i++) {
+            if (java.util.Objects.equals(queue.get(i).getId(), registrationId)) return i + 1;
+        }
+        return null;
+    }
+
     private OpenClass toOpenClass(ClassEntity c, List<ClassTuitionPlan> plans, long enrolled, long held,
                                   RegistrationRequest live, LocalDateTime now) {
         boolean full = c.getCapacity() != null && c.getCapacity() > 0 && enrolled + held >= c.getCapacity();
@@ -132,7 +140,11 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
                 live == null ? null : live.getId(),
                 live == null ? null : live.getStatus().name(),
                 live != null && live.hasLiveOffer(now) ? live.getWaitlistOfferExpiresAt() : null,
-                live != null && live.isPaid() ? live.getHoldExpiresAt() : null);
+                live != null && live.isPaid() ? live.getHoldExpiresAt() : null,
+                live != null && live.getStatus() == com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED
+                        && !live.hasLiveOffer(now)
+                        ? waitlistPosition(registrationRepository.findQueuedByClassId(c.getId()), live.getId())
+                        : null);
     }
 
     /**

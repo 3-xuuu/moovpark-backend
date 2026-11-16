@@ -82,6 +82,8 @@ class AttendanceGovernanceIT extends RoleAuditTestSupport {
             action.run();
         } catch (BusinessException ex) {
             return ex.getErrorCode();
+        } catch (com.moovpark.moovparkbackend.exceptions.ForbiddenException ex) {
+            return ex.getErrorCode();
         }
         return null;
     }
