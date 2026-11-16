@@ -108,13 +108,20 @@ public class ScheduleServiceImpl implements ScheduleService {
         return false;
     }
 
+    /** Phòng mặc định của lớp, null nếu lớp chưa chỉ định phòng. */
+    private String roomOfClass(Integer classId) {
+        return classId == null ? null : classRepository.findById(classId).map(ClassEntity::getRoom).orElse(null);
+    }
+
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
                                 LocalDate date, LocalTime startTime, LocalTime endTime) {
         return scheduleRepository.existsConflict(
                 teacherId, classId, date, startTime, endTime, ScheduleStatus.SCHEDULED)
                 // TC-B-03: học viên đang học ở cả hai lớp không thể ngồi hai buổi trùng giờ.
-                || scheduleRepository.existsStudentConflict(classId, date, startTime, endTime, null);
+                || scheduleRepository.existsStudentConflict(classId, date, startTime, endTime, null)
+                // TC-B-03: hai lớp dùng chung một phòng không có buổi trùng giờ.
+                || scheduleRepository.existsRoomConflict(roomOfClass(classId), date, startTime, endTime, null);
     }
 
     @Override
@@ -140,6 +147,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .date(date)
                 .startTime(startTime)
                 .endTime(endTime)
+                .room(roomOfClass(classId))
                 .status(ScheduleStatus.SCHEDULED)
                 .build();
 
@@ -227,6 +235,8 @@ public class ScheduleServiceImpl implements ScheduleService {
         if (scheduleRepository.existsConflictExclude(
                 schedule.getId(), newTeacherId, schedule.getClassId(), newDate, newStartTime, newEndTime, ScheduleStatus.SCHEDULED)
                 || scheduleRepository.existsStudentConflict(schedule.getClassId(), newDate, newStartTime, newEndTime,
+                        schedule.getId())
+                || scheduleRepository.existsRoomConflict(schedule.getRoom(), newDate, newStartTime, newEndTime,
                         schedule.getId())) {
             throw new IllegalStateException("Schedule conflict detected for the updated time/teacher!");
         }
@@ -373,6 +383,13 @@ public class ScheduleServiceImpl implements ScheduleService {
                             .formatted(currentDate, item.startTime()));
                 }
 
+                // TC-B-03: tạo lịch tuần cũng phải tránh học viên học hai lớp trùng giờ và trùng phòng.
+                String slotRoom = roomOfClass(item.classId());
+                if (scheduleRepository.existsStudentConflict(item.classId(), currentDate, item.startTime(), item.endTime(), null)
+                        || scheduleRepository.existsRoomConflict(slotRoom, currentDate, item.startTime(), item.endTime(), null)) {
+                    throw new IllegalStateException("Schedule conflict detected on %s at %s - %s. A student or the room is already booked at this time."
+                            .formatted(currentDate, item.startTime(), item.endTime()));
+                }
                 ClassSchedule schedule = ClassSchedule.builder()
                         .teacherId(itemTeacherId)
                         .classId(item.classId())
@@ -381,6 +398,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                         .date(currentDate)
                         .startTime(item.startTime())
                         .endTime(item.endTime())
+                        .room(slotRoom)
                         .status(ScheduleStatus.SCHEDULED)
                         .build();
 

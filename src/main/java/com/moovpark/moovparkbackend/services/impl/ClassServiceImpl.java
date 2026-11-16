@@ -159,6 +159,7 @@ public class ClassServiceImpl implements ClassService {
                 .startDate(request.startDate())
                 .endDate(request.endDate())
                 .classMode(request.classMode() != null ? request.classMode() : ClassMode.COHORT)
+                .room(blankToNull(request.room()))
                 .build();
 
         var saved = classRepository.save(clazz);
@@ -190,6 +191,7 @@ public class ClassServiceImpl implements ClassService {
         clazz.setStartDate(request.startDate());
         clazz.setEndDate(request.endDate());
         if (request.classMode() != null) clazz.setClassMode(request.classMode());
+        if (request.room() != null) clazz.setRoom(blankToNull(request.room()));
 
         var saved = classRepository.save(clazz);
         academicCalendarService.syncClassPeriod(saved);
@@ -320,7 +322,12 @@ public class ClassServiceImpl implements ClassService {
                 c.getEndDate(),
                 c.getClassMode(),
                 c.isAllowTrial(),
-                c.getCancellationStartedAt()
+                c.getCancellationStartedAt(),
+                c.getRoom()
         );
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

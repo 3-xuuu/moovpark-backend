@@ -37,7 +37,9 @@ public class ClassResponse {
             ClassMode classMode,
             /** Lớp nhận học thử (V58). */
             boolean allowTrial,
-            LocalDateTime cancellationStartedAt
+            LocalDateTime cancellationStartedAt,
+            /** Phòng học mặc định của lớp (V160); null nếu chưa chỉ định. */
+            String room
     ) {}
 
     /** Chi tiết lớp — kèm danh sách students. */

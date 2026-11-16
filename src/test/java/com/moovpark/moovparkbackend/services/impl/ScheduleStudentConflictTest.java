@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,6 +14,7 @@ import org.mockito.quality.Strictness;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,6 +28,7 @@ import static org.mockito.Mockito.when;
 class ScheduleStudentConflictTest {
 
     @Mock ClassScheduleRepository scheduleRepository;
+    @Mock ClassRepository classRepository;
     @InjectMocks ScheduleServiceImpl service;
 
     private static final LocalDate DAY = LocalDate.of(2026, 11, 16);
@@ -50,5 +54,26 @@ class ScheduleStudentConflictTest {
         doCallRealMethod().when(scheduleRepository).existsStudentConflict(any(), any(), any(), any(), any());
         when(scheduleRepository.countStudentOverlap(67, DAY, FROM, TO, 0, ScheduleStatus.SCHEDULED)).thenReturn(1L);
         assertTrue(scheduleRepository.existsStudentConflict(67, DAY, FROM, TO, null));
+    }
+
+    /** TC-B-03: hai lớp dùng chung một phòng không được có buổi trùng giờ. */
+    @Test
+    void sameRoomAtTheSameTimeIsAConflict() {
+        ClassEntity c = new ClassEntity();
+        c.setRoom("P101");
+        when(classRepository.findById(67)).thenReturn(Optional.of(c));
+        when(scheduleRepository.existsConflict(any(), any(), any(), any(), any(), any())).thenReturn(false);
+        when(scheduleRepository.existsStudentConflict(any(), any(), any(), any(), any())).thenReturn(false);
+        when(scheduleRepository.existsRoomConflict("P101", DAY, FROM, TO, null)).thenReturn(true);
+        assertTrue(service.hasConflict(106, 67, DAY, FROM, TO));
+    }
+
+    @Test
+    void classWithoutARoomNeverRaisesARoomConflict() {
+        ClassEntity c = new ClassEntity();
+        when(classRepository.findById(67)).thenReturn(Optional.of(c));
+        when(scheduleRepository.existsConflict(any(), any(), any(), any(), any(), any())).thenReturn(false);
+        when(scheduleRepository.existsStudentConflict(any(), any(), any(), any(), any())).thenReturn(false);
+        assertFalse(service.hasConflict(106, 67, DAY, FROM, TO));
     }
 }

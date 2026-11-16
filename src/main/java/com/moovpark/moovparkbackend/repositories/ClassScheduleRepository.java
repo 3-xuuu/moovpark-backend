@@ -91,6 +91,24 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                 ScheduleStatus.SCHEDULED) > 0;
     }
 
+    /** TC-B-03: số buổi SCHEDULED dùng cùng phòng (không phân biệt hoa thường) và trùng giờ. */
+    @Query("""
+            SELECT COUNT(cs) FROM ClassSchedule cs
+            WHERE cs.date = :date AND cs.status = :status AND cs.room IS NOT NULL
+              AND LOWER(cs.room) = LOWER(:room) AND cs.id <> :excludeId
+              AND cs.startTime < :endTime AND cs.endTime > :startTime
+            """)
+    long countRoomOverlap(@Param("room") String room, @Param("date") LocalDate date,
+                          @Param("startTime") LocalTime startTime, @Param("endTime") LocalTime endTime,
+                          @Param("excludeId") Integer excludeId, @Param("status") ScheduleStatus status);
+
+    default boolean existsRoomConflict(String room, LocalDate date, LocalTime startTime, LocalTime endTime,
+                                       Integer excludeId) {
+        if (room == null || room.isBlank() || date == null || startTime == null || endTime == null) return false;
+        return countRoomOverlap(room, date, startTime, endTime, excludeId == null ? 0 : excludeId,
+                ScheduleStatus.SCHEDULED) > 0;
+    }
+
     default boolean existsConflict(Integer teacherId, Integer classId, LocalDate date, 
                                   LocalTime startTime, LocalTime endTime, ScheduleStatus status) {
         return existsConflictCount(teacherId, classId, date, startTime, endTime, status.name()) > 0;

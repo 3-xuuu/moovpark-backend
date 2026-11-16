@@ -12,7 +12,7 @@ class ClassCreateRequestValidationTest {
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     private ClassCreateRequest withCapacity(Integer capacity) {
-        return new ClassCreateRequest("Lop A", null, capacity, null, null, null, null, null, null);
+        return new ClassCreateRequest("Lop A", null, capacity, null, null, null, null, null, null, null);
     }
 
     /** TC-B-02: sĩ số 0 hoặc âm không hợp lệ. */

@@ -22,5 +22,7 @@ public record ClassCreateRequest(
         /** Bế giảng dự kiến. Optional; nếu có cùng startDate thì không được trước startDate. */
         LocalDate endDate,
         /** COHORT (mặc định) hoặc ROLLING. Null → giữ giá trị hiện tại khi sửa, COHORT khi tạo. */
-        ClassMode classMode
+        ClassMode classMode,
+        /** Phòng học mặc định (tối đa 80 ký tự). Null = giữ nguyên khi sửa; chuỗi rỗng = bỏ phòng. */
+        @jakarta.validation.constraints.Size(max = 80) String room
 ) {}

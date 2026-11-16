@@ -53,6 +53,10 @@ public class ClassSchedule extends BaseEntity {
     @JdbcTypeCode(Types.TIME)
     private LocalTime endTime;
 
+    /** Bản chụp phòng của lớp lúc xếp lịch (V160), dùng kiểm trùng phòng. Null = không dùng phòng. */
+    @Column(name = "room", length = 80)
+    private String room;
+
     /** Scheduled / Completed / Cancelled */
     @Enumerated(EnumType.STRING)
     private ScheduleStatus status;

@@ -41,6 +41,10 @@ public class ClassEntity extends BaseEntity {
     @Column(name = "number_of_sessions")
     private Integer numberOfSessions;
 
+    /** Phòng học mặc định của lớp (V160); buổi mới xếp lịch lấy bản chụp phòng này. Null = chưa chỉ định phòng. */
+    @Column(name = "room", length = 80)
+    private String room;
+
     @Column(name = "teacher_id")
     private Integer teacherId;
 
