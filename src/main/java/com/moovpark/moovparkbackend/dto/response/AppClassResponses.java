@@ -47,7 +47,7 @@ public class AppClassResponses {
             /** Hạn giữ chỗ chờ tiền khi đơn ở PAID; null nếu không hết hạn. */
             java.time.LocalDateTime holdExpiresAt,
             /** TC-B-08: vị trí trong hàng chờ (1 = người kế tiếp được mời) khi đơn WAITLISTED chưa có lời mời; null nếu không. */
-            Integer waitlistPosition
+            Integer position
     ) {}
 
     /**

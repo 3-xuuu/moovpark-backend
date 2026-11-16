@@ -21,5 +21,7 @@ public record TuitionChargeForParentResponse(
         BigDecimal totalAmount,
         String currencyCode,
         LocalDate dueDate,
-        TuitionChargeStatus status
+        TuitionChargeStatus status,
+        /** TC-C-09: trạng thái link thanh toán gần nhất (PENDING/PAID/FAILED/CANCELLED); null nếu chưa từng tạo link. */
+        String lastPaymentStatus
 ) {}

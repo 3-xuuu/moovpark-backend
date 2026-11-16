@@ -46,6 +46,25 @@ public class TuitionPaymentApplyDispatcher {
         log.info("Registered tuition payment appliers: {}", appliers.keySet());
     }
 
+    /**
+     * Cổng báo giao dịch LỖI (IPN FAILED): đóng intent PENDING thành FAILED để app hiện "thanh toán thất bại" và cho
+     * thử lại (TC-C-09). Chỉ đụng intent còn PENDING — PAID/CANCELLED giữ nguyên, nên IPN lỗi đến muộn không ghi đè
+     * giao dịch đã thành công. Nuốt mọi lỗi: webhook phải luôn trả 200.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public void markFailed(Long intentId) {
+        try {
+            intentRepository.findById(intentId)
+                    .filter(i -> i.getStatus() == com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus.PENDING)
+                    .ifPresent(i -> {
+                        i.setStatus(com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus.FAILED);
+                        intentRepository.save(i);
+                    });
+        } catch (RuntimeException ex) {
+            log.error("TuitionPaymentApplyDispatcher: không đánh dấu FAILED được intent={}: {}", intentId, ex.getMessage(), ex);
+        }
+    }
+
     public boolean apply(Long intentId, long paidAmount, String transactionId, String provider) {
         TuitionPaymentSourceType sourceType = intentRepository.findById(intentId)
                 .map(TuitionPaymentIntent::getSourceType)

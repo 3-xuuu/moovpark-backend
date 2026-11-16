@@ -194,6 +194,7 @@ public class CollectionHubServiceImpl implements CollectionHubService {
             String st = switch (i.getStatus()) {
                 case PAID -> "SUCCEEDED";
                 case CANCELLED -> "CANCELLED";
+                case FAILED -> "FAILED";
                 case PENDING -> i.getExpiresAt() != null && i.getExpiresAt().isBefore(now) ? "EXPIRED" : "PENDING";
             };
             rows.add(new TransactionItem("ONLINE", i.getId(), i.getSourceType().name(), i.getSourceRefId(),

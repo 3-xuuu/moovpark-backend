@@ -650,6 +650,30 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         return new TuitionChargeForParentResponse(
                 charge.getId(), charge.getStudentId(), studentName, charge.getClassNameSnapshot(),
                 charge.getPlanNameSnapshot(), charge.getTotalAmount(), charge.getCurrencyCode(),
-                charge.getDueDate(), charge.getStatus());
+                charge.getDueDate(), charge.getStatus(), lastPaymentStatus(charge));
+    }
+
+    private String lastPaymentStatus(TuitionCharge charge) {
+        return tuitionPaymentIntentRepository
+                .findFirstBySourceTypeAndSourceRefIdOrderByCreatedAtDesc(
+                        com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType.TUITION_CHARGE, charge.getId())
+                .map(i -> i.getStatus().name()).orElse(null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Integer paidInvoiceIdForParent(Integer chargeId, Integer parentId) {
+        TuitionCharge charge = findOwnedCharge(chargeId, parentId);
+        if (charge.getStatus() != TuitionChargeStatus.PAID || charge.getInvoiceId() == null) {
+            throw new BusinessException("No receipt yet: this charge has not been paid.");
+        }
+        return charge.getInvoiceId();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TuitionChargeForParentResponse> listPaidForParent(Integer parentId) {
+        return tuitionChargeRepository.findByParentIdAndStatusOrderByCreatedAtDesc(parentId, TuitionChargeStatus.PAID)
+                .stream().map(this::toResponse).toList();
     }
 }

@@ -36,6 +36,17 @@ public interface TuitionChargeService {
     /** Khoản DUE của các con thuộc 1 phụ huynh — màn "Học phí" trên app. */
     List<TuitionChargeForParentResponse> listDueForParent(Integer parentId);
 
+    /** Các khoản đã trả của phụ huynh (mới nhất trước) — để app tải biên lai. */
+    List<TuitionChargeForParentResponse> listPaidForParent(Integer parentId);
+
+    /**
+     * Id hoá đơn của khoản ĐÃ TRẢ thuộc phụ huynh này (TC-C-09).
+     *
+     * @throws com.moovpark.moovparkbackend.exceptions.BusinessException khoản chưa trả
+     * @throws com.moovpark.moovparkbackend.exceptions.ForbiddenException khoản ngoài phạm vi người gọi
+     */
+    Integer paidInvoiceIdForParent(Integer chargeId, Integer parentId);
+
     /** 1 khoản bất kỳ (mọi trạng thái) — app poll sau khi mở checkoutUrl. */
     TuitionChargeForParentResponse getForParent(Integer chargeId, Integer parentId);
 

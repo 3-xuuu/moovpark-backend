@@ -49,6 +49,7 @@ public class PartnerInvoiceController {
     private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
     private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
     private final CallerContextService callerContextService;
+    private final com.moovpark.moovparkbackend.services.InvoicePdfService invoicePdfService;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
     private final com.moovpark.moovparkbackend.repositories.GuestOrderRepository guestOrderRepository;
     private final com.moovpark.moovparkbackend.repositories.EventRegistrationRepository eventRegistrationRepository;
@@ -130,6 +131,24 @@ public class PartnerInvoiceController {
     }
 
     /** Tenant accountant/owner marks the result after issuing on the e-invoice provider. */
+    /** TC-H-03: tải PDF chứng từ thu tiền của một hoá đơn trong phạm vi tenant của người gọi. */
+    @Operation(summary = "Download the payment receipt PDF of an invoice")
+    @GetMapping(value = "/{invoiceId}/pdf", produces = org.springframework.http.MediaType.APPLICATION_PDF_VALUE)
+    @Transactional(readOnly = true)
+    public ResponseEntity<byte[]> pdf(@AuthenticationPrincipal User user, @PathVariable Integer invoiceId) {
+        Invoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
+        var ctx = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(ctx, invoice.getPartnerId())) {
+            throw new ForbiddenException("Invoice is outside your tenant scope.");
+        }
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment().filename("invoice-" + invoiceId + ".pdf").build().toString())
+                .body(invoicePdfService.render(invoice));
+    }
+
     @PatchMapping("/{invoiceId}/einvoice")
     @Transactional
     public ResponseEntity<PartnerInvoiceItem> updateEinvoiceStatus(

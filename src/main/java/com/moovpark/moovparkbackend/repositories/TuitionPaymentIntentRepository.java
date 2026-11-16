@@ -88,6 +88,10 @@ public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPay
             TuitionPaymentSourceType sourceType, java.util.Collection<Integer> sourceRefIds,
             com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus status, java.time.LocalDateTime since);
 
+    /** Intent mới nhất của một nguồn — app hiện kết cục lần trả gần nhất (đang chờ / thất bại / đã huỷ). */
+    Optional<TuitionPaymentIntent> findFirstBySourceTypeAndSourceRefIdOrderByCreatedAtDesc(
+            TuitionPaymentSourceType sourceType, Integer sourceRefId);
+
     /**
      * Dedupe (Pha 2): intent PENDING còn "dùng được" của 1 nguồn cụ thể — PH
      * tự bấm trả nhiều lần không tạo link mới liên tục (mỗi lần tạo link mới

@@ -31,6 +31,8 @@ public class AppTuitionChargeController {
 
     private final TuitionChargeService tuitionChargeService;
     private final AppIdentityGuard identityGuard;
+    private final com.moovpark.moovparkbackend.repositories.InvoiceRepository invoiceRepository;
+    private final com.moovpark.moovparkbackend.services.InvoicePdfService invoicePdfService;
 
     @Operation(summary = "Khoản học phí đang chờ trả của tất cả con (parent tự khởi tạo được)")
     @GetMapping("/for-parent")
@@ -39,6 +41,32 @@ public class AppTuitionChargeController {
             @RequestParam Integer parentId, @AuthenticationPrincipal User user) {
         var parent = identityGuard.requireParent(user, parentId);
         return ResponseEntity.ok(tuitionChargeService.listDueForParent(parent.getId()));
+    }
+
+    @Operation(summary = "Các khoản học phí đã trả của tất cả con (để tải biên lai)")
+    @GetMapping("/paid-for-parent")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<List<TuitionChargeForParentResponse>> listPaidForParent(
+            @RequestParam Integer parentId, @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(tuitionChargeService.listPaidForParent(parent.getId()));
+    }
+
+    @Operation(summary = "Tải biên lai PDF của khoản đã trả (TC-C-09)")
+    @GetMapping(value = "/{id}/receipt.pdf", produces = org.springframework.http.MediaType.APPLICATION_PDF_VALUE)
+    @PreAuthorize("hasRole('PARENT')")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ResponseEntity<byte[]> receiptPdf(@PathVariable Integer id, @RequestParam Integer parentId,
+                                             @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        Integer invoiceId = tuitionChargeService.paidInvoiceIdForParent(id, parent.getId());
+        var invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Receipt not found"));
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment().filename("receipt-" + id + ".pdf").build().toString())
+                .body(invoicePdfService.render(invoice));
     }
 
     @Operation(summary = "Trạng thái 1 khoản — app poll sau khi mở checkoutUrl (webhook mới là xác nhận thật)")

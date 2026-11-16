@@ -181,6 +181,7 @@ public class TuitionPaymentProviderController {
                 partnerId, result.outcome(), result.orderId(), result.paidAmount());
 
         boolean applied = result.isSuccess() && applyToSource(result, "PAYOS");
+        markFailedIfRejected(result);
 
         auditLogger.logIpnInbound("PAYOS", result.orderId(), extractClientIp(httpRequest), true,
                 Map.of("partnerId", String.valueOf(partnerId),
@@ -233,6 +234,7 @@ public class TuitionPaymentProviderController {
         }
 
         boolean applied = result.isSuccess() && applyToSource(result, "VNPAY");
+        markFailedIfRejected(result);
 
         // WHY "00" cho cả CANCELLED/FAILED? Xem javadoc: RspCode nói về việc NHẬN IPN,
         // không phải kết cục giao dịch. Chỉ chữ ký sai mới là "97".
@@ -297,6 +299,7 @@ public class TuitionPaymentProviderController {
                 partnerId, result.outcome(), result.orderId(), result.paidAmount());
 
         boolean applied = result.isSuccess() && applyToSource(result, "STRIPE");
+        markFailedIfRejected(result);
 
         auditLogger.logIpnInbound("STRIPE_TUITION", result.orderId(), clientIp, true,
                 Map.of("partnerId", String.valueOf(partnerId),
@@ -319,6 +322,15 @@ public class TuitionPaymentProviderController {
      *                    Trước đây hardcode "PAYOS" — giữ nguyên sau khi thêm VNPAY
      *                    sẽ ghi sai nguồn tiền trong audit trail của center.
      */
+    private void markFailedIfRejected(PaymentVerification result) {
+        if (result.outcome() != PaymentVerification.Outcome.FAILED) return;
+        try {
+            applyDispatcher.markFailed(Long.parseLong(result.orderId()));
+        } catch (NumberFormatException ex) {
+            log.warn("Tuition webhook FAILED với orderId không phải intent id: {}", result.orderId());
+        }
+    }
+
     private boolean applyToSource(PaymentVerification result, String providerTag) {
         try {
             Long intentId = Long.parseLong(result.orderId());
