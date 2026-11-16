@@ -245,6 +245,7 @@ public class StudentServiceImpl implements StudentService {
         //   -> PARTNER (zone) tao HS thi rootTenantId phai la PARENT cua zone
         //      (= Complex/Center), KHONG phai zone id. Student luon vao pool root.
         int parentId = resolveParent(request, scope.rootTenantId());
+        assertNotDuplicate(parentId, request);
         // Đồng ý nhận ưu đãi ghi nhận tại quầy: chỉ "có" mới ghi, không bao giờ rút lại lựa chọn phụ huynh đã bật trong app.
         if (Boolean.TRUE.equals(request.marketingConsent())) {
             winbackService.setConsent(parentId, true, "STAFF");
@@ -260,6 +261,28 @@ public class StudentServiceImpl implements StudentService {
         log.info("Student created: name={}, rootTenantId={}, branchId={}",
                 request.fullName(), scope.rootTenantId(), branchId);
         return student.getId();
+    }
+
+    /**
+     * TC-C-01: cùng phụ huynh + cùng họ tên (không phân biệt hoa thường/khoảng trắng) + cùng ngày sinh = nghi trùng hồ sơ.
+     * Cần ngày sinh để so — thiếu ngày sinh thì không đủ căn cứ nên không chặn. Gửi lại với {@code confirmDuplicate=true}
+     * để tạo có chủ đích (anh em song sinh trùng tên là hiếm nhưng có thật).
+     */
+    void assertNotDuplicate(int parentId, StudentCreateRequest request) {
+        if (Boolean.TRUE.equals(request.confirmDuplicate()) || request.dateOfBirth() == null
+                || request.fullName() == null) {
+            return;
+        }
+        String wanted = request.fullName().trim().replaceAll("\\s+", " ");
+        studentRepository.findByParentId(parentId).stream()
+                .filter(s -> request.dateOfBirth().equals(s.getDateOfBirth()) && s.getFullName() != null
+                        && s.getFullName().trim().replaceAll("\\s+", " ").equalsIgnoreCase(wanted))
+                .findFirst()
+                .ifPresent(dup -> {
+                    throw new com.moovpark.moovparkbackend.exceptions.ConflictException("DUPLICATE_STUDENT",
+                            "A student with the same name and date of birth already exists for this parent (id "
+                                    + dup.getId() + "). Resubmit with confirmDuplicate=true to create it anyway.");
+                });
     }
 
     /**

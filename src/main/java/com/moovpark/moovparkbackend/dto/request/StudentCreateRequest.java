@@ -40,5 +40,20 @@ public record StudentCreateRequest(
          * Phụ huynh đã đồng ý nhận ưu đãi / lời mời quay lại của trung tâm (ghi nhận tại quầy, nguồn STAFF). Chỉ {@code true} có tác
          * dụng: bỏ trống hoặc {@code false} không đổi lựa chọn phụ huynh đã có (vd. đã bật trong app).
          */
-        Boolean marketingConsent
-) {}
+        Boolean marketingConsent,
+
+        /**
+         * TC-C-01: {@code true} = nhân viên đã xem cảnh báo trùng hồ sơ (cùng phụ huynh + họ tên + ngày sinh) và vẫn muốn
+         * tạo. Bỏ trống/false: trùng thì trả 409 {@code DUPLICATE_STUDENT}.
+         */
+        Boolean confirmDuplicate
+) {
+    /** Giữ chữ ký cũ (14 trường) cho các nơi tạo học viên nội bộ — không bao giờ ghi đè cảnh báo trùng. */
+    public StudentCreateRequest(String fullName, String gender, LocalDate dateOfBirth, String status, Integer parentId,
+                                String parentFullName, String parentPhone, String parentEmail, String parentAddress,
+                                String userName, String password, Integer branchId,
+                                List<StudentResponse.DescriptionItem> descriptions, Boolean marketingConsent) {
+        this(fullName, gender, dateOfBirth, status, parentId, parentFullName, parentPhone, parentEmail, parentAddress,
+                userName, password, branchId, descriptions, marketingConsent, null);
+    }
+}

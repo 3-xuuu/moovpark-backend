@@ -10,7 +10,8 @@ import java.time.LocalDate;
 public record ClassCreateRequest(
         @NotBlank String className,
         String note,
-        Integer capacity,
+        /** Sĩ số. Optional; nếu có phải > 0 (TC-B-02: sĩ số 0 từng được chấp nhận). */
+        @Positive Integer capacity,
         /** Số buổi của lớp — dùng cấp MoovPass. Optional; nếu có phải > 0. */
         @Positive Integer numberOfSessions,
         Integer teacherId,
