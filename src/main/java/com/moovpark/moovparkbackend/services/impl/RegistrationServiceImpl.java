@@ -835,6 +835,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("Please attach the bank transfer receipt.");
         }
 
+        // Kiểm mã số thuế TRƯỚC khi lưu ảnh chứng từ: từ chối thì không để lại file mồ côi.
+        assertTaxCode(req.invoiceRequested(), req.taxCode(), registration.getPartnerId());
         String proofUrl = proof != null && !proof.isEmpty() ? uploadPaymentProof(proof) : null;
         Integer ownerPartnerId = registration.getPartnerId();
         // Danh sách bank trên form được load theo scope của caller; snapshot phải
@@ -960,6 +962,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // người thao tác. Gateway resolver sẽ fallback lên cấu hình root nếu zone
         // chưa kết nối online payment riêng.
         Integer ownerPartnerId = registration.getPartnerId();
+        assertTaxCode(req.invoiceRequested(), req.taxCode(), ownerPartnerId);
 
         // Resolve TRƯỚC khi dựng intent để cột provider ghi đúng vendor thật sự thu
         // tiền (center có thể đã chuyển từ PayOS sang VNPAY) — trước đây hardcode PAYOS.
@@ -1315,6 +1318,13 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * (PARTNER) khong co bank rieng — resolve len cha (parentId) de lay dung
      * danh sach. Khop logic resolve rootTenantId cho student pool o listRegisterForm.
      */
+    /** Mã số thuế theo quốc gia của đơn vị thu tiền (xem {@link com.moovpark.moovparkbackend.utils.TaxCodeValidator}). */
+    private void assertTaxCode(Boolean invoiceRequested, String taxCode, Integer partnerId) {
+        String country = partnerRepository.findById(partnerId)
+                .map(com.moovpark.moovparkbackend.models.Partner::getCountry).orElse(null);
+        com.moovpark.moovparkbackend.utils.TaxCodeValidator.assertValid(invoiceRequested, taxCode, country);
+    }
+
     private Integer resolveRootTenantId(Integer partnerId) {
         return partnerRepository.findById(partnerId)
                 .map(p -> p.getParentId() != null ? p.getParentId() : partnerId)
@@ -1323,6 +1333,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
     private String uploadPaymentProof(MultipartFile proof) {
         if (proof == null || proof.isEmpty()) return null;
+        com.moovpark.moovparkbackend.utils.UploadContentGuard.assertProofSize(proof);
         return fileService.saveFile(proof, "partner/ImgInvoice");
     }
 

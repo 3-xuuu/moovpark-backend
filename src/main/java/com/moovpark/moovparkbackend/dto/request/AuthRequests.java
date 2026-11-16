@@ -22,6 +22,7 @@ public class AuthRequests {
             String password,
 
             @NotBlank(message = "ClientType is required (Teacher, Parent, or Staff)")
+            @Pattern(regexp = "(?i)^(Teacher|Parent|Staff)$", message = "ClientType must be Teacher, Parent, or Staff")
             String clientType      // "Teacher" | "Parent" | "Staff" (MoovPass mobile)
     ) {}
 

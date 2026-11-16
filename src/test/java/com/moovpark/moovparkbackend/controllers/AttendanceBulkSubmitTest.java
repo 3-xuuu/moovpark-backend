@@ -28,9 +28,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
- * {@code POST /api/app/attendance/bulk} phải giữ đúng ngữ nghĩa vòng lặp cũ của app
- * (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.5): lưu tuần tự, dừng ở bản ghi lỗi đầu tiên và
- * ném đúng lỗi đó; các bản ghi trước đã lưu, các bản ghi sau không được gọi.
+ * {@code POST /api/app/attendance/bulk}: controller chỉ kiểm tra người gọi là giáo viên rồi giao cả lô cho
+ * {@link AttendanceService#recordAttendanceBatch} (MỘT transaction — lỗi ở dòng nào thì không dòng nào được lưu, TC-B-12).
+ * Tính atomic được kiểm bằng {@code AcademicStabilityIT#bulkAttendanceIsAtomic}.
  */
 class AttendanceBulkSubmitTest {
 
@@ -51,33 +51,30 @@ class AttendanceBulkSubmitTest {
     }
 
     @Test
-    @DisplayName("Lưu mọi bản ghi theo đúng thứ tự, với teacherId của người gọi")
-    void savesAllInOrder() {
-        var res = controller.submitAttendanceBulk(new AttendanceBulkRequest(List.of(
+    @DisplayName("Giao cả lô, đúng thứ tự, với teacherId của người gọi; trả về số bản ghi đã lưu")
+    void delegatesTheWholeBatch() {
+        var records = List.of(
                 new AttendanceRequest(1, 10, "PRESENT", null),
                 new AttendanceRequest(1, 11, "ABSENT", "ốm"),
-                new AttendanceRequest(1, 12, "PRESENT", null))), user);
+                new AttendanceRequest(1, 12, "PRESENT", null));
+        when(attendanceService.recordAttendanceBatch(42, records)).thenReturn(3);
 
-        InOrder order = inOrder(attendanceService);
-        order.verify(attendanceService).recordAttendance(1, 10, 42, "PRESENT", null);
-        order.verify(attendanceService).recordAttendance(1, 11, 42, "ABSENT", "ốm");
-        order.verify(attendanceService).recordAttendance(1, 12, 42, "PRESENT", null);
+        var res = controller.submitAttendanceBulk(new AttendanceBulkRequest(records), user);
+
+        verify(attendanceService).recordAttendanceBatch(42, records);
+        verify(attendanceService, never()).recordAttendance(any(), any(), any(), any(), any());
         assertThat(res.getBody()).isEqualTo(Map.of("success", true, "saved", 3));
     }
 
     @Test
-    @DisplayName("Dừng ở bản ghi lỗi đầu tiên, ném đúng lỗi đó, không gọi các bản ghi sau")
-    void stopsAtFirstFailure() {
+    @DisplayName("Lỗi của lô được ném nguyên vẹn ra ngoài")
+    void propagatesTheBatchFailure() {
         BusinessException boom = new BusinessException("Student is not enrolled in this class.");
-        when(attendanceService.recordAttendance(eq(1), eq(11), anyInt(), any(), any())).thenThrow(boom);
+        when(attendanceService.recordAttendanceBatch(eq(42), any())).thenThrow(boom);
 
         assertThatThrownBy(() -> controller.submitAttendanceBulk(new AttendanceBulkRequest(List.of(
                 new AttendanceRequest(1, 10, "PRESENT", null),
-                new AttendanceRequest(1, 11, "PRESENT", null),
-                new AttendanceRequest(1, 12, "PRESENT", null))), user)).isSameAs(boom);
-
-        verify(attendanceService).recordAttendance(1, 10, 42, "PRESENT", null);
-        verify(attendanceService, never()).recordAttendance(eq(1), eq(12), anyInt(), any(), any());
+                new AttendanceRequest(1, 11, "PRESENT", null))), user)).isSameAs(boom);
     }
 
     @Test

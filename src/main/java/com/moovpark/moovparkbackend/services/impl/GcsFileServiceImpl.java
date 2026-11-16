@@ -163,6 +163,8 @@ public class GcsFileServiceImpl implements FileService {
 
     /** Upload bytes len GCS, tra URL CDN cong khai. */
     private String upload(byte[] bytes, String folder, String ext, String contentType) {
+        // Điểm chặn duy nhất của mọi đường tải lên: kiểm NỘI DUNG, không tin tên file/Content-Type do client khai.
+        com.moovpark.moovparkbackend.utils.UploadContentGuard.assertSafe(bytes, ext);
         String objectName = folder + "/" + UUID.randomUUID() + ext;
         BlobInfo info = BlobInfo.newBuilder(BlobId.of(bucket, objectName))
                 .setContentType(contentType)

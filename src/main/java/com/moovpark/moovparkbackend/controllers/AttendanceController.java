@@ -74,10 +74,9 @@ public class AttendanceController {
      * <p>WHY: app trước đây gửi {@code POST /api/app/attendance} lần lượt cho TỪNG học sinh — lớp 25
      * em là 25 vòng mạng tuần tự, mỗi vòng lại qua JWT filter (docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.5).</p>
      *
-     * <p>Ngữ nghĩa giữ y như vòng lặp cũ của app: mỗi bản ghi là một transaction riêng
-     * ({@code recordAttendance} tự {@code @Transactional}, controller thì không), lưu theo đúng thứ tự,
-     * gặp bản ghi lỗi đầu tiên thì ném đúng lỗi đó ra — các bản ghi trước nó đã được lưu.
-     * Endpoint đơn lẻ giữ nguyên cho app bản cũ.</p>
+     * <p>Lưu theo đúng thứ tự trong MỘT transaction: gặp bản ghi lỗi đầu tiên thì ném đúng lỗi đó ra và KHÔNG bản ghi nào
+     * được lưu (trước đây các bản ghi đứng trước dòng lỗi đã bị ghi — TC-B-12). Gửi lại cả lô sau khi sửa là an toàn vì
+     * điểm danh là upsert. Endpoint đơn lẻ giữ nguyên cho app bản cũ.</p>
      */
     @Operation(summary = "[APP] Teacher submits attendance for many students in one request")
     @PostMapping("/bulk")
@@ -85,11 +84,7 @@ public class AttendanceController {
     public ResponseEntity<?> submitAttendanceBulk(@Valid @RequestBody com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceBulkRequest request,
                                                   @AuthenticationPrincipal User user) {
         Integer teacherId = requireTeacher(user, null);
-        int saved = 0;
-        for (var r : request.records()) {
-            attendanceService.recordAttendance(r.scheduleId(), r.studentId(), teacherId, r.status(), r.note());
-            saved++;
-        }
+        int saved = attendanceService.recordAttendanceBatch(teacherId, request.records());
         return ResponseEntity.ok(Map.of("success", true, "saved", saved));
     }
 
@@ -183,6 +178,11 @@ public class AttendanceController {
             ));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException
+                 | com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException ex) {
+            // Lỗi nghiệp vụ có kiểu rõ ràng (không phải con của mình, buổi đã huỷ/đã kết thúc, không tìm thấy...) phải ra
+            // 403/4xx qua GlobalExceptionHandler, không bị gom thành 500 (TC-B-14: khai sai con trả 500).
+            throw ex;
         } catch (Exception ex) {
             log.error("Error submitting leave request: {}", ex.getMessage(), ex);
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to submit leave request"));

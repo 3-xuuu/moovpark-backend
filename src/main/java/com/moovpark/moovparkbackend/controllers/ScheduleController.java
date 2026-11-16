@@ -159,6 +159,9 @@ public class ScheduleController {
             return ResponseEntity.ok(Map.of("success", true, "data", schedule));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (com.moovpark.moovparkbackend.exceptions.ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Có mã HTTP riêng (403/400): để GlobalExceptionHandler xử lý, không gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
         }
@@ -190,6 +193,9 @@ public class ScheduleController {
                     "data", schedules));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (com.moovpark.moovparkbackend.exceptions.ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Có mã HTTP riêng (403/400): để GlobalExceptionHandler xử lý, không gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
         }
@@ -211,6 +217,9 @@ public class ScheduleController {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
         } catch (com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (com.moovpark.moovparkbackend.exceptions.ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Có mã HTTP riêng (403/400): để GlobalExceptionHandler xử lý, không gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
         }

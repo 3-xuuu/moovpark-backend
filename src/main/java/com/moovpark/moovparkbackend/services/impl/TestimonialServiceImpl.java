@@ -70,6 +70,11 @@ public class TestimonialServiceImpl implements TestimonialService {
     @Override
     @Transactional
     public Testimonial createTestimonial(Testimonial testimonial) {
+        if (testimonial.getCustomerName() == null || testimonial.getCustomerName().isBlank()
+                || testimonial.getContent() == null || testimonial.getContent().isBlank()) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                    "Customer name and content are required.");
+        }
         // Tenant-page gate: chỉ COMPLEX được đăng testimonial lên trang public.
         // (submitCustomerReview — khách public gửi review — KHÔNG gate, actor khác.)
         tenantService.assertCanManageTenantPage(testimonial.getPartnerId());
@@ -89,7 +94,7 @@ public class TestimonialServiceImpl implements TestimonialService {
     @Transactional
     public Testimonial updateTestimonial(Integer id, Testimonial testimonial) {
         Testimonial existing = testimonialRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Testimonial not found: " + id));
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Testimonial not found: " + id));
         // Tenant-page gate: record chỉ thuộc COMPLEX → chặn sửa nếu owner không phải COMPLEX.
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
@@ -122,7 +127,7 @@ public class TestimonialServiceImpl implements TestimonialService {
     @Transactional
     public void deleteTestimonial(Integer id) {
         Testimonial existing = testimonialRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Testimonial not found: " + id));
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Testimonial not found: " + id));
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
         testimonialRepository.delete(existing);
     }

@@ -20,7 +20,12 @@ public record AiParentContextResponse(
         String today,
         List<Child> children,
         /** Buổi học của các con trong cửa sổ [today, today+7], sắp theo ngày/giờ. */
-        List<Session> sessions
+        List<Session> sessions,
+        /**
+         * Phụ huynh đã đồng ý AI_PROCESSING chưa. false → {@code children} và {@code sessions} luôn rỗng (dữ liệu của
+         * trẻ không được đưa vào AI); ai-service dựa vào cờ này để nói rõ lý do thay vì "không có con nào".
+         */
+        boolean childDataConsent
 ) {
     public record Child(Integer studentId, String name, Integer age, String status, List<String> classes) {}
 

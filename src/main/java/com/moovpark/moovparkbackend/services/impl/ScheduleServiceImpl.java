@@ -803,9 +803,11 @@ public class ScheduleServiceImpl implements ScheduleService {
         // Lấy tất cả student-class mapping của các class này
         List<ClassEntity> classes = classRepository.findByIdInWithStudents(classIds);
 
-        // Thu thập student duy nhất từ class mapping
+        // Thu thập student duy nhất từ class mapping. Dòng đã rút/bảo lưu không còn trong lớp: bỏ khỏi roster, nếu không
+        // điểm danh cả lớp có dòng của người ngoài lớp và bị từ chối.
         return classes.stream()
                 .flatMap(c -> c.getStudentClasses().stream())
+                .filter(sc -> !sc.isWithdrawn())
                 .filter(sc -> sc.getStudent() != null)
                 .map(sc -> sc.getStudent())
                 .distinct() // Tránh trùng học sinh học nhiều class (nếu có)

@@ -58,7 +58,9 @@ public class CertificateRequests {
             String title,
             String className,
             String courseName,
-            LocalDate awardDate
+            LocalDate awardDate,
+            // Bắt buộc khi học viên đã được kết luận NOT_COMPLETED ở lớp này: lý do ghi đè, lưu cùng chứng chỉ.
+            String overrideReason
     ) {}
 
     /** Cấp hàng loạt cho học viên đã hoàn thành khoá của một lớp. {@code courseName} null → lấy tên khoá của lớp. */

@@ -102,4 +102,16 @@ public class User extends BaseEntity implements UserDetails {
 
     @Override
     public boolean isEnabled() { return Boolean.TRUE.equals(this.isActive); }
+
+    /**
+     * Token (access hoặc refresh) có {@code iat} sớm hơn mốc này bị từ chối. Đặt khi đổi/reset mật khẩu hoặc đăng xuất.
+     * NULL = chưa từng thu hồi phiên nào.
+     */
+    @Column(name = "tokens_valid_after")
+    private java.time.Instant tokensValidAfter;
+
+    /** Thu hồi mọi token đã phát hành trước thời điểm gọi (token phát hành SAU đó vẫn dùng được). */
+    public void revokeIssuedTokens() {
+        this.tokensValidAfter = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+    }
 }

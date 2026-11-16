@@ -538,6 +538,7 @@ public class PayrollServiceImpl implements PayrollService {
                         .period(period)
                         .currency(CurrencyResolver.fromCountry(resolvePartnerCountry(unit.nodeId())))
                         .status(PayrollPeriodStatus.DRAFT)
+                        .createdBy(caller.getId())
                         .build()));
 
         if (payrollPeriod.getStatus() != PayrollPeriodStatus.DRAFT) {
@@ -1113,6 +1114,9 @@ public class PayrollServiceImpl implements PayrollService {
         if (request.note() != null) item.setNote(request.note().isBlank() ? null : request.note().trim());
         BigDecimal before = item.getAmount();
         itemRepository.save(item);
+        if (item.getItemType() == PayrollItemType.DEDUCTION && request.amount() != null) {
+            assertNetNotNegative(period, item.getSubjectType(), item.getStaffId());
+        }
         recomputeTotals(period);
         Subject subject = findSubjectInTree(item.getSubjectType(), item.getStaffId(), scope.unit().rootId());
         audit(period.getPartnerId(), period.getId(), item.getId(), "ITEM_UPDATED", caller,
@@ -1458,6 +1462,9 @@ public class PayrollServiceImpl implements PayrollService {
                 .createdBy(caller.getId())
                 .build());
 
+        if (saved.getItemType() == PayrollItemType.DEDUCTION) {
+            assertNetNotNegative(period, saved.getSubjectType(), saved.getStaffId());
+        }
         recomputeTotals(period);
         audit(period.getPartnerId(), period.getId(), saved.getId(), "ITEM_ADDED", caller,
                 subject.name() + ": " + saved.getItemType() + " " + MONEY.format(saved.getAmount()) + (saved.getLabel() != null ? " (" + saved.getLabel() + ")" : ""));
@@ -1532,6 +1539,7 @@ public class PayrollServiceImpl implements PayrollService {
             throw new BusinessException("Only locked (LOCKED) periods can be approved.");
         }
         assertPeriodHasNoSelfPayslip(ctx, period);
+        assertCreatorMayApprove(scope, period, caller);
         period.setStatus(PayrollPeriodStatus.APPROVED);
         period.setApprovedAt(java.time.LocalDateTime.now());
         period.setApprovedBy(caller.getId());
@@ -1882,6 +1890,34 @@ public class PayrollServiceImpl implements PayrollService {
      * trường hợp này. Chủ trường (owner) không phải staff nên luôn bỏ qua kiểm tra
      * này (owner không thể "tự duyệt lương cho mình" qua bảng lương staff).
      */
+    /**
+     * Khoản khấu trừ nhập tay không được làm thực nhận của một người âm (TC-E-16: lương 6.000.000 trừ 7.000.000 ra
+     * -1.000.000 trên phiếu lương). Gọi SAU khi lưu dòng, trong cùng transaction: lỗi thì cả dòng bị rollback.
+     */
+    private void assertNetNotNegative(PayrollPeriod period, PayrollSubjectType subjectType, Integer staffId) {
+        BigDecimal net = netOf(itemRepository.findByPeriodIdAndSubjectTypeAndStaffIdOrderByItemTypeAsc(
+                period.getId(), subjectType, staffId));
+        if (net.signum() < 0) {
+            throw new BusinessException("PAYROLL_NET_NEGATIVE", "This deduction would make the net pay negative ("
+                    + MONEY.format(net) + "). Lower the deduction or add the missing earnings first.");
+        }
+    }
+
+    /**
+     * Người tạo kỳ lương không tự duyệt kỳ do mình tạo khi còn người khác có quyền duyệt. Người duyệt hợp lệ là chủ
+     * trung tâm hoặc kế toán root: kế toán tạo kỳ thì chủ luôn là người khác; chủ tạo kỳ thì phải còn một kế toán đang
+     * hoạt động, nếu không (trung tâm nhỏ chỉ có chủ) chủ vẫn tự duyệt được. Kỳ cũ không có người tạo thì bỏ qua.
+     */
+    private void assertCreatorMayApprove(PayrollScope scope, PayrollPeriod period, User caller) {
+        if (period.getCreatedBy() == null || !period.getCreatedBy().equals(caller.getId())) return;
+        boolean anotherApprover = !scope.ctx().isOwner()
+                || staffRepository.findActiveWithUserByPartnerId(scope.unit().rootId()).stream()
+                        .anyMatch(s -> s.getRole() == StaffRole.ACCOUNTANT && !caller.getId().equals(s.getUserId()));
+        if (anotherApprover) {
+            throw new ForbiddenException("You created this payroll period, so another authorised person must approve it.");
+        }
+    }
+
     private void assertPeriodHasNoSelfPayslip(CallerContext ctx, PayrollPeriod period) {
         if (ctx.isOwner() || ctx.staffId() == null) return;
         boolean containsSelf = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId()).stream()

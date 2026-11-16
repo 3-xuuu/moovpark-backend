@@ -195,6 +195,25 @@ class ManualPaymentProofServiceImplTest {
     }
 
     @Test
+    void submit_oversizedFile_isRejectedBeforeAnyLookup() {
+        var big = new MockMultipartFile("file", "proof.jpg", "image/jpeg", new byte[10 * 1024 * 1024 + 1]);
+        assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                null, null, sender(), big))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("10 MB");
+        verifyNoInteractions(tuitionChargeRepository);
+    }
+
+    @Test
+    void reject_blankReason_isRejectedAndProofStaysPending() {
+        assertThatThrownBy(() -> service.reject(PROOF_ID, PARTNER_ID, 55, "   "))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.reject(PROOF_ID, PARTNER_ID, 55, null))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(proofRepository, applyDispatcher);
+    }
+
+    @Test
     void submit_existingPendingProof_isRejected() {
         when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
         when(proofRepository.existsBySourceTypeAndSourceRefIdAndStatus(

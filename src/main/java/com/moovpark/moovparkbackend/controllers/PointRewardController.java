@@ -62,8 +62,13 @@ public class PointRewardController {
     @PostMapping("/run")
     public java.util.Map<PointRewardService.GrantOutcome, Integer> runNow(
             @RequestParam(required = false) String month, @AuthenticationPrincipal User user) {
-        var target = rewardService.requireRunNow(callerContextService.resolve(user),
-                month != null && !month.isBlank() ? java.time.YearMonth.parse(month) : null);
+        java.time.YearMonth period;
+        try {
+            period = month != null && !month.isBlank() ? java.time.YearMonth.parse(month.trim()) : null;
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("Month must be in yyyy-MM format.");
+        }
+        var target = rewardService.requireRunNow(callerContextService.resolve(user), period);
         return rewardJob.runNowForRoot(target.rootId(), target.month());
     }
 }

@@ -196,6 +196,7 @@ public class CertificateServiceImpl implements CertificateService {
                         .map(ClassEntity::getClassName).orElse(null);
             }
         }
+        String overrideReason = eligibilityOverrideReason(request);
 
         CertificateStudent cert = CertificateStudent.builder()
                 .studentId(request.studentId())
@@ -207,12 +208,33 @@ public class CertificateServiceImpl implements CertificateService {
                 .courseName(request.courseName())
                 .awardDate(request.awardDate() != null ? request.awardDate() : LocalDate.now())
                 .verificationCode(newVerificationCode())
+                .eligibilityOverrideReason(overrideReason)
                 .build();
         certificateRepository.save(cert);
         notifyParent(student, cert);
 
         // KHÔNG đổi student.status (xem note ở createCertificate).
         return toDetail(cert, student);
+    }
+
+    /**
+     * Học viên đã được kết luận NOT_COMPLETED ở lớp này chỉ được cấp chứng chỉ khi người cấp ghi đè có lý do
+     * (TC-B-06: trước đây cấp thẳng, không kiểm tra, không lý do). Cấp hàng loạt vốn chỉ chọn COMPLETED nên không đi qua đây.
+     * Chưa có kết luận (lớp chưa kết thúc) thì giữ cách cũ. Trả về lý do ghi đè đã cắt gọn, hoặc null nếu cấp bình thường.
+     */
+    private String eligibilityOverrideReason(IssueCertificateRequest request) {
+        if (request.classId() == null) return null;
+        var enrollment = studentClassRepository.findByStudentIdAndClassId(request.studentId(), request.classId()).orElse(null);
+        if (enrollment == null
+                || enrollment.getCompletionResult() != com.moovpark.moovparkbackend.models.enums.CompletionResult.NOT_COMPLETED) {
+            return null;
+        }
+        String reason = request.overrideReason() == null ? "" : request.overrideReason().strip();
+        if (reason.isEmpty()) {
+            throw new BusinessException("CERTIFICATE_NOT_ELIGIBLE",
+                    "This student did not complete the class. Provide an override reason to issue the certificate anyway.");
+        }
+        return reason.length() > 500 ? reason.substring(0, 500) : reason;
     }
 
     @Override
@@ -245,7 +267,7 @@ public class CertificateServiceImpl implements CertificateService {
             try {
                 CertificateStudentDetail issued = issueCertificate(new IssueCertificateRequest(
                         enrollment.getStudentId(), request.templateId(), classId, request.title(), null, courseName,
-                        request.awardDate()), rootTenantId, branchId);
+                        request.awardDate(), null), rootTenantId, branchId);
                 items.add(new IssuedItem(issued.studentId(), issued.studentName(), issued.id(), issued.verificationCode()));
             } catch (RuntimeException ex) {
                 failures.add(new IssueFailure(enrollment.getStudentId(), ex.getMessage()));

@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.enums.AttendanceSource;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassSource;
 import com.moovpark.moovparkbackend.models.enums.TrialBookingStatus;
 import com.moovpark.moovparkbackend.services.NotificationService;
@@ -34,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -586,12 +588,26 @@ public class MoovPassServiceImpl implements MoovPassService {
                 ? classScheduleRepository.findByClassIdAndDate(targetClassId, today)
                 : List.of();
 
+        // Một lần quét cổng = MỘT buổi học. Lớp có thể có nhiều buổi trong ngày (sáng/chiều/tối); trước đây mọi buổi
+        // cùng ngày đều bị điểm danh và trừ session cho một lần quét (TC-C-12/TC-H-08: 1 quét trừ 5 session, kể cả buổi
+        // chưa diễn ra). Chọn đúng buổi đang/sắp diễn ra; buổi đã huỷ không tính.
+        // Buổi mà học viên đã được ghi nhận đến (có mặt/đi muộn) không phải đích của lượt quét này: học sinh học buổi
+        // sáng rồi quét lại cho buổi chiều thì buổi chiều mới được tính.
+        java.util.Set<Integer> attendedScheduleIds = key.getStudentId() == null ? java.util.Set.of()
+                : schedules.stream()
+                        .filter(sch -> attendanceRepository.findByClassScheduleIdAndStudentId(sch.getId(), key.getStudentId())
+                                .map(a -> a.getStatus() == AttendanceStatus.PRESENT || a.getStatus() == AttendanceStatus.LATE)
+                                .orElse(false))
+                        .map(ClassSchedule::getId)
+                        .collect(Collectors.toSet());
+        ClassSchedule scannedSchedule = pickScheduleForScan(schedules, LocalTime.now(zone), attendedScheduleIds);
+
         // Guard: Enforce class schedule existence for Session Pass (Type 3)
         if (key.getPassType() == 3) {
             if (targetClassId == null) {
                 return failure("This session pass is not associated with any class.");
             }
-            if (schedules.isEmpty()) {
+            if (scannedSchedule == null) {
                 return failure("No class session scheduled for today.");
             }
         }
@@ -626,11 +642,9 @@ public class MoovPassServiceImpl implements MoovPassService {
         //   Session Pass (Type 3) — moi buoi hoc tru 1, vai tro chinh cua remaining.
         //   Số buổi đi qua sổ buổi học (SessionLedgerService) để quét cổng và giáo viên điểm danh không trừ hai lần cho cùng
         //   một buổi. Thẻ không gắn học viên + lớp (không thuộc sổ) giữ cách trừ trực tiếp như cũ.
-        if (key.getPassType() == 3 && key.getStudentId() != null && targetClassId != null && !schedules.isEmpty()) {
-            for (ClassSchedule schedule : schedules) {
-                sessionLedgerService.applyAttendance(key.getStudentId(), targetClassId, schedule.getId(),
-                        AttendanceStatus.PRESENT, null, staffId, "MoovPass scan");
-            }
+        if (key.getPassType() == 3 && key.getStudentId() != null && targetClassId != null && scannedSchedule != null) {
+            sessionLedgerService.applyAttendance(key.getStudentId(), targetClassId, scannedSchedule.getId(),
+                    AttendanceStatus.PRESENT, null, staffId, "MoovPass scan");
         } else if (key.getPassType() == 3) {
             key.setRemainingSessions(key.getRemainingSessions() - 1);
         }
@@ -647,39 +661,38 @@ public class MoovPassServiceImpl implements MoovPassService {
 
         // --- Auto Attendance & Notification ---
         Student student = key.getStudent();
-        if (student != null && targetClassId != null && !schedules.isEmpty()) {
+        if (student != null && targetClassId != null && scannedSchedule != null) {
             try {
                 ClassEntity classEntity = key.getClassEntity();
                 if (classEntity == null) {
                     classEntity = classRepository.findById(targetClassId).orElse(null);
                 }
-                for (ClassSchedule schedule : schedules) {
-                    Attendance attendance = attendanceRepository
-                            .findByClassScheduleIdAndStudentId(schedule.getId(), student.getId())
-                            .orElse(null);
-                    boolean shouldNotify = false;
-                    if (attendance == null) {
-                        attendance = Attendance.builder()
-                                .classScheduleId(schedule.getId())
-                                .studentId(student.getId())
-                                .partnerId(schedule.getPartnerId())
-                                .status(AttendanceStatus.PRESENT)
-                                .note("Automatically checked in via MoovPass scan by staff ID " + staffId)
-                                .build();
-                        stampScanSource(attendance, schedule);
-                        attendanceRepository.save(attendance);
-                        shouldNotify = true;
-                    } else if (attendance.getStatus() != AttendanceStatus.PRESENT) {
-                        attendance.setStatus(AttendanceStatus.PRESENT);
-                        attendance.setNote("Automatically updated to PRESENT via MoovPass scan by staff ID " + staffId);
-                        stampScanSource(attendance, schedule);
-                        attendanceRepository.save(attendance);
-                        shouldNotify = true;
-                    }
+                ClassSchedule schedule = scannedSchedule;
+                Attendance attendance = attendanceRepository
+                        .findByClassScheduleIdAndStudentId(schedule.getId(), student.getId())
+                        .orElse(null);
+                boolean shouldNotify = false;
+                if (attendance == null) {
+                    attendance = Attendance.builder()
+                            .classScheduleId(schedule.getId())
+                            .studentId(student.getId())
+                            .partnerId(schedule.getPartnerId())
+                            .status(AttendanceStatus.PRESENT)
+                            .note("Automatically checked in via MoovPass scan by staff ID " + staffId)
+                            .build();
+                    stampScanSource(attendance, schedule);
+                    attendanceRepository.save(attendance);
+                    shouldNotify = true;
+                } else if (attendance.getStatus() != AttendanceStatus.PRESENT) {
+                    attendance.setStatus(AttendanceStatus.PRESENT);
+                    attendance.setNote("Automatically updated to PRESENT via MoovPass scan by staff ID " + staffId);
+                    stampScanSource(attendance, schedule);
+                    attendanceRepository.save(attendance);
+                    shouldNotify = true;
+                }
 
-                    if (shouldNotify) {
-                        sendAutoAttendanceNotification(student, classEntity, effectivePartnerId);
-                    }
+                if (shouldNotify) {
+                    sendAutoAttendanceNotification(student, classEntity, effectivePartnerId);
                 }
             } catch (Exception e) {
                 log.error("Failed to auto record attendance or notify for studentId={} classId={}: {}",
@@ -688,6 +701,33 @@ public class MoovPassServiceImpl implements MoovPassService {
         }
 
         return success("Check-in successful.", key);
+    }
+
+    /**
+     * Chọn buổi học mà một lần quét cổng thuộc về. Bỏ buổi đã huỷ; còn lại ưu tiên buổi đang diễn ra
+     * ({@code start <= now <= end}), rồi buổi sắp tới gần nhất, rồi buổi đã kết thúc muộn nhất, và ưu tiên buổi học viên chưa có mặt.
+     * Không có buổi hợp lệ → null.
+     * Buổi thiếu giờ bắt đầu/kết thúc được coi là cả ngày (đang diễn ra) để không làm mất lượt quét của dữ liệu cũ.
+     */
+    static ClassSchedule pickScheduleForScan(List<ClassSchedule> schedules, LocalTime now,
+                                             java.util.Set<Integer> attendedScheduleIds) {
+        List<ClassSchedule> notCancelled = schedules.stream()
+                .filter(s -> s.getStatus() != ScheduleStatus.CANCELLED)
+                .toList();
+        if (notCancelled.isEmpty()) return null;
+        // Ưu tiên buổi chưa có mặt; nếu mọi buổi đều đã điểm danh thì chọn trong cả nhóm (ghi lại có mặt là thao tác lặp, không trừ thêm).
+        List<ClassSchedule> unattended = notCancelled.stream()
+                .filter(s -> !attendedScheduleIds.contains(s.getId()))
+                .toList();
+        List<ClassSchedule> open = unattended.isEmpty() ? notCancelled : unattended;
+        for (ClassSchedule s : open) {
+            LocalTime start = s.getStartTime();
+            LocalTime end = s.getEndTime();
+            if (start == null || end == null || (!now.isBefore(start) && !now.isAfter(end))) return s;
+        }
+        return open.stream().filter(s -> s.getStartTime().isAfter(now))
+                .min(java.util.Comparator.comparing(ClassSchedule::getStartTime))
+                .orElseGet(() -> open.stream().max(java.util.Comparator.comparing(ClassSchedule::getStartTime)).orElse(null));
     }
 
     /**

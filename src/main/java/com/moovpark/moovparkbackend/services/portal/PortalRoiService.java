@@ -96,7 +96,7 @@ public class PortalRoiService {
 
     public byte[] renderPdf(Investment investment, Long scenarioId, String lang) {
         PortalRoiScenario scenario = scenarioRepository.findByIdAndInvestmentId(scenarioId, investment.getId())
-                .orElseThrow(() -> new NoSuchElementException("ROI scenario not found"));
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("ROI scenario not found"));
         CalculationResponse r = readResult(scenario.getResultJson());
         StringBuilder rows = new StringBuilder();
         r.metrics().forEach((key, value) -> rows.append("<tr><td>").append(PdfRenderSupport.esc(label(key, lang)))

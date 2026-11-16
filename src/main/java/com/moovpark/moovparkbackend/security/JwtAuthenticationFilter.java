@@ -19,6 +19,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -109,6 +110,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     return;
                 }
 
+                if (userDetails instanceof User u && jwtService.isRevoked(jwt, u)) {
+                    writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Token has been revoked. Please log in again.");
+                    return;
+                }
+
                 if (jwtService.isTokenValid(jwt, userDetails)) {
                     // Tạo authentication object với authorities từ UserDetails
                     UsernamePasswordAuthenticationToken authToken =
@@ -131,6 +137,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Token has expired. Please refresh.");
         } catch (SignatureException | MalformedJwtException ex) {
             log.warn("Invalid JWT: {}", ex.getMessage());
+            writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Invalid token.");
+        } catch (UsernameNotFoundException ex) {
+            // Token ký đúng nhưng của loại tài khoản khác (parent/investor/affiliate...) gửi vào chain dùng
+            // UserDetailsService riêng: không tra ra chủ token → 401, không phải 500.
+            log.debug("JWT subject unknown to this chain for request: {}", request.getRequestURI());
             writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Invalid token.");
         } catch (Exception ex) {
             log.error("JWT filter error: {}", ex.getMessage());

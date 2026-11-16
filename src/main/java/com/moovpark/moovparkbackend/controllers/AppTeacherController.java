@@ -109,6 +109,9 @@ public class AppTeacherController {
                     .toList();
 
             return ResponseEntity.ok(result);
+        } catch (com.moovpark.moovparkbackend.exceptions.ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Có mã HTTP riêng (403/400): để GlobalExceptionHandler xử lý, không gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             log.error("getTeachersForParent error - parentId: {}, partnerId: {}, from: {}, to: {}. Error: {}",
                     parentId, partnerId, fromDate, toDate, ex.getMessage(), ex);
@@ -162,6 +165,9 @@ public class AppTeacherController {
             ));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(400).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (com.moovpark.moovparkbackend.exceptions.ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Có mã HTTP riêng (403/400): để GlobalExceptionHandler xử lý, không gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             log.error("updateTeacherWithCertificates error: {}", ex.getMessage(), ex);
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to update teacher"));

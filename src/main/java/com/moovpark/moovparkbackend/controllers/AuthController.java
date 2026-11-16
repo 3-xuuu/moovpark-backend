@@ -41,6 +41,8 @@ public class AuthController {
     private final MoovPassService moovPassService;
     private final PasswordEncoder passwordEncoder;
     private final CallerContextService callerContextService;
+    private final com.moovpark.moovparkbackend.services.LoginAttemptLimiter loginAttemptLimiter;
+    private final com.moovpark.moovparkbackend.services.security.ClientIpResolver ipResolver;
 
     // ──────────────────── App Login (Teacher / Parent) ────────────────────
 
@@ -54,7 +56,8 @@ public class AuthController {
      */
     @Operation(summary = "[APP] Login for Teacher/Parent mobile app")
     @PostMapping("/app/login")
-    public ResponseEntity<?> appLogin(@Valid @RequestBody AppLoginRequest request) {
+    public ResponseEntity<?> appLogin(@Valid @RequestBody AppLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForApp(
                 request.username(), request.password(), request.clientType());
 
@@ -88,7 +91,8 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Login for Staff/MoovPass web portal")
     @PostMapping("/web/login")
-    public ResponseEntity<?> webLogin(@Valid @RequestBody WebLoginRequest request) {
+    public ResponseEntity<?> webLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForWeb(
                 request.username(), request.password());
 
@@ -122,7 +126,8 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Login for academy.moovpark.com — accepts every role")
     @PostMapping("/academy/login")
-    public ResponseEntity<?> academyLogin(@Valid @RequestBody WebLoginRequest request) {
+    public ResponseEntity<?> academyLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForAcademy(
                 request.username(), request.password());
 
@@ -297,6 +302,14 @@ public class AuthController {
                     "message", "Unauthorized or inactive staff.",
                     "errorCode", "UNAUTHORIZED"
             ));
+        } catch (com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Luật nghiệp vụ từ chối lượt quét (vd học viên hết buổi và quá hạn nợ) là lỗi của yêu cầu, không phải lỗi
+            // máy chủ: 409 kèm đúng message để màn quét hiển thị (TC-I-07: 22.681 lượt bị gom thành 500).
+            return ResponseEntity.status(409).body(Map.of(
+                    "success", false,
+                    "message", ex.getMessage(),
+                    "errorCode", ex.getErrorCode() != null ? ex.getErrorCode() : "BUSINESS_RULE"
+            ));
         } catch (Exception ex) {
             log.error("Check-in error: {}", ex.getMessage());
             return ResponseEntity.status(500).body(Map.of(
@@ -377,6 +390,16 @@ public class AuthController {
                                           @AuthenticationPrincipal User user) {
         staffId = requireSelfStaff(user, staffId);
         return ResponseEntity.ok(moovPassService.getClassesForStaff(staffId));
+    }
+
+    /** 429 cùng dạng body với đăng nhập thất bại ({@code success=false}) để các màn đăng nhập hiện đúng thông báo. */
+    private ResponseEntity<?> tooManyLoginAttempts() {
+        return ResponseEntity.status(429)
+                .header("Retry-After", String.valueOf(com.moovpark.moovparkbackend.services.LoginAttemptLimiter.RETRY_AFTER_SECONDS))
+                .body(Map.of(
+                        "success", false,
+                        "message", "Too many sign-in attempts. Please wait a few minutes and try again.",
+                        "errorCode", "TOO_MANY_ATTEMPTS"));
     }
 
     private Integer requireSelfStaff(User user, Integer requestedStaffId) {

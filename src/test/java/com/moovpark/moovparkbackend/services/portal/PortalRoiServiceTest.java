@@ -49,4 +49,14 @@ class PortalRoiServiceTest {
         assertThat(result.metrics().get("breakevenMonths")).isEqualByComparingTo(new BigDecimal("6"));
         assertThat(result.cumulativeCashFlow()).hasSize(61);
     }
+
+    @Test
+    void renderPdf_scenarioOfAnotherInvestor_isNotFoundNot500() {
+        Investment other = new Investment();
+        other.setId(2);
+        when(scenarios.findByIdAndInvestmentId(4L, 2)).thenReturn(Optional.empty());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.renderPdf(other, 4L, "en"))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException.class);
+    }
 }

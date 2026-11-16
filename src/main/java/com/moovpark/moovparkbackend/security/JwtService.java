@@ -84,10 +84,11 @@ public class JwtService {
     /**
      * Tạo Password Reset Token (5 phút) chứa newPassword trong claims.
      */
-    public String generatePasswordResetToken(String userId, String newPassword) {
+    public String generatePasswordResetToken(String userId, String newPassword, String passwordFingerprint) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("type", "reset_password");
         claims.put("newPassword", newPassword);
+        claims.put("pwv", passwordFingerprint); // vân tay mật khẩu lúc cấp → token dùng một lần
         return buildToken(claims, userId, 300000); // 5 mins
     }
 
@@ -110,6 +111,17 @@ public class JwtService {
             log.warn("Invalid JWT signature/format: {}", ex.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Token đã bị thu hồi? {@code iat} trong JWT chỉ có độ chính xác giây nên so sánh theo giây, nghiêm ngặt "<":
+     * token phát hành cùng giây với lúc thu hồi (ví dụ đăng nhập lại ngay sau khi đổi mật khẩu) vẫn dùng được.
+     */
+    public boolean isRevoked(String token, User user) {
+        java.time.Instant validAfter = user.getTokensValidAfter();
+        if (validAfter == null) return false;
+        java.util.Date issuedAt = extractClaim(token, Claims::getIssuedAt);
+        return issuedAt == null || issuedAt.toInstant().getEpochSecond() < validAfter.getEpochSecond();
     }
 
     public boolean isAccessToken(String token) {

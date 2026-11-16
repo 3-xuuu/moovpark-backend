@@ -56,13 +56,16 @@ public class MoovPassController {
         Integer scopedPartnerId = requirePartnerInScope(user, partnerId);
         var keys = moovPassKeyRepository.findWithScanLogsByPartnerId(scopedPartnerId);
 
-        var dto = keys.stream().map(k -> Map.<String, Object>of(
-                "keyCode", k.getKeyCode(),
-                "durationDays", k.getDurationDays(),
-                "generatedAt", k.getGeneratedAt(),
-                "firstScanAt", k.getFirstScanAt(),
-                "status", k.isUsageExpired() ? "expired" : (k.getFirstScanAt() != null ? "used" : "unused")
-        )).toList();
+        // Map.of cấm giá trị null: thẻ chưa quét có firstScanAt = null nên trước đây cả danh sách trả 500.
+        var dto = keys.stream().map(k -> {
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("keyCode", k.getKeyCode());
+            row.put("durationDays", k.getDurationDays());
+            row.put("generatedAt", k.getGeneratedAt());
+            row.put("firstScanAt", k.getFirstScanAt());
+            row.put("status", k.isUsageExpired() ? "expired" : (k.getFirstScanAt() != null ? "used" : "unused"));
+            return row;
+        }).toList();
 
         return ResponseEntity.ok(Map.of("keys", dto));
     }
@@ -74,7 +77,22 @@ public class MoovPassController {
         return moovPassKeyRepository.findByKeyCode(keyCode)
                 .map(k -> {
                     requirePartnerInScope(user, k.getPartnerId());
-                    return ResponseEntity.ok((Object) k);
+                    // Không trả thẳng entity: quan hệ lazy (partner, student, scanLogs…) không serialize được → 500.
+                    Map<String, Object> row = new java.util.LinkedHashMap<>();
+                    row.put("id", k.getId());
+                    row.put("keyCode", k.getKeyCode());
+                    row.put("partnerId", k.getPartnerId());
+                    row.put("studentId", k.getStudentId());
+                    row.put("classId", k.getClassId());
+                    row.put("passCategory", k.getPassCategory());
+                    row.put("passType", k.getPassType());
+                    row.put("durationDays", k.getDurationDays());
+                    row.put("totalSessions", k.getTotalSessions());
+                    row.put("remainingSessions", k.getRemainingSessions());
+                    row.put("generatedAt", k.getGeneratedAt());
+                    row.put("firstScanAt", k.getFirstScanAt());
+                    row.put("revokedAt", k.getRevokedAt());
+                    return ResponseEntity.ok((Object) row);
                 })
                 .orElse(ResponseEntity.status(404).body(Map.of("error", "Key not found.")));
     }

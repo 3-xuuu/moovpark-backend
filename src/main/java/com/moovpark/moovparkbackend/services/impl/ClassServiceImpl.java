@@ -40,6 +40,7 @@ public class ClassServiceImpl implements ClassService {
     private final StudentClassRepository studentClassRepository;
     private final PlanQuotaValidator quotaValidator;
     private final CourseRepository courseRepository;
+    private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
     private final PartnerRepository partnerRepository;
     private final AcademicCalendarService academicCalendarService;
     private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
@@ -145,6 +146,7 @@ public class ClassServiceImpl implements ClassService {
         quotaValidator.assertCanAdd(QuotaResource.CLASS, partnerId);
         guardDuplicateClassName(request.className(), partnerId);
         assertCourseAndDates(request, partnerId);
+        assertTeacherInTenant(request.teacherId(), partnerId);
 
         var clazz = ClassEntity.builder()
                 .partnerId(partnerId)
@@ -179,6 +181,7 @@ public class ClassServiceImpl implements ClassService {
         clazz.setNote(request.note());
         clazz.setCapacity(request.capacity());
         clazz.setNumberOfSessions(request.numberOfSessions());
+        assertTeacherInTenant(request.teacherId(), partnerId);
         clazz.setTeacherId(request.teacherId());
         assertCourseAndDates(request, partnerId);
         // Khoá / ngày ghi đúng giá trị client gửi (null = bỏ liên kết). classMode null = giữ nguyên: form cũ không
@@ -247,6 +250,20 @@ public class ClassServiceImpl implements ClassService {
      * hợp lệ; khoá của trung tâm khác thì không — nếu không, đoán được id khoá là đủ để gắn lớp vào khoá của người
      * khác). Ngày bế giảng không được trước ngày khai giảng.
      */
+    /**
+     * Giáo viên gán cho lớp phải thuộc cùng tenant gốc với lớp (invariant: 1 teacher = 1 rootTenantId).
+     * Cùng thông điệp với "không tồn tại" để không lộ giáo viên của tenant khác có thật hay không.
+     */
+    private void assertTeacherInTenant(Integer teacherId, Integer partnerId) {
+        if (teacherId == null) return;
+        var teacher = teacherRepository.findById(teacherId)
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
+        Integer classRoot = rootOf(partnerId);
+        if (classRoot == null || !classRoot.equals(teacher.getRootTenantId())) {
+            throw new ResourceNotFoundException("Teacher not found.");
+        }
+    }
+
     private void assertCourseAndDates(ClassCreateRequest request, Integer partnerId) {
         if (request.startDate() != null && request.endDate() != null
                 && request.endDate().isBefore(request.startDate())) {

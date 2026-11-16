@@ -85,7 +85,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         List<Integer> result = new java.util.ArrayList<>(reviewIds.size());
         for (Integer id : reviewIds) {
             if (!partnerById.containsKey(id)) {
-                throw new RuntimeException("TranslationReview not found: " + id);
+                throw new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("TranslationReview not found: " + id);
             }
             result.add(partnerById.get(id));
         }
@@ -96,7 +96,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     @Transactional(readOnly = true)
     public TranslationReviewResponse getDetail(Integer reviewId) {
         TranslationReview row = reviewRepository.findById(reviewId)
-                .orElseThrow(() -> new RuntimeException("TranslationReview not found: " + reviewId));
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("TranslationReview not found: " + reviewId));
         // Load i18n map hien tai tu entity → admin sua tu day.
         Map<String, String> i18n = translationListener.readCurrentI18n(
                 row.getEntityType(), row.getEntityId(), row.getFieldName());
@@ -109,7 +109,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
                                              UpdateTranslationReviewRequest request,
                                              Integer reviewerUserId) {
         TranslationReview row = reviewRepository.findById(reviewId)
-                .orElseThrow(() -> new RuntimeException("TranslationReview not found: " + reviewId));
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("TranslationReview not found: " + reviewId));
 
         // Khi tenant bat cong duyet, ban dich may nam o draftI18n chu khong o entity.
         // Cho phep FE bam "Duyet" ma khong gui body → lay thang ban nhap lam ban duyet.
@@ -191,7 +191,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     @Transactional
     public void retry(Integer reviewId) {
         TranslationReview row = reviewRepository.findById(reviewId)
-                .orElseThrow(() -> new RuntimeException("TranslationReview not found: " + reviewId));
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("TranslationReview not found: " + reviewId));
 
         // Re-fire event → listener pickup → goi Azure → update i18n + upsert review row.
         // WHY re-publish thay vi goi truc tiep translationService?

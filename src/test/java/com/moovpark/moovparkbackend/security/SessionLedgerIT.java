@@ -282,6 +282,27 @@ class SessionLedgerIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("C-12/H-08: một lần quét cổng chỉ trừ 1 buổi và chỉ điểm danh 1 buổi dù lớp có 3 buổi trong ngày")
+    void oneGateScanConsumesExactlyOneSession() {
+        Setup s = new Setup(10);
+        ClassSchedule second = extraSession(s);
+        ClassSchedule third = extraSession(s);
+        User gateStaff = staffOf(s.root, StaffRole.RECEPTION);
+        Integer staffId = staffRepository.findAll().stream()
+                .filter(st -> gateStaff.getId().equals(st.getUserId())).findFirst().orElseThrow().getId();
+
+        var scan = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
+
+        assertThat(scan.success()).as(scan.message()).isTrue();
+        assertThat(s.remaining()).isEqualTo(9);
+        long attended = java.util.stream.Stream.of(s.schedule, second, third)
+                .flatMap(sc -> attendanceService.getBySchedule(sc.getId()).stream())
+                .filter(a -> a.getStudentId() == s.student.getId())
+                .count();
+        assertThat(attended).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("H3: chưa có policy thì vắng không tiêu buổi (fallback cấu hình app)")
     void absenceDoesNotConsumeWithoutPolicy() {
         Setup s = new Setup(10);

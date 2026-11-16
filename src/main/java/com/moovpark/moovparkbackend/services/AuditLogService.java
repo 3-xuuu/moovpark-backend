@@ -38,7 +38,7 @@ public class AuditLogService {
                     .rootPartnerId(resolveRootPartnerId(actorPartnerId))
                     .httpMethod(httpMethod)
                     .path(path)
-                    .queryString(queryString)
+                    .queryString(com.moovpark.moovparkbackend.utils.AuditQueryRedactor.redact(queryString))
                     .statusCode(statusCode)
                     .ipAddress(ipAddress)
                     .build();

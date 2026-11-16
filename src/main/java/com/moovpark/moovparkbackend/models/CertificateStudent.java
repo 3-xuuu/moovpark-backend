@@ -60,6 +60,10 @@ public class CertificateStudent extends BaseEntity {
     private LocalDate awardDate;
 
     /** Mã tra cứu công khai (V64), dạng XXXX-XXXX-XXXX; null với chứng chỉ upload tay hoặc cấp trước V64. */
+    /** Lý do cấp cho học viên NOT_COMPLETED (ghi đè có chủ đích). Null = cấp bình thường. */
+    @Column(name = "eligibility_override_reason", length = 500)
+    private String eligibilityOverrideReason;
+
     @Column(name = "verification_code", length = 16)
     private String verificationCode;
 

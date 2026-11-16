@@ -109,6 +109,18 @@ public class AuthServiceImpl implements AuthService {
      * nhưng gõ "0901234567" / "+84 901..." → thử các dạng chuẩn hoá (chỉ khi chuỗi nhìn giống
      * SĐT, tối đa ~15 query, chỉ ở nhánh không tìm thấy).
      */
+    private volatile String dummyPasswordHash;
+
+    /** Hash giả cùng thuật toán với mật khẩu thật, tạo một lần — chỉ để cân bằng thời gian khi không có tài khoản. */
+    private String dummyPasswordHash() {
+        String hash = dummyPasswordHash;
+        if (hash == null) {
+            hash = passwordEncoder.encode(java.util.UUID.randomUUID().toString());
+            dummyPasswordHash = hash;
+        }
+        return hash;
+    }
+
     private User resolveAppLoginUser(String username) {
         User user = userRepository.findByUsername(username).orElse(null);
         if (user != null) return user;
@@ -150,12 +162,13 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(readOnly = true)
     public LoginResult loginForWeb(String username, String rawPassword) {
         User user = userRepository.findByUsername(username).orElse(null);
-        if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
-            return LoginResult.fail("Invalid credentials or account inactive.", "USER_NOT_FOUND");
-        }
+        boolean usable = user != null && Boolean.TRUE.equals(user.getIsActive());
 
-        if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
-            return LoginResult.fail("Invalid credentials.", "INVALID_PASSWORD");
+        // Chống dò tài khoản: tài khoản không tồn tại/bị khoá và sai mật khẩu phải cho CÙNG mã lỗi, cùng thông điệp
+        // và cùng thời gian xử lý. Nhánh không có tài khoản vẫn chạy bcrypt (hash giả) để không lộ qua độ trễ.
+        boolean passwordOk = passwordEncoder.matches(rawPassword, usable ? user.getPassword() : dummyPasswordHash());
+        if (!usable || !passwordOk) {
+            return LoginResult.fail("Invalid credentials.", "INVALID_CREDENTIALS");
         }
 
         // === 1. SYSTEM_ADMIN: user có SYSTEM_ADMIN role nhưng KHÔNG có Partner/Staff profile ===
@@ -292,6 +305,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.revokeIssuedTokens(); // đổi mật khẩu = đăng xuất mọi phiên cũ
         userRepository.save(user);
     }
 
@@ -306,6 +320,7 @@ public class AuthServiceImpl implements AuthService {
 
         String newPassword = passwordGenerator.generate(10);
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.revokeIssuedTokens();
         userRepository.save(user);
 
         emailService.sendEmail(email, "Your MoovPark password was reset",
@@ -329,6 +344,7 @@ public class AuthServiceImpl implements AuthService {
 
         String newPassword = passwordGenerator.generate(10);
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.revokeIssuedTokens();
         userRepository.save(user);
 
         emailService.sendEmail(email, "Your MoovPark password was reset",
@@ -370,17 +386,35 @@ public class AuthServiceImpl implements AuthService {
             String subject = jwtService.extractUsername(token);
             Integer userId = Integer.parseInt(subject);
             String newPassword = jwtService.extractClaim(token, claims -> claims.get("newPassword", String.class));
+            String issuedFor = jwtService.extractClaim(token, claims -> claims.get("pwv", String.class));
 
             User user = userRepository.findById(userId).orElse(null);
             if (user == null)
                 return false;
 
+            // Dùng một lần: token gắn vân tay của mật khẩu LÚC CẤP. Sau khi link được dùng (hoặc mật khẩu đổi bằng
+            // cách khác) vân tay không còn khớp → link cũ không dùng lại được trong 5 phút TTL.
+            if (issuedFor == null || !issuedFor.equals(passwordFingerprint(user)))
+                return false;
+
             user.setPassword(passwordEncoder.encode(newPassword));
+            user.revokeIssuedTokens();
             userRepository.save(user);
             return true;
         } catch (Exception e) {
             log.warn("Invalid or expired reset token: {}", e.getMessage());
             return false;
+        }
+    }
+
+    /** Vân tay (SHA-256, hex) của hash mật khẩu hiện tại — đổi mật khẩu thì vân tay đổi. Không chứa mật khẩu. */
+    private static String passwordFingerprint(User user) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(user.getPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -390,7 +424,7 @@ public class AuthServiceImpl implements AuthService {
             return Optional.empty();
 
         String newPassword = passwordGenerator.generate(10);
-        String token = jwtService.generatePasswordResetToken(userId.toString(), newPassword);
+        String token = jwtService.generatePasswordResetToken(userId.toString(), newPassword, passwordFingerprint(user));
 
         String resetUrl = baseUrl + "/auth/confirm-reset?token=" + token;
 

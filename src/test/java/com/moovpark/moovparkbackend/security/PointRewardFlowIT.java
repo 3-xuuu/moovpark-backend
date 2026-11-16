@@ -92,15 +92,20 @@ class PointRewardFlowIT extends RoleAuditTestSupport {
         Student c = studentOf(complex, parentRepository.findByUserId(parentC.getId()).orElseThrow().getId());
         ClassEntity clazz = classOf(complex);
         ClassSchedule schedule = scheduleOf(clazz, teacherIdOf(teacherOf(complex)), complex.getId());
+        // Mỗi ngày học là MỘT buổi riêng: một học viên chỉ có một dòng điểm danh cho một buổi (UNIQUE từ V157).
+        ClassSchedule[] sessions = new ClassSchedule[6];
+        for (int day = 1; day <= 5; day++) {
+            sessions[day] = scheduleOf(clazz, teacherIdOf(teacherOf(complex)), complex.getId());
+        }
 
         YearMonth last = YearMonth.now().minusMonths(1);
         for (int day = 1; day <= 4; day++) {
-            attend(schedule, a, complex, last, day, AttendanceStatus.PRESENT);
-            attend(schedule, b, complex, last, day, day == 2 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT);
-            attend(schedule, c, complex, last, day, AttendanceStatus.PRESENT);
+            attend(sessions[day], a, complex, last, day, AttendanceStatus.PRESENT);
+            attend(sessions[day], b, complex, last, day, day == 2 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT);
+            attend(sessions[day], c, complex, last, day, AttendanceStatus.PRESENT);
         }
-        attend(schedule, b, complex, last, 5, AttendanceStatus.LEAVE_APPROVED);   // nghỉ có phép: vẫn thưởng
-        attend(schedule, c, complex, last, 5, AttendanceStatus.ABSENT);           // vắng không phép: mất thưởng
+        attend(sessions[5], b, complex, last, 5, AttendanceStatus.LEAVE_APPROVED);   // nghỉ có phép: vẫn thưởng
+        attend(sessions[5], c, complex, last, 5, AttendanceStatus.ABSENT);           // vắng không phép: mất thưởng
 
         PointRewardRule attendanceRule = rule(complex, PointRewardRuleType.ATTENDANCE_FULL_MONTH);
         PointRewardRule homeworkRule = rule(complex, PointRewardRuleType.HOMEWORK_ON_TIME);
@@ -137,7 +142,7 @@ class PointRewardFlowIT extends RoleAuditTestSupport {
 
         // Ngân sách 120: còn 15 — một lần đi học đủ tháng nữa (50) phải bị chặn.
         Student d = studentOf(complex, parentRepository.findByUserId(parentOf(complex).getId()).orElseThrow().getId());
-        for (int day = 1; day <= 4; day++) attend(schedule, d, complex, last, day, AttendanceStatus.PRESENT);
+        for (int day = 1; day <= 4; day++) attend(sessions[day], d, complex, last, day, AttendanceStatus.PRESENT);
         Map<GrantOutcome, Integer> budget = new EnumMap<>(GrantOutcome.class);
         rewardJob.runAttendance(attendanceRule, last, budget);
         assertEquals(1, budget.get(GrantOutcome.BUDGET_REACHED));

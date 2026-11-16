@@ -164,6 +164,22 @@ class RegistrationServiceImplConfirmInvoiceTest {
     }
 
     @Test
+    void confirmInvoice_rejectsMalformedTaxCode_beforeSavingProof() {
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(paidRegistration()));
+        var request = new ConfirmInvoiceRequest(1, BigDecimal.valueOf(1_000_000), "note", 0, null,
+                null, null, null, null, null, null,
+                true, "QA Invalid Tax Co", "INVALID-123", null, null);
+
+        assertThatThrownBy(() -> service.confirmInvoice(request,
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("tax code");
+
+        verify(fileService, never()).saveFile(any(), any());
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
     void confirmInvoice_locksChargeBeforeRegistration_whenChargeExists() {
         var registration = paidRegistration();
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));

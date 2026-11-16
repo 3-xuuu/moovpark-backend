@@ -102,6 +102,15 @@ public class AttendanceServiceImpl implements AttendanceService {
      *  4. Cập nhật hoặc tạo mới Attendance
      */
     @Transactional
+    public int recordAttendanceBatch(Integer teacherId,
+            java.util.List<com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest> records) {
+        for (var r : records) {
+            recordAttendance(r.scheduleId(), r.studentId(), teacherId, r.status(), r.note());
+        }
+        return records.size();
+    }
+
+    @Transactional
     public Attendance recordAttendance(Integer scheduleId, Integer studentId, Integer teacherId,
                                        String status, String note) {
 

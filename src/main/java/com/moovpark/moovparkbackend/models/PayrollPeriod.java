@@ -53,6 +53,10 @@ public class PayrollPeriod {
     @Builder.Default
     private BigDecimal totalNet = BigDecimal.ZERO;
 
+    /** Người tạo kỳ (user id). Null = kỳ cũ, không rõ người tạo. */
+    @Column(name = "created_by")
+    private Integer createdBy;
+
     @Column(name = "staff_count", nullable = false)
     @Builder.Default
     private int staffCount = 0;

@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
 import java.time.LocalDate;
@@ -17,7 +18,7 @@ import java.time.LocalDate;
  */
 public record CreateTeacherRequest(
         @NotBlank String fullName,
-        @NotBlank String email,
+        @NotBlank @Email String email,
         String degree,
         LocalDate dateOfBirth,
         String gender,

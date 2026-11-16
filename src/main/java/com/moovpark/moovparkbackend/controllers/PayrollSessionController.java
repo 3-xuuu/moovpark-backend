@@ -45,7 +45,13 @@ public class PayrollSessionController {
     public List<PayrollSessionService.PendingSession> pending(@RequestParam(required = false) String month,
                                                               @AuthenticationPrincipal User user) {
         CallerContext ctx = scope(user);
-        return service.pending(ctx.rootId(), branchOf(ctx), month == null ? YearMonth.now() : YearMonth.parse(month));
+        YearMonth period;
+        try {
+            period = month == null ? YearMonth.now() : YearMonth.parse(month);
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("Month must be in yyyy-MM format.");
+        }
+        return service.pending(ctx.rootId(), branchOf(ctx), period);
     }
 
     @Operation(summary = "Confirm a session for payroll (forgotten check-in or substitute teacher); a reason is mandatory")

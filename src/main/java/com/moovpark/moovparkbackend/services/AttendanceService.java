@@ -13,6 +13,13 @@ import java.util.List;
 public interface AttendanceService {
 
     // ── [APP - Teacher] ──
+    /**
+     * Điểm danh nhiều học viên trong MỘT transaction: một bản ghi lỗi thì không bản ghi nào được lưu
+     * (TC-B-12: trước đây các dòng đứng trước dòng lỗi đã bị ghi). Trả về số bản ghi đã lưu.
+     */
+    int recordAttendanceBatch(Integer teacherId,
+            java.util.List<com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest> records);
+
     Attendance recordAttendance(Integer scheduleId, Integer studentId, Integer teacherId,
                                 String status, String note);
 

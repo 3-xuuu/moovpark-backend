@@ -305,7 +305,15 @@ class RevenueLedgerSchemaIT {
      * hai ca custody ghi thật rồi tự dọn ở đây.
      */
     private void deleteCommitted(int root, int child) {
-        jdbc.update("DELETE FROM revenue_ledger WHERE complex_id = ?", root);
+        // Sổ cái là append-only (V154) → dọn dữ liệu test cần bỏ trigger USER trên đúng kết nối này.
+        jdbc.execute((ConnectionCallback<Void>) con -> {
+            try (var st = con.createStatement()) {
+                st.execute("SET session_replication_role = replica");
+                st.executeUpdate("DELETE FROM revenue_ledger WHERE complex_id = " + root);
+                st.execute("RESET session_replication_role");
+            }
+            return null;
+        });
         jdbc.update("DELETE FROM partners WHERE id = ?", child);
         jdbc.update("DELETE FROM partners WHERE id = ?", root);
     }

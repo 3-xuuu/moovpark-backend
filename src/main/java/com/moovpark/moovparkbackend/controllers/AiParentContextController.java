@@ -58,6 +58,7 @@ public class AiParentContextController {
     private final PartnerRepository partnerRepository;
     private final ScheduleService scheduleService;
     private final AiCreditBalanceService aiCreditBalanceService;
+    private final com.moovpark.moovparkbackend.services.ParentConsentService parentConsentService;
 
     @Operation(summary = "[APP] Moov AI availability for the authenticated parent's center")
     @GetMapping("/entitlement")
@@ -93,6 +94,15 @@ public class AiParentContextController {
                 .orElse(TimeZoneResolver.DEFAULT_ZONE);
         LocalDate today = LocalDate.now(zone);
 
+        // Tên, lớp và lịch của trẻ chỉ được đưa vào AI khi phụ huynh đã đồng ý AI_PROCESSING (cùng quy tắc với
+        // nháp báo cáo AI: AI_CONSENT_MISSING). Chưa đồng ý → không truy vấn dữ liệu trẻ, trả danh sách rỗng.
+        boolean consent = parentConsentService.hasGranted(parent.getId(),
+                com.moovpark.moovparkbackend.models.enums.ConsentPurpose.AI_PROCESSING);
+        if (!consent) {
+            return ResponseEntity.ok(new AiParentContextResponse(parent.getId(), parent.getFullName(),
+                    parent.getPhone(), partnerId, today.toString(), List.of(), List.of(), false));
+        }
+
         List<Student> students = studentRepository.findByParentId(parent.getId());
         List<AiParentContextResponse.Child> children = students.stream()
                 .map(s -> new AiParentContextResponse.Child(
@@ -127,6 +137,6 @@ public class AiParentContextController {
                 .toList();
 
         return ResponseEntity.ok(new AiParentContextResponse(
-                parent.getId(), parent.getFullName(), parent.getPhone(), partnerId, today.toString(), children, sessions));
+                parent.getId(), parent.getFullName(), parent.getPhone(), partnerId, today.toString(), children, sessions, true));
     }
 }

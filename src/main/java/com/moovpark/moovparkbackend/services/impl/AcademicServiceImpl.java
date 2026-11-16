@@ -273,6 +273,7 @@ public class AcademicServiceImpl implements AcademicService {
     @Override
     @Transactional
     public CourseSummary createCourse(CreateCourseRequest request, MultipartFile file, Integer partnerId) {
+        assertCourseTitleFree(request.programId(), request.title(), null);
         // WHY khong con quota gate o day: goi gioi han o cap PROGRAM (createProgram),
         //   khong gioi han so Course le. Xem QuotaResource.PROGRAM.
         Course course = Course.builder()
@@ -302,6 +303,7 @@ public class AcademicServiceImpl implements AcademicService {
 
         boolean titleChanged = request.title() != null
                 && !request.title().equals(course.getTitle());
+        if (titleChanged) assertCourseTitleFree(course.getProgramId(), request.title(), course.getId());
         boolean levelChanged = request.level() != null && !request.level().equals(course.getLevel());
 
         course.setTitle(request.title());
@@ -325,9 +327,30 @@ public class AcademicServiceImpl implements AcademicService {
     @Transactional
     public void deleteCourse(Integer id, Integer partnerId) {
         Course course = findCourseOrThrow(id, partnerId);
+        // Khoá còn lớp đang mở thì lớp sẽ mất khoá học đang dạy: chặn, phải đóng/chuyển lớp trước.
+        if (courseRepository.hasOpenClasses(id)) {
+            throw new BusinessException("COURSE_HAS_ACTIVE_CLASSES",
+                    "This course still has open classes. Close or move those classes before deleting it.");
+        }
         fileService.deleteFile(course.getFileUrl());
         courseRepository.delete(course);
         revalidationService.invalidateByPartnerId(partnerId);
+    }
+
+    /**
+     * Trùng tên khoá TRONG CÙNG chương trình (không phân biệt hoa thường) bị chặn — cùng quy tắc với cloneCourse, vì sheet
+     * Bài học của file import chỉ tham chiếu khoá theo tên. {@code excludeId} = khoá đang sửa (không tự trùng với chính nó).
+     */
+    private void assertCourseTitleFree(Integer programId, String title, Integer excludeId) {
+        if (programId == null || title == null || title.isBlank()) return;
+        String wanted = title.trim();
+        boolean taken = courseRepository.findByProgramId(programId).stream()
+                .filter(c -> !c.getId().equals(excludeId))
+                .anyMatch(c -> c.getTitle() != null && c.getTitle().trim().equalsIgnoreCase(wanted));
+        if (taken) {
+            throw new BusinessException("COURSE_TITLE_TAKEN",
+                    "This program already has a course named '%s'. Please choose another name.".formatted(wanted));
+        }
     }
 
     @Override

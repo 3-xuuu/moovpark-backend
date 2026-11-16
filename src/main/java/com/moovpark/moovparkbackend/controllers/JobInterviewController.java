@@ -113,7 +113,16 @@ public class JobInterviewController {
             @PathVariable Integer interviewId,
             @RequestBody Map<String, String> body,
             @AuthenticationPrincipal User user) {
-        InterviewStatus status = InterviewStatus.valueOf(body.get("status"));
+        String raw = body == null ? null : body.get("status");
+        if (raw == null || raw.isBlank()) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("Interview status is required.");
+        }
+        InterviewStatus status;
+        try {
+            status = InterviewStatus.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("Unknown interview status: " + raw);
+        }
         return ResponseEntity.ok(interviewService.updateStatus(interviewId, getPartnerId(user), status));
     }
 

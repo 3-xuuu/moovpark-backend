@@ -27,6 +27,10 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     List<Course> findByProgramId(Integer programId);
 
+    /** Khoá còn lớp đang mở (chưa đóng) dùng không? Dùng để chặn xoá khoá đang dạy. */
+    @Query("SELECT COUNT(c) > 0 FROM ClassEntity c WHERE c.courseId = :courseId AND c.closedAt IS NULL")
+    boolean hasOpenClasses(@Param("courseId") Integer courseId);
+
     /** Số khoá theo chương trình — thay {@code findByProgramId(id).size()} trong vòng lặp: [programId, count]. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT c.programId, COUNT(c) FROM Course c WHERE c.programId IN :ids GROUP BY c.programId")

@@ -54,6 +54,9 @@ public class TokenController {
     private final JwtService jwtService;
     private final TokenClaimsBuilder claimsBuilder;
     private final AuthService authService;
+    private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
+    private final com.moovpark.moovparkbackend.services.LoginAttemptLimiter loginAttemptLimiter;
+    private final com.moovpark.moovparkbackend.services.security.ClientIpResolver ipResolver;
 
     /**
      * POST /api/auth/token
@@ -64,7 +67,13 @@ public class TokenController {
      * @param request  login credentials + clientType hint
      */
     @PostMapping("/token")
-    public ResponseEntity<?> issueToken(@Valid @RequestBody TokenRequest request) {
+    public ResponseEntity<?> issueToken(@Valid @RequestBody TokenRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) {
+            return ResponseEntity.status(429)
+                    .header("Retry-After", String.valueOf(com.moovpark.moovparkbackend.services.LoginAttemptLimiter.RETRY_AFTER_SECONDS))
+                    .body(Map.of("error", "too_many_attempts",
+                            "error_description", "Too many sign-in attempts. Please wait a few minutes and try again."));
+        }
 
         // 1. Validate clientType
         if (request.clientType() != null) {
@@ -137,6 +146,25 @@ public class TokenController {
             User user = userRepository.findByUsername(username)
                     .orElseThrow(() -> new RuntimeException("User not found"));
 
+            // 3b. Tài khoản bị khoá/vô hiệu sau khi refresh token được cấp thì không được đổi lấy access token mới.
+            //     Cùng quy tắc với JwtAuthenticationFilter (users.is_active + staffs.is_active).
+            boolean staffDisabled = staffRepository.findByUserId(user.getId())
+                    .map(staff -> !staff.isActive()).orElse(false);
+            if (!user.isEnabled() || staffDisabled) {
+                return ResponseEntity.status(401).body(Map.of(
+                        "error", "invalid_grant",
+                        "error_description", "Account has been deactivated."
+                ));
+            }
+
+            // 3c. Refresh token phát hành trước lúc đổi/reset mật khẩu hoặc đăng xuất đã bị thu hồi.
+            if (jwtService.isRevoked(request.refreshToken(), user)) {
+                return ResponseEntity.status(401).body(Map.of(
+                        "error", "invalid_grant",
+                        "error_description", "Refresh token has been revoked. Please login again."
+                ));
+            }
+
             // 4. Validate refresh token còn hiệu lực
             if (!jwtService.isTokenValid(request.refreshToken(), user)) {
                 return ResponseEntity.status(401).body(Map.of(
@@ -179,8 +207,20 @@ public class TokenController {
      */
     @PostMapping("/token/revoke")
     public ResponseEntity<?> revokeToken(@RequestHeader(value = "Authorization", required = false) String authHeader) {
-        // Stateless logout — client phải tự xóa token
-        // TODO: implement Redis-based blacklist for true revocation
+        // Đăng xuất thật: đặt mốc users.tokens_valid_after → mọi access/refresh token đã phát hành của tài khoản này
+        // (mọi thiết bị) bị từ chối từ giờ. Luôn trả 200 như cũ, kể cả token sai/hết hạn: endpoint không được
+        // thành oracle cho biết token hay tài khoản có hợp lệ hay không.
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            try {
+                String username = jwtService.extractUsername(authHeader.substring(7));
+                userRepository.findByUsername(username).ifPresent(user -> {
+                    user.revokeIssuedTokens();
+                    userRepository.save(user);
+                });
+            } catch (Exception ex) {
+                log.debug("Revoke ignored (token not usable): {}", ex.getMessage());
+            }
+        }
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "Token revoked. Please delete the token on client side."
@@ -246,6 +286,8 @@ public class TokenController {
     public record TokenRequest(
             @NotBlank(message = "username is required") String username,
             @NotBlank(message = "password is required") String password,
+            @jakarta.validation.constraints.Pattern(regexp = "(?i)^(Teacher|Parent|Staff)$",
+                    message = "clientType must be Teacher, Parent, or Staff")
             String clientType   // optional — "Teacher"|"Parent"|"Staff" for business pre-check
     ) {}
 

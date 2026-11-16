@@ -153,6 +153,9 @@ public class AssignmentController {
             ));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (ResourceNotFoundException | ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Lỗi nghiệp vụ có mã HTTP riêng: để GlobalExceptionHandler trả 403/404/400 thay vì gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             log.error("Error submitting assignment: {}", ex.getMessage(), ex);
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to submit assignment"));
@@ -202,6 +205,9 @@ public class AssignmentController {
             return ResponseEntity.ok(Map.of("success", true, "assignmentId", id));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(400).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (ResourceNotFoundException | ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Lỗi nghiệp vụ có mã HTTP riêng: để GlobalExceptionHandler trả 403/404/400 thay vì gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             log.error("createAssignment error: {}", ex.getMessage(), ex);
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to create"));
@@ -229,6 +235,9 @@ public class AssignmentController {
             return ResponseEntity.ok(Map.of("success", true, "message", "Assignment updated"));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(400).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (ResourceNotFoundException | ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Lỗi nghiệp vụ có mã HTTP riêng: để GlobalExceptionHandler trả 403/404/400 thay vì gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             log.error("updateAssignment error: {}", ex.getMessage(), ex);
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to update"));
@@ -311,6 +320,9 @@ public class AssignmentController {
             return ResponseEntity.ok(Map.of("success", true, "submission", updated));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (ResourceNotFoundException | ForbiddenException | com.moovpark.moovparkbackend.exceptions.BusinessException ex) {
+            // Lỗi nghiệp vụ có mã HTTP riêng: để GlobalExceptionHandler trả 403/404/400 thay vì gói thành 500.
+            throw ex;
         } catch (Exception ex) {
             log.error("gradeSubmission error: {}", ex.getMessage(), ex);
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to grade"));

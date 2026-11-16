@@ -67,11 +67,19 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
     @Transactional(readOnly = true)
     public List<PageOption> handleCallback(User user, String code) {
         rootOwnerPartner(user); // gate
-        String userToken = meta.exchangeCodeForUserToken(code);
-        // Đổi sang token dài hạn TRƯỚC khi lấy Page token: Page token thừa hưởng thời
-        // hạn của user token, token ngắn hạn cho ra Page token cũng ngắn hạn.
-        String longLived = meta.exchangeForLongLivedUserToken(userToken);
-        List<Page> pages = meta.listManagedPages(longLived);
+        List<Page> pages;
+        try {
+            String userToken = meta.exchangeCodeForUserToken(code);
+            // Đổi sang token dài hạn TRƯỚC khi lấy Page token: Page token thừa hưởng thời
+            // hạn của user token, token ngắn hạn cho ra Page token cũng ngắn hạn.
+            String longLived = meta.exchangeForLongLivedUserToken(userToken);
+            pages = meta.listManagedPages(longLived);
+        } catch (org.springframework.web.client.HttpClientErrorException ex) {
+            // Graph trả 4xx = mã OAuth sai/hết hạn/đã dùng. Lỗi của người gọi, không phải lỗi máy chủ; không đưa
+            // nội dung phản hồi thô của Graph ra client.
+            log.warn("Meta rejected the OAuth code: status={}", ex.getStatusCode().value());
+            throw new BusinessException("Meta did not accept this authorization code. Reconnect and try again.");
+        }
         return pages.stream().map(p -> PageOption.builder()
                 .pageId(p.id())
                 .pageName(p.name())

@@ -141,6 +141,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         if (proofImage == null || proofImage.isEmpty()) {
             throw new BusinessException("Please attach the transfer screenshot.");
         }
+        com.moovpark.moovparkbackend.utils.UploadContentGuard.assertProofSize(proofImage);
         // Tên chủ TK gửi là thứ staff thấy trên sao kê — không có thì hàng chờ chỉ còn
         // "1 ảnh + 1 số tiền", đối chiếu bằng mắt lại từ đầu.
         if (sender == null || !sender.hasSenderName()) {
@@ -296,7 +297,12 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
 
     @Override
     @Transactional
-    public ProofSummary reject(Integer proofId, Integer partnerId, Integer staffUserId, String reason) {
+    public ProofSummary reject(Integer proofId, Integer partnerId, Integer staffUserId, String rawReason) {
+        // Phụ huynh đọc đúng chữ này để nộp lại: lý do trống thì họ không biết sửa gì.
+        if (rawReason == null || rawReason.isBlank()) {
+            throw new BusinessException("Please enter a reason for rejecting this transfer screenshot.");
+        }
+        final String reason = rawReason.trim();
         ManualPaymentProof proof = findOwnedProofForStaff(proofId, partnerId);
         if (proof.getStatus() != ManualPaymentProofStatus.PENDING) {
             throw new BusinessException("This transfer screenshot has already been processed.");

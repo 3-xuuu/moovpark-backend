@@ -125,6 +125,12 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     public TeacherDetail getTeacher(Integer teacherId, Integer partnerId) {
         var teacher = teacherRepository.findWithCertificatesById(teacherId)
                 .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
+        // Chỉ xem được giáo viên cùng tenant gốc (zone con → tenant cha). Khác tenant: 404, như không tồn tại.
+        var partner = findPartner(partnerId);
+        Integer effectiveRoot = partner.getParentId() != null ? partner.getParentId() : partner.getId();
+        if (!effectiveRoot.equals(teacher.getRootTenantId())) {
+            throw new ResourceNotFoundException("Teacher not found.");
+        }
         return toDetail(teacher);
     }
 
