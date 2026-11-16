@@ -66,6 +66,24 @@ class ClassCancellationChoiceServiceTest {
         assertThat(decision.resolvedAt()).isNull();
         verifyNoInteractions(exits,transfers,finance,cancellations);
     }
+    /** TC-B-05: người giám hộ chọn tín dụng học phí — thanh toán nội bộ nên được xử lý ngay, không đợi trung tâm hoàn tiền. */
+    @Test void creditChoiceIsSettledImmediatelyAsTuitionCredit() {
+        when(exits.creditForCenterCancellation(5,10,1,70,12,amount,7))
+                .thenReturn(new ExitResult(51,5,10,"TUITION_CREDIT",amount,7));
+        var quote=service.preview(5,10,Option.CREDIT,null,parent);
+        assertThat(quote.amount()).isEqualByComparingTo(amount);
+
+        var decision=service.choose(5,10,Option.CREDIT,null,quote.quoteHash(),parent);
+
+        assertThat(decision.resolved()).isTrue();
+        assertThat(decision.exitId()).isEqualTo(51);
+        verify(exits).creditForCenterCancellation(5,10,1,70,12,amount,7);
+        verify(cancellations).finishIfSettled(10,1);
+    }
+    @Test void creditAndRefundQuotesNeverShareAHash() {
+        assertThat(service.preview(5,10,Option.CREDIT,null,parent).quoteHash())
+                .isNotEqualTo(service.preview(5,10,Option.REFUND,null,parent).quoteHash());
+    }
     @Test void refundDecisionShowsOnlyEvidenceLinkedToItsChoice() {
         var row=chooseRefund();row.setResolvedAt(LocalDateTime.now());row.setExitId(50);
         var evidence=EnrollmentExit.builder().id(50).cancellationChoiceId(12).studentId(5).classId(10)

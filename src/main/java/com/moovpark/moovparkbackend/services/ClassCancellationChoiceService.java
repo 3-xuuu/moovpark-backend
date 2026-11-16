@@ -160,6 +160,11 @@ public class ClassCancellationChoiceService {
                         "Guardian selected equivalent class after center cancellation",null,null,hash,null,null,null),
                         child.getRootTenantId(),user.getId(),row.getId());
                 row.setTransferId(moved.transferId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
+            } else if (option==Option.CREDIT) {
+                // Tín dụng học phí là sổ nội bộ: chốt ngay trong cùng giao dịch với lựa chọn, không chờ trung tâm.
+                var credited=exits.creditForCenterCancellation(student,clazz,child.getRootTenantId(),user.getId(),
+                        row.getId(),row.getAmount(),row.getSessions());
+                row.setExitId(credited.exitId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
             }
             return view(row,child.getFullName(),false);
         });
@@ -220,8 +225,8 @@ public class ClassCancellationChoiceService {
         if (!changes.classInScope(clazz,root,null).isCancellationPending()) throw new BusinessException("CLASS_NOT_CANCELLING","The class is not awaiting cancellation.");
     }
     private Quote quote(Integer student,Integer clazz,Option option,Integer destination,Integer root,boolean lock) {
-        if (option==null || option==Option.REFUND && destination!=null || option==Option.TRANSFER && destination==null) {
-            throw new BusinessException("CANCELLATION_OPTION_INVALID","Choose refund or an equivalent destination class.");
+        if (option==null || option!=Option.TRANSFER && destination!=null || option==Option.TRANSFER && destination==null) {
+            throw new BusinessException("CANCELLATION_OPTION_INVALID","Choose refund, tuition credit or an equivalent destination class.");
         }
         if (option==Option.TRANSFER) {
             var transfer=transfers.cancellationPreview(student,clazz,destination,root);
@@ -233,7 +238,8 @@ public class ClassCancellationChoiceService {
         if (!live(facts.enrollment())) throw new BusinessException("CANCELLATION_ENROLLMENT_INACTIVE","Only active or frozen enrollments can choose cancellation compensation.");
         if (!facts.lotPricingComplete() || facts.remaining()<0) throw new BusinessException("SESSION_LOTS_UNPRICED","Reconcile historical session prices and balances first.");
         var amount=EnrollmentExitPolicy.roundMoney(facts.remainingValue(),facts.currency());
-        String signature="REFUND|"+root+"|"+student+"|"+clazz+"|"+facts.remaining()+"|"+amount+"|"+facts.currency()+"|"+facts.remainingLots();
+        // Refund và credit cùng số liệu nhưng khác tiền đề (hoàn ngoài hệ thống vs tín dụng nội bộ) nên không dùng chung hash.
+        String signature=option.name()+"|"+root+"|"+student+"|"+clazz+"|"+facts.remaining()+"|"+amount+"|"+facts.currency()+"|"+facts.remainingLots();
         try {
             String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signature.getBytes(StandardCharsets.UTF_8)));
             return new Quote(student,clazz,option,null,facts.remaining(),amount,facts.currency(),hash);

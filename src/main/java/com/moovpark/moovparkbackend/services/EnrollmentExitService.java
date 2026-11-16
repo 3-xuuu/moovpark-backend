@@ -89,6 +89,26 @@ public class EnrollmentExitService {
         return done.result();
     }
 
+    /**
+     * TC-B-05: người giám hộ chọn tín dụng học phí cho phần buổi còn lại khi trung tâm hủy lớp. Cùng cơ chế rút lớp
+     * {@link ExitOutcome#TUITION_CREDIT} (doanh thu đảo đúng phần còn lại, tín dụng cấp vào ví học phí của học viên),
+     * nhưng không cần chứng từ hoàn tiền ngoài hệ thống.
+     */
+    @Transactional
+    public ExitResult creditForCenterCancellation(Integer student,Integer clazz,Integer root,Integer actor,
+            Integer choiceId,BigDecimal expectedAmount,int expectedSessions) {
+        var facts=changeService.lockedExitFacts(student,clazz,root,null);
+        if (!facts.clazz().isCancellationPending()) throw new BusinessException("CLASS_NOT_CANCELLING","The class is not awaiting cancellation.");
+        BigDecimal amount=centerCancelAmount(facts);
+        if (amount.compareTo(expectedAmount)!=0 || facts.remaining()!=expectedSessions) {
+            throw new BusinessException("CANCELLATION_QUOTE_CHANGED","Reconcile changed session balances before crediting the agreed amount.");
+        }
+        var done=execute(facts,EnrollmentExitType.CENTER_CANCELLED,ExitOutcome.TUITION_CREDIT,amount,
+                facts.clazz().getCancellationReason(),null,root,actor,choiceId);
+        notifyWithdrawn(facts,ExitOutcome.TUITION_CREDIT,done,root);
+        return done.result();
+    }
+
     /** Kết quả {@link #execute}: kết quả trả ra ngoài và đồng tiền của khoản tín dụng (null nếu không có tín dụng). */
     private record Executed(ExitResult result, String creditCurrency) {}
 

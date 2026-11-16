@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 @Entity @Table(name="class_cancellation_choices")
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
 public class ClassCancellationChoice {
-    public enum Option { TRANSFER, REFUND }
+    public enum Option { TRANSFER, REFUND, CREDIT }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Integer id;
     @Column(name="root_tenant_id",nullable=false) private Integer rootTenantId;
     @Column(name="student_id",nullable=false) private Integer studentId;
