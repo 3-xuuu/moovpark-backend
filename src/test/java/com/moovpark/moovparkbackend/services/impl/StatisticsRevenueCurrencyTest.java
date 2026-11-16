@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
+import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator.FeeAccrual;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
@@ -13,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -24,6 +27,9 @@ class StatisticsRevenueCurrencyTest {
     @Mock TeacherRepository teacherRepository;
     @Mock StudentRepository studentRepository;
     @Mock RevenueLedgerService revenueLedgerService;
+    @Mock PlatformFeeCalculator platformFeeCalculator;
+    @Mock StaffRepository staffRepository;
+    @Mock MoovPassKeyRepository keyRepository;
     @InjectMocks StatisticsServiceImpl service;
     private final LocalDate from = LocalDate.of(2026, 9, 1), to = LocalDate.of(2026, 9, 30);
 
@@ -59,5 +65,20 @@ class StatisticsRevenueCurrencyTest {
         var result = service.getCenterDashboard(1, from, to);
         assertThat(result.currencyCode()).isEqualTo("VND");
         assertThat(result.totalRevenue()).isZero();
+    }
+
+    /**
+     * Regression: a complex whose currency cannot be evidenced comes back from the calculator with
+     * currency == null (reviewRequired). It used to reach sorted(...compareTo) and fail the whole
+     * System Admin overview with a NullPointerException.
+     */
+    @Test void overviewSkipsAccrualsWithoutEvidencedCurrency() {
+        var vnd = new FeeAccrual(from, "VND", 1, "A", "COMPLEX",
+                new BigDecimal("100"), new BigDecimal("0.05"), new BigDecimal("5"), false);
+        var unknown = vnd.markReviewRequired();
+        when(platformFeeCalculator.computeAll(any(), any())).thenReturn(List.of(vnd, unknown));
+        var result = service.getSystemOverviewStats();
+        assertThat(result.systemRevenue()).hasSize(1);
+        assertThat(result.systemRevenue().get(0).currencyCode()).isEqualTo("VND");
     }
 }

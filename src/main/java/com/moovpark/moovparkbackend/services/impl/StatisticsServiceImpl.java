@@ -465,6 +465,10 @@ public class StatisticsServiceImpl implements StatisticsService {
                 Map<String, BigDecimal> revenueByCurrency = new java.util.HashMap<>();
                 Map<String, Long> txCountByCurrency = new java.util.HashMap<>();
                 for (FeeAccrual a : allTimeAccruals) {
+                        // reviewRequired rows have no evidenced currency (PlatformFeeCalculator.markReviewRequired).
+                        // Skip them here: a null currency key makes the sorted() below throw NPE.
+                        // Same rule as AdminRevenueService.buildDaily; the rows stay visible on the revenue page.
+                        if (a.currency() == null) continue;
                         revenueByCurrency.merge(a.currency(), a.fee(), BigDecimal::add);
                         txCountByCurrency.merge(a.currency(), 1L, Long::sum);
                 }
@@ -540,6 +544,10 @@ public class StatisticsServiceImpl implements StatisticsService {
                 Map<String, Map<String, long[]>> dailyCountByCur = new java.util.HashMap<>();
                 Map<String, Map<String, BigDecimal>> dailyRevByCur = new java.util.HashMap<>();
                 for (FeeAccrual a : accruals) {
+                        // reviewRequired rows have no evidenced currency (PlatformFeeCalculator.markReviewRequired).
+                        // Skip them here: a null currency key makes the sorted() below throw NPE.
+                        // Same rule as AdminRevenueService.buildDaily; the rows stay visible on the revenue page.
+                        if (a.currency() == null) continue;
                         String date = a.date().toString();
                         String cur = a.currency();
                         dailyCountByCur.computeIfAbsent(date, d -> new java.util.HashMap<>())
@@ -602,6 +610,10 @@ public class StatisticsServiceImpl implements StatisticsService {
                 Map<String, BigDecimal> revByCur = new java.util.HashMap<>();
                 Map<String, Long> cntByCur = new java.util.HashMap<>();
                 for (FeeAccrual a : accruals) {
+                        // reviewRequired rows have no evidenced currency (PlatformFeeCalculator.markReviewRequired).
+                        // Skip them here: a null currency key makes the sorted() below throw NPE.
+                        // Same rule as AdminRevenueService.buildDaily; the rows stay visible on the revenue page.
+                        if (a.currency() == null) continue;
                         revByCur.merge(a.currency(), a.fee(), BigDecimal::add);
                         cntByCur.merge(a.currency(), 1L, Long::sum);
                 }
