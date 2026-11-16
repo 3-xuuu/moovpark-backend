@@ -309,52 +309,62 @@ public class AuthServiceImpl implements AuthService {
         userRepository.save(user);
     }
 
+    @org.springframework.beans.factory.annotation.Value("${app.auth.parent-reset-url:https://family.moovpark.com/reset-password}")
+    private String parentResetUrl = "https://family.moovpark.com/reset-password";
+
+    @org.springframework.beans.factory.annotation.Value("${app.auth.teacher-reset-url:https://teacher.moovpark.com/reset-password}")
+    private String teacherResetUrl = "https://teacher.moovpark.com/reset-password";
+
     @Override
     @Transactional
-    public void resetTeacherPasswordByEmail(String email) {
-        Teacher teacher = teacherRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("No teacher account found."));
+    public void requestTeacherPasswordReset(String email) {
+        teacherRepository.findByEmail(email).ifPresent(teacher ->
+                sendAppResetLink(teacher.getUserId(), email, "Teacher", teacherResetUrl));
+    }
 
-        User user = userRepository.findById(teacher.getUserId())
-                .orElseThrow(() -> new IllegalArgumentException("User account not found."));
+    @Override
+    @Transactional
+    public void requestParentPasswordReset(String email) {
+        parentRepository.findByEmail(email).ifPresent(parent ->
+                sendAppResetLink(parent.getUserId(), email, "Parent", parentResetUrl));
+    }
 
-        String newPassword = passwordGenerator.generate(10);
-        user.setPassword(passwordEncoder.encode(newPassword));
-        user.revokeIssuedTokens();
-        userRepository.save(user);
-
-        emailService.sendEmail(email, "Your MoovPark password was reset",
+    /** Link một lần, không chứa mật khẩu; im lặng nếu user không tồn tại (không lộ tài khoản). */
+    private void sendAppResetLink(Integer userId, String email, String role, String resetUrl) {
+        User user = userId == null ? null : userRepository.findById(userId).orElse(null);
+        if (user == null) return;
+        String token = jwtService.generatePasswordResetLinkToken(userId.toString(), passwordFingerprint(user));
+        String link = resetUrl + "?token=" + token;
+        emailService.sendEmail(email, "Reset your MoovPark password",
                 EmailLayout.wrap("Password reset",
-                        EmailLayout.p("Dear Teacher,")
-                                + EmailLayout.p("Your account password has been reset. Here is your new password:")
-                                + EmailLayout.table("New password", EmailLayout.esc(newPassword))
-                                + EmailLayout.callout("For your account security, please log in and change this "
-                                        + "password immediately.")
+                        EmailLayout.p("Dear " + role + ",")
+                                + EmailLayout.p("We received a request to reset your account password. Click the button "
+                                        + "below to choose a new password. The link works once and expires in 30 minutes.")
+                                + EmailLayout.button(link, "Choose a new password")
+                                + EmailLayout.small("If you did not request this, you can safely ignore this email: "
+                                        + "your password stays unchanged.")
                                 + EmailLayout.signature()));
     }
 
     @Override
     @Transactional
-    public void resetParentPasswordByEmail(String email) {
-        Parent parent = parentRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("No parent account found."));
-
-        User user = userRepository.findById(parent.getUserId())
-                .orElseThrow(() -> new IllegalArgumentException("User account not found."));
-
-        String newPassword = passwordGenerator.generate(10);
-        user.setPassword(passwordEncoder.encode(newPassword));
-        user.revokeIssuedTokens();
-        userRepository.save(user);
-
-        emailService.sendEmail(email, "Your MoovPark password was reset",
-                EmailLayout.wrap("Password reset",
-                        EmailLayout.p("Dear Parent,")
-                                + EmailLayout.p("Your account password has been reset. Here is your new password:")
-                                + EmailLayout.table("New password", EmailLayout.esc(newPassword))
-                                + EmailLayout.callout("For your account security, please log in and change this "
-                                        + "password immediately.")
-                                + EmailLayout.signature()));
+    public boolean resetPasswordWithToken(String token, String newPassword) {
+        try {
+            String type = jwtService.extractClaim(token, claims -> claims.get("type", String.class));
+            if (!"reset_password_link".equals(type)) return false;
+            Integer userId = Integer.parseInt(jwtService.extractUsername(token));
+            String issuedFor = jwtService.extractClaim(token, claims -> claims.get("pwv", String.class));
+            User user = userRepository.findById(userId).orElse(null);
+            // Vân tay phải còn khớp: link đã dùng (hoặc mật khẩu đã đổi bằng cách khác) thì không dùng lại được.
+            if (user == null || issuedFor == null || !issuedFor.equals(passwordFingerprint(user))) return false;
+            user.setPassword(passwordEncoder.encode(newPassword));
+            user.revokeIssuedTokens();
+            userRepository.save(user);
+            return true;
+        } catch (Exception e) {
+            log.warn("Invalid or expired reset token: {}", e.getMessage());
+            return false;
+        }
     }
 
     @Override

@@ -129,6 +129,7 @@ public class Endpoints {
             "/api/auth/web/login",          // [WEB] Portal login
             "/api/auth/academy/login",      // [WEB] Academy login — mọi vai trò
             "/api/auth/reset-password",     // [APP] Reset pw
+            "/api/auth/reset-password/confirm", // [APP] Đặt mật khẩu mới bằng token từ link email
             "/api/auth/app/activate",       // [APP] Kích hoạt tài khoản tạo hộ (mã/link 1 lần)
             "/api/auth/app/activate/resend",
             "/api/auth/web/reset-password", // [WEB] Reset pw

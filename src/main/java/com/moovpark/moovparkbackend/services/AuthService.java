@@ -34,9 +34,13 @@ public interface AuthService {
      */
     LoginResult loginForAcademy(String username, String password);
     
-    void resetTeacherPasswordByEmail(String email);
+    /** Gửi link đặt lại mật khẩu cho Teacher. Email không tồn tại: im lặng (không lộ tài khoản). */
+    void requestTeacherPasswordReset(String email);
     void changePassword(String username, String currentPassword, String newPassword);
-    void resetParentPasswordByEmail(String email);
+    /** Gửi link đặt lại mật khẩu cho Parent. Email không tồn tại: im lặng (không lộ tài khoản). */
+    void requestParentPasswordReset(String email);
+    /** Đặt mật khẩu mới bằng token từ link; token dùng một lần. false = token sai/hết hạn/đã dùng. */
+    boolean resetPasswordWithToken(String token, String newPassword);
     Optional<String> resetPasswordWithLink(String email, String baseUrl);
     boolean confirmResetPassword(String token);
 }

@@ -163,20 +163,30 @@ public class AuthController {
     public ResponseEntity<?> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         try {
             if ("Teacher".equalsIgnoreCase(request.role())) {
-                authService.resetTeacherPasswordByEmail(request.email());
+                authService.requestTeacherPasswordReset(request.email());
             } else {
-                authService.resetParentPasswordByEmail(request.email());
+                authService.requestParentPasswordReset(request.email());
             }
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "message", "A new password has been sent to your email address."
-            ));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.ok(Map.of("success", false, "message", ex.getMessage()));
         } catch (Exception ex) {
+            // Cùng một câu trả lời dù lỗi hay không có tài khoản: không lộ email nào đã đăng ký.
             log.error("Password reset failed: {}", ex.getMessage());
-            return ResponseEntity.ok(Map.of("success", false, "message", "An error occurred. Please try again."));
         }
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "If this email is registered, a password reset link has been sent."
+        ));
+    }
+
+    /**
+     * POST /api/auth/reset-password/confirm — bước 2: token từ link email + mật khẩu mới do người dùng chọn.
+     */
+    @Operation(summary = "[APP] Set a new password with the one-time token from the reset email")
+    @PostMapping("/reset-password/confirm")
+    public ResponseEntity<?> confirmAppResetPassword(@Valid @RequestBody ConfirmResetPasswordRequest request) {
+        if (authService.resetPasswordWithToken(request.token(), request.newPassword())) {
+            return ResponseEntity.ok(Map.of("success", true, "message", "Your password has been reset. You can now log in."));
+        }
+        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid or expired reset token."));
     }
 
     /**

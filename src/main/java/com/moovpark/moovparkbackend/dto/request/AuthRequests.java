@@ -43,6 +43,13 @@ public class AuthRequests {
             String role    // "Teacher" | "Parent" | "Staff" — optional
     ) {}
 
+    /** TC-C-06: bước 2 của đặt lại mật khẩu app — token từ link email + mật khẩu người dùng tự chọn. */
+    public record ConfirmResetPasswordRequest(
+            @NotBlank String token,
+            @NotBlank @Size(min = 8, max = 128, message = "New password must be at least 8 characters")
+            String newPassword
+    ) {}
+
     // ── Change password (KidsmoovController.ChangePassword) ──
     public record ChangePasswordRequest(
             @NotBlank String username,
