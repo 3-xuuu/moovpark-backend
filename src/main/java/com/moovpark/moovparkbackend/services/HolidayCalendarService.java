@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 public class HolidayCalendarService {
 
     private final CenterHolidayRepository repository;
+    private final com.moovpark.moovparkbackend.repositories.ClassScheduleRepository scheduleRepository;
 
     public record Suggestion(LocalDate date, String name) {}
 
@@ -72,6 +73,18 @@ public class HolidayCalendarService {
         String trimmed = name.trim();
         holiday.setName(trimmed.length() > 160 ? trimmed.substring(0, 160) : trimmed);
         return repository.save(holiday);
+    }
+
+    /**
+     * Buổi đang xếp lịch (SCHEDULED) của cả cây trung tâm rơi vào {@code date} (TC-B-04). Thêm ngày nghỉ KHÔNG tự huỷ hay
+     * dời buổi: báo để trung tâm chọn dời hoặc huỷ từng buổi, vì tự huỷ sẽ ảnh hưởng điểm danh và học phí.
+     */
+    @Transactional(readOnly = true)
+    public List<Integer> affectedSessionIds(Integer rootTenantId, LocalDate date) {
+        if (rootTenantId == null || date == null) return List.of();
+        return scheduleRepository.findByPartnerIdAndDateBetween(rootTenantId, date, date).stream()
+                .filter(s -> s.getStatus() == com.moovpark.moovparkbackend.models.enums.ScheduleStatus.SCHEDULED)
+                .map(com.moovpark.moovparkbackend.models.ClassSchedule::getId).toList();
     }
 
     @Transactional

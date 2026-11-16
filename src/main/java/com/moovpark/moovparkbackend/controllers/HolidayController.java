@@ -39,9 +39,10 @@ public class HolidayController {
 
     public record HolidayRequest(@NotNull LocalDate date, @NotBlank String name) {}
 
-    public record HolidayDto(Integer id, LocalDate date, String name) {
+    /** {@code affectedSessionIds}: buổi SCHEDULED trùng ngày nghỉ (chỉ điền khi vừa thêm), để UI nhắc dời/huỷ. */
+    public record HolidayDto(Integer id, LocalDate date, String name, List<Integer> affectedSessionIds) {
         static HolidayDto of(CenterHoliday h) {
-            return new HolidayDto(h.getId(), h.getHolidayDate(), h.getName());
+            return new HolidayDto(h.getId(), h.getHolidayDate(), h.getName(), List.of());
         }
     }
 
@@ -59,7 +60,9 @@ public class HolidayController {
     @PreAuthorize(WRITE)
     public HolidayDto add(@Valid @RequestBody HolidayRequest request, @AuthenticationPrincipal User user) {
         CallerContext ctx = rootOnly(user);
-        return HolidayDto.of(service.add(ctx.rootId(), request.date(), request.name(), user.getId()));
+        CenterHoliday saved = service.add(ctx.rootId(), request.date(), request.name(), user.getId());
+        return new HolidayDto(saved.getId(), saved.getHolidayDate(), saved.getName(),
+                service.affectedSessionIds(ctx.rootId(), saved.getHolidayDate()));
     }
 
     @Operation(summary = "Remove a holiday")
