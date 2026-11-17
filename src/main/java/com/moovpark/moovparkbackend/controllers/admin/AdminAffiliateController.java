@@ -79,6 +79,8 @@ public class AdminAffiliateController {
     /** Chỉ để sinh mã không đụng namespace promo — xem generateUniqueCode(). */
     private final com.moovpark.moovparkbackend.repositories.PromoCodeRepository promoCodeRepository;
     private final AffiliateService affiliateService;
+    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.InvestmentRepository investmentRepository;
     private final com.moovpark.moovparkbackend.services.affiliate.AffiliateDiagnosticService diagnosticService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -486,6 +488,15 @@ public class AdminAffiliateController {
             @AuthenticationPrincipal User user) {
         AffiliateAccount account = accountRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
+
+        // Đối tượng được gán phải tồn tại, nếu không sẽ sinh referral mồ côi (TC-J-019).
+        boolean targetExists = switch (request.referredType()) {
+            case PARTNER -> partnerRepository.existsById(request.referredRefId());
+            case INVESTMENT -> investmentRepository.existsById(request.referredRefId());
+        };
+        if (!targetExists) {
+            throw new ResourceNotFoundException(request.referredType() + " not found: " + request.referredRefId());
+        }
 
         boolean alreadyExists = referralRepository.existsByReferredTypeAndReferredRefId(
                 request.referredType(), request.referredRefId());
