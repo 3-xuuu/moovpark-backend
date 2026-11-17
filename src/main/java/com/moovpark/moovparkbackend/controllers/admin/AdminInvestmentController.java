@@ -591,7 +591,12 @@ public class AdminInvestmentController {
         }
         log.info("Investment #{} country changed: {} -> {} (reassignSales={})", id, oldCountry, newCountry, request.reassignSales());
 
-        return ResponseEntity.ok(Map.of("success", true, "country", newCountry, "assignedSalesId", investment.getAssignedSalesId()));
+        // Map.of từ chối null: hồ sơ chưa gán sales (assignedSalesId null) sẽ NPE → 500 (TC-J-059).
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("success", true);
+        result.put("country", newCountry);
+        result.put("assignedSalesId", investment.getAssignedSalesId());
+        return ResponseEntity.ok(result);
     }
 
     // ──────────────────── Quản lý phiên bản hợp đồng ────────────────────
