@@ -394,4 +394,17 @@ class RegistrationServiceImplLifecycleTest {
         verify(notificationService, never()).notifyParentUser(any(), any(), any(), any(), any());
         verify(paymentCleanup).cancelPendingIntents(1);
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("TC-J-200: studentId không tồn tại → 404, không lưu đơn (không FK 500)")
+    void saveRequestRejectsUnknownStudent() {
+        classWithCapacity(10);
+        var req = new com.moovpark.moovparkbackend.dto.request.RegistrationRequest(999999, CLASS_ID, null, null);
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException.class,
+                () -> service.saveRequest(req, ROOT));
+
+        verify(registrationRepository, never()).save(any());
+    }
 }

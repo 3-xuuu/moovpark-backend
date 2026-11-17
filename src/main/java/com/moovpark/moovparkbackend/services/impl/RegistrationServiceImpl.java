@@ -284,6 +284,11 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
 
+        // Guard: học viên phải tồn tại — không thì FK vi phạm lúc lưu và ra 500 (TC-J-200).
+        if (!studentRepository.existsById(req.studentId())) {
+            throw new ResourceNotFoundException("Student not found.");
+        }
+
         // Guard: duplicate check — đơn đã bị từ chối / huỷ không chặn đăng ký lại cùng lớp.
         if (registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(
                 req.studentId(), req.classId(), RegistrationStatus.WITHOUT_SEAT)) {
