@@ -208,6 +208,8 @@ public class StaffServiceImpl implements StaffService {
         if (staff.getUser() != null) {
             User user = staff.getUser();
             user.setIsActive(newActive);
+            // Khóa: đặt mốc thu hồi để bật lại sau đó không làm sống lại access/refresh token cũ (TC-A-08).
+            if (!newActive) user.revokeIssuedTokens();
             userRepository.save(user);
         }
         return newActive;
