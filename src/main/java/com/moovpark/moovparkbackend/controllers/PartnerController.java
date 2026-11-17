@@ -525,7 +525,7 @@ public class PartnerController {
 
     @Operation(summary = "System Admin: Create a new complex")
     @PostMapping("/admin/complexes")
-    public ResponseEntity<RegistrationResult> createComplex(@RequestBody RegisterRequest request) {
+    public ResponseEntity<RegistrationResult> createComplex(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.ok(partnerService.createComplex(request));
     }
 

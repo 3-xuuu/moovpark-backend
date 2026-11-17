@@ -107,7 +107,7 @@ public class PortalContractController {
     }
 
     @PostMapping("/negotiate")
-    public ResponseEntity<?> submitNegotiation(@RequestBody com.moovpark.moovparkbackend.dto.request.portal.NegotiationRequest request) {
+    public ResponseEntity<?> submitNegotiation(@jakarta.validation.Valid @RequestBody com.moovpark.moovparkbackend.dto.request.portal.NegotiationRequest request) {
         Investment investor = getCurrentInvestor();
         Integer investmentId = investor.getId();
         log.info("Negotiation request submitted by {}: {} - {}", investor.getEmail(), request.category(), request.title());
