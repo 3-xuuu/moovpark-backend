@@ -161,6 +161,11 @@ public class AcademicServiceImpl implements AcademicService {
     @Transactional
     public void deleteProgram(Integer id, Integer partnerId) {
         AcademicProgram program = findProgramOrThrow(id, partnerId);
+        // Còn khóa học thì FK chặn xóa và client nhận 500: báo 400 để người dùng xóa/chuyển khóa trước.
+        if (!courseRepository.findByProgramId(id).isEmpty()) {
+            throw new BusinessException("PROGRAM_HAS_COURSES",
+                    "This program still has courses. Delete or move its courses before deleting the program.");
+        }
         if (program.getImageUrl() != null) {
             fileService.deleteFile(program.getImageUrl());
         }
