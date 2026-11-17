@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.services.TalentAuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,7 +66,8 @@ public class TalentAuthController {
         return ResponseEntity.ok(Map.of("success", true));
     }
 
-    public record RequestOtpRequest(@NotBlank String email) {}
+    // @Email: không gửi OTP tới chuỗi tùy ý (TC-J-285).
+    public record RequestOtpRequest(@NotBlank @Email String email) {}
 
     public record VerifyOtpRequest(@NotBlank String email, @NotBlank String code) {}
 }
