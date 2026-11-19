@@ -429,7 +429,9 @@ public class TalentSelfController {
             Integer yearsExp,
             String bio,
             List<String> skills,
-            String videoUrl,
+            /** Link video giới thiệu, chỉ http/https (chuỗi rỗng = xoá). Chặn javascript:/data: hiện ra thành link ở Kanban. */
+            @Size(max = 500) @jakarta.validation.constraints.Pattern(regexp = "^$|^https?://\\S+$",
+                    message = "videoUrl must be an http(s) link") String videoUrl,
             @Size(max = 2) String country,
             @Size(max = 120) String province,
             Boolean openToWork,

@@ -64,7 +64,7 @@ class ApplicantSearchIT extends RoleAuditTestSupport {
     private static ApplicantFilter filter(List<ApplicationStage> stages, String q, String subject, Boolean hasCv,
                                           Integer minMatch, Double maxKm, ApplicantSort sort) {
         return new ApplicantFilter(null, stages, q, subject, null, null, hasCv, null, null, null, null, null, null,
-                minMatch, maxKm, sort);
+                minMatch, maxKm, sort, null);
     }
 
     @Test
@@ -119,7 +119,7 @@ class ApplicantSearchIT extends RoleAuditTestSupport {
                 .content()).extracting(r -> r.application().fullName()).containsExactlyInAnyOrder("Near match", "No subject");
 
         var foreignFilter = new ApplicantFilter(foreign.getId(), null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
         assertThatThrownBy(() -> search.search(root.getId(), foreignFilter, PageRequest.of(0, 20)))
                 .isInstanceOf(ResourceNotFoundException.class);
     }

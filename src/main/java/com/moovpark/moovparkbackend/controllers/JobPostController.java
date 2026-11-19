@@ -39,7 +39,7 @@ public class JobPostController {
     @PutMapping("/{id}")
     public ResponseEntity<JobPostDetail> update(
             @PathVariable Integer id,
-            @RequestBody UpdateJobPostRequest request,
+            @Valid @RequestBody UpdateJobPostRequest request,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(jobPostService.updateJobPost(id, request, getPartnerId(user)));
     }

@@ -180,6 +180,10 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.classId() != null) {
             jobPost.setClassId(request.classId() == 0 ? null : assertClassOf(jobPost.getPartnerId(), request.classId()));
         }
+        // Request chỉ kiểm min ≤ max khi gửi cả hai; sửa riêng một đầu thì so với đầu còn lại đang lưu.
+        if (jobPost.getSalaryMin() != null && jobPost.getSalaryMax() != null && jobPost.getSalaryMin() > jobPost.getSalaryMax()) {
+            throw new BusinessException("salaryMin must not be greater than salaryMax.");
+        }
 
         jobPostRepository.save(jobPost);
         return toDetail(jobPost);

@@ -86,8 +86,17 @@ public class EmployerInquiryController {
 
     @Operation(summary = "[ADMIN] Danh sách lead trung tâm muốn đăng tin")
     @GetMapping("/api/admin/talent/employer-inquiries")
-    public ResponseEntity<List<EmployerInquiry>> list() {
-        return ResponseEntity.ok(repository.findAllByOrderByCreatedAtDesc());
+    public ResponseEntity<List<InquiryView>> list() {
+        return ResponseEntity.ok(repository.findAllByOrderByCreatedAtDesc().stream().map(InquiryView::of).toList());
+    }
+
+    /** Một lead cho màn admin (DTO, không trả entity ra API). */
+    public record InquiryView(Integer id, String name, String email, String centerName, String phone,
+                              EmployerInquiryStatus status, java.time.LocalDateTime createdAt) {
+        static InquiryView of(EmployerInquiry e) {
+            return new InquiryView(e.getId(), e.getName(), e.getEmail(), e.getCenterName(), e.getPhone(), e.getStatus(),
+                    e.getCreatedAt());
+        }
     }
 
     @Operation(summary = "[ADMIN] Đổi trạng thái lead")

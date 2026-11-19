@@ -2,8 +2,12 @@ package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.SalaryUnit;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
 
@@ -15,28 +19,28 @@ public class JobPostRequests {
     public record CreateJobPostRequest(
             /** job_categories.id — taxonomy 5 khối, xem V20260804_01. */
             @NotNull Integer jobCategoryId,
-            @NotBlank String title,
+            @NotBlank @Size(max = 200) String title,
             @NotNull EmploymentType employmentType,
-            Integer salaryMin,
-            Integer salaryMax,
-            String salaryCurrency,
+            @PositiveOrZero Integer salaryMin,
+            @PositiveOrZero Integer salaryMax,
+            @Size(max = 10) String salaryCurrency,
             @NotBlank String country,
-            String province,
+            @Size(max = 120) String province,
             /** NULL = không công bố số lượng cần tuyển. */
-            Integer headcount,
+            @Positive Integer headcount,
             /** NULL = làm việc tại địa chỉ trung tâm. */
-            String workAddress,
-            Integer minYearsExp,
-            String workingHours,
+            @Size(max = 255) String workAddress,
+            @PositiveOrZero Integer minYearsExp,
+            @Size(max = 255) String workingHours,
             LocalDate startsOn,
-            String contactName,
-            String contactPhone,
+            @Size(max = 150) String contactName,
+            @Size(max = 50) String contactPhone,
             /** NULL = không đặt hạn, tin sống tới khi tự đóng. */
             LocalDate expiresOn,
-            String description,
+            @Size(max = 20000) String description,
             /** Mỗi phần tử = 1 dòng yêu cầu — service join bằng "\n" khi lưu. */
-            java.util.List<String> requirements,
-            java.util.List<String> benefits,
+            @Size(max = 50) java.util.List<@Size(max = 500) String> requirements,
+            @Size(max = 50) java.util.List<@Size(max = 500) String> benefits,
             /** "Hot / Việc làm gấp" — null ở Update = KHÔNG đổi (PATCH semantics). */
             Boolean urgent,
             SalaryUnit salaryUnit,
@@ -52,7 +56,13 @@ public class JobPostRequests {
             java.util.List<String> scheduleSlots,
             /** Lớp có sẵn của trung tâm (hoặc chi nhánh) mà tin tuyển cho; Hired điền sẵn lớp này. */
             Integer classId
-    ) {}
+    ) {
+        /** Lương tối thiểu không được lớn hơn tối đa (chỉ kiểm khi gửi cả hai). */
+        @AssertTrue(message = "salaryMin must not be greater than salaryMax")
+        public boolean isSalaryRangeValid() {
+            return salaryMin == null || salaryMax == null || salaryMin <= salaryMax;
+        }
+    }
 
     /**
      * Bộ lọc lớp gia sư trên trang tìm việc công khai. Mọi trường tuỳ chọn.
@@ -74,24 +84,24 @@ public class JobPostRequests {
 
     public record UpdateJobPostRequest(
             Integer jobCategoryId,
-            String title,
+            @Size(max = 200) String title,
             EmploymentType employmentType,
-            Integer salaryMin,
-            Integer salaryMax,
-            String salaryCurrency,
+            @PositiveOrZero Integer salaryMin,
+            @PositiveOrZero Integer salaryMax,
+            @Size(max = 10) String salaryCurrency,
             String country,
-            String province,
-            Integer headcount,
-            String workAddress,
-            Integer minYearsExp,
-            String workingHours,
+            @Size(max = 120) String province,
+            @Positive Integer headcount,
+            @Size(max = 255) String workAddress,
+            @PositiveOrZero Integer minYearsExp,
+            @Size(max = 255) String workingHours,
             LocalDate startsOn,
-            String contactName,
-            String contactPhone,
+            @Size(max = 150) String contactName,
+            @Size(max = 50) String contactPhone,
             LocalDate expiresOn,
-            String description,
-            java.util.List<String> requirements,
-            java.util.List<String> benefits,
+            @Size(max = 20000) String description,
+            @Size(max = 50) java.util.List<@Size(max = 500) String> requirements,
+            @Size(max = 50) java.util.List<@Size(max = 500) String> benefits,
             /** "Hot / Việc làm gấp" — null = KHÔNG đổi (PATCH semantics). */
             Boolean urgent,
             SalaryUnit salaryUnit,
@@ -105,5 +115,11 @@ public class JobPostRequests {
             java.util.List<String> scheduleSlots,
             /** null = không đổi, 0 = bỏ gắn lớp. */
             Integer classId
-    ) {}
+    ) {
+        /** Lương tối thiểu không được lớn hơn tối đa (chỉ kiểm khi gửi cả hai). */
+        @AssertTrue(message = "salaryMin must not be greater than salaryMax")
+        public boolean isSalaryRangeValid() {
+            return salaryMin == null || salaryMax == null || salaryMin <= salaryMax;
+        }
+    }
 }

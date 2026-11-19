@@ -170,7 +170,7 @@ public class ApplicantSearchService {
 
         afterMatch.forEach(c -> counts.merge(c.stage(), 1L, Long::sum));
         List<Candidate> matched = afterMatch.stream()
-                .filter(c -> f.stages() == null || f.stages().isEmpty() || f.stages().contains(c.stage()))
+                .filter(c -> f.effectiveStages().isEmpty() || f.effectiveStages().contains(c.stage()))
                 .sorted(comparator(f.sort()))
                 .toList();
         return new Scan(matched, counts, jobs, truncated);
@@ -251,7 +251,7 @@ public class ApplicantSearchService {
     }
 
     private static ApplicantFilter emptyFilter() {
-        return new ApplicantFilter(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        return new ApplicantFilter(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static boolean hasText(String s) {
