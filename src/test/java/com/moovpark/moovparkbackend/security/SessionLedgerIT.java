@@ -175,7 +175,7 @@ class SessionLedgerIT extends RoleAuditTestSupport {
         assertThat(statusOf(s)).isEqualTo(AttendanceStatus.LEAVE_REQUESTED);
         assertThat(s.remaining()).isEqualTo(10);
 
-        attendanceService.rejectLeaveRequest(lr.getId(), s.teacherId);
+        attendanceService.rejectLeaveRequest(lr.getId(), s.teacherId, null);
 
         assertThat(statusOf(s)).isEqualTo(AttendanceStatus.ABSENT);
         assertThat(s.remaining()).isEqualTo(9);

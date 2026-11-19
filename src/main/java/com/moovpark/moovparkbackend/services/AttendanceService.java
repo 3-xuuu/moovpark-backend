@@ -56,7 +56,7 @@ public interface AttendanceService {
 
     LeaveRequestResponse.LeaveRequestDto approveLeaveRequest(Integer leaveRequestId, Integer teacherId);
 
-    LeaveRequestResponse.LeaveRequestDto rejectLeaveRequest(Integer leaveRequestId, Integer teacherId);
+    LeaveRequestResponse.LeaveRequestDto rejectLeaveRequest(Integer leaveRequestId, Integer teacherId, String reason);
 
     List<Attendance> getBySchedule(Integer scheduleId);
 

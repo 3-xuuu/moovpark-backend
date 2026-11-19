@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.AttendanceCorrection;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.LeaveRequest;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.dto.response.AttendanceResponse;
 import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse;
@@ -90,6 +91,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
     private final com.moovpark.moovparkbackend.services.TenantLanguageService tenantLanguageService;
     private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
 
     /** Q10: giáo viên sửa điểm danh tự do trong ngần này giờ kể từ giờ bắt đầu buổi; 0 = không giới hạn. */
     static final int DEFAULT_EDIT_WINDOW_HOURS = 48;
@@ -509,18 +511,19 @@ public class AttendanceServiceImpl implements AttendanceService {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
         assertAssignedTeacher(request.getClassSchedule(), teacherId);
-        return decide(request, true, teacherId, null);
+        return decide(request, true, teacherId, null, null);
     }
 
     /**
      * Teacher từ chối đơn nghỉ.
      */
     @Transactional
-    public LeaveRequestResponse.LeaveRequestDto rejectLeaveRequest(Integer leaveRequestId, Integer teacherId) {
+    public LeaveRequestResponse.LeaveRequestDto rejectLeaveRequest(Integer leaveRequestId, Integer teacherId,
+                                                                  String reason) {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
         assertAssignedTeacher(request.getClassSchedule(), teacherId);
-        return decide(request, false, teacherId, null);
+        return decide(request, false, teacherId, null, reason);
     }
 
     /** Học vụ / lễ tân / chủ duyệt đơn nghỉ (A4-03/Q8): không cần là giáo viên của buổi, chỉ cần đúng trung tâm. */
@@ -530,16 +533,17 @@ public class AttendanceServiceImpl implements AttendanceService {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
         assertScheduleInScope(request.getClassSchedule(), rootId, branchId);
-        return decide(request, true, null, actorUserId);
+        return decide(request, true, null, actorUserId, null);
     }
 
     @Transactional
     public LeaveRequestResponse.LeaveRequestDto rejectLeaveRequestByStaff(Integer rootId, Integer branchId,
-                                                                         Integer leaveRequestId, Integer actorUserId) {
+                                                                         Integer leaveRequestId, Integer actorUserId,
+                                                                         String reason) {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
         assertScheduleInScope(request.getClassSchedule(), rootId, branchId);
-        return decide(request, false, null, actorUserId);
+        return decide(request, false, null, actorUserId, reason);
     }
 
     /** Đơn đang chờ duyệt trong phạm vi của người gọi — hàng đợi của học vụ/lễ tân. */
@@ -552,7 +556,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     }
 
     private LeaveRequestResponse.LeaveRequestDto decide(LeaveRequest request, boolean approve, Integer teacherId,
-                                                        Integer staffUserId) {
+                                                        Integer staffUserId, String reason) {
         if (request.getStatus() != LeaveRequestStatus.PENDING) {
             throw new IllegalStateException(approve ? "Only PENDING requests can be approved."
                     : "Only PENDING requests can be rejected.");
@@ -561,8 +565,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         request.setApprovedByTeacherId(teacherId);
         request.setRespondedByUserId(staffUserId);
         request.setRespondedAt(LocalDateTime.now());
+        if (!approve) {
+            String trimmed = reason == null ? null : reason.trim();
+            request.setRejectionReason(trimmed == null || trimmed.isEmpty() ? null : trimmed);
+        }
 
         LeaveRequest saved = leaveRequestRepository.save(request);
+        notifyLeaveDecision(saved, approve, staffUserId);
         if (approve) {
             // Nghỉ có phép báo trước đủ hạn → quyền học bù (không đủ hạn thì không sinh, nghỉ vẫn được duyệt).
             makeupService.grantForExcusedLeave(saved);
@@ -576,6 +585,47 @@ public class AttendanceServiceImpl implements AttendanceService {
             reconcileAttendanceWithLeave(saved, AttendanceStatus.ABSENT, "Leave request rejected");
         }
         return LeaveRequestResponse.fromEntity(saved);
+    }
+
+    /**
+     * TC-B-14: tell the parent (and the class teacher when staff decided) that a leave
+     * request was approved or rejected, including the rejection reason. Notification
+     * failures must never roll back the decision.
+     */
+    private void notifyLeaveDecision(LeaveRequest request, boolean approve, Integer staffUserId) {
+        try {
+            Student student = request.getStudent() != null ? request.getStudent()
+                    : studentRepository.findById(request.getStudentId()).orElse(null);
+            ClassSchedule schedule = request.getClassSchedule();
+            if (student == null || schedule == null) return;
+            Integer rootId = student.getRootTenantId() != null ? student.getRootTenantId() : scopeRoot(schedule);
+            if (rootId == null) return;
+            String lang = tenantLanguageService.uiLangFor(rootId);
+            String className = classRepository.findById(schedule.getClassId())
+                    .map(ClassEntity::getClassName).orElse("");
+            String date = schedule.getDate() == null ? "" : schedule.getDate().toString();
+            var titleKey = approve
+                    ? com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.LEAVE_APPROVED_TITLE
+                    : com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.LEAVE_REJECTED_TITLE;
+            var bodyKey = approve
+                    ? com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.LEAVE_APPROVED_BODY
+                    : com.moovpark.moovparkbackend.utils.ParentNotificationI18n.Key.LEAVE_REJECTED_BODY;
+            String title = com.moovpark.moovparkbackend.utils.ParentNotificationI18n.t(lang, titleKey);
+            String body = com.moovpark.moovparkbackend.utils.ParentNotificationI18n.t(lang, bodyKey,
+                    student.getFullName() == null ? "" : student.getFullName(), className, date,
+                    request.getRejectionReason() == null ? "" : request.getRejectionReason());
+            for (Integer parentId : guardianAccess.noticeRecipientParentIds(student)) {
+                parentRepository.findById(parentId).map(com.moovpark.moovparkbackend.models.Parent::getUserId)
+                        .ifPresent(userId -> notificationService.notifyParentUser(rootId, userId, title, body, null));
+            }
+            if (staffUserId != null && schedule.getTeacherId() != null) {
+                teacherRepository.findById(schedule.getTeacherId())
+                        .map(com.moovpark.moovparkbackend.models.Teacher::getUserId)
+                        .ifPresent(userId -> notificationService.notifyTeacherUser(rootId, userId, title, body, null));
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Could not notify leave decision (request {}): {}", request.getId(), ex.getMessage());
+        }
     }
 
     /**

@@ -380,9 +380,10 @@ public class AttendanceController {
     @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> rejectLeaveRequest(@PathVariable Integer id,
                                                 @RequestParam Integer teacherId,
+                                                @RequestParam(required = false) String reason,
                                                 @AuthenticationPrincipal User user) {
         teacherId = requireTeacher(user, teacherId);
-        var result = attendanceService.rejectLeaveRequest(id, teacherId);
+        var result = attendanceService.rejectLeaveRequest(id, teacherId, reason);
         return ResponseEntity.ok(Map.of("success", true, "data", result));
     }
 

@@ -39,6 +39,11 @@ public class LeaveRequest extends BaseEntity {
     @Column(name = "custom_reason")
     private String customReason;
 
+    /** TC-B-14: reason entered by the teacher/staff member who rejected this request. */
+    @Nationalized
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
+
     @Column(name = "attachment_url")
     private String attachmentUrl;
 

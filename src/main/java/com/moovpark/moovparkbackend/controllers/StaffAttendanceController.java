@@ -58,9 +58,11 @@ public class StaffAttendanceController {
     @Operation(summary = "Staff rejects a leave request")
     @PutMapping("/leave-requests/{id}/reject")
     @PreAuthorize(LEAVE_STAFF)
-    public LeaveRequestDto reject(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+    public LeaveRequestDto reject(@PathVariable Integer id,
+                                  @RequestParam(required = false) String reason,
+                                  @AuthenticationPrincipal User user) {
         CallerContext ctx = scope(user);
-        return attendanceService.rejectLeaveRequestByStaff(ctx.rootId(), branchOf(ctx), id, user.getId());
+        return attendanceService.rejectLeaveRequestByStaff(ctx.rootId(), branchOf(ctx), id, user.getId(), reason);
     }
 
     @Operation(summary = "Academic office corrects attendance outside the teacher's edit window; a reason is mandatory")

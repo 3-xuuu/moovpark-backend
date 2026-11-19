@@ -192,7 +192,7 @@ class AttendanceGovernanceIT extends RoleAuditTestSupport {
 
         var first = s.submit(cs);
         assertThatThrownBy(() -> s.submit(cs)).isInstanceOf(IllegalStateException.class);
-        attendanceService.rejectLeaveRequest(first.id(), s.teacherId);
+        attendanceService.rejectLeaveRequest(first.id(), s.teacherId, null);
 
         var again = s.submit(cs);
 

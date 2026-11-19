@@ -110,6 +110,8 @@ public final class ParentNotificationI18n {
         SCHEDULE_TEACHER_ASSIGNED_BODY, SCHEDULE_TEACHER_REMOVED_BODY,
         /** Điểm danh buổi học (TC-B-12). {0}=tên bé, {1}=lớp, {2}=ngày. */
         ATTENDANCE_TITLE, ATTENDANCE_PRESENT_BODY, ATTENDANCE_ABSENT_BODY, ATTENDANCE_LATE_BODY,
+        /** Đơn xin nghỉ (TC-B-14). {0}=tên bé, {1}=lớp, {2}=ngày; _REJECTED thêm {3}=lý do. */
+        LEAVE_APPROVED_TITLE, LEAVE_APPROVED_BODY, LEAVE_REJECTED_TITLE, LEAVE_REJECTED_BODY,
         /** Lớp liên tục còn ít buổi. {0}=lớp, {1}=số buổi còn lại. */
         LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
         /** Học nợ buổi (A3-01). Phụ huynh: {0}=số buổi nợ, {1}=lớp, {2}=nợ tối đa. Lễ tân: {0}=tên bé, {1}=lớp, {2}=số buổi nợ. */
@@ -660,6 +662,42 @@ public final class ParentNotificationI18n {
                 "%1$s lewat ke kelas %2$s pada %3$s.",
                 "%1$s est arrivé(e) en retard au cours %2$s le %3$s.",
                 "%1$s llegó tarde a la clase %2$s el %3$s.");
+        reg(Key.LEAVE_APPROVED_TITLE,
+                "Đơn xin nghỉ đã được duyệt",
+                "Leave request approved",
+                "请假申请已批准",
+                "อนุมัติคำขอลาแล้ว",
+                "Permintaan izin disetujui",
+                "Permohonan cuti diluluskan",
+                "Demande d'absence approuvée",
+                "Solicitud de ausencia aprobada");
+        reg(Key.LEAVE_APPROVED_BODY,
+                "%1$s được nghỉ lớp %2$s ngày %3$s.",
+                "%1$s is excused from class %2$s on %3$s.",
+                "%1$s 已获准缺席 %2$s 班 %3$s 的课。",
+                "%1$s ได้รับอนุญาตให้ขาดชั้น %2$s วันที่ %3$s",
+                "%1$s diizinkan tidak hadir di kelas %2$s tanggal %3$s.",
+                "%1$s dibenarkan tidak hadir ke kelas %2$s pada %3$s.",
+                "%1$s est dispensé(e) du cours %2$s le %3$s.",
+                "%1$s tiene permiso para faltar a la clase %2$s el %3$s.");
+        reg(Key.LEAVE_REJECTED_TITLE,
+                "Đơn xin nghỉ bị từ chối",
+                "Leave request rejected",
+                "请假申请被拒绝",
+                "คำขอลาถูกปฏิเสธ",
+                "Permintaan izin ditolak",
+                "Permohonan cuti ditolak",
+                "Demande d'absence refusée",
+                "Solicitud de ausencia rechazada");
+        reg(Key.LEAVE_REJECTED_BODY,
+                "Đơn xin nghỉ lớp %2$s ngày %3$s của %1$s bị từ chối. Lý do: %4$s",
+                "%1$s's leave request for class %2$s on %3$s was rejected. Reason: %4$s",
+                "%1$s 的 %2$s 班 %3$s 请假申请被拒绝。原因：%4$s",
+                "คำขอลาชั้น %2$s วันที่ %3$s ของ %1$s ถูกปฏิเสธ เหตุผล: %4$s",
+                "Permintaan izin %1$s untuk kelas %2$s tanggal %3$s ditolak. Alasan: %4$s",
+                "Permohonan cuti %1$s untuk kelas %2$s pada %3$s ditolak. Sebab: %4$s",
+                "La demande d'absence de %1$s pour le cours %2$s le %3$s a été refusée. Motif : %4$s",
+                "La solicitud de ausencia de %1$s para la clase %2$s el %3$s fue rechazada. Motivo: %4$s");
         reg(Key.ADMISSION_TRIAL_BOOKED_TITLE,
                 "Đã đặt học thử",
                 "Trial class booked",
