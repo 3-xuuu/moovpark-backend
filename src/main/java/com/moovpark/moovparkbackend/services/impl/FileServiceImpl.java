@@ -70,6 +70,7 @@ public class FileServiceImpl implements FileService {
         if (!ALLOWED_MEDIA_TYPES.contains(file.getContentType())) {
             throw new BusinessException("Only JPG, PNG, GIF, WebP, HEIC images and MP4, WebM videos are allowed");
         }
+        assertMagicBytes(file);
         return saveFile(file, folder);
     }
 
@@ -90,7 +91,63 @@ public class FileServiceImpl implements FileService {
         if (!ALLOWED_DOCUMENT_TYPES.contains(file.getContentType())) {
             throw new BusinessException("Only PDF, DOC, DOCX documents are allowed");
         }
+        assertMagicBytes(file);
         return saveFile(file, folder);
+    }
+
+    /**
+     * TC-I-02 / TC-M-09: the browser-supplied Content-Type and filename extension are
+     * attacker-controlled. A Windows executable renamed .jpg or an HTML page renamed .pdf
+     * must be rejected before it is stored and served back with a trusted type.
+     */
+    private static void assertMagicBytes(MultipartFile file) {
+        String type = file.getContentType();
+        byte[] head = new byte[32];
+        int read;
+        try (var in = file.getInputStream()) {
+            read = in.read(head);
+        } catch (IOException e) {
+            throw new BusinessException("Cannot read uploaded file.");
+        }
+        if (read <= 0) throw new BusinessException("File is empty or null");
+        boolean ok = switch (type == null ? "" : type) {
+            case "image/jpeg" -> startsWith(head, read, 0xFF, 0xD8, 0xFF);
+            case "image/png" -> startsWith(head, read, 0x89, 0x50, 0x4E, 0x47);
+            case "image/gif" -> startsWith(head, read, 0x47, 0x49, 0x46, 0x38);
+            case "image/webp" -> startsWith(head, read, 0x52, 0x49, 0x46, 0x46)
+                    && containsAscii(head, read, "WEBP");
+            case "image/heic", "image/heif", "video/mp4", "video/quicktime" ->
+                    containsAscii(head, read, "ftyp");
+            case "video/webm", "video/ogg" -> startsWith(head, read, 0x1A, 0x45, 0xDF, 0xA3);
+            case "application/pdf" -> containsAscii(head, read, "%PDF");
+            case "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ->
+                    startsWith(head, read, 0x50, 0x4B, 0x03, 0x04);
+            case "application/msword" -> startsWith(head, read, 0xD0, 0xCF, 0x11, 0xE0);
+            default -> true;
+        };
+        if (!ok) {
+            throw new BusinessException("UPLOAD_CONTENT_REJECTED: file content does not match its declared type");
+        }
+    }
+
+    private static boolean startsWith(byte[] data, int length, int... signature) {
+        if (length < signature.length) return false;
+        for (int i = 0; i < signature.length; i++) {
+            if ((data[i] & 0xFF) != signature[i]) return false;
+        }
+        return true;
+    }
+
+    private static boolean containsAscii(byte[] data, int length, String needle) {
+        byte[] n = needle.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        outer:
+        for (int i = 0; i + n.length <= length; i++) {
+            for (int j = 0; j < n.length; j++) {
+                if (data[i + j] != n[j]) continue outer;
+            }
+            return true;
+        }
+        return false;
     }
 
     @Override
