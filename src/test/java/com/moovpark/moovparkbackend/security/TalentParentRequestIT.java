@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.*;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -18,6 +19,16 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
     @MockBean FlexibleAddonService addons;
     @MockBean com.moovpark.moovparkbackend.services.security.BotVerificationService bots;
     @org.springframework.boot.test.mock.mockito.SpyBean com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter limiter;
+    /** Mặc định mọi trung tâm còn add-on Talent; test B12 tự tắt cho trung tâm cần ẩn. */
+    private final java.util.Set<Integer> lapsed = new java.util.HashSet<>();
+    @BeforeEach void everyCenterIsEntitled() {
+        org.mockito.Mockito.when(addons.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK)).thenAnswer(inv ->
+            partnerRepository.findAll().stream().map(Partner::getId).filter(id -> !lapsed.contains(id))
+                .collect(java.util.stream.Collectors.toSet()));
+        org.mockito.Mockito.when(addons.hasEntitlement(org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.eq(FlexibleAddonCode.TALENT_NETWORK)))
+            .thenAnswer(inv -> !lapsed.contains(inv.<Integer>getArgument(0)));
+    }
     private Partner center() {
         var p = rootCenter("Talent-center"); p.setSlug("talent-center-" + uid());
         p.setIntroduction("Public introduction"); return partnerRepository.save(p);
@@ -116,5 +127,36 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
         mockMvc.perform(post("/api/partner/job-posts/parent-requests/"+rejected.getId()+"/reject").header("Authorization",bearer(ownerUserOf(p))))
             .andExpect(status().isOk());
         assertThat(requests.findById(rejected.getId()).orElseThrow().getStatus()).isEqualTo("REJECTED");
+    }
+    @Test void centersWithoutTheTalentAddonAreHiddenAndCannotReceiveRequests() throws Exception {
+        var active = center(); var noAddon = center(); noAddon.setName(active.getName()+" no-addon"); partnerRepository.save(noAddon);
+        lapsed.add(noAddon.getId());
+        mockMvc.perform(get("/api/public/talent/centers").param("q", active.getName()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(1))
+            .andExpect(jsonPath("$.content[0].slug").value(active.getSlug()));
+        mockMvc.perform(get("/api/public/talent/centers/"+noAddon.getSlug())).andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/public/talent/centers/"+noAddon.getSlug()+"/requests")
+            .contentType("application/json").content(body(true))).andExpect(status().isNotFound());
+        assertThat(requests.findByPartnerIdOrderByCreatedAtDesc(noAddon.getId(),org.springframework.data.domain.PageRequest.of(0,20))).isEmpty();
+    }
+    @Test void centerIsEmailedWithoutParentContactWhenARequestArrives() throws Exception {
+        var p = center(); p.setEmail("hr-"+uid()+"@center.test"); partnerRepository.save(p);
+        mockMvc.perform(post("/api/public/talent/centers/"+p.getSlug()+"/requests").contentType("application/json").content(body(true)))
+            .andExpect(status().isOk());
+        var html = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(emailService, org.mockito.Mockito.timeout(5000))
+            .sendEmail(org.mockito.ArgumentMatchers.eq(p.getEmail()), org.mockito.ArgumentMatchers.contains("Math"), html.capture());
+        assertThat(html.getValue()).contains("District 1").doesNotContain("0901234567").doesNotContain("parent@test.local");
+    }
+    @Test void partnerListReturnsDtoFields() throws Exception {
+        var p = center();
+        mockMvc.perform(post("/api/public/talent/centers/"+p.getSlug()+"/requests").contentType("application/json").content(body(true)))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/partner/job-posts/parent-requests").header("Authorization",bearer(ownerUserOf(p))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].parentName").value("Parent private"))
+            .andExpect(jsonPath("$.content[0].status").value("PENDING"))
+            .andExpect(jsonPath("$.content[0].createdAt").exists())
+            .andExpect(jsonPath("$.content[0].partnerId").doesNotExist())
+            .andExpect(jsonPath("$.content[0].consentedAt").doesNotExist());
     }
 }

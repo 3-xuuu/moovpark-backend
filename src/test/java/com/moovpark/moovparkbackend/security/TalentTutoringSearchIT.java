@@ -35,6 +35,17 @@ class TalentTutoringSearchIT extends RoleAuditTestSupport {
 
     @MockBean FlexibleAddonService flexibleAddonService;
 
+    /** Tin công khai chỉ hiện khi trung tâm còn add-on Talent (B14): ở đây coi mọi trung tâm đều còn. */
+    @org.junit.jupiter.api.BeforeEach
+    void everyCenterIsEntitled() {
+        org.mockito.Mockito.when(flexibleAddonService.entitledRootIds(
+                com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode.TALENT_NETWORK)).thenAnswer(inv ->
+                partnerRepository.findAll().stream().map(Partner::getId).collect(java.util.stream.Collectors.toSet()));
+        org.mockito.Mockito.when(flexibleAddonService.hasEntitlement(org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.eq(com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode.TALENT_NETWORK)))
+                .thenReturn(true);
+    }
+
     @Autowired JobPostService jobPosts;
     @Autowired JobApplicationService applications;
     @Autowired JobPostRepository jobPostRepository;

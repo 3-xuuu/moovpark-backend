@@ -279,13 +279,33 @@ public class JobPostServiceImpl implements JobPostService {
                 ? new TutoringJobFilter(null, null, null, null, null, null) : tutoring;
         if (filter.hasLocation()) TalentTutoringCodes.assertCoordinates(filter.latitude(), filter.longitude());
         Specification<JobPost> spec = publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency)
-                .and(tutoringSpec(filter));
+                .and(tutoringSpec(filter))
+                .and(entitledPosterSpec(flexibleAddonService.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK)));
         // Lọc theo vị trí thì xếp gần trước (tutoringSpec tự orderBy), trừ khi client gửi sort riêng.
         Pageable paging = filter.hasLocation() && !pageable.getSort().isSorted() ? pageable : withDefaultSort(pageable);
         Page<JobPost> page = jobPostRepository.findAll(spec, paging);
 
         Map<Integer, Partner> centers = loadCenters(page.getContent());
         return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), distanceFrom(filter, jp)));
+    }
+
+    /**
+     * Chỉ tin của trung tâm (hoặc chi nhánh của trung tâm) còn add-on Talent. Add-on hết hạn thì tin biến khỏi trang công khai
+     * thay vì để ứng viên bấm ứng tuyển rồi nhận câu upsell viết cho trung tâm (TALENT_PLAN B14). Lọc trong SQL để phân trang đúng.
+     */
+    private static Specification<JobPost> entitledPosterSpec(java.util.Set<Integer> entitledRoots) {
+        return (root, query, cb) -> {
+            if (entitledRoots.isEmpty()) return cb.disjunction();
+            var branches = query.subquery(Integer.class);
+            var branch = branches.from(Partner.class);
+            branches.select(branch.get("id")).where(branch.get("parentId").in(entitledRoots));
+            return cb.or(root.get("partnerId").in(entitledRoots), root.get("partnerId").in(branches));
+        };
+    }
+
+    /** Tin công khai chỉ hiện khi đơn vị đăng tin còn add-on Talent (xem entitledPosterSpec). */
+    private boolean posterEntitled(JobPost jobPost) {
+        return flexibleAddonService.hasEntitlement(jobPost.getPartnerId(), FlexibleAddonCode.TALENT_NETWORK);
     }
 
     /** Bán kính mặc định và trần khi lọc theo vị trí, km. Trần để không biến lọc thành "cả nước". */
@@ -472,6 +492,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Transactional
     public PublicJobDetail getPublicJobBySlug(String slug) {
         var jobPost = jobPostRepository.findBySlugAndStatus(slug, JobPostStatus.PUBLISHED)
+                .filter(this::posterEntitled)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found."));
         jobPost.incrementViewCount();
         jobPostRepository.save(jobPost);
@@ -486,7 +507,7 @@ public class JobPostServiceImpl implements JobPostService {
         var jobPost = jobPostRepository.findBySlug(slug).orElse(null);
         // Tin không tồn tại/đã bị xoá → trả rỗng thay vì 404: khối này chỉ là gợi ý
         // phụ ở cuối trang, không đáng làm vỡ cả trang chi tiết đang xem dở.
-        if (jobPost == null) return List.of();
+        if (jobPost == null || !posterEntitled(jobPost)) return List.of();
 
         Partner center = partnerRepository.findById(jobPost.getPartnerId()).orElse(null);
         Page<JobPost> page = jobPostRepository.findByPartnerIdAndStatusAndSlugNot(
@@ -512,6 +533,8 @@ public class JobPostServiceImpl implements JobPostService {
                     Partner p = partners.get(c.getPartnerId());
                     // Partner bị xoá giữa lúc đếm và load (hiếm) — bỏ qua thay vì NPE.
                     if (p == null) return null;
+                    // Add-on Talent hết hạn: tin đã ẩn khỏi trang công khai, logo cũng không hiện.
+                    if (!flexibleAddonService.hasEntitlement(p.getId(), FlexibleAddonCode.TALENT_NETWORK)) return null;
                     return new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount());
                 })
                 .filter(java.util.Objects::nonNull)

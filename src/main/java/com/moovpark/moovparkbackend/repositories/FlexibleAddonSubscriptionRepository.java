@@ -14,4 +14,7 @@ public interface FlexibleAddonSubscriptionRepository
             Integer rootPartnerId, FlexibleAddonCode addonCode);
 
     List<FlexibleAddonSubscription> findByRootPartnerId(Integer rootPartnerId);
+
+    List<FlexibleAddonSubscription> findByAddonCodeAndStatusIn(
+            FlexibleAddonCode addonCode, java.util.Collection<FlexibleAddonSubscription.Status> statuses);
 }

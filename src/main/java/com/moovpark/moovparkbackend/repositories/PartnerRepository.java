@@ -44,11 +44,14 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
         select p from Partner p where p.type = com.moovpark.moovparkbackend.models.enums.PartnerType.CENTER
         and p.status = com.moovpark.moovparkbackend.models.enums.PartnerStatus.ACTIVATE
         and p.parentId is null and p.slug is not null and trim(p.slug) <> ''
+        and p.id in :ids
         and (:q = '' or lower(p.name) like lower(concat('%', :q, '%'))
              or lower(p.province) like lower(concat('%', :q, '%')))
         order by p.name, p.id
         """)
-    org.springframework.data.domain.Page<Partner> findPublicTalentCenters(String q, org.springframework.data.domain.Pageable pageable);
+    /** @param ids trung tâm còn add-on Talent (FlexibleAddonService.entitledRootIds); không được rỗng */
+    org.springframework.data.domain.Page<Partner> findPublicTalentCenters(String q, java.util.Collection<Integer> ids,
+                                                                          org.springframework.data.domain.Pageable pageable);
 
     Optional<Partner> findBySlug(String slug);
 

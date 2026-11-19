@@ -15,6 +15,12 @@ public interface FlexibleAddonService {
     EntitlementView activateTalentTrial(Integer callerPartnerId, boolean renewalTermsAccepted, String termsVersion);
     EntitlementView cancelAtPeriodEnd(Integer callerPartnerId, FlexibleAddonCode code);
     boolean hasEntitlement(Integer callerPartnerId, FlexibleAddonCode code);
+    /**
+     * Mọi trung tâm gốc đang được dùng add-on {@code code} (cùng điều kiện với {@link #hasEntitlement}). Dùng để lọc danh sách
+     * công khai trong SQL (tin tuyển, danh bạ trung tâm) mà không phải gọi hasEntitlement từng dòng làm vỡ phân trang.
+     * Chỉ cho add-on không đi kèm gói (TALENT_NETWORK...); add-on kèm gói ném IllegalArgumentException.
+     */
+    java.util.Set<Integer> entitledRootIds(FlexibleAddonCode code);
     void assertEntitled(Integer callerPartnerId, FlexibleAddonCode code);
     void assertTalentTermsAccepted(boolean accepted, String termsVersion);
     void assertPaidCheckoutAllowed(Partner partner, FlexibleAddonCode code);

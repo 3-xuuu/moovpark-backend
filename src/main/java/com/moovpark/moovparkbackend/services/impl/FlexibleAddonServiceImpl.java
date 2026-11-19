@@ -99,6 +99,24 @@ public class FlexibleAddonServiceImpl implements FlexibleAddonService {
 
     @Override
     @Transactional(readOnly = true)
+    public java.util.Set<Integer> entitledRootIds(FlexibleAddonCode code) {
+        // Add-on kèm gói (Hyper/Enterprise) không có dòng subscription, nên không suy được từ bảng này.
+        if (code == FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN) {
+            throw new IllegalArgumentException("entitledRootIds does not support plan-included add-on " + code);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        List<Integer> candidates = repository.findByAddonCodeAndStatusIn(code, List.of(Status.TRIALING, Status.ACTIVE))
+                .stream().filter(entity -> isEffective(entity, now))
+                .map(FlexibleAddonSubscription::getRootPartnerId).distinct().toList();
+        if (candidates.isEmpty()) return java.util.Set.of();
+        return partnerRepository.findAllById(candidates).stream()
+                .filter(this::hasActivePaidPlan)
+                .map(Partner::getId)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean hasEntitlement(Integer callerPartnerId, FlexibleAddonCode code) {
         Partner root = resolveRoot(callerPartnerId);
         if (!hasActivePaidPlan(root)) return false;

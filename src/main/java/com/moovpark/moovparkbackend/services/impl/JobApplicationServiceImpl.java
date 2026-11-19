@@ -85,6 +85,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy talentWalletPolicy;
     private final PayrollService payrollService;
     private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
+    private final com.moovpark.moovparkbackend.services.talentwallet.TalentFeeRateService talentFeeRateService;
+
+    /** Tin không còn nhận hồ sơ (hết hạn, hoặc add-on Talent của trung tâm đã hết): câu báo dành cho ứng viên. */
+    public static final String JOB_CLOSED = "TALENT_JOB_CLOSED";
 
     /**
      * Base URL public của chính backend — CV/video lưu local storage chỉ có
@@ -105,14 +109,17 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     public void apply(String jobPostSlug, String talentEmail, MultipartFile cvFile) {
         var jobPost = jobPostRepository.findBySlugAndStatus(jobPostSlug, JobPostStatus.PUBLISHED)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found or not published."));
-        flexibleAddonService.assertEntitled(
-                jobPost.getPartnerId(), FlexibleAddonCode.TALENT_NETWORK);
+        // Add-on của trung tâm hết hạn: tin đã bị ẩn khỏi trang công khai (JobPostServiceImpl). Ai còn giữ link cũ thì nhận câu
+        // báo dành cho ứng viên, không phải câu "mở Subscription để gia hạn" viết cho trung tâm (TALENT_PLAN B14).
+        if (!flexibleAddonService.hasEntitlement(jobPost.getPartnerId(), FlexibleAddonCode.TALENT_NETWORK)) {
+            throw new BusinessException(JOB_CLOSED, "This job posting is no longer accepting applications.");
+        }
 
         // Tin hết hạn VẪN hiện trên /jobs (gắn nhãn, không biến mất im lặng) nhưng
         // không nhận hồ sơ mới — center chưa kịp bấm Đóng tin không có nghĩa là còn
         // tuyển. Search public không lọc theo expiresAt nữa (xem publishedJobSpec).
         if (jobPost.getExpiresAt() != null && jobPost.getExpiresAt().isBefore(java.time.LocalDateTime.now())) {
-            throw new BusinessException("This job posting is no longer accepting applications.");
+            throw new BusinessException(JOB_CLOSED, "This job posting is no longer accepting applications.");
         }
 
         var profile = talentProfileRepository.findByEmail(talentEmail)

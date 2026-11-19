@@ -194,6 +194,26 @@ class FlexibleAddonServiceImplTest {
         verifyNoInteractions(revalidation);
     }
 
+    @Test
+    void entitledRootIdsKeepsOnlyEffectiveAddonsOnActivePaidPlans() {
+        Partner active = paidProfessional(30);
+        Partner trialPlan = Partner.builder().id(31).type(PartnerType.CENTER).planName("Professional").isTrial(true).build();
+        Partner expiredAddon = paidProfessional(32);
+        java.util.function.BiFunction<Integer, LocalDateTime, FlexibleAddonSubscription> addon = (root, end) ->
+                FlexibleAddonSubscription.builder().rootPartnerId(root).addonCode(FlexibleAddonCode.TALENT_NETWORK)
+                        .status(FlexibleAddonSubscription.Status.ACTIVE).source(FlexibleAddonSubscription.Source.BUNDLED)
+                        .startedAt(LocalDateTime.now().minusMonths(1)).currentPeriodEnd(end).build();
+        when(subscriptions.findByAddonCodeAndStatusIn(eq(FlexibleAddonCode.TALENT_NETWORK), any()))
+                .thenReturn(java.util.List.of(addon.apply(30, LocalDateTime.now().plusDays(5)),
+                        addon.apply(31, LocalDateTime.now().plusDays(5)), addon.apply(32, LocalDateTime.now().minusDays(1))));
+        when(partners.findAllById(any())).thenAnswer(inv -> {
+            java.util.Collection<Integer> ids = inv.getArgument(0);
+            return java.util.stream.Stream.of(active, trialPlan, expiredAddon).filter(p -> ids.contains(p.getId())).toList();
+        });
+
+        assertThat(service.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK)).containsExactly(30);
+    }
+
     private Partner paidProfessional(int id) {
         return Partner.builder()
                 .id(id)
