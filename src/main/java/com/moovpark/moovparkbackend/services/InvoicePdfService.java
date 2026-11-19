@@ -44,7 +44,8 @@ public class InvoicePdfService {
           .append("td{padding:6px 8px;border-bottom:1px solid #ddd}td.k{width:35%;color:#555}")
           .append("</style></head><body>");
         sb.append("<h1>").append(esc(partnerName == null ? "MoovPark" : partnerName)).append("</h1>");
-        sb.append("<div>Payment receipt #").append(i.getId()).append("</div><table>");
+        sb.append("<div>").append(Boolean.TRUE.equals(i.getInvoiceRequested()) ? "VAT invoice" : "Payment receipt")
+          .append(" #").append(i.getId()).append("</div><table>");
         row(sb, "Status", i.getStatus() == null ? null : i.getStatus().name());
         row(sb, "Student", studentName);
         row(sb, "Amount", i.getAmount() == null ? null
@@ -53,6 +54,11 @@ public class InvoicePdfService {
         row(sb, "Reference", i.getPaymentReference());
         row(sb, "Confirmed at", i.getConfirmedAt() == null ? null : WHEN.format(i.getConfirmedAt()));
         row(sb, "Note", i.getNote());
+        row(sb, "Company", i.getCompanyName());
+        row(sb, "Tax code", i.getTaxCode());
+        row(sb, "Invoice address", i.getInvoiceAddress());
+        row(sb, "Invoice email", i.getInvoiceEmail());
+        row(sb, "E-invoice status", i.getEinvoiceStatus());
         if (i.getEinvoiceNumber() != null) row(sb, "E-invoice number", i.getEinvoiceNumber());
         sb.append("</table></body></html>");
         return sb.toString();

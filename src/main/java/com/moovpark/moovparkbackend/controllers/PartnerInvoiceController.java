@@ -149,6 +149,57 @@ public class PartnerInvoiceController {
                 .body(invoicePdfService.render(invoice));
     }
 
+    /** TC-E-03: VAT queue for tuition invoices requested by parents. */
+    @Operation(summary = "Tuition invoices waiting for the e-invoice provider")
+    @GetMapping("/vat-queue")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<PartnerInvoiceItem>> vatQueue(@AuthenticationPrincipal User user) {
+        var ctx = callerContextService.resolve(user);
+        var page = invoiceRepository.findAll(invoiceFilter(ctx.partnerId(), null, true, null, null),
+                PageRequest.of(0, 200, Sort.by(Sort.Direction.DESC, "createdAt")));
+        String currency = resolveCurrencyCode(ctx.partnerId());
+        var items = page.getContent().stream()
+                .filter(i -> i.getEinvoiceStatus() == null || !"ISSUED".equals(i.getEinvoiceStatus()))
+                .map(i -> toItem(i, currency, resolveConfirmerNames(List.of(i)), resolvePointTopupOwnerNames(List.of(i))))
+                .toList();
+        return ResponseEntity.ok(items);
+    }
+
+    @Operation(summary = "Mark a tuition VAT invoice as issued / reissue it")
+    @PostMapping("/{invoiceId}/vat/{action}")
+    @Transactional
+    public ResponseEntity<PartnerInvoiceItem> vatAction(@AuthenticationPrincipal User user,
+                                                        @PathVariable Integer invoiceId,
+                                                        @PathVariable String action,
+                                                        @RequestParam(required = false) String number) {
+        Invoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
+        var ctx = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(ctx, invoice.getPartnerId())) {
+            throw new ForbiddenException("Invoice is outside your tenant scope.");
+        }
+        if (!Boolean.TRUE.equals(invoice.getInvoiceRequested())) {
+            throw new BusinessException("Cannot update e-invoice status when no VAT invoice was requested.");
+        }
+        if ("approve".equalsIgnoreCase(action)) {
+            if (number == null || number.isBlank()) {
+                throw new BusinessException("E-invoice number is required when approving.");
+            }
+            invoice.setEinvoiceStatus("ISSUED");
+            invoice.setEinvoiceNumber(number.trim());
+            invoice.setEinvoiceIssuedAt(java.time.LocalDateTime.now());
+        } else if ("reissue".equalsIgnoreCase(action)) {
+            invoice.setEinvoiceStatus("PENDING");
+            invoice.setEinvoiceNumber(null);
+            invoice.setEinvoiceIssuedAt(null);
+        } else {
+            throw new BusinessException("Unknown VAT action: " + action);
+        }
+        Invoice saved = invoiceRepository.save(invoice);
+        return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
+                resolveConfirmerNames(List.of(saved)), resolvePointTopupOwnerNames(List.of(saved))));
+    }
+
     /** TC-E-03: cancel an invoice that has not been paid yet. */
     @Operation(summary = "Cancel an unpaid invoice")
     @org.springframework.web.bind.annotation.PostMapping("/{invoiceId}/cancel")
