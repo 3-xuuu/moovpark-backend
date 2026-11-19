@@ -95,6 +95,44 @@ public class CollectionHubController {
                 scope(user, partnerId), normalize(status), q, page, size));
     }
 
+    /** TC-E-04: receivables export for the accountant's collection workbook. */
+    @Operation(summary = "Xuất CSV khoản phải thu theo bộ lọc hiện tại")
+    @GetMapping(value = "/receivables/export", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<byte[]> exportReceivables(
+            @RequestParam(required = false) Integer partnerId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q,
+            @AuthenticationPrincipal User user) {
+        var page = collectionHubService.listReceivables(scope(user, partnerId), normalize(status), q, 0, 100_000);
+        StringBuilder csv = new StringBuilder("\uFEFF");
+        csv.append("id,student,parent,class,plan,amount,currency,dueDate,status,overdue,agingDays,agingBucket\n");
+        for (var r : page.items()) {
+            csv.append(r.id()).append(',')
+                    .append(csv(r.studentName())).append(',')
+                    .append(csv(r.parentName())).append(',')
+                    .append(csv(r.className())).append(',')
+                    .append(csv(r.planName())).append(',')
+                    .append(r.totalAmount() == null ? "" : r.totalAmount().toPlainString()).append(',')
+                    .append(csv(r.currencyCode())).append(',')
+                    .append(r.dueDate() == null ? "" : r.dueDate()).append(',')
+                    .append(csv(r.status())).append(',')
+                    .append(r.overdue()).append(',')
+                    .append(r.agingDays()).append(',')
+                    .append(csv(r.agingBucket())).append('\n');
+        }
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"receivables-" + java.time.LocalDate.now() + ".csv\"")
+                .body(csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static String csv(String value) {
+        if (value == null) return "";
+        String escaped = value.replace("\"", "\"\"");
+        return escaped.contains(",") || escaped.contains("\"") || escaped.contains("\n")
+                ? "\"" + escaped + "\"" : escaped;
+    }
+
     @Operation(summary = "Giao dịch = link online + ảnh chuyển khoản — kind ONLINE|MANUAL, status PENDING|SUCCEEDED|FAILED|EXPIRED|CANCELLED|REJECTED")
     @GetMapping("/transactions")
     public ResponseEntity<TransactionPage> transactions(

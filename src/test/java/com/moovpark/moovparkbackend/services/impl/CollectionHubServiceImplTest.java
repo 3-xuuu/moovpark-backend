@@ -102,11 +102,14 @@ class CollectionHubServiceImplTest {
         assertThat(s.overdueCount()).isEqualTo(1);
         assertThat(s.overdueTotal()).isEqualByComparingTo("2000000");
         assertThat(s.paidCount()).isEqualTo(1);
+        assertThat(s.aging1To30()).isEqualByComparingTo("2000000");
         assertThat(s.currencyCode()).isEqualTo("VND");
 
         var overdue = service.listReceivables(List.of(P), "OVERDUE", null, 0, 20);
         assertThat(overdue.items()).extracting("id").containsExactly(2);
         assertThat(overdue.items().get(0).overdue()).isTrue();
+        assertThat(overdue.items().get(0).agingDays()).isEqualTo(1);
+        assertThat(overdue.items().get(0).agingBucket()).isEqualTo("1-30");
         assertThat(overdue.items().get(0).pendingProof()).isTrue();
         // Tổng KHÔNG đổi theo filter.
         assertThat(overdue.summary().dueCount()).isEqualTo(1);

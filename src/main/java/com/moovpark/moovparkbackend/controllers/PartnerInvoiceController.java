@@ -149,6 +149,28 @@ public class PartnerInvoiceController {
                 .body(invoicePdfService.render(invoice));
     }
 
+    /** TC-E-03: cancel an invoice that has not been paid yet. */
+    @Operation(summary = "Cancel an unpaid invoice")
+    @org.springframework.web.bind.annotation.PostMapping("/{invoiceId}/cancel")
+    @Transactional
+    public ResponseEntity<PartnerInvoiceItem> cancel(@AuthenticationPrincipal User user,
+                                                     @PathVariable Integer invoiceId) {
+        Invoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
+        var ctx = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(ctx, invoice.getPartnerId())) {
+            throw new ForbiddenException("Invoice is outside your tenant scope.");
+        }
+        if (invoice.getStatus() == InvoiceStatus.CONFIRMED || invoice.getStatus() == InvoiceStatus.CANCELLED) {
+            throw new BusinessException("INVOICE_NOT_CANCELLABLE",
+                    "A confirmed invoice must go through the refund/credit flow; a cancelled one cannot be cancelled again.");
+        }
+        invoice.setStatus(InvoiceStatus.CANCELLED);
+        Invoice saved = invoiceRepository.save(invoice);
+        return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
+                resolveConfirmerNames(List.of(saved)), resolvePointTopupOwnerNames(List.of(saved))));
+    }
+
     @PatchMapping("/{invoiceId}/einvoice")
     @Transactional
     public ResponseEntity<PartnerInvoiceItem> updateEinvoiceStatus(
@@ -280,6 +302,11 @@ public class PartnerInvoiceController {
 
     private PartnerInvoiceItem toItem(Invoice inv, String currency, Map<Integer, String> confirmerNames,
                                       Map<Integer, String> topupOwnerNames) {
+        // TC-E-18: an invoice keeps the currency it was issued in (e.g. USD plan);
+        // falling back to the tenant currency made a USD invoice read as VND.
+        if (inv.getCurrencyCode() != null && !inv.getCurrencyCode().isBlank()) {
+            currency = inv.getCurrencyCode();
+        }
         boolean isRegistration = inv.getRegistrationRequestId() != null;
         boolean isTransfer = inv.getEnrollmentTransferId()!=null;
         boolean isTopUp = inv.getMoovPassKeyId() != null;
@@ -306,7 +333,9 @@ public class PartnerInvoiceController {
             if (transfer!=null) {
                 studentName=studentRepository.findById(transfer.getStudentId()).map(s -> s.getFullName()).orElse(null);
                 className=classRepository.findById(transfer.getToClassId()).map(c -> c.getClassName()).orElse(null);
-                currency=transfer.getCurrencyCode();
+                if (inv.getCurrencyCode() == null || inv.getCurrencyCode().isBlank()) {
+                    currency=transfer.getCurrencyCode();
+                }
             }
         } else if (isRegistration && inv.getRegistrationRequest() != null) {
             var reg = inv.getRegistrationRequest();

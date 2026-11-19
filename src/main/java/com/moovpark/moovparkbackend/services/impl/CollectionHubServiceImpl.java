@@ -91,17 +91,27 @@ public class CollectionHubServiceImpl implements CollectionHubService {
         String currency = resolveCurrency(partnerIds);
         long dueCount = 0, overdueCount = 0, paidCount = 0;
         BigDecimal dueTotal = BigDecimal.ZERO, overdueTotal = BigDecimal.ZERO, paidTotal = BigDecimal.ZERO;
+        BigDecimal aging1To30 = BigDecimal.ZERO, aging31To60 = BigDecimal.ZERO;
+        BigDecimal aging61To90 = BigDecimal.ZERO, aging90Plus = BigDecimal.ZERO;
         for (TuitionCharge c : all) {
             BigDecimal amt = c.getTotalAmount() == null ? BigDecimal.ZERO : c.getTotalAmount();
             if (c.getStatus() == TuitionChargeStatus.DUE) {
-                if (isOverdue(c, today)) { overdueCount++; overdueTotal = overdueTotal.add(amt); }
+                if (isOverdue(c, today)) {
+                    overdueCount++; overdueTotal = overdueTotal.add(amt);
+                    switch (agingBucket(agingDays(c, today))) {
+                        case "1-30" -> aging1To30 = aging1To30.add(amt);
+                        case "31-60" -> aging31To60 = aging31To60.add(amt);
+                        case "61-90" -> aging61To90 = aging61To90.add(amt);
+                        default -> aging90Plus = aging90Plus.add(amt);
+                    }
+                }
                 else { dueCount++; dueTotal = dueTotal.add(amt); }
             } else if (c.getStatus() == TuitionChargeStatus.PAID) {
                 paidCount++; paidTotal = paidTotal.add(amt);
             }
         }
         ReceivableSummary summary = new ReceivableSummary(dueCount, dueTotal, overdueCount, overdueTotal,
-                paidCount, paidTotal, currency);
+                paidCount, paidTotal, aging1To30, aging31To60, aging61To90, aging90Plus, currency);
 
         // Enrich (batch): tên HV/PH/chi nhánh + cờ đang có ảnh chờ / link chưa hết hạn.
         Map<Integer, String> studentNames = names(studentRepository.findAllById(ids(all, TuitionCharge::getStudentId)),
@@ -134,6 +144,7 @@ public class CollectionHubServiceImpl implements CollectionHubService {
                 if ("OVERDUE".equals(st)) { if (!overdue) continue; }
                 else if (!st.equals(c.getStatus().name())) continue;
             }
+            long days = agingDays(c, today);
             ReceivableItem item = new ReceivableItem(
                     c.getId(), c.getPartnerId(), branchNames.get(c.getPartnerId()),
                     c.getRegistrationRequestId(),
@@ -141,7 +152,9 @@ public class CollectionHubServiceImpl implements CollectionHubService {
                     c.getParentId(), parentNames.get(c.getParentId()),
                     c.getClassNameSnapshot(), c.getPlanNameSnapshot(), c.getSessions(),
                     c.getBaseAmount(), c.getDiscountAmount(), c.getTotalAmount(), c.getCurrencyCode(),
-                    c.getDueDate(), c.getStatus().name(), overdue, c.getPaidAt(), c.getInvoiceId(), c.getCreatedAt(),
+                    c.getDueDate(), c.getStatus().name(), overdue, overdue ? days : 0,
+                    overdue ? agingBucket(days) : "CURRENT",
+                    c.getPaidAt(), c.getInvoiceId(), c.getCreatedAt(),
                     withPendingProof.contains(c.getId()), withPendingIntent.contains(c.getId()));
             if (!needle.isEmpty() && !matches(needle, item.studentName(), item.parentName(), item.className(),
                     item.planName(), item.branchName(), plain(item.totalAmount()), "hp" + item.id())) {
@@ -157,6 +170,19 @@ public class CollectionHubServiceImpl implements CollectionHubService {
 
     private static boolean isOverdue(TuitionCharge c, LocalDate today) {
         return c.getDueDate() != null && c.getDueDate().isBefore(today);
+    }
+
+    private static long agingDays(TuitionCharge c, LocalDate today) {
+        if (!isOverdue(c, today)) return 0;
+        return java.time.temporal.ChronoUnit.DAYS.between(c.getDueDate(), today);
+    }
+
+    static String agingBucket(long days) {
+        if (days <= 0) return "CURRENT";
+        if (days <= 30) return "1-30";
+        if (days <= 60) return "31-60";
+        if (days <= 90) return "61-90";
+        return "90+";
     }
 
     // ──────────────────────────────────────────────────────────────────────────

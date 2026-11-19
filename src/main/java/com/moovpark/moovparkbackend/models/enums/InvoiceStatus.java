@@ -4,5 +4,6 @@ public enum InvoiceStatus {
     PENDING,    // Chờ thanh toán
     UPLOADED,   // Đã upload biên lai
     CONFIRMED,  // Đã xác nhận thanh toán
-    REJECTED
+    REJECTED,
+    CANCELLED   // Huỷ trước khi thu tiền (TC-E-03)
 }

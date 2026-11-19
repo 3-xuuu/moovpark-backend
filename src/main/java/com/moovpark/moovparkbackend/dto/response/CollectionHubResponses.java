@@ -37,6 +37,10 @@ public class CollectionHubResponses {
             /** DRAFT | DUE | PAID | CANCELLED */
             String status,
             boolean overdue,
+            /** TC-E-04: whole days past dueDate; 0 when not overdue. */
+            long agingDays,
+            /** CURRENT | 1-30 | 31-60 | 61-90 | 90+ */
+            String agingBucket,
             LocalDateTime paidAt,
             Integer invoiceId,
             LocalDateTime createdAt,
@@ -51,6 +55,8 @@ public class CollectionHubResponses {
             long dueCount, BigDecimal dueTotal,
             long overdueCount, BigDecimal overdueTotal,
             long paidCount, BigDecimal paidTotal,
+            /** TC-E-04: overdue totals split into standard receivable aging buckets. */
+            BigDecimal aging1To30, BigDecimal aging31To60, BigDecimal aging61To90, BigDecimal aging90Plus,
             String currencyCode
     ) {}
 
