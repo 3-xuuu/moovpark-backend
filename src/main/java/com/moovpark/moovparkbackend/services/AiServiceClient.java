@@ -33,6 +33,8 @@ import java.util.concurrent.CompletableFuture;
 public class AiServiceClient {
 
     private final RestClient rest;
+    /** Admin reads must fail fast when the AI box hangs; LLM calls keep the long timeout. */
+    private final RestClient adminRest;
     private final String serviceKey;
 
     public AiServiceClient(@Value("${app.ai.base-url}") String baseUrl,
@@ -43,6 +45,10 @@ public class AiServiceClient {
         factory.setConnectTimeout(java.time.Duration.ofSeconds(5));
         factory.setReadTimeout(java.time.Duration.ofSeconds(70));
         this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        var adminFactory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        adminFactory.setConnectTimeout(java.time.Duration.ofSeconds(5));
+        adminFactory.setReadTimeout(java.time.Duration.ofSeconds(15));
+        this.adminRest = RestClient.builder().baseUrl(baseUrl).requestFactory(adminFactory).build();
         this.serviceKey = serviceKey == null ? "" : serviceKey;
     }
 
@@ -51,6 +57,10 @@ public class AiServiceClient {
     }
 
     private JsonNode call(RestClient.RequestHeadersSpec<?> spec, String what) {
+        return call(rest, spec, what);
+    }
+
+    private JsonNode call(RestClient client, RestClient.RequestHeadersSpec<?> spec, String what) {
         try {
             return auth(spec)
                     .retrieve()
@@ -99,11 +109,11 @@ public class AiServiceClient {
     // ── Settings ────────────────────────────────────────────────────────
 
     public JsonNode getSettings(Integer partnerId) {
-        return call(rest.get().uri("/api/settings/{p}", partnerId), "settings get");
+        return call(adminRest, adminRest.get().uri("/api/settings/{p}", partnerId), "settings get");
     }
 
     public JsonNode putSettings(Integer partnerId, Map<String, Object> body) {
-        return call(rest.put().uri("/api/settings/{p}", partnerId).contentType(MediaType.APPLICATION_JSON).body(body), "settings put");
+        return call(adminRest, adminRest.put().uri("/api/settings/{p}", partnerId).contentType(MediaType.APPLICATION_JSON).body(body), "settings put");
     }
 
     // ── Migration Center (MIGRATION_CENTER_PLAN B10) ────────────────────
@@ -187,11 +197,11 @@ public class AiServiceClient {
     // ── Usage (plan §16.7) ───────────────────────────────────────────────
 
     public JsonNode usageForRoot(Integer rootId, String from, String to) {
-        return call(rest.get().uri("/api/usage/{r}?from={f}&to={t}", rootId, from == null ? "" : from, to == null ? "" : to), "usage");
+        return call(adminRest, adminRest.get().uri("/api/usage/{r}?from={f}&to={t}", rootId, from == null ? "" : from, to == null ? "" : to), "usage");
     }
 
     public JsonNode usageAllRoots(String from, String to) {
-        return call(rest.get().uri("/api/usage?from={f}&to={t}", from == null ? "" : from, to == null ? "" : to), "usage all");
+        return call(adminRest, adminRest.get().uri("/api/usage?from={f}&to={t}", from == null ? "" : from, to == null ? "" : to), "usage all");
     }
 
     /**
@@ -201,12 +211,12 @@ public class AiServiceClient {
      * Ghép hai nửa ở {@code AiCreditBalanceService}.
      */
     public JsonNode credits(Integer rootId, String monthStart) {
-        return call(rest.get().uri("/api/credits/{r}?monthStart={m}", rootId, monthStart), "credits");
+        return call(adminRest, adminRest.get().uri("/api/credits/{r}?monthStart={m}", rootId, monthStart), "credits");
     }
 
     /** Ledger tenant-safe: ai-service đã loại cost/shape nội bộ khỏi response. */
     public JsonNode creditLedger(Integer rootId, String from, String to, String cursor, Integer limit) {
-        return call(rest.get().uri(builder -> builder
+        return call(adminRest, adminRest.get().uri(builder -> builder
                 .path("/api/credits/{r}/ledger")
                 .queryParamIfPresent("from", java.util.Optional.ofNullable(from))
                 .queryParamIfPresent("to", java.util.Optional.ofNullable(to))
