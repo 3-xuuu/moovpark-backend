@@ -77,6 +77,19 @@ public class TranslationReviewController {
         return ResponseEntity.ok(resp);
     }
 
+    public record RejectRequest(String reason) {}
+
+    @Operation(summary = "Reject a draft translation with a reason")
+    @PostMapping("/{id}/reject")
+    public ResponseEntity<TranslationReviewResponse> reject(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id,
+            @RequestBody RejectRequest request) {
+        TranslationReviewResponse current = reviewService.getDetail(id);
+        ensureSameTenant(user, current.partnerId());
+        return ResponseEntity.ok(reviewService.reject(id, request.reason(), user.getId()));
+    }
+
     @Operation(summary = "Approve review voi cac edit i18n cua admin")
     @PatchMapping("/{id}")
     public ResponseEntity<TranslationReviewResponse> approve(

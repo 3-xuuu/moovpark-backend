@@ -18,5 +18,6 @@ public enum TranslationStatus {
     PENDING,
     NEEDS_REVIEW,
     APPROVED,
+    REJECTED,
     FAILED
 }

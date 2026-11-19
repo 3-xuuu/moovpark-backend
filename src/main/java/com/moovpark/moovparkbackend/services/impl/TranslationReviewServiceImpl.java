@@ -105,6 +105,25 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
 
     @Override
     @Transactional
+    public TranslationReviewResponse reject(Integer reviewId, String reason, Integer reviewerUserId) {
+        TranslationReview row = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
+                        "TranslationReview not found: " + reviewId));
+        String trimmed = reason == null ? "" : reason.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("A rejection reason is required.");
+        }
+        row.setStatus(TranslationStatus.REJECTED);
+        row.setRejectionReason(trimmed.length() > 2000 ? trimmed.substring(0, 2000) : trimmed);
+        row.setReviewedAt(LocalDateTime.now());
+        row.setReviewedBy(reviewerUserId);
+        TranslationReview saved = reviewRepository.save(row);
+        log.info("TranslationReview #{} REJECTED by user#{}: {}", reviewId, reviewerUserId, trimmed);
+        return toResponse(saved, saved.getDraftI18n());
+    }
+
+    @Override
+    @Transactional
     public TranslationReviewResponse approve(Integer reviewId,
                                              UpdateTranslationReviewRequest request,
                                              Integer reviewerUserId) {
@@ -255,6 +274,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
                 r.getCreatedAt(),
                 r.getReviewedAt(),
                 r.getReviewedBy(),
+                r.getRejectionReason(),
                 i18n,
                 r.getDraftI18n()
         );

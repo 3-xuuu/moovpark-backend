@@ -88,4 +88,8 @@ public class TranslationReview extends BaseEntity {
 
     @Column(name = "reviewed_by")
     private Integer reviewedBy;
+
+    /** TC-F-10: reason entered by the reviewer when rejecting a draft. */
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
 }

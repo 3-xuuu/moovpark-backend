@@ -44,6 +44,9 @@ public interface TranslationReviewService {
      */
     TranslationReviewResponse approve(Integer reviewId, UpdateTranslationReviewRequest request, Integer reviewerUserId);
 
+    /** Reject a draft with a reason (TC-F-10). */
+    TranslationReviewResponse reject(Integer reviewId, String reason, Integer reviewerUserId);
+
     /**
      * Duyet hang loat, nhan y nguyen ban dich may. Tra ve so hang thuc su duoc duyet.
      */

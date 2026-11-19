@@ -26,6 +26,7 @@ public record TranslationReviewResponse(
         LocalDateTime createdAt,
         LocalDateTime reviewedAt,
         Integer reviewedBy,
+        String rejectionReason,
         Map<String, String> i18n,
         Map<String, String> draftI18n
 ) {}
