@@ -11,4 +11,10 @@ public interface RateLimitStore {
      * @return hits in the current window, including this one
      */
     int increment(String key, Duration window);
+
+    /** Current hits in the active window without counting a new hit. */
+    int peek(String key, Duration window);
+
+    /** Clear a counter (e.g. a successful login resets the failed-attempt counter). */
+    void reset(String key);
 }

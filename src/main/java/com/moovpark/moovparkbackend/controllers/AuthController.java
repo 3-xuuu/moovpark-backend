@@ -57,11 +57,15 @@ public class AuthController {
     @Operation(summary = "[APP] Login for Teacher/Parent mobile app")
     @PostMapping("/app/login")
     public ResponseEntity<?> appLogin(@Valid @RequestBody AppLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
-        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) return tooManyLoginAttempts();
+        String clientIp = ipResolver.resolve(http);
+        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForApp(
                 request.username(), request.password(), request.clientType());
 
         if (!result.success()) {
+            if ("INVALID_CREDENTIALS".equals(result.errorCode())) {
+                loginAttemptLimiter.recordFailure(request.username(), clientIp);
+            }
             return ResponseEntity.ok(Map.of(
                     "success", false,
                     "message", result.message(),
@@ -69,6 +73,7 @@ public class AuthController {
             ));
         }
 
+        loginAttemptLimiter.reset(request.username());
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", result.message(),
@@ -92,11 +97,15 @@ public class AuthController {
     @Operation(summary = "[WEB] Login for Staff/MoovPass web portal")
     @PostMapping("/web/login")
     public ResponseEntity<?> webLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
-        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) return tooManyLoginAttempts();
+        String clientIp = ipResolver.resolve(http);
+        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForWeb(
                 request.username(), request.password());
 
         if (!result.success()) {
+            if ("INVALID_CREDENTIALS".equals(result.errorCode())) {
+                loginAttemptLimiter.recordFailure(request.username(), clientIp);
+            }
             return ResponseEntity.ok(Map.of(
                     "success", false,
                     "message", result.message(),
@@ -104,6 +113,7 @@ public class AuthController {
             ));
         }
 
+        loginAttemptLimiter.reset(request.username());
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", result.message(),
@@ -127,11 +137,15 @@ public class AuthController {
     @Operation(summary = "[WEB] Login for academy.moovpark.com — accepts every role")
     @PostMapping("/academy/login")
     public ResponseEntity<?> academyLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
-        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) return tooManyLoginAttempts();
+        String clientIp = ipResolver.resolve(http);
+        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForAcademy(
                 request.username(), request.password());
 
         if (!result.success()) {
+            if ("INVALID_CREDENTIALS".equals(result.errorCode())) {
+                loginAttemptLimiter.recordFailure(request.username(), clientIp);
+            }
             return ResponseEntity.ok(Map.of(
                     "success", false,
                     "message", result.message(),
@@ -139,6 +153,7 @@ public class AuthController {
             ));
         }
 
+        loginAttemptLimiter.reset(request.username());
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", result.message(),

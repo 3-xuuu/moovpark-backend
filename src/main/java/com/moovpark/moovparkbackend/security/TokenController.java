@@ -68,7 +68,8 @@ public class TokenController {
      */
     @PostMapping("/token")
     public ResponseEntity<?> issueToken(@Valid @RequestBody TokenRequest request, jakarta.servlet.http.HttpServletRequest http) {
-        if (!loginAttemptLimiter.tryAcquire(request.username(), ipResolver.resolve(http))) {
+        String clientIp = ipResolver.resolve(http);
+        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) {
             return ResponseEntity.status(429)
                     .header("Retry-After", String.valueOf(com.moovpark.moovparkbackend.services.LoginAttemptLimiter.RETRY_AFTER_SECONDS))
                     .body(Map.of("error", "too_many_attempts",
@@ -96,6 +97,7 @@ public class TokenController {
 
             // 3. Load User entity để build claims
             User user = (User) auth.getPrincipal();
+            loginAttemptLimiter.reset(request.username());
 
             // 4. Build role-aware claims
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
@@ -109,6 +111,7 @@ public class TokenController {
             return ResponseEntity.ok(buildTokenResponse(accessToken, refreshToken, claims));
 
         } catch (BadCredentialsException ex) {
+            loginAttemptLimiter.recordFailure(request.username(), clientIp);
             return ResponseEntity.status(401).body(Map.of(
                     "error", "invalid_client",
                     "error_description", "Incorrect username or password."

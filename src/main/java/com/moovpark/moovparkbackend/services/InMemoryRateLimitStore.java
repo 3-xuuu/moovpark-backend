@@ -40,4 +40,16 @@ public class InMemoryRateLimitStore implements RateLimitStore {
                         : existing);
         return counter.hits().incrementAndGet();
     }
+
+    @Override
+    public int peek(String key, Duration window) {
+        Counter counter = counters.get(key);
+        if (counter == null || counter.expired(Instant.now())) return 0;
+        return counter.hits().get();
+    }
+
+    @Override
+    public void reset(String key) {
+        counters.remove(key);
+    }
 }

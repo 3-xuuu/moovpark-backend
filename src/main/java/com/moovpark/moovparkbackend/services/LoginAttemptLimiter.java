@@ -31,21 +31,36 @@ public class LoginAttemptLimiter {
     private final int maxPerIp;
 
     public LoginAttemptLimiter(RateLimitStore store,
-                               @Value("${app.auth.login-max-per-username:10}") int maxPerUsername,
+                               @Value("${app.auth.login-max-per-username:5}") int maxPerUsername,
                                @Value("${app.auth.login-max-per-ip:120}") int maxPerIp) {
         this.store = store;
         this.maxPerUsername = maxPerUsername;
         this.maxPerIp = maxPerIp;
     }
 
-    /** @return true nếu lượt đăng nhập này được phép đi tiếp. */
-    public boolean tryAcquire(String username, String clientIp) {
-        String user = username == null ? "" : username.strip().toLowerCase(Locale.ROOT);
-        boolean ipOk = store.increment("login|ip|" + clientIp, WINDOW) <= maxPerIp;
-        boolean userOk = store.increment("login|user|" + user, WINDOW) <= maxPerUsername;
-        if (!ipOk || !userOk) {
-            log.warn("Login rate limit hit: byIp={} byUsername={}", !ipOk, !userOk);
+    /** @return true when this username/IP must wait before another attempt. Does not consume a hit. */
+    public boolean isBlocked(String username, String clientIp) {
+        boolean ipBlocked = store.peek("login|ip|" + clientIp, WINDOW) >= maxPerIp;
+        boolean userBlocked = store.peek(userKey(username), WINDOW) >= maxPerUsername;
+        if (ipBlocked || userBlocked) {
+            log.warn("Login rate limit hit: byIp={} byUsername={}", ipBlocked, userBlocked);
         }
-        return ipOk && userOk;
+        return ipBlocked || userBlocked;
+    }
+
+    /** Count a failed password check (TC-C-06: lock after five wrong passwords, not after five logins). */
+    public void recordFailure(String username, String clientIp) {
+        store.increment("login|ip|" + clientIp, WINDOW);
+        store.increment(userKey(username), WINDOW);
+    }
+
+    /** A successful login clears the username counter; the IP counter keeps its window. */
+    public void reset(String username) {
+        store.reset(userKey(username));
+    }
+
+    private static String userKey(String username) {
+        String user = username == null ? "" : username.strip().toLowerCase(Locale.ROOT);
+        return "login|user|" + user;
     }
 }

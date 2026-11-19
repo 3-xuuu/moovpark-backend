@@ -63,6 +63,28 @@ public class JdbcRateLimitStore implements RateLimitStore {
         }
     }
 
+    @Override
+    public int peek(String key, Duration window) {
+        try {
+            double seconds = window.toMillis() / 1000.0;
+            Integer hits = jdbc.queryForObject(
+                    "SELECT hits FROM public_intake_rate_counters WHERE bucket = ? AND window_started_at > CURRENT_TIMESTAMP - make_interval(secs => ?)",
+                    Integer.class, hash(key), seconds);
+            return hits == null ? 0 : hits;
+        } catch (RuntimeException databaseFailure) {
+            return fallback.peek(key, window);
+        }
+    }
+
+    @Override
+    public void reset(String key) {
+        try {
+            jdbc.update("DELETE FROM public_intake_rate_counters WHERE bucket = ?", hash(key));
+        } catch (RuntimeException databaseFailure) {
+            fallback.reset(key);
+        }
+    }
+
     static String hash(String key) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
