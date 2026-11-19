@@ -137,6 +137,7 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
            "JOIN FETCH r.student s " +
            "JOIN FETCH r.classEntity c " +
            "LEFT JOIN FETCH r.parent p " +
+           "LEFT JOIN FETCH r.partner " +
            "WHERE r.partnerId = :partnerId " +
            "   OR r.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId) " +
            "ORDER BY r.createdAt DESC")

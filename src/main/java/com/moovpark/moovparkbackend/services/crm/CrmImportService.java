@@ -127,14 +127,24 @@ public class CrmImportService {
                     addError(errors, excelRow, "Địa chỉ đã bị xoá theo yêu cầu của chủ dữ liệu (GDPR), bị chặn nhập lại");
                     continue;
                 }
+                String phone = ExcelImportSupport.cell(row, columns.get(Col.PHONE), formatter);
+                String country = ExcelImportSupport.cell(row, columns.get(Col.COUNTRY), formatter);
+                // TC-M-13: a phone that cannot be normalised is almost always a typo
+                // ("abc-xyz"); reject the row instead of importing an unmatchable contact.
+                if (phone != null && !phone.isBlank()
+                        && com.moovpark.moovparkbackend.utils.PhoneCanonicalizer.toE164(phone, country).isEmpty()) {
+                    errorCount++;
+                    addError(errors, excelRow, "Số điện thoại không hợp lệ");
+                    continue;
+                }
                 boolean alreadyKnown = !seenInFile.add(IdentityBlindIndex.hashOf(normalized)) || known.isPresent();
                 if (!dryRun) {
                     contactService.upsert(new UpsertCommand(normalized,
                             ExcelImportSupport.cell(row, columns.get(Col.CENTER), formatter),
                             ExcelImportSupport.cell(row, columns.get(Col.CONTACT), formatter),
-                            ExcelImportSupport.cell(row, columns.get(Col.PHONE), formatter),
+                            phone,
                             ExcelImportSupport.cell(row, columns.get(Col.PROVINCE), formatter),
-                            ExcelImportSupport.cell(row, columns.get(Col.COUNTRY), formatter),
+                            country,
                             CrmSource.IMPORT, null, null, note));
                 }
                 // Đếm SAU khi upsert thành công: upsert có thể từ chối dòng (đã xoá, thiếu căn cứ GDPR) và không được vừa
