@@ -670,8 +670,21 @@ public class StatisticsServiceImpl implements StatisticsService {
                 // roots). Truoc day load HET entity (teacher con fetch collection
                 // certificates qua @EntityGraph) chi de dem → tai ngan row thua, gop phan
                 // gay timeout. COUNT o DB tra ve 1 so, khong hydrate entity nao.
-                long totalTeachers = partnerIds.isEmpty() ? 0 : teacherRepository.countByRootTenantIdIn(partnerIds);
-                long totalStudents = partnerIds.isEmpty() ? 0 : studentRepository.countByRootTenantIdIn(partnerIds);
+                long totalTeachers;
+                long totalStudents;
+                if (isRoot) {
+                        totalTeachers = partnerIds.isEmpty() ? 0 : teacherRepository.countByRootTenantIdIn(partnerIds);
+                        totalStudents = partnerIds.isEmpty() ? 0 : studentRepository.countByRootTenantIdIn(partnerIds);
+                } else {
+                        // TC-H-01: a branch dashboard counts its own students (home branch or
+                        // enrolled in a branch class), not rows whose root_tenant_id happens to
+                        // equal the branch id. Root-owned students would otherwise show 0.
+                        totalStudents = studentRepository.findInZoneScope(centerId).stream()
+                                        .filter(this::isActiveStudent)
+                                        .count();
+                        totalTeachers = teacherZoneAssignmentRepository.countByZoneIdAndStatus(
+                                        centerId, com.moovpark.moovparkbackend.models.enums.AssignmentStatus.ACTIVE);
+                }
 
                 // ─────────────────── REVENUE: dùng REVENUE LEDGER (audit-grade) ───────────────────
                 // WHY KHÔNG tự cộng Invoice + MoovPassKey + Event như trước:
