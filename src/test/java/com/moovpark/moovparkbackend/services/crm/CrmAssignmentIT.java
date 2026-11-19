@@ -53,6 +53,7 @@ class CrmAssignmentIT extends CrmScopeTestSupport {
     @Autowired CrmAuditEventRepository auditRepository;
     @Autowired CrmUserSettingsRepository settingsRepository;
     @Autowired CrmGdprService gdprService;
+    @Autowired CrmLeadBoardService boardService;
 
     private Integer create(String country) {
         return contactService.create(new CreateContact("ls-" + uid() + "@example.com", "TT " + uid(), "Lan", null, null, country,
@@ -380,6 +381,18 @@ class CrmAssignmentIT extends CrmScopeTestSupport {
         // Nhận xong ghi chú vẫn còn: câu cập nhật trạng thái không xoá nó.
         assignmentService.accept(id, colleague);
         assertEquals("khách thích tiếng Anh", latest(id).getReasonText());
+    }
+
+    @Test
+    @DisplayName("Transfer candidates không nổ khi khách chưa có người phụ trách")
+    void transferCandidatesHandlesUnassignedContact() {
+        User admin = user("Admin", UserRole.SYSTEM_ADMIN);
+        Integer id = create("CE");
+        setOwner(id, null);
+
+        var candidates = boardService.candidates(id, admin, CrmScope.global(admin.getId()));
+
+        assertNotNull(candidates);
     }
 
     private static void assertNotEquals(Object a, Object b, String message) {

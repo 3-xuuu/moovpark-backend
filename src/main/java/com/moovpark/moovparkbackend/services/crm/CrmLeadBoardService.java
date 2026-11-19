@@ -190,7 +190,9 @@ public class CrmLeadBoardService {
         for (StaffTerritory t : territoryRepository.findByCountryAndRole(contact.getCountry(), UserRole.SYSTEM_SALES.name())) {
             ids.add(Math.toIntExact(t.getUserId()));
         }
-        ids.remove(contact.getOwnerUserId());
+        if (contact.getOwnerUserId() != null) {
+            ids.remove(contact.getOwnerUserId());
+        }
         if (ids.isEmpty()) return List.of();
         List<User> users = userRepository.findAllById(ids).stream().filter(CrmAccess::canOwn).toList();
         Map<Integer, CrmUserSettings> settings = new LinkedHashMap<>();
