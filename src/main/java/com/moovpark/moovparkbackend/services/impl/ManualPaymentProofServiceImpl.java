@@ -207,8 +207,13 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     @Override
     @Transactional(readOnly = true)
     public List<ProofSummary> listPendingForPartner(Integer partnerId) {
-        var proofs = proofRepository.findByBankOwnerPartnerIdAndStatusOrderBySubmittedAtAsc(
-                partnerId, ManualPaymentProofStatus.PENDING);
+        // TC-C-10: branch ACCOUNTANT/RECEPTION review proofs created by their own branch,
+        // even when the receiving bank account belongs to the root tenant.
+        List<Integer> sourceOwners = new ArrayList<>();
+        sourceOwners.add(partnerId);
+        sourceOwners.addAll(partnerRepository.findIdsByParentId(partnerId));
+        var proofs = proofRepository.findByPartnerIdInAndStatusOrderBySubmittedAtAsc(
+                sourceOwners, ManualPaymentProofStatus.PENDING);
         var e = enrich(proofs);
         return proofs.stream().map(p -> toSummary(p, e)).toList();
     }
@@ -223,16 +228,17 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     public ProofPage listForStaff(Integer partnerId, ManualPaymentProofStatus status, String q, int page, int size) {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 0);
-        // Scope = chủ STK là partner này hoặc zone con của nó (root duyệt được proof zone
-        // tự thu — mirror findOwnedProofForStaff).
-        List<Integer> owners = new ArrayList<>();
-        owners.add(partnerId);
-        owners.addAll(partnerRepository.findIdsByParentId(partnerId));
+        // TC-C-10: scope by the branch that created the charge. This lets branch
+        // ACCOUNTANT/RECEPTION see proofs paid into the root's bank account; the root
+        // still sees every child branch.
+        List<Integer> sources = new ArrayList<>();
+        sources.add(partnerId);
+        sources.addAll(partnerRepository.findIdsByParentId(partnerId));
 
         List<ManualPaymentProof> proofs = status == null
-                ? proofRepository.findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(owners)
-                : proofRepository.findByBankOwnerPartnerIdInAndStatusOrderBySubmittedAtDesc(owners, status);
-        long pendingCount = proofRepository.countByBankOwnerPartnerIdInAndStatus(owners, ManualPaymentProofStatus.PENDING);
+                ? proofRepository.findByPartnerIdInOrderBySubmittedAtDesc(sources)
+                : proofRepository.findByPartnerIdInAndStatusOrderBySubmittedAtDesc(sources, status);
+        long pendingCount = proofRepository.countByPartnerIdInAndStatus(sources, ManualPaymentProofStatus.PENDING);
 
         Enrichment e = enrich(proofs);
         List<ProofSummary> all = proofs.stream().map(p -> toSummary(p, e)).toList();
@@ -436,12 +442,19 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         // Dòng cũ (trước V20260907_04) không có bankOwnerPartnerId → rơi về partnerId.
         Integer bankOwnerId = proof.getBankOwnerPartnerId() != null
                 ? proof.getBankOwnerPartnerId() : proof.getPartnerId();
-        boolean owned = bankOwnerId != null && (
+        boolean bankOwner = bankOwnerId != null && (
                 bankOwnerId.equals(partnerId)
                 || partnerRepository.findById(bankOwnerId)
                         .map(p -> partnerId.equals(p.getParentId())).orElse(false));
-        if (!owned) {
-            throw new ForbiddenException("Only the owner of the receiving bank account may review this payment proof.");
+        // TC-C-10: the branch that created the charge also reviews it. A branch accountant
+        // can reconcile the transfer in their own statement, and FinanceSettingsService
+        // still gates who is allowed to confirm payments.
+        boolean sourceOwner = proof.getPartnerId() != null && (
+                proof.getPartnerId().equals(partnerId)
+                || partnerRepository.findById(proof.getPartnerId())
+                        .map(p -> partnerId.equals(p.getParentId())).orElse(false));
+        if (!bankOwner && !sourceOwner) {
+            throw new ForbiddenException("Only the branch that created the charge or the owner of the receiving bank account may review this payment proof.");
         }
         return proof;
     }

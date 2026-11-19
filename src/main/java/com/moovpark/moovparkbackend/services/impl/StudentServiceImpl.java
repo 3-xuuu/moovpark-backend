@@ -58,6 +58,7 @@ public class StudentServiceImpl implements StudentService {
     private final com.moovpark.moovparkbackend.services.ParentProvisioningService parentProvisioningService;
     private final com.moovpark.moovparkbackend.services.OperatingUnitService operatingUnitService;
     private final com.moovpark.moovparkbackend.services.WinbackService winbackService;
+    private final com.moovpark.moovparkbackend.repositories.TuitionChargeRepository tuitionChargeRepository;
 
     /** Chủ tài khoản zone cần uỷ quyền; staff vận hành tại zone dùng quyền theo role. */
     private void assertStudentDelegation(ScopeInfo scope, StudentAccessContext context) {
@@ -339,6 +340,7 @@ public class StudentServiceImpl implements StudentService {
             quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
         }
 
+        assertNoDueChargesBeforeArchive(student, request.status());
         student.setFullName(request.fullName());
         student.setGender(parseGender(request.gender()));
         student.setDateOfBirth(request.dateOfBirth());
@@ -374,7 +376,27 @@ public class StudentServiceImpl implements StudentService {
                 && !StudentStatus.CURRENTLY_STUDYING.equals(student.getStatus())) {
             quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
         }
+        assertNoDueChargesBeforeArchive(student, status);
         student.setStatus(status);
+    }
+
+    /**
+     * TC-C-01: archiving or graduating a student with an unpaid tuition charge loses the
+     * only place staff were tracking the debt. Keep the student active until the charge is
+     * paid or cancelled — a deliberate data-entry order, not a permission gate.
+     */
+    private void assertNoDueChargesBeforeArchive(Student student, String newStatus) {
+        if (!StudentStatus.CURRENTLY_STUDYING.equals(student.getStatus())) return;
+        if (!StudentStatus.NO_LONGER_STUDYING.equals(newStatus) && !StudentStatus.FINISH.equals(newStatus)) return;
+        var due = tuitionChargeRepository.findByStudentIdInAndStatusOrderByCreatedAtDesc(
+                List.of(student.getId()), com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus.DUE);
+        if (!due.isEmpty()) {
+            var total = due.stream().map(c -> c.getTotalAmount() == null ? java.math.BigDecimal.ZERO : c.getTotalAmount())
+                    .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+            throw new BusinessException("STUDENT_HAS_DUE_CHARGES",
+                    "Student has " + due.size() + " unpaid tuition charge(s) totalling " + total.stripTrailingZeros().toPlainString()
+                            + ". Collect or cancel them before archiving.");
+        }
     }
 
     // ──────────────────── Bulk Assign ────────────────────

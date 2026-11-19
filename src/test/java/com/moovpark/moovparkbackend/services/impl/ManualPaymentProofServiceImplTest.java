@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -318,18 +319,19 @@ class ManualPaymentProofServiceImplTest {
     }
 
     @Test
-    void confirm_byZoneWhoseMoneyWentToRootBank_isForbidden() {
+    void confirm_bySourceBranchWhoseMoneyWentToRootBank_isAllowed() {
         int rootId = 10;
         var proof = pendingProof();
+        proof.setPartnerId(PARTNER_ID); // khoản thu của chi nhánh
         proof.setBankOwnerPartnerId(rootId); // tiền vào STK root
         when(proofRepository.findByIdForUpdate(PROOF_ID)).thenReturn(Optional.of(proof));
         when(partnerRepository.findById(rootId)).thenReturn(Optional.of(
                 Partner.builder().id(rootId).parentId(null).build()));
+        when(applyDispatcher.apply(any())).thenReturn(true);
+        when(proofRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        // Staff zone (partnerId=PARTNER_ID) không xem được sao kê tài khoản root.
-        assertThatThrownBy(() -> service.confirm(PROOF_ID, PARTNER_ID, 55))
-                .isInstanceOf(ForbiddenException.class);
-        verifyNoInteractions(applyDispatcher);
+        // TC-C-10: chi nhánh tạo khoản thu vẫn được duyệt minh chứng dù tiền vào STK root.
+        assertThatCode(() -> service.confirm(PROOF_ID, PARTNER_ID, 55)).doesNotThrowAnyException();
     }
 
     @Test
@@ -424,9 +426,9 @@ class ManualPaymentProofServiceImplTest {
         p2.setBankOwnerPartnerId(12); // zone con tự thu — root vẫn thấy
 
         when(partnerRepository.findIdsByParentId(PARTNER_ID)).thenReturn(List.of(12));
-        when(proofRepository.findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(List.of(PARTNER_ID, 12)))
+        when(proofRepository.findByPartnerIdInOrderBySubmittedAtDesc(List.of(PARTNER_ID, 12)))
                 .thenReturn(List.of(p1, p2));
-        when(proofRepository.countByBankOwnerPartnerIdInAndStatus(List.of(PARTNER_ID, 12), ManualPaymentProofStatus.PENDING))
+        when(proofRepository.countByPartnerIdInAndStatus(List.of(PARTNER_ID, 12), ManualPaymentProofStatus.PENDING))
                 .thenReturn(1L);
         var c1 = dueCharge();
         c1.setStudentId(500);
@@ -474,13 +476,13 @@ class ManualPaymentProofServiceImplTest {
     @Test
     void listForStaff_statusFilter_usesStatusQuery() {
         when(partnerRepository.findIdsByParentId(PARTNER_ID)).thenReturn(List.of());
-        when(proofRepository.findByBankOwnerPartnerIdInAndStatusOrderBySubmittedAtDesc(
+        when(proofRepository.findByPartnerIdInAndStatusOrderBySubmittedAtDesc(
                 List.of(PARTNER_ID), ManualPaymentProofStatus.REJECTED)).thenReturn(List.of());
 
         var page = service.listForStaff(PARTNER_ID, ManualPaymentProofStatus.REJECTED, null, 0, 20);
 
         assertThat(page.items()).isEmpty();
-        verify(proofRepository, never()).findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(any());
+        verify(proofRepository, never()).findByPartnerIdInOrderBySubmittedAtDesc(any());
     }
 
     // ── đợt D: mã đối chiếu HP{chargeId} + VietQR động ─────────────────

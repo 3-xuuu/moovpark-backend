@@ -55,6 +55,18 @@ public interface ManualPaymentProofRepository extends JpaRepository<ManualPaymen
     List<ManualPaymentProof> findByBankOwnerPartnerIdAndStatusOrderBySubmittedAtAsc(
             Integer bankOwnerPartnerId, ManualPaymentProofStatus status);
 
+    /**
+     * TC-C-10: staff of the branch that created the charge must see the proof even when the
+     * money landed in the root's bank account. Scope by the source partner, not by bank owner.
+     */
+    List<ManualPaymentProof> findByPartnerIdInAndStatusOrderBySubmittedAtAsc(
+            java.util.Collection<Integer> partnerIds, ManualPaymentProofStatus status);
+
+    List<ManualPaymentProof> findByPartnerIdInAndStatusOrderBySubmittedAtDesc(
+            java.util.Collection<Integer> partnerIds, ManualPaymentProofStatus status);
+
+    long countByPartnerIdInAndStatus(java.util.Collection<Integer> partnerIds, ManualPaymentProofStatus status);
+
     /** Lịch sử nộp của 1 phụ huynh — màn app. */
     List<ManualPaymentProof> findByParentIdOrderBySubmittedAtDesc(Integer parentId);
 }
