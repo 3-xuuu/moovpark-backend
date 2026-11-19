@@ -52,6 +52,14 @@ public class JobApplication extends BaseEntity {
     @Column(name = "viewed_at")
     private LocalDateTime viewedAt;
 
+    /**
+     * Ứng viên đã là giáo viên / nhân viên của trung tâm TẠI LÚC ỨNG TUYỂN (chụp ở apply). Hire đọc cột này thay vì tính lại,
+     * để trung tâm không né phí Talent bằng cách tạo trước một giáo viên trùng email sau khi thấy hồ sơ. NULL = hồ sơ cũ trước
+     * cột này (V165), khi đó tính lại như trước.
+     */
+    @Column(name = "existing_member")
+    private Boolean existingMember;
+
     // ──────────────────────── Domain Behavior ────────────────────────
 
     public void moveTo(ApplicationStage newStage) {

@@ -109,6 +109,8 @@ public class ApplicantSearchService {
      */
     @Transactional
     public BulkStageResult bulkMoveStage(Integer partnerId, List<Integer> applicationIds, ApplicationStage stage) {
+        // Từ chối ngay cả khi không id nào thuộc trung tâm: HIRED chỉ đi qua hire() (TALENT_PLAN B1).
+        com.moovpark.moovparkbackend.services.JobApplicationService.assertManualStageAllowed(stage);
         Map<Integer, JobPost> jobs = visibleJobs(partnerId);
         List<Integer> ids = applicationIds.stream().filter(java.util.Objects::nonNull).distinct().limit(MAX_BULK).toList();
         Map<Integer, List<Integer>> idsByJob = jobApplicationRepository.findAllById(ids).stream()

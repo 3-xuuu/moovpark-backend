@@ -12,6 +12,20 @@ import java.util.List;
 
 public interface JobApplicationService {
 
+    /** Kéo thẻ / chuyển hàng loạt sang HIRED: chỉ {@link #hire} được đặt HIRED. */
+    String USE_HIRE_ENDPOINT = "USE_HIRE_ENDPOINT";
+
+    /**
+     * HIRED chỉ đi qua {@link #hire}: ở đó mới có chặn ví, kiểm chủ trung tâm, tạo tài khoản, placement và phí Talent. Đổi stage
+     * thẳng sang HIRED sẽ bỏ qua toàn bộ các bước đó (TALENT_PLAN B1).
+     */
+    static void assertManualStageAllowed(ApplicationStage stage) {
+        if (stage == ApplicationStage.HIRED) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException(USE_HIRE_ENDPOINT,
+                    "Use the Hire action to hire a candidate; the stage cannot be set to HIRED directly.");
+        }
+    }
+
     /**
      * Ứng viên ĐANG ĐĂNG NHẬP nộp hồ sơ vào 1 JobPost (theo slug, phải đang PUBLISHED).
      *

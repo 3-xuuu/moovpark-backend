@@ -56,15 +56,30 @@ public class TalentPlacementService {
             throw new BusinessException("TALENT_PAY_REQUIRED",
                     "Enter the tutor's pay per session to assign a class: the MoovPark fee is a share of it.");
         }
+        String walletCurrency = assertFeeCurrencySupported(rootId);
+        int minorDigits = "USD".equalsIgnoreCase(walletCurrency) ? 2 : 0;
+        return payPerSession.movePointRight(minorDigits).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+    /**
+     * Hire có phí chỉ chạy được khi lương gia sư cùng loại tiền với ví (VN: VND/VND, ngoài VN dùng USD: USD/USD). Trung tâm ở SG,
+     * TH, EU... có ví USD nhưng trả lương bằng tiền địa phương: chưa có tỷ giá lưu sổ nên chặn rõ ràng ngay đầu hire(), trước khi
+     * trung tâm phải nạp ví hay nhập lương, thay vì để lỗi ở bước tính phí (TALENT_PLAN B4).
+     *
+     * @return loại tiền của ví
+     */
+    @Transactional(readOnly = true)
+    public String assertFeeCurrencySupported(Integer rootId) {
         String walletCurrency = walletService.currencyOf(rootId);
         String payCurrency = CurrencyResolver.fromCountry(
                 partnerRepository.findById(rootId).map(Partner::getCountry).orElse(null));
         if (!walletCurrency.equalsIgnoreCase(payCurrency)) {
             throw new BusinessException("TALENT_PAY_CURRENCY_MISMATCH",
-                    "Pay is in " + payCurrency + " but the Center Credit Wallet is in " + walletCurrency + ".");
+                    "Hiring a Talent tutor with a fee is not available yet for centers that pay tutors in " + payCurrency
+                            + ": the Center Credit Wallet is in " + walletCurrency + " and MoovPark does not convert currencies. "
+                            + "Please contact MoovPark support.");
         }
-        int minorDigits = "USD".equalsIgnoreCase(walletCurrency) ? 2 : 0;
-        return payPerSession.movePointRight(minorDigits).setScale(0, RoundingMode.HALF_UP).longValueExact();
+        return walletCurrency;
     }
 
     /**

@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.JobApplicationStageChangedEvent;
 import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
+import com.moovpark.moovparkbackend.services.TalentHireAccountCreatedEvent;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,8 +34,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
  *   đó rollback (hiếm nhưng có thể) → candidate/admin nhận mail báo trạng thái
  *   không khớp DB. Đợi commit xong mới gửi, và gửi async để không chặn request.
  *
- * Toàn bộ nội dung email tiếng Anh (yêu cầu chuẩn hoá — brand quốc tế, không
- * đa ngữ theo country cho luồng recruitment).
+ * Thư gửi TRUNG TÂM (b) bằng tiếng Anh. Thư gửi ỨNG VIÊN (a) theo ngôn ngữ của ứng viên: tiếng Việt khi hồ sơ (hoặc tin, nếu hồ sơ
+ * chưa khai nước) ở VN, còn lại tiếng Anh — phần lớn ứng viên talent là người Việt (TALENT_PLAN B16).
  */
 @Component
 @RequiredArgsConstructor
@@ -88,9 +89,20 @@ public class JobApplicationEmailListener {
         }
 
         Partner centerPartner = partnerRepository.findById(jobPost.getPartnerId()).orElse(null);
-        String center = centerPartner != null ? centerPartner.getName() : "MoovPark";
-        String subject = "Update on your application — " + jobPost.getTitle();
-        String bodyLine = switch (stage) {
+        // Tên trung tâm và tên tin do người dùng gõ: escape TRƯỚC khi ghép vào câu HTML (B16).
+        String center = esc(centerPartner != null ? centerPartner.getName() : "MoovPark");
+        boolean vi = isVietnamese(profile, jobPost);
+        String subject = (vi ? "Cập nhật hồ sơ ứng tuyển — " : "Update on your application — ") + jobPost.getTitle();
+        String bodyLine = vi ? switch (stage) {
+            case SCREENING -> "Hồ sơ của bạn đang được bộ phận tuyển dụng xem xét.";
+            case INTERVIEW -> "Tin vui: hồ sơ của bạn đã được chuyển sang vòng phỏng vấn. "
+                    + center + " sẽ liên hệ để hẹn lịch với bạn.";
+            case OFFER -> "Tin vui: " + center + " muốn gửi bạn lời mời nhận việc cho vị trí này.";
+            case REJECTED -> "Cảm ơn bạn đã quan tâm và dành thời gian cho hồ sơ này. "
+                    + "Sau khi cân nhắc, " + center + " quyết định chưa tiếp tục với hồ sơ của bạn lúc này. "
+                    + "Mời bạn ứng tuyển các vị trí khác trên MoovPark.";
+            default -> "Trạng thái hồ sơ của bạn vừa được cập nhật.";
+        } : switch (stage) {
             case SCREENING -> "Your application is now being reviewed by our recruiting team.";
             case INTERVIEW -> "Good news — your application has moved to the interview stage. "
                     + center + " will reach out to schedule a time with you.";
@@ -100,19 +112,20 @@ public class JobApplicationEmailListener {
                     + "We encourage you to apply for other openings on MoovPark.";
             default -> "Your application status has been updated.";
         };
-        String body = EmailLayout.p("Hi " + esc(profile.getFullName()) + ",")
+        String body = EmailLayout.p((vi ? "Chào " : "Hi ") + esc(profile.getFullName()) + ",")
                 + EmailLayout.p(bodyLine)
                 + EmailLayout.table(
-                        "Position", esc(jobPost.getTitle()),
-                        "Center", esc(center),
-                        "Status", stage.name().charAt(0) + stage.name().substring(1).toLowerCase())
-                + EmailLayout.p("You can track this application anytime on your Applications page.")
-                + EmailLayout.button(talentUrl + "/me/applications", "View my applications")
+                        vi ? "Vị trí" : "Position", esc(jobPost.getTitle()),
+                        vi ? "Trung tâm" : "Center", center,
+                        vi ? "Trạng thái" : "Status", stageLabel(stage, vi))
+                + EmailLayout.p(vi ? "Bạn có thể theo dõi hồ sơ này bất cứ lúc nào ở trang Hồ sơ ứng tuyển."
+                        : "You can track this application anytime on your Applications page.")
+                + EmailLayout.button(talentUrl + "/me/applications", vi ? "Xem hồ sơ ứng tuyển" : "View my applications")
                 + EmailLayout.signature();
 
         // Reply-To = email trung tâm: ứng viên trả lời thì tới đúng nơi tuyển, không tới hộp thư MoovPark.
         emailService.sendEmail(profile.getEmail(), subject,
-                EmailLayout.wrap("Application update", body),
+                EmailLayout.wrap(vi ? "Cập nhật hồ sơ ứng tuyển" : "Application update", body),
                 centerPartner != null ? centerPartner.getEmail() : null);
         log.info("StageChangedEmail sent: application={}, stage={}, to={}",
                 event.applicationId(), stage, profile.getEmail());
@@ -161,9 +174,41 @@ public class JobApplicationEmailListener {
                 event.applicationId(), jobPost.getId(), partner.getEmail());
     }
 
+    // ══════════════════════════════════════════════════════════
+    //         (c) HIRE TẠO TÀI KHOẢN → thư cấp tài khoản cho ứng viên
+    // ══════════════════════════════════════════════════════════
+
+    /**
+     * Chỉ chạy khi hire đã commit: hire rollback (quota, trùng lịch, placement lỗi...) thì tài khoản không tồn tại và không được
+     * có thư mật khẩu nào đi ra (TALENT_PLAN B7). EmailService.sendNewAccountEmail tự chạy async.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onHireAccountCreated(TalentHireAccountCreatedEvent event) {
+        emailService.sendNewAccountEmail(event.toEmail(), event.username(), event.rawPassword(), event.role());
+    }
+
+    /** Hồ sơ ở VN, hoặc hồ sơ chưa khai nước mà tin ở VN. */
+    private static boolean isVietnamese(TalentProfile profile, JobPost jobPost) {
+        String country = profile.getCountry() != null && !profile.getCountry().isBlank()
+                ? profile.getCountry() : jobPost.getCountry();
+        return country != null && "VN".equalsIgnoreCase(country.trim());
+    }
+
+    private static String stageLabel(ApplicationStage stage, boolean vi) {
+        if (!vi) return stage.name().charAt(0) + stage.name().substring(1).toLowerCase();
+        return switch (stage) {
+            case NEW -> "Mới";
+            case SCREENING -> "Đang xem xét";
+            case INTERVIEW -> "Phỏng vấn";
+            case OFFER -> "Mời nhận việc";
+            case HIRED -> "Đã tuyển";
+            case REJECTED -> "Không phù hợp";
+        };
+    }
+
     /** Escape tối thiểu để chèn vào HTML email an toàn (mirror JobInterviewServiceImpl). */
     private static String esc(String s) {
         if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 }

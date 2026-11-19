@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.JobApplicationService;
 import com.moovpark.moovparkbackend.services.JobApplicationStageChangedEvent;
 import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
+import com.moovpark.moovparkbackend.services.TalentHireAccountCreatedEvent;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.PayrollService;
 import com.moovpark.moovparkbackend.services.FlexibleAddonService;
@@ -148,6 +149,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .jobPostId(jobPost.getId())
                 .talentProfileId(profile.getId())
                 .stage(ApplicationStage.NEW)
+                // Chụp lúc ứng tuyển: hire() đọc lại cột này, không tính lại (TALENT_PLAN B2).
+                .existingMember(isExistingMember(profile, rootOf(jobPost.getPartnerId())))
                 .build();
         jobApplicationRepository.save(application);
 
@@ -164,7 +167,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Transactional(readOnly = true)
     public Page<JobApplicationSummary> listApplications(Integer jobPostId, Integer partnerId, Pageable pageable) {
         JobPost jobPost = findOwnedJobPost(jobPostId, partnerId);
-        Integer hiringPartnerId = jobPost.getPartnerId();
+        Integer hiringRootId = rootOf(jobPost.getPartnerId());
         Page<JobApplication> applications = jobApplicationRepository.findByJobPostIdOrderByCreatedAtDesc(jobPostId, pageable);
 
         var profileIds = applications.getContent().stream().map(JobApplication::getTalentProfileId).distinct().toList();
@@ -175,7 +178,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         var certificates = certificatesOf(profilesById.keySet());
         return applications.map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
-            return toSummary(app, profile, profile != null && isExistingMember(profile, hiringPartnerId), jobPost,
+            return toSummary(app, profile, profile != null && existingMemberOf(app, profile, hiringRootId), jobPost,
                     certificates.getOrDefault(app.getTalentProfileId(), List.of()));
         });
     }
@@ -191,7 +194,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return applications.stream().map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
             JobPost jobPost = jobsById.get(app.getJobPostId());
-            boolean existingMember = profile != null && jobPost != null && isExistingMember(profile, jobPost.getPartnerId());
+            boolean existingMember = profile != null && jobPost != null
+                    && existingMemberOf(app, profile, rootOf(jobPost.getPartnerId()));
             return toSummary(app, profile, existingMember, jobPost, certificates.getOrDefault(app.getTalentProfileId(), List.of()));
         }).toList();
     }
@@ -199,6 +203,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional
     public void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note) {
+        JobApplicationService.assertManualStageAllowed(stage);
         assertTalentWrite(partnerId);
         findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
@@ -213,6 +218,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional
     public BulkStageResult bulkMoveStage(Integer jobPostId, Integer partnerId, List<Integer> applicationIds, ApplicationStage stage) {
+        // Từ chối cả lô (không bỏ qua từng dòng): HIRED không bao giờ hợp lệ ở đây, người gọi cần biết để dùng nút Hire.
+        JobApplicationService.assertManualStageAllowed(stage);
         assertTalentWrite(partnerId);
         findOwnedJobPost(jobPostId, partnerId);
         int moved = 0;
@@ -332,8 +339,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 if (acrossJobs) setCell(row, col++, jobPost == null ? null : jobPost.getTitle());
                 setCell(row, col++, profile == null ? null : profile.getFullName());
                 setCell(row, col++, profile == null ? null : profile.getHeadline());
-                setCell(row, col++, profile == null ? null : profile.getEmail());
-                setCell(row, col++, profile == null ? null : profile.getPhone());
+                // Cùng quy tắc che liên hệ với Kanban: file Excel không phải đường vòng lấy SĐT/email ở NEW/SCREENING.
+                boolean revealContact = app.getStage().revealsContact();
+                setCell(row, col++, profile == null || !revealContact ? null : profile.getEmail());
+                setCell(row, col++, profile == null || !revealContact ? null : profile.getPhone());
                 setCell(row, col++, profile == null ? null : profile.getYearsExp());
                 setCell(row, col++, JobApplicationExportI18n.stageLabel(lang, app.getStage()));
                 setCell(row, col++, app.getCreatedAt() == null ? null : app.getCreatedAt().format(EXPORT_DT_FMT));
@@ -407,13 +416,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Talent profile not found."));
 
         // Người đã làm ở trung tâm trước khi ứng tuyển thì không do Talent mang tới: không tính phí, không cần số dư.
-        boolean existingMember = isExistingMember(profile, hiringPartnerId);
+        // Đọc ảnh chụp lúc ứng tuyển; tính lại tại đây thì trung tâm tạo trước giáo viên trùng email là né được phí (B2).
+        boolean existingMember = existingMemberOf(application, profile, hiringRootId);
         if (classId != null && existingMember) {
             throw new BusinessException("TALENT_EXISTING_TEACHER",
                     "This person already works at your center, so no Talent fee applies. Assign the class from the class page.");
         }
-        // Ví phí Talent hết số dư thì không giao thêm gia sư mới từ Talent (Kanban và lớp đang chạy không bị chặn).
-        if (!existingMember) talentWalletGuard.assertCanSpend(hiringRootId);
 
         if (jobPost.getJobCategoryId() == null) {
             throw new BusinessException(
@@ -445,6 +453,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         boolean chargeable = isTeacherHire && !existingMember && talentWalletPolicy.isEnabled();
         Long feeBase = null;
         if (chargeable) {
+            // Lương gia sư khác loại tiền ví (SG/TH/EU: ví USD, lương tiền địa phương) thì chưa có cách tính phí: báo ngay, trước khi
+            // bắt trung tâm nạp ví hay nhập lương (B4). Không quy đổi tỷ giá.
+            talentPlacementService.assertFeeCurrencySupported(hiringRootId);
+            // Ví phí Talent hết số dư thì không giao thêm gia sư mới từ Talent (Kanban và lớp đang chạy không bị chặn). Chỉ chặn
+            // hire có tính phí: tuyển nhân viên, người sẵn có của trung tâm, hay trung tâm phí 0% không trừ gì từ ví (B6, B7).
+            if (talentFeeRateService.rateFor(hiringRootId) > 0) talentWalletGuard.assertCanSpend(hiringRootId);
             if (!callerIsOwner) {
                 throw new ForbiddenException("Only the school owner can hire a Talent tutor: the MoovPark fee is a share of the "
                         + "pay per session the owner sets.");
@@ -463,12 +477,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                     .orElseThrow(() -> new ResourceNotFoundException("User not found."));
             // Hồ sơ đã được hire ở một trung tâm khác thì tài khoản đó không thuộc trung tâm này: không dùng lại, nếu không
             // assignRole sẽ ghi đè Teacher của trung tâm kia (1 gia sư = 1 trung tâm ở giai đoạn này).
-            assertBelongsToTenant(user, hiringPartnerId, profile.getEmail());
+            assertBelongsToTenant(user, hiringRootId, profile.getEmail());
             createdNewAccount = false;
         } else {
             User existing = findExistingAccount(profile.getEmail());
             if (existing != null) {
-                assertBelongsToTenant(existing, hiringPartnerId, profile.getEmail());
+                assertBelongsToTenant(existing, hiringRootId, profile.getEmail());
                 // Người của chính trung tâm ứng tuyển thêm vị trí khác — dùng lại
                 // tài khoản đang có, chỉ gắn thêm vai trò mới ở assignRole(). KHÔNG ghi convertedUserId: cột đó chỉ
                 // dành cho tài khoản do Talent tạo, là dấu hiệu để tính phí Talent (xem isExistingMember).
@@ -482,7 +496,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             }
         }
 
-        assignRole(user, profile, category, effectiveStaffRole, newUserRole, hiringPartnerId);
+        // Teacher thuộc trung tâm gốc (rootTenantId), kể cả khi tin do chi nhánh đăng; Staff thì ở đúng đơn vị đăng tin (B8).
+        assignRole(user, profile, category, effectiveStaffRole, newUserRole, hiringPartnerId, hiringRootId);
 
         if (teacherPayPerSession != null) {
             if (!isTeacherHire) throw new BusinessException("Only tutor hires can have a pay per session.");
@@ -515,10 +530,21 @@ public class JobApplicationServiceImpl implements JobApplicationService {
      * Ứng viên đã là giáo viên / nhân viên của trung tâm từ trước (tài khoản không do Talent tạo). Tài khoản Talent tạo lúc Hired
      * luôn được ghi vào {@code convertedUserId}; người sẵn có thì không, nên hồ sơ có {@code convertedUserId} luôn là gia sư Talent.
      */
-    private boolean isExistingMember(TalentProfile profile, Integer partnerId) {
+    private boolean isExistingMember(TalentProfile profile, Integer rootId) {
         if (profile.getConvertedUserId() != null) return false;
         User existing = findExistingAccount(profile.getEmail());
-        return existing != null && belongsToTenant(existing, partnerId);
+        return existing != null && belongsToTenant(existing, rootId);
+    }
+
+    /** Ảnh chụp lúc ứng tuyển; hồ sơ nộp trước cột {@code existing_member} (NULL) thì tính lại như trước. */
+    private boolean existingMemberOf(JobApplication application, TalentProfile profile, Integer rootId) {
+        if (application.getExistingMember() != null) return application.getExistingMember();
+        return isExistingMember(profile, rootId);
+    }
+
+    /** Trung tâm gốc của đơn vị đăng tin (tin của chi nhánh thuộc trung tâm gốc). */
+    private Integer rootOf(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(Partner::resolveTenantRootId).orElse(partnerId);
     }
 
     /**
@@ -654,15 +680,16 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .build();
         userRepository.save(user);
 
-        // WHY gửi email SAU persist: đảm bảo user tồn tại trước khi gửi credential
-        // (persist fail -> rollback -> không gửi email rác chứa credential vô nghĩa).
-        emailService.sendNewAccountEmail(profile.getEmail(), profile.getEmail(), rawPassword, userRole.name());
+        // Thư chứa mật khẩu chỉ gửi SAU KHI hire commit (JobApplicationEmailListener, AFTER_COMMIT). Gửi ngay ở đây thì một lỗi
+        // phía sau (quota, trùng lịch lớp, placement...) rollback tài khoản nhưng ứng viên vẫn nhận mật khẩu của tài khoản không có thật.
+        eventPublisher.publishEvent(new TalentHireAccountCreatedEvent(
+                profile.getEmail(), profile.getEmail(), rawPassword, userRole.name()));
         return user;
     }
 
     /** Branch theo category.track: TEACHER -> Teacher entity; STAFF -> Staff(role=effectiveStaffRole). */
     private void assignRole(User user, TalentProfile profile, JobCategory category,
-                             StaffRole effectiveStaffRole, UserRole newUserRole, Integer partnerId) {
+                             StaffRole effectiveStaffRole, UserRole newUserRole, Integer partnerId, Integer rootId) {
         // Tài khoản tạo mới đã mang sẵn role (createUserForHire), nhưng tài khoản
         // TÁI DÙNG thì chưa: lễ tân cũ trúng tuyển vị trí học vụ mà roles vẫn chỉ
         // có RECEPTION thì đăng nhập xong vẫn ra quyền lễ tân, không vào được
@@ -680,7 +707,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 // cập nhật chức danh theo tin mới nhất, không tạo dòng thứ hai.
                 var teacher = existingTeacher.get();
                 // Không ghi đè Teacher của trung tâm khác (invariant: 1 teacher = 1 rootTenantId).
-                if (!partnerId.equals(teacher.getRootTenantId())) {
+                if (!rootId.equals(teacher.getRootTenantId())) {
                     throw new BusinessException("This tutor already belongs to another center.");
                 }
                 teacher.setJobCategoryId(category.getId());
@@ -689,7 +716,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             }
             var teacher = Teacher.builder()
                     .userId(user.getId())
-                    .rootTenantId(partnerId)
+                    .rootTenantId(rootId)
                     .fullName(profile.getFullName())
                     .email(profile.getEmail())
                     .phoneNumber(profile.getPhone())
@@ -772,11 +799,13 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     private JobApplicationSummary toSummary(JobApplication app, TalentProfile profile, boolean existingMember, JobPost jobPost,
                                             List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView> certificates) {
+        // SĐT/email chỉ hiện từ INTERVIEW (xem ApplicationStage.revealsContact). CV vẫn hiện: trung tâm cần CV để sàng lọc.
+        boolean revealContact = app.getStage().revealsContact();
         return new JobApplicationSummary(
                 app.getId(), app.getTalentProfileId(), app.getStage(),
                 profile == null ? null : profile.getFullName(),
-                profile == null ? null : profile.getEmail(),
-                profile == null ? null : profile.getPhone(),
+                profile == null || !revealContact ? null : profile.getEmail(),
+                profile == null || !revealContact ? null : profile.getPhone(),
                 profile == null ? null : profile.getHeadline(),
                 profile == null ? null : profile.getYearsExp(),
                 profile == null ? null : profile.getCvUrl(),
@@ -788,6 +817,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 profile != null && profile.getIdentityVerifiedAt() != null,
                 profile != null && profile.isTeachOnline(),
                 profile == null ? List.of() : TalentTutoringCodes.split(profile.getAvailability()),
-                profile == null ? null : TalentMatchScorer.score(jobPost, profile));
+                profile == null ? null : TalentMatchScorer.score(jobPost, profile),
+                !revealContact);
     }
 }
