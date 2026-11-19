@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.CollectionHubService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.UnappliedPaymentService;
+import com.moovpark.moovparkbackend.services.TuitionReminderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -44,6 +45,7 @@ public class CollectionHubController {
     private final PartnerRepository partnerRepository;
     private final UnappliedPaymentService unappliedPaymentService;
     private final FinanceSettingsService financeSettingsService;
+    private final TuitionReminderService tuitionReminderService;
 
     @Operation(summary = "Tiền đã vào cổng nhưng chưa áp được vào đơn — status OPEN|RESOLVED|ALL")
     @GetMapping("/unapplied-payments")
@@ -93,6 +95,17 @@ public class CollectionHubController {
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(collectionHubService.listReceivables(
                 scope(user, partnerId), normalize(status), q, page, size));
+    }
+
+    public record RemindRequest(List<Integer> chargeIds) {}
+
+    @Operation(summary = "Gửi nhắc thanh toán cho các khoản phải thu đang DUE")
+    @PostMapping("/receivables/remind")
+    public Map<String, Object> remind(@RequestParam(required = false) Integer partnerId,
+                                      @RequestBody RemindRequest request,
+                                      @AuthenticationPrincipal User user) {
+        int sent = tuitionReminderService.remind(scope(user, partnerId), request.chargeIds());
+        return Map.of("sent", sent);
     }
 
     /** TC-E-04: receivables export for the accountant's collection workbook. */
