@@ -121,7 +121,8 @@ public class JobPostResponses {
             String centerIntroduction,
             /** Địa chỉ TRUNG TÂM (partners.address) — luôn có, để ứng viên biết đang ứng tuyển vào ai. */
             String centerAddress,
-            String centerPhone,
+            // Không có SĐT trung tâm / SĐT liên hệ ở API công khai (TALENT_PLAN HOLE-1): ứng viên gọi thẳng là tuyển ngoài
+            // hệ thống, né phí Talent. Ứng viên liên hệ qua nút Ứng tuyển.
             /** job_categories.id — taxonomy 5 khối. */
             Integer jobCategoryId,
             EmploymentType employmentType,
@@ -138,7 +139,6 @@ public class JobPostResponses {
             String workingHours,
             LocalDate startsOn,
             String contactName,
-            String contactPhone,
             LocalDate expiresOn,
             /**
              * Số ngày còn lại tới hạn nộp — server tính để FE khỏi so ngày ở múi giờ máy

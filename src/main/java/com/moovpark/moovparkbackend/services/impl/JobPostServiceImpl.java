@@ -642,19 +642,18 @@ public class JobPostServiceImpl implements JobPostService {
         String centerLogoUrl = center != null ? center.getAvatarUrl() : null;
         String centerIntroduction = center != null ? center.getIntroduction() : null;
         String centerAddress = center != null ? center.getAddress() : null;
-        String centerPhone = center != null ? center.getPhone() : null;
         // Chưa đặt địa chỉ làm việc riêng → mặc định làm việc tại địa chỉ trung tâm.
         String workAddress = hasText(jp.getWorkAddress()) ? jp.getWorkAddress() : centerAddress;
         LocalDate expiresOn = jp.getExpiresAt() == null ? null : jp.getExpiresAt().toLocalDate();
 
         return new PublicJobDetail(
                 jp.getSlug(), jp.getTitle(), centerName, centerLogoUrl, centerIntroduction,
-                centerAddress, centerPhone,
+                centerAddress,
                 jp.getJobCategoryId(), jp.getEmploymentType(), jp.isUrgent(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(),
                 jp.getHeadcount(), workAddress, jp.getMinYearsExp(), jp.getWorkingHours(),
-                jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn,
+                jp.getStartsOn(), jp.getContactName(), expiresOn,
                 daysRemaining(jp), isExpired(jp),
                 jp.getDescription(), splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
                 jp.getPublishedAt(),

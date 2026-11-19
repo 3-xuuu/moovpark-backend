@@ -36,7 +36,7 @@ public class JobApplicationResponses {
             java.util.List<String> availability,
             /** Điểm khớp với tin; null khi tin không khai dữ liệu lớp gia sư. */
             com.moovpark.moovparkbackend.services.talent.TalentMatchScorer.MatchScore match,
-            /** SĐT/email đang bị che (stage NEW/SCREENING/REJECTED): FE hiện "hiện khi tới phỏng vấn" thay vì ô trống. */
+            /** SĐT/email đang bị che (stage NEW/SCREENING/INTERVIEW/REJECTED): FE hiện "hiện khi tới vòng Đề nghị" thay vì ô trống. */
             boolean contactHidden
     ) {}
 

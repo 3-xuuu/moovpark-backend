@@ -96,7 +96,7 @@ public class JobApplicationEmailListener {
         String bodyLine = vi ? switch (stage) {
             case SCREENING -> "Hồ sơ của bạn đang được bộ phận tuyển dụng xem xét.";
             case INTERVIEW -> "Tin vui: hồ sơ của bạn đã được chuyển sang vòng phỏng vấn. "
-                    + center + " sẽ liên hệ để hẹn lịch với bạn.";
+                    + center + " sẽ gửi lịch phỏng vấn video cho bạn qua MoovPark.";
             case OFFER -> "Tin vui: " + center + " muốn gửi bạn lời mời nhận việc cho vị trí này.";
             case REJECTED -> "Cảm ơn bạn đã quan tâm và dành thời gian cho hồ sơ này. "
                     + "Sau khi cân nhắc, " + center + " quyết định chưa tiếp tục với hồ sơ của bạn lúc này. "
@@ -105,7 +105,7 @@ public class JobApplicationEmailListener {
         } : switch (stage) {
             case SCREENING -> "Your application is now being reviewed by our recruiting team.";
             case INTERVIEW -> "Good news — your application has moved to the interview stage. "
-                    + center + " will reach out to schedule a time with you.";
+                    + center + " will send you a video interview time through MoovPark.";
             case OFFER -> "Great news — " + center + " would like to make you an offer for this position.";
             case REJECTED -> "Thank you for your interest and the time you invested in this application. "
                     + "After careful review, " + center + " has decided not to move forward at this time. "

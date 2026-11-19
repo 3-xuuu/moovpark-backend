@@ -166,8 +166,8 @@ class TalentHiringRulesIT extends RoleAuditTestSupport {
     // ───────────────────────────── B2 ─────────────────────────────
 
     @Test
-    @DisplayName("B2: SĐT/email ứng viên bị che ở NEW/SCREENING, hiện từ INTERVIEW; CV vẫn hiện")
-    void contactIsHiddenUntilInterview() {
+    @DisplayName("B2/HOLE-2: SĐT/email ứng viên bị che ở NEW/SCREENING/INTERVIEW, chỉ hiện từ OFFER; CV vẫn hiện")
+    void contactIsHiddenUntilOffer() {
         Partner root = centerIn("VN");
         JobPost post = postOf(root, teacherCategory());
         TalentProfile profile = profile();
@@ -181,10 +181,42 @@ class TalentHiringRulesIT extends RoleAuditTestSupport {
         hiring.moveStage(post.getId(), application.getId(), root.getId(), ApplicationStage.SCREENING, null);
         assertThat(hiring.listApplications(post.getId(), root.getId(), PageRequest.of(0, 10)).getContent().get(0).email()).isNull();
 
+        // Phỏng vấn chạy trong phòng video của Talent: trung tâm chưa cần SĐT/email ở vòng này.
         hiring.moveStage(post.getId(), application.getId(), root.getId(), ApplicationStage.INTERVIEW, null);
         var atInterview = hiring.listApplications(post.getId(), root.getId(), PageRequest.of(0, 10)).getContent().get(0);
-        assertThat(atInterview.email()).isEqualTo(profile.getEmail());
-        assertThat(atInterview.phone()).isEqualTo("0901234567");
+        assertThat(atInterview.email()).isNull();
+        assertThat(atInterview.phone()).isNull();
+        assertThat(atInterview.contactHidden()).isTrue();
+
+        hiring.moveStage(post.getId(), application.getId(), root.getId(), ApplicationStage.OFFER, null);
+        var atOffer = hiring.listApplications(post.getId(), root.getId(), PageRequest.of(0, 10)).getContent().get(0);
+        assertThat(atOffer.email()).isEqualTo(profile.getEmail());
+        assertThat(atOffer.phone()).isEqualTo("0901234567");
+        assertThat(atOffer.contactHidden()).isFalse();
+    }
+
+    // ───────────────────────────── HOLE-1 ─────────────────────────────
+
+    @Test
+    @DisplayName("HOLE-1: API tin công khai không trả SĐT trung tâm hay SĐT liên hệ: ứng viên phải đi qua Ứng tuyển")
+    void publicJobDetailHasNoPhone() throws Exception {
+        Partner root = centerIn("VN");
+        root.setPhone("0281234567");
+        partnerRepository.save(root);
+        JobPost post = postOf(root, teacherCategory());
+        post.setContactName("Ms Lan");
+        post.setContactPhone("0909999999");
+        jobPostRepository.save(post);
+        when(flexibleAddonService.hasEntitlement(root.getId(), FlexibleAddonCode.TALENT_NETWORK)).thenReturn(true);
+        when(flexibleAddonService.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK)).thenReturn(Set.of(root.getId()));
+
+        String detail = mockMvc.perform(get("/api/public/job-posts/" + post.getSlug())).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(detail).contains(post.getSlug()).doesNotContain("centerPhone").doesNotContain("contactPhone")
+                .doesNotContain("0281234567").doesNotContain("0909999999");
+        String list = mockMvc.perform(get("/api/public/job-posts").param("keyword", post.getTitle())).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(list).contains(post.getSlug()).doesNotContain("0281234567").doesNotContain("0909999999");
     }
 
     @Test

@@ -339,7 +339,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 if (acrossJobs) setCell(row, col++, jobPost == null ? null : jobPost.getTitle());
                 setCell(row, col++, profile == null ? null : profile.getFullName());
                 setCell(row, col++, profile == null ? null : profile.getHeadline());
-                // Cùng quy tắc che liên hệ với Kanban: file Excel không phải đường vòng lấy SĐT/email ở NEW/SCREENING.
+                // Cùng quy tắc che liên hệ với Kanban: file Excel không phải đường vòng lấy SĐT/email trước vòng Đề nghị.
                 boolean revealContact = app.getStage().revealsContact();
                 setCell(row, col++, profile == null || !revealContact ? null : profile.getEmail());
                 setCell(row, col++, profile == null || !revealContact ? null : profile.getPhone());
@@ -799,7 +799,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     private JobApplicationSummary toSummary(JobApplication app, TalentProfile profile, boolean existingMember, JobPost jobPost,
                                             List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView> certificates) {
-        // SĐT/email chỉ hiện từ INTERVIEW (xem ApplicationStage.revealsContact). CV vẫn hiện: trung tâm cần CV để sàng lọc.
+        // SĐT/email chỉ hiện từ OFFER (xem ApplicationStage.revealsContact). CV vẫn hiện: trung tâm cần CV để sàng lọc.
         boolean revealContact = app.getStage().revealsContact();
         return new JobApplicationSummary(
                 app.getId(), app.getTalentProfileId(), app.getStage(),
