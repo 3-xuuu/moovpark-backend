@@ -228,6 +228,21 @@ public class AiServiceClient {
         return call(rest.get().uri("/api/conversation/partner/{p}/chats?sandbox={s}", partnerId, sandbox), "chat list");
     }
 
+    public JsonNode listChats(Integer partnerId, boolean sandbox, Integer page, Integer limit) {
+        if (page == null && limit == null) return listChats(partnerId, sandbox);
+        return call(rest.get().uri("/api/conversation/partner/{p}/chats?sandbox={s}&page={page}&limit={limit}",
+                partnerId, sandbox, page == null ? 0 : page, limit == null ? 20 : limit), "chat page");
+    }
+
+    public JsonNode renameChat(Integer partnerId, String chatId, String title) {
+        return call(rest.patch().uri("/api/conversation/partner/{p}/chats/{c}", partnerId, chatId)
+                .contentType(MediaType.APPLICATION_JSON).body(Map.of("title", title)), "chat rename");
+    }
+
+    public void deleteChat(Integer partnerId, String chatId) {
+        call(rest.delete().uri("/api/conversation/partner/{p}/chats/{c}", partnerId, chatId), "chat delete");
+    }
+
     public JsonNode chatMessages(Integer partnerId, String chatId) {
         return call(rest.get().uri("/api/conversation/partner/{p}/chats/{c}/messages", partnerId, chatId), "chat messages");
     }

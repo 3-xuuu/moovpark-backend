@@ -121,10 +121,27 @@ public class AiAdminController {
     @Operation(summary = "[STAFF] Danh sách hội thoại AI của trường. sandbox=true → chat thử của admin")
     @GetMapping("/chats")
     public ResponseEntity<JsonNode> chats(@AuthenticationPrincipal User user,
-                                          @RequestParam(defaultValue = "false") boolean sandbox) {
+                                          @RequestParam(defaultValue = "false") boolean sandbox,
+                                          @RequestParam(required = false) Integer page,
+                                          @RequestParam(required = false) Integer limit) {
         CallerContext ctx = ctx(user);
         if (sandbox && !ctx.isOwner()) throw new ForbiddenException("Sandbox history is owner-only.");
-        return ResponseEntity.ok(ai.listChats(ctx.rootId(), sandbox));
+        return ResponseEntity.ok(ai.listChats(ctx.rootId(), sandbox, page, limit));
+    }
+
+    @Operation(summary = "[OWNER] Đổi tên hội thoại AI")
+    @PatchMapping("/chats/{chatId}")
+    public ResponseEntity<JsonNode> renameChat(@AuthenticationPrincipal User user,
+                                               @PathVariable String chatId,
+                                               @RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(ai.renameChat(requireOwner(user).rootId(), chatId, body.get("title")));
+    }
+
+    @Operation(summary = "[OWNER] Xoá mềm hội thoại AI")
+    @DeleteMapping("/chats/{chatId}")
+    public ResponseEntity<Void> deleteChat(@AuthenticationPrincipal User user, @PathVariable String chatId) {
+        ai.deleteChat(requireOwner(user).rootId(), chatId);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "[STAFF] Tin nhắn 1 hội thoại AI")
