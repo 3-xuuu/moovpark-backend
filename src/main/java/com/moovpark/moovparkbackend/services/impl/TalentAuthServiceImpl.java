@@ -66,7 +66,8 @@ public class TalentAuthServiceImpl implements TalentAuthService {
                                         + " minutes</strong> and can only be used once.")
                                 + EmailLayout.small("If you did not request this code, you can safely ignore "
                                         + "this email.")));
-        log.info("Talent OTP issued for email={}", email);
+        // Không in email rõ vào log (dữ liệu cá nhân, TALENT_PLAN B11): chỉ đủ để đối chiếu khi hỗ trợ.
+        log.info("Talent OTP issued for email={}", maskEmail(email));
     }
 
     @Override
@@ -115,7 +116,7 @@ public class TalentAuthServiceImpl implements TalentAuthService {
         String accessToken = jwtService.generateTokenForSubject(profile.getEmail(), claims);
 
         log.info("Talent login successful: profileId={}, email={}, newProfile={}",
-                profile.getId(), email, !existed);
+                profile.getId(), maskEmail(email), !existed);
 
         // WHY isComplete() thay vì `existed`: profile "đã tồn tại" không có nghĩa là
         // đủ để nộp đơn — ứng viên login lần đầu rồi bỏ dở ở /me/profile vẫn có row
@@ -130,5 +131,13 @@ public class TalentAuthServiceImpl implements TalentAuthService {
             throw new BusinessException("Email is required.");
         }
         return email.trim().toLowerCase();
+    }
+
+    /** {@code lan@sao-mai.vn} → {@code l***@sao-mai.vn} (mirror CrmContactService.maskEmail). */
+    public static String maskEmail(String email) {
+        if (email == null) return null;
+        int at = email.indexOf('@');
+        if (at <= 0) return "***";
+        return email.charAt(0) + "***" + email.substring(at);
     }
 }

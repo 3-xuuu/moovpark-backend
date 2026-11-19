@@ -35,6 +35,12 @@ public class LeadIntakeRateLimiter {
      */
     private static final int MAX_WEBHOOK_PER_WINDOW = 300;
 
+    /**
+     * Đăng nhập OTP của talent, theo IP, tách riêng bước gửi mã và nhập mã. Rộng hơn form (một trường học/quán cà phê có nhiều
+     * người cùng IP) nhưng đủ chặn bot rải hàng loạt email để gửi thư OTP.
+     */
+    private static final int MAX_OTP_PER_WINDOW = 20;
+
     private static final Duration WINDOW = Duration.ofMinutes(10);
     private static final Duration TENANT_WINDOW = Duration.ofHours(1);
 
@@ -84,6 +90,12 @@ public class LeadIntakeRateLimiter {
         return tryAcquireIpWide(clientIp, endpoint)
                 && tryAcquire(endpoint, "public|" + endpoint + "|" + clientIp, MAX_FORM_PER_WINDOW, WINDOW,
                         () -> log.warn("Public intake rate limit hit: endpoint={}", endpoint));
+    }
+
+    /** @param step "request" (gửi mã) hoặc "verify" (nhập mã) */
+    public boolean tryAcquireTalentOtp(String clientIp, String step) {
+        return tryAcquire("talent_otp", "otp|" + step + "|" + clientIp, MAX_OTP_PER_WINDOW, WINDOW,
+                () -> log.warn("Talent OTP rate limit hit: step={}", step));
     }
 
     public boolean tryAcquireVerification(String clientIp, String documentType) {
