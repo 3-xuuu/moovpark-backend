@@ -119,8 +119,27 @@ public class TuitionInstallmentCollectionService {
         var charge = charges.findById(chargeId)
                 .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
         BigDecimal paid = allocations.allocatedAmount(chargeId);
+        var today = java.time.LocalDate.now();
+        boolean overdue = charge.getStatus() == com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus.DUE
+                && charge.getDueDate() != null && charge.getDueDate().isBefore(today);
+        long overdueDays = overdue ? java.time.temporal.ChronoUnit.DAYS.between(charge.getDueDate(), today) : 0;
+        java.time.LocalDate nextDue = charge.getStatus() == com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus.DUE
+                ? charge.getDueDate() : null;
+        try {
+            var plan = installments.plan(chargeId);
+            var overduePeriod = plan.periods().stream().filter(TuitionInstallmentService.PlanPeriod::overdue).findFirst();
+            var nextPeriod = plan.periods().stream().filter(p -> !"PAID".equals(p.status())).findFirst();
+            if (overduePeriod.isPresent()) {
+                overdue = true;
+                overdueDays = Math.max(overdueDays, overduePeriod.get().overdueDays());
+            }
+            if (nextPeriod.isPresent()) nextDue = nextPeriod.get().dueDate();
+        } catch (BusinessException ignored) {
+            // no plan configured yet — the charge-level due date remains the source.
+        }
         return new TuitionInstallmentService.Result(chargeId, null, charge.getTotalAmount(), BigDecimal.ZERO, paid,
-                charge.getTotalAmount().subtract(paid), charge.getCurrencyCode(), charge.getStatus());
+                charge.getTotalAmount().subtract(paid), charge.getCurrencyCode(), charge.getStatus(),
+                overdue, overdueDays, nextDue);
     }
 
     @Transactional(readOnly = true)

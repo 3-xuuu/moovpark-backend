@@ -128,6 +128,12 @@ public interface RegistrationService {
      */
     void confirmInvoice(ConfirmInvoiceRequest request, MultipartFile proof, Integer partnerId, User caller);
 
+    /**
+     * TC-E-09: the final installment settled the charge. Move the registration PAID → CONFIRMED
+     * and enroll the student without creating a second, full-amount invoice.
+     */
+    void finalizeInstallmentPayoff(Integer chargeId, Integer lastInvoiceId);
+
     // ──── Thanh toán online (PayOS...) ────
 
     /**

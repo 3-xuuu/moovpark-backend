@@ -94,6 +94,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final RevenueLedgerService revenueLedgerService;
     private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
     private final TuitionChargeRepository tuitionChargeRepository;
+    private final com.moovpark.moovparkbackend.repositories.TuitionChargeAllocationRepository tuitionChargeAllocations;
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
@@ -579,7 +580,12 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         if (reason == null || reason.isBlank()) {
             throw new BusinessException("A reason is required to cancel an order.");
         }
-        tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(requestId, TuitionChargeStatus.DUE);
+        var dueCharge = tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(requestId, TuitionChargeStatus.DUE)
+                .orElse(null);
+        if (dueCharge != null && tuitionChargeAllocations.existsByChargeId(dueCharge.getId())) {
+            throw new BusinessException("TUITION_INSTALLMENT_REFUND_REQUIRED",
+                    "This order has installment receipts. Refund or credit them before cancelling it.");
+        }
         var request = findOwnedRequestForUpdate(requestId, partnerId);
         if (!request.isPaid()) {
             throw new BusinessException(
@@ -608,7 +614,11 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Transactional
     public boolean expireAwaitingPayment(Integer requestId) {
         LocalDateTime now = LocalDateTime.now();
-        tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(requestId, TuitionChargeStatus.DUE);
+        var dueCharge = tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(requestId, TuitionChargeStatus.DUE)
+                .orElse(null);
+        if (dueCharge != null && tuitionChargeAllocations.existsByChargeId(dueCharge.getId())) {
+            return false; // partial money exists; a human must refund it first
+        }
         var request = registrationRepository.findByIdForUpdate(requestId).orElse(null);
         if (request == null || !request.isPaid()
                 || request.getHoldExpiresAt() == null || !request.getHoldExpiresAt().isBefore(now)) {
@@ -879,6 +889,24 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             log.info("Tuition charge {} settled via manual confirmInvoice (registration={})",
                     dueCharge.getId(), registration.getId());
         }
+    }
+
+    @Override
+    @Transactional
+    public void finalizeInstallmentPayoff(Integer chargeId, Integer lastInvoiceId) {
+        TuitionCharge charge = tuitionChargeRepository.findById(chargeId).orElse(null);
+        if (charge == null || charge.getRegistrationRequestId() == null || charge.getStatus() != TuitionChargeStatus.PAID) return;
+        charge.setInvoiceId(lastInvoiceId);
+        tuitionChargeRepository.save(charge);
+        RegistrationRequest registration = registrationRepository.findByIdForUpdate(charge.getRegistrationRequestId()).orElse(null);
+        if (registration == null || registration.getStatus() != RegistrationStatus.PAID) return;
+        registration.confirmPayment();
+        registrationRepository.save(registration);
+        leadFunnelService.markEnrolled(registration.getLeadId());
+        paymentCleanup.cancelPendingIntents(registration.getId());
+        enrollStudentInClass(registration);
+        log.info("Installment payoff finalized: charge={}, registration={}, invoice={}",
+                chargeId, registration.getId(), lastInvoiceId);
     }
 
     /**

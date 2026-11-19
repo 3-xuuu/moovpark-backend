@@ -12,6 +12,8 @@ import java.util.Optional;
 public interface TuitionChargeAllocationRepository extends JpaRepository<TuitionChargeAllocation, Long> {
     Optional<TuitionChargeAllocation> findByChargeIdAndIdempotencyKey(Integer chargeId, String idempotencyKey);
 
+    boolean existsByChargeId(Integer chargeId);
+
     List<TuitionChargeAllocation> findByChargeIdOrderById(Integer chargeId);
 
     @Query("SELECT COALESCE(SUM(a.amount), 0) FROM TuitionChargeAllocation a WHERE a.chargeId = :chargeId")

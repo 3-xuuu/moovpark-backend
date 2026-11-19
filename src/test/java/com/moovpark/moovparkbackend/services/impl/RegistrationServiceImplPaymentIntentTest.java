@@ -110,6 +110,7 @@ class RegistrationServiceImplPaymentIntentTest {
                 revenueLedgerService,
                 tuitionPaymentIntentRepository,
                 tuitionChargeRepository,
+                mock(com.moovpark.moovparkbackend.repositories.TuitionChargeAllocationRepository.class),
                 tuitionGatewayResolver,
                 mock(NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
