@@ -50,6 +50,7 @@ public class CrmMetaService {
     private final CrmViewerZone viewerZone;
     private final CrmSequenceConfig sequenceConfig;
     private final CrmCommissionService commissionService;
+    private final com.moovpark.moovparkbackend.services.PlatformSettingsService platformSettings;
     @org.springframework.beans.factory.annotation.Value("${app.crm.zalo.enabled:false}")
     private boolean zaloEnabled;
     @org.springframework.beans.factory.annotation.Value("${app.crm.suggestions.enabled:true}")
@@ -135,7 +136,7 @@ public class CrmMetaService {
                 "contactsTableV2", "templatesV2", "campaignsV2", "export")) {
             f.put(later, false);
         }
-        return f;
+        return platformSettings.applyOverrides(f);
     }
 
     public CrmMeView me(User user) {
