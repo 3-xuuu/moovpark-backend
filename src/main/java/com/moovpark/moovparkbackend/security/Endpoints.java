@@ -684,6 +684,7 @@ public class Endpoints {
 
     public static final String[] TUITION_INSTALLMENT_BALANCE_ROUTES = {
             "/api/partner/tuition-charges/*/installment-balance",
+            "/api/partner/tuition-charges/*/installment-plan",
             "/api/partner/registrations/*/installment-balance",
     };
 
@@ -1049,6 +1050,9 @@ public class Endpoints {
             "/api/admin/system-sales",
             "/api/admin/system-sales/{id}/toggle-active",
             "/api/admin/system/audit-logs",
+            "/api/admin/system/audit-logs/export",
+            "/api/admin/system/settings/flags",
+            "/api/admin/system/settings/flags/{key}",
 
             "/api/assignments",
             "/api/assignments/{id}",
@@ -1183,6 +1187,8 @@ public class Endpoints {
             "/api/translation-reviews/count",
             "/api/translation-reviews/{id}",
             "/api/translation-reviews/{id}/retry",
+            "/api/translation-reviews/{id}/history",
+            "/api/translation-reviews/{id}/reject",
 
             "/api/upload/chat-document",
             "/api/upload/chat-image",

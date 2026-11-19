@@ -34,10 +34,10 @@ class NfrHardeningIT extends RoleAuditTestSupport {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("I-03: đăng nhập sai quá 10 lần trong 15 phút → 429 kèm Retry-After; 10 lần đầu vẫn trả như cũ")
+    @DisplayName("I-03: đăng nhập sai quá 5 lần trong 15 phút → 429 kèm Retry-After; 5 lần đầu vẫn trả như cũ")
     void repeatedLoginAttemptsAreRateLimited() throws Exception {
         String body = "{\"username\":\"brute-" + uid() + "@test.local\",\"password\":\"wrong-password\"}";
-        for (int i = 1; i <= 10; i++) {
+        for (int i = 1; i <= 5; i++) {
             MvcResult r = mockMvc.perform(post("/api/auth/web/login").contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
             assertThat(r.getResponse().getStatus()).as("lần %d: %s", i, body(r)).isEqualTo(200);
         }
@@ -91,10 +91,15 @@ class NfrHardeningIT extends RoleAuditTestSupport {
                 .path("/api/partner/students").queryString("keyword=" + marker + "&page=1")
                 .statusCode(200).build());
 
-        jdbc.execute((java.sql.Connection con) -> {
-            ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V158__audit_logs_scrub_secrets.sql"));
-            return null;
-        });
+        jdbc.execute("ALTER TABLE audit_logs DISABLE TRIGGER USER");
+        try {
+            jdbc.execute((java.sql.Connection con) -> {
+                ScriptUtils.executeSqlScript(con, new ClassPathResource("db/migration/V158__audit_logs_scrub_secrets.sql"));
+                return null;
+            });
+        } finally {
+            jdbc.execute("ALTER TABLE audit_logs ENABLE TRIGGER USER");
+        }
 
         assertThat(auditLogRepository.findById(leaked.getId()).orElseThrow().getQueryString()).isEqualTo("token=[REDACTED]");
         assertThat(auditLogRepository.findById(paypal.getId()).orElseThrow().getQueryString())

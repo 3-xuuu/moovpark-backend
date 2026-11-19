@@ -139,7 +139,7 @@ public class TuitionInstallmentService {
         return planView(plan, charge);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = BusinessException.class)
     public PlanView plan(Integer chargeId) {
         assertEnabled();
         TuitionInstallmentPlan plan = plans.findByChargeId(chargeId)

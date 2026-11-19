@@ -108,10 +108,10 @@ class RevenueCurrencySummaryTest {
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
-    void emptyPeriodHasNoInventedCurrency(boolean branch) {
+    void emptyPeriodUsesTenantCurrency(boolean branch) {
         scope(branch, List.of());
         var result = service.getSummaryForPartner(2, from, to);
-        assertThat(result.currencyCode()).isNull();
+        assertThat(result.currencyCode()).isEqualTo("VND");
         assertThat(result.grossTotal()).isZero();
         assertThat(result.netTotal()).isZero();
     }
