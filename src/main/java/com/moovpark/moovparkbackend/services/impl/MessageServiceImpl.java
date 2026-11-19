@@ -41,6 +41,7 @@ public class MessageServiceImpl implements MessageService {
     @Override
     @Transactional
     public MessageSummary sendMessage(SendMessageRequest request, Integer senderId, Integer partnerId) {
+        assertSafeAttachment(request.attachmentUrl());
         Message message = Message.builder()
                 .senderId(senderId)
                 .receiverId(request.receiverId())
@@ -66,6 +67,39 @@ public class MessageServiceImpl implements MessageService {
     @Transactional(readOnly = true)
     public UnreadCount getUnreadCount(Integer userId) {
         return new UnreadCount(messageRepository.countByReceiverIdAndIsReadFalse(userId));
+    }
+
+    /**
+     * TC-I-02: an attachment URL is rendered as a link/image, but it must never point at
+     * loopback, link-local or private network addresses. Relative upload paths are generated
+     * by this backend and stay allowed.
+     */
+    private static void assertSafeAttachment(String raw) {
+        if (raw == null || raw.isBlank()) return;
+        String url = raw.trim();
+        if (url.startsWith("/")) return;
+        java.net.URI uri;
+        try {
+            uri = java.net.URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("ATTACHMENT_URL_INVALID",
+                    "Attachment URL is invalid.");
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) || host == null) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("ATTACHMENT_URL_INVALID",
+                    "Attachment URL must be http(s) or a relative upload path.");
+        }
+        String h = host.toLowerCase();
+        boolean privateHost = h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".internal")
+                || h.equals("0.0.0.0") || h.equals("::1") || h.startsWith("127.")
+                || h.startsWith("169.254.") || h.startsWith("10.") || h.startsWith("192.168.")
+                || h.matches("172\\.(1[6-9]|2[0-9]|3[0-1])\\..*");
+        if (privateHost) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("ATTACHMENT_URL_PRIVATE",
+                    "Attachment URL must not point at an internal or loopback address.");
+        }
     }
 
     private MessageSummary toSummary(Message m) {

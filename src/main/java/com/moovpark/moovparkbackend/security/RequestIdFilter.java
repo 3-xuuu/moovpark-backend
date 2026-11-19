@@ -34,6 +34,12 @@ public class RequestIdFilter extends OncePerRequestFilter {
                 : incoming.trim();
         MDC.put(MDC_KEY, requestId);
         response.setHeader(HEADER, requestId);
+        // TC-I-01: the API host sits behind Caddy; HSTS must be emitted here too, not
+        // only on the Next.js hosts. Only when the request arrived over HTTPS.
+        String proto = request.getHeader("X-Forwarded-Proto");
+        if (request.isSecure() || "https".equalsIgnoreCase(proto)) {
+            response.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
+        }
         try {
             chain.doFilter(request, response);
         } finally {
