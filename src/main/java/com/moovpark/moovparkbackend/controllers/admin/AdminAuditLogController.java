@@ -55,11 +55,70 @@ public class AdminAuditLogController {
                 pageResult.getTotalPages()));
     }
 
+    @Operation(summary = "Export audit log as CSV")
+    @GetMapping("/export")
+    @Transactional(readOnly = true)
+    public ResponseEntity<byte[]> export(@RequestParam(required = false) Integer rootPartnerId) {
+        var rows = rootPartnerId != null
+                ? auditLogRepository.findByRootPartnerIdOrderByOccurredAtDesc(rootPartnerId,
+                        PageRequest.of(0, 100_000, Sort.by(Sort.Direction.DESC, "occurredAt")))
+                : auditLogRepository.findAllByOrderByOccurredAtDesc(
+                        PageRequest.of(0, 100_000, Sort.by(Sort.Direction.DESC, "occurredAt")));
+        StringBuilder csv = new StringBuilder("\uFEFFid,occurredAt,actorUsername,actorRole,rootPartnerId,method,path,action,target,statusCode,ipAddress\n");
+        for (AuditLog log : rows.getContent()) {
+            csv.append(log.getId()).append(',')
+                    .append(csv(log.getOccurredAt() == null ? "" : log.getOccurredAt().toString())).append(',')
+                    .append(csv(log.getActorUsername())).append(',')
+                    .append(csv(log.getActorRole())).append(',')
+                    .append(log.getRootPartnerId() == null ? "" : log.getRootPartnerId()).append(',')
+                    .append(csv(log.getHttpMethod())).append(',')
+                    .append(csv(log.getPath())).append(',')
+                    .append(actionOf(log.getHttpMethod())).append(',')
+                    .append(csv(targetOf(log.getPath()))).append(',')
+                    .append(log.getStatusCode()).append(',')
+                    .append(csv(log.getIpAddress())).append('\n');
+        }
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"audit-logs-" + java.time.LocalDate.now() + ".csv\"")
+                .body(csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static String csv(String value) {
+        if (value == null) return "";
+        String escaped = value.replace("\"", "\"\"");
+        return escaped.contains(",") || escaped.contains("\"") || escaped.contains("\n")
+                ? "\"" + escaped + "\"" : escaped;
+    }
+
     private AuditLogItem toItem(AuditLog log) {
         return new AuditLogItem(
                 log.getId(), log.getOccurredAt(),
                 log.getActorUsername(), log.getActorRole(), log.getActorPartnerId(),
                 log.getRootPartnerId(), log.getHttpMethod(), log.getPath(), log.getQueryString(),
-                log.getStatusCode(), log.getIpAddress());
+                actionOf(log.getHttpMethod()), targetOf(log.getPath()), log.getStatusCode(), log.getIpAddress());
+    }
+
+    private static String actionOf(String method) {
+        if (method == null) return "UNKNOWN";
+        return switch (method.toUpperCase()) {
+            case "GET" -> "READ";
+            case "POST" -> "CREATE";
+            case "PUT", "PATCH" -> "UPDATE";
+            case "DELETE" -> "DELETE";
+            default -> method.toUpperCase();
+        };
+    }
+
+    private static String targetOf(String path) {
+        if (path == null) return null;
+        String cleaned = path.replaceFirst("^/api/", "");
+        String[] parts = cleaned.split("/");
+        if (parts.length >= 2) {
+            String resource = parts[1];
+            String id = parts.length >= 3 && parts[2].matches("\\d+") ? parts[2] : null;
+            return id == null ? resource : resource + "/" + id;
+        }
+        return cleaned;
     }
 }
