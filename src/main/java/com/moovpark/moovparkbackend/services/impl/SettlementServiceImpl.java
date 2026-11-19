@@ -143,7 +143,9 @@ public class SettlementServiceImpl implements SettlementService {
                 .filter(r -> r[0] == null || branchIds.contains((Integer) r[0]) && !closed.containsKey((Integer) r[0]))
                 .forEach(r -> currencies.add((String) r[1]));
         branchIds.stream().filter(closed::containsKey).forEach(id -> currencies.add(closed.get(id).getCurrency()));
-        String currency = singleSettlementCurrency(currencies);
+        String currency = currencies.isEmpty()
+                ? com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(root.getCountry())
+                : singleSettlementCurrency(currencies);
         Map<Integer, Object[]> commissionByBranch = commissionRows.stream()
                 .collect(Collectors.toMap(r -> (Integer) r[0], r -> r, (a, b) -> a));
 
@@ -189,7 +191,7 @@ public class SettlementServiceImpl implements SettlementService {
         var frozen = settlementPeriodRepository
                 .findByBranchIdAndPeriod(branch.getId(), ym.toString()).orElse(null);
         String currency = frozen != null ? singleSettlementCurrency(java.util.Collections.singletonList(frozen.getCurrency()))
-                : liveCurrencyForBranch(branch.getId(), fromDt, toDt);
+                : liveCurrencyForBranch(branch, fromDt, toDt);
         var row = frozen != null
                 ? frozenRow(frozen, branch.getName(), branch)
                 : liveRowForBranch(branch, rootId, fromDt, toDt);
@@ -203,9 +205,15 @@ public class SettlementServiceImpl implements SettlementService {
         );
     }
 
-    private String liveCurrencyForBranch(Integer branchId, LocalDateTime fromDt, LocalDateTime toDt) {
-        return singleSettlementCurrency(ledgerRepository.currencyGroupsZone(branchId, fromDt, toDt).stream()
-                .map(r -> (String) r[0]).toList());
+    private String liveCurrencyForBranch(Partner branch, LocalDateTime fromDt, LocalDateTime toDt) {
+        var currencies = ledgerRepository.currencyGroupsZone(branch.getId(), fromDt, toDt).stream()
+                .map(r -> (String) r[0]).toList();
+        if (currencies.isEmpty()) {
+            Partner currencyOwner = branch.getParentId() == null ? branch
+                    : partnerRepository.findById(branch.getParentId()).orElse(branch);
+            return com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyOwner.getCountry());
+        }
+        return singleSettlementCurrency(currencies);
     }
 
     private String singleSettlementCurrency(List<String> currencies) {
@@ -323,7 +331,7 @@ public class SettlementServiceImpl implements SettlementService {
 
         LocalDateTime fromDt = ym.atDay(1).atStartOfDay();
         LocalDateTime toDt = ym.atEndOfMonth().atTime(LocalTime.MAX);
-        String currency = liveCurrencyForBranch(branchId, fromDt, toDt);
+        String currency = liveCurrencyForBranch(branch, fromDt, toDt);
         // Đóng băng ĐÚNG số mà màn hình đang hiện — cùng một hàm, không tính lại theo cách khác.
         var live = liveRowForBranch(branch, rootId, fromDt, toDt);
 

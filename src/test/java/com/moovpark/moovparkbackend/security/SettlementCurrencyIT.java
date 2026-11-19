@@ -106,11 +106,11 @@ class SettlementCurrencyIT extends RoleAuditTestSupport {
     }
 
     @Test
-    void emptyReadIsZeroWithoutCurrencyAndEmptyCloseStillWorks() throws Exception {
+    void emptyReadUsesTenantCurrencyAndEmptyCloseStillWorks() throws Exception {
         var root = root(); var branch = branchOf(root, "settlement-empty");
-        read(root).andExpect(status().isOk()).andExpect(jsonPath("$.currencyCode").isEmpty())
+        read(root).andExpect(status().isOk()).andExpect(jsonPath("$.currencyCode").value("VND"))
                 .andExpect(jsonPath("$.totalSellerGross").value(0));
-        read(branch).andExpect(status().isOk()).andExpect(jsonPath("$.currencyCode").isEmpty());
+        read(branch).andExpect(status().isOk()).andExpect(jsonPath("$.currencyCode").value("VND"));
         close(root, branch).andExpect(status().isOk());
         assertThat(settlements.findByBranchIdAndPeriod(branch.getId(), PERIOD).orElseThrow().getCurrency())
                 .isEqualTo("VND");

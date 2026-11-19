@@ -225,9 +225,9 @@ class SettlementCurrencyTest {
     }
 
     @Test
-    void emptyOpenBranchHasNoInventedCurrency() {
+    void emptyOpenBranchUsesTenantCurrency() {
         var report = service.getBranchSettlement(caller, PERIOD);
-        assertThat(report.currencyCode()).isNull();
+        assertThat(report.currencyCode()).isEqualTo("VND");
         assertThat(report.totalSellerGross()).isZero();
         assertThat(report.totalCommission()).isZero();
         assertThat(report.totalHeldByRoot()).isZero();
@@ -235,10 +235,10 @@ class SettlementCurrencyTest {
     }
 
     @Test
-    void emptyOpenRootHasNoInventedCurrency() {
+    void emptyOpenRootUsesTenantCurrency() {
         actor(true);
         var report = service.getBranchSettlement(caller, PERIOD);
-        assertThat(report.currencyCode()).isNull();
+        assertThat(report.currencyCode()).isEqualTo("VND");
         assertThat(report.rootOwnGross()).isZero();
         assertThat(report.totalSellerGross()).isZero();
         assertThat(report.branches()).isEmpty();

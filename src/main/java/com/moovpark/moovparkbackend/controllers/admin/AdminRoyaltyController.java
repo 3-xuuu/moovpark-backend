@@ -58,6 +58,7 @@ public class AdminRoyaltyController {
 
     @Operation(summary = "List all platform fee rules (newest first)")
     @GetMapping("/fee-rules")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN', 'SYSTEM_ACCOUNTANT')")
     @Transactional(readOnly = true)
     public ResponseEntity<List<FeeRuleView>> listFeeRules() {
         LocalDateTime now = LocalDateTime.now();
@@ -136,6 +137,7 @@ public class AdminRoyaltyController {
      */
     @Operation(summary = "List partner đủ điều kiện đối soát royalty (COMPLEX + CENTER Hyper License)")
     @GetMapping("/eligible-partners")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN', 'SYSTEM_ACCOUNTANT')")
     @Transactional(readOnly = true)
     public ResponseEntity<List<RoyaltyEligiblePartnerView>> listEligiblePartners() {
         List<RoyaltyEligiblePartnerView> result = partnerRepository.findByParentIdIsNull().stream()
@@ -148,6 +150,7 @@ public class AdminRoyaltyController {
 
     @Operation(summary = "List all royalty periods, filter theo partnerId/status")
     @GetMapping("/periods")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN', 'SYSTEM_ACCOUNTANT')")
     @Transactional(readOnly = true)
     public ResponseEntity<List<PeriodView>> listPeriods(
             @RequestParam(required = false) Integer partnerId,
@@ -196,6 +199,7 @@ public class AdminRoyaltyController {
 
     @Operation(summary = "List adjustments của 1 period")
     @GetMapping("/periods/{id}/adjustments")
+    @PreAuthorize("hasAnyRole('SYSTEM_ADMIN', 'SYSTEM_ACCOUNTANT')")
     @Transactional(readOnly = true)
     public ResponseEntity<List<AdjustmentView>> listAdjustments(@PathVariable Long id) {
         List<AdjustmentView> result = adjustmentRepository.findAllByPeriodIdOrderByCreatedAtDesc(id).stream()

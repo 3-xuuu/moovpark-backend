@@ -740,7 +740,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             throw new BusinessException("REVENUE_CURRENCY_REVIEW_REQUIRED",
                     "This revenue period contains multiple or unknown currencies. Reconcile currency evidence before using a single-currency summary.");
         }
-        String currency = currencyGroups.isEmpty() ? null : (String) currencyGroups.get(0)[0];
+        // TC-E-13/E-14: an empty period must still carry the tenant's currency, not
+        // null (the UI used to turn null into "S$0.00" even for a VND center).
+        String currency = currencyGroups.isEmpty()
+                ? CurrencyResolver.fromCountry(currencyCountryOf(partner))
+                : (String) currencyGroups.get(0)[0];
 
         // WHY 2 nhanh repository: Zone va Complex query 2 cot khac nhau (zone_id vs
         // complex_id), su dung index khac nhau. Tach method o repository -> JPQL
@@ -963,6 +967,16 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         }
         return new RevenueResponses.CustodyRow(branchId, branchName,
                 self.add(root).add(unknown), self, root, unknown, reviewRequired);
+    }
+
+    /** Currency belongs to the root brand; a branch inherits its parent's country. */
+    private String currencyCountryOf(Partner partner) {
+        if (partner.getCountry() != null && !partner.getCountry().isBlank()) return partner.getCountry();
+        if (partner.getParentId() != null) {
+            return partnerRepository.findById(partner.getParentId())
+                    .map(Partner::getCountry).orElse(partner.getCountry());
+        }
+        return partner.getCountry();
     }
 
     /**
