@@ -822,8 +822,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                                            InvoiceInfo invoiceInfo) {
         // Cầu chì pháp lý trước mọi việc khác: chưa có ý kiến luật sư thì không nhận tiền nạp (xem TalentWalletPolicy).
         talentWalletPolicy.assertTopUpAllowed();
-        if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
-            throw new BusinessException("Only root Centers can top up the Center Credit Wallet.");
+        // Ví thuộc trung tâm gốc (Partner.resolveTenantRootId: CENTER hoặc COMPLEX), Hire trừ phí đúng ví đó. Chặn COMPLEX ở đây
+        // nghĩa là Complex không bao giờ nạp được mà Hire gia sư của Complex vẫn đòi số dư (TALENT_PLAN B5). Chi nhánh vẫn bị chặn:
+        // chi nhánh không có ví riêng. Cùng quy tắc với mua add-on (FlexibleAddonServiceImpl.assertPaidCheckoutAllowed).
+        if (partner.getParentId() != null
+                || (partner.getType() != PartnerType.CENTER && partner.getType() != PartnerType.COMPLEX)) {
+            throw new BusinessException("Only the root Center or Complex can top up the Center Credit Wallet.");
         }
         flexibleAddonService.assertEntitled(partner.getId(), FlexibleAddonCode.TALENT_NETWORK);
 

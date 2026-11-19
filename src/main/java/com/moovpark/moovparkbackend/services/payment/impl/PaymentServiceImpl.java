@@ -46,6 +46,9 @@ import java.util.List;
 @Slf4j
 public class PaymentServiceImpl implements PaymentService {
 
+    /** Cổng đang dùng không thu được loại tiền của ví Talent (xem initTalentWalletCheckout). */
+    public static final String TALENT_WALLET_GATEWAY_UNAVAILABLE = "TALENT_WALLET_GATEWAY_UNAVAILABLE";
+
     private final SubscriptionService subscriptionService;
     private final PaymentGatewayResolver gatewayResolver;
     private final InvoiceSubscriptionRepository invoiceRepository;
@@ -225,6 +228,16 @@ public class PaymentServiceImpl implements PaymentService {
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
         String orderId = generateOrderId("TWL", partnerId);
         CheckoutPreparation prep = subscriptionService.prepareTalentWalletCheckout(partner, amount, orderId, invoiceInfo);
+        // Ví chốt một loại tiền và ghi có đúng loại đó (TalentWalletService.creditTopUp). Cổng không thu được loại tiền của ví
+        // (PayPal tắt, ví USD rơi về VNPAY quy đổi VND) thì từ chối NGAY, trước khi tạo đơn: để tới lúc ghi có mới lỗi là khách đã
+        // trả tiền mà ví không lên (TALENT_PLAN B3).
+        if (!gateway.acceptsCurrency(prep.currency())) {
+            log.warn("Talent wallet checkout blocked: gateway {} does not settle wallet currency {}, partnerId={}",
+                    gateway.provider(), prep.currency(), partnerId);
+            throw new BusinessException(TALENT_WALLET_GATEWAY_UNAVAILABLE,
+                    "Topping up the Center Credit Wallet in " + prep.currency()
+                            + " is temporarily unavailable. Please try again later or contact MoovPark support.");
+        }
         prep = prepareForGateway(gateway, prep, quotedFxRate);
         invoiceRepository.save(prep.invoice());
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));

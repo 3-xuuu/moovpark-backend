@@ -108,6 +108,26 @@ class PaymentServiceImplRoutingTest {
     }
 
     @Test
+    void usdTalentWalletTopUpFallingBackToVnPayIsRefusedBeforeAnyOrderExists() {
+        // TALENT_PLAN B3: ví USD chỉ ghi có đơn USD. Quy đổi sang VND qua VNPAY thì tới lúc ghi có mới lỗi, khi khách đã trả tiền.
+        PaymentGateway vnpay = mock(PaymentGateway.class);
+        when(vnpay.provider()).thenReturn(PaymentProvider.VNPAY);
+        when(vnpay.acceptsCurrency("USD")).thenReturn(false);
+        when(gatewayResolver.resolveFor(usPartner)).thenReturn(vnpay);
+        when(subscriptionService.prepareTalentWalletCheckout(eq(usPartner), eq(5000L), anyString(), any()))
+                .thenReturn(usdPrep());
+
+        var error = org.assertj.core.api.Assertions.catchThrowableOfType(
+                () -> service.initTalentWalletCheckout(42, 5000, null, new BigDecimal("26000"), "1.2.3.4"),
+                com.moovpark.moovparkbackend.exceptions.BusinessException.class);
+
+        assertThat(error.getErrorCode()).isEqualTo("TALENT_WALLET_GATEWAY_UNAVAILABLE");
+        verify(invoiceRepository, never()).save(any());
+        verify(vnpay, never()).createCheckout(any());
+        verifyNoInteractions(settlementConverter);
+    }
+
+    @Test
     void reconcileUsesProviderStoredOnInvoice() {
         InvoiceSubscription invoice = InvoiceSubscription.builder()
                 .orderId("SUB000042abcd1234").partnerId(42).paymentProvider("PAYPAL")
