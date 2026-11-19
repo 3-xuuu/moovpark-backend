@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse.LeaveRequestDto;
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
@@ -63,6 +64,25 @@ public class StaffAttendanceController {
                                   @AuthenticationPrincipal User user) {
         CallerContext ctx = scope(user);
         return attendanceService.rejectLeaveRequestByStaff(ctx.rootId(), branchOf(ctx), id, user.getId(), reason);
+    }
+
+    @Operation(summary = "Academic office reads attendance and roster state for a session")
+    @GetMapping("/schedules/{scheduleId}")
+    @PreAuthorize(CORRECTION_STAFF)
+    public List<Attendance> getByStaff(@PathVariable Integer scheduleId, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scope(user);
+        return attendanceService.getByScheduleForStaff(ctx.rootId(), branchOf(ctx), scheduleId);
+    }
+
+    @Operation(summary = "Academic office enters attendance for a whole session")
+    @PutMapping("/schedules/{scheduleId}")
+    @PreAuthorize(CORRECTION_STAFF)
+    public Map<String, Object> saveByStaff(@PathVariable Integer scheduleId,
+                                           @RequestBody List<@Valid AttendanceRequest> rows,
+                                           @AuthenticationPrincipal User user) {
+        CallerContext ctx = scope(user);
+        int saved = attendanceService.recordAttendanceByStaff(ctx.rootId(), branchOf(ctx), scheduleId, rows);
+        return Map.of("success", true, "saved", saved);
     }
 
     @Operation(summary = "Academic office corrects attendance outside the teacher's edit window; a reason is mandatory")

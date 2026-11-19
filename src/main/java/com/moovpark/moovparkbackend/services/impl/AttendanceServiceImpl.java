@@ -137,6 +137,35 @@ public class AttendanceServiceImpl implements AttendanceService {
         return missing;
     }
 
+    /**
+     * TC-H-02: academic staff enter attendance from the admin web. Same write path as a
+     * teacher, but the scope check is the branch/root, not the assigned teacher.
+     */
+    @Transactional(readOnly = true)
+    public java.util.List<Attendance> getByScheduleForStaff(Integer rootId, Integer branchId, Integer scheduleId) {
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertScheduleInScope(schedule, rootId, branchId);
+        return attendanceRepository.findWithDetailsByClassScheduleId(scheduleId);
+    }
+
+    @Transactional
+    public int recordAttendanceByStaff(Integer rootId, Integer branchId, Integer scheduleId,
+                                       java.util.List<com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest> records) {
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertScheduleInScope(schedule, rootId, branchId);
+        assertSessionOpen(schedule, true);
+        for (var r : records) {
+            if (!scheduleId.equals(r.scheduleId())) {
+                throw new BusinessException("ATTENDANCE_SCHEDULE_MISMATCH",
+                        "Every row must belong to schedule " + scheduleId + ".");
+            }
+            writeAttendance(schedule, r.studentId(), r.status(), r.note());
+        }
+        return records.size();
+    }
+
     @Transactional
     public Attendance recordAttendance(Integer scheduleId, Integer studentId, Integer teacherId,
                                        String status, String note) {
