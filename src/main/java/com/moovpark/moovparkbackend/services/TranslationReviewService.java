@@ -47,6 +47,9 @@ public interface TranslationReviewService {
     /** Reject a draft with a reason (TC-F-10). */
     TranslationReviewResponse reject(Integer reviewId, String reason, Integer reviewerUserId);
 
+    /** Decision history, newest first (TC-F-10). */
+    List<TranslationReviewResponse.Version> history(Integer reviewId);
+
     /**
      * Duyet hang loat, nhan y nguyen ban dich may. Tra ve so hang thuc su duoc duyet.
      */

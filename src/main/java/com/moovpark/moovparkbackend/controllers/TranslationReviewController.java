@@ -90,6 +90,16 @@ public class TranslationReviewController {
         return ResponseEntity.ok(reviewService.reject(id, request.reason(), user.getId()));
     }
 
+    @Operation(summary = "Decision history of one review")
+    @GetMapping("/{id}/history")
+    public ResponseEntity<List<TranslationReviewResponse.Version>> history(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id) {
+        TranslationReviewResponse current = reviewService.getDetail(id);
+        ensureSameTenant(user, current.partnerId());
+        return ResponseEntity.ok(reviewService.history(id));
+    }
+
     @Operation(summary = "Approve review voi cac edit i18n cua admin")
     @PatchMapping("/{id}")
     public ResponseEntity<TranslationReviewResponse> approve(

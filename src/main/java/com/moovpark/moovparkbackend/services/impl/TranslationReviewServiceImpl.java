@@ -3,8 +3,10 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.UpdateTranslationReviewRequest;
 import com.moovpark.moovparkbackend.dto.response.TranslationReviewResponse;
 import com.moovpark.moovparkbackend.models.TranslationReview;
+import com.moovpark.moovparkbackend.models.TranslationReviewVersion;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
+import com.moovpark.moovparkbackend.repositories.TranslationReviewVersionRepository;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.TranslationReviewService;
 import com.moovpark.moovparkbackend.services.TenantTranslationCatalog;
@@ -39,6 +41,7 @@ import java.util.Map;
 public class TranslationReviewServiceImpl implements TranslationReviewService {
 
     private final TranslationReviewRepository reviewRepository;
+    private final TranslationReviewVersionRepository versionRepository;
     private final TranslationListener translationListener;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantTranslationCatalog tenantTranslationCatalog;
@@ -118,6 +121,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         row.setReviewedAt(LocalDateTime.now());
         row.setReviewedBy(reviewerUserId);
         TranslationReview saved = reviewRepository.save(row);
+        saveVersion(saved, saved.getDraftI18n(), trimmed, reviewerUserId);
         log.info("TranslationReview #{} REJECTED by user#{}: {}", reviewId, reviewerUserId, trimmed);
         return toResponse(saved, saved.getDraftI18n());
     }
@@ -139,6 +143,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         if (approved == null || approved.isEmpty()) {
             throw new IllegalArgumentException("Khong co noi dung de duyet: body rong va cung khong co ban nhap");
         }
+        assertPlaceholders(row.getSourceText(), approved);
 
         // Ghi de i18n cua entity bang map admin gui len (hoac ban nhap).
         // WHY khong fire event lai? Khong de tranh loop dich (admin da edit, khong can Azure).
@@ -152,6 +157,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         // "dang cho duyet" cho mot hang da duyet xong.
         row.setDraftI18n(null);
         TranslationReview saved = reviewRepository.save(row);
+        saveVersion(saved, approved, null, reviewerUserId);
 
         log.info("TranslationReview #{} APPROVED by user#{} ({}#{} field={})",
                 reviewId, reviewerUserId, row.getEntityType(), row.getEntityId(), row.getFieldName());
@@ -259,6 +265,50 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
             return reviewRepository.countByStatus(TranslationStatus.NEEDS_REVIEW);
         }
         return reviewRepository.countByPartnerIdAndStatus(partnerId, TranslationStatus.NEEDS_REVIEW);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TranslationReviewResponse.Version> history(Integer reviewId) {
+        return versionRepository.findByReviewIdOrderByCreatedAtDesc(reviewId).stream()
+                .map(v -> new TranslationReviewResponse.Version(v.getId(), v.getStatus(), v.getI18n(),
+                        v.getRejectionReason(), v.getReviewedBy(), v.getCreatedAt()))
+                .toList();
+    }
+
+    /**
+     * Placeholders such as {name} or {count} are code, not prose. A translation that
+     * changes them crashes the public page, so reject the mismatch before publishing.
+     */
+    private static void assertPlaceholders(String source, Map<String, String> translations) {
+        var expected = placeholders(source);
+        if (expected.isEmpty()) return;
+        for (var entry : translations.entrySet()) {
+            if (!placeholders(entry.getValue()).equals(expected)) {
+                throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                        "TRANSLATION_PLACEHOLDER_MISMATCH",
+                        "Translation for '" + entry.getKey() + "' must keep the placeholders " + expected + ".");
+            }
+        }
+    }
+
+    private static java.util.Set<String> placeholders(String text) {
+        if (text == null) return java.util.Set.of();
+        var matcher = java.util.regex.Pattern.compile("\\{([a-zA-Z0-9_]+)}").matcher(text);
+        var out = new java.util.TreeSet<String>();
+        while (matcher.find()) out.add(matcher.group(1));
+        return out;
+    }
+
+    private void saveVersion(TranslationReview row, Map<String, String> i18n, String rejectionReason, Integer reviewerId) {
+        TranslationReviewVersion version = new TranslationReviewVersion();
+        version.setReviewId(row.getId());
+        version.setStatus(row.getStatus().name());
+        version.setI18n(i18n);
+        version.setRejectionReason(rejectionReason);
+        version.setReviewedBy(reviewerId);
+        version.setCreatedAt(LocalDateTime.now());
+        versionRepository.save(version);
     }
 
     private TranslationReviewResponse toResponse(TranslationReview r, Map<String, String> i18n) {

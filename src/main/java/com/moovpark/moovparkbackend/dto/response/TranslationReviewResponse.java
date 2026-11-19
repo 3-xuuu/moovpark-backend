@@ -29,4 +29,15 @@ public record TranslationReviewResponse(
         String rejectionReason,
         Map<String, String> i18n,
         Map<String, String> draftI18n
-) {}
+) {
+
+    /** One decision in the review history (TC-F-10). */
+    public record Version(
+            Long id,
+            String status,
+            Map<String, String> i18n,
+            String rejectionReason,
+            Integer reviewedBy,
+            LocalDateTime createdAt
+    ) {}
+}
