@@ -144,7 +144,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             log.debug("JWT subject unknown to this chain for request: {}", request.getRequestURI());
             writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Invalid token.");
         } catch (Exception ex) {
-            log.error("JWT filter error: {}", ex.getMessage());
+            // Never log ex.getMessage(): it can contain the submitted email/username.
+            log.error("JWT filter error: {}", ex.getClass().getSimpleName());
             writeErrorResponse(response, HttpStatus.INTERNAL_SERVER_ERROR, "Authentication error.");
         }
     }

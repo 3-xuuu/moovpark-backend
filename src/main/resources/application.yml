@@ -8,6 +8,11 @@
 #   - probes.enabled=true: kich hoat /actuator/health/liveness va readiness
 #     cho Kubernetes/Docker compose probe tinh vi hon.
 # ──────────────────────────────────────────────────────────────────────
+logging:
+  pattern:
+    # TC-I-05/I-09: every line carries the request correlation id set by RequestIdFilter.
+    level: "%5p [%X{requestId:-}]"
+
 management:
   endpoints:
     web:

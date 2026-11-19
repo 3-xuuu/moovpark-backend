@@ -148,11 +148,19 @@ public class AccountActivationServiceImpl implements AccountActivationService {
         if (newPassword == null || newPassword.length() < MIN_PASSWORD_LENGTH) {
             throw new BusinessException("Password must be at least " + MIN_PASSWORD_LENGTH + " characters.");
         }
-        String normalized = rawCode.trim().toUpperCase().replaceAll("[\\s-]", "");
-        AccountActivation activation = activationRepository
-                .findFirstByCodeHashAndUsedAtIsNullOrderByCreatedAtDesc(sha256(normalized))
-                .filter(a -> a.isUsable(LocalDateTime.now()))
-                .orElseThrow(() -> new BusinessException("Activation code is invalid or has expired."));
+        // Email-link token is case-sensitive base64url; short hand-typed codes are compared
+        // upper-case without spaces/dashes. Try the exact token first, then the legacy
+        // normalisation so existing short codes keep working.
+        String trimmed = rawCode.trim();
+        String normalized = trimmed.toUpperCase().replaceAll("[\\s-]", "");
+        LocalDateTime now = LocalDateTime.now();
+        AccountActivation activation = findUsableActivation(trimmed, now);
+        if (activation == null && !normalized.equals(trimmed)) {
+            activation = findUsableActivation(normalized, now);
+        }
+        if (activation == null) {
+            throw new BusinessException("Activation code is invalid or has expired.");
+        }
 
         User user = userRepository.findById(activation.getUserId())
                 .orElseThrow(() -> new BusinessException("Activation code is invalid or has expired."));
@@ -226,6 +234,13 @@ public class AccountActivationServiceImpl implements AccountActivationService {
         if (username.equalsIgnoreCase(id)) return true;
         if (user.getEmail() != null && user.getEmail().equalsIgnoreCase(id)) return true;
         return PhoneCanonicalizer.loginCandidates(id).stream().anyMatch(username::equals);
+    }
+
+    private AccountActivation findUsableActivation(String code, LocalDateTime now) {
+        return activationRepository
+                .findFirstByCodeHashAndUsedAtIsNullOrderByCreatedAtDesc(sha256(code))
+                .filter(a -> a.isUsable(now))
+                .orElse(null);
     }
 
     private void throttle(String clientIp) {
