@@ -273,7 +273,7 @@ class AcademicCalendarIT extends RoleAuditTestSupport {
         Partner branch = branchOf(root, "b");
         User owner = ownerUserOf(root);
         Course course = courseOf(root);
-        String create = "{\"className\":\"Auto " + uid() + "\",\"courseId\":" + course.getId()
+        String create = "{\"className\":\"Auto " + uid() + "\",\"capacity\":12,\"courseId\":" + course.getId()
                 + ",\"startDate\":\"2027-01-10\",\"endDate\":\"2027-03-28\"}";
 
         MvcResult created = mockMvc.perform(post("/api/partner/classes").param("zoneId", String.valueOf(branch.getId()))
@@ -290,7 +290,7 @@ class AcademicCalendarIT extends RoleAuditTestSupport {
         assertThat(body(send(get("/api/period-types"), owner, null))).contains("\"code\":\"COURSE\"");
 
         // Sửa ngày lớp: kỳ tự sinh còn OPEN thì theo; lưu lại không sinh kỳ thứ hai.
-        String update = "{\"className\":\"Auto renamed\",\"courseId\":" + course.getId()
+        String update = "{\"className\":\"Auto renamed\",\"capacity\":12,\"courseId\":" + course.getId()
                 + ",\"startDate\":\"2027-01-17\",\"endDate\":\"2027-04-04\"}";
         mockMvc.perform(put("/api/partner/classes/" + classId).param("zoneId", String.valueOf(branch.getId()))
                 .contentType(MediaType.APPLICATION_JSON).content(update)
@@ -313,7 +313,7 @@ class AcademicCalendarIT extends RoleAuditTestSupport {
                 .isEqualTo("2027-01-17");
 
         // Lớp liên tục: không có ngày kết thúc theo khoá nên không sinh kỳ.
-        String rolling = "{\"className\":\"Rolling " + uid() + "\",\"courseId\":" + course.getId()
+        String rolling = "{\"className\":\"Rolling " + uid() + "\",\"capacity\":12,\"courseId\":" + course.getId()
                 + ",\"startDate\":\"2027-01-10\",\"endDate\":\"2027-03-28\",\"classMode\":\"ROLLING\"}";
         MvcResult rollingResult = mockMvc.perform(post("/api/partner/classes").param("zoneId", String.valueOf(branch.getId()))
                 .contentType(MediaType.APPLICATION_JSON).content(rolling)

@@ -149,6 +149,10 @@ public class ClassEndService {
         }
         Map<Integer, CompletionResult> overrides = request == null || request.overrides() == null ? Map.of() : request.overrides();
         EndReview view = buildReview(clazz, rootId);
+        // TC-B-06: a past session with no attendance row at all was silently counted as a
+        // held session, lowering every student's attendance. Surface it before closing.
+        List<Integer> missingSessionIds = sessionsWithoutAttendance(classId, clock.today(rootId));
+        List<String> warnings = missingSessionIds.isEmpty() ? List.of() : List.of("UNATTENDED_SESSIONS");
         Set<Integer> known = new HashSet<>();
         view.students().forEach(row -> known.add(row.studentId()));
         for (Integer studentId : overrides.keySet()) {
@@ -200,7 +204,7 @@ public class ClassEndService {
                 .put("minAttendancePct", view.minAttendancePct());
         review.setSummary(summary);
         reviewRepository.save(review);
-        return new CompleteResult(classId, completed, notCompleted, overridden);
+        return new CompleteResult(classId, completed, notCompleted, overridden, missingSessionIds, warnings);
     }
 
     // ───────────────────────── nội bộ ─────────────────────────
@@ -398,6 +402,20 @@ public class ClassEndService {
         if (row.classificationLevel() != null) node.put("classificationLevel", row.classificationLevel());
         if (note != null && !note.isBlank()) node.put("note", note);
         return node;
+    }
+
+    /** Past, non-cancelled sessions of this class that have no attendance row for anyone. */
+    @SuppressWarnings("unchecked")
+    private List<Integer> sessionsWithoutAttendance(Integer classId, LocalDate today) {
+        List<Number> rows = entityManager.createNativeQuery("""
+                SELECT s.id FROM class_schedules s
+                WHERE s.class_id = :classId
+                  AND COALESCE(s.status, 'SCHEDULED') <> 'CANCELLED'
+                  AND s.date <= :today
+                  AND NOT EXISTS (SELECT 1 FROM attendances a WHERE a.class_schedule_id = s.id)
+                ORDER BY s.date, s.id
+                """).setParameter("classId", classId).setParameter("today", today).getResultList();
+        return rows.stream().map(n -> n.intValue()).toList();
     }
 
     private int heldSessions(Integer classId, LocalDate today) {

@@ -41,5 +41,11 @@ public final class ClassEndResponses {
     public record PendingEnd(Integer classId, String className, LocalDate endDate, String status, LocalDateTime openedAt,
                              int activeStudents) {}
 
-    public record CompleteResult(Integer classId, int completed, int notCompleted, int overridden) {}
+    /**
+     * Result of closing a course. {@code missingSessionIds} lists past sessions that still
+     * have no attendance row at all, and {@code warnings} is a small machine-readable list
+     * (currently {@code UNATTENDED_SESSIONS}) so the UI can explain why they matter.
+     */
+    public record CompleteResult(Integer classId, int completed, int notCompleted, int overridden,
+                                 List<Integer> missingSessionIds, List<String> warnings) {}
 }

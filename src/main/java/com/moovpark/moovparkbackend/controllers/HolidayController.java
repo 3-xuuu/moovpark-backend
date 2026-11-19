@@ -13,6 +13,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -50,8 +51,12 @@ public class HolidayController {
     @GetMapping
     @PreAuthorize(READ)
     public List<HolidayDto> list(@RequestParam(required = false) Integer year, @AuthenticationPrincipal User user) {
-        return service.list(callerContextService.resolve(user).rootId(), year != null ? year : LocalDate.now().getYear())
-                .stream().map(HolidayDto::of).toList();
+        CallerContext ctx = callerContextService.resolve(user);
+        return service.list(ctx.rootId(), year != null ? year : LocalDate.now().getYear())
+                .stream()
+                .map(h -> new HolidayDto(h.getId(), h.getHolidayDate(), h.getName(),
+                        service.affectedSessionIds(ctx.rootId(), h.getHolidayDate())))
+                .toList();
     }
 
     @Operation(summary = "Add (or rename) a holiday")
@@ -65,12 +70,25 @@ public class HolidayController {
                 service.affectedSessionIds(ctx.rootId(), saved.getHolidayDate()));
     }
 
-    @Operation(summary = "Remove a holiday")
+    @Operation(summary = "Remove a holiday; refuses while scheduled sessions still fall on it unless force=true")
     @DeleteMapping("/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(WRITE)
-    public void remove(@PathVariable Integer id, @AuthenticationPrincipal User user) {
-        service.remove(rootOnly(user).rootId(), id);
+    public ResponseEntity<?> remove(@PathVariable Integer id,
+                                    @RequestParam(defaultValue = "false") boolean force,
+                                    @AuthenticationPrincipal User user) {
+        CallerContext ctx = rootOnly(user);
+        CenterHoliday holiday = service.get(ctx.rootId(), id);
+        if (!force) {
+            List<Integer> affected = service.affectedSessionIds(ctx.rootId(), holiday.getHolidayDate());
+            if (!affected.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                        "errorCode", "HOLIDAY_HAS_SCHEDULED_SESSIONS",
+                        "message", "Scheduled sessions still fall on this holiday. Move or cancel them, or retry with force=true.",
+                        "affectedSessionIds", affected));
+            }
+        }
+        service.remove(ctx.rootId(), id);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "National holiday suggestions for a country and year; check them against the official announcement")

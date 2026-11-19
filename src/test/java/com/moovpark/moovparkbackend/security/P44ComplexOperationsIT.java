@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.security;
 
+import com.moovpark.moovparkbackend.models.AcademicProgram;
+import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.OperatedBy;
@@ -8,6 +10,9 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import org.springframework.http.MediaType;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -21,6 +26,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * MoovPass, sự kiện tổ hợp tự bán).
  */
 class P44ComplexOperationsIT extends RoleAuditTestSupport {
+
+    @Autowired CourseRepository courseRepository;
+    @Autowired AcademicProgramRepository programRepository;
+
+    private Integer courseOf(Partner root) {
+        AcademicProgram program = programRepository.save(AcademicProgram.builder()
+                .partnerId(root.getId()).name("Program " + uid()).build());
+        return courseRepository.save(Course.builder().partnerId(root.getId()).programId(program.getId())
+                .title("Course " + uid()).level("L1").build()).getId();
+    }
 
     private Partner rootComplex(String name) {
         User owner = user("owner-" + name, UserRole.COMPLEX);
@@ -88,7 +103,7 @@ class P44ComplexOperationsIT extends RoleAuditTestSupport {
         var request = post("/api/partner/classes" + (zoneId == null ? "" : "?zoneId=" + zoneId))
                 .header("Authorization", bearer(as))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"className\":\"Lop " + uid() + "\",\"capacity\":10,\"numberOfSessions\":8}");
+                .content("{\"className\":\"Lop " + uid() + "\",\"capacity\":10,\"numberOfSessions\":8,\"courseId\":" + courseOf(partnerRepository.findByUserId(as.getId()).orElseThrow()) + "}");
         return mockMvc.perform(request).andReturn().getResponse().getStatus();
     }
 }

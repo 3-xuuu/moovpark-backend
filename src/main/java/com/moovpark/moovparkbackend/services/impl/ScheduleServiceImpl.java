@@ -485,7 +485,22 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Override
     @Transactional(readOnly = true)
     public List<ClassSchedule> getSchedulesByClass(Integer classId) {
-        return scheduleRepository.findByClassId(classId);
+        List<ClassSchedule> schedules = scheduleRepository.findByClassId(classId);
+        if (schedules.isEmpty()) return schedules;
+        Integer rootId = classRepository.findById(classId)
+                .flatMap(c -> partnerRepository.findById(c.getPartnerId()))
+                .map(Partner::resolveTenantRootId)
+                .orElse(null);
+        if (rootId == null) return schedules;
+        // TC-B-04: expose the holiday a session falls on so the calendar can mark it
+        // instead of leaving a normal-looking SCHEDULED row on a closed day.
+        Map<LocalDate, String> holidays = new java.util.HashMap<>();
+        schedules.stream().map(ClassSchedule::getDate).filter(Objects::nonNull)
+                .map(LocalDate::getYear).distinct()
+                .forEach(year -> holidayCalendar.list(rootId, year)
+                        .forEach(h -> holidays.put(h.getHolidayDate(), h.getName())));
+        schedules.forEach(s -> s.setHolidayName(s.getDate() == null ? null : holidays.get(s.getDate())));
+        return schedules;
     }
 
     @Override

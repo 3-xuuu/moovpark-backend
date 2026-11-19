@@ -87,6 +87,12 @@ public class HolidayCalendarService {
                 .map(com.moovpark.moovparkbackend.models.ClassSchedule::getId).toList();
     }
 
+    @Transactional(readOnly = true)
+    public CenterHoliday get(Integer rootTenantId, Integer id) {
+        return repository.findByIdAndRootTenantId(id, rootTenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Holiday not found."));
+    }
+
     @Transactional
     public void remove(Integer rootTenantId, Integer id) {
         CenterHoliday holiday = repository.findByIdAndRootTenantId(id, rootTenantId)

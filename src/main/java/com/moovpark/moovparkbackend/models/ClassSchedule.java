@@ -61,6 +61,13 @@ public class ClassSchedule extends BaseEntity {
     @Enumerated(EnumType.STRING)
     private ScheduleStatus status;
 
+    /**
+     * TC-B-04: name of the center holiday this session falls on, filled only for list responses.
+     * Not persisted — derived from center_holidays so moving/deleting a holiday updates it.
+     */
+    @jakarta.persistence.Transient
+    private String holidayName;
+
     // --- Relationships ---
 
     @JsonIgnore

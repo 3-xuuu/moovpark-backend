@@ -61,7 +61,9 @@ public class ClassResponse {
             LocalDate endDate,
             ClassMode classMode,
             boolean allowTrial,
-            LocalDateTime cancellationStartedAt
+            LocalDateTime cancellationStartedAt,
+            /** TC-B-02: detail must expose the room like the list/summary does. */
+            String room
     ) {}
 
     public record StudentInClass(

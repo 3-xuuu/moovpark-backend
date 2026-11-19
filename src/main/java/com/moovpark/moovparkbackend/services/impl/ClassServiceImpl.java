@@ -135,13 +135,22 @@ public class ClassServiceImpl implements ClassService {
                 clazz.getEndDate(),
                 clazz.getClassMode(),
                 clazz.isAllowTrial(),
-                clazz.getCancellationStartedAt()
+                clazz.getCancellationStartedAt(),
+                clazz.getRoom()
         );
     }
 
     @Override
     @Transactional
     public ClassResponse.ClassSummary createClass(ClassCreateRequest request, Integer partnerId) {
+        // TC-B-02: a new cohort/rolling class must declare its course and capacity.
+        // Update keeps the old contract so legacy classes can still be edited.
+        if (request.courseId() == null) {
+            throw new BusinessException("COURSE_REQUIRED", "Choose the course this class teaches.");
+        }
+        if (request.capacity() == null) {
+            throw new BusinessException("CAPACITY_REQUIRED", "Class capacity is required and must be greater than 0.");
+        }
         // Quota gate (plan_limits): chan khi cham tran so lop cua goi.
         quotaValidator.assertCanAdd(QuotaResource.CLASS, partnerId);
         guardDuplicateClassName(request.className(), partnerId);

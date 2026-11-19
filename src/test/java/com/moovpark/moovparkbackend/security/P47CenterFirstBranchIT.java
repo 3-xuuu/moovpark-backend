@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterRequest;
+import com.moovpark.moovparkbackend.models.AcademicProgram;
+import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.OperatedBy;
@@ -10,6 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
+import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,6 +31,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * chọn chi nhánh.
  */
 class P47CenterFirstBranchIT extends RoleAuditTestSupport {
+
+    @Autowired CourseRepository courseRepository;
+    @Autowired AcademicProgramRepository programRepository;
+
+    private Integer courseOf(Partner root) {
+        AcademicProgram program = programRepository.save(AcademicProgram.builder()
+                .partnerId(root.getId()).name("Program " + uid()).build());
+        return courseRepository.save(Course.builder().partnerId(root.getId()).programId(program.getId())
+                .title("Course " + uid()).level("L1").build()).getId();
+    }
 
     private static final String V16 = "db/migration/V16__center_first_branch.sql";
 
@@ -99,7 +113,7 @@ class P47CenterFirstBranchIT extends RoleAuditTestSupport {
         var request = post("/api/partner/classes" + (zoneId == null ? "" : "?zoneId=" + zoneId))
                 .header("Authorization", bearer(ownerUserOf(root)))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"className\":\"Lop " + uid() + "\",\"capacity\":10,\"numberOfSessions\":8}");
+                .content("{\"className\":\"Lop " + uid() + "\",\"capacity\":10,\"numberOfSessions\":8,\"courseId\":" + courseOf(root) + "}");
         return mockMvc.perform(request).andReturn().getResponse().getStatus();
     }
 }

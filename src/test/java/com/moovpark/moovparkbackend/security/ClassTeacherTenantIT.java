@@ -1,6 +1,11 @@
 package com.moovpark.moovparkbackend.security;
 
+import com.moovpark.moovparkbackend.models.AcademicProgram;
+import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -18,12 +23,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 class ClassTeacherTenantIT extends RoleAuditTestSupport {
 
+    @Autowired CourseRepository courseRepository;
+    @Autowired AcademicProgramRepository programRepository;
+
+    private Integer courseOf(Partner root) {
+        AcademicProgram program = programRepository.save(AcademicProgram.builder()
+                .partnerId(root.getId()).name("Program " + uid()).build());
+        return courseRepository.save(Course.builder().partnerId(root.getId()).programId(program.getId())
+                .title("Course " + uid()).level("L1").build()).getId();
+    }
+
     private Integer teacherIdOf(Partner root) {
         return teacherRepository.findByUserId(teacherOf(root).getId()).orElseThrow().getId();
     }
 
     private MvcResult saveClass(Partner root, Partner branch, Integer classId, Integer teacherId) throws Exception {
-        String json = "{\"className\":\"Class " + uid() + "\",\"teacherId\":" + teacherId + "}";
+        String json = "{\"className\":\"Class " + uid() + "\",\"teacherId\":" + teacherId
+                + ",\"capacity\":12,\"courseId\":" + courseOf(root) + "}";
         var request = classId == null ? post("/api/partner/classes") : put("/api/partner/classes/" + classId);
         return mockMvc.perform(request.param("zoneId", String.valueOf(branch.getId()))
                 .contentType(MediaType.APPLICATION_JSON).content(json)

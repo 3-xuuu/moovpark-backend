@@ -44,7 +44,7 @@ class ClassCourseLinkIT extends RoleAuditTestSupport {
     }
 
     private String json(String name, Integer courseId, String start, String end, String mode) {
-        return "{\"className\":\"" + name + "\"" + (courseId == null ? "" : ",\"courseId\":" + courseId)
+        return "{\"className\":\"" + name + "\",\"capacity\":12" + (courseId == null ? "" : ",\"courseId\":" + courseId)
                 + (start == null ? "" : ",\"startDate\":\"" + start + "\"")
                 + (end == null ? "" : ",\"endDate\":\"" + end + "\"")
                 + (mode == null ? "" : ",\"classMode\":\"" + mode + "\"") + "}";
@@ -116,7 +116,8 @@ class ClassCourseLinkIT extends RoleAuditTestSupport {
     void updateWithoutClassModeKeepsTheExistingMode() throws Exception {
         Partner root = rootCenter("N1amode");
         Partner branch = branchOf(root, "b");
-        MvcResult created = createClass(root, branch, json("Rolling " + uid(), null, null, null, "ROLLING"));
+        Course course = courseOf(root, "Rolling course");
+        MvcResult created = createClass(root, branch, json("Rolling " + uid(), course.getId(), null, null, "ROLLING"));
         assertThat(body(created)).contains("\"classMode\":\"ROLLING\"");
         ClassEntity clazz = classRepository.findAll().stream()
                 .filter(c -> branch.getId().equals(c.getPartnerId())).findFirst().orElseThrow();
@@ -132,24 +133,24 @@ class ClassCourseLinkIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("N1a: danh sách lớp mang tên khoá (1 query cho cả lô) và chi tiết lớp chưa gắn khoá không lỗi")
+    @DisplayName("N1a: danh sách/chi tiết mang tên khoá và phòng; thiếu khoá khi tạo bị 400")
     void listAndDetailExposeTheCourse() throws Exception {
         Partner root = rootCenter("N1alist");
         Partner branch = branchOf(root, "b");
         Course course = courseOf(root, "Listed course");
-        createClass(root, branch, json("With " + uid(), course.getId(), null, null, null));
+        MvcResult withCourse = createClass(root, branch, json("With " + uid(), course.getId(), null, null, null));
+        assertThat(withCourse.getResponse().getStatus()).isBetween(200, 201);
+        Integer classId = com.jayway.jsonpath.JsonPath.read(body(withCourse), "$.id");
         MvcResult withoutCourse = createClass(root, branch, json("Without " + uid(), null, null, null, null));
-        assertThat(withoutCourse.getResponse().getStatus()).isBetween(200, 201);
+        assertThat(withoutCourse.getResponse().getStatus()).isEqualTo(400);
 
         String list = body(mockMvc.perform(get("/api/partner/classes")
                 .header("Authorization", bearer(ownerUserOf(root)))).andReturn());
         assertThat(list).contains("\"courseTitle\":\"Listed course\"");
 
-        ClassEntity noCourse = classRepository.findAll().stream()
-                .filter(c -> branch.getId().equals(c.getPartnerId()) && c.getCourseId() == null).findFirst().orElseThrow();
-        MvcResult detail = mockMvc.perform(get("/api/partner/classes/" + noCourse.getId())
+        MvcResult detail = mockMvc.perform(get("/api/partner/classes/" + classId)
                 .header("Authorization", bearer(ownerUserOf(root)))).andReturn();
         assertThat(detail.getResponse().getStatus()).isEqualTo(200);
-        assertThat(body(detail)).contains("\"courseId\":null");
+        assertThat(body(detail)).contains("\"courseId\":" + course.getId());
     }
 }
