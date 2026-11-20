@@ -222,6 +222,19 @@ public class KeyConfigServiceImpl implements KeyConfigService {
 
     @Override
     @Transactional
+    public KeyConfigSummary rotateConfig(Integer id) {
+        CenterKeyConfig current = configRepository.findByIdAndEffectiveToIsNull(id)
+                .orElseThrow(() -> new BusinessException("Active config not found for rotation: #" + id));
+        SaveKeyConfigRequest request = new SaveKeyConfigRequest(
+                current.getId(), current.getCenterId(), current.getPartnerId(), current.getPassType(),
+                current.getCurrencyCode(), current.getDefaultUsageCount(), current.getPricePerEntry(),
+                current.getDurationDays(), current.getPricePerDay(), current.getDefaultSessions(),
+                current.getPricePerSession(), current.getMarketingFeatures(), current.getMarketingName());
+        return saveConfig(request);
+    }
+
+    @Override
+    @Transactional
     public void disableConfig(Integer id) {
         CenterKeyConfig config = configRepository.findByIdAndEffectiveToIsNull(id)
                 .orElseThrow(() -> new BusinessException("Config not found or already disabled: #" + id));

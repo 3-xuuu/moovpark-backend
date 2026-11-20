@@ -44,6 +44,12 @@ public class KeyConfigController {
         return ResponseEntity.ok(keyConfigService.saveConfig(request));
     }
 
+    @Operation(summary = "Rotate an active key config: close the current version and create a fresh one")
+    @PostMapping("/{id}/rotate")
+    public ResponseEntity<KeyConfigSummary> rotate(@PathVariable Integer id) {
+        return ResponseEntity.ok(keyConfigService.rotateConfig(id));
+    }
+
     @Operation(summary = "Disable/close active key config (soft delete)")
     @PostMapping("/{id}/disable")
     public ResponseEntity<Map<String, String>> disable(@PathVariable Integer id) {

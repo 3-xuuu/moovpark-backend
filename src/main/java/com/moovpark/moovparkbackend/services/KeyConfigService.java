@@ -15,6 +15,9 @@ public interface KeyConfigService {
 
     void disableConfig(Integer id);
 
+    /** TC-F-13: create a fresh version of an active config (close old + new id), same values. */
+    KeyConfigSummary rotateConfig(Integer id);
+
     List<KeyConfigHistory> getPriceHistory(Integer centerId, int passType);
 
     KeyConfigOverview getOverview();
