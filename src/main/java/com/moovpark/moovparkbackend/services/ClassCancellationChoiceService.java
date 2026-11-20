@@ -162,9 +162,17 @@ public class ClassCancellationChoiceService {
                 row.setTransferId(moved.transferId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
             } else if (option==Option.CREDIT) {
                 // Tín dụng học phí là sổ nội bộ: chốt ngay trong cùng giao dịch với lựa chọn, không chờ trung tâm.
-                var credited=exits.creditForCenterCancellation(student,clazz,child.getRootTenantId(),user.getId(),
-                        row.getId(),row.getAmount(),row.getSessions());
-                row.setExitId(credited.exitId());row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
+                // TC-B-05: an unpaid/zero-value enrollment has nothing to credit. Resolve the choice
+                // instead of calling the credit ledger with 0 (which used to surface as a 500).
+                if (row.getAmount()!=null && row.getAmount().signum()>0) {
+                    var credited=exits.creditForCenterCancellation(student,clazz,child.getRootTenantId(),user.getId(),
+                            row.getId(),row.getAmount(),row.getSessions());
+                    row.setExitId(credited.exitId());
+                }
+                row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
+            } else if (option==Option.MAKEUP) {
+                // TC-B-05: makeup rights were granted when the class was cancelled.
+                row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
             }
             return view(row,child.getFullName(),false);
         });
@@ -237,6 +245,13 @@ public class ClassCancellationChoiceService {
         var facts=lock?changes.lockedExitFacts(student,clazz,root,null):changes.exitFacts(student,clazz,root,null);
         if (!live(facts.enrollment())) throw new BusinessException("CANCELLATION_ENROLLMENT_INACTIVE","Only active or frozen enrollments can choose cancellation compensation.");
         if (!facts.lotPricingComplete() || facts.remaining()<0) throw new BusinessException("SESSION_LOTS_UNPRICED","Reconcile historical session prices and balances first.");
+        if (option==Option.MAKEUP) {
+            String signature=option.name()+"|"+root+"|"+student+"|"+clazz+"|"+facts.remaining();
+            try {
+                String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signature.getBytes(StandardCharsets.UTF_8)));
+                return new Quote(student,clazz,option,null,facts.remaining(),BigDecimal.ZERO,facts.currency(),hash);
+            } catch (java.security.NoSuchAlgorithmException impossible) {throw new IllegalStateException(impossible);}
+        }
         var amount=EnrollmentExitPolicy.roundMoney(facts.remainingValue(),facts.currency());
         // Refund và credit cùng số liệu nhưng khác tiền đề (hoàn ngoài hệ thống vs tín dụng nội bộ) nên không dùng chung hash.
         String signature=option.name()+"|"+root+"|"+student+"|"+clazz+"|"+facts.remaining()+"|"+amount+"|"+facts.currency()+"|"+facts.remainingLots();

@@ -46,6 +46,7 @@ public class ClassCancellationService {
     private final TransactionTemplate tx;
     private final TenantClock clock;
     private final EntityManager entityManager;
+    private final MakeupService makeupService;
     private static final List<EnrollmentStatus> LIVE = List.of(EnrollmentStatus.ACTIVE,EnrollmentStatus.FROZEN);
     private static final List<RegistrationStatus> OPEN = List.of(RegistrationStatus.PENDING,RegistrationStatus.PAID,RegistrationStatus.WAITLISTED);
 
@@ -54,8 +55,10 @@ public class ClassCancellationService {
                                     ClassScheduleRepository scheduleRepository,
                                     StudentClassRepository studentClassRepository,
                                     RegistrationRequestRepository registrationRepository,
-                                    PlatformTransactionManager transactionManager, TenantClock clock,EntityManager entityManager) {
+                                    PlatformTransactionManager transactionManager, TenantClock clock,
+                                    EntityManager entityManager, MakeupService makeupService) {
         this.entityManager = entityManager;
+        this.makeupService = makeupService;
         this.clock = clock;
         this.changeService = changeService;
         this.notifier = notifier;
@@ -142,6 +145,15 @@ public class ClassCancellationService {
                 .toList();
         upcoming.forEach(s -> s.setStatus(ScheduleStatus.CANCELLED));
         scheduleRepository.saveAll(upcoming);
+        // TC-B-05: a centre-cancelled class gives every enrolled student a makeup right,
+        // not just a refund/credit; the family can book another class of the same course.
+        for (ClassSchedule s : upcoming) {
+            try {
+                makeupService.grantForCancelledSchedule(s);
+            } catch (RuntimeException ex) {
+                log.warn("Could not grant class-cancellation makeup for schedule {}: {}", s.getId(), ex.getMessage());
+            }
+        }
 
         List<OpenOrder> openOrders = registrationRepository.findOpenByClassId(classId).stream()
                 .map(r -> new OpenOrder(r.getId(), r.getStudentId(), r.getPartnerId(), r.getStatus()))

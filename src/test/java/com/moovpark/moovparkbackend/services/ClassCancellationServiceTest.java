@@ -33,7 +33,7 @@ class ClassCancellationServiceTest {
     @BeforeEach void setup() {
         when(transactions.getTransaction(any())).thenAnswer(i -> new SimpleTransactionStatus());
         when(changes.classInScope(10,1,null)).thenReturn(clazz);when(clock.now(1)).thenReturn(now);
-        service=new ClassCancellationService(changes,notifier,registrations,classes,schedules,students,orders,transactions,clock,entityManager);
+        service=new ClassCancellationService(changes,notifier,registrations,classes,schedules,students,orders,transactions,clock,entityManager,mock(MakeupService.class));
     }
     @Test void cancellationWaitsForGuardianChoicesAndDoesNotCreditAutomatically() {
         when(students.findStudentIdsByClassIdAndStatusIn(eq(10),any())).thenReturn(List.of(5,6));
