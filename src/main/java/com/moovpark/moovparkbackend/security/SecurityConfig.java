@@ -37,6 +37,7 @@ public class SecurityConfig {
     private final org.springframework.security.core.userdetails.UserDetailsService investorUserDetailsService;
     private final org.springframework.security.core.userdetails.UserDetailsService affiliateUserDetailsService;
     private final org.springframework.security.core.userdetails.UserDetailsService talentUserDetailsService;
+    private final org.springframework.security.core.userdetails.UserDetailsService talentEmployerUserDetailsService;
     // P1-4: JwtAuthenticationFilter giờ cần StaffRepository để kiểm staff.isActive khi
     // xác thực. 3 chain investor/affiliate/talent bên dưới new JwtAuthenticationFilter
     // riêng (UserDetails KHÔNG phải User — instanceof guard trong filter tự no-op cho
@@ -104,6 +105,39 @@ public class SecurityConfig {
                         .anyRequest().hasRole("AFFILIATE")
                 )
                 .addFilterBefore(affiliateJwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    /**
+     * Chain riêng cho nhà tuyển dụng Talent Lite (docs/TALENT_PLAN.md Phase 1) — mirror talentSecurityFilterChain.
+     *
+     * WHY Order(2) (cùng số với affiliate): phải đứng TRƯỚC chain ứng viên vì /api/talent/** bao cả
+     * /api/talent/employer/**. Matcher không giao với /api/affiliate/** nên trùng số thứ tự với affiliate vô hại.
+     *
+     * WHY UDS riêng: token Lite có subject "talent-employer:&lt;email&gt;" (TalentEmployerPrincipal) — token ứng viên
+     * (subject email trần) không resolve được ở đây và ngược lại, nên TALENT không dùng được route nhà tuyển dụng.
+     */
+    @Bean
+    @org.springframework.core.annotation.Order(2)
+    public SecurityFilterChain talentEmployerSecurityFilterChain(HttpSecurity http) throws Exception {
+        JwtAuthenticationFilter employerJwtAuthFilter =
+                new JwtAuthenticationFilter(jwtService, talentEmployerUserDetailsService, objectMapper, staffRepository);
+
+        http.securityMatcher("/api/talent/employer/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(jwtAuthEntryPoint)
+                        .accessDeniedHandler(jwtAccessDeniedHandler)
+                )
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/talent/employer/auth/**").permitAll()
+                        .anyRequest().hasRole(TalentEmployerPrincipal.ROLE)
+                )
+                .addFilterBefore(employerJwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

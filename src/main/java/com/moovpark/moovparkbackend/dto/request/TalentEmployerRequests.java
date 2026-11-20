@@ -1,0 +1,38 @@
+package com.moovpark.moovparkbackend.dto.request;
+
+import com.moovpark.moovparkbackend.models.enums.TalentOrgType;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+/** Request DTOs cho khu nhà tuyển dụng Talent Lite (/api/talent/employer/**). */
+public class TalentEmployerRequests {
+
+    /** turnstileToken: token Cloudflare Turnstile, cùng hành động "talent_otp" với form đăng nhập ứng viên. */
+    public record RequestOtpRequest(@NotBlank @Email String email, @Size(max = 2048) String turnstileToken) {}
+
+    public record LoginRequest(@NotBlank @Email String email, @NotBlank @Size(max = 10) String code) {}
+
+    public record SignupRequest(
+            @NotBlank @Email String email,
+            @NotBlank @Size(max = 10) String code,
+            @NotBlank @Size(max = 255) String orgName,
+            @NotNull TalentOrgType orgType,
+            @NotBlank @Size(max = 30) String phone,
+            @NotBlank @Size(max = 500) String address,
+            @NotBlank @Size(max = 120) String province,
+            /** Mã ISO 3166-1 alpha-2 (VN, SG...). */
+            @NotBlank @Pattern(regexp = "^[A-Za-z]{2}$", message = "country must be a 2-letter ISO code") String country,
+            /** Tuỳ chọn. Chữ, số, gạch ngang (MST VN: 10 số hoặc 10 số-3 số). */
+            @Size(max = 20) @Pattern(regexp = "^[A-Za-z0-9\\- ]*$", message = "taxCode may only contain letters, digits and '-'")
+            String taxCode
+    ) {}
+
+    /** Không cho đặt HIRED ở đây — dùng POST /applications/{id}/hire (cùng luật Phase 0 B1). */
+    public record MoveStageRequest(
+            @NotNull com.moovpark.moovparkbackend.models.enums.ApplicationStage stage,
+            @Size(max = 2000) String note
+    ) {}
+}

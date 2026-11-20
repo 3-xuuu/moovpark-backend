@@ -74,25 +74,7 @@ public class TalentAuthServiceImpl implements TalentAuthService {
     @Transactional
     public TalentAuthResult verifyOtp(String rawEmail, String rawCode) {
         String email = normalize(rawEmail);
-        String code = rawCode == null ? "" : rawCode.trim();
-
-        TalentOtpCode otp = otpCodeRepository.findTopByEmailOrderByCreatedAtDesc(email)
-                .orElseThrow(() -> new BusinessException("No login code found for this email. Request a new one."));
-
-        if (otp.getConsumedAt() != null) {
-            throw new BusinessException("This code was already used. Request a new one.");
-        }
-        if (otp.getExpiresAt().isBefore(LocalDateTime.now())) {
-            throw new BusinessException("This code has expired. Request a new one.");
-        }
-        if (otp.getAttemptCount() >= MAX_VERIFY_ATTEMPTS) {
-            throw new BusinessException("Too many attempts. Request a new code.");
-        }
-        if (!otp.getCode().equals(code)) {
-            otp.setAttemptCount(otp.getAttemptCount() + 1);
-            otpCodeRepository.save(otp);
-            throw new BusinessException("Incorrect code.");
-        }
+        TalentOtpCode otp = validOtp(email, rawCode);
 
         otp.setConsumedAt(LocalDateTime.now());
         otpCodeRepository.save(otp);
@@ -124,6 +106,47 @@ public class TalentAuthServiceImpl implements TalentAuthService {
         // có cần đẩy sang trang hồ sơ trước khi apply hay không.
         return new TalentAuthResult(accessToken, profile.getId(), profile.getEmail(),
                 profile.getFullName(), profile.isComplete());
+    }
+
+    @Override
+    // Mã sai phải giữ được lần tăng attemptCount dù ném lỗi: không rollback vì BusinessException.
+    @Transactional(noRollbackFor = BusinessException.class)
+    public void checkOtp(String rawEmail, String rawCode) {
+        validOtp(normalize(rawEmail), rawCode);
+    }
+
+    @Override
+    @Transactional
+    public void consumeOtp(String rawEmail) {
+        otpCodeRepository.findTopByEmailOrderByCreatedAtDesc(normalize(rawEmail)).ifPresent(otp -> {
+            otp.setConsumedAt(LocalDateTime.now());
+            otpCodeRepository.save(otp);
+        });
+    }
+
+    /** Mã mới nhất của email phải khớp, chưa dùng, chưa hết hạn, chưa quá số lần nhập. Không tiêu mã. */
+    private TalentOtpCode validOtp(String email, String rawCode) {
+        String code = rawCode == null ? "" : rawCode.trim();
+
+        TalentOtpCode otp = otpCodeRepository.findTopByEmailOrderByCreatedAtDesc(email)
+                .orElseThrow(() -> new BusinessException("No login code found for this email. Request a new one."));
+
+        if (otp.getConsumedAt() != null) {
+            throw new BusinessException("This code was already used. Request a new one.");
+        }
+        if (otp.getExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new BusinessException("This code has expired. Request a new one.");
+        }
+        if (otp.getAttemptCount() >= MAX_VERIFY_ATTEMPTS) {
+            throw new BusinessException("Too many attempts. Request a new code.");
+        }
+        if (!otp.getCode().equals(code)) {
+            otp.setAttemptCount(otp.getAttemptCount() + 1);
+            otpCodeRepository.save(otp);
+            throw new BusinessException("Incorrect code.");
+        }
+
+        return otp;
     }
 
     private String normalize(String email) {

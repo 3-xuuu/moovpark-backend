@@ -256,6 +256,31 @@ public class AppConfig {
     }
 
     /**
+     * Resolve JWT nhà tuyển dụng Talent Lite (chain /api/talent/employer/**). Subject phải mang tiền tố
+     * {@link com.moovpark.moovparkbackend.security.TalentEmployerPrincipal#SUBJECT_PREFIX}; email trần (token ứng viên)
+     * không bao giờ khớp. Partner phải là TALENT_LITE.
+     */
+    @Bean
+    public UserDetailsService talentEmployerUserDetailsService(
+            com.moovpark.moovparkbackend.repositories.TalentEmployerMemberRepository memberRepository,
+            com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository) {
+        String prefix = com.moovpark.moovparkbackend.security.TalentEmployerPrincipal.SUBJECT_PREFIX;
+        return subject -> {
+            if (subject == null || !subject.startsWith(prefix)) {
+                throw new UsernameNotFoundException("Not a Talent employer token.");
+            }
+            String email = subject.substring(prefix.length());
+            var member = memberRepository.findByEmail(email)
+                    .orElseThrow(() -> new UsernameNotFoundException("Talent employer not found."));
+            var partner = partnerRepository.findById(member.getPartnerId())
+                    .filter(com.moovpark.moovparkbackend.models.Partner::isTalentLite)
+                    .orElseThrow(() -> new UsernameNotFoundException("Talent employer not found."));
+            return new com.moovpark.moovparkbackend.security.TalentEmployerPrincipal(subject, partner.getId(), email,
+                    partner.getStatus() == com.moovpark.moovparkbackend.models.enums.PartnerStatus.ACTIVATE);
+        };
+    }
+
+    /**
      * AuthenticationManager RIÊNG cho affiliate — cùng lý do tách như
      * portalAuthenticationManager: tránh lẫn vào AuthenticationManager mặc định
      * của app chính (bảng users).

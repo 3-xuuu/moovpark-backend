@@ -1,0 +1,112 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.JobPostRequests.CreateJobPostRequest;
+import com.moovpark.moovparkbackend.dto.request.JobPostRequests.UpdateJobPostRequest;
+import com.moovpark.moovparkbackend.dto.request.TalentEmployerRequests.MoveStageRequest;
+import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
+import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostDetail;
+import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostSummary;
+import com.moovpark.moovparkbackend.dto.response.TalentEmployerResponses.EmployerProfile;
+import com.moovpark.moovparkbackend.security.TalentEmployerPrincipal;
+import com.moovpark.moovparkbackend.services.JobApplicationService;
+import com.moovpark.moovparkbackend.services.JobPostService;
+import com.moovpark.moovparkbackend.services.talent.TalentEmployerService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Khu nhà tuyển dụng Talent Lite (role TALENT_EMPLOYER, chain riêng trong SecurityConfig).
+ *
+ * <p>Tin tuyển và hồ sơ đi qua đúng JobPostService / JobApplicationService của MoovOS; luật riêng của Lite (gửi duyệt,
+ * hạn mức 3 tin, hiện liên hệ từ NEW, tuyển không tạo tài khoản) nằm trong service theo tenant kind của tổ chức.
+ * partnerId lấy từ token, không bao giờ từ request.</p>
+ */
+@RestController
+@RequestMapping("/api/talent/employer")
+@RequiredArgsConstructor
+@Tag(name = "Talent Employer", description = "Talent Lite: tin tuyển và ứng viên của tổ chức")
+public class TalentEmployerController {
+
+    private final TalentEmployerService employerService;
+    private final JobPostService jobPostService;
+    private final JobApplicationService jobApplicationService;
+
+    @Operation(summary = "Hồ sơ tổ chức + hạn mức tin miễn phí")
+    @GetMapping("/me")
+    public ResponseEntity<EmployerProfile> me(@AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(employerService.me(principal.partnerId()));
+    }
+
+    // ───────────────────────────── Tin tuyển ─────────────────────────────
+
+    @Operation(summary = "Tạo tin (DRAFT)")
+    @PostMapping("/job-posts")
+    public ResponseEntity<JobPostSummary> create(@Valid @RequestBody CreateJobPostRequest request,
+                                                 @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobPostService.createJobPost(request, principal.partnerId()));
+    }
+
+    @Operation(summary = "Sửa tin. Tin đang chạy / chờ duyệt mà đổi nội dung thì được duyệt lại")
+    @PutMapping("/job-posts/{id}")
+    public ResponseEntity<JobPostDetail> update(@PathVariable Integer id, @Valid @RequestBody UpdateJobPostRequest request,
+                                                @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobPostService.updateJobPost(id, request, principal.partnerId()));
+    }
+
+    @GetMapping("/job-posts")
+    public ResponseEntity<Page<JobPostSummary>> list(Pageable pageable,
+                                                     @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobPostService.listJobPosts(principal.partnerId(), pageable));
+    }
+
+    @GetMapping("/job-posts/{id}")
+    public ResponseEntity<JobPostDetail> get(@PathVariable Integer id,
+                                             @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobPostService.getJobPost(id, principal.partnerId()));
+    }
+
+    @Operation(summary = "Gửi tin: vào PENDING_REVIEW, hoặc PUBLISHED ngay nếu đã xác minh và không bị gắn cờ")
+    @PostMapping("/job-posts/{id}/submit")
+    public ResponseEntity<JobPostDetail> submit(@PathVariable Integer id,
+                                                @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobPostService.submitJobPost(id, principal.partnerId()));
+    }
+
+    @PostMapping("/job-posts/{id}/close")
+    public ResponseEntity<Void> close(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        jobPostService.closeJobPost(id, principal.partnerId());
+        return ResponseEntity.noContent().build();
+    }
+
+    // ───────────────────────────── Ứng viên ─────────────────────────────
+
+    @Operation(summary = "Hồ sơ ứng tuyển của một tin — Lite thấy SĐT/email/CV từ vòng NEW")
+    @GetMapping("/job-posts/{id}/applications")
+    public ResponseEntity<Page<JobApplicationSummary>> applications(@PathVariable Integer id, Pageable pageable,
+                                                                    @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobApplicationService.listApplications(id, principal.partnerId(), pageable));
+    }
+
+    @Operation(summary = "Chuyển vòng (không nhận HIRED — dùng /hire)")
+    @PatchMapping("/applications/{id}/stage")
+    public ResponseEntity<Void> moveStage(@PathVariable Integer id, @Valid @RequestBody MoveStageRequest request,
+                                          @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        Integer jobPostId = jobApplicationService.jobPostIdOf(id);
+        jobApplicationService.moveStage(jobPostId, id, principal.partnerId(), request.stage(), request.note());
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Đánh dấu đã tuyển (Lite: không tạo tài khoản, không phí, không ví)")
+    @PostMapping("/applications/{id}/hire")
+    public ResponseEntity<Void> hire(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        jobApplicationService.markHiredLite(id, principal.partnerId());
+        return ResponseEntity.noContent().build();
+    }
+}
