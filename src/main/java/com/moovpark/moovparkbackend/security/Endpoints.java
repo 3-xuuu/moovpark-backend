@@ -40,7 +40,7 @@ public class Endpoints {
             "/api/public/talent/tutors", "/api/public/talent/tutors/*", // hồ sơ gia sư công khai (opt-in), không lộ liên hệ
             // Gia sư đồng ý đăng hộ: bảo mật = token trong path (SHA-256 ở DB), kiểm ở TalentRosterConsentService.
             "/api/public/talent/roster/consent/*",
-            // Huỷ thư báo tin mới: bảo mật = token 256 bit trong link thư (SHA-256 ở DB), kiểm ở TalentSavedSearchService.
+            // Huỷ thư báo tin mới: bảo mật = token HMAC trong link thư, kiểm ở TalentAlertTokens.
             "/api/public/talent/alerts/unsubscribe",
             "/api/public/talent/fee-rate", // muc phi Talent mac dinh — trang "Danh cho trung tam" tren talent.moovpark.com
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)

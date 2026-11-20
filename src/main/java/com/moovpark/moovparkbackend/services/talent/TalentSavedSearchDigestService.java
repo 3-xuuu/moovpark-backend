@@ -18,10 +18,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,8 +30,7 @@ import java.util.stream.Collectors;
  * ứng viên (một người lỗi không chặn người khác). Gửi thư TRƯỚC rồi mới ghi {@code last_notified_at}: lỗi giữa chừng thì lần sau
  * gửi lại chứ không mất thư. Chạy chồng hay chạy lại đều không gửi trùng vì mốc là thời điểm truy vấn của từng tìm kiếm.
  *
- * <p>Token huỷ chỉ lưu SHA-256 nên không gửi lại được token cũ: mỗi tìm kiếm có tin trong thư được cấp token mới, link huỷ của
- * thư trước ngưng hiệu lực. Tìm kiếm không có tin mới không bị đổi token.</p>
+ * <p>Link huỷ mang token HMAC ổn định theo từng tìm kiếm ({@link TalentAlertTokens}), nên link trong thư cũ vẫn dùng được.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -41,13 +38,13 @@ import java.util.stream.Collectors;
 public class TalentSavedSearchDigestService {
 
     static final int MAX_TITLES_PER_SEARCH = 5;
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final TalentSavedSearchRepository searches;
     private final TalentProfileRepository profiles;
     private final JobPostService jobPosts;
     private final EmailService emailService;
     private final TransactionTemplate tx;
+    private final TalentAlertTokens alertTokens;
 
     @Value("${app.talent.url:https://talent.moovpark.com}")
     private String talentUrl;
@@ -89,11 +86,7 @@ public class TalentSavedSearchDigestService {
                     new TutoringJobFilter(s.getSubject(), s.getGradeLevel(), s.getLatitude(), s.getLongitude(), s.getRadiusKm(),
                             s.isOnline() ? Boolean.TRUE : null),
                     since, MAX_TITLES_PER_SEARCH);
-            if (found.total() > 0) {
-                String rawToken = newToken();
-                s.setUnsubscribeTokenHash(TalentSavedSearchService.hash(rawToken));
-                blocks.add(new Block(s, found, rawToken));
-            }
+            if (found.total() > 0) blocks.add(new Block(s, found, alertTokens.sign(s.getId())));
             s.setLastNotifiedAt(queriedAt);
         }
         if (!blocks.isEmpty()) {
@@ -104,7 +97,7 @@ public class TalentSavedSearchDigestService {
         return !blocks.isEmpty();
     }
 
-    private record Block(TalentSavedSearch search, NewJobMatches found, String rawToken) {}
+    private record Block(TalentSavedSearch search, NewJobMatches found, String token) {}
 
     private static String subject(long total) {
         return "Có " + total + " việc làm mới cho bạn / " + total + " new job" + (total == 1 ? "" : "s") + " for you";
@@ -122,7 +115,7 @@ public class TalentSavedSearchDigestService {
             if (n > items.size()) items.add("và " + (n - items.size()) + " tin khác / and " + (n - items.size()) + " more");
             sb.append(EmailLayout.ul(items.toArray(String[]::new)))
                     .append(EmailLayout.button(searchUrl(b.search()), "Xem việc làm / View jobs"))
-                    .append(EmailLayout.small("<a href=\"" + unsubscribeUrl(b.rawToken()) + "\">"
+                    .append(EmailLayout.small("<a href=\"" + unsubscribeUrl(b.token()) + "\">"
                             + "Dừng thư báo cho tìm kiếm này / Stop alerts for this search</a>"));
         }
         sb.append(EmailLayout.small("Bạn nhận thư này vì đã bật thông báo cho một tìm kiếm đã lưu. "
@@ -162,17 +155,11 @@ public class TalentSavedSearchDigestService {
         return trimSlash(talentUrl) + "/jobs" + (query.isEmpty() ? "" : "?" + query);
     }
 
-    String unsubscribeUrl(String rawToken) {
-        return trimSlash(apiUrl) + "/api/public/talent/alerts/unsubscribe?token=" + rawToken;
+    String unsubscribeUrl(String token) {
+        return trimSlash(apiUrl) + "/api/public/talent/alerts/unsubscribe?token=" + token;
     }
 
     private static String trimSlash(String url) {
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
-    }
-
-    private static String newToken() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

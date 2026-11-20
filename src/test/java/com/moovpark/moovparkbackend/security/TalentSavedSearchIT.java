@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class TalentSavedSearchIT extends RoleAuditTestSupport {
 
-    private static final Pattern UNSUBSCRIBE_TOKEN = Pattern.compile("/api/public/talent/alerts/unsubscribe\\?token=([A-Za-z0-9_-]+)");
+    private static final Pattern UNSUBSCRIBE_TOKEN = Pattern.compile("/api/public/talent/alerts/unsubscribe\\?token=([A-Za-z0-9_.-]+)");
 
     @MockBean FlexibleAddonService flexibleAddonService;
     @MockBean FileService fileService;
@@ -329,9 +329,21 @@ class TalentSavedSearchIT extends RoleAuditTestSupport {
 
     // ───────────────────────────── unsubscribe ─────────────────────────────
 
+    private List<String> tokensIn(String html) {
+        Matcher m = UNSUBSCRIBE_TOKEN.matcher(html);
+        List<String> tokens = new java.util.ArrayList<>();
+        while (m.find()) tokens.add(m.group(1));
+        return tokens;
+    }
+
+    private String confirmation(String token) throws Exception {
+        return mockMvc.perform(get("/api/public/talent/alerts/unsubscribe").param("token", token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
     @Test
-    @DisplayName("Huỷ bằng token trong thư: tắt đúng một tìm kiếm, idempotent, GET và POST, token lạ cùng câu trả lời, không còn thư")
-    void unsubscribeIsIdempotentAndEnumerationSafe() throws Exception {
+    @DisplayName("Huỷ bằng token ổn định: link thư cũ vẫn dùng được sau thư sau, token giả/lạ cùng câu trả lời, idempotent, GET và POST")
+    void unsubscribeIsStableIdempotentAndEnumerationSafe() throws Exception {
         Partner root = partnerRepository.save(rootCenter("AL" + uid()));
         JobCategory c = category();
         TalentProfile p = profile();
@@ -342,46 +354,46 @@ class TalentSavedSearchIT extends RoleAuditTestSupport {
         freshJob(root, c, tagA + " x");
         freshJob(root, c, tagB + " y");
         digest.run();
-        String html = sentTo(p.getEmail(), 1).get(0);
-        Matcher m = UNSUBSCRIBE_TOKEN.matcher(html);
-        List<String> tokens = new java.util.ArrayList<>();
-        while (m.find()) tokens.add(m.group(1));
-        assertThat(tokens).hasSize(2);
-        assertThat(tokens.get(0)).hasSize(43); // 256 bit base64url
-        // Token thô không nằm trong DB, chỉ SHA-256 hex.
-        TalentSavedSearch rowA = savedSearches.findById(idA).orElseThrow();
-        assertThat(rowA.getUnsubscribeTokenHash()).matches("[0-9a-f]{64}").isNotIn(tokens);
+        List<String> oldTokens = tokensIn(sentTo(p.getEmail(), 1).get(0));
+        assertThat(oldTokens).hasSize(2).allMatch(t -> t.matches("\\d+\\.[A-Za-z0-9_-]{43}"));
+        assertThat(oldTokens).anyMatch(t -> t.startsWith(idA + ".")).anyMatch(t -> t.startsWith(idB + "."));
 
-        String unknown = mockMvc.perform(get("/api/public/talent/alerts/unsubscribe").param("token", "x".repeat(43)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String known = mockMvc.perform(get("/api/public/talent/alerts/unsubscribe").param("token", tokens.get(0)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(known).isEqualTo(unknown);
-        // Chỉ tìm kiếm của token đó bị tắt (thứ tự token theo thứ tự khối trong thư, nên tra theo DB thay vì giả định).
-        List<TalentSavedSearch> rows = savedSearches.findByTalentProfileIdOrderByCreatedAtDescIdDesc(p.getId());
-        assertThat(rows).filteredOn(s -> !s.isNotify()).hasSize(1);
-        assertThat(rows).filteredOn(TalentSavedSearch::isNotify).hasSize(1);
-
-        // Idempotent, và các dạng token sai đều cùng câu trả lời 200.
-        for (String again : List.of(tokens.get(0), "short", "y".repeat(500), " ", "../../etc")) {
-            assertThat(mockMvc.perform(get("/api/public/talent/alerts/unsubscribe").param("token", again))
-                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(unknown);
-        }
-        assertThat(savedSearches.findByTalentProfileIdOrderByCreatedAtDescIdDesc(p.getId()))
-                .filteredOn(s -> !s.isNotify()).hasSize(1);
-
-        // POST (nút huỷ một chạm) tắt nốt cái còn lại.
-        assertThat(mockMvc.perform(post("/api/public/talent/alerts/unsubscribe").param("token", tokens.get(1)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(unknown);
-        assertThat(savedSearches.findByTalentProfileIdOrderByCreatedAtDescIdDesc(p.getId())).noneMatch(TalentSavedSearch::isNotify);
-        assertThat(savedSearches.findById(idB).orElseThrow().isNotify()).isFalse();
-
-        // Không còn thư dù có tin mới.
+        // Thư sau: cùng token (ổn định), nên link ở thư đầu không chết.
         pause();
         freshJob(root, c, tagA + " later");
         freshJob(root, c, tagB + " later");
         digest.run();
-        verify(emailService, times(1)).sendEmail(eq(p.getEmail()), anyString(), anyString());
+        assertThat(tokensIn(sentTo(p.getEmail(), 2).get(1))).containsExactlyInAnyOrderElementsOf(oldTokens);
+        String tokenA = oldTokens.stream().filter(t -> t.startsWith(idA + ".")).findFirst().orElseThrow();
+        String tokenB = oldTokens.stream().filter(t -> t.startsWith(idB + ".")).findFirst().orElseThrow();
+
+        // Token giả hoặc lạ: cùng câu trả lời 200 với token đúng, và không đổi gì.
+        String macA = tokenA.substring(tokenA.indexOf('.') + 1);
+        String flipped = macA.substring(0, 42) + (macA.charAt(42) == 'A' ? 'B' : 'A');
+        List<String> forged = List.of(idA + "." + flipped, idA + "." + "A".repeat(43), "999999999.AAAA", "abc." + macA,
+                idB + "." + macA /* chữ ký của tìm kiếm khác */, "." + macA, idA + ".", "short", "y".repeat(500), " ",
+                "../../etc", "-1." + macA, "0." + macA, "99999999999." + macA);
+        String reference = confirmation("x".repeat(43));
+        for (String bad : forged) assertThat(confirmation(bad)).as(bad).isEqualTo(reference);
+        assertThat(savedSearches.findByTalentProfileIdOrderByCreatedAtDescIdDesc(p.getId())).allMatch(TalentSavedSearch::isNotify);
+
+        // Link của thư đầu tắt đúng tìm kiếm A, lặp lại thì không đổi; B còn bật.
+        assertThat(confirmation(tokenA)).isEqualTo(reference);
+        assertThat(confirmation(tokenA)).isEqualTo(reference);
+        assertThat(savedSearches.findById(idA).orElseThrow().isNotify()).isFalse();
+        assertThat(savedSearches.findById(idB).orElseThrow().isNotify()).isTrue();
+
+        // POST (nút huỷ một chạm) tắt nốt B.
+        assertThat(mockMvc.perform(post("/api/public/talent/alerts/unsubscribe").param("token", tokenB))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(reference);
+        assertThat(savedSearches.findById(idB).orElseThrow().isNotify()).isFalse();
+
+        // Không còn thư dù có tin mới.
+        pause();
+        freshJob(root, c, tagA + " last");
+        freshJob(root, c, tagB + " last");
+        digest.run();
+        verify(emailService, times(2)).sendEmail(eq(p.getEmail()), anyString(), anyString());
     }
 
     @Test

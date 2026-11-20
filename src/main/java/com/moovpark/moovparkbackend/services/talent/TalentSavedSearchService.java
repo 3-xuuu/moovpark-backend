@@ -18,16 +18,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
-import java.util.HexFormat;
 import java.util.List;
 
 /**
  * Tìm kiếm việc đã lưu của ứng viên (CRUD) và huỷ thông báo bằng token trong thư. Chủ sở hữu được tra theo hồ sơ đang đăng nhập;
- * dòng của người khác luôn là 404. Token huỷ: 256 bit ngẫu nhiên, DB chỉ giữ SHA-256 (cùng kiểu {@code TalentClassTokenService}).
+ * dòng của người khác luôn là 404. Token huỷ là HMAC ổn định theo id tìm kiếm ({@link TalentAlertTokens}), không lưu trong DB.
  */
 @Service
 @RequiredArgsConstructor
@@ -36,6 +32,7 @@ public class TalentSavedSearchService {
     public static final int MAX_PER_PROFILE = 10;
 
     private final TalentSavedSearchRepository searches;
+    private final TalentAlertTokens tokens;
 
     public record Request(
             @Size(max = 120) String name,
@@ -114,22 +111,19 @@ public class TalentSavedSearchService {
     }
 
     /**
-     * Huỷ thông báo bằng token thô trong thư. Idempotent; token lạ hay sai hình dạng không khác gì token đúng với người gọi
-     * (không lộ token nào tồn tại). So hash bằng {@code MessageDigest.isEqual} (thời gian không đổi) sau khi tra bằng chỉ mục.
+     * Huỷ thông báo bằng token trong thư (HMAC ổn định, xem {@link TalentAlertTokens}). Idempotent; token lạ, giả hay sai hình dạng
+     * không khác gì token đúng với người gọi (không lộ tìm kiếm nào tồn tại). Chữ ký so bằng {@code MessageDigest.isEqual}.
      */
     @Transactional
-    public void unsubscribe(String rawToken) {
-        if (rawToken == null || rawToken.length() < 20 || rawToken.length() > 100) return;
-        String hash = hash(rawToken);
-        searches.findByUnsubscribeTokenHash(hash)
-                .filter(s -> MessageDigest.isEqual(hash.getBytes(StandardCharsets.UTF_8),
-                        s.getUnsubscribeTokenHash().getBytes(StandardCharsets.UTF_8)))
-                .ifPresent(s -> {
-                    if (s.isNotify()) {
-                        s.setNotify(false);
-                        searches.save(s);
-                    }
-                });
+    public void unsubscribe(String token) {
+        Integer id = tokens.verify(token);
+        if (id == null) return;
+        searches.findById(id).ifPresent(s -> {
+            if (s.isNotify()) {
+                s.setNotify(false);
+                searches.save(s);
+            }
+        });
     }
 
     private TalentSavedSearch owned(TalentProfile profile, Integer id) {
@@ -145,13 +139,5 @@ public class TalentSavedSearchService {
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.strip();
-    }
-
-    static String hash(String raw) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

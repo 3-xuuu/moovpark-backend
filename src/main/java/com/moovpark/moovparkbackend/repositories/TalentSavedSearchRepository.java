@@ -18,8 +18,6 @@ public interface TalentSavedSearchRepository extends JpaRepository<TalentSavedSe
 
     long countByTalentProfileId(Integer talentProfileId);
 
-    Optional<TalentSavedSearch> findByUnsubscribeTokenHash(String unsubscribeTokenHash);
-
     /** Các tìm kiếm còn bật thông báo, cái chờ lâu nhất trước: vượt trần mỗi lần chạy thì lần sau đến lượt phần còn lại. */
     @Query("select s from TalentSavedSearch s where s.notify = true "
             + "order by coalesce(s.lastNotifiedAt, s.createdAt) asc, s.id asc")

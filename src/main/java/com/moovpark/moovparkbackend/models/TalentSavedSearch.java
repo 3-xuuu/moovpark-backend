@@ -7,7 +7,7 @@ import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
-/** Tìm kiếm việc đã lưu của ứng viên, cùng tham số với GET /api/public/job-posts (V183). Token huỷ chỉ lưu SHA-256. */
+/** Tìm kiếm việc đã lưu của ứng viên, cùng tham số với GET /api/public/job-posts (V183). */
 @Entity
 @Table(name = "talent_saved_searches")
 @Getter @Setter @SuperBuilder @NoArgsConstructor @AllArgsConstructor
@@ -26,6 +26,5 @@ public class TalentSavedSearch extends BaseEntity {
     private Integer radiusKm;
     @Column(nullable = false) private boolean online;
     @Column(nullable = false) private boolean notify;
-    @Column(length = 64) private String unsubscribeTokenHash;
     private LocalDateTime lastNotifiedAt;
 }

@@ -14,7 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * Huỷ thư báo tin mới bằng một cú bấm: bảo mật = token 256 bit trong link thư (SHA-256 ở DB). GET và POST cùng làm việc đó
+ * Huỷ thư báo tin mới bằng một cú bấm: bảo mật = token HMAC ổn định theo từng tìm kiếm trong link thư. GET và POST cùng làm việc đó
  * (POST là đích của nút huỷ một chạm RFC 8058); huỷ là idempotent và bật lại được trong tài khoản, nên bộ quét link của hộp thư
  * mở GET cũng không gây hại. Mọi token (đúng, sai, lạ) trả đúng một câu trả lời nên không dò được token nào tồn tại.
  */
