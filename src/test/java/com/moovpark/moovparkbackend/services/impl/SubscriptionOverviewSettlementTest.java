@@ -51,7 +51,8 @@ class SubscriptionOverviewSettlementTest {
                 mock(PromoService.class), mock(AffiliateService.class),
                 mock(AiAddonSubscriptionRepository.class), mock(AiCreditTopUpGrantRepository.class),
                 mock(FlexibleAddonService.class), resolver,
-                mock(TalentWalletPolicy.class), mock(TalentWalletService.class));
+                mock(TalentWalletPolicy.class), mock(TalentWalletService.class),
+                mock(com.moovpark.moovparkbackend.services.talent.TalentPosterAccess.class));
     }
 
     private void partner(int id, String country) {

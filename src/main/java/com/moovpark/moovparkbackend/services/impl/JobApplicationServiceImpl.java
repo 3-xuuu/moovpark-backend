@@ -192,7 +192,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         var certificates = certificatesOf(profilesById.keySet());
         java.util.Set<Integer> litePartnerIds = partnerRepository.findAllById(jobsById.values().stream()
                         .map(JobPost::getPartnerId).distinct().toList()).stream()
-                .filter(Partner::isTalentLite).map(Partner::getId).collect(java.util.stream.Collectors.toSet());
+                .filter(posterAccess::usesLiteRules).map(Partner::getId).collect(java.util.stream.Collectors.toSet());
         return applications.stream().map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
             JobPost jobPost = jobsById.get(app.getJobPostId());
@@ -333,6 +333,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             ExcelImportSupport.writeHeader(sheet, headers.toArray(new String[0]), headerStyle);
 
             int rowIdx = 1;
+            java.util.Set<Integer> litePartnerIds = partnerRepository.findAllById(jobsById.values().stream()
+                            .map(JobPost::getPartnerId).distinct().toList()).stream()
+                    .filter(posterAccess::usesLiteRules).map(Partner::getId).collect(java.util.stream.Collectors.toSet());
             for (JobApplication app : targets) {
                 TalentProfile profile = profilesById.get(app.getTalentProfileId());
                 JobInterview interview = latestInterviewByApplication.get(app.getId());
@@ -343,7 +346,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 setCell(row, col++, profile == null ? null : profile.getFullName());
                 setCell(row, col++, profile == null ? null : profile.getHeadline());
                 // Cùng quy tắc che liên hệ với Kanban: file Excel không phải đường vòng lấy SĐT/email trước vòng Đề nghị.
-                boolean revealContact = app.getStage().revealsContact();
+                // Tổ chức áp luật Lite (kể cả Lite đã nâng cấp chưa có add-on): người đã ứng tuyển thì liên hệ hiện luôn.
+                boolean revealContact = app.getStage().revealsContact()
+                        || (jobPost != null && litePartnerIds.contains(jobPost.getPartnerId()));
                 setCell(row, col++, profile == null || !revealContact ? null : profile.getEmail());
                 setCell(row, col++, profile == null || !revealContact ? null : profile.getPhone());
                 setCell(row, col++, profile == null ? null : profile.getYearsExp());

@@ -255,6 +255,18 @@ public class Partner extends BaseEntity {
     @Column(name = "lite_phone_hash", length = 64)
     private String litePhoneHash;
 
+    /** Lúc nâng cấp Lite lên MoovOS (V178); null = chưa từng là Lite. Lite đã nâng cấp vẫn đăng nhập /employer được. */
+    @Column(name = "talent_upgraded_at")
+    private LocalDateTime talentUpgradedAt;
+
+    /**
+     * Đã nâng cấp nhưng gói chưa có add-on TALENT_NETWORK: vẫn áp luật Talent của Lite. Đừng đọc cờ này trực tiếp để quyết
+     * luật — dùng {@code TalentPosterAccess.usesLiteRules}, nơi duy nhất xét thêm add-on.
+     */
+    @Column(name = "talent_lite_rules", nullable = false)
+    @Builder.Default
+    private boolean talentLiteRules = false;
+
     @Column(name = "country", length = 10)
     private String country;
 
@@ -476,6 +488,12 @@ public class Partner extends BaseEntity {
     @Transient
     public boolean isTalentLite() {
         return tenantKind == TenantKind.TALENT_LITE;
+    }
+
+    /** Có dòng đăng nhập /employer (OTP email): đang là Lite, hoặc từng là Lite rồi nâng cấp lên MoovOS. */
+    @Transient
+    public boolean isTalentEmployerOrg() {
+        return isTalentLite() || talentUpgradedAt != null;
     }
 
     /**

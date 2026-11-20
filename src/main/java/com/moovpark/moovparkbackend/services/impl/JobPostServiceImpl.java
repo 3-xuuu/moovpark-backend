@@ -246,7 +246,7 @@ public class JobPostServiceImpl implements JobPostService {
         // Khoá dòng tổ chức: hai lần gửi đồng thời không cùng lọt qua phép đếm hạn mức.
         Partner org = partnerRepository.lockById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
-        if (!org.isTalentLite()) {
+        if (!posterAccess.usesLiteRules(org)) {
             throw new BusinessException("Only Talent Lite organisations submit job posts for review. Use publish instead.");
         }
         var jobPost = findOwnedJobPost(id, partnerId);
@@ -309,7 +309,7 @@ public class JobPostServiceImpl implements JobPostService {
         // Cùng thứ tự khoá với submitJobPost (tổ chức rồi ví) để hai thao tác song song không khoá chéo nhau.
         Partner org = partnerRepository.lockById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
-        if (!org.isTalentLite()) {
+        if (!posterAccess.usesLiteRules(org)) {
             throw new BusinessException("Only Talent Lite organisations boost job posts with Moov Credits.");
         }
         var jobPost = findOwnedJobPost(id, partnerId);

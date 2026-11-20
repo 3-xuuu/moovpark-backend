@@ -60,7 +60,7 @@ public class TalentWalletLowBalanceJob {
                 // Lite đăng nhập bằng OTP email, không có dòng users: lấy email của chính tổ chức.
                 .filter(p -> p.isTalentLite() || p.getUser() != null)
                 .map(p -> new Owner(p.isTalentLite() ? p.getEmail() : p.getUser().getEmail(), p.getName(),
-                        CurrencyResolver.isVietnam(p.getCountry()), p.isTalentLite()))
+                        CurrencyResolver.isVietnam(p.getCountry()), p.isTalentLite() || p.isTalentLiteRules()))
                 .orElse(null));
         if (owner == null || owner.email() == null || owner.email().isBlank()) return false;
         String balance = wallet.getBalance() + ("USD".equals(wallet.getCurrencyCode()) ? " cents USD" : " VND");

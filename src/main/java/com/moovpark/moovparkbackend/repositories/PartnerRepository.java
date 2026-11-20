@@ -140,12 +140,21 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
             + " and p.status = com.moovpark.moovparkbackend.models.enums.PartnerStatus.ACTIVATE")
     List<Integer> findActiveTalentLiteIds();
 
-    @Query("select count(p) > 0 from Partner p where p.tenantKind = com.moovpark.moovparkbackend.models.enums.TenantKind.TALENT_LITE"
-            + " and p.taxCode = :taxCode")
+    /**
+     * Tổ chức đã nâng cấp lên MoovOS nhưng còn áp luật Lite (chưa có add-on TALENT_NETWORK, V178): tin của họ vẫn công khai.
+     * Danh sách này là ứng viên, TalentPosterAccess lọc thêm các tổ chức đã có add-on.
+     */
+    @Query("select p.id from Partner p where p.talentLiteRules = true"
+            + " and p.status = com.moovpark.moovparkbackend.models.enums.PartnerStatus.ACTIVATE")
+    List<Integer> findActiveTalentLiteRulesIds();
+
+    // Tổ chức đã nâng cấp (talentUpgradedAt) vẫn giữ MST / SĐT: không đăng ký Lite mới bằng cùng MST / SĐT để lấy thêm hạn mức.
+    @Query("select count(p) > 0 from Partner p where (p.tenantKind = com.moovpark.moovparkbackend.models.enums.TenantKind.TALENT_LITE"
+            + " or p.talentUpgradedAt is not null) and p.taxCode = :taxCode")
     boolean existsTalentLiteByTaxCode(@Param("taxCode") String taxCode);
 
-    @Query("select count(p) > 0 from Partner p where p.tenantKind = com.moovpark.moovparkbackend.models.enums.TenantKind.TALENT_LITE"
-            + " and p.litePhoneHash = :phoneHash")
+    @Query("select count(p) > 0 from Partner p where (p.tenantKind = com.moovpark.moovparkbackend.models.enums.TenantKind.TALENT_LITE"
+            + " or p.talentUpgradedAt is not null) and p.litePhoneHash = :phoneHash")
     boolean existsTalentLiteByPhoneHash(@Param("phoneHash") String phoneHash);
 
     /** Khoá dòng partner để đếm hạn mức tin Lite không bị hai lần gửi đồng thời cùng lọt. */

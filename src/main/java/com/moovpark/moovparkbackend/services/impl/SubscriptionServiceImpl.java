@@ -88,6 +88,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final PaymentGatewayResolver gatewayResolver;
     private final TalentWalletPolicy talentWalletPolicy;
     private final TalentWalletService talentWalletService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentPosterAccess talentPosterAccess;
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
@@ -830,7 +831,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             throw new BusinessException("Only the root Center or Complex can top up the Center Credit Wallet.");
         }
         // Talent Lite không có add-on TALENT_NETWORK (không dùng MoovOS) nhưng vẫn nạp Credits để trả phí theo hành động.
-        if (!partner.isTalentLite()) {
+        // Tổ chức đã nâng cấp lên MoovOS mà chưa có add-on cũng vậy (còn áp luật Lite), cho tới khi mua add-on.
+        if (!talentPosterAccess.usesLiteRules(partner)) {
             flexibleAddonService.assertEntitled(partner.getId(), FlexibleAddonCode.TALENT_NETWORK);
         }
 

@@ -30,6 +30,7 @@ public class JobPostRejectedEmailListener {
     private final JobPostRepository jobPosts;
     private final PartnerRepository partners;
     private final EmailService emailService;
+    private final TalentPosterAccess posterAccess;
 
     @Value("${app.talent.url:https://talent.moovpark.com}")
     private String talentUrl;
@@ -51,7 +52,7 @@ public class JobPostRejectedEmailListener {
             log.warn("JobPostRejectedEmail: skip — organisation has no email, jobPost={}", jobPost.getId());
             return;
         }
-        String editUrl = org.isTalentLite()
+        String editUrl = posterAccess.usesLiteRules(org)
                 ? talentUrl + "/employer/jobs/" + jobPost.getId()
                 : adminUrl + "/recruitment";
         String body = EmailLayout.p("Tin tuyển dụng <strong>" + esc(jobPost.getTitle())
