@@ -14,6 +14,12 @@ import java.util.List;
 
 public interface JobPostService {
 
+    /** Talent Lite: số tin đang chạy (PUBLISHED + PENDING_REVIEW) miễn phí cùng lúc (TALENT_PLAN "Giá Lite"). */
+    int LITE_FREE_ACTIVE_POSTS = 3;
+
+    /** Mã lỗi khi Lite gửi tin thứ 4 trong lúc đã đủ suất miễn phí. */
+    String LITE_FREE_QUOTA_REACHED = "TALENT_LITE_FREE_QUOTA_REACHED";
+
     // ──── Partner admin (center/complex quản tin của mình) ────
 
     JobPostSummary createJobPost(CreateJobPostRequest request, Integer partnerId);
@@ -21,6 +27,12 @@ public interface JobPostService {
     JobPostDetail updateJobPost(Integer id, UpdateJobPostRequest request, Integer partnerId);
 
     void publishJobPost(Integer id, Integer partnerId);
+
+    /**
+     * Talent Lite gửi tin (từ DRAFT, REJECTED hoặc CLOSED): chạy bộ lọc rủi ro, áp hạn mức tin đang chạy, rồi vào
+     * PENDING_REVIEW — hoặc PUBLISHED ngay nếu tổ chức đã xác minh và tin không bị gắn cờ.
+     */
+    JobPostDetail submitJobPost(Integer id, Integer partnerId);
 
     void closeJobPost(Integer id, Integer partnerId);
 

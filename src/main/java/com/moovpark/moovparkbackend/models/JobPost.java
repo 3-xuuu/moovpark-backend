@@ -166,11 +166,59 @@ public class JobPost extends BaseEntity {
     @Builder.Default
     private boolean urgent = false;
 
+    // ──────────────────────── Duyệt tin (V175) ────────────────────────
+
+    /** JSON [{"code","reason"}] do JobPostRiskFilter ghi lúc gửi duyệt / đăng tin; null = chưa quét. */
+    @Column(name = "risk_flags", columnDefinition = "TEXT")
+    private String riskFlags;
+
+    /** Lý do admin từ chối — hiện cho tổ chức để sửa rồi gửi lại. */
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    /** users.id của admin hệ thống đã duyệt / từ chối. */
+    @Column(name = "reviewed_by")
+    private Integer reviewedBy;
+
+    /** SHA-256 mô tả đã chuẩn hoá — dò tin đăng lặp nội dung. */
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
     // ──────────────────────── Domain Behavior ────────────────────────
 
     public void publish() {
         this.status = JobPostStatus.PUBLISHED;
         this.publishedAt = LocalDateTime.now();
+    }
+
+    /** Gửi lại sau khi sửa: xoá kết quả duyệt cũ để hàng duyệt không hiện lý do từ chối đã lỗi thời. */
+    public void submitForReview() {
+        this.status = JobPostStatus.PENDING_REVIEW;
+        this.rejectionReason = null;
+        this.reviewedAt = null;
+        this.reviewedBy = null;
+    }
+
+    public void approve(Integer reviewerUserId) {
+        publish();
+        this.rejectionReason = null;
+        this.reviewedAt = LocalDateTime.now();
+        this.reviewedBy = reviewerUserId;
+    }
+
+    public void reject(String reason, Integer reviewerUserId) {
+        this.status = JobPostStatus.REJECTED;
+        this.rejectionReason = reason;
+        this.reviewedAt = LocalDateTime.now();
+        this.reviewedBy = reviewerUserId;
+    }
+
+    /** Đang chiếm một suất "tin đang chạy" của hạn mức Lite: đang hiện công khai hoặc đang chờ duyệt. */
+    public boolean occupiesActiveSlot() {
+        return status == JobPostStatus.PUBLISHED || status == JobPostStatus.PENDING_REVIEW;
     }
 
     public void close() {

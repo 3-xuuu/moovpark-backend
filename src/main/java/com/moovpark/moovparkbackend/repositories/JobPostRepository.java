@@ -108,4 +108,22 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
         Integer getPartnerId();
         long getJobCount();
     }
+
+    // ──────────────────── Talent Lite + duyệt tin ────────────────────
+
+    /** Hạn mức Lite: đếm tin đang chiếm suất (PUBLISHED + PENDING_REVIEW). */
+    long countByPartnerIdAndStatusIn(Integer partnerId, java.util.Collection<JobPostStatus> statuses);
+
+    /** DUPLICATE_CONTENT: tin KHÁC (của bất kỳ đơn vị nào) cùng mô tả chuẩn hoá, tạo trong cửa sổ thời gian. */
+    @Query("""
+            SELECT COUNT(jp) > 0 FROM JobPost jp
+            WHERE jp.contentHash = :hash AND jp.id <> :selfId
+              AND jp.status IN :statuses AND jp.createdAt >= :since
+            """)
+    boolean existsDuplicateContent(@Param("hash") String hash, @Param("selfId") Integer selfId,
+                                   @Param("statuses") java.util.Collection<JobPostStatus> statuses,
+                                   @Param("since") java.time.LocalDateTime since);
+
+    /** Hàng duyệt admin: lọc theo trạng thái, cũ nhất lên trước để xử lý theo thứ tự gửi. */
+    Page<JobPost> findByStatusOrderByUpdatedAtAsc(JobPostStatus status, Pageable pageable);
 }

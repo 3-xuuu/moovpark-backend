@@ -8,7 +8,6 @@ import com.moovpark.moovparkbackend.dto.request.JobPostRequests.CreateJobPostReq
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostSummary;
 import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
-import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import org.springframework.context.ApplicationEventPublisher;
 import com.moovpark.moovparkbackend.exceptions.*;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +22,7 @@ public class TalentCenterService {
     private final TalentParentRequestRepository requests;
     private final JobPostService jobs;
     private final DelegationGuard delegation;
-    private final FlexibleAddonService addons;
+    private final TalentPosterAccess posterAccess;
     private final ApplicationEventPublisher events;
 
     /** Một yêu cầu phụ huynh cho màn của trung tâm (DTO, không trả entity ra API). */
@@ -45,15 +44,16 @@ public class TalentCenterService {
     @Transactional(readOnly=true)
     public Page<Center> centers(String q, int page) {
         // Chỉ trung tâm còn add-on Talent: trung tâm không đăng tin được thì phụ huynh gửi yêu cầu tới đó là vô ích (B12).
+        // Tổ chức Talent Lite đang hoạt động cũng đăng tin được nên cũng hiện (TalentPosterAccess).
         var pageable = PageRequest.of(Math.max(0,page),20);
-        var entitled = addons.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK);
+        var entitled = posterAccess.publicPosterRootIds();
         if (entitled.isEmpty()) return Page.empty(pageable);
         return partners.findPublicTalentCenters(q.trim(), entitled, pageable).map(Center::of);
     }
     private Partner publicCenter(String slug) {
         return partners.findBySlug(slug).filter(p -> p.getType() == PartnerType.CENTER
                 && p.getParentId() == null && p.getStatus() == PartnerStatus.ACTIVATE
-                && addons.hasEntitlement(p.getId(), FlexibleAddonCode.TALENT_NETWORK))
+                && posterAccess.canRecruit(p))
                 .orElseThrow(() -> new ResourceNotFoundException("Center not found."));
     }
     @Transactional(readOnly=true)

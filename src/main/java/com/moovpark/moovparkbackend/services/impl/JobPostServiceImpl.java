@@ -12,7 +12,6 @@ import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
-import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
 import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.JobPostRepository;
@@ -20,9 +19,11 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.GoogleIndexingService;
 import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
-import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
+import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter;
+import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter.RiskFlag;
+import com.moovpark.moovparkbackend.services.talent.TalentPosterAccess;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import com.moovpark.moovparkbackend.utils.TalentTutoringCodes;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -58,7 +59,7 @@ public class JobPostServiceImpl implements JobPostService {
     private final PlanQuotaValidator quotaValidator;
     private final GoogleIndexingService googleIndexingService;
     private final DelegationGuard delegationGuard;
-    private final FlexibleAddonService flexibleAddonService;
+    private final TalentPosterAccess posterAccess;
     private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
@@ -133,6 +134,8 @@ public class JobPostServiceImpl implements JobPostService {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         guardRecruitmentFeature(partnerId);
         var jobPost = findOwnedJobPost(id, partnerId);
+        boolean lite = posterAccess.isLite(partnerId);
+        String contentBefore = riskRelevantContent(jobPost);
 
         if (request.jobCategoryId() != null) {
             assertCategoryExists(request.jobCategoryId());
@@ -158,7 +161,8 @@ public class JobPostServiceImpl implements JobPostService {
             // Bật "gấp" trên tin ĐANG PUBLISHED tính vào trần 5 ngay lập tức — tin
             // còn DRAFT thì tự do, trần chỉ áp dụng khi đang hiển thị công khai.
             boolean turningUrgentOn = request.urgent() && !jobPost.isUrgent();
-            if (turningUrgentOn && jobPost.getStatus() == JobPostStatus.PUBLISHED) {
+            // Lite không có gói MoovOS nên không có trần "gấp" theo gói; đẩy tin trả bằng Credits làm ở slice 1e.
+            if (turningUrgentOn && jobPost.getStatus() == JobPostStatus.PUBLISHED && !lite) {
                 quotaValidator.assertCanAdd(QuotaResource.JOB_POST_URGENT, partnerId);
             }
             jobPost.setUrgent(request.urgent());
@@ -185,6 +189,12 @@ public class JobPostServiceImpl implements JobPostService {
             throw new BusinessException("salaryMin must not be greater than salaryMax.");
         }
 
+        // Lite sửa nội dung tin đang chạy / đang chờ duyệt: duyệt lại, không thì sau khi được duyệt sửa chèn SĐT, phí cọc
+        // là lọt. Không tính lại hạn mức: tin này vốn đã chiếm một suất.
+        if (lite && jobPost.occupiesActiveSlot() && !contentBefore.equals(riskRelevantContent(jobPost))) {
+            reviewLite(jobPost, partnerRepository.findById(jobPost.getPartnerId()).orElseThrow());
+        }
+
         jobPostRepository.save(jobPost);
         return toDetail(jobPost);
     }
@@ -194,6 +204,11 @@ public class JobPostServiceImpl implements JobPostService {
     public void publishJobPost(Integer id, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         guardRecruitmentFeature(partnerId);
+        if (posterAccess.isLite(partnerId)) {
+            // Lite không có đường đăng thẳng: luôn qua luật gửi duyệt + hạn mức.
+            submitJobPost(id, partnerId);
+            return;
+        }
         var jobPost = findOwnedJobPost(id, partnerId);
         // Đã PUBLISHED rồi (vd bấm đăng 2 lần) thì bỏ qua check quota — tin này
         // đã nằm trong current usage, assertCanAdd sẽ tính nó 2 lần và tự chặn oan.
@@ -203,11 +218,91 @@ public class JobPostServiceImpl implements JobPostService {
                 quotaValidator.assertCanAdd(QuotaResource.JOB_POST_URGENT, partnerId);
             }
         }
+        // Tin MoovOS vẫn hiện ngay; bộ lọc chạy ngầm, cờ lưu lại để admin rà (TALENT_PLAN "Duyệt tin lai").
+        scanRisk(jobPost);
         jobPost.publish();
         jobPostRepository.save(jobPost);
         // Fire-and-forget (xem GoogleIndexingServiceImpl) — không chặn response
         // nếu Google API chậm/lỗi, và no-op an toàn nếu chưa cấu hình credentials.
         googleIndexingService.notifyUrlUpdated(talentBaseUrl + "/jobs/" + jobPost.getSlug());
+    }
+
+    @Override
+    @Transactional
+    public JobPostDetail submitJobPost(Integer id, Integer partnerId) {
+        // Khoá dòng tổ chức: hai lần gửi đồng thời không cùng lọt qua phép đếm hạn mức.
+        Partner org = partnerRepository.lockById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
+        if (!org.isTalentLite()) {
+            throw new BusinessException("Only Talent Lite organisations submit job posts for review. Use publish instead.");
+        }
+        var jobPost = findOwnedJobPost(id, partnerId);
+        // Bấm gửi 2 lần: tin đã chạy / đã chờ duyệt thì giữ nguyên, không đếm hạn mức lần nữa.
+        if (jobPost.occupiesActiveSlot()) return toDetail(jobPost);
+
+        long active = jobPostRepository.countByPartnerIdAndStatusIn(partnerId, ACTIVE_SLOT_STATUSES);
+        if (active >= LITE_FREE_ACTIVE_POSTS) {
+            chargeExtraLitePost(org, jobPost);
+        }
+        reviewLite(jobPost, org);
+        jobPostRepository.save(jobPost);
+        log.info("Lite JobPost submitted: id={}, partner={}, status={}", jobPost.getId(), partnerId, jobPost.getStatus());
+        return toDetail(jobPost);
+    }
+
+    /** Trạng thái chiếm một suất "tin đang chạy" của Lite (xem JobPost#occupiesActiveSlot). */
+    private static final List<JobPostStatus> ACTIVE_SLOT_STATUSES =
+            List.of(JobPostStatus.PUBLISHED, JobPostStatus.PENDING_REVIEW);
+
+    /** Bộ lọc so trùng mô tả với các tin đã gửi trong khoảng này. */
+    private static final int DUPLICATE_WINDOW_DAYS = 30;
+
+    /**
+     * Hook slice 1e (Credits): quá {@link #LITE_FREE_ACTIVE_POSTS} tin đang chạy thì tin thêm trả 50 Credits. Chưa có
+     * Credits nên hiện tại luôn từ chối với mã {@link #LITE_FREE_QUOTA_REACHED}.
+     */
+    private void chargeExtraLitePost(Partner org, JobPost jobPost) {
+        throw new BusinessException(LITE_FREE_QUOTA_REACHED,
+                "You already have " + LITE_FREE_ACTIVE_POSTS + " active job posts (published or in review). "
+                        + "Close one before submitting another.");
+    }
+
+    /**
+     * Luật duyệt Lite: quét rủi ro; đơn vị đã xác minh + tin sạch thì đăng ngay, còn lại vào hàng duyệt.
+     */
+    private void reviewLite(JobPost jobPost, Partner org) {
+        List<RiskFlag> flags = scanRisk(jobPost);
+        jobPost.submitForReview();
+        if (org.getVerifiedAt() != null && flags.isEmpty()) {
+            jobPost.publish();
+            googleIndexingService.notifyUrlUpdated(talentBaseUrl + "/jobs/" + jobPost.getSlug());
+        }
+    }
+
+    /** Chạy bộ lọc rủi ro, lưu cờ + content hash lên tin; trả danh sách cờ. */
+    private List<RiskFlag> scanRisk(JobPost jobPost) {
+        List<RiskFlag> flags = new ArrayList<>(JobPostRiskFilter.scan(new JobPostRiskFilter.Content(
+                jobPost.getTitle(), jobPost.getDescription(), jobPost.getRequirements(), jobPost.getBenefits(),
+                jobPost.getSalaryMin(), jobPost.getSalaryMax(), jobPost.getSalaryUnit(), jobPost.getSalaryCurrency())));
+        String hash = JobPostRiskFilter.contentHash(jobPost.getDescription());
+        jobPost.setContentHash(hash);
+        // Tin chưa lưu (id null) không xảy ra ở đây — luôn gọi trên tin đã có; -1 cho chắc khi so "id khác".
+        Integer selfId = jobPost.getId() == null ? -1 : jobPost.getId();
+        if (hash != null && jobPostRepository.existsDuplicateContent(hash, selfId,
+                List.of(JobPostStatus.PUBLISHED, JobPostStatus.PENDING_REVIEW, JobPostStatus.REJECTED),
+                LocalDateTime.now().minusDays(DUPLICATE_WINDOW_DAYS))) {
+            flags.add(JobPostRiskFilter.duplicateFlag());
+        }
+        jobPost.setRiskFlags(JobPostRiskFilter.toJson(flags));
+        return flags;
+    }
+
+    /** Các trường bộ lọc rủi ro đọc — đổi một trong số này trên tin Lite đang chạy thì phải duyệt lại. */
+    private static String riskRelevantContent(JobPost jp) {
+        return String.join("\n|\n", String.valueOf(jp.getTitle()), String.valueOf(jp.getDescription()),
+                String.valueOf(jp.getRequirements()), String.valueOf(jp.getBenefits()),
+                String.valueOf(jp.getSalaryMin()), String.valueOf(jp.getSalaryMax()),
+                String.valueOf(jp.getSalaryUnit()), String.valueOf(jp.getSalaryCurrency()));
     }
 
     @Override
@@ -284,7 +379,7 @@ public class JobPostServiceImpl implements JobPostService {
         if (filter.hasLocation()) TalentTutoringCodes.assertCoordinates(filter.latitude(), filter.longitude());
         Specification<JobPost> spec = publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency)
                 .and(tutoringSpec(filter))
-                .and(entitledPosterSpec(flexibleAddonService.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK)));
+                .and(entitledPosterSpec(posterAccess.publicPosterRootIds()));
         // Lọc theo vị trí thì xếp gần trước (tutoringSpec tự orderBy), trừ khi client gửi sort riêng.
         Pageable paging = filter.hasLocation() && !pageable.getSort().isSorted() ? pageable : withDefaultSort(pageable);
         Page<JobPost> page = jobPostRepository.findAll(spec, paging);
@@ -307,9 +402,9 @@ public class JobPostServiceImpl implements JobPostService {
         };
     }
 
-    /** Tin công khai chỉ hiện khi đơn vị đăng tin còn add-on Talent (xem entitledPosterSpec). */
+    /** Tin công khai chỉ hiện khi đơn vị đăng tin còn add-on Talent, hoặc là tổ chức Lite (xem entitledPosterSpec). */
     private boolean posterEntitled(JobPost jobPost) {
-        return flexibleAddonService.hasEntitlement(jobPost.getPartnerId(), FlexibleAddonCode.TALENT_NETWORK);
+        return posterAccess.canRecruit(jobPost.getPartnerId());
     }
 
     /** Bán kính mặc định và trần khi lọc theo vị trí, km. Trần để không biến lọc thành "cả nước". */
@@ -538,7 +633,7 @@ public class JobPostServiceImpl implements JobPostService {
                     // Partner bị xoá giữa lúc đếm và load (hiếm) — bỏ qua thay vì NPE.
                     if (p == null) return null;
                     // Add-on Talent hết hạn: tin đã ẩn khỏi trang công khai, logo cũng không hiện.
-                    if (!flexibleAddonService.hasEntitlement(p.getId(), FlexibleAddonCode.TALENT_NETWORK)) return null;
+                    if (!posterAccess.canRecruit(p)) return null;
                     return new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount());
                 })
                 .filter(java.util.Objects::nonNull)
@@ -549,9 +644,9 @@ public class JobPostServiceImpl implements JobPostService {
     //                    PRIVATE HELPERS
     // ══════════════════════════════════════════════════════════
 
-    /** Mirror TeacherManagementServiceImpl.guardRecruitmentFeature — cùng 1 gate. */
+    /** Mirror TeacherManagementServiceImpl.guardRecruitmentFeature — cùng 1 gate. Lite không cần add-on (TalentPosterAccess). */
     private void guardRecruitmentFeature(Integer partnerId) {
-        flexibleAddonService.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
+        posterAccess.assertCanRecruit(partnerId);
     }
 
     JobPost findOwnedJobPost(Integer id, Integer partnerId) {
@@ -596,7 +691,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getId(), jp.getTitle(), jp.getSlug(), jp.getJobCategoryId(), jp.getEmploymentType(),
                 jp.getStatus(), jp.isUrgent(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), applicationCount, newApplicationCount, jp.getViewCount(),
-                jp.getPublishedAt(), jp.getCreatedAt(), jp.getSalaryUnit());
+                jp.getPublishedAt(), jp.getCreatedAt(), jp.getSalaryUnit(), jp.getRejectionReason());
     }
 
     private JobPostDetail toDetail(JobPost jp) {
@@ -613,7 +708,8 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
                 jp.getLatitude(), jp.getLongitude(), jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()),
                 jp.getClassId(),
-                jp.getClassId() == null ? null : classRepository.findById(jp.getClassId()).map(c -> c.getClassName()).orElse(null));
+                jp.getClassId() == null ? null : classRepository.findById(jp.getClassId()).map(c -> c.getClassName()).orElse(null),
+                JobPostRiskFilter.fromJson(jp.getRiskFlags()), jp.getRejectionReason(), jp.getReviewedAt());
     }
 
     private PublicJobSummary toPublicSummary(JobPost jp, Partner center) {

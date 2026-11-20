@@ -32,7 +32,9 @@ public class JobPostResponses {
             Integer viewCount,
             LocalDateTime publishedAt,
             LocalDateTime createdAt,
-            SalaryUnit salaryUnit
+            SalaryUnit salaryUnit,
+            /** Lý do admin từ chối (status REJECTED), null nếu không có. */
+            String rejectionReason
     ) {}
 
     public record JobPostDetail(
@@ -73,7 +75,11 @@ public class JobPostResponses {
             List<String> scheduleSlots,
             /** Lớp tin tuyển cho; null = tin chung. */
             Integer classId,
-            String className
+            String className,
+            /** Cờ của bộ lọc rủi ro lúc gửi/đăng gần nhất; rỗng = sạch hoặc chưa quét. */
+            List<com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter.RiskFlag> riskFlags,
+            String rejectionReason,
+            LocalDateTime reviewedAt
     ) {}
 
     /** Public listing (talent.moovpark.com/jobs) — chỉ PUBLISHED, không lộ số liệu nội bộ. */
