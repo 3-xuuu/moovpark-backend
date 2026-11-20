@@ -14,7 +14,6 @@ import com.moovpark.moovparkbackend.models.enums.JobCategoryTrack;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
-import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
@@ -24,7 +23,6 @@ import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
 import com.moovpark.moovparkbackend.services.TalentHireAccountCreatedEvent;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.PayrollService;
-import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.talentwallet.TalentPlacementService;
 import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletGuard;
@@ -80,7 +78,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final PlanQuotaValidator quotaValidator;
     private final ApplicationEventPublisher eventPublisher;
     private final com.moovpark.moovparkbackend.services.DelegationGuard delegationGuard;
-    private final FlexibleAddonService flexibleAddonService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentPosterAccess posterAccess;
     private final TalentWalletGuard talentWalletGuard;
     private final TalentPlacementService talentPlacementService;
     private final com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy talentWalletPolicy;
@@ -112,7 +110,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found or not published."));
         // Add-on của trung tâm hết hạn: tin đã bị ẩn khỏi trang công khai (JobPostServiceImpl). Ai còn giữ link cũ thì nhận câu
         // báo dành cho ứng viên, không phải câu "mở Subscription để gia hạn" viết cho trung tâm (TALENT_PLAN B14).
-        if (!flexibleAddonService.hasEntitlement(jobPost.getPartnerId(), FlexibleAddonCode.TALENT_NETWORK)) {
+        if (!posterAccess.canRecruit(jobPost.getPartnerId())) {
             throw new BusinessException(JOB_CLOSED, "This job posting is no longer accepting applications.");
         }
 
@@ -168,6 +166,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     public Page<JobApplicationSummary> listApplications(Integer jobPostId, Integer partnerId, Pageable pageable) {
         JobPost jobPost = findOwnedJobPost(jobPostId, partnerId);
         Integer hiringRootId = rootOf(jobPost.getPartnerId());
+        boolean lite = posterAccess.isLite(jobPost.getPartnerId());
         Page<JobApplication> applications = jobApplicationRepository.findByJobPostIdOrderByCreatedAtDesc(jobPostId, pageable);
 
         var profileIds = applications.getContent().stream().map(JobApplication::getTalentProfileId).distinct().toList();
@@ -179,7 +178,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return applications.map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
             return toSummary(app, profile, profile != null && existingMemberOf(app, profile, hiringRootId), jobPost,
-                    certificates.getOrDefault(app.getTalentProfileId(), List.of()));
+                    certificates.getOrDefault(app.getTalentProfileId(), List.of()), lite);
         });
     }
 
@@ -191,12 +190,16 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .findAllById(applications.stream().map(JobApplication::getTalentProfileId).distinct().toList())
                 .stream().collect(java.util.stream.Collectors.toMap(TalentProfile::getId, p -> p));
         var certificates = certificatesOf(profilesById.keySet());
+        java.util.Set<Integer> litePartnerIds = partnerRepository.findAllById(jobsById.values().stream()
+                        .map(JobPost::getPartnerId).distinct().toList()).stream()
+                .filter(Partner::isTalentLite).map(Partner::getId).collect(java.util.stream.Collectors.toSet());
         return applications.stream().map(app -> {
             TalentProfile profile = profilesById.get(app.getTalentProfileId());
             JobPost jobPost = jobsById.get(app.getJobPostId());
             boolean existingMember = profile != null && jobPost != null
                     && existingMemberOf(app, profile, rootOf(jobPost.getPartnerId()));
-            return toSummary(app, profile, existingMember, jobPost, certificates.getOrDefault(app.getTalentProfileId(), List.of()));
+            boolean lite = jobPost != null && litePartnerIds.contains(jobPost.getPartnerId());
+            return toSummary(app, profile, existingMember, jobPost, certificates.getOrDefault(app.getTalentProfileId(), List.of()), lite);
         }).toList();
     }
 
@@ -406,6 +409,11 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                            StaffRole staffRoleOverride, boolean callerIsOwner, Integer classId,
                            java.math.BigDecimal teacherPayPerSession) {
         assertTalentWrite(partnerId);
+        if (posterAccess.isLite(partnerId)) {
+            // Lite không có danh sách giáo viên, xếp lớp, phí 5% hay ví: chỉ đánh dấu đã tuyển (markHiredLite).
+            throw new BusinessException("TALENT_LITE_USE_MARK_HIRED",
+                    "Talent Lite organisations mark applicants as hired without creating MoovOS accounts.");
+        }
         var jobPost = findOwnedJobPost(jobPostId, partnerId);
         Integer hiringPartnerId = jobPost.getPartnerId();
         // Gốc tenant luôn qua resolveTenantRootId: tin của chi nhánh vẫn trừ ví của trung tâm gốc.
@@ -602,7 +610,32 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     // ══════════════════════════════════════════════════════════
 
     private void assertTalentWrite(Integer partnerId) {
-        flexibleAddonService.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
+        posterAccess.assertCanRecruit(partnerId);
+    }
+
+    @Override
+    @Transactional
+    public void markHiredLite(Integer applicationId, Integer partnerId) {
+        if (!posterAccess.isLite(partnerId)) {
+            throw new BusinessException("Use the hire endpoint for MoovOS centers.");
+        }
+        Integer jobPostId = jobPostIdOf(applicationId);
+        findOwnedJobPost(jobPostId, partnerId);
+        var application = findApplication(jobPostId, applicationId);
+        // Lite: chỉ đổi trạng thái — không tạo tài khoản giáo viên, không xếp lớp, không phí 5%, không chạm ví.
+        application.moveTo(ApplicationStage.HIRED);
+        jobApplicationRepository.save(application);
+        // Cùng email báo ứng viên như khi kéo thẻ (JobApplicationEmailListener, AFTER_COMMIT).
+        eventPublisher.publishEvent(new JobApplicationStageChangedEvent(applicationId, ApplicationStage.HIRED));
+        log.info("Lite JobApplication marked hired: application={}, jobPost={}", applicationId, jobPostId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Integer jobPostIdOf(Integer applicationId) {
+        return jobApplicationRepository.findById(applicationId)
+                .map(JobApplication::getJobPostId)
+                .orElseThrow(() -> new ResourceNotFoundException("Application not found."));
     }
 
     private JobPost findOwnedJobPost(Integer jobPostId, Integer partnerId) {
@@ -798,9 +831,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     }
 
     private JobApplicationSummary toSummary(JobApplication app, TalentProfile profile, boolean existingMember, JobPost jobPost,
-                                            List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView> certificates) {
+                                            List<com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView> certificates,
+                                            boolean liteEmployer) {
         // SĐT/email chỉ hiện từ OFFER (xem ApplicationStage.revealsContact). CV vẫn hiện: trung tâm cần CV để sàng lọc.
-        boolean revealContact = app.getStage().revealsContact();
+        // Talent Lite: ứng viên tự ứng tuyển vào tin của tổ chức thì liên hệ hiện ngay từ NEW (TALENT_PLAN "Mở liên hệ",
+        // user chốt 2026-11-20) — Lite không thu phí 5% nên không có gì để né.
+        boolean revealContact = liteEmployer || app.getStage().revealsContact();
         return new JobApplicationSummary(
                 app.getId(), app.getTalentProfileId(), app.getStage(),
                 profile == null ? null : profile.getFullName(),

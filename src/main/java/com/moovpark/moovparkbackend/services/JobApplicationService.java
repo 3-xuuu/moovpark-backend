@@ -66,6 +66,15 @@ public interface JobApplicationService {
     void markViewed(Integer jobPostId, Integer applicationId, Integer partnerId);
 
     /**
+     * Talent Lite: chỉ đánh dấu HIRED — không tạo tài khoản, không xếp lớp, không phí 5%, không kiểm ví
+     * (docs/TALENT_PLAN.md Phase 1). Tổ chức MoovOS dùng {@link #hire}.
+     */
+    void markHiredLite(Integer applicationId, Integer partnerId);
+
+    /** Tin tuyển của một hồ sơ — cho các route theo id hồ sơ (khu nhà tuyển dụng Lite). 404 nếu không có. */
+    Integer jobPostIdOf(Integer applicationId);
+
+    /**
      * Xuất Excel danh sách hồ sơ ứng tuyển của 1 tin.
      *
      * @param applicationIds null/rỗng = xuất TOÀN BỘ hồ sơ của tin; có giá trị = chỉ
