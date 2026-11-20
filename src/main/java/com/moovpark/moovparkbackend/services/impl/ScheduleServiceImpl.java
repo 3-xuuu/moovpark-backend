@@ -472,6 +472,12 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByClass(Integer classId) {
+        return mapPublicBatch(scheduleRepository.findByClassId(classId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByComplex(
             Integer complexId, LocalDate from, LocalDate to) {
         List<Integer> allIds = new ArrayList<>();

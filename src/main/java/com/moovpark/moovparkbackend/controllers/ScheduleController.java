@@ -314,6 +314,9 @@ public class ScheduleController {
     @GetMapping("/api/schedules/by-class/{classId}")
     public ResponseEntity<?> getByClass(@PathVariable Integer classId,
                                         @AuthenticationPrincipal User user) {
+        // TC-J-267: contract is public for the class timetable; anonymous gets the
+        // PII-safe DTO, authenticated staff keep the full row they edit.
+        if (user == null) return ResponseEntity.ok(scheduleService.getPublicSchedulesByClass(classId));
         assertClassInScope(user, classId);
         return ResponseEntity.ok(scheduleService.getSchedulesByClass(classId));
     }

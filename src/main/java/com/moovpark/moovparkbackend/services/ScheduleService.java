@@ -50,6 +50,9 @@ public interface ScheduleService {
     List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByComplex(Integer complexId,
             LocalDate from, LocalDate to);
 
+    /** TC-J-267: PII-safe schedule for the public class timetable. */
+    List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByClass(Integer classId);
+
     List<ClassSchedule> getSchedulesByClass(Integer classId);
 
     List<ClassSchedule> getSchedulesByTeacher(Integer teacherId, LocalDate from, LocalDate to);
