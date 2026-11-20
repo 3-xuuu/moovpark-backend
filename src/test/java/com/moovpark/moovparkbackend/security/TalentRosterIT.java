@@ -789,4 +789,82 @@ class TalentRosterIT extends RoleAuditTestSupport {
         mockMvc.perform(get("/api/talent/employer/roster").header("Authorization", tutorBearer(tutor))).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/talent/employer/roster")).andExpect(status().isUnauthorized());
     }
+
+    // ───────────────────────────── thư báo cho trung tâm ─────────────────────────────
+
+    /** Các thư đã gửi tới email trung tâm (mỗi trung tâm trong test có email riêng nên không lẫn). */
+    private List<String> centreMails(Partner c, int expected) {
+        ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(5000).times(expected)).sendEmail(eq(c.getEmail()), subject.capture(), html.capture());
+        List<String> out = new java.util.ArrayList<>();
+        for (int i = 0; i < expected; i++) out.add(subject.getAllValues().get(i) + "\n" + html.getAllValues().get(i));
+        return out;
+    }
+
+    @Test
+    @DisplayName("Gia sư đồng ý rồi rút: trung tâm nhận đúng 2 thư vi+en, có tên do trung tâm gõ + link /employer/roster, không lộ email gia sư; dùng lại link không gửi thêm")
+    void centreNoticedOnConsentAndWithdraw() throws Exception {
+        Partner c = centre();
+        String email = newEmail();
+        int rosterId = managed(c, email, province()).get("id").asInt();
+        String token = tokenFor(rosterId, email);
+
+        consentPost(token, "accept").andExpect(status().isOk());
+        List<String> afterConsent = centreMails(c, 1);
+        assertThat(afterConsent.get(0)).contains("đồng ý").contains("agreed").contains("Trần Thị Bình").contains("/employer/roster")
+                .doesNotContain(email).doesNotContain(TUTOR_PHONE);
+
+        consentPost(token, "accept").andExpect(status().isOk()); // dùng lại link: không đổi gì, không thư mới
+        consentPost(token, "withdraw").andExpect(status().isOk());
+        List<String> all = centreMails(c, 2);
+        assertThat(all.get(1)).contains("rút").contains("withdrew").contains("/employer/roster").doesNotContain(email);
+        verify(emailService, org.mockito.Mockito.after(600).times(2)).sendEmail(eq(c.getEmail()), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Gia sư từ chối (kể cả hồ sơ đăng hộ bị xoá ngay): trung tâm vẫn nhận thư; trung tâm tự gỡ thì không có thư")
+    void centreNoticedOnDeclineButNotOnOwnRevoke() throws Exception {
+        Partner c = centre();
+        String email = newEmail();
+        int rosterId = managed(c, email, province()).get("id").asInt();
+        String token = tokenFor(rosterId, email);
+        consentPost(token, "decline").andExpect(status().isOk());
+        assertThat(rosterRepository.findById(rosterId)).isEmpty(); // dòng đã bị xoá cùng hồ sơ
+        List<String> mails = centreMails(c, 1);
+        assertThat(mails.get(0)).contains("từ chối").contains("declined").contains("Trần Thị Bình").doesNotContain(email);
+
+        // Đồng ý trong /me (không có token) cũng báo; trung tâm gỡ thì không tự gửi thư cho mình
+        TalentProfile tutor = selfTutor(true, province());
+        int mineId = invite(c, tutor.getEmail(), "An").get("id").asInt();
+        mockMvc.perform(post("/api/talent/me/roster/" + mineId + "/accept").header("Authorization", tutorBearer(tutor)))
+                .andExpect(status().isNoContent());
+        assertThat(centreMails(c, 2).get(1)).contains("An").contains("đồng ý");
+        mockMvc.perform(delete("/api/talent/employer/roster/" + mineId).header("Authorization", employerBearer(c)))
+                .andExpect(status().isNoContent());
+        verify(emailService, org.mockito.Mockito.after(600).times(2)).sendEmail(eq(c.getEmail()), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Feed slug sitemap: hồ sơ đăng hộ chỉ có khi đã CONSENTED; chờ đồng ý và đã rút thì không có")
+    void sitemapSlugsFollowRosterConsent() throws Exception {
+        Partner c = centre();
+        String email = newEmail();
+        int rosterId = managed(c, email, province()).get("id").asInt();
+        Integer pid = jdbc.queryForObject("select talent_profile_id from talent_roster where id = ?", Integer.class, rosterId);
+        String slug = slugOf(pid);
+        java.util.function.Supplier<String> feed = () -> {
+            try {
+                return mockMvc.perform(get("/api/public/talent/tutors/slugs")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        };
+        assertThat(feed.get()).doesNotContain(slug);
+        String token = tokenFor(rosterId, email);
+        consentPost(token, "accept").andExpect(status().isOk());
+        assertThat(feed.get()).contains(slug).doesNotContain(email);
+        consentPost(token, "withdraw").andExpect(status().isOk());
+        assertThat(feed.get()).doesNotContain(slug);
+    }
 }

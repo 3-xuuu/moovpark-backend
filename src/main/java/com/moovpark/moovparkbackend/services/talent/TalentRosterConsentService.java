@@ -195,16 +195,21 @@ public class TalentRosterConsentService {
         }
         log.info("Roster consent: roster={}, partner={}, profile={}", row.getId(), row.getPartnerId(), row.getTalentProfileId());
         events.publishEvent(new TalentRosterEvents.Consented(row.getId(), rawToken));
+        events.publishEvent(new TalentRosterEvents.Responded(row.getPartnerId(), row.getInvitedName(), TalentRosterEvents.Outcome.CONSENTED));
     }
 
     private void applyDecline(TalentRoster row) {
         if (row.getStatus() != TalentRosterStatus.INVITED) throw invalid();
+        var responded = new TalentRosterEvents.Responded(row.getPartnerId(), row.getInvitedName(), TalentRosterEvents.Outcome.DECLINED);
         end(row, TalentRosterStatus.DECLINED);
+        events.publishEvent(responded);
     }
 
     private void applyWithdraw(TalentRoster row) {
         if (row.getStatus() != TalentRosterStatus.CONSENTED) throw invalid();
+        var responded = new TalentRosterEvents.Responded(row.getPartnerId(), row.getInvitedName(), TalentRosterEvents.Outcome.WITHDRAWN);
         end(row, TalentRosterStatus.WITHDRAWN);
+        events.publishEvent(responded);
     }
 
     /**

@@ -91,6 +91,55 @@ public class TalentRosterEmailListener {
                 EmailLayout.wrap("Đã đồng ý / Confirmed", body));
     }
 
+    /**
+     * Báo TRUNG TÂM khi gia sư đồng ý / từ chối / rút. Thư tới email tài khoản trung tâm; chỉ có tên gia sư do chính trung tâm đã
+     * gõ (không có email / SĐT / tên hồ sơ của gia sư) và link tới /employer/roster. Mỗi chuyển trạng thái đúng một thư: đồng ý lại
+     * link cũ không phát sự kiện, từ chối cần dòng INVITED, rút cần dòng CONSENTED; số lần mời đã bị chặn bởi hạn mức mời và thời
+     * gian chờ sau từ chối.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void onResponded(TalentRosterEvents.Responded event) {
+        Partner org = partners.findById(event.partnerId()).orElse(null);
+        if (org == null || org.getEmail() == null || org.getEmail().isBlank()) {
+            log.warn("TalentRosterEmail: skip centre notice, no centre email partner={}", event.partnerId());
+            return;
+        }
+        String who = event.invitedName() == null || event.invitedName().isBlank() ? null : event.invitedName().trim();
+        String viVerb;
+        String enVerb;
+        String subject;
+        switch (event.outcome()) {
+            case CONSENTED -> {
+                viVerb = "đã đồng ý để trung tâm đăng hộ hồ sơ. Hồ sơ hiện công khai với dòng \"Đại diện bởi: " + org.getName() + "\".";
+                enVerb = "agreed to let your centre represent their profile. The profile is now public with \"Represented by: " + org.getName() + "\".";
+                subject = "Gia sư đã đồng ý đăng hộ / Tutor accepted";
+            }
+            case DECLINED -> {
+                viVerb = "đã từ chối lời mời đăng hộ. Hồ sơ không được đăng; bạn có thể mời lại sau một thời gian chờ.";
+                enVerb = "declined the representation invitation. Nothing is published; you may invite again after a waiting period.";
+                subject = "Gia sư đã từ chối đăng hộ / Tutor declined";
+            }
+            default -> {
+                viVerb = "đã rút khỏi danh sách đăng hộ của trung tâm. Hồ sơ đã ẩn khỏi trang công khai.";
+                enVerb = "withdrew from your centre's roster. The profile is now hidden from the public pages.";
+                subject = "Gia sư đã rút khỏi danh sách / Tutor withdrew";
+            }
+        }
+        String viWho = who == null ? "Một gia sư bạn đã mời" : "Gia sư <strong>" + esc(who) + "</strong>";
+        String enWho = who == null ? "A tutor you invited" : "Tutor <strong>" + esc(who) + "</strong>";
+        String link = talentUrl + "/employer/roster";
+        String body = EmailLayout.p(viWho + " " + esc(viVerb))
+                + EmailLayout.button(link, "Xem danh sách đăng hộ")
+                + EmailLayout.p(enWho + " " + esc(enVerb))
+                + EmailLayout.button(link, "View the roster")
+                + EmailLayout.small("MoovPark không gửi email hay số điện thoại của gia sư cho trung tâm. / "
+                        + "MoovPark never shares a tutor's email or phone with the centre.");
+        emailService.sendEmail(org.getEmail(), subject, EmailLayout.wrap("Cập nhật đăng hộ / Roster update", body));
+        log.info("TalentRosterEmail centre notice sent: partner={}, outcome={}", org.getId(), event.outcome());
+    }
+
     private String consentUrl(String rawToken) {
         return talentUrl + "/roster/consent/" + rawToken;
     }
