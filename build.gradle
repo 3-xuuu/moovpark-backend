@@ -29,6 +29,8 @@ dependencies {
     // WHY actuator: expose /actuator/health cho Docker HEALTHCHECK + CI smoke test.
     // Khong dung de monitor metric (chua co Prometheus) -> chi can health endpoint.
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // TC-I-09: scrapeable metrics for the ops health dashboard.
+    implementation 'io.micrometer:micrometer-registry-prometheus'
     // Flyway — DB migration. Spring Boot 3.4.x dung Flyway 10/11 (tach PostgreSQL vao module rieng).
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-database-postgresql'
