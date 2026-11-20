@@ -94,12 +94,14 @@ public class GcsFileServiceImpl implements FileService {
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Image file is required");
         }
-        if (file.getSize() > RAW_IMAGE_CEILING_BYTES) {
-            throw new BusinessException("File size exceeds limit of " + (RAW_IMAGE_CEILING_BYTES / 1024 / 1024) + "MB");
+        // TC-M-09: the endpoint's business cap applies to the original upload too.
+        if (file.getSize() > maxSizeBytes) {
+            throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
         }
         if (!ALLOWED_MEDIA_TYPES.contains(file.getContentType())) {
             throw new BusinessException("Only JPG, PNG, GIF, WebP, HEIC images and MP4, WebM videos are allowed");
         }
+        assertMagic(file, false);
         // WHY check size SAU resize: JPEG/PNG được resize+re-encode ở encodeImage —
         // 1 ảnh gốc 12MB (HEIC/JPEG chụp từ điện thoại) có thể resize xuống còn vài
         // trăm KB. Check trước resize (như code cũ) từ chối oan những ảnh này dù
@@ -123,12 +125,54 @@ public class GcsFileServiceImpl implements FileService {
         if (!ALLOWED_DOCUMENT_TYPES.contains(file.getContentType())) {
             throw new BusinessException("Only PDF, DOC, DOCX documents are allowed");
         }
+        assertMagic(file, true);
         try {
             return upload(file.getBytes(), folder, extOf(file.getOriginalFilename()), file.getContentType());
         } catch (IOException e) {
             log.error("GCS read bytes failed for folder [{}]: {}", folder, e.getMessage());
             throw new BusinessException("Document upload failed");
         }
+    }
+
+    /** TC-I-02/TC-M-09: declared MIME must match the first bytes, not the filename. */
+    private static void assertMagic(MultipartFile file, boolean document) {
+        String type = file.getContentType() == null ? "" : file.getContentType();
+        byte[] head = new byte[32];
+        int read;
+        try (var in = file.getInputStream()) {
+            read = in.read(head);
+        } catch (IOException e) {
+            throw new BusinessException("Cannot read uploaded file.");
+        }
+        if (read <= 0) throw new BusinessException("File is empty or null");
+        boolean ok = switch (type) {
+            case "image/jpeg" -> startsWith(head, read, 0xFF, 0xD8, 0xFF);
+            case "image/png" -> startsWith(head, read, 0x89, 0x50, 0x4E, 0x47);
+            case "image/gif" -> startsWith(head, read, 0x47, 0x49, 0x46, 0x38);
+            case "image/webp" -> startsWith(head, read, 0x52, 0x49, 0x46, 0x46) && ascii(head, read, "WEBP");
+            case "application/pdf" -> ascii(head, read, "%PDF");
+            case "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ->
+                    startsWith(head, read, 0x50, 0x4B, 0x03, 0x04);
+            case "application/msword" -> startsWith(head, read, 0xD0, 0xCF, 0x11, 0xE0);
+            default -> true;
+        };
+        if (!ok) throw new BusinessException("UPLOAD_CONTENT_REJECTED: file content does not match its declared type");
+    }
+
+    private static boolean startsWith(byte[] data, int length, int... sig) {
+        if (length < sig.length) return false;
+        for (int i = 0; i < sig.length; i++) if ((data[i] & 0xFF) != sig[i]) return false;
+        return true;
+    }
+
+    private static boolean ascii(byte[] data, int length, String needle) {
+        byte[] n = needle.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        outer:
+        for (int i = 0; i + n.length <= length; i++) {
+            for (int j = 0; j < n.length; j++) if (data[i + j] != n[j]) continue outer;
+            return true;
+        }
+        return false;
     }
 
     @Override
