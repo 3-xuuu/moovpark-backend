@@ -8,10 +8,22 @@ package com.moovpark.moovparkbackend.models.enums;
  *   <li>{@link #TOPUP} — nạp qua cổng thanh toán nền tảng (+). ref = {@code invoice_subscriptions.id}.</li>
  *   <li>{@link #FEE} — phí của một buổi gia sư Talent đã dạy (−). ref = buổi + placement.</li>
  *   <li>{@link #FEE_REVERSAL} — buổi đã tính phí rồi bị huỷ: trả đúng phí của buổi đó vào ví (+).</li>
+ *   <li>{@link #EXTRA_POST} / {@link #BOOST} / {@link #UNLOCK_CONTACT} — Talent Lite trả Credits theo hành động (−): tin thứ 4
+ *       trở đi, đẩy tin 7 ngày, mở liên hệ gia sư chủ động tìm.</li>
+ *   <li>{@link #EXPIRY} — Credits của một lô hết hạn 12 tháng (−), một dòng cho mỗi lô.</li>
  * </ul>
  */
 public enum TalentWalletEntryType {
     TOPUP,
     FEE,
-    FEE_REVERSAL
+    FEE_REVERSAL,
+    EXTRA_POST,
+    BOOST,
+    UNLOCK_CONTACT,
+    EXPIRY;
+
+    /** Các loại trừ Credits theo hành động của Lite — {@code TalentWalletService.charge} chỉ nhận những loại này. */
+    public boolean isLiteCharge() {
+        return this == EXTRA_POST || this == BOOST || this == UNLOCK_CONTACT;
+    }
 }

@@ -148,6 +148,7 @@ public class GlobalExceptionHandler {
         if (ex.getErrorCode() != null) {
             problemDetail.setProperty("errorCode", ex.getErrorCode());
         }
+        ex.getProperties().forEach(problemDetail::setProperty);
         return problemDetail;
     }
 

@@ -25,6 +25,11 @@ public interface TalentWalletLedgerRepository extends JpaRepository<TalentWallet
 
     boolean existsByInvoiceId(Integer invoiceId);
 
+    boolean existsByIdempotencyKey(String idempotencyKey);
+
+    /** Sổ phân trang cho nhà tuyển dụng, mới nhất trước. */
+    org.springframework.data.domain.Page<TalentWalletLedgerEntry> findByWalletIdOrderByIdDesc(Integer walletId, Pageable page);
+
     /** Trang đầu của sổ, mới nhất trước. */
     @Query("SELECT e FROM TalentWalletLedgerEntry e WHERE e.walletId = :walletId ORDER BY e.id DESC")
     List<TalentWalletLedgerEntry> firstPage(@Param("walletId") Integer walletId, Pageable page);

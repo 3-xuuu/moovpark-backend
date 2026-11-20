@@ -397,6 +397,16 @@ app:
     topup-max-usd-cents: ${APP_TALENT_WALLET_TOPUP_MAX_USD_CENTS:50000}
     low-balance-vnd: ${APP_TALENT_WALLET_LOW_BALANCE_VND:100000}
     low-balance-usd-cents: ${APP_TALENT_WALLET_LOW_BALANCE_USD_CENTS:500}
+    # Moov Credits (V176): VND 1 Credit = 1.000 d, USD 1 Credit = 5 cent. Gia Lite tinh bang Credits, nap Lite 200-10.000 Credits,
+    # Credits het han sau 12 thang ke tu ngay mua.
+    price-extra-post-credits: ${APP_TALENT_WALLET_PRICE_EXTRA_POST_CREDITS:50}
+    price-boost-7d-credits: ${APP_TALENT_WALLET_PRICE_BOOST_7D_CREDITS:100}
+    price-unlock-contact-credits: ${APP_TALENT_WALLET_PRICE_UNLOCK_CONTACT_CREDITS:20}
+    topup-min-credits: ${APP_TALENT_WALLET_TOPUP_MIN_CREDITS:200}
+    topup-max-credits: ${APP_TALENT_WALLET_TOPUP_MAX_CREDITS:10000}
+    credit-expiry-months: ${APP_TALENT_WALLET_CREDIT_EXPIRY_MONTHS:12}
+    refund-grace-days: ${APP_TALENT_WALLET_REFUND_GRACE_DAYS:30}
+    expiring-soon-days: ${APP_TALENT_WALLET_EXPIRING_SOON_DAYS:30}
 
   # Web chinh — dung dung link trong mail affiliate (link gioi thieu /r/CODE +
   # trang dang nhap /affiliate). Default prod vi mail chi gui that o prod;
@@ -620,6 +630,8 @@ app:
   # Base URL trang ứng viên — build link vào phòng phỏng vấn trong email.
   talent:
     url: ${TALENT_BASE_URL:https://talent.moovpark.com}
+    # Trang ví Credits của nhà tuyển dụng Lite: cổng thanh toán đưa người mua quay về đây (VNPAY, PayPal).
+    employer-wallet-url: ${TALENT_EMPLOYER_WALLET_URL:${app.talent.url}/employer/wallet}
 
   # Base URL app phụ huynh — build link kích hoạt tài khoản trong email (xem
   # ParentActivationEmailListener). Tài khoản tạo hộ (import Excel / convert lead)

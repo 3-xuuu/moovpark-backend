@@ -51,8 +51,77 @@ public class TalentWalletPolicy {
     @Value("${app.talent-wallet.low-balance-usd-cents:500}")
     private long lowBalanceUsdCents;
 
+    // ─── Giá Lite theo Credits (TALENT_PLAN "Giá Lite"); quy ra tiền thật bằng CreditConversion theo loại tiền của ví ───
+    @Value("${app.talent-wallet.price-extra-post-credits:50}")
+    private long priceExtraPostCredits;
+    @Value("${app.talent-wallet.price-boost-7d-credits:100}")
+    private long priceBoost7dCredits;
+    @Value("${app.talent-wallet.price-unlock-contact-credits:20}")
+    private long priceUnlockContactCredits;
+
+    /** Mức nạp của Lite tính bằng Credits (200–10.000 = 200.000–10.000.000 đ = 10–500 USD). */
+    @Value("${app.talent-wallet.topup-min-credits:200}")
+    private long topUpMinCredits;
+    @Value("${app.talent-wallet.topup-max-credits:10000}")
+    private long topUpMaxCredits;
+
+    /** Credits hết hạn sau ngần này tháng kể từ ngày mua. */
+    @Value("${app.talent-wallet.credit-expiry-months:12}")
+    private int creditExpiryMonths;
+
+    /** Hoàn tiền về lô đã hết hạn thì lô mới sống thêm ngần này ngày, để khoản hoàn không bốc hơi ngay ở lần quét kế. */
+    @Value("${app.talent-wallet.refund-grace-days:30}")
+    private int refundGraceDays;
+
+    /** "Sắp hết hạn" ở màn Lite: lô hết hạn trong ngần này ngày. */
+    @Value("${app.talent-wallet.expiring-soon-days:30}")
+    private int expiringSoonDays;
+
     public boolean isEnabled() {
         return enabled;
+    }
+
+    /**
+     * Cờ pháp lý cho MỌI khoản trừ trả phí của Lite (tin thêm, đẩy tin, mở liên hệ). Cờ tắt thì Lite chỉ có hạn mức miễn phí và
+     * trả đúng mã lỗi của ví đang tắt như lúc nạp.
+     */
+    public void assertSpendAllowed() {
+        if (!enabled) {
+            throw new BusinessException("TALENT_WALLET_LEGAL_HOLD",
+                    "Moov Credits are paused until the wallet terms are legally reviewed.");
+        }
+    }
+
+    public long priceExtraPostCredits() {
+        return priceExtraPostCredits;
+    }
+
+    public long priceBoost7dCredits() {
+        return priceBoost7dCredits;
+    }
+
+    public long priceUnlockContactCredits() {
+        return priceUnlockContactCredits;
+    }
+
+    public long minTopUpCredits() {
+        return topUpMinCredits;
+    }
+
+    public long maxTopUpCredits() {
+        return topUpMaxCredits;
+    }
+
+    public int creditExpiryMonths() {
+        return creditExpiryMonths;
+    }
+
+    public int refundGraceDays() {
+        return refundGraceDays;
+    }
+
+    public int expiringSoonDays() {
+        return expiringSoonDays;
     }
 
     public void assertTopUpAllowed() {
