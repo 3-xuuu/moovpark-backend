@@ -47,3 +47,6 @@ out/
 # JVM crash / compiler replay dumps (hs_err_pid*.log, replay_pid*.log) — rác chẩn đoán, không commit
 hs_err_pid*.log
 replay_pid*.log
+
+# runtime logs (logback-spring.xml)
+logs/
