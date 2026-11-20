@@ -103,7 +103,14 @@ public class AiServiceClient {
     }
 
     public void deleteKbDocument(Integer partnerId, String docId) {
-        call(rest.delete().uri("/api/kb/documents/{id}?partnerId={p}", docId, partnerId), "kb delete");
+        try {
+            call(rest.delete().uri("/api/kb/documents/{id}?partnerId={p}", docId, partnerId), "kb delete");
+        } catch (BusinessException e) {
+            // TC-J-284/J-085: DELETE is idempotent. A document already removed (or a
+            // global doc the caller cannot see) should be a no-op, not a 400.
+            if (String.valueOf(e.getMessage()).contains("404")) return;
+            throw e;
+        }
     }
 
     // ── Settings ────────────────────────────────────────────────────────
