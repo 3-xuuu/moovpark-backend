@@ -150,6 +150,18 @@ public class CrmTemplateRenderer {
                 unsubscribeUrl, senderIdentity, context, brand, null);
     }
 
+    /** TC-I-12: the public site serves /vi and /en; a root CTA must carry the mail locale. */
+    private static String localizeCta(String url, String locale) {
+        if (url == null || locale == null || locale.isBlank()) return url;
+        String lang = locale.trim().toLowerCase();
+        if (!lang.equals("vi") && !lang.equals("en")) return url;
+        String normalized = url.replaceAll("/+$", "");
+        if (normalized.equals("https://moovpark.com") || normalized.equals("https://www.moovpark.com")) {
+            return normalized + "/" + lang;
+        }
+        return url;
+    }
+
     private Rendered build(CrmTemplateLayout layout, String subject, String bodyMarkdown, String preheader, String heroUrl,
                            String heroAlt, String ctaLabel, String ctaUrl, String locale, CrmContact contact,
                            String unsubscribeUrl, String senderIdentity, Context context, CrmBrand brandOverride,
@@ -178,7 +190,7 @@ public class CrmTemplateRenderer {
         String htmlBody = layout == CrmTemplateLayout.NEWSLETTER && signer != null && signer.hasName()
                 ? body + layoutBuilder.signerBlock(brand, signer) : body;
         CrmEmailLayout.Parts parts = new CrmEmailLayout.Parts(renderedSubject, htmlBody, renderedPreheader, heroUrl, heroAlt,
-                renderedCta, ctaUrl, unsubscribeUrl, identity, senderName, locale, brand, signer);
+                renderedCta, localizeCta(ctaUrl, locale), unsubscribeUrl, identity, senderName, locale, brand, signer);
         if (blocks) {
             CrmBlockRenderer.Output out = blockRenderer.render(CrmBlocks.parse(blocksJson), parts, brand,
                     t -> substitute(t, raw, false, missing), h -> substitute(h, raw, true, missing));
