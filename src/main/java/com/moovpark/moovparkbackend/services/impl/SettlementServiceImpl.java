@@ -307,8 +307,10 @@ public class SettlementServiceImpl implements SettlementService {
         YearMonth ym = parsePeriod(period);
 
         // Chốt một kỳ CHƯA XẢY RA là chốt một bảng rỗng rồi tưởng đã đối soát xong.
-        if (ym.isAfter(YearMonth.now())) {
-            throw new BusinessException("Cannot close a future period: " + period);
+        // TC-M-24: the current month is still moving; only a fully elapsed month can close.
+        if (!ym.isBefore(YearMonth.now())) {
+            throw new BusinessException("SETTLEMENT_PERIOD_NOT_ENDED",
+                    "Only a fully elapsed month can be closed. Current/future period: " + period);
         }
         if (branchId == null) {
             throw new BusinessException("branchId is required");
@@ -375,6 +377,13 @@ public class SettlementServiceImpl implements SettlementService {
         if (row.getStatus() != BranchSettlementPeriod.Status.CLOSED) {
             throw new BusinessException("Only a CLOSED period can be marked as transferred (current: "
                     + row.getStatus() + ").");
+        }
+        if (proofUrl != null && !proofUrl.isBlank()) {
+            String trimmed = proofUrl.trim();
+            if (!trimmed.startsWith("https://") || trimmed.length() > 2000) {
+                throw new BusinessException("SETTLEMENT_PROOF_INVALID",
+                        "Settlement proof must be an https URL of at most 2000 characters.");
+            }
         }
         row.setStatus(BranchSettlementPeriod.Status.SETTLED);
         row.setSettledAt(LocalDateTime.now());
