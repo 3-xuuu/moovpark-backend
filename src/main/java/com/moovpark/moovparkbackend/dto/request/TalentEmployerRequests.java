@@ -36,6 +36,12 @@ public class TalentEmployerRequests {
             @Size(max = 2000) String note
     ) {}
 
+    /**
+     * Nâng cấp lên MoovOS. Không nhận mật khẩu: giống mọi tenant MoovOS mới, hệ thống tạo mật khẩu tạm và gửi qua email
+     * của tổ chức (không có mật khẩu nào đi qua Talent).
+     */
+    public record UpgradeRequest(@NotBlank @Size(max = 120) String ownerName) {}
+
     /** Nạp Moov Credits. Khoảng cho phép kiểm trong service (trả mã TALENT_WALLET_AMOUNT_OUT_OF_RANGE kèm min/max). */
     public record TopUpRequest(@NotNull Integer credits) {}
 

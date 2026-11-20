@@ -4,14 +4,17 @@ import com.moovpark.moovparkbackend.dto.request.JobPostRequests.CreateJobPostReq
 import com.moovpark.moovparkbackend.dto.request.JobPostRequests.UpdateJobPostRequest;
 import com.moovpark.moovparkbackend.dto.request.TalentEmployerRequests.MoveStageRequest;
 import com.moovpark.moovparkbackend.dto.request.TalentEmployerRequests.SubmitJobPostRequest;
+import com.moovpark.moovparkbackend.dto.request.TalentEmployerRequests.UpgradeRequest;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostDetail;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostSummary;
 import com.moovpark.moovparkbackend.dto.response.TalentEmployerResponses.EmployerProfile;
+import com.moovpark.moovparkbackend.dto.response.TalentEmployerResponses.UpgradeResult;
 import com.moovpark.moovparkbackend.security.TalentEmployerPrincipal;
 import com.moovpark.moovparkbackend.services.JobApplicationService;
 import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.talent.TalentEmployerService;
+import com.moovpark.moovparkbackend.services.talent.TalentEmployerUpgradeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -36,6 +39,7 @@ import org.springframework.web.bind.annotation.*;
 public class TalentEmployerController {
 
     private final TalentEmployerService employerService;
+    private final TalentEmployerUpgradeService upgradeService;
     private final JobPostService jobPostService;
     private final JobApplicationService jobApplicationService;
 
@@ -43,6 +47,15 @@ public class TalentEmployerController {
     @GetMapping("/me")
     public ResponseEntity<EmployerProfile> me(@AuthenticationPrincipal TalentEmployerPrincipal principal) {
         return ResponseEntity.ok(employerService.me(principal.partnerId()));
+    }
+
+    @Operation(summary = "Nâng cấp lên MoovOS giữ nguyên dữ liệu (cùng partner id). Gọi lại trả cùng kết quả",
+            description = "Tạo chủ sở hữu MoovOS bằng email của tổ chức, gói Trial chuẩn, gửi mật khẩu tạm qua email. "
+                    + "Lỗi TALENT_UPGRADE_EMAIL_IN_USE nếu email đã thuộc một tài khoản MoovOS.")
+    @PostMapping("/upgrade")
+    public ResponseEntity<UpgradeResult> upgrade(@Valid @RequestBody UpgradeRequest request,
+                                                 @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(upgradeService.upgrade(principal.partnerId(), request.ownerName()));
     }
 
     // ───────────────────────────── Tin tuyển ─────────────────────────────

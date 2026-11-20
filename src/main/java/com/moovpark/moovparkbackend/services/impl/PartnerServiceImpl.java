@@ -15,7 +15,9 @@ import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
+import com.moovpark.moovparkbackend.models.enums.TenantKind;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.services.TalentHireAccountCreatedEvent;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
@@ -198,6 +200,43 @@ public class PartnerServiceImpl implements PartnerService {
     @Transactional
     public RegistrationResult createPartnerAccount(RegisterRequest request) {
         return register(new RegisterWithFileRequest(request, null));
+    }
+
+    @Override
+    @Transactional
+    public RegistrationResult upgradeTalentLiteToCenter(Integer partnerId, String ownerName) {
+        Partner partner = partnerRepository.lockById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: #" + partnerId));
+        if (!partner.isTalentLite() || partner.getType() != PartnerType.CENTER) {
+            throw new BusinessException("Only Talent Lite organisations can be upgraded to MoovOS.");
+        }
+        String email = partner.getEmail();
+        // Cùng bộ phận tạo owner như register(): User CENTER + mật khẩu tạm. Thư đi sau commit (TalentHireAccountCreatedEvent).
+        NewUser owner = createUserSilently(ownerName, email, partner.getPhone(), UserRole.CENTER);
+
+        // Cùng gói với register() cho CENTER mới: Trial TRIAL_DURATION_DAYS ngày, quota chi nhánh 1.
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expiry = now.plusDays(TRIAL_DURATION_DAYS);
+        partner.setUserId(owner.user().getId());
+        partner.setTenantKind(TenantKind.MOOVOS);
+        partner.setPlanName(PlanType.TRIAL.getDisplayName());
+        partner.setIsTrial(true);
+        partner.setTrialStartDate(now);
+        partner.setTrialEndDate(expiry);
+        partner.setSubscriptionExpiry(expiry);
+        partner.setPartnerQuota(1);
+        partner.setSourceLang(LanguageResolver.fromCountry(partner.getCountry()));
+        partner.setTranslationLangs(TenantLanguageService.defaultLangsForNewTenant(
+                LanguageResolver.fromCountry(partner.getCountry())));
+        // Trial / gói giữa không kèm add-on TALENT_NETWORK: giữ luật Talent của Lite để tin đang chạy không mất (V178).
+        partner.setTalentLiteRules(true);
+        partner.setTalentUpgradedAt(now);
+        partnerRepository.save(partner);
+        createFirstBranch(partner);
+
+        eventPublisher.publishEvent(new TalentHireAccountCreatedEvent(email, email, owner.rawPassword(), UserRole.CENTER.name()));
+        log.info("Talent Lite upgraded to MoovOS: partner #{} (owner user #{})", partner.getId(), owner.user().getId());
+        return new RegistrationResult(owner.user().getId().toString(), partner.getId());
     }
 
     // ──────────────────── Hierarchy ────────────────────
@@ -1188,6 +1227,13 @@ public class PartnerServiceImpl implements PartnerService {
      * (AddPartner, CreateAcademic, CreateSales, CreateReception).
      */
     private User createUser(String fullName, String email, String phone, UserRole role) {
+        NewUser created = createUserSilently(fullName, email, phone, role);
+        emailService.sendNewAccountEmail(email, email, created.rawPassword(), role.name());
+        return created.user();
+    }
+
+    /** Như {@link #createUser} nhưng KHÔNG gửi thư: người gọi tự gửi sau commit (nâng cấp Lite chạy trong transaction có thể rollback). */
+    private NewUser createUserSilently(String fullName, String email, String phone, UserRole role) {
         String rawPassword = passwordGenerator.generate(12);
         User user = User.builder()
                 .username(email)
@@ -1199,10 +1245,10 @@ public class PartnerServiceImpl implements PartnerService {
                 .roles(Set.of(role))
                 .build();
         userRepository.save(user);
-
-        emailService.sendNewAccountEmail(email, email, rawPassword, role.name());
-        return user;
+        return new NewUser(user, rawPassword);
     }
+
+    private record NewUser(User user, String rawPassword) {}
 
     private PartnerType resolvePartnerType(String userType) {
         return switch (userType.trim().toLowerCase()) {

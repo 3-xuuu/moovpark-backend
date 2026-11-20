@@ -18,6 +18,14 @@ public interface PartnerService {
 
     RegistrationResult createPartnerAccount(RegisterRequest request);
 
+    /**
+     * Nâng một tổ chức Talent Lite lên tenant MoovOS, GIỮ NGUYÊN partner id (tin, hồ sơ, ví Credits không di chuyển): tạo chủ sở
+     * hữu (User CENTER, mật khẩu tạm gửi qua email sau commit), gắn {@code partners.user_id}, gói Trial chuẩn của trung tâm
+     * mới, chi nhánh đầu tiên, đổi {@code tenant_kind} sang MOOVOS. Giữ luật Talent của Lite tới khi có add-on (V178).
+     * Người gọi (TalentEmployerUpgradeService) đã kiểm tra email chưa thuộc User nào.
+     */
+    RegistrationResult upgradeTalentLiteToCenter(Integer partnerId, String ownerName);
+
     // --- Hierarchy ---
 
     SubPartnerCreated addSubPartner(AddPartnerRequest request, Integer parentPartnerId);

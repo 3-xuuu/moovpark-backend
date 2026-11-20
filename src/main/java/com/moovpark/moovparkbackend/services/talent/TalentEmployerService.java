@@ -25,6 +25,7 @@ import com.moovpark.moovparkbackend.utils.PhoneBlindIndex;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +58,10 @@ public class TalentEmployerService {
     private final PartnerRepository partners;
     private final JobPostRepository jobPosts;
     private final JwtService jwtService;
+    private final TalentPosterAccess posterAccess;
+
+    @Value("${app.admin.url:https://admin.moovpark.com}")
+    private String adminUrl;
 
     @Transactional(noRollbackFor = BusinessException.class)
     public AuthResult signup(SignupRequest request) {
@@ -117,7 +122,8 @@ public class TalentEmployerService {
                 .orElseThrow(() -> new BusinessException(EMPLOYER_NOT_FOUND,
                         "No Talent organisation is registered with this email. Sign up first."));
         Partner org = partners.findById(member.getPartnerId())
-                .filter(Partner::isTalentLite)
+                // Lite đã nâng cấp lên MoovOS vẫn đăng nhập /employer được (còn dòng talent_employer_members).
+                .filter(Partner::isTalentEmployerOrg)
                 .orElseThrow(() -> new BusinessException(EMPLOYER_NOT_FOUND,
                         "No Talent organisation is registered with this email. Sign up first."));
         if (org.getStatus() != PartnerStatus.ACTIVATE) {
@@ -130,14 +136,16 @@ public class TalentEmployerService {
     @Transactional(readOnly = true)
     public EmployerProfile me(Integer partnerId) {
         Partner org = partners.findById(partnerId)
-                .filter(Partner::isTalentLite)
+                .filter(Partner::isTalentEmployerOrg)
                 .orElseThrow(() -> new ResourceNotFoundException("Organisation not found."));
         long active = jobPosts.countByPartnerIdAndStatusIn(partnerId,
                 List.of(JobPostStatus.PUBLISHED, JobPostStatus.PENDING_REVIEW));
         return new EmployerProfile(org.getId(), org.getName(), org.getOrgType(), org.getEmail(), org.getPhone(),
                 org.getAddress(), org.getProvince(), org.getCountry(), org.getTaxCode(),
                 org.getVerifiedAt() != null, org.getVerifiedAt(),
-                new Quota(JobPostService.LITE_FREE_ACTIVE_POSTS, active));
+                new Quota(JobPostService.LITE_FREE_ACTIVE_POSTS, active),
+                org.getTalentUpgradedAt() != null, posterAccess.usesLiteRules(org),
+                org.getTalentUpgradedAt() != null ? TalentEmployerUpgradeService.adminLoginUrl(adminUrl) : null);
     }
 
     private String issueToken(String email, Partner org) {

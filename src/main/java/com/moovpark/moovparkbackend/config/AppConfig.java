@@ -258,7 +258,7 @@ public class AppConfig {
     /**
      * Resolve JWT nhà tuyển dụng Talent Lite (chain /api/talent/employer/**). Subject phải mang tiền tố
      * {@link com.moovpark.moovparkbackend.security.TalentEmployerPrincipal#SUBJECT_PREFIX}; email trần (token ứng viên)
-     * không bao giờ khớp. Partner phải là TALENT_LITE.
+     * không bao giờ khớp. Partner phải là Lite hoặc đã nâng cấp từ Lite (talentUpgradedAt).
      */
     @Bean
     public UserDetailsService talentEmployerUserDetailsService(
@@ -273,7 +273,7 @@ public class AppConfig {
             var member = memberRepository.findByEmail(email)
                     .orElseThrow(() -> new UsernameNotFoundException("Talent employer not found."));
             var partner = partnerRepository.findById(member.getPartnerId())
-                    .filter(com.moovpark.moovparkbackend.models.Partner::isTalentLite)
+                    .filter(com.moovpark.moovparkbackend.models.Partner::isTalentEmployerOrg)
                     .orElseThrow(() -> new UsernameNotFoundException("Talent employer not found."));
             return new com.moovpark.moovparkbackend.security.TalentEmployerPrincipal(subject, partner.getId(), email,
                     partner.getStatus() == com.moovpark.moovparkbackend.models.enums.PartnerStatus.ACTIVATE);

@@ -13,6 +13,16 @@ public class TalentEmployerResponses {
     /** freeActiveLimit: số tin đang chạy (PUBLISHED + PENDING_REVIEW) miễn phí; activeCount: số tin đang chiếm suất. */
     public record Quota(int freeActiveLimit, long activeCount) {}
 
+    /**
+     * Kết quả nâng cấp lên MoovOS. alreadyUpgraded = true khi gọi lại (không tạo gì thêm, không gửi thư thêm). ownerEmail là
+     * email đăng nhập MoovOS (cũng là email của tổ chức); adminLoginUrl là trang đăng nhập MoovOS.
+     */
+    public record UpgradeResult(Integer partnerId, boolean alreadyUpgraded, String ownerEmail, String adminLoginUrl) {}
+
+    /**
+     * upgraded = đã nâng cấp lên MoovOS (khi đó adminLoginUrl có giá trị). liteRules = vẫn áp luật Talent của Lite (chưa có
+     * add-on TALENT_NETWORK); hạn mức tin miễn phí chỉ có nghĩa khi liteRules = true.
+     */
     public record EmployerProfile(
             Integer partnerId,
             String orgName,
@@ -25,7 +35,10 @@ public class TalentEmployerResponses {
             String taxCode,
             boolean verified,
             LocalDateTime verifiedAt,
-            Quota quota
+            Quota quota,
+            boolean upgraded,
+            boolean liteRules,
+            String adminLoginUrl
     ) {}
 
     // ───────────────────────────── Ví Moov Credits (slice 1e) ─────────────────────────────
