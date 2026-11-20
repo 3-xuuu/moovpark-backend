@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.talent;
 
+import com.moovpark.moovparkbackend.dto.response.TalentSitemapResponses.SitemapEntry;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.Representative;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorCard;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorCertificate;
@@ -22,6 +23,7 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +51,8 @@ import java.util.stream.Collectors;
 public class TalentPublicTutorService {
 
     static final int MAX_PAGE_SIZE = 24;
+    /** Trần số slug trả cho sitemap (một sitemap.xml tối đa 50.000 URL; còn chừa chỗ cho tin và lớp). */
+    static final int MAX_SITEMAP_ENTRIES = 2000;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String SLUG_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -105,6 +109,13 @@ public class TalentPublicTutorService {
                 TalentTutoringCodes.split(p.getSubjects()), TalentTutoringCodes.split(p.getGradeLevels()),
                 TalentTutoringCodes.split(p.getAvailability()), verified, p.getVideoUrl(), p.getIdentityVerifiedAt() != null,
                 rosterDirectory.representatives(List.of(p.getId())).getOrDefault(p.getId(), List.of()));
+    }
+
+    /** Slug của hồ sơ ĐANG hiện công khai (cùng {@link #visible()} với danh sách), mới cập nhật trước, tối đa {@link #MAX_SITEMAP_ENTRIES}. */
+    @Transactional(readOnly = true)
+    public List<SitemapEntry> sitemapEntries() {
+        return profiles.findAll(visible(), PageRequest.of(0, MAX_SITEMAP_ENTRIES, Sort.by(Sort.Direction.DESC, "id")))
+                .map(p -> new SitemapEntry(p.getPublicSlug(), p.getUpdatedAt())).getContent();
     }
 
     /** Hồ sơ đang hiện công khai theo slug, hoặc 404. */

@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.response.TalentSitemapResponses.SitemapEntry;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorDetail;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorPage;
 import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
@@ -51,6 +52,13 @@ public class PublicTalentTutorController {
                                             @RequestParam(defaultValue = "12") @Min(1) @Max(24) int size) {
         throttle(http);
         return ResponseEntity.ok(service.search(subject, grade, province, online, slot, sort, page, size));
+    }
+
+    @Operation(summary = "Slug hồ sơ đang công khai cho sitemap.xml (tối đa 2000, chỉ slug + mốc cập nhật)")
+    @GetMapping("/slugs")
+    public ResponseEntity<List<SitemapEntry>> slugs(HttpServletRequest http) {
+        throttle(http);
+        return ResponseEntity.ok(service.sitemapEntries());
     }
 
     @Operation(summary = "Một hồ sơ gia sư công khai theo slug (404 nếu không công khai)")

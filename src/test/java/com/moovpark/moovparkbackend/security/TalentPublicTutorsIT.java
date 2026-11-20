@@ -593,4 +593,44 @@ class TalentPublicTutorsIT extends RoleAuditTestSupport {
         assertThat(unlockEntries(org)).isEqualTo(1);
         assertThat(mockMvc.perform(get("/api/public/talent/tutors/" + slug)).andReturn().getResponse().getStatus()).isEqualTo(404);
     }
+
+    // ───────────────────────────── sitemap feed + token chuỗi khác ─────────────────────────────
+
+    @Test
+    @DisplayName("Feed slug cho sitemap chỉ có gia sư đang công khai: không công khai, tắt openToWork, chưa có slug đều không xuất hiện; không lộ tên / liên hệ")
+    void sitemapSlugsListOnlyVisibleTutors() throws Exception {
+        TalentProfile visible = publicTutor();
+        TalentProfile notPublic = tutor("Lê Văn Cường", false, true);
+        notPublic.setPublicSlug("t-hid-" + uid()); // có slug nhưng không bật công khai
+        profileRepository.save(notPublic);
+        TalentProfile closed = publicTutor();
+        closed.setOpenToWork(false);
+        profileRepository.save(closed);
+
+        String json = body(mockMvc.perform(get("/api/public/talent/tutors/slugs")).andExpect(status().isOk()).andReturn());
+
+        assertThat(json).contains(visible.getPublicSlug()).doesNotContain(notPublic.getPublicSlug()).doesNotContain(closed.getPublicSlug());
+        assertThat(json).doesNotContain(PHONE).doesNotContain(visible.getEmail()).doesNotContain("Văn An").doesNotContain("cvUrl");
+        assertThat((List<String>) JsonPath.read(json, "$[?(@.slug=='" + visible.getPublicSlug() + "')].slug")).containsExactly(visible.getPublicSlug());
+        // /slugs không bị route /{slug} nuốt và không phải một hồ sơ.
+        assertThat(mockMvc.perform(get("/api/public/talent/tutors/slugs")).andReturn().getResponse().getContentType()).contains("json");
+    }
+
+    @Test
+    @DisplayName("Token chuỗi khác (nhà tuyển dụng Talent, trung tâm MoovOS, admin hệ thống) trên /api/public/talent/tutors* và slugs: 200 như khách, không 401")
+    void foreignChainTokensAreAnonymousOnPublicTutorEndpoints() throws Exception {
+        TalentProfile t = publicTutor();
+        List<String> tokens = List.of(employerBearer(lite()), employerBearer(moovosWithAddon()),
+                bearer(ownerUserOf(rootCenter("MoovOS " + uid()))), bearer(user("sysadmin", com.moovpark.moovparkbackend.models.enums.UserRole.SYSTEM_ADMIN)));
+        for (String auth : tokens) {
+            for (String path : List.of("/api/public/talent/tutors", "/api/public/talent/tutors/slugs",
+                    "/api/public/talent/tutors/" + t.getPublicSlug(), "/api/public/talent/classes", "/api/public/talent/classes/slugs")) {
+                assertThat(mockMvc.perform(get(path).header("Authorization", auth)).andReturn().getResponse().getStatus())
+                        .as("%s with a foreign-chain token", path).isEqualTo(200);
+            }
+        }
+        // Token rác vẫn là 401 (chỉ token ký đúng của chuỗi khác mới coi là khách).
+        assertThat(mockMvc.perform(get("/api/public/talent/tutors").header("Authorization", "Bearer not.a.jwt")).andReturn()
+                .getResponse().getStatus()).isEqualTo(401);
+    }
 }

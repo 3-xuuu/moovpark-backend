@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.OwnerView;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.PublicClass;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.PublicClassDetail;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.SubmitResult;
+import com.moovpark.moovparkbackend.dto.response.TalentSitemapResponses.SitemapEntry;
 import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
 import com.moovpark.moovparkbackend.models.enums.SalaryUnit;
 import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
@@ -28,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -64,6 +66,12 @@ public class PublicTalentClassController {
             @RequestParam(required = false) @Size(max = 10) String feeCurrency,
             @RequestParam(defaultValue = "0") @Min(0) @Max(10000) int page) {
         return classes.board(new Filters(subject, grade, province, district, online, feeMin, feeMax, feeUnit, feeCurrency), page);
+    }
+
+    @Operation(summary = "Slug lớp đang công khai cho sitemap.xml (tối đa 2000, chỉ slug + giờ đăng)")
+    @GetMapping("/slugs")
+    public List<SitemapEntry> slugs() {
+        return classes.sitemapEntries();
     }
 
     @GetMapping("/{ref}")

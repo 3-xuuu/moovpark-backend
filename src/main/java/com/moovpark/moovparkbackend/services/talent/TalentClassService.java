@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.TalentClassRequests.Submit;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.PublicClass;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.PublicClassDetail;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.SubmitResult;
+import com.moovpark.moovparkbackend.dto.response.TalentSitemapResponses.SitemapEntry;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -53,6 +54,8 @@ public class TalentClassService {
     static final int MAX_OPEN_CLASSES_PER_EMAIL = 3;
     static final int DUPLICATE_WINDOW_DAYS = 30;
     private static final int PAGE_SIZE = 20;
+    /** Trần số slug trả cho sitemap. */
+    static final int MAX_SITEMAP_ENTRIES = 2000;
     private static final SecureRandom RANDOM = new SecureRandom();
     static final Set<TalentClassStatus> OPEN_STATUSES = EnumSet.of(TalentClassStatus.PENDING_REVIEW, TalentClassStatus.PUBLISHED);
 
@@ -126,6 +129,13 @@ public class TalentClassService {
         Specification<TalentClass> spec = visible().and(filter(f));
         var pageable = PageRequest.of(Math.max(0, page), PAGE_SIZE, Sort.by(Sort.Direction.DESC, "publishedAt", "id"));
         return classes.findAll(spec, pageable).map(TalentClassService::toPublic);
+    }
+
+    /** Slug lớp ĐANG hiện công khai (cùng {@link #visible()} với bảng tin: PUBLISHED, công khai, chưa hết hạn), tối đa {@link #MAX_SITEMAP_ENTRIES}. */
+    @Transactional(readOnly = true)
+    public List<SitemapEntry> sitemapEntries() {
+        var pageable = PageRequest.of(0, MAX_SITEMAP_ENTRIES, Sort.by(Sort.Direction.DESC, "publishedAt", "id"));
+        return classes.findAll(visible(), pageable).map(c -> new SitemapEntry(c.getSlug(), c.getPublishedAt())).getContent();
     }
 
     /** {@code ref} là slug hoặc id số. Lớp không hiện công khai (chờ duyệt, đã đầy, hết hạn...) → 404. */
