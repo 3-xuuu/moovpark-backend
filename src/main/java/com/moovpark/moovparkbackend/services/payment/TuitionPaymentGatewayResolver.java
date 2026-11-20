@@ -111,11 +111,15 @@ public class TuitionPaymentGatewayResolver {
     public Resolved resolveForWebhook(Integer partnerId) {
         return toResolved(providerRepository.findByPartnerId(partnerId)
                 .or(() -> resolveParentId(partnerId).flatMap(providerRepository::findByPartnerId))
-                .orElseThrow(() -> new BusinessException("The center has not connected any tuition payment gateway.")));
+                .orElseThrow(() -> new BusinessException("The center has not connected any tuition payment gateway.")), true);
     }
 
     private Resolved toResolved(PartnerPaymentProvider config) {
-        if (!"ACTIVE".equalsIgnoreCase(config.getStatus())) {
+        return toResolved(config, false);
+    }
+
+    private Resolved toResolved(PartnerPaymentProvider config, boolean allowDisconnected) {
+        if (!allowDisconnected && !"ACTIVE".equalsIgnoreCase(config.getStatus())) {
             throw new BusinessException(TuitionPaymentGateway.ERROR_GATEWAY_UNAVAILABLE,
                     "The tuition payment gateway is temporarily suspended.");
         }

@@ -89,9 +89,11 @@ public class TuitionReconciliationJob {
             // (cùng cách tra credential với webhook). Đơn tạo trước V7 chưa có cột này thì
             // dùng lại luật lúc tạo link (resolveFor). Center đổi vendor → credential mới
             // không tra được đơn cũ, vendor trả "không tìm thấy" → INVALID → giữ nguyên, an toàn.
+            // TC-E-12: a disconnected gateway keeps credentials for in-flight intents;
+            // reconciliation must use the webhook/verification path, not the new-link path.
             var resolved = intent.getGatewayPartnerId() != null
                     ? gatewayResolver.resolveForWebhook(intent.getGatewayPartnerId())
-                    : gatewayResolver.resolveFor(intent.getPartnerId());
+                    : gatewayResolver.resolveForWebhook(intent.getPartnerId());
             PaymentVerification v = resolved.gateway()
                     .queryPaymentLink(orderCode, intent.getPaymentLinkId(), intent.getCreatedAt(),
                             resolved.credentials());

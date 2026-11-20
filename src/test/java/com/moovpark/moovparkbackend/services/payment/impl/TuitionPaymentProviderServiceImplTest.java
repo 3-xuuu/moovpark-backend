@@ -139,10 +139,18 @@ class TuitionPaymentProviderServiceImplTest {
     }
 
     @Test
-    void delete_removesRowByPartnerId() {
+    void delete_keepsCredentialsButMarksProviderDisconnected() {
+        var config = new com.moovpark.moovparkbackend.models.PartnerPaymentProvider();
+        config.setPartnerId(7);
+        config.setStatus("ACTIVE");
+        when(repository.findByPartnerId(7)).thenReturn(Optional.of(config));
+        when(repository.save(config)).thenReturn(config);
+
         service.delete(7);
 
-        verify(repository).deleteByPartnerId(7);
+        assertThat(config.getStatus()).isEqualTo("DISCONNECTED");
+        verify(repository).save(config);
+        verify(repository, never()).deleteByPartnerId(7);
     }
 
     /**

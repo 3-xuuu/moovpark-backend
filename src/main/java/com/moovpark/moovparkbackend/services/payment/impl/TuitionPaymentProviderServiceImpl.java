@@ -143,8 +143,13 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
     @Override
     @Transactional
     public void delete(Integer partnerId) {
-        repository.deleteByPartnerId(partnerId);
-        log.info("Tuition payment provider removed: partnerId={}", partnerId);
+        // TC-E-12: keep encrypted credentials while old payment intents may still be
+        // verified by webhook; new links are blocked because the status is no longer ACTIVE.
+        repository.findByPartnerId(partnerId).ifPresent(config -> {
+            config.setStatus("DISCONNECTED");
+            repository.save(config);
+        });
+        log.info("Tuition payment provider disconnected: partnerId={}", partnerId);
     }
 
     private String encryptSensitiveFields(Map<String, String> secrets) {
