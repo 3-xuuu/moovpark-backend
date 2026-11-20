@@ -24,6 +24,9 @@ import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter;
 import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter.RiskFlag;
 import com.moovpark.moovparkbackend.services.talent.TalentPosterAccess;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService;
+import com.moovpark.moovparkbackend.models.enums.TalentWalletEntryType;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import com.moovpark.moovparkbackend.utils.TalentTutoringCodes;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -61,6 +64,8 @@ public class JobPostServiceImpl implements JobPostService {
     private final DelegationGuard delegationGuard;
     private final TalentPosterAccess posterAccess;
     private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
+    private final TalentWalletService walletService;
+    private final TalentWalletPolicy walletPolicy;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -227,9 +232,17 @@ public class JobPostServiceImpl implements JobPostService {
         googleIndexingService.notifyUrlUpdated(talentBaseUrl + "/jobs/" + jobPost.getSlug());
     }
 
+    // Có @Transactional riêng (không dùng default method của interface): default method gọi trên proxy sẽ chạy trên target thô,
+    // bỏ qua transaction của overload ba tham số.
     @Override
     @Transactional
     public JobPostDetail submitJobPost(Integer id, Integer partnerId) {
+        return submitJobPost(id, partnerId, false);
+    }
+
+    @Override
+    @Transactional
+    public JobPostDetail submitJobPost(Integer id, Integer partnerId, boolean confirmCharge) {
         // Khoá dòng tổ chức: hai lần gửi đồng thời không cùng lọt qua phép đếm hạn mức.
         Partner org = partnerRepository.lockById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
@@ -242,7 +255,7 @@ public class JobPostServiceImpl implements JobPostService {
 
         long active = jobPostRepository.countByPartnerIdAndStatusIn(partnerId, ACTIVE_SLOT_STATUSES);
         if (active >= LITE_FREE_ACTIVE_POSTS) {
-            chargeExtraLitePost(org, jobPost);
+            chargeExtraLitePost(org, jobPost, confirmCharge);
         }
         reviewLite(jobPost, org);
         jobPostRepository.save(jobPost);
@@ -257,14 +270,62 @@ public class JobPostServiceImpl implements JobPostService {
     /** Bộ lọc so trùng mô tả với các tin đã gửi trong khoảng này. */
     private static final int DUPLICATE_WINDOW_DAYS = 30;
 
+    /** Khoá idempotency của khoản trả cho tin thêm: mỗi tin chỉ trả một lần, sửa / gửi lại không trả nữa. */
+    private static String extraPostKey(JobPost jobPost) {
+        return "extra-post:" + jobPost.getId();
+    }
+
     /**
-     * Hook slice 1e (Credits): quá {@link #LITE_FREE_ACTIVE_POSTS} tin đang chạy thì tin thêm trả 50 Credits. Chưa có
-     * Credits nên hiện tại luôn từ chối với mã {@link #LITE_FREE_QUOTA_REACHED}.
+     * Quá {@link #LITE_FREE_ACTIVE_POSTS} tin đang chạy thì tin thêm trả {@code 50 Credits}, một lần cho mỗi tin.
+     *
+     * <ul>
+     *   <li>Tin đã trả rồi (đóng / bị từ chối / sửa rồi gửi lại): đi tiếp, không trừ, không hỏi lại. Tin đã đóng cũng KHÔNG được hoàn.</li>
+     *   <li>Ví tắt (cờ pháp lý): giữ nguyên {@link #LITE_FREE_QUOTA_REACHED}, Lite chỉ có suất miễn phí.</li>
+     *   <li>Chưa {@code confirmCharge}: {@link #LITE_EXTRA_POST_CONFIRM} kèm giá, để client hỏi người dùng rồi gửi lại.</li>
+     *   <li>Đã xác nhận: trừ ví; thiếu Credits thì {@code TALENT_WALLET_INSUFFICIENT}. Trừ chung transaction với việc gửi tin nên
+     *       gửi lỗi thì khoản trừ cũng rollback.</li>
+     * </ul>
      */
-    private void chargeExtraLitePost(Partner org, JobPost jobPost) {
-        throw new BusinessException(LITE_FREE_QUOTA_REACHED,
-                "You already have " + LITE_FREE_ACTIVE_POSTS + " active job posts (published or in review). "
-                        + "Close one before submitting another.");
+    private void chargeExtraLitePost(Partner org, JobPost jobPost, boolean confirmCharge) {
+        String key = extraPostKey(jobPost);
+        if (walletService.isCharged(key)) return;
+        if (!walletPolicy.isEnabled()) {
+            throw new BusinessException(LITE_FREE_QUOTA_REACHED,
+                    "You already have " + LITE_FREE_ACTIVE_POSTS + " active job posts (published or in review). "
+                            + "Close one before submitting another.");
+        }
+        long price = walletPolicy.priceExtraPostCredits();
+        if (!confirmCharge) {
+            throw new BusinessException(LITE_EXTRA_POST_CONFIRM,
+                    "You already have " + LITE_FREE_ACTIVE_POSTS + " active job posts. Submitting another costs " + price
+                            + " Moov Credits; confirm to continue.", Map.of("credits", price));
+        }
+        walletService.charge(org.getId(), TalentWalletEntryType.EXTRA_POST, price, key);
+    }
+
+    @Override
+    @Transactional
+    public JobPostDetail boostJobPost(Integer id, Integer partnerId) {
+        // Cùng thứ tự khoá với submitJobPost (tổ chức rồi ví) để hai thao tác song song không khoá chéo nhau.
+        Partner org = partnerRepository.lockById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
+        if (!org.isTalentLite()) {
+            throw new BusinessException("Only Talent Lite organisations boost job posts with Moov Credits.");
+        }
+        var jobPost = findOwnedJobPost(id, partnerId);
+        if (jobPost.getStatus() != JobPostStatus.PUBLISHED) {
+            throw new BusinessException(BOOST_NOT_PUBLISHED, "Only published job posts can be boosted.");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        // Một khoản trả cho mỗi tin mỗi ngày: bấm hai lần (double-click, client thử lại) không trừ hai lần, cũng không cộng hai lần.
+        // Đẩy lại ở ngày khác khi đang đẩy dở thì trả thêm và cộng nối 7 ngày.
+        String key = "boost:" + jobPost.getId() + ":" + now.toLocalDate();
+        if (walletService.isCharged(key)) return toDetail(jobPost);
+        walletService.charge(partnerId, TalentWalletEntryType.BOOST, walletPolicy.priceBoost7dCredits(), key);
+        jobPost.boostFor(BOOST_DAYS, now);
+        jobPostRepository.save(jobPost);
+        log.info("JobPost boosted: id={}, partner={}, until={}", jobPost.getId(), partnerId, jobPost.getFeaturedUntil());
+        return toDetail(jobPost);
     }
 
     /**
@@ -380,8 +441,11 @@ public class JobPostServiceImpl implements JobPostService {
         Specification<JobPost> spec = publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency)
                 .and(tutoringSpec(filter))
                 .and(entitledPosterSpec(posterAccess.publicPosterRootIds()));
-        // Lọc theo vị trí thì xếp gần trước (tutoringSpec tự orderBy), trừ khi client gửi sort riêng.
-        Pageable paging = filter.hasLocation() && !pageable.getSort().isSorted() ? pageable : withDefaultSort(pageable);
+        // Client gửi sort riêng thì theo sort đó. Không thì tin đang đẩy xếp đầu: lọc theo vị trí thì tutoringSpec orderBy
+        // (đẩy trước, rồi gần nhất), còn lại thì boostedFirstSpec orderBy (đẩy trước, gấp trước, mới nhất trước).
+        boolean userSorted = pageable.getSort().isSorted();
+        if (!filter.hasLocation() && !userSorted) spec = spec.and(boostedFirstSpec());
+        Pageable paging = userSorted ? pageable : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
         Page<JobPost> page = jobPostRepository.findAll(spec, paging);
 
         Map<Integer, Partner> centers = loadCenters(page.getContent());
@@ -433,7 +497,7 @@ public class JobPostServiceImpl implements JobPostService {
                         cb.and(cb.isNotNull(root.get("latitude")), cb.le(distance, (double) radius))));
                 // Count query của Spring Data bỏ orderBy, nên chỉ áp ở query lấy dữ liệu.
                 if (query.getResultType() != Long.class && query.getResultType() != long.class) {
-                    query.orderBy(cb.asc(cb.coalesce(distance, Double.MAX_VALUE)), cb.desc(root.get("publishedAt")));
+                    query.orderBy(boostRank(cb, root), cb.asc(cb.coalesce(distance, Double.MAX_VALUE)), cb.desc(root.get("publishedAt")));
                 }
             }
             return cb.and(predicates.toArray(new Predicate[0]));
@@ -532,12 +596,27 @@ public class JobPostServiceImpl implements JobPostService {
         };
     }
 
-    /** Tin mới đăng lên trước — trước đây do ORDER BY trong @Query lo, giờ query đã bỏ. */
-    /** Tin "Hot" nổi lên trước (spec Phần 4.1: card "Việc làm gấp" ưu tiên hiển thị), rồi mới tới mới nhất. */
-    private Pageable withDefaultSort(Pageable pageable) {
-        if (pageable.getSort().isSorted()) return pageable;
-        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
-                Sort.by(Sort.Direction.DESC, "urgent").and(Sort.by(Sort.Direction.DESC, "publishedAt")));
+    /**
+     * Thứ tự mặc định của danh sách công khai: tin đang đẩy (featuredUntil > bây giờ) trước, rồi tin "Hot" (spec Phần 4.1: card
+     * "Việc làm gấp" ưu tiên hiển thị), rồi mới đăng nhất. WHY orderBy trong Specification chứ không phải Sort của Pageable: Sort chỉ
+     * sắp theo thuộc tính, không biểu diễn được "featuredUntil > now". Count query của Spring Data bỏ orderBy nên chỉ áp ở query
+     * lấy dữ liệu.
+     */
+    private static Specification<JobPost> boostedFirstSpec() {
+        return (root, query, cb) -> {
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                query.orderBy(boostRank(cb, root), cb.desc(root.get("urgent")), cb.desc(root.get("publishedAt")));
+            }
+            return cb.conjunction();
+        };
+    }
+
+    /** 1 nếu tin đang được đẩy, 0 nếu không; xếp giảm dần để tin đẩy lên đầu. */
+    private static jakarta.persistence.criteria.Order boostRank(CriteriaBuilder cb, jakarta.persistence.criteria.Root<JobPost> root) {
+        Expression<Integer> boosted = cb.<Integer>selectCase()
+                .when(cb.greaterThan(root.<LocalDateTime>get("featuredUntil"), LocalDateTime.now()), 1)
+                .otherwise(0);
+        return cb.desc(boosted);
     }
 
     private static boolean hasText(String s) {
@@ -691,7 +770,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getId(), jp.getTitle(), jp.getSlug(), jp.getJobCategoryId(), jp.getEmploymentType(),
                 jp.getStatus(), jp.isUrgent(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), applicationCount, newApplicationCount, jp.getViewCount(),
-                jp.getPublishedAt(), jp.getCreatedAt(), jp.getSalaryUnit(), jp.getRejectionReason());
+                jp.getPublishedAt(), jp.getCreatedAt(), jp.getSalaryUnit(), jp.getRejectionReason(), jp.getFeaturedUntil());
     }
 
     private JobPostDetail toDetail(JobPost jp) {
@@ -709,7 +788,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getLatitude(), jp.getLongitude(), jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()),
                 jp.getClassId(),
                 jp.getClassId() == null ? null : classRepository.findById(jp.getClassId()).map(c -> c.getClassName()).orElse(null),
-                JobPostRiskFilter.fromJson(jp.getRiskFlags()), jp.getRejectionReason(), jp.getReviewedAt());
+                JobPostRiskFilter.fromJson(jp.getRiskFlags()), jp.getRejectionReason(), jp.getReviewedAt(), jp.getFeaturedUntil());
     }
 
     private PublicJobSummary toPublicSummary(JobPost jp, Partner center) {

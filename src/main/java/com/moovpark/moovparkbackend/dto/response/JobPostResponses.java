@@ -34,7 +34,9 @@ public class JobPostResponses {
             LocalDateTime createdAt,
             SalaryUnit salaryUnit,
             /** Lý do admin từ chối (status REJECTED), null nếu không có. */
-            String rejectionReason
+            String rejectionReason,
+            /** Hạn đẩy tin (V176); null hoặc đã qua = không đẩy. Dashboard hiện "đang đẩy đến". */
+            LocalDateTime featuredUntil
     ) {}
 
     public record JobPostDetail(
@@ -79,7 +81,9 @@ public class JobPostResponses {
             /** Cờ của bộ lọc rủi ro lúc gửi/đăng gần nhất; rỗng = sạch hoặc chưa quét. */
             List<com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter.RiskFlag> riskFlags,
             String rejectionReason,
-            LocalDateTime reviewedAt
+            LocalDateTime reviewedAt,
+            /** Hạn đẩy tin; null hoặc đã qua = không đẩy. */
+            LocalDateTime featuredUntil
     ) {}
 
     /** Public listing (talent.moovpark.com/jobs) — chỉ PUBLISHED, không lộ số liệu nội bộ. */

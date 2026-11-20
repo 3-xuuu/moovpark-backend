@@ -20,6 +20,15 @@ public interface JobPostService {
     /** Mã lỗi khi Lite gửi tin thứ 4 trong lúc đã đủ suất miễn phí. */
     String LITE_FREE_QUOTA_REACHED = "TALENT_LITE_FREE_QUOTA_REACHED";
 
+    /** Lite gửi tin thứ 4 trở đi khi ví đang bật: cần {@code confirmCharge:true} để trả Credits. */
+    String LITE_EXTRA_POST_CONFIRM = "TALENT_LITE_EXTRA_POST_CONFIRM";
+
+    /** Chỉ tin PUBLISHED mới đẩy được. */
+    String BOOST_NOT_PUBLISHED = "TALENT_BOOST_NOT_PUBLISHED";
+
+    /** Số ngày một lần đẩy tin kéo dài. */
+    int BOOST_DAYS = 7;
+
     // ──── Partner admin (center/complex quản tin của mình) ────
 
     JobPostSummary createJobPost(CreateJobPostRequest request, Integer partnerId);
@@ -33,6 +42,18 @@ public interface JobPostService {
      * PENDING_REVIEW — hoặc PUBLISHED ngay nếu tổ chức đã xác minh và tin không bị gắn cờ.
      */
     JobPostDetail submitJobPost(Integer id, Integer partnerId);
+
+    /**
+     * Như trên; {@code confirmCharge} = nhà tuyển dụng đã đồng ý trả {@code 50 Credits} cho tin thứ 4 trở đi. Không xác nhận thì
+     * {@code TALENT_LITE_EXTRA_POST_CONFIRM}; ví tắt (cờ pháp lý) thì vẫn {@code TALENT_LITE_FREE_QUOTA_REACHED}.
+     */
+    JobPostDetail submitJobPost(Integer id, Integer partnerId, boolean confirmCharge);
+
+    /**
+     * Talent Lite đẩy tin 7 ngày (100 Credits): tin PUBLISHED được xếp lên đầu danh sách công khai tới {@code featuredUntil}; đang
+     * đẩy dở thì cộng nối. Trả Credits một lần cho mỗi ngày (gọi lại cùng ngày không trừ thêm).
+     */
+    JobPostDetail boostJobPost(Integer id, Integer partnerId);
 
     void closeJobPost(Integer id, Integer partnerId);
 

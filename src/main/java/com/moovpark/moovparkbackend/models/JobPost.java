@@ -166,6 +166,10 @@ public class JobPost extends BaseEntity {
     @Builder.Default
     private boolean urgent = false;
 
+    /** Đẩy tin (V176): còn hiệu lực khi lớn hơn bây giờ thì tin được xếp lên đầu danh sách công khai. */
+    @Column(name = "featured_until")
+    private LocalDateTime featuredUntil;
+
     // ──────────────────────── Duyệt tin (V175) ────────────────────────
 
     /** JSON [{"code","reason"}] do JobPostRiskFilter ghi lúc gửi duyệt / đăng tin; null = chưa quét. */
@@ -219,6 +223,17 @@ public class JobPost extends BaseEntity {
     /** Đang chiếm một suất "tin đang chạy" của hạn mức Lite: đang hiện công khai hoặc đang chờ duyệt. */
     public boolean occupiesActiveSlot() {
         return status == JobPostStatus.PUBLISHED || status == JobPostStatus.PENDING_REVIEW;
+    }
+
+    /** Đang được đẩy tin tại {@code now}. */
+    public boolean isBoostedAt(LocalDateTime now) {
+        return featuredUntil != null && featuredUntil.isAfter(now);
+    }
+
+    /** Đẩy tin {@code days} ngày: đang đẩy dở thì cộng nối vào hạn cũ, không thì tính từ {@code now}. */
+    public void boostFor(int days, LocalDateTime now) {
+        LocalDateTime from = isBoostedAt(now) ? featuredUntil : now;
+        this.featuredUntil = from.plusDays(days);
     }
 
     public void close() {
