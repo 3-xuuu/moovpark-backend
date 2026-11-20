@@ -56,7 +56,7 @@ public class JobPostRejectedEmailListener {
                 ? talentUrl + "/employer/jobs/" + jobPost.getId()
                 : adminUrl + "/recruitment";
         String body = EmailLayout.p("Tin tuyển dụng <strong>" + esc(jobPost.getTitle())
-                        + "</strong> của bạn chưa được duyệt đăng trên MoovPark Talent.")
+                        + "</strong> của bạn chưa được duyệt đăng trên Moov Network.")
                 + EmailLayout.table("Lý do", esc(jobPost.getRejectionReason()))
                 + EmailLayout.p("Bạn có thể sửa tin theo lý do trên rồi gửi duyệt lại.")
                 + EmailLayout.button(editUrl, "Sửa tin")
