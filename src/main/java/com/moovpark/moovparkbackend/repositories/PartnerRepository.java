@@ -133,6 +133,26 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
      */
     List<Partner> findByType(PartnerType type);
 
+    // ──────────────────── Talent Lite (V174) ────────────────────
+
+    /** Id các tổ chức Lite đang hoạt động — được hiện tin trên talent mà không cần add-on (TalentPosterAccess). */
+    @Query("select p.id from Partner p where p.tenantKind = com.moovpark.moovparkbackend.models.enums.TenantKind.TALENT_LITE"
+            + " and p.status = com.moovpark.moovparkbackend.models.enums.PartnerStatus.ACTIVATE")
+    List<Integer> findActiveTalentLiteIds();
+
+    @Query("select count(p) > 0 from Partner p where p.tenantKind = com.moovpark.moovparkbackend.models.enums.TenantKind.TALENT_LITE"
+            + " and p.taxCode = :taxCode")
+    boolean existsTalentLiteByTaxCode(@Param("taxCode") String taxCode);
+
+    @Query("select count(p) > 0 from Partner p where p.tenantKind = com.moovpark.moovparkbackend.models.enums.TenantKind.TALENT_LITE"
+            + " and p.litePhoneHash = :phoneHash")
+    boolean existsTalentLiteByPhoneHash(@Param("phoneHash") String phoneHash);
+
+    /** Khoá dòng partner để đếm hạn mức tin Lite không bị hai lần gửi đồng thời cùng lọt. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Partner p where p.id = :id")
+    Optional<Partner> lockById(@Param("id") Integer id);
+
     /** Phân trang theo nhóm loại — CRM email đồng bộ trung tâm theo lô, không nạp cả bảng vào bộ nhớ. */
     org.springframework.data.domain.Page<Partner> findByTypeIn(java.util.Collection<PartnerType> types,
                                                                org.springframework.data.domain.Pageable pageable);

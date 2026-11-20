@@ -94,6 +94,8 @@ public class PublicWebsitePolicy {
     public boolean isPublicSiteOpen(Partner partner) {
         if (partner == null) return false;
         if (!TENANT_ROOT_TYPES.contains(partner.getType())) return false;
+        // Talent Lite không có website MoovOS (slug chỉ dùng cho trang trung tâm trên talent).
+        if (partner.isTalentLite()) return false;
         if (partner.isTrialPlan()) return false;
         return isActive(partner);
     }
@@ -107,7 +109,7 @@ public class PublicWebsitePolicy {
     public Partner requireTenantRoot(String slug) {
         Partner partner = partnerRepository.findBySlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + slug));
-        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+        if (!TENANT_ROOT_TYPES.contains(partner.getType()) || partner.isTalentLite()) {
             throw new ResourceNotFoundException("Tenant not found: " + slug);
         }
         return partner;

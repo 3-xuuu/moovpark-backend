@@ -870,6 +870,8 @@ public class PartnerServiceImpl implements PartnerService {
     public List<CenterSystemSummary> getSystemCenters() {
         List<Partner> centers = partnerRepository.findAll().stream()
                 .filter(p -> p.getType() == PartnerType.CENTER)
+                // Tổ chức Talent Lite không dùng MoovOS: không hiện trong danh sách trung tâm của admin hệ thống.
+                .filter(p -> !p.isTalentLite())
                 .toList();
         Map<Integer, Long> childCounts = childCounts(centers);
         return centers.stream()

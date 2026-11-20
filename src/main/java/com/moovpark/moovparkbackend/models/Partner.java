@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.OperatedBy;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.TalentOrgType;
+import com.moovpark.moovparkbackend.models.enums.TenantKind;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
@@ -228,6 +230,31 @@ public class Partner extends BaseEntity {
     @Enumerated(EnumType.STRING)
     private PartnerStatus status;
 
+    // --- Talent Lite (docs/TALENT_PLAN.md Phase 1, V174) ---
+
+    /** MOOVOS cho mọi tenant cũ; TALENT_LITE = tổ chức chỉ dùng talent.moovpark.com, không có MoovOS. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tenant_kind", nullable = false, length = 20)
+    @Builder.Default
+    private TenantKind tenantKind = TenantKind.MOOVOS;
+
+    /** Loại tổ chức Lite (trung tâm, trường, hệ thống đào tạo, trung tâm gia sư); null với MOOVOS. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "org_type", length = 20)
+    private TalentOrgType orgType;
+
+    /** Mã số thuế (tuỳ chọn) — một MST chỉ mở được một tài khoản Lite. */
+    @Column(name = "tax_code", length = 20)
+    private String taxCode;
+
+    /** Đã xác minh GPKD (null = chưa). Tin sạch của đơn vị đã xác minh được đăng thẳng, không qua hàng duyệt. */
+    @Column(name = "verified_at")
+    private LocalDateTime verifiedAt;
+
+    /** HMAC SĐT chuẩn hoá, chỉ điền cho Lite — chặn trùng SĐT giữa các tài khoản Lite (cột phone mã hoá IV ngẫu nhiên). */
+    @Column(name = "lite_phone_hash", length = 64)
+    private String litePhoneHash;
+
     @Column(name = "country", length = 10)
     private String country;
 
@@ -443,6 +470,12 @@ public class Partner extends BaseEntity {
     @Transient
     public Integer resolveCenterId() {
         return (isCenter() || isComplex()) ? getId() : parentId;
+    }
+
+    /** Tổ chức Talent Lite (không dùng MoovOS) — xem {@link TenantKind#TALENT_LITE}. */
+    @Transient
+    public boolean isTalentLite() {
+        return tenantKind == TenantKind.TALENT_LITE;
     }
 
     /**
