@@ -335,13 +335,37 @@ public class PartnerController {
         return ResponseEntity.ok(staffService.toggleStatus(staffId, partnerId, user));
     }
 
+    /**
+     * TC-J-194: return a flat DTO instead of the JPA entity. Serializing the entity
+     * triggered lazy-loading 500s (student/parent/class/partner graphs).
+     */
+    public record RegistrationRequestSummary(
+            Integer id, Integer studentId, String studentName, Integer classId, String className,
+            Integer parentId, String parentName, Integer partnerId, String status,
+            java.time.LocalDateTime requestedAt, java.time.LocalDateTime paidAt,
+            java.time.LocalDateTime confirmedAt, java.time.LocalDateTime processedAt,
+            java.time.LocalDateTime holdExpiresAt, String note, String rejectedReason) {}
+
     @Operation(summary = "Get registration requests for partner")
     @GetMapping("/{partnerId}/registration-requests")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
-    public ResponseEntity<?> getRegistrations(@PathVariable Integer partnerId,
-                                              @AuthenticationPrincipal User user) {
+    public ResponseEntity<List<RegistrationRequestSummary>> getRegistrations(@PathVariable Integer partnerId,
+                                                                             @AuthenticationPrincipal User user) {
         requireInScope(user, partnerId);
-        return ResponseEntity.ok(registrationService.getByPartner(partnerId));
+        return ResponseEntity.ok(registrationService.getByPartner(partnerId).stream()
+                .map(r -> new RegistrationRequestSummary(
+                        r.getId(),
+                        r.getStudentId(),
+                        r.getStudent() == null ? null : r.getStudent().getFullName(),
+                        r.getClassId(),
+                        r.getClassEntity() == null ? null : r.getClassEntity().getClassName(),
+                        r.getParentId(),
+                        r.getParent() == null ? null : r.getParent().getFullName(),
+                        r.getPartnerId(),
+                        r.getStatus() == null ? null : r.getStatus().name(),
+                        r.getRequestedAt(), r.getPaidAt(), r.getConfirmedAt(), r.getProcessedAt(),
+                        r.getHoldExpiresAt(), r.getNote(), r.getRejectedReason()))
+                .toList());
     }
 
     @Operation(summary = "Approve a registration request")
