@@ -435,7 +435,8 @@ public class StatisticsServiceImpl implements StatisticsService {
                 // 1. Counts theo 3 tier domain: COMPLEX > CENTER > PARTNER
                 //   WHY: SYSTEM_ADMIN dashboard phai phan anh ca 3 tier — truoc V20260519
                 //   chi co Centers + Partners, an mat tier Complex.
-                List<Partner> allPartners = partnerRepository.findAll();
+                // Talent Lite khong phai khach MoovOS: khong tinh vao tong trung tam / doi tac cua dashboard (TALENT_PLAN Phase 1).
+                List<Partner> allPartners = partnerRepository.findAll().stream().filter(p -> !p.isTalentLite()).toList();
                 long totalComplexes = allPartners.stream().filter(p -> p.getType() == PartnerType.COMPLEX).count();
                 long activeComplexes = allPartners.stream()
                                 .filter(p -> p.getType() == PartnerType.COMPLEX && p.getStatus() == PartnerStatus.ACTIVATE)

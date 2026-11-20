@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenue
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.TenantKind;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
@@ -80,5 +81,13 @@ class StatisticsRevenueCurrencyTest {
         var result = service.getSystemOverviewStats();
         assertThat(result.systemRevenue()).hasSize(1);
         assertThat(result.systemRevenue().get(0).currencyCode()).isEqualTo("VND");
+    }
+    /** Talent Lite orgs are Partner rows (type CENTER) but must not inflate the System Admin center counts. */
+    @Test void overviewExcludesTalentLiteOrgs() {
+        var moovos = Partner.builder().id(1).type(PartnerType.CENTER).build();
+        var lite = Partner.builder().id(2).type(PartnerType.CENTER).tenantKind(TenantKind.TALENT_LITE).build();
+        when(partnerRepository.findAll()).thenReturn(List.of(moovos, lite));
+        when(platformFeeCalculator.computeAll(any(), any())).thenReturn(List.of());
+        assertThat(service.getSystemOverviewStats().totalCenters()).isEqualTo(1);
     }
 }
