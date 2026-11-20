@@ -35,4 +35,10 @@ public class TalentEmployerRequests {
             @NotNull com.moovpark.moovparkbackend.models.enums.ApplicationStage stage,
             @Size(max = 2000) String note
     ) {}
+
+    /** Nạp Moov Credits. Khoảng cho phép kiểm trong service (trả mã TALENT_WALLET_AMOUNT_OUT_OF_RANGE kèm min/max). */
+    public record TopUpRequest(@NotNull Integer credits) {}
+
+    /** Gửi tin; confirmCharge = đồng ý trả Credits cho tin thứ 4 trở đi. */
+    public record SubmitJobPostRequest(Boolean confirmCharge) {}
 }

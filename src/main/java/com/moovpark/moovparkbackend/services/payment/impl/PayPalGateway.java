@@ -230,8 +230,9 @@ public class PayPalGateway implements PaymentGateway, TransactionQueryable {
         experience.put("brand_name", "MoovPark");
         experience.put("shipping_preference", "NO_SHIPPING");
         experience.put("user_action", "PAY_NOW");
-        experience.put("return_url", withProviderTag(returnUrl));
-        experience.put("cancel_url", withProviderTag(cancelUrl));
+        // URL quay về riêng của site khác MoovOS (Talent Lite) ưu tiên hơn URL cấu hình.
+        experience.put("return_url", withProviderTag(notBlank(req.returnUrl()) ? req.returnUrl() : returnUrl));
+        experience.put("cancel_url", withProviderTag(notBlank(req.cancelUrl()) ? req.cancelUrl() : cancelUrl));
 
         Map<String, Object> body = Map.of(
                 "intent", "CAPTURE",

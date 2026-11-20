@@ -20,6 +20,9 @@ import java.util.Map;
  * @param locale        Ngôn ngữ hiển thị trên gateway ("vn"/"en"); null → default
  * @param metadata      Key-value gắn kèm đơn (Stripe: lưu vào Session metadata để webhook lấy lại;
  *                      VNPAY: ignore vì spec không hỗ trợ custom field). Null hoặc empty đều OK.
+ * @param returnUrl     Tuỳ chọn: trang đích sau khi thanh toán xong, thay cho URL cấu hình sẵn (VNPAY, PayPal). Dùng khi người
+ *                      mua đến từ site khác MoovOS, vd nhà tuyển dụng Talent Lite quay về talent.moovpark.com. Null = dùng cấu hình.
+ * @param cancelUrl     Tuỳ chọn: trang đích khi khách huỷ (PayPal). Null = dùng cấu hình.
  */
 @Builder
 public record PaymentInitRequest(
@@ -29,5 +32,7 @@ public record PaymentInitRequest(
         String description,
         String clientIp,
         String locale,
-        Map<String, String> metadata
+        Map<String, String> metadata,
+        String returnUrl,
+        String cancelUrl
 ) {}

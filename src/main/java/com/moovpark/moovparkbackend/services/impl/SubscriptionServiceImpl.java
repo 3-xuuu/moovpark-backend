@@ -829,7 +829,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 || (partner.getType() != PartnerType.CENTER && partner.getType() != PartnerType.COMPLEX)) {
             throw new BusinessException("Only the root Center or Complex can top up the Center Credit Wallet.");
         }
-        flexibleAddonService.assertEntitled(partner.getId(), FlexibleAddonCode.TALENT_NETWORK);
+        // Talent Lite không có add-on TALENT_NETWORK (không dùng MoovOS) nhưng vẫn nạp Credits để trả phí theo hành động.
+        if (!partner.isTalentLite()) {
+            flexibleAddonService.assertEntitled(partner.getId(), FlexibleAddonCode.TALENT_NETWORK);
+        }
 
         // Loại tiền của ví chốt từ lúc tạo ví; đơn nạp luôn cùng loại để không phải quy đổi trong ví.
         String currency = talentWalletService.currencyOf(partner.getId());

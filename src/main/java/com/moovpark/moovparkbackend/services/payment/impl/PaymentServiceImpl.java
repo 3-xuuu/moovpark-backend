@@ -224,6 +224,15 @@ public class PaymentServiceImpl implements PaymentService {
     public CheckoutResult initTalentWalletCheckout(Integer partnerId, long amount,
                                                    com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoiceInfo,
                                                    BigDecimal quotedFxRate, String clientIp) {
+        return initTalentWalletCheckout(partnerId, amount, invoiceInfo, quotedFxRate, clientIp, null);
+    }
+
+    @Override
+    @Transactional
+    public CheckoutResult initTalentWalletCheckout(Integer partnerId, long amount,
+                                                   com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoiceInfo,
+                                                   BigDecimal quotedFxRate, String clientIp,
+                                                   com.moovpark.moovparkbackend.services.payment.dto.CheckoutReturnTarget returnTarget) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
         String orderId = generateOrderId("TWL", partnerId);
@@ -240,7 +249,7 @@ public class PaymentServiceImpl implements PaymentService {
         }
         prep = prepareForGateway(gateway, prep, quotedFxRate);
         invoiceRepository.save(prep.invoice());
-        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner, returnTarget));
         persistProviderOrderRef(prep, initResult);
         auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
         log.info("Talent wallet checkout initialized: orderId={}, provider={}, amount={} {}",
@@ -576,6 +585,11 @@ public class PaymentServiceImpl implements PaymentService {
      *    partner ngoài VN.
      */
     private PaymentInitRequest buildGatewayRequest(CheckoutPreparation prep, String clientIp, Partner partner) {
+        return buildGatewayRequest(prep, clientIp, partner, null);
+    }
+
+    private PaymentInitRequest buildGatewayRequest(CheckoutPreparation prep, String clientIp, Partner partner,
+                                                   com.moovpark.moovparkbackend.services.payment.dto.CheckoutReturnTarget returnTarget) {
         boolean isVn = partner != null && "VN".equalsIgnoreCase(partner.getCountry());
         return PaymentInitRequest.builder()
                 .orderId(prep.invoice().getOrderId())
@@ -585,6 +599,8 @@ public class PaymentServiceImpl implements PaymentService {
                 .clientIp(clientIp)
                 .locale(isVn ? "vn" : "en")
                 .metadata(prep.metadata())
+                .returnUrl(returnTarget == null ? null : returnTarget.returnUrl())
+                .cancelUrl(returnTarget == null ? null : returnTarget.cancelUrl())
                 .build();
     }
 

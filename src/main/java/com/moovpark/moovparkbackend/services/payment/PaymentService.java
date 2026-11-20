@@ -82,6 +82,12 @@ public interface PaymentService {
                                             com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoiceInfo,
                                             BigDecimal quotedFxRate, String clientIp);
 
+    /** Như trên nhưng quay về {@code returnTarget} thay vì URL MoovOS đã cấu hình (null = như cũ). */
+    CheckoutResult initTalentWalletCheckout(Integer partnerId, long amount,
+                                            com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo invoiceInfo,
+                                            BigDecimal quotedFxRate, String clientIp,
+                                            com.moovpark.moovparkbackend.services.payment.dto.CheckoutReturnTarget returnTarget);
+
     /**
      * Xử lý callback/IPN từ gateway.
      *

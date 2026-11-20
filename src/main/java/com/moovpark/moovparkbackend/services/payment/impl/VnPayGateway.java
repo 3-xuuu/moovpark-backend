@@ -136,7 +136,8 @@ public class VnPayGateway implements PaymentGateway, TransactionQueryable {
         params.put("vnp_OrderInfo", safeDescription(req));
         params.put("vnp_OrderType", "other");
         params.put("vnp_Locale", req.locale() != null ? req.locale() : "vn");
-        params.put("vnp_ReturnUrl", returnUrl);
+        // Người mua từ site khác MoovOS (Talent Lite) có URL quay về riêng; không có thì dùng URL cấu hình.
+        params.put("vnp_ReturnUrl", req.returnUrl() != null && !req.returnUrl().isBlank() ? req.returnUrl() : returnUrl);
         params.put("vnp_IpAddr", normalizeIp(req.clientIp()));
         params.put("vnp_CreateDate", createDate);
         params.put("vnp_ExpireDate", expireDate);

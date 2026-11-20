@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.enums.TalentOrgType;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /** Response DTOs cho khu nhà tuyển dụng Talent Lite (/api/talent/employer/**). */
@@ -26,4 +27,27 @@ public class TalentEmployerResponses {
             LocalDateTime verifiedAt,
             Quota quota
     ) {}
+
+    // ───────────────────────────── Ví Moov Credits (slice 1e) ─────────────────────────────
+
+    /** Credits sắp hết hạn: tổng các lô hết hạn trong 30 ngày tới và hạn gần nhất. */
+    public record ExpiringSoon(BigDecimal credits, LocalDateTime expiresAt) {}
+
+    /** Giá Lite tính bằng Credits. */
+    public record WalletPrices(long extraPost, long boost7d, long unlockContact) {}
+
+    public record TopUpRange(long minCredits, long maxCredits) {}
+
+    /** enabled = cờ pháp lý APP_TALENT_WALLET_ENABLED; tắt thì Lite chỉ có hạn mức miễn phí. */
+    public record WalletView(boolean enabled, BigDecimal creditsBalance, ExpiringSoon expiringSoon, WalletPrices prices,
+                             TopUpRange topUp) {}
+
+    /**
+     * type: TOPUP | CHARGE | REFUND | EXPIRY. reason: loại dòng sổ chi tiết (TOPUP, FEE, FEE_REVERSAL, EXTRA_POST, BOOST,
+     * UNLOCK_CONTACT, EXPIRY). credits có dấu (nạp dương, trừ âm). expiresAt chỉ có ở dòng nạp.
+     */
+    public record WalletLedgerRow(Integer id, String type, BigDecimal credits, String reason, LocalDateTime createdAt,
+                                  LocalDateTime expiresAt) {}
+
+    public record TopUpResult(String checkoutUrl, String orderId, String provider) {}
 }

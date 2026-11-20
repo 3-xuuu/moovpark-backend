@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.JobPostRequests.CreateJobPostRequest;
 import com.moovpark.moovparkbackend.dto.request.JobPostRequests.UpdateJobPostRequest;
 import com.moovpark.moovparkbackend.dto.request.TalentEmployerRequests.MoveStageRequest;
+import com.moovpark.moovparkbackend.dto.request.TalentEmployerRequests.SubmitJobPostRequest;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostDetail;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostSummary;
@@ -75,8 +76,18 @@ public class TalentEmployerController {
     @Operation(summary = "Gửi tin: vào PENDING_REVIEW, hoặc PUBLISHED ngay nếu đã xác minh và không bị gắn cờ")
     @PostMapping("/job-posts/{id}/submit")
     public ResponseEntity<JobPostDetail> submit(@PathVariable Integer id,
+                                                @RequestBody(required = false) SubmitJobPostRequest request,
                                                 @AuthenticationPrincipal TalentEmployerPrincipal principal) {
-        return ResponseEntity.ok(jobPostService.submitJobPost(id, principal.partnerId()));
+        // Body tuỳ chọn: không gửi hoặc confirmCharge null/false = chưa đồng ý trả Credits cho tin thứ 4 trở đi.
+        boolean confirmCharge = request != null && Boolean.TRUE.equals(request.confirmCharge());
+        return ResponseEntity.ok(jobPostService.submitJobPost(id, principal.partnerId(), confirmCharge));
+    }
+
+    @Operation(summary = "Đẩy tin 7 ngày (100 Credits): tin PUBLISHED lên đầu danh sách công khai, đang đẩy thì cộng nối")
+    @PostMapping("/job-posts/{id}/boost")
+    public ResponseEntity<JobPostDetail> boost(@PathVariable Integer id,
+                                               @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobPostService.boostJobPost(id, principal.partnerId()));
     }
 
     @PostMapping("/job-posts/{id}/close")
