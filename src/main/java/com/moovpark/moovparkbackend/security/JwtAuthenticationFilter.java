@@ -70,6 +70,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         final String jwt = authHeader.substring(7);
+        boolean chainInvoked = false;
 
         try {
             final String username = jwtService.extractUsername(jwt);
@@ -130,6 +131,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             }
 
+            chainInvoked = true;
             filterChain.doFilter(request, response);
 
         } catch (ExpiredJwtException ex) {
@@ -142,6 +144,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // Token ký đúng nhưng của loại tài khoản khác (parent/investor/affiliate...) gửi vào chain dùng
             // UserDetailsService riêng: không tra ra chủ token → 401, không phải 500.
             log.debug("JWT subject unknown to this chain for request: {}", request.getRequestURI());
+            // Endpoint công khai không cần danh tính: ứng viên Talent đã đăng nhập (token của chain khác) gửi kèm
+            // Authorization khi xem tin /api/public/** thì cứ coi như khách, đừng 401 (client còn xoá phiên vì 401).
+            if (!chainInvoked && request.getRequestURI().startsWith("/api/public/")) {
+                filterChain.doFilter(request, response);
+                return;
+            }
             writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Invalid token.");
         } catch (Exception ex) {
             // Never log ex.getMessage(): it can contain the submitted email/username.

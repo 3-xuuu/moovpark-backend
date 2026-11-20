@@ -252,6 +252,19 @@ class TalentLiteIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Ứng viên đã đăng nhập xem tin công khai với token TALENT: 200 như khách; token rác vẫn 401")
+    void publicEndpointsIgnoreTalentToken() throws Exception {
+        TalentProfile profile = candidate();
+        String talent = "Bearer " + jwtService.generateTokenForSubject(profile.getEmail(),
+                Map.of("role", "TALENT", "userType", "TALENT", "profileId", profile.getId(), "email", profile.getEmail()));
+
+        assertThat(mockMvc.perform(get("/api/public/job-posts").header("Authorization", talent))
+                .andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(mockMvc.perform(get("/api/public/job-posts").header("Authorization", "Bearer abc.def.ghi"))
+                .andReturn().getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
     @DisplayName("Tổ chức Lite bị khoá: token còn hạn cũng bị 401")
     void suspendedOrgIsLockedOut() throws Exception {
         Partner org = liteOrg(false);
