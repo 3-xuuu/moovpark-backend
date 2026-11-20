@@ -26,7 +26,11 @@ class AssignmentServiceDeleteTest {
         AssignmentSubmissionRepository submissions = mock(AssignmentSubmissionRepository.class);
         AttachmentRepository attachments = mock(AttachmentRepository.class);
         AssignmentServiceImpl service = new AssignmentServiceImpl(assignments, submissions, attachments,
-                mock(StudentClassRepository.class), mock(FileService.class), new ObjectMapper());
+                mock(StudentClassRepository.class), mock(FileService.class),
+                mock(com.moovpark.moovparkbackend.services.PrivateFileService.class),
+                mock(com.moovpark.moovparkbackend.repositories.ClassRepository.class),
+                mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class),
+                new ObjectMapper());
         Assignment assignment = new Assignment();
         AssignmentSubmission submission = new AssignmentSubmission();
         when(assignments.findById(12)).thenReturn(Optional.of(assignment));
