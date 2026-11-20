@@ -16,6 +16,9 @@ import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.AssignmentService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.PrivateFileService;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +42,9 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final AttachmentRepository attachmentRepository;
     private final StudentClassRepository studentClassRepository;
     private final FileService fileService;
+    private final PrivateFileService privateFiles;
+    private final ClassRepository classRepository;
+    private final PartnerRepository partnerRepository;
     private final ObjectMapper objectMapper;
 
     @Override
@@ -326,7 +332,8 @@ public class AssignmentServiceImpl implements AssignmentService {
             for (MultipartFile file : files) {
                 if (file == null || file.isEmpty()) continue;
 
-                String fileUrl = fileService.saveFile(file, "submissions");
+                String fileUrl = privateFiles.save(file, "submissions",
+                        rootOfClass(schedule.getClassId()), 14);
                 Attachment attachment = Attachment.builder()
                         .attachableType(AttachableType.SUBMISSION)
                         .attachableId(saved.getId())
@@ -477,11 +484,28 @@ public class AssignmentServiceImpl implements AssignmentService {
         }
     }
 
+    /** Root tenant behind a class, used to scope authenticated private-file downloads. */
+    private Integer rootOfClass(Integer classId) {
+        if (classId == null) return null;
+        return classRepository.findById(classId)
+                .flatMap(c -> partnerRepository.findById(c.getPartnerId()))
+                .map(com.moovpark.moovparkbackend.models.Partner::resolveTenantRootId)
+                .orElse(null);
+    }
+
+    private Integer rootOfAssignment(Integer assignmentId) {
+        return assignmentRepository.findById(assignmentId)
+                .map(a -> a.getClassSchedule())
+                .map(ClassSchedule::getClassId)
+                .map(this::rootOfClass)
+                .orElse(null);
+    }
+
     private void saveAttachments(Integer assignmentId, List<MultipartFile> files) {
         if (files == null || files.isEmpty()) return;
         for (MultipartFile f : files) {
             if (f == null || f.isEmpty()) continue;
-            String url = fileService.saveFile(f, "assignments");
+            String url = privateFiles.save(f, "assignments", rootOfAssignment(assignmentId), 14);
             attachmentRepository.save(Attachment.builder()
                     .attachableType(AttachableType.ASSIGNMENT)
                     .attachableId(assignmentId)

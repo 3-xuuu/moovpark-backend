@@ -945,6 +945,8 @@ public class Endpoints {
      * chính mình...). Chi tiết đối chiếu xem docs/security/ROLE-FIX-LOG.md Đợt E MỤC 2.</p>
      */
     public static final String[] AUTHENTICATED_FALLBACK_ROUTES = {
+            // TC-I-04: opaque private-file token; controller checks tenant scope.
+            "/api/files/private/{token}",
             "/api/academic/attachments/{id}",
             "/api/academic/courses",
             "/api/academic/courses/{courseId}/lessons",
