@@ -49,6 +49,8 @@ public class TalentTutorOutreachService {
     public static final String INVITE_TUTOR_LIMIT = "TALENT_INVITE_TUTOR_LIMIT";
     public static final String INVITE_JOB_NOT_PUBLISHED = "TALENT_INVITE_JOB_NOT_PUBLISHED";
     public static final String INVITE_ALREADY_APPLIED = "TALENT_INVITE_ALREADY_APPLIED";
+    /** Gia sư đang được trung tâm đăng hộ: liên hệ đi qua trung tâm, không mở / không thu Credits / không mời trực tiếp. */
+    public static final String TUTOR_REPRESENTED = "TALENT_TUTOR_REPRESENTED";
 
     /** Số lời mời tối đa một tổ chức gửi mỗi 24 giờ. */
     static final int MAX_INVITES_PER_ORG_PER_DAY = 20;
@@ -65,6 +67,7 @@ public class TalentTutorOutreachService {
     private final TalentWalletService wallets;
     private final TalentWalletPolicy policy;
     private final ApplicationEventPublisher events;
+    private final TalentRosterDirectory rosterDirectory;
 
     static String unlockKey(Integer partnerId, Integer profileId) {
         return "unlock-contact:" + partnerId + ":" + profileId;
@@ -78,7 +81,7 @@ public class TalentTutorOutreachService {
         boolean applied = lite && applications.existsApplicationToPartner(profile.getId(), org.getId());
         boolean unlocked = lite && (applied || unlocks.findByPartnerIdAndTalentProfileId(org.getId(), profile.getId()).isPresent());
         return new ContactStatus(unlocked, applied, policy.isEnabled(), lite, policy.priceUnlockContactCredits(),
-                unlocked ? contactOf(profile) : null);
+                unlocked ? contactOf(profile) : null, rosterDirectory.isRepresented(profile.getId()));
     }
 
     @Transactional
@@ -97,6 +100,8 @@ public class TalentTutorOutreachService {
             unlocks.save(TalentContactUnlock.builder().partnerId(org.getId()).talentProfileId(profile.getId()).creditsCharged(0).build());
             return contactOf(profile);
         }
+        // Gia sư đăng hộ: không trừ Credits, không lộ SĐT / email gia sư. Liên hệ qua form gửi trung tâm đại diện.
+        assertNotRepresented(profile);
         // Ví tắt (cờ pháp lý): từ chối bằng đúng mã của ví đang tắt, trước cả bước xác nhận.
         policy.assertSpendAllowed();
         long price = policy.priceUnlockContactCredits();
@@ -118,6 +123,7 @@ public class TalentTutorOutreachService {
             throw new BusinessException(UNLOCK_LITE_ONLY, "Only Talent Lite organisations can invite tutors from this page.");
         }
         TalentProfile profile = tutors.findVisible(slug);
+        assertNotRepresented(profile);
         JobPost job = jobPosts.findById(jobPostId)
                 .filter(j -> org.getId().equals(j.getPartnerId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found."));
@@ -142,6 +148,13 @@ public class TalentTutorOutreachService {
                 .partnerId(org.getId()).talentProfileId(profile.getId()).jobPostId(job.getId()).build());
         events.publishEvent(new TalentInviteSentEvent(saved.getId()));
         return new InviteResult(false);
+    }
+
+    private void assertNotRepresented(TalentProfile profile) {
+        if (rosterDirectory.isRepresented(profile.getId())) {
+            throw new BusinessException(TUTOR_REPRESENTED,
+                    "This tutor is represented by a tutoring centre. Contact them through the centre.");
+        }
     }
 
     private static ContactView contactOf(TalentProfile p) {

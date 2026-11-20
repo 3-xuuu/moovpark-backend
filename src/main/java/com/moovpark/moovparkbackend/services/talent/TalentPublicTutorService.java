@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.talent;
 
+import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.Representative;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorCard;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorCertificate;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorDetail;
@@ -7,12 +8,18 @@ import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorPage;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.TalentCertificate;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TalentProfile;
+import com.moovpark.moovparkbackend.models.TalentRoster;
+import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
+import com.moovpark.moovparkbackend.models.enums.TalentRosterStatus;
 import com.moovpark.moovparkbackend.repositories.TalentCertificateRepository;
 import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import com.moovpark.moovparkbackend.utils.TalentTutoringCodes;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
@@ -29,8 +36,10 @@ import java.util.stream.Collectors;
  * Hồ sơ gia sư công khai (docs/TALENT_PLAN.md Phase 2a).
  *
  * <p><b>Quy tắc hiển thị, ở MỘT chỗ:</b> {@link #visible()}. Gia sư chỉ có mặt ở danh sách và trang chi tiết khi
- * {@code publicProfile = true} VÀ {@code openToWork = true}. Hồ sơ không hiện trả 404 (không phải 403) để không ai dò được
- * "slug này có thật nhưng bị ẩn".</p>
+ * {@code openToWork = true} VÀ một trong hai: (a) {@code publicProfile = true} do gia sư tự bật; (b) hồ sơ do trung tâm tạo hộ
+ * ({@code managedByPartnerId}) mà gia sư đã ĐỒNG Ý với đúng trung tâm đó (talent_roster CONSENTED, trung tâm còn hoạt động).
+ * Rút / từ chối / gỡ thì (b) tắt ngay vì điều kiện được tính lúc truy vấn, không có cờ lưu sẵn để quên cập nhật. Hồ sơ không
+ * hiện trả 404 (không phải 403) để không ai dò được "slug này có thật nhưng bị ẩn".</p>
  *
  * <p>DTO công khai không có email, SĐT, CV, toạ độ, file chứng chỉ; chỉ chứng chỉ admin đã xác minh. Liên hệ chỉ ra qua
  * {@link TalentTutorOutreachService} sau khi tổ chức đăng nhập mở khoá.</p>
@@ -47,15 +56,25 @@ public class TalentPublicTutorService {
 
     private final TalentProfileRepository profiles;
     private final TalentCertificateRepository certificates;
+    private final TalentRosterDirectory rosterDirectory;
 
     /** Điều kiện duy nhất quyết định một hồ sơ có công khai hay không. */
     public static Specification<TalentProfile> visible() {
-        return (root, query, cb) -> cb.and(cb.isTrue(root.get("publicProfile")), cb.isTrue(root.get("openToWork")),
-                cb.isNotNull(root.get("publicSlug")));
-    }
-
-    public static boolean isVisible(TalentProfile p) {
-        return p.isPublicProfile() && Boolean.TRUE.equals(p.getOpenToWork()) && p.getPublicSlug() != null;
+        return (root, query, cb) -> {
+            Predicate base = cb.and(cb.isTrue(root.get("openToWork")), cb.isNotNull(root.get("publicSlug")));
+            Predicate selfPublic = cb.isTrue(root.get("publicProfile"));
+            Subquery<Integer> consented = query.subquery(Integer.class);
+            Root<TalentRoster> r = consented.from(TalentRoster.class);
+            Root<Partner> org = consented.from(Partner.class);
+            consented.select(r.get("id")).where(
+                    cb.equal(r.get("talentProfileId"), root.get("id")),
+                    cb.equal(r.get("partnerId"), root.get("managedByPartnerId")),
+                    cb.equal(r.get("status"), TalentRosterStatus.CONSENTED),
+                    cb.equal(org.get("id"), r.get("partnerId")),
+                    cb.equal(org.get("status"), PartnerStatus.ACTIVATE));
+            Predicate managedConsented = cb.and(cb.isNotNull(root.get("managedByPartnerId")), cb.exists(consented));
+            return cb.and(base, cb.or(selfPublic, managedConsented));
+        };
     }
 
     @Transactional(readOnly = true)
@@ -68,8 +87,11 @@ public class TalentPublicTutorService {
 
         Map<Integer, Long> verifiedByProfile = verifiedCertificates(result.getContent()).stream()
                 .collect(Collectors.groupingBy(TalentCertificate::getTalentProfileId, Collectors.counting()));
+        Map<Integer, List<Representative>> reps = rosterDirectory.representatives(
+                result.getContent().stream().map(TalentProfile::getId).toList());
         List<TutorCard> cards = result.getContent().stream()
-                .map(p -> card(p, verifiedByProfile.getOrDefault(p.getId(), 0L).intValue())).toList();
+                .map(p -> card(p, verifiedByProfile.getOrDefault(p.getId(), 0L).intValue(), reps.getOrDefault(p.getId(), List.of())))
+                .toList();
         return new TutorPage(cards, result.getTotalElements(), result.getTotalPages(), pageIndex, pageSize);
     }
 
@@ -81,7 +103,8 @@ public class TalentPublicTutorService {
         return new TutorDetail(p.getPublicSlug(), TalentTutorNames.display(p.getFullName()), p.getHeadline(), p.getBio(),
                 p.getYearsExp(), p.getProvince(), p.getCountry(), p.isTeachOnline(), p.getTeachRadiusKm(),
                 TalentTutoringCodes.split(p.getSubjects()), TalentTutoringCodes.split(p.getGradeLevels()),
-                TalentTutoringCodes.split(p.getAvailability()), verified, p.getVideoUrl(), p.getIdentityVerifiedAt() != null);
+                TalentTutoringCodes.split(p.getAvailability()), verified, p.getVideoUrl(), p.getIdentityVerifiedAt() != null,
+                rosterDirectory.representatives(List.of(p.getId())).getOrDefault(p.getId(), List.of()));
     }
 
     /** Hồ sơ đang hiện công khai theo slug, hoặc 404. */
@@ -138,7 +161,7 @@ public class TalentPublicTutorService {
         return at <= 0 || !name.equalsIgnoreCase(email.substring(0, at));
     }
 
-    private static void assertNoContactInText(TalentProfile p) {
+    static void assertNoContactInText(TalentProfile p) {
         var flags = JobPostRiskFilter.scan(new JobPostRiskFilter.Content(p.getHeadline(), p.getBio(), null, null,
                 null, null, null, null));
         if (flags.stream().anyMatch(f -> JobPostRiskFilter.CONTACT_IN_TEXT.equals(f.code()))) {
@@ -151,6 +174,11 @@ public class TalentPublicTutorService {
     /** Chỉ chạy khi đang công khai: sửa headline/bio không được chèn liên hệ. */
     public void assertStillSafe(TalentProfile profile) {
         if (profile.isPublicProfile()) assertNoContactInText(profile);
+    }
+
+    /** Cấp slug công khai nếu chưa có (hồ sơ đăng hộ nhận slug lúc tạo, vẫn ẩn tới khi gia sư đồng ý). */
+    void ensureSlug(TalentProfile profile) {
+        if (profile.getPublicSlug() == null) profile.setPublicSlug(newSlug(profile.getFullName()));
     }
 
     private String newSlug(String fullName) {
@@ -224,10 +252,11 @@ public class TalentPublicTutorService {
                 .filter(c -> c.getVerifiedAt() != null).toList();
     }
 
-    private static TutorCard card(TalentProfile p, int verifiedCertificates) {
+    private static TutorCard card(TalentProfile p, int verifiedCertificates, List<Representative> representedBy) {
         return new TutorCard(p.getPublicSlug(), TalentTutorNames.display(p.getFullName()), p.getHeadline(), p.getYearsExp(),
                 p.getProvince(), p.getCountry(), p.isTeachOnline(), TalentTutoringCodes.split(p.getSubjects()),
-                TalentTutoringCodes.split(p.getGradeLevels()), p.getIdentityVerifiedAt() != null, verifiedCertificates);
+                TalentTutoringCodes.split(p.getGradeLevels()), p.getIdentityVerifiedAt() != null, verifiedCertificates,
+                representedBy);
     }
 
     private static boolean hasText(String s) {

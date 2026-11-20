@@ -24,6 +24,7 @@ public class TalentPrivacyService {
     private final TalentClassTakeRepository classTakes;
     private final com.moovpark.moovparkbackend.repositories.TalentContactUnlockRepository contactUnlocks;
     private final com.moovpark.moovparkbackend.repositories.TalentInviteRepository invites;
+    private final TalentRosterRepository rosterRepository;
     private final EntityManager entityManager;
 
     @Transactional
@@ -42,6 +43,8 @@ public class TalentPrivacyService {
         // Công khai, mở liên hệ, lời mời: xoá hết. Sổ Credits của tổ chức vẫn giữ (khoản đã trả).
         contactUnlocks.deleteByTalentProfileId(profile.getId());
         invites.deleteByTalentProfileId(profile.getId());
+        // Đăng hộ (Phase 2b): xoá mọi dòng talent_roster của gia sư (đồng ý, rút, mời); hồ sơ đăng hộ cũng thôi thuộc trung tâm.
+        rosterRepository.deleteByTalentProfileId(profile.getId());
         savedJobs.deleteAll(savedJobs.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId()));
         // Lượt nhận lớp phụ huynh (Phase 2c): dòng TUTOR trỏ tới hồ sơ này; lớp phụ huynh đã chọn gia sư giữ nguyên, chỉ mất liên kết.
         classTakes.deleteByTaker(com.moovpark.moovparkbackend.models.enums.TalentClassTakerType.TUTOR, profile.getId());
@@ -75,7 +78,7 @@ public class TalentPrivacyService {
         profile.setSubjects(null); profile.setGradeLevels(null); profile.setCertificates(null);
         profile.setTeachLatitude(null); profile.setTeachLongitude(null); profile.setTeachRadiusKm(null);
         profile.setTeachOnline(false); profile.setAvailability(null);
-        profile.setPublicProfile(false); profile.setPublicSlug(null);
+        profile.setPublicProfile(false); profile.setPublicSlug(null); profile.setManagedByPartnerId(null);
         profile.setIdentityVerifiedAt(null); profile.setIdentityVerifiedByUserId(null);
         profiles.saveAndFlush(profile);
     }

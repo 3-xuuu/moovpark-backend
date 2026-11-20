@@ -135,6 +135,13 @@ public class TalentProfile extends BaseEntity {
     @Column(name = "public_slug", length = 80)
     private String publicSlug;
 
+    /**
+     * Trung tâm gia sư tạo hộ hồ sơ này cho gia sư chưa có tài khoản (V182); NULL = gia sư tự tạo. Hồ sơ đăng hộ chỉ công khai
+     * sau khi gia sư đồng ý ({@code talent_roster.status = CONSENTED} với đúng trung tâm này).
+     */
+    @Column(name = "managed_by_partner_id")
+    private Integer managedByPartnerId;
+
     @Column(name = "converted_user_id")
     private Integer convertedUserId;
 
