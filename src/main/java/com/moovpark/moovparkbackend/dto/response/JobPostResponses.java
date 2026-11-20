@@ -86,6 +86,9 @@ public class JobPostResponses {
             LocalDateTime featuredUntil
     ) {}
 
+    /** Tin mới khớp một tìm kiếm đã lưu: tổng số và tên các tin mới nhất (cắt theo maxTitles). */
+    public record NewJobMatches(long total, List<String> titles) {}
+
     /** Public listing (talent.moovpark.com/jobs) — chỉ PUBLISHED, không lộ số liệu nội bộ. */
     public record PublicJobSummary(
             String slug,

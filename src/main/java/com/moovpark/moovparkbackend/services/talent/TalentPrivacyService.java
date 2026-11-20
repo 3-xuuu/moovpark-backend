@@ -25,6 +25,7 @@ public class TalentPrivacyService {
     private final com.moovpark.moovparkbackend.repositories.TalentContactUnlockRepository contactUnlocks;
     private final com.moovpark.moovparkbackend.repositories.TalentInviteRepository invites;
     private final TalentRosterRepository rosterRepository;
+    private final TalentSavedSearchRepository savedSearches;
     private final EntityManager entityManager;
 
     @Transactional
@@ -45,6 +46,8 @@ public class TalentPrivacyService {
         invites.deleteByTalentProfileId(profile.getId());
         // Đăng hộ (Phase 2b): xoá mọi dòng talent_roster của gia sư (đồng ý, rút, mời); hồ sơ đăng hộ cũng thôi thuộc trung tâm.
         rosterRepository.deleteByTalentProfileId(profile.getId());
+        // Tìm kiếm đã lưu + token huỷ thư báo: hồ sơ chỉ ẩn danh hoá chứ không bị xoá dòng nên không trông vào ON DELETE CASCADE.
+        savedSearches.deleteByTalentProfileId(profile.getId());
         savedJobs.deleteAll(savedJobs.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId()));
         // Lượt nhận lớp phụ huynh (Phase 2c): dòng TUTOR trỏ tới hồ sơ này; lớp phụ huynh đã chọn gia sư giữ nguyên, chỉ mất liên kết.
         classTakes.deleteByTaker(com.moovpark.moovparkbackend.models.enums.TalentClassTakerType.TUTOR, profile.getId());

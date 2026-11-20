@@ -415,6 +415,32 @@ public class JobPostServiceImpl implements JobPostService {
             String country, String province, String groupCode, String categorySlug,
             EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
             TutoringJobFilter tutoring, Pageable pageable) {
+        TutoringJobFilter filter = normalizedFilter(tutoring);
+        Specification<JobPost> spec = publicSpec(country, province, groupCode, categorySlug, employmentType, keyword,
+                salaryMin, salaryCurrency, filter);
+        // Client gửi sort riêng thì theo sort đó. Không thì tin đang đẩy xếp đầu: lọc theo vị trí thì tutoringSpec orderBy
+        // (đẩy trước, rồi gần nhất), còn lại thì boostedFirstSpec orderBy (đẩy trước, gấp trước, mới nhất trước).
+        boolean userSorted = pageable.getSort().isSorted();
+        if (!filter.hasLocation() && !userSorted) spec = spec.and(boostedFirstSpec());
+        Pageable paging = userSorted ? pageable : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        Page<JobPost> page = jobPostRepository.findAll(spec, paging);
+
+        Map<Integer, Partner> centers = loadCenters(page.getContent());
+        return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), distanceFrom(filter, jp)));
+    }
+
+    private static TutoringJobFilter normalizedFilter(TutoringJobFilter tutoring) {
+        TutoringJobFilter filter = tutoring == null
+                ? new TutoringJobFilter(null, null, null, null, null, null) : tutoring;
+        if (filter.hasLocation()) TalentTutoringCodes.assertCoordinates(filter.latitude(), filter.longitude());
+        return filter;
+    }
+
+    /** Bộ lọc dùng chung của tìm kiếm công khai và cảnh báo việc mới: đã đăng, trung tâm còn add-on Talent, khớp mọi tham số. */
+    private Specification<JobPost> publicSpec(
+            String country, String province, String groupCode, String categorySlug,
+            EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
+            TutoringJobFilter filter) {
         // Resolve groupCode/categorySlug -> tập job_category_id TRƯỚC khi vào
         // Specification — job_categories không phải @ManyToOne relation trên
         // JobPost (chỉ lưu id trần, xem WHY ở JobPost.jobCategoryId), nên lọc
@@ -435,21 +461,25 @@ public class JobPostServiceImpl implements JobPostService {
             categoryIds = null;
         }
 
-        TutoringJobFilter filter = tutoring == null
-                ? new TutoringJobFilter(null, null, null, null, null, null) : tutoring;
-        if (filter.hasLocation()) TalentTutoringCodes.assertCoordinates(filter.latitude(), filter.longitude());
-        Specification<JobPost> spec = publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency)
+        return publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency)
                 .and(tutoringSpec(filter))
                 .and(entitledPosterSpec(posterAccess.publicPosterRootIds()));
-        // Client gửi sort riêng thì theo sort đó. Không thì tin đang đẩy xếp đầu: lọc theo vị trí thì tutoringSpec orderBy
-        // (đẩy trước, rồi gần nhất), còn lại thì boostedFirstSpec orderBy (đẩy trước, gấp trước, mới nhất trước).
-        boolean userSorted = pageable.getSort().isSorted();
-        if (!filter.hasLocation() && !userSorted) spec = spec.and(boostedFirstSpec());
-        Pageable paging = userSorted ? pageable : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
-        Page<JobPost> page = jobPostRepository.findAll(spec, paging);
+    }
 
-        Map<Integer, Partner> centers = loadCenters(page.getContent());
-        return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), distanceFrom(filter, jp)));
+    @Override
+    @Transactional(readOnly = true)
+    public NewJobMatches findNewPublicJobs(
+            String country, String province, String groupCode, EmploymentType employmentType, String keyword,
+            TutoringJobFilter tutoring, LocalDateTime since, int maxTitles) {
+        LocalDateTime now = LocalDateTime.now();
+        Specification<JobPost> spec = publicSpec(country, province, groupCode, null, employmentType, keyword, null, null,
+                normalizedFilter(tutoring))
+                .and((root, query, cb) -> cb.and(
+                        cb.greaterThan(root.<LocalDateTime>get("publishedAt"), since),
+                        cb.or(cb.isNull(root.get("expiresAt")), cb.greaterThan(root.<LocalDateTime>get("expiresAt"), now))));
+        Page<JobPost> page = jobPostRepository.findAll(spec,
+                PageRequest.of(0, maxTitles, Sort.by(Sort.Direction.DESC, "publishedAt")));
+        return new NewJobMatches(page.getTotalElements(), page.getContent().stream().map(JobPost::getTitle).toList());
     }
 
     /**

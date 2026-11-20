@@ -69,6 +69,15 @@ public interface JobPostService {
             com.moovpark.moovparkbackend.dto.request.JobPostRequests.TutoringJobFilter tutoring,
             Pageable pageable);
 
+    /**
+     * Tin mới khớp một tìm kiếm đã lưu, cho thư cảnh báo hằng ngày. Dùng đúng bộ lọc của {@link #searchPublicJobs}, thêm điều kiện
+     * đăng sau {@code since} và chưa hết hạn. Chỉ lấy {@code maxTitles} tên mới nhất, kèm tổng số tin khớp.
+     */
+    com.moovpark.moovparkbackend.dto.response.JobPostResponses.NewJobMatches findNewPublicJobs(
+            String country, String province, String groupCode, EmploymentType employmentType, String keyword,
+            com.moovpark.moovparkbackend.dto.request.JobPostRequests.TutoringJobFilter tutoring,
+            java.time.LocalDateTime since, int maxTitles);
+
     PublicJobDetail getPublicJobBySlug(String slug);
 
     /**
