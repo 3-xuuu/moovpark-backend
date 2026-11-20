@@ -415,10 +415,20 @@ public class StudentServiceImpl implements StudentService {
     public void withdrawClasses(WithdrawRequest request, StudentAccessContext context) {
         Integer partnerId = context.partnerId();
         assertStudentDelegation(resolveScope(partnerId), context);
+        // TC-J-277: cross-tenant and unknown class ids must not silently no-op with 200.
         var studentClasses = studentClassRepository
                 .findByStudentIdAndPartnerId(request.studentId(), partnerId);
 
         Set<Integer> withdrawClassIds = new HashSet<>(request.classIds());
+        Set<Integer> enrolledClassIds = studentClasses.stream()
+                .map(com.moovpark.moovparkbackend.models.StudentClass::getClassId)
+                .collect(Collectors.toSet());
+        for (Integer classId : withdrawClassIds) {
+            if (!enrolledClassIds.contains(classId)) {
+                throw new BusinessException("STUDENT_NOT_IN_CLASS",
+                        "Student " + request.studentId() + " is not enrolled in class " + classId + ".");
+            }
+        }
 
         // Đơn đăng ký của học viên theo lớp — để rút lớp đi cùng thẻ, và không bỏ rút lớp
         // mà đơn đã bị huỷ. 1 query cho cả học viên, không query trong vòng lặp lớp.

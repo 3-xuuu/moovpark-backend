@@ -109,20 +109,21 @@ class StudentServiceImplWithdrawTest {
     @Test
     void undoingAMistakenWithdrawal_restoresThePassAndTheEnrollment() {
         StudentClass sc = studentClass(20, true);
+        StudentClass other = studentClass(30, false);
         MoovPassKey pass = pass();
         pass.revoke(MoovPassKey.REVOKE_REASON_WITHDRAWN);
         givenRootCaller();
-        when(studentClassRepository.findByStudentIdAndPartnerId(5, 10)).thenReturn(List.of(sc));
+        when(studentClassRepository.findByStudentIdAndPartnerId(5, 10)).thenReturn(List.of(sc, other));
         when(registrationRepository.findByStudentId(5))
                 .thenReturn(List.of(registration(7, 20, RegistrationStatus.CONFIRMED)));
         when(moovPassKeyRepository.findByRegistrationRequestId(7)).thenReturn(List.of(pass));
 
-        // Danh sách không có lớp 20 → "không rút lớp 20 nữa". @NotEmpty nên truyền lớp khác để hợp lệ.
-        studentService.withdrawClasses(new WithdrawRequest(5, List.of(99)), CTX);
+        // Rút lớp 30, không rút lớp 20 nữa → lớp 20 được phục hồi.
+        studentService.withdrawClasses(new WithdrawRequest(5, List.of(30)), CTX);
 
         assertThat(pass.isRevoked()).isFalse();
         verify(enrollmentService).restore(5, 20, null);
-        verify(enrollmentService, never()).withdraw(anyInt(), anyInt(), anyString(), any());
+        verify(enrollmentService).withdraw(5, 30, "Withdrawn from the student screen", null);
     }
 
     @Test
