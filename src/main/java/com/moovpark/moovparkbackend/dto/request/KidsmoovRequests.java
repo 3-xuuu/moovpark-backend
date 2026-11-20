@@ -152,7 +152,8 @@ public class KidsmoovRequests {
     public record UpdateParentRequest(
             String fullName,
             String phone,
-            String email,
+            @jakarta.validation.constraints.Email(message = "Email is not valid")
+            @jakarta.validation.constraints.Size(max = 255) String email,
             String address,
             /** Ngôn ngữ PH tự chọn ở family-web (vi/en/…) — dùng để AI viết nháp báo cáo đúng ngôn ngữ PH đọc. */
             String preferredLang
