@@ -167,7 +167,9 @@ public class JobPostResponses {
             Double latitude,
             Double longitude,
             boolean online,
-            List<String> scheduleSlots
+            List<String> scheduleSlots,
+            /** Huy hiệu "Moov OS Verified Partner": khách MoovOS, hoặc tổ chức Lite đã được xác minh GPKD (verifiedAt). */
+            boolean centerVerified
     ) {}
 
     /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */
@@ -175,6 +177,8 @@ public class JobPostResponses {
             String name,
             /** partners.avatar_url — null thì FE vẽ chữ cái đầu tên trung tâm. */
             String logoUrl,
-            long activeJobCount
+            long activeJobCount,
+            /** Như PublicJobDetail.centerVerified. */
+            boolean verified
     ) {}
 }

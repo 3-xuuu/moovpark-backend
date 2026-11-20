@@ -427,6 +427,22 @@ class TalentLiteIT extends RoleAuditTestSupport {
     // ───────────────────────────── công khai + ứng viên ─────────────────────────────
 
     @Test
+    @DisplayName("Huy hiệu Verified Partner công khai: tổ chức Lite chưa xác minh không có, đã xác minh GPKD thì có")
+    void verifiedBadgeFollowsVerification() {
+        Partner unverifiedOrg = liteOrg(false);
+        JobPost unverifiedPost = cleanDraft(unverifiedOrg);
+        unverifiedPost.setStatus(JobPostStatus.PUBLISHED);
+        jobPostRepository.save(unverifiedPost);
+        assertThat(jobPosts.getPublicJobBySlug(unverifiedPost.getSlug()).centerVerified()).isFalse();
+
+        Partner verifiedOrg = liteOrg(true);
+        JobPost verifiedPost = cleanDraft(verifiedOrg);
+        verifiedPost.setStatus(JobPostStatus.PUBLISHED);
+        jobPostRepository.save(verifiedPost);
+        assertThat(jobPosts.getPublicJobBySlug(verifiedPost.getSlug()).centerVerified()).isTrue();
+    }
+
+    @Test
     @DisplayName("Tin Lite đã duyệt hiện công khai không cần add-on, ứng viên nộp được; liên hệ hiện ngay từ NEW")
     void publicListingApplyAndContactRule() throws Exception {
         Partner org = liteOrg(true);

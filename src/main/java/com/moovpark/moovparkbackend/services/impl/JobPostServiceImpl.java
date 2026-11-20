@@ -713,7 +713,7 @@ public class JobPostServiceImpl implements JobPostService {
                     if (p == null) return null;
                     // Add-on Talent hết hạn: tin đã ẩn khỏi trang công khai, logo cũng không hiện.
                     if (!posterAccess.canRecruit(p)) return null;
-                    return new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount());
+                    return new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount(), isVerifiedEmployer(p));
                 })
                 .filter(java.util.Objects::nonNull)
                 .toList();
@@ -834,7 +834,13 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getPublishedAt(),
                 jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
                 TalentTutoringCodes.roundCoordinate(jp.getLatitude()), TalentTutoringCodes.roundCoordinate(jp.getLongitude()),
-                jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()));
+                jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()),
+                center != null && isVerifiedEmployer(center));
+    }
+
+    /** Huy hiệu xác minh: tổ chức đang áp luật Lite chỉ có khi đã được duyệt GPKD; khách MoovOS luôn có. */
+    private boolean isVerifiedEmployer(Partner center) {
+        return center.getVerifiedAt() != null || !posterAccess.usesLiteRules(center);
     }
 
     /**
