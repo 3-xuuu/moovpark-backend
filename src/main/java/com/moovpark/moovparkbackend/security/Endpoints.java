@@ -400,6 +400,11 @@ public class Endpoints {
             "/api/partner/collection/**",
     };
 
+    /** TC-E-12: cashier shift includes CASHIER, unlike the rest of /api/partner/**. */
+    public static final String[] CASHIER_SHIFT_ROUTES = {
+            "/api/partner/cashier-shifts", "/api/partner/cashier-shifts/**",
+    };
+
     /**
      * Admissions lifecycle, not an HR/Accountant/Academic catch-all API.
      *

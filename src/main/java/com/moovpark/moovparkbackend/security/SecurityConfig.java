@@ -340,6 +340,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, Endpoints.POINTS_ROUTES)
                         .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         .requestMatchers(Endpoints.POINTS_ROUTES).hasAnyRole("COMPLEX", "CENTER", "PARTNER")
+                        // TC-E-12: CASHIER can open/close a tuition cash drawer.
+                        .requestMatchers(Endpoints.CASHIER_SHIFT_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "CASHIER")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         // Danh sách chứng chỉ / báo cáo (P0-5): path chính xác, không /**, để
