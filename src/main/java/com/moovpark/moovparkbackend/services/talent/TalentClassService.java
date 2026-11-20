@@ -203,18 +203,30 @@ public class TalentClassService {
         if (c == null || !OPEN_STATUSES.contains(c.getStatus()) || !c.getExpiresAt().isBefore(now)) return false;
         c.setStatus(TalentClassStatus.EXPIRED);
         classes.save(c);
-        releasePending(c.getId());
+        releaseAndNotify(c.getId(), TalentClassEvents.ReleaseReason.EXPIRED);
         return true;
     }
 
-    /** Các lượt nhận còn chờ phụ huynh chọn → NOT_SELECTED (lớp đóng, hết hạn, đã chọn người khác hoặc bị gỡ). */
-    void releasePending(Integer classId) {
+    /**
+     * Các lượt nhận còn chờ phụ huynh chọn → NOT_SELECTED (lớp đóng, hết hạn, đã chọn người khác hoặc bị gỡ).
+     * @return id các lượt vừa chuyển (chỉ những lượt đang PENDING; lượt phụ huynh đã bấm "Không phù hợp" giữ nguyên)
+     */
+    List<Integer> releasePending(Integer classId) {
+        List<Integer> released = new ArrayList<>();
         for (var t : takes.findByClassIdOrderByCreatedAtAsc(classId)) {
             if (t.getStatus() == TalentClassTakeStatus.PENDING) {
                 t.setStatus(TalentClassTakeStatus.NOT_SELECTED);
                 takes.save(t);
+                released.add(t.getId());
             }
         }
+        return released;
+    }
+
+    /** {@link #releasePending} rồi báo những người chưa được chọn (thư lịch sự, không có dữ liệu phụ huynh) sau khi commit. */
+    void releaseAndNotify(Integer classId, TalentClassEvents.ReleaseReason reason) {
+        List<Integer> released = releasePending(classId);
+        if (!released.isEmpty()) events.publishEvent(new TalentClassEvents.Released(classId, released, reason));
     }
 
     // ───────────────────────────── mapping ─────────────────────────────

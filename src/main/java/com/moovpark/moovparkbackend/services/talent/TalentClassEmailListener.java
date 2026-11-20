@@ -120,6 +120,45 @@ public class TalentClassEmailListener {
         emailService.sendEmail(taker.email(), "Bạn đã được phụ huynh chọn nhận lớp", EmailLayout.wrap("Bạn được chọn nhận lớp", body));
     }
 
+    /**
+     * Báo người nhận lớp nhưng chưa được chọn: lớp đã có người nhận / đã đóng / đã hết hạn. Thư lịch sự, song ngữ, chỉ nhắc môn và
+     * khối (thông tin đã công khai trên bảng tin) + link về /classes; KHÔNG chứa tên, SĐT, email phụ huynh hay ai được chọn.
+     * Mỗi lượt đúng một thư vì chỉ lượt vừa chuyển PENDING → NOT_SELECTED nằm trong sự kiện.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void onReleased(TalentClassEvents.Released event) {
+        TalentClass c = classes.findById(event.classId()).orElse(null);
+        if (c == null) return;
+        String subject = TalentClassLabels.subject(c.getSubject());
+        String grades = TalentClassLabels.grades(c.getGradeLevels());
+        boolean filled = event.reason() == TalentClassEvents.ReleaseReason.FILLED;
+        String vi = filled
+                ? "Lớp <strong>" + esc(subject) + "</strong> (" + esc(grades) + ") mà bạn đã nhận nay đã có người nhận. Cảm ơn bạn đã quan tâm."
+                : "Lớp <strong>" + esc(subject) + "</strong> (" + esc(grades) + ") mà bạn đã nhận nay đã đóng và không còn nhận thêm người dạy. Cảm ơn bạn đã quan tâm.";
+        String en = filled
+                ? "The <strong>" + esc(subject) + "</strong> class (" + esc(grades) + ") you applied for has now been filled. Thank you for your interest."
+                : "The <strong>" + esc(subject) + "</strong> class (" + esc(grades) + ") you applied for has now closed and is no longer accepting tutors. Thank you for your interest.";
+        String link = talentUrl + "/classes";
+        String body = EmailLayout.p(vi) + EmailLayout.p("Còn nhiều lớp khác đang tìm người dạy trên bảng tin.")
+                + EmailLayout.button(link, "Xem các lớp khác")
+                + EmailLayout.p(en) + EmailLayout.p("More classes are open on the board.")
+                + EmailLayout.button(link, "Browse other classes");
+        for (Integer takeId : event.takeIds()) {
+            TalentClassTake take = takes.findById(takeId).orElse(null);
+            if (take == null) continue;
+            var taker = takerDirectory.describe(take);
+            if (taker.email() == null || taker.email().isBlank()) continue;
+            try {
+                emailService.sendEmail(taker.email(), filled ? "Lớp đã có người nhận / Class filled" : "Lớp đã đóng / Class closed",
+                        EmailLayout.wrap("Cập nhật lớp / Class update", body));
+            } catch (RuntimeException ex) {
+                log.warn("TalentClassEmail: release notice failed for take {}: {}", takeId, ex.getClass().getSimpleName());
+            }
+        }
+    }
+
     private String manageUrl(String rawToken) {
         return talentUrl + "/classes/respond/" + rawToken;
     }

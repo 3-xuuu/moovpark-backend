@@ -59,7 +59,7 @@ public class TalentClassOwnerService {
         c.setStatus(TalentClassStatus.FILLED);
         c.setChosenTakeId(chosen.getId());
         classes.save(c);
-        classService.releasePending(c.getId());
+        classService.releaseAndNotify(c.getId(), TalentClassEvents.ReleaseReason.FILLED);
         events.publishEvent(new TalentClassEvents.Chosen(chosen.getId()));
         log.info("TalentClass chosen: class={}, take={}", c.getId(), chosen.getId());
         return toView(c);
@@ -87,7 +87,7 @@ public class TalentClassOwnerService {
         }
         c.setStatus(TalentClassStatus.CLOSED);
         classes.save(c);
-        classService.releasePending(c.getId());
+        classService.releaseAndNotify(c.getId(), TalentClassEvents.ReleaseReason.CLOSED);
         return toView(c);
     }
 

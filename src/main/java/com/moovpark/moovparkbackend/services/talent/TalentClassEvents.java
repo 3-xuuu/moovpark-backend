@@ -21,4 +21,13 @@ public final class TalentClassEvents {
 
     /** Phụ huynh chọn người này: gửi liên hệ phụ huynh cho đúng người đó. */
     public record Chosen(Integer takeId) {}
+
+    public enum ReleaseReason { FILLED, CLOSED, EXPIRED }
+
+    /**
+     * Lớp đã có người nhận (FILLED), phụ huynh đóng (CLOSED) hoặc hết 30 ngày (EXPIRED): báo những người còn chờ nay không được
+     * chọn. {@code takeIds} chỉ gồm lượt vừa chuyển PENDING → NOT_SELECTED; người đã được chọn không nằm trong đó. Thư không có
+     * dữ liệu phụ huynh.
+     */
+    public record Released(Integer classId, java.util.List<Integer> takeIds, ReleaseReason reason) {}
 }

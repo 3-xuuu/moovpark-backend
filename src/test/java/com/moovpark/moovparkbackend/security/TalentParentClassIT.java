@@ -748,4 +748,125 @@ class TalentParentClassIT extends RoleAuditTestSupport {
     }
 
     private interface Consumer extends java.util.function.Consumer<Map<String, Object>> {}
+
+    // ───────────────────────────── thư báo người chưa được chọn ─────────────────────────────
+
+    /** Thư (chủ đề + nội dung) gửi tới {@code to}, đợi đủ {@code expected} thư. */
+    private List<String> mailsTo(String to, int expected) {
+        ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(5000).times(expected)).sendEmail(eq(to), subject.capture(), html.capture());
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < expected; i++) out.add(subject.getAllValues().get(i) + "\n" + html.getAllValues().get(i));
+        return out;
+    }
+
+    private void assertNoMoreMails(String to, int expected) {
+        verify(emailService, org.mockito.Mockito.after(600).times(expected)).sendEmail(eq(to), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Phụ huynh chọn một người: người chờ còn lại nhận thư lịch sự vi+en không có dữ liệu phụ huynh; người được chọn và người đã bị loại không nhận")
+    void notChosenTakersAreToldWhenFilled() throws Exception {
+        String email = parentEmail();
+        int classId = publishedClass(email, province()).get("id").asInt();
+        Partner org = liteOrg(false);
+        TalentProfile chosen = tutor("Duoc Chon", false), waiting = tutor("Cho Tiep", false), declined = tutor("Bi Loai", false);
+        takeAsEmployer(org, classId);
+        int chosenTake = takeAsTutor(chosen, classId);
+        takeAsTutor(waiting, classId);
+        int declinedTake = takeAsTutor(declined, classId);
+        String token = tokenFromEmail(email, 4);
+        act(token, "/takes/" + declinedTake + "/decline").andExpect(status().isOk());
+
+        act(token, "/takes/" + chosenTake + "/choose").andExpect(status().isOk());
+
+        for (String to : List.of(org.getEmail(), waiting.getEmail())) {
+            String mail = mailsTo(to, 1).get(0);
+            assertThat(mail).contains("Lớp đã có người nhận").contains("Class filled").contains("/classes")
+                    .doesNotContain(PARENT_NAME).doesNotContain(PARENT_PHONE).doesNotContain(email)
+                    .doesNotContain("Duoc Chon").doesNotContain("respond");
+        }
+        // Người được chọn chỉ có thư "được chọn"; người đã bị phụ huynh loại không nhận thêm thư nào.
+        assertThat(mailsTo(chosen.getEmail(), 1).get(0)).contains("được phụ huynh chọn").doesNotContain("Class filled");
+        assertNoMoreMails(declined.getEmail(), 0);
+        assertNoMoreMails(chosen.getEmail(), 1);
+        assertNoMoreMails(waiting.getEmail(), 1);
+    }
+
+    @Test
+    @DisplayName("Phụ huynh đóng lớp: người chờ nhận thư 'lớp đã đóng'; bấm đóng lại không gửi thêm")
+    void notChosenTakersAreToldWhenClosed() throws Exception {
+        String email = parentEmail();
+        int classId = publishedClass(email, province()).get("id").asInt();
+        TalentProfile a = tutor("Nguoi A", false), b = tutor("Nguoi B", false);
+        takeAsTutor(a, classId);
+        takeAsTutor(b, classId);
+        String token = tokenFromEmail(email, 3);
+
+        act(token, "/close").andExpect(status().isOk());
+        act(token, "/close").andExpect(status().isOk());
+
+        for (TalentProfile t : List.of(a, b)) {
+            assertThat(mailsTo(t.getEmail(), 1).get(0)).contains("Lớp đã đóng").contains("Class closed")
+                    .doesNotContain(PARENT_NAME).doesNotContain(PARENT_PHONE).doesNotContain(email);
+            assertNoMoreMails(t.getEmail(), 1);
+        }
+    }
+
+    @Test
+    @DisplayName("Lớp hết hạn 30 ngày: người chờ nhận thư 'lớp đã đóng'; chạy job lần nữa không gửi thêm; lớp không có người chờ thì không có thư")
+    void notChosenTakersAreToldWhenExpired() throws Exception {
+        String prov = province();
+        int old = publishedClass(parentEmail(), prov).get("id").asInt();
+        TalentProfile waiting = tutor("Cho Het Han", false);
+        takeAsTutor(waiting, old);
+        jdbc.update("update talent_classes set expires_at = ? where id = ?", LocalDateTime.now().minusMinutes(1), old);
+
+        expiryJob.expire(LocalDateTime.now());
+        expiryJob.expire(LocalDateTime.now());
+
+        assertThat(mailsTo(waiting.getEmail(), 1).get(0)).contains("Lớp đã đóng").contains("Class closed").doesNotContain(PARENT_PHONE);
+        assertNoMoreMails(waiting.getEmail(), 1);
+    }
+
+    @Test
+    @DisplayName("Feed slug cho sitemap chỉ có lớp PUBLISHED chưa hết hạn: chờ duyệt, từ chối, đã đầy, đã đóng, hết hạn đều không xuất hiện; không lộ liên hệ phụ huynh")
+    void sitemapSlugsListOnlyPublishedClasses() throws Exception {
+        String prov = province();
+        JsonNode live = publishedClass(parentEmail(), prov);
+        JsonNode filled = publishedClass(parentEmail(), prov);
+        JsonNode closed = publishedClass(parentEmail(), prov);
+        JsonNode expired = publishedClass(parentEmail(), prov);
+        Map<String, Object> flagged = body(parentEmail(), prov);
+        flagged.put("note", "zalo 0901234567");
+        JsonNode pending = submitOk(flagged);
+        Map<String, Object> flagged2 = body(parentEmail(), prov);
+        flagged2.put("note", "zalo 0907654321");
+        JsonNode rejected = submitOk(flagged2);
+        mockMvc.perform(post("/api/admin/talent/moderation/classes/" + rejected.get("id").asInt() + "/reject")
+                .header("Authorization", adminBearer()).contentType("application/json").content("{\"reason\":\"Vi pham\"}"))
+                .andExpect(status().isOk());
+
+        String filledEmail = parentEmail();
+        JsonNode filledOwned = publishedClass(filledEmail, prov);
+        int take = takeAsTutor(tutor("Duoc Chon", false), filledOwned.get("id").asInt());
+        act(tokenFromEmail(filledEmail, 2), "/takes/" + take + "/choose").andExpect(status().isOk());
+        jdbc.update("update talent_classes set status = 'FILLED' where id = ?", filled.get("id").asInt());
+        jdbc.update("update talent_classes set status = 'CLOSED' where id = ?", closed.get("id").asInt());
+        jdbc.update("update talent_classes set expires_at = ? where id = ?", LocalDateTime.now().minusMinutes(1), expired.get("id").asInt());
+
+        String json = mockMvc.perform(get("/api/public/talent/classes/slugs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(json).contains(live.get("slug").asText());
+        for (JsonNode hidden : List.of(filled, closed, expired, pending, rejected, filledOwned)) {
+            assertThat(json).doesNotContain(hidden.get("slug").asText());
+        }
+        assertThat(json).doesNotContain(PARENT_NAME).doesNotContain(PARENT_PHONE).doesNotContain("parentEmail").doesNotContain("@test.local");
+        assertThat(objectMapper.readTree(json).get(0).fieldNames().next()).isIn("slug", "lastModified");
+        // Lớp có slug "slugs" không tồn tại: đường tĩnh /slugs không bị /{ref} nuốt
+        mockMvc.perform(get("/api/public/talent/classes/slugs").header("Authorization", employerBearer(liteOrg(false))))
+                .andExpect(status().isOk());
+    }
 }
