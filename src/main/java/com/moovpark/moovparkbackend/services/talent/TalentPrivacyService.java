@@ -21,6 +21,7 @@ public class TalentPrivacyService {
     private final JobApplicationRepository applications;
     private final JobInterviewRepository interviews;
     private final SavedJobRepository savedJobs;
+    private final TalentClassTakeRepository classTakes;
     private final com.moovpark.moovparkbackend.repositories.TalentContactUnlockRepository contactUnlocks;
     private final com.moovpark.moovparkbackend.repositories.TalentInviteRepository invites;
     private final EntityManager entityManager;
@@ -42,6 +43,8 @@ public class TalentPrivacyService {
         contactUnlocks.deleteByTalentProfileId(profile.getId());
         invites.deleteByTalentProfileId(profile.getId());
         savedJobs.deleteAll(savedJobs.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId()));
+        // Lượt nhận lớp phụ huynh (Phase 2c): dòng TUTOR trỏ tới hồ sơ này; lớp phụ huynh đã chọn gia sư giữ nguyên, chỉ mất liên kết.
+        classTakes.deleteByTaker(com.moovpark.moovparkbackend.models.enums.TalentClassTakerType.TUTOR, profile.getId());
         var ownedApplications = applications.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId());
         for (var application : ownedApplications) {
             application.setNote(null);

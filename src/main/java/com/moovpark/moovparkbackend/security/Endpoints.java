@@ -34,6 +34,9 @@ public class Endpoints {
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
             "/api/public/job-categories/**", // taxonomy nganh nghe — dung chung talent site + form Staff/Teacher trong /admin
             "/api/public/talent/centers", "/api/public/talent/centers/*",
+            // Bảng tin lớp phụ huynh đăng (Phase 2c): danh sách, chi tiết theo slug/id, và trang quản lý của phụ huynh
+            // (bảo mật = token trong path, kiểm ở TalentClassTokenService). DTO công khai không có liên hệ phụ huynh.
+            "/api/public/talent/classes", "/api/public/talent/classes/*", "/api/public/talent/classes/respond/*",
             "/api/public/talent/tutors", "/api/public/talent/tutors/*", // hồ sơ gia sư công khai (opt-in), không lộ liên hệ
             "/api/public/talent/fee-rate", // muc phi Talent mac dinh — trang "Danh cho trung tam" tren talent.moovpark.com
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
@@ -191,6 +194,10 @@ public class Endpoints {
             // Không gắn partner_id (chưa là khách MoovPark), xem EmployerInquiry.java.
             "/api/public/talent/employer-inquiries",
             "/api/public/talent/centers/*/requests",
+            // Phụ huynh đăng lớp công khai (Turnstile + honeypot + hạn mức ở controller) và thao tác bằng token.
+            "/api/public/talent/classes",
+            "/api/public/talent/classes/respond/*/close", "/api/public/talent/classes/respond/*/erase",
+            "/api/public/talent/classes/respond/*/takes/*/choose", "/api/public/talent/classes/respond/*/takes/*/decline",
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────
