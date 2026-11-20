@@ -17,6 +17,13 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
 
     boolean existsByJobPostIdAndTalentProfileId(Integer jobPostId, Integer talentProfileId);
 
+    /** Gia sư đã tự ứng tuyển vào một tin nào đó của tổ chức này (mở liên hệ miễn phí ở /tutors). */
+    @Query("""
+            SELECT COUNT(a) > 0 FROM JobApplication a JOIN JobPost j ON j.id = a.jobPostId
+            WHERE a.talentProfileId = :profileId AND j.partnerId = :partnerId
+            """)
+    boolean existsApplicationToPartner(@Param("profileId") Integer profileId, @Param("partnerId") Integer partnerId);
+
     Page<JobApplication> findByJobPostIdOrderByCreatedAtDesc(Integer jobPostId, Pageable pageable);
 
     List<JobApplication> findByTalentProfileIdOrderByCreatedAtDesc(Integer talentProfileId);

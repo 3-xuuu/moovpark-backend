@@ -34,6 +34,7 @@ public class Endpoints {
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
             "/api/public/job-categories/**", // taxonomy nganh nghe — dung chung talent site + form Staff/Teacher trong /admin
             "/api/public/talent/centers", "/api/public/talent/centers/*",
+            "/api/public/talent/tutors", "/api/public/talent/tutors/*", // hồ sơ gia sư công khai (opt-in), không lộ liên hệ
             "/api/public/talent/fee-rate", // muc phi Talent mac dinh — trang "Danh cho trung tam" tren talent.moovpark.com
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
             "/api/public/schedules/**",

@@ -1,0 +1,236 @@
+package com.moovpark.moovparkbackend.services.talent;
+
+import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorCard;
+import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorCertificate;
+import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorDetail;
+import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorPage;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.TalentCertificate;
+import com.moovpark.moovparkbackend.models.TalentProfile;
+import com.moovpark.moovparkbackend.repositories.TalentCertificateRepository;
+import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
+import com.moovpark.moovparkbackend.utils.SlugGenerator;
+import com.moovpark.moovparkbackend.utils.TalentTutoringCodes;
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * Hồ sơ gia sư công khai (docs/TALENT_PLAN.md Phase 2a).
+ *
+ * <p><b>Quy tắc hiển thị, ở MỘT chỗ:</b> {@link #visible()}. Gia sư chỉ có mặt ở danh sách và trang chi tiết khi
+ * {@code publicProfile = true} VÀ {@code openToWork = true}. Hồ sơ không hiện trả 404 (không phải 403) để không ai dò được
+ * "slug này có thật nhưng bị ẩn".</p>
+ *
+ * <p>DTO công khai không có email, SĐT, CV, toạ độ, file chứng chỉ; chỉ chứng chỉ admin đã xác minh. Liên hệ chỉ ra qua
+ * {@link TalentTutorOutreachService} sau khi tổ chức đăng nhập mở khoá.</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class TalentPublicTutorService {
+
+    static final int MAX_PAGE_SIZE = 24;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String SLUG_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+    public enum TutorSort { RECOMMENDED, NEWEST, EXPERIENCE }
+
+    private final TalentProfileRepository profiles;
+    private final TalentCertificateRepository certificates;
+
+    /** Điều kiện duy nhất quyết định một hồ sơ có công khai hay không. */
+    public static Specification<TalentProfile> visible() {
+        return (root, query, cb) -> cb.and(cb.isTrue(root.get("publicProfile")), cb.isTrue(root.get("openToWork")),
+                cb.isNotNull(root.get("publicSlug")));
+    }
+
+    public static boolean isVisible(TalentProfile p) {
+        return p.isPublicProfile() && Boolean.TRUE.equals(p.getOpenToWork()) && p.getPublicSlug() != null;
+    }
+
+    @Transactional(readOnly = true)
+    public TutorPage search(String subject, String grade, String province, Boolean online, List<String> slots,
+                            TutorSort sort, int page, int size) {
+        int pageSize = Math.max(1, Math.min(MAX_PAGE_SIZE, size));
+        int pageIndex = Math.max(0, Math.min(page, 10_000));
+        Specification<TalentProfile> spec = visible().and(filters(subject, grade, province, online, slots));
+        var result = profiles.findAll(spec.and(ordered(sort)), PageRequest.of(pageIndex, pageSize));
+
+        Map<Integer, Long> verifiedByProfile = verifiedCertificates(result.getContent()).stream()
+                .collect(Collectors.groupingBy(TalentCertificate::getTalentProfileId, Collectors.counting()));
+        List<TutorCard> cards = result.getContent().stream()
+                .map(p -> card(p, verifiedByProfile.getOrDefault(p.getId(), 0L).intValue())).toList();
+        return new TutorPage(cards, result.getTotalElements(), result.getTotalPages(), pageIndex, pageSize);
+    }
+
+    @Transactional(readOnly = true)
+    public TutorDetail detail(String slug) {
+        TalentProfile p = findVisible(slug);
+        List<TutorCertificate> verified = verifiedCertificates(List.of(p)).stream()
+                .map(c -> new TutorCertificate(c.getName())).toList();
+        return new TutorDetail(p.getPublicSlug(), TalentTutorNames.display(p.getFullName()), p.getHeadline(), p.getBio(),
+                p.getYearsExp(), p.getProvince(), p.getCountry(), p.isTeachOnline(), p.getTeachRadiusKm(),
+                TalentTutoringCodes.split(p.getSubjects()), TalentTutoringCodes.split(p.getGradeLevels()),
+                TalentTutoringCodes.split(p.getAvailability()), verified, p.getVideoUrl(), p.getIdentityVerifiedAt() != null);
+    }
+
+    /** Hồ sơ đang hiện công khai theo slug, hoặc 404. */
+    @Transactional(readOnly = true)
+    public TalentProfile findVisible(String slug) {
+        if (slug == null || slug.isBlank() || slug.length() > 80) throw notFound();
+        return profiles.findOne(visible().and((r, q, cb) -> cb.equal(r.get("publicSlug"), slug)))
+                .orElseThrow(TalentPublicTutorService::notFound);
+    }
+
+    private static ResourceNotFoundException notFound() {
+        return new ResourceNotFoundException("Tutor not found.");
+    }
+
+    // ───────────────────────────── Gia sư tự bật / tắt ─────────────────────────────
+
+    /**
+     * Áp công tắc {@code publicProfile} từ PUT /me, gọi SAU khi mọi trường khác đã áp. Bật cần: đang mở nhận việc, có tên thật
+     * (không phải phần trước @ của email do hệ thống điền tạm), có ít nhất một môn, và headline/bio không chứa liên hệ
+     * ngoài hệ thống. Đang công khai mà sửa headline/bio chèn liên hệ thì cũng bị chặn.
+     */
+    public void applyPublicSetting(TalentProfile profile, Boolean requested) {
+        if (Boolean.FALSE.equals(requested)) {
+            profile.setPublicProfile(false);
+            return;
+        }
+        boolean turningOn = Boolean.TRUE.equals(requested);
+        if (!turningOn && !profile.isPublicProfile()) return;
+        if (turningOn) {
+            if (!Boolean.TRUE.equals(profile.getOpenToWork())) {
+                throw new BusinessException("TALENT_PUBLIC_PROFILE_NEEDS_OPEN_TO_WORK",
+                        "Turn on \"open to work\" before making your profile public.");
+            }
+            if (!hasRealName(profile)) {
+                throw new BusinessException("TALENT_PUBLIC_PROFILE_NEEDS_NAME",
+                        "Enter your real full name before making your profile public.");
+            }
+            if (TalentTutoringCodes.split(profile.getSubjects()).isEmpty()) {
+                throw new BusinessException("TALENT_PUBLIC_PROFILE_NEEDS_SUBJECT",
+                        "Pick at least one subject before making your profile public.");
+            }
+        }
+        assertNoContactInText(profile);
+        profile.setPublicProfile(true);
+        if (profile.getPublicSlug() == null) profile.setPublicSlug(newSlug(profile.getFullName()));
+    }
+
+    /** Tên khác phần trước @ của email (giá trị tạm lúc đăng nhập lần đầu), nếu không email sẽ lộ ra công khai. */
+    private static boolean hasRealName(TalentProfile p) {
+        String name = p.getFullName() == null ? "" : p.getFullName().trim();
+        if (name.isEmpty()) return false;
+        String email = p.getEmail() == null ? "" : p.getEmail();
+        int at = email.indexOf('@');
+        return at <= 0 || !name.equalsIgnoreCase(email.substring(0, at));
+    }
+
+    private static void assertNoContactInText(TalentProfile p) {
+        var flags = JobPostRiskFilter.scan(new JobPostRiskFilter.Content(p.getHeadline(), p.getBio(), null, null,
+                null, null, null, null));
+        if (flags.stream().anyMatch(f -> JobPostRiskFilter.CONTACT_IN_TEXT.equals(f.code()))) {
+            throw new BusinessException("TALENT_PUBLIC_PROFILE_CONTACT_IN_TEXT",
+                    "Remove phone numbers, emails, links and Zalo/Facebook mentions from your headline and bio. "
+                            + "Employers get your contact through MoovPark.");
+        }
+    }
+
+    /** Chỉ chạy khi đang công khai: sửa headline/bio không được chèn liên hệ. */
+    public void assertStillSafe(TalentProfile profile) {
+        if (profile.isPublicProfile()) assertNoContactInText(profile);
+    }
+
+    private String newSlug(String fullName) {
+        String base = SlugGenerator.toSlug(TalentTutoringCodes.matchKey(TalentTutorNames.display(fullName)));
+        base = base.isBlank() ? "tutor" : base.substring(0, Math.min(base.length(), 40));
+        for (int attempt = 0; attempt < 10; attempt++) {
+            StringBuilder suffix = new StringBuilder();
+            for (int i = 0; i < 8; i++) suffix.append(SLUG_ALPHABET.charAt(RANDOM.nextInt(SLUG_ALPHABET.length())));
+            String slug = base + "-" + suffix;
+            if (profiles.findOne((r, q, cb) -> cb.equal(r.get("publicSlug"), slug)).isEmpty()) return slug;
+        }
+        throw new IllegalStateException("Could not allocate a public tutor slug.");
+    }
+
+    // ───────────────────────────── nội bộ ─────────────────────────────
+
+    private static Specification<TalentProfile> filters(String subject, String grade, String province, Boolean online,
+                                                        List<String> slots) {
+        // Chuẩn hoá mã TRƯỚC khi vào truy vấn: mã lạ -> 400, không bao giờ nối chuỗi người dùng vào LIKE.
+        String subjectCode = hasText(subject) ? TalentTutoringCodes.subjects(List.of(subject)) : null;
+        if (subjectCode != null && (subjectCode.contains("%") || subjectCode.contains("_") || subjectCode.contains("\\"))) {
+            throw new BusinessException("Unknown subject: " + subject);
+        }
+        String gradeCode = hasText(grade) ? TalentTutoringCodes.gradeLevels(List.of(grade)) : null;
+        List<String> slotCodes = slots == null ? List.of()
+                : slots.stream().filter(TalentPublicTutorService::hasText)
+                        .map(s -> TalentTutoringCodes.scheduleSlots(List.of(s))).toList();
+        String provinceKey = hasText(province) ? province.trim().toLowerCase() : null;
+        return (root, query, cb) -> {
+            List<Predicate> where = new ArrayList<>();
+            if (subjectCode != null) where.add(TalentTutoringCodes.containsCode(cb, root.get("subjects"), subjectCode));
+            if (gradeCode != null) where.add(TalentTutoringCodes.containsCode(cb, root.get("gradeLevels"), gradeCode));
+            if (provinceKey != null) where.add(cb.equal(cb.lower(root.get("province")), provinceKey));
+            if (Boolean.TRUE.equals(online)) where.add(cb.isTrue(root.get("teachOnline")));
+            if (!slotCodes.isEmpty()) {
+                where.add(cb.or(slotCodes.stream()
+                        .map(code -> TalentTutoringCodes.containsCode(cb, root.get("availability"), code))
+                        .toArray(Predicate[]::new)));
+            }
+            return cb.and(where.toArray(new Predicate[0]));
+        };
+    }
+
+    /**
+     * Thứ tự nằm trong Specification (không qua Pageable.sort): Criteria API của Spring Data không hỗ trợ NULLS LAST. Spring tự
+     * xoá orderBy của spec ở truy vấn đếm. Luôn kết bằng id giảm dần để thứ tự ổn định giữa các trang.
+     */
+    private static Specification<TalentProfile> ordered(TutorSort sort) {
+        TutorSort effective = sort == null ? TutorSort.RECOMMENDED : sort;
+        return (root, query, cb) -> {
+            if (query.getResultType() == Long.class || query.getResultType() == long.class) return null;
+            var nullsLast = switch (effective) {
+                case NEWEST -> null;
+                case EXPERIENCE -> root.get("yearsExp");
+                case RECOMMENDED -> root.get("identityVerifiedAt");
+            };
+            List<jakarta.persistence.criteria.Order> orders = new ArrayList<>();
+            if (nullsLast != null) {
+                orders.add(cb.asc(cb.selectCase().when(cb.isNull(nullsLast), 1).otherwise(0)));
+                if (effective == TutorSort.EXPERIENCE) orders.add(cb.desc(nullsLast));
+            }
+            orders.add(cb.desc(root.get("id")));
+            query.orderBy(orders);
+            return null;
+        };
+    }
+
+    private List<TalentCertificate> verifiedCertificates(List<TalentProfile> list) {
+        if (list.isEmpty()) return List.of();
+        return certificates.findByTalentProfileIdInOrderByIdAsc(list.stream().map(TalentProfile::getId).toList()).stream()
+                .filter(c -> c.getVerifiedAt() != null).toList();
+    }
+
+    private static TutorCard card(TalentProfile p, int verifiedCertificates) {
+        return new TutorCard(p.getPublicSlug(), TalentTutorNames.display(p.getFullName()), p.getHeadline(), p.getYearsExp(),
+                p.getProvince(), p.getCountry(), p.isTeachOnline(), TalentTutoringCodes.split(p.getSubjects()),
+                TalentTutoringCodes.split(p.getGradeLevels()), p.getIdentityVerifiedAt() != null, verifiedCertificates);
+    }
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
+    }
+}

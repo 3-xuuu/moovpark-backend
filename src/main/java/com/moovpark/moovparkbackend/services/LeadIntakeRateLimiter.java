@@ -41,6 +41,12 @@ public class LeadIntakeRateLimiter {
      */
     private static final int MAX_OTP_PER_WINDOW = 20;
 
+    /**
+     * Duyệt danh sách / hồ sơ gia sư công khai, theo IP. Rộng (người thật lật nhiều trang) nhưng đủ chặn script quét toàn bộ
+     * danh sách gia sư.
+     */
+    private static final int MAX_TUTOR_BROWSE_PER_WINDOW = 120;
+
     private static final Duration WINDOW = Duration.ofMinutes(10);
     private static final Duration TENANT_WINDOW = Duration.ofHours(1);
 
@@ -96,6 +102,11 @@ public class LeadIntakeRateLimiter {
     public boolean tryAcquireTalentOtp(String clientIp, String step) {
         return tryAcquire("talent_otp", "otp|" + step + "|" + clientIp, MAX_OTP_PER_WINDOW, WINDOW,
                 () -> log.warn("Talent OTP rate limit hit: step={}", step));
+    }
+
+    public boolean tryAcquireTutorBrowse(String clientIp) {
+        return tryAcquire("tutor_browse", "tutors|" + clientIp, MAX_TUTOR_BROWSE_PER_WINDOW, WINDOW,
+                () -> log.warn("Public tutor browse rate limit hit"));
     }
 
     public boolean tryAcquireVerification(String clientIp, String documentType) {

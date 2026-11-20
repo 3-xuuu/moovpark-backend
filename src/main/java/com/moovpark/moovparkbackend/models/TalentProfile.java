@@ -123,6 +123,18 @@ public class TalentProfile extends BaseEntity {
     @Column(name = "identity_verified_by_user_id")
     private Integer identityVerifiedByUserId;
 
+    /**
+     * Gia sư tự bật để hiện ở /tutors (V180). Chỉ hiện khi đồng thời {@link #openToWork}. Mặc định tắt: không ai bị đưa lên
+     * danh sách công khai mà không chủ động.
+     */
+    @Column(name = "public_profile", nullable = false)
+    @Builder.Default
+    private boolean publicProfile = false;
+
+    /** Slug trong URL công khai, ngẫu nhiên, tạo lần đầu bật công khai và giữ nguyên sau đó. */
+    @Column(name = "public_slug", length = 80)
+    private String publicSlug;
+
     @Column(name = "converted_user_id")
     private Integer convertedUserId;
 

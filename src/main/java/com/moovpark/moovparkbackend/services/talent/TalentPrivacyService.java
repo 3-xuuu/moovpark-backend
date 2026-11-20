@@ -21,6 +21,8 @@ public class TalentPrivacyService {
     private final JobApplicationRepository applications;
     private final JobInterviewRepository interviews;
     private final SavedJobRepository savedJobs;
+    private final com.moovpark.moovparkbackend.repositories.TalentContactUnlockRepository contactUnlocks;
+    private final com.moovpark.moovparkbackend.repositories.TalentInviteRepository invites;
     private final EntityManager entityManager;
 
     @Transactional
@@ -36,6 +38,9 @@ public class TalentPrivacyService {
         var ownedCertificates = certificates.findByTalentProfileIdOrderByIdAsc(profile.getId());
         for (var certificate : ownedCertificates) files.deletePrivateFile(certificate.getFileUrl());
         certificates.deleteAll(ownedCertificates);
+        // Công khai, mở liên hệ, lời mời: xoá hết. Sổ Credits của tổ chức vẫn giữ (khoản đã trả).
+        contactUnlocks.deleteByTalentProfileId(profile.getId());
+        invites.deleteByTalentProfileId(profile.getId());
         savedJobs.deleteAll(savedJobs.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId()));
         var ownedApplications = applications.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId());
         for (var application : ownedApplications) {
@@ -67,6 +72,7 @@ public class TalentPrivacyService {
         profile.setSubjects(null); profile.setGradeLevels(null); profile.setCertificates(null);
         profile.setTeachLatitude(null); profile.setTeachLongitude(null); profile.setTeachRadiusKm(null);
         profile.setTeachOnline(false); profile.setAvailability(null);
+        profile.setPublicProfile(false); profile.setPublicSlug(null);
         profile.setIdentityVerifiedAt(null); profile.setIdentityVerifiedByUserId(null);
         profiles.saveAndFlush(profile);
     }

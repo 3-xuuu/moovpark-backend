@@ -62,6 +62,7 @@ public class TalentSelfController {
     private final com.moovpark.moovparkbackend.repositories.TalentCertificateRepository certificateRepository;
 
     private final com.moovpark.moovparkbackend.services.talent.TalentPrivacyService privacyService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentPublicTutorService publicTutorService;
 
     @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
     @GetMapping("/me")
@@ -121,6 +122,9 @@ public class TalentSelfController {
         if (request.teachRadiusKm() != null) profile.setTeachRadiusKm(request.teachRadiusKm());
         if (request.teachOnline() != null) profile.setTeachOnline(request.teachOnline());
         if (request.availability() != null) profile.setAvailability(TalentTutoringCodes.scheduleSlots(request.availability()));
+        // Công tắc công khai áp SAU các trường khác: kiểm tên, môn, openToWork, nội dung headline/bio theo giá trị mới.
+        publicTutorService.applyPublicSetting(profile, request.publicProfile());
+        publicTutorService.assertStillSafe(profile);
         // KHÔNG cho tự sửa: email (định danh đăng nhập), convertedUserId (chỉ set lúc Hire).
         talentProfileRepository.save(profile);
 
@@ -403,7 +407,11 @@ public class TalentSelfController {
             boolean identityVerified,
             /** Đã làm tròn ~1 km. Chỉ trả cho chính ứng viên. */
             Double teachLatitude, Double teachLongitude, Integer teachRadiusKm,
-            boolean teachOnline, List<String> availability) {
+            boolean teachOnline, List<String> availability,
+            /** Gia sư tự bật hiện ở /tutors (chỉ hiện khi đồng thời openToWork). */
+            boolean publicProfile,
+            /** Slug trang công khai, null nếu chưa từng bật. Xem trước ở /tutors/{publicSlug}. */
+            String publicSlug) {
 
         static ProfileView of(TalentProfile p, List<com.moovpark.moovparkbackend.models.TalentCertificate> certificates) {
             List<String> skillList = p.getSkills() == null || p.getSkills().isBlank()
@@ -417,7 +425,8 @@ public class TalentSelfController {
                     certificates.stream().map(com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView::of).toList(),
                     p.getIdentityVerifiedAt() != null,
                     p.getTeachLatitude(), p.getTeachLongitude(), p.getTeachRadiusKm(),
-                    p.isTeachOnline(), TalentTutoringCodes.split(p.getAvailability()));
+                    p.isTeachOnline(), TalentTutoringCodes.split(p.getAvailability()),
+                    p.isPublicProfile(), p.getPublicSlug());
         }
     }
 
@@ -445,7 +454,9 @@ public class TalentSelfController {
             Boolean clearTeachLocation,
             @Min(1) @Max(100) Integer teachRadiusKm,
             Boolean teachOnline,
-            List<String> availability) {
+            List<String> availability,
+            /** true = hiện hồ sơ ở /tutors, false = ẩn, null = không đổi. */
+            Boolean publicProfile) {
     }
 
     public record ApplicationView(
