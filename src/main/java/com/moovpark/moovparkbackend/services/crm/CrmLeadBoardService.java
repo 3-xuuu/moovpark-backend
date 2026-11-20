@@ -182,13 +182,18 @@ public class CrmLeadBoardService {
     public List<Candidate> candidates(Integer contactId, User actor, CrmScope scope) {
         var contact = contactRepository.findById(contactId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách " + contactId));
+        // TC-J-037: an erased contact has no assignable owner/country. Returning an empty
+        // list is correct; continuing used to surface a 500 from downstream lookups.
+        if (contact.getErasedAt() != null || contact.getCountry() == null || contact.getCountry().isBlank()) {
+            return List.of();
+        }
         boolean isOwner = actor.getId().equals(contact.getOwnerUserId());
         if (!isOwner && !scope.canReassignIn(contact.getCountry())) {
             throw new ForbiddenException("Chỉ người phụ trách hoặc giám đốc nước mới xem được danh sách người nhận");
         }
         Set<Integer> ids = new TreeSet<>();
         for (StaffTerritory t : territoryRepository.findByCountryAndRole(contact.getCountry(), UserRole.SYSTEM_SALES.name())) {
-            ids.add(Math.toIntExact(t.getUserId()));
+            if (t.getUserId() != null) ids.add(Math.toIntExact(t.getUserId()));
         }
         if (contact.getOwnerUserId() != null) {
             ids.remove(contact.getOwnerUserId());
