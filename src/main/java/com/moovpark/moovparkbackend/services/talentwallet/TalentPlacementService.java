@@ -160,8 +160,10 @@ public class TalentPlacementService {
     }
 
     /**
-     * Kết thúc hợp tác: ngừng tính phí từ nay và gỡ gia sư khỏi lớp cùng các buổi sắp tới. Buổi đã dạy trước đó vẫn bị tính phí
-     * bình thường (job quét chặn trên theo ngày kết thúc). Gọi lại là no-op.
+     * Kết thúc hợp tác: gỡ gia sư khỏi lớp cùng các buổi sắp tới và ghi {@code endedAt}. Phí 5% dừng vì không còn buổi dạy mới
+     * để tính (quy tắc đã chốt: ngừng thu từ ngày ngừng dạy). Job quét phí không đọc {@code endedAt}; nó chỉ tính buổi đã dạy
+     * của gia sư trong {@code [validFrom, validTo]}, nên buổi đã dạy trước ngày kết thúc vẫn bị tính. Thuê lại đúng gia sư trong
+     * thời hạn 12 tháng thì giao lớp mới sẽ tính phí tiếp. Gọi lại là no-op.
      */
     @Transactional
     public TalentPlacement end(Integer rootId, Integer placementId) {
@@ -170,8 +172,8 @@ public class TalentPlacementService {
                 .orElseThrow(() -> new ResourceNotFoundException("Placement not found: #" + placementId));
         if (placement.getEndedAt() != null) return placement;
 
-        // Kết thúc hợp tác = gỡ gia sư khỏi lớp đã giao qua Talent. KHÔNG chặn phí: phí đi theo gia sư, gia sư còn dạy lớp khác ở
-        // trung tâm trong thời hạn tính phí thì vẫn bị tính.
+        // Kết thúc hợp tác = gỡ gia sư khỏi lớp đã giao qua Talent. Không có cờ chặn phí riêng: phí dừng vì gia sư không còn buổi
+        // nào của lớp này. Phí của lớp khác gia sư còn dạy tại trung tâm (placement khác) vẫn tính trong thời hạn của placement đó.
         ClassEntity clazz = placement.getClassId() == null ? null : classRepository.findById(placement.getClassId()).orElse(null);
         if (clazz != null) {
             // Chỉ gỡ khi gia sư vẫn là chủ nhiệm: lớp đã đổi người khác thì không đụng.

@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 
 /**
  * Một lần giao gia sư tuyển qua Talent vào một lớp (V95). Căn cứ duy nhất để biết buổi nào bị tính phí: buổi thuộc
- * {@link #classId}, do {@link #teacherId} dạy, trong {@code [validFrom, validTo]} và placement chưa {@link #endedAt}.
+ * {@link #classId}, do {@link #teacherId} dạy, trong {@code [validFrom, validTo]}. {@link #endedAt} chỉ đánh dấu đã kết thúc hợp tác (gia sư bị gỡ khỏi lớp); job quét phí không lọc theo cột này.
  * {@link #sessionFee} (căn cứ tính phí) và {@link #feeRateBps} là ảnh chụp lúc giao lớp.
  */
 @Entity
