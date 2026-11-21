@@ -41,6 +41,18 @@ public class AdminTalentReportController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/partners/{id}/verify")
+    public ResponseEntity<Void> verify(@PathVariable Integer id, @AuthenticationPrincipal User admin) {
+        reports.setLiteVerified(id, true, admin.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/partners/{id}/unverify")
+    public ResponseEntity<Void> unverify(@PathVariable Integer id, @AuthenticationPrincipal User admin) {
+        reports.setLiteVerified(id, false, admin.getId());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/partners/{id}/reinstate")
     public ResponseEntity<Void> reinstate(@PathVariable Integer id, @AuthenticationPrincipal User admin) {
         reports.reinstateLiteOrg(id, admin.getId());

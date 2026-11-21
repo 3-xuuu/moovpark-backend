@@ -169,6 +169,24 @@ class TalentReportIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Huy hiệu Verified của Lite chỉ có sau khi admin xác minh GPKD, và gỡ được")
+    void adminVerifiesLiteOrg() throws Exception {
+        Partner org = lite();
+        JobPost job = publishedJob(org);
+        var admin = user("sysadmin", UserRole.SYSTEM_ADMIN);
+        assertThat(body(mockMvc.perform(get("/api/public/job-posts/" + job.getSlug())).andReturn())).contains("\"centerVerified\":false");
+
+        assertThat(mockMvc.perform(post("/api/admin/talent/partners/" + org.getId() + "/verify")
+                .header("Authorization", bearer(admin))).andReturn().getResponse().getStatus()).isEqualTo(204);
+        assertThat(partnerRepository.findById(org.getId()).orElseThrow().getVerifiedAt()).isNotNull();
+        assertThat(body(mockMvc.perform(get("/api/public/job-posts/" + job.getSlug())).andReturn())).contains("\"centerVerified\":true");
+
+        assertThat(mockMvc.perform(post("/api/admin/talent/partners/" + org.getId() + "/unverify")
+                .header("Authorization", bearer(admin))).andReturn().getResponse().getStatus()).isEqualTo(204);
+        assertThat(body(mockMvc.perform(get("/api/public/job-posts/" + job.getSlug())).andReturn())).contains("\"centerVerified\":false");
+    }
+
+    @Test
     @DisplayName("Chỉ SYSTEM_ADMIN vào được hàng báo cáo và khoá tổ chức; MoovOS không khoá được ở đây")
     void adminOnly() throws Exception {
         assertThat(mockMvc.perform(get("/api/admin/talent/reports")).andReturn().getResponse().getStatus()).isIn(401, 403);

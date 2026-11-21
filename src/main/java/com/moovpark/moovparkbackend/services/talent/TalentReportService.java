@@ -174,6 +174,18 @@ public class TalentReportService {
         log.info("Talent Lite org reinstated: partner={}, admin={}", partnerId, adminUserId);
     }
 
+    /**
+     * Admin đã đối chiếu giấy phép kinh doanh ngoài hệ thống: bật hoặc gỡ {@code verifiedAt} của tổ chức Lite. Chỉ cột này mới
+     * cho Lite huy hiệu "Verified Partner" công khai (xem JobPostServiceImpl#isVerifiedEmployer).
+     */
+    @Transactional
+    public void setLiteVerified(Integer partnerId, boolean verified, Integer adminUserId) {
+        Partner org = liteOrg(partnerId);
+        org.setVerifiedAt(verified ? LocalDateTime.now() : null);
+        partners.save(org);
+        log.info("Talent Lite org verified={}: partner={}, admin={}", verified, partnerId, adminUserId);
+    }
+
     private Partner liteOrg(Integer partnerId) {
         Partner org = partners.findById(partnerId).orElseThrow(() -> new ResourceNotFoundException("Organisation not found."));
         if (org.getTenantKind() != TenantKind.TALENT_LITE) {
