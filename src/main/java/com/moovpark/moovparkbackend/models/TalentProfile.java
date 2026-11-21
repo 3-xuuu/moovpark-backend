@@ -131,6 +131,10 @@ public class TalentProfile extends BaseEntity {
     @Builder.Default
     private boolean publicProfile = false;
 
+    /** Bị ẩn khỏi /tutors vì đủ báo cáo (V185); không đổi {@link #publicProfile}. Admin bỏ qua báo cáo thì xoá cột này. */
+    @Column(name = "report_hidden_at")
+    private java.time.LocalDateTime reportHiddenAt;
+
     /** Slug trong URL công khai, ngẫu nhiên, tạo lần đầu bật công khai và giữ nguyên sau đó. */
     @Column(name = "public_slug", length = 80)
     private String publicSlug;

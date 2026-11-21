@@ -58,7 +58,14 @@ public class TalentPosterAccess {
      */
     public void assertCanRecruit(Integer partnerId) {
         Partner partner = partners.findById(partnerId).orElse(null);
-        if (partner != null && usesLiteRules(partner)) return;
+        if (partner != null && usesLiteRules(partner)) {
+            // Bị khoá (SUSPENDED): token cũ vẫn còn hạn cũng không ghi được nữa.
+            if (partner.getStatus() != PartnerStatus.ACTIVATE) {
+                throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                        TalentEmployerService.EMPLOYER_SUSPENDED, "This organisation has been suspended. Contact support.");
+            }
+            return;
+        }
         addons.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
         if (partner != null && partner.getParentId() == null && partner.isTalentLiteRules()) {
             partner.setTalentLiteRules(false);

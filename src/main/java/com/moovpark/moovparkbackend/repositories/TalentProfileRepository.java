@@ -10,6 +10,8 @@ import java.util.Optional;
 public interface TalentProfileRepository extends JpaRepository<TalentProfile, Integer>,
         org.springframework.data.jpa.repository.JpaSpecificationExecutor<TalentProfile> {
 
+    java.util.Optional<TalentProfile> findByPublicSlug(String publicSlug);
+
     // Email da MA HOA (random IV) -> khong so sanh thang cot duoc. Giu NGUYEN ten
     // method cu (default method tu hash) de call site khong doi; dual-path
     // "hash = :h OR cot = :plain" cho row cu chua backfill (xem UserRepository).

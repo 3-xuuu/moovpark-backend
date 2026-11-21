@@ -206,6 +206,14 @@ public class JobPost extends BaseEntity {
         this.reviewedBy = null;
     }
 
+    /** Đủ báo cáo: gỡ khỏi công khai, chờ admin xem lại (cờ REPORTED nằm trong {@link #riskFlags}). */
+    public void hideForReports(String riskFlagsJson) {
+        this.status = JobPostStatus.PENDING_REVIEW;
+        this.riskFlags = riskFlagsJson;
+        this.reviewedAt = null;
+        this.reviewedBy = null;
+    }
+
     public void approve(Integer reviewerUserId) {
         publish();
         this.rejectionReason = null;

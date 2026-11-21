@@ -55,6 +55,27 @@ public class TalentAlertTokens {
         }
     }
 
+    /**
+     * Dấu vân tay một chiều của một giá trị (IP người báo cáo) để chống báo cáo lặp mà không lưu IP. Có khoá thì HMAC, chưa
+     * cấu hình khoá (máy dev) thì SHA-256 thường: đây chỉ là khoá chống trùng, không phải chữ ký nên không từ chối khi thiếu khoá.
+     */
+    public String fingerprint(String value) {
+        try {
+            byte[] raw = value.getBytes(StandardCharsets.UTF_8);
+            byte[] out;
+            if (key == null) {
+                out = MessageDigest.getInstance("SHA-256").digest(raw);
+            } else {
+                Mac mac = Mac.getInstance("HmacSHA256");
+                mac.init(key);
+                out = mac.doFinal(raw);
+            }
+            return java.util.HexFormat.of().formatHex(out);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private byte[] mac(int searchId) {
         if (key == null) throw new IllegalStateException("app.crypto.pii-index-key is not configured.");
         try {

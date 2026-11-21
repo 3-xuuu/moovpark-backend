@@ -65,7 +65,8 @@ public class TalentPublicTutorService {
     /** Điều kiện duy nhất quyết định một hồ sơ có công khai hay không. */
     public static Specification<TalentProfile> visible() {
         return (root, query, cb) -> {
-            Predicate base = cb.and(cb.isTrue(root.get("openToWork")), cb.isNotNull(root.get("publicSlug")));
+            Predicate base = cb.and(cb.isTrue(root.get("openToWork")), cb.isNotNull(root.get("publicSlug")),
+                    cb.isNull(root.get("reportHiddenAt")));
             Predicate selfPublic = cb.isTrue(root.get("publicProfile"));
             Subquery<Integer> consented = query.subquery(Integer.class);
             Root<TalentRoster> r = consented.from(TalentRoster.class);
