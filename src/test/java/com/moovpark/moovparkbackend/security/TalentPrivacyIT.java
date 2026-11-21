@@ -128,4 +128,20 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
         mockMvc.perform(get("/api/talent/me").header("Authorization", oldToken)).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/talent/me").header("Authorization", token(replacement))).andExpect(status().isOk());
     }
+    @Test void exportReturnsOnlyOwnDataAndNeedsLogin() throws Exception {
+        var own = profile(); var other = profile();
+        var post = jobPostRepository.save(com.moovpark.moovparkbackend.models.JobPost.builder().partnerId(
+                partnerRepository.save(com.moovpark.moovparkbackend.models.Partner.builder().name("Exp " + uid())
+                        .type(com.moovpark.moovparkbackend.models.enums.PartnerType.CENTER).slug("exp-" + uid()).country("VN").build()).getId())
+                .title("Export job " + uid()).slug("exp-job-" + uid())
+                .employmentType(com.moovpark.moovparkbackend.models.enums.EmploymentType.PART_TIME).country("VN").description("d")
+                .status(com.moovpark.moovparkbackend.models.enums.JobPostStatus.PUBLISHED).build());
+        applicationRepository.save(com.moovpark.moovparkbackend.models.JobApplication.builder().jobPostId(post.getId())
+                .talentProfileId(own.getId()).stage(ApplicationStage.NEW).build());
+        mockMvc.perform(get("/api/talent/me/export")).andExpect(status().isUnauthorized());
+        String json = mockMvc.perform(get("/api/talent/me/export").header("Authorization", token(own)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(json).contains(own.getEmail()).contains("Private Name").contains(post.getTitle())
+                .doesNotContain(other.getEmail());
+    }
 }

@@ -62,6 +62,8 @@ public class TalentSelfController {
     private final com.moovpark.moovparkbackend.repositories.TalentCertificateRepository certificateRepository;
 
     private final com.moovpark.moovparkbackend.services.talent.TalentPrivacyService privacyService;
+    private final com.moovpark.moovparkbackend.repositories.TalentSavedSearchRepository savedSearchRepository;
+    private final com.moovpark.moovparkbackend.repositories.TalentRosterRepository rosterRepository;
     private final com.moovpark.moovparkbackend.services.talent.TalentPublicTutorService publicTutorService;
 
     @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
@@ -77,6 +79,39 @@ public class TalentSelfController {
     public ResponseEntity<Void> deleteCv(@AuthenticationPrincipal UserDetails principal) {
         privacyService.deleteCv(resolveSelf(principal));
         return ResponseEntity.noContent().build();
+    }
+
+    /** Một dòng "đăng hộ": trung tâm nào, trạng thái, ngày đồng ý. Không có email mời hay hash. */
+    public record ExportRosterEntry(Integer partnerId, String status, java.time.LocalDateTime invitedAt, java.time.LocalDateTime consentedAt,
+                                    java.time.LocalDateTime withdrawnAt) {}
+
+    public record ExportSavedSearch(String name, String keyword, String country, String province, String groupCode,
+                                    String employmentType, String subject, String gradeLevel, boolean online, boolean emailAlerts,
+                                    java.time.LocalDateTime createdAt) {}
+
+    /** Toàn bộ dữ liệu cá nhân ứng viên đang giữ, để người dùng tải về (quyền truy cập dữ liệu). */
+    public record DataExport(java.time.LocalDateTime exportedAt, ProfileView profile, List<ApplicationView> applications,
+                             List<InterviewView> interviews, List<SavedJobView> savedJobs, List<ExportSavedSearch> savedSearches,
+                             List<ExportRosterEntry> roster) {}
+
+    @Operation(summary = "Tải toàn bộ dữ liệu cá nhân của chính ứng viên (JSON)")
+    @GetMapping("/me/export")
+    @Transactional(readOnly = true)
+    public ResponseEntity<DataExport> exportMe(@AuthenticationPrincipal UserDetails principal) {
+        TalentProfile profile = resolveSelf(principal);
+        var certs = certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId());
+        var searches = savedSearchRepository.findByTalentProfileIdOrderByCreatedAtDescIdDesc(profile.getId()).stream()
+                .map(x -> new ExportSavedSearch(x.getName(), x.getKeyword(), x.getCountry(), x.getProvince(), x.getGroupCode(),
+                        x.getEmploymentType() == null ? null : x.getEmploymentType().name(), x.getSubject(), x.getGradeLevel(),
+                        x.isOnline(), x.isNotify(), x.getCreatedAt())).toList();
+        var roster = rosterRepository.findByTalentProfileIdOrderByIdDesc(profile.getId()).stream()
+                .map(r -> new ExportRosterEntry(r.getPartnerId(), r.getStatus().name(), r.getInvitedAt(), r.getConsentedAt(), r.getWithdrawnAt())).toList();
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"moov-network-my-data.json\"")
+                .header("Cache-Control", "private, no-store, max-age=0")
+                .body(new DataExport(java.time.LocalDateTime.now(), ProfileView.of(profile, certs),
+                        myApplications(principal).getBody(), myInterviews(principal).getBody(),
+                        mySavedJobs(principal).getBody(), searches, roster));
     }
 
     public record EraseRequest(@jakarta.validation.constraints.Pattern(regexp = "DELETE") String confirmation) {}
