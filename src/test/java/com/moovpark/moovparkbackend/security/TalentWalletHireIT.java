@@ -379,6 +379,8 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
             String json = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                     .get("/api/public/talent/fee-rate")).andReturn().getResponse().getContentAsString();
             assertThat(json).contains("\"defaultFeeRateBps\":400");
+            assertThat(json).contains("\"freeActivePosts\":3").contains("\"extraPostCredits\":50")
+                    .contains("\"boost7dCredits\":100").contains("\"unlockContactCredits\":20");
         } finally {
             feeRateRepository.findByPartnerIdIsNull().ifPresent(feeRateRepository::delete);
         }

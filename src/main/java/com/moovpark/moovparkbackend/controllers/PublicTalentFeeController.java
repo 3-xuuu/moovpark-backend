@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.talentwallet.TalentFeeRateService;
 import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,11 +22,15 @@ public class PublicTalentFeeController {
     private final TalentWalletPolicy policy;
 
     /** walletEnabled = false khi ví chưa mở (chờ luật sư): trang không nhắc tới việc trừ từ số dư. */
-    public record FeeRateView(int defaultFeeRateBps, boolean walletEnabled) {}
+    public record FeeRateView(int defaultFeeRateBps, boolean walletEnabled, Prices prices) {}
+
+    /** Giá Lite theo Moov Credits cho bảng giá công khai trên trang "Dành cho trung tâm". */
+    public record Prices(int freeActivePosts, long extraPostCredits, long boost7dCredits, long unlockContactCredits) {}
 
     @Operation(summary = "Mức phí Talent mặc định (basis point)")
     @GetMapping
     public ResponseEntity<FeeRateView> get() {
-        return ResponseEntity.ok(new FeeRateView(feeRates.defaultRate(), policy.isEnabled()));
+        return ResponseEntity.ok(new FeeRateView(feeRates.defaultRate(), policy.isEnabled(),
+                new Prices(JobPostService.LITE_FREE_ACTIVE_POSTS, policy.priceExtraPostCredits(), policy.priceBoost7dCredits(), policy.priceUnlockContactCredits())));
     }
 }
