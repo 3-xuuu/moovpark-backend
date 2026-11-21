@@ -40,6 +40,12 @@ RUN apt-get update \
 #   - 'appuser' UID 1000 = chu so huu file app.jar, khong co quyen sudo trong container.
 RUN useradd -r -u 1000 -g root appuser
 
+# WHY tao san /app/logs cho appuser:
+#   - logback-spring.xml (TC-I-09) ghi log ra file trong LOG_DIR (mac dinh "logs" = /app/logs).
+#   - /app thuoc root nen appuser khong tu tao duoc thu muc -> Logback loi, app khong khoi dong.
+#   - Compose mount named volume vao day; volume moi se thua ownership cua thu muc nay.
+RUN mkdir -p /app/logs && chown appuser:root /app/logs
+
 COPY --from=build --chown=appuser:root /app/build/libs/*SNAPSHOT.jar app.jar
 
 USER appuser

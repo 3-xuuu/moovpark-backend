@@ -97,6 +97,9 @@ services:
     #     tren e2-medium (4GB). Thoai mai, khong con sat tran.
     mem_limit: 2000m
     mem_reservation: 800m
+    # WHY volume backend_logs: file log cua Logback (TC-I-09) song qua lan recreate container.
+    volumes:
+      - backend_logs:/app/logs
     # WHY logging (giong postgres-db): cap log 10m x 3 -> khong phinh day disk VM.
     logging:
       driver: json-file
@@ -106,3 +109,4 @@ services:
 
 volumes:
   postgres_data:
+  backend_logs:
