@@ -44,4 +44,8 @@ public final class TalentTutorResponses {
                                 long priceCredits, ContactView contact, boolean represented) {}
 
     public record InviteResult(boolean alreadyInvited) {}
+
+    /** Một lời mời đã gửi. slug null khi gia sư đã tắt công khai hoặc xoá hồ sơ (không còn trang để mở). */
+    public record SentInvite(Integer id, String tutorName, String tutorSlug, Integer jobPostId, String jobTitle,
+                             java.time.LocalDateTime invitedAt, boolean applied) {}
 }

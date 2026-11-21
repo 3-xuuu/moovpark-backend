@@ -68,6 +68,31 @@ public class TalentTutorOutreachService {
     private final TalentWalletPolicy policy;
     private final ApplicationEventPublisher events;
     private final TalentRosterDirectory rosterDirectory;
+    private final com.moovpark.moovparkbackend.repositories.TalentProfileRepository profileRepository;
+
+    /**
+     * Lời mời tổ chức đã gửi, mới nhất trước: tên rút gọn, tin, ngày gửi và gia sư đã ứng tuyển tin đó chưa. Không có liên hệ.
+     * Gia sư không còn công khai thì không có slug (không lộ trang đã tắt).
+     */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.SentInvite> sentInvites(
+            Integer partnerId, org.springframework.data.domain.Pageable pageable) {
+        var page = invites.findByPartnerIdOrderByCreatedAtDesc(partnerId, pageable);
+        var profileById = profileRepository.findAllById(page.getContent().stream().map(i -> i.getTalentProfileId()).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(p -> p.getId(), p -> p));
+        var postById = jobPosts.findAllById(page.getContent().stream().map(i -> i.getJobPostId()).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(p -> p.getId(), p -> p));
+        var visible = tutors.visibleIds(profileById.keySet());
+        return page.map(i -> {
+            var profile = profileById.get(i.getTalentProfileId());
+            var post = postById.get(i.getJobPostId());
+            boolean listed = profile != null && visible.contains(profile.getId());
+            return new com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.SentInvite(
+                    i.getId(), profile == null ? "" : TalentTutorNames.display(profile.getFullName()),
+                    listed ? profile.getPublicSlug() : null, i.getJobPostId(), post == null ? null : post.getTitle(),
+                    i.getCreatedAt(), applications.existsByJobPostIdAndTalentProfileId(i.getJobPostId(), i.getTalentProfileId()));
+        });
+    }
 
     static String unlockKey(Integer partnerId, Integer profileId) {
         return "unlock-contact:" + partnerId + ":" + profileId;

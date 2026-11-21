@@ -13,6 +13,8 @@ public interface TalentInviteRepository extends JpaRepository<TalentInvite, Inte
 
     Optional<TalentInvite> findByPartnerIdAndTalentProfileIdAndJobPostId(Integer partnerId, Integer talentProfileId, Integer jobPostId);
 
+    org.springframework.data.domain.Page<TalentInvite> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId, org.springframework.data.domain.Pageable pageable);
+
     long countByPartnerIdAndCreatedAtAfter(Integer partnerId, LocalDateTime since);
 
     long countByTalentProfileIdAndCreatedAtAfter(Integer talentProfileId, LocalDateTime since);

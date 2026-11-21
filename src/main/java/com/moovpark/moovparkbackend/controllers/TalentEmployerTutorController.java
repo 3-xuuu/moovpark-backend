@@ -37,6 +37,13 @@ public class TalentEmployerTutorController {
 
     public record InviteRequest(@NotNull Integer jobPostId) {}
 
+    @Operation(summary = "Lời mời tổ chức đã gửi cho gia sư, mới nhất trước")
+    @GetMapping("/invites")
+    public ResponseEntity<org.springframework.data.domain.Page<com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.SentInvite>> sent(
+            @AuthenticationPrincipal TalentEmployerPrincipal principal, org.springframework.data.domain.Pageable pageable) {
+        return ResponseEntity.ok(outreach.sentInvites(principal.partnerId(), pageable));
+    }
+
     @Operation(summary = "Trạng thái mở liên hệ của một gia sư với tổ chức này; có liên hệ nếu đã mở")
     @GetMapping("/{slug}/contact")
     public ResponseEntity<ContactStatus> status(@PathVariable @Size(max = 80) String slug,

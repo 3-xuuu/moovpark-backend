@@ -121,6 +121,13 @@ public class TalentPublicTutorService {
 
     /** Hồ sơ đang hiện công khai theo slug, hoặc 404. */
     @Transactional(readOnly = true)
+    /** Trong các id đã cho, những hồ sơ đang công khai (cùng {@link #visible()}); một truy vấn. */
+    public java.util.Set<Integer> visibleIds(java.util.Collection<Integer> ids) {
+        if (ids.isEmpty()) return java.util.Set.of();
+        return profiles.findAll(visible().and((r, q, cb) -> r.get("id").in(ids))).stream()
+                .map(TalentProfile::getId).collect(java.util.stream.Collectors.toSet());
+    }
+
     public TalentProfile findVisible(String slug) {
         if (slug == null || slug.isBlank() || slug.length() > 80) throw notFound();
         return profiles.findOne(visible().and((r, q, cb) -> cb.equal(r.get("publicSlug"), slug)))

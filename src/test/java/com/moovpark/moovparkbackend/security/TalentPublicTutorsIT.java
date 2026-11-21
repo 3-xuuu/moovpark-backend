@@ -197,6 +197,32 @@ class TalentPublicTutorsIT extends RoleAuditTestSupport {
     // ───────────────────────────── hiển thị công khai ─────────────────────────────
 
     @Test
+    @DisplayName("Danh sách lời mời đã gửi: chỉ của tổ chức mình, đã ứng tuyển chưa, gia sư tắt công khai thì không có slug, không lộ liên hệ")
+    void sentInvitesList() throws Exception {
+        Partner org = lite();
+        Partner stranger = lite();
+        JobPost post = job(org, JobPostStatus.PUBLISHED);
+        TalentProfile pub = publicTutor();
+        TalentProfile applied = publicTutor();
+        TalentProfile gone = publicTutor();
+        for (TalentProfile t : List.of(pub, applied, gone))
+            inviteRepository.save(TalentInvite.builder().partnerId(org.getId()).talentProfileId(t.getId()).jobPostId(post.getId()).build());
+        inviteRepository.save(TalentInvite.builder().partnerId(stranger.getId()).talentProfileId(pub.getId()).jobPostId(post.getId()).build());
+        applicationRepository.save(JobApplication.builder().jobPostId(post.getId()).talentProfileId(applied.getId())
+                .stage(com.moovpark.moovparkbackend.models.enums.ApplicationStage.NEW).build());
+        gone.setPublicProfile(false);
+        profileRepository.save(gone);
+
+        String json = body(mockMvc.perform(get("/api/talent/employer/tutors/invites").header("Authorization", employerBearer(org))).andReturn());
+        assertThat((Integer) JsonPath.read(json, "$.totalElements")).isEqualTo(3);
+        assertThat(json).contains(pub.getPublicSlug()).contains(applied.getPublicSlug()).doesNotContain(gone.getPublicSlug())
+                .contains(post.getTitle()).doesNotContain(PHONE).doesNotContain(pub.getEmail());
+        assertThat(JsonPath.<List<Boolean>>read(json, "$.content[?(@.tutorSlug=='" + applied.getPublicSlug() + "')].applied")).containsExactly(true);
+        assertThat(JsonPath.<List<Boolean>>read(json, "$.content[?(@.tutorSlug=='" + pub.getPublicSlug() + "')].applied")).containsExactly(false);
+        assertThat(mockMvc.perform(get("/api/talent/employer/tutors/invites")).andReturn().getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
     @DisplayName("Chỉ hồ sơ tự bật công khai VÀ openToWork mới được liệt kê; còn lại 404 ở trang chi tiết")
     void onlyOptedInProfilesAreListed() throws Exception {
         TalentProfile shown = publicTutor();
