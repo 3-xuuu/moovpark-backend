@@ -220,6 +220,9 @@ public class Endpoints {
             "/api/statistics/admin/**",
             "/api/partner/teachers/admin/**",
             "/api/admin/talent/**",
+            // TC-F-13: hàng yêu cầu xoá tenant và ẩn danh người dùng (controller còn @PreAuthorize SYSTEM_ADMIN).
+            "/api/admin/system/tenant-deletion-requests", "/api/admin/system/tenant-deletion-requests/**",
+            "/api/admin/system/users/*/anonymize",
             // C8: đối soát và chuyển điểm cũ sang tuition credit (AdminLegacyTuitionCreditController).
             "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
             // GET is the audit view; POST applies a reviewed currency. Both stay SYSTEM_ADMIN.
@@ -313,6 +316,8 @@ public class Endpoints {
             "/api/partner/tenant-info/**",
             "/api/partner/legal-pages",
             "/api/partner/legal-pages/**",
+            // TC-F-13: chủ trường root yêu cầu xoá tenant (controller còn kiểm isOwner + isRootNode).
+            "/api/partner/tenant-deletion-request", "/api/partner/tenant-deletion-request/**",
     };
 
     /**
