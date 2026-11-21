@@ -42,6 +42,7 @@ public class Endpoints {
             "/api/public/talent/roster/consent/*",
             // Huỷ thư báo tin mới: bảo mật = token HMAC trong link thư, kiểm ở TalentAlertTokens.
             "/api/public/talent/alerts/unsubscribe",
+            "/api/public/talent/files", // CV / chứng chỉ ứng viên: link có chữ ký HMAC, hết hạn 15 phút (TalentFileLinks)
             "/api/public/talent/fee-rate", // muc phi Talent mac dinh — trang "Danh cho trung tam" tren talent.moovpark.com
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
             "/api/public/schedules/**",

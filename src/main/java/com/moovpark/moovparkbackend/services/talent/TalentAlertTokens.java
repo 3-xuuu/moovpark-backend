@@ -76,6 +76,30 @@ public class TalentAlertTokens {
         }
     }
 
+    /**
+     * Chữ ký HMAC cho một mục đích riêng (base64url), dùng chung khoá với token huỷ thư. Khác {@link #fingerprint}: đây là chữ ký
+     * thật nên thiếu khoá thì KHÔNG ký.
+     *
+     * @throws IllegalStateException khi chưa cấu hình khoá
+     */
+    public String signature(String purpose, String payload) {
+        if (key == null) throw new IllegalStateException("app.crypto.pii-index-key is not configured.");
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(key);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    mac.doFinal((purpose + ":" + payload).getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** So sánh hằng thời gian; thiếu khoá hoặc chữ ký sai hình dạng đều trả false. */
+    public boolean signatureMatches(String purpose, String payload, String given) {
+        if (key == null || given == null || given.length() > 100) return false;
+        return MessageDigest.isEqual(signature(purpose, payload).getBytes(StandardCharsets.UTF_8), given.getBytes(StandardCharsets.UTF_8));
+    }
+
     private byte[] mac(int searchId) {
         if (key == null) throw new IllegalStateException("app.crypto.pii-index-key is not configured.");
         try {

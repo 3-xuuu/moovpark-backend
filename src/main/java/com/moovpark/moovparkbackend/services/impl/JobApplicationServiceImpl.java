@@ -64,6 +64,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final JobApplicationRepository jobApplicationRepository;
     private final JobPostRepository jobPostRepository;
     private final TalentProfileRepository talentProfileRepository;
+    private final com.moovpark.moovparkbackend.services.talent.TalentFileLinks fileLinks;
     private final UserRepository userRepository;
     private final TeacherRepository teacherRepository;
     private final StaffRepository staffRepository;
@@ -849,12 +850,13 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 profile == null || !revealContact ? null : profile.getPhone(),
                 profile == null ? null : profile.getHeadline(),
                 profile == null ? null : profile.getYearsExp(),
-                profile == null ? null : profile.getCvUrl(),
+                profile == null ? null : fileLinks.link(profile.getCvUrl()),
                 profile == null ? null : profile.getVideoUrl(),
                 app.getNote(), app.getRating(), app.getCreatedAt(), app.getRespondedAt(), app.getViewedAt(), existingMember,
                 profile == null ? List.of() : TalentTutoringCodes.split(profile.getSubjects()),
                 profile == null ? List.of() : TalentTutoringCodes.split(profile.getGradeLevels()),
-                certificates,
+                certificates.stream().map(c -> new com.moovpark.moovparkbackend.dto.response.TalentCertificateResponses.CertificateView(
+                        c.id(), c.name(), fileLinks.link(c.fileUrl()), c.verified())).toList(),
                 profile != null && profile.getIdentityVerifiedAt() != null,
                 profile != null && profile.isTeachOnline(),
                 profile == null ? List.of() : TalentTutoringCodes.split(profile.getAvailability()),
