@@ -118,6 +118,37 @@ public class TalentClassService {
         return new SubmitResult(true, c.getId(), c.getSlug(), c.getStatus());
     }
 
+    /** Chuẩn hoá và kiểm một lần sửa lớp, gán vào {@code c}. Trả cờ rủi ro mới của nội dung đã sửa. */
+    List<RiskFlag> applyUpdate(TalentClass c, com.moovpark.moovparkbackend.dto.request.TalentClassRequests.Update r) {
+        String grades = TalentTutoringCodes.gradeLevels(r.gradeLevels());
+        String slots = TalentTutoringCodes.scheduleSlots(r.scheduleSlots());
+        if (grades == null) throw new BusinessException("Choose at least one grade level.");
+        if (slots == null) throw new BusinessException("Choose at least one time slot.");
+        String province = blankToNull(r.province());
+        if (!r.online() && province == null) throw new BusinessException("Choose an area or select online learning.");
+        String currency = r.feeCurrency() == null || r.feeCurrency().isBlank() ? "VND" : r.feeCurrency();
+        String note = blankToNull(r.note());
+        List<RiskFlag> flags = new ArrayList<>(TalentClassRiskFilter.scan(new TalentClassRiskFilter.Content(
+                c.getParentName(), note, r.feeAmount(), r.feeUnit(), currency)));
+        String hash = JobPostRiskFilter.contentHash(note);
+        if (hash != null && classes.existsDuplicateContent(hash, c.getId(), EnumSet.of(TalentClassStatus.PUBLISHED,
+                TalentClassStatus.PENDING_REVIEW, TalentClassStatus.REJECTED), LocalDateTime.now().minusDays(DUPLICATE_WINDOW_DAYS))) {
+            flags.add(JobPostRiskFilter.duplicateFlag());
+        }
+        c.setGradeLevels(grades);
+        c.setScheduleSlots(slots);
+        c.setOnline(r.online());
+        c.setProvince(r.online() && province == null ? null : province);
+        c.setDistrict(blankToNull(r.district()));
+        c.setFeeAmount(r.feeAmount());
+        c.setFeeUnit(r.feeUnit());
+        c.setFeeCurrency(currency);
+        c.setNote(note);
+        c.setContentHash(hash);
+        c.setRiskFlags(JobPostRiskFilter.toJson(flags));
+        return flags;
+    }
+
     // ───────────────────────────── bảng tin ─────────────────────────────
 
     /** Bộ lọc /classes. Mọi trường tuỳ chọn. */

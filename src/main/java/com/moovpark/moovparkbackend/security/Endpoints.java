@@ -202,6 +202,7 @@ public class Endpoints {
             // Phụ huynh đăng lớp công khai (Turnstile + honeypot + hạn mức ở controller) và thao tác bằng token.
             "/api/public/talent/classes",
             "/api/public/talent/classes/respond/*/close", "/api/public/talent/classes/respond/*/erase",
+            "/api/public/talent/classes/respond/*/update",
             "/api/public/talent/classes/respond/*/takes/*/choose", "/api/public/talent/classes/respond/*/takes/*/decline",
             // Đăng hộ gia sư (Phase 2b): đồng ý / từ chối / rút bằng token, và form liên hệ gia sư qua trung tâm (Turnstile + hạn mức).
             "/api/public/talent/roster/consent/*/accept", "/api/public/talent/roster/consent/*/decline",

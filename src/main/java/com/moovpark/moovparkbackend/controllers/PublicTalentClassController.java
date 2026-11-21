@@ -113,6 +113,14 @@ public class PublicTalentClassController {
         return noStore(owner.decline(token, takeId));
     }
 
+    @Operation(summary = "Phụ huynh sửa lớp đang mở (không đổi môn); nội dung đã sửa chạy lại bộ lọc rủi ro")
+    @PostMapping("/respond/{token}/update")
+    public ResponseEntity<OwnerView> update(HttpServletRequest http, @PathVariable @Size(max = 100) String token,
+                                            @Valid @RequestBody com.moovpark.moovparkbackend.dto.request.TalentClassRequests.Update body) {
+        throttle(http);
+        return noStore(owner.update(token, body));
+    }
+
     @PostMapping("/respond/{token}/close")
     public ResponseEntity<OwnerView> close(HttpServletRequest http, @PathVariable @Size(max = 100) String token) {
         throttle(http);

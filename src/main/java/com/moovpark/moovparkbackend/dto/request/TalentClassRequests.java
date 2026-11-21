@@ -33,5 +33,18 @@ public class TalentClassRequests {
             @Size(max = 4096) String botToken
     ) {}
 
+    /** Phụ huynh sửa lớp đang mở. Môn học không đổi được (người đã nhận lớp đã chọn theo môn); muốn đổi môn thì đóng và đăng lại. */
+    public record Update(
+            @NotEmpty @Size(max = 6) List<@NotBlank String> gradeLevels,
+            @NotEmpty @Size(max = 21) List<@NotBlank String> scheduleSlots,
+            boolean online,
+            @Size(max = 120) String province,
+            @Size(max = 120) String district,
+            @NotNull @Positive @Max(1_000_000_000) Integer feeAmount,
+            @NotNull SalaryUnit feeUnit,
+            @Pattern(regexp = "VND|USD") String feeCurrency,
+            @Size(max = 600) String note
+    ) {}
+
     public record Reject(@NotBlank @Size(max = 2000) String reason) {}
 }

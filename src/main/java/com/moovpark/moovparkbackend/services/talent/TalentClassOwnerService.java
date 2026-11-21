@@ -77,6 +77,24 @@ public class TalentClassOwnerService {
         return toView(c);
     }
 
+    /**
+     * Phụ huynh sửa lớp đang mở. Nội dung đã sửa chạy lại bộ lọc rủi ro: có cờ thì lớp đang hiện công khai về PENDING_REVIEW
+     * để admin xem lại; sạch thì giữ nguyên trạng thái (sửa không bao giờ tự đăng một lớp đang chờ duyệt). Người đã nhận lớp
+     * không bị báo về thay đổi, họ thấy nội dung mới khi mở lại lớp.
+     */
+    @Transactional
+    public OwnerView update(String token, com.moovpark.moovparkbackend.dto.request.TalentClassRequests.Update request) {
+        TalentClass c = lock(token);
+        if (!TalentClassService.OPEN_STATUSES.contains(c.getStatus())) {
+            throw new BusinessException("TALENT_CLASS_NOT_OPEN", "This class is no longer open.");
+        }
+        var flags = classService.applyUpdate(c, request);
+        if (!flags.isEmpty() && c.getStatus() == TalentClassStatus.PUBLISHED) c.setStatus(TalentClassStatus.PENDING_REVIEW);
+        classes.save(c);
+        log.info("TalentClass updated by owner: id={}, status={}, flags={}", c.getId(), c.getStatus(), flags.size());
+        return toView(c);
+    }
+
     /** Đóng lớp (đã tìm được người ngoài hệ thống, hay không cần nữa). Gọi lại trên lớp đã đóng là no-op. */
     @Transactional
     public OwnerView close(String token) {

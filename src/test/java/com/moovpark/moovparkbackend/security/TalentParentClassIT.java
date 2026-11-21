@@ -869,4 +869,45 @@ class TalentParentClassIT extends RoleAuditTestSupport {
         mockMvc.perform(get("/api/public/talent/classes/slugs").header("Authorization", employerBearer(liteOrg(false))))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("Phụ huynh sửa lớp: nội dung sạch giữ PUBLISHED; chèn SĐT vào ghi chú thì về PENDING_REVIEW; lớp đã đóng không sửa được; môn không đổi")
+    void parentEditsOpenClass() throws Exception {
+        String email = parentEmail();
+        JsonNode cls = publishedClass(email, province());
+        int classId = cls.get("id").asInt();
+        String token = tokenFromEmail(email, 1);
+        Map<String, Object> edit = new LinkedHashMap<>();
+        edit.put("gradeLevels", List.of("UPPER_SECONDARY"));
+        edit.put("scheduleSlots", List.of("SAT_MORNING"));
+        edit.put("online", true);
+        edit.put("feeAmount", 250_000);
+        edit.put("feeUnit", "SESSION");
+        edit.put("feeCurrency", "VND");
+        edit.put("note", "Doi sang hoc online sang thu bay.");
+        String path = "/api/public/talent/classes/respond/" + token + "/update";
+
+        mockMvc.perform(post(path).contentType("application/json").content(objectMapper.writeValueAsString(edit)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.online").value(true)).andExpect(jsonPath("$.feeAmount").value(250_000))
+                .andExpect(jsonPath("$.subject").value("MATH"));
+        var saved = classes.findById(classId).orElseThrow();
+        assertThat(saved.getGradeLevels()).contains("UPPER_SECONDARY");
+        assertThat(saved.getNote()).contains("online");
+
+        edit.put("note", "Goi toi 0912345678 de duoc gia re hon");
+        mockMvc.perform(post(path).contentType("application/json").content(objectMapper.writeValueAsString(edit)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING_REVIEW"));
+        assertThat(classes.findById(classId).orElseThrow().getStatus()).isEqualTo(TalentClassStatus.PENDING_REVIEW);
+
+        edit.put("gradeLevels", List.of());
+        mockMvc.perform(post(path).contentType("application/json").content(objectMapper.writeValueAsString(edit))).andExpect(status().isBadRequest());
+
+        act(token, "/close").andExpect(status().isOk());
+        edit.put("gradeLevels", List.of("UPPER_SECONDARY"));
+        edit.put("note", "Sau khi dong");
+        mockMvc.perform(post(path).contentType("application/json").content(objectMapper.writeValueAsString(edit))).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/public/talent/classes/respond/khong-co-token/update").contentType("application/json")
+                .content(objectMapper.writeValueAsString(edit))).andExpect(status().is4xxClientError());
+    }
 }
