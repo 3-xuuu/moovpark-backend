@@ -197,6 +197,32 @@ class TalentPublicTutorsIT extends RoleAuditTestSupport {
     // ───────────────────────────── hiển thị công khai ─────────────────────────────
 
     @Test
+    @DisplayName("Ảnh đại diện: gia sư tải lên và xoá được; hiện ở thẻ và trang công khai khi hồ sơ công khai; xoá file cũ")
+    void tutorAvatar() throws Exception {
+        TalentProfile tutor = publicTutor();
+        org.mockito.Mockito.when(fileService.saveImageFile(org.mockito.ArgumentMatchers.any(), eq("talent-avatars"),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn("https://cdn.test/talent-avatars/first.png", "https://cdn.test/talent-avatars/second.png");
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "a.png", "image/png", new byte[]{1, 2, 3});
+
+        assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/talent/me/avatar").file(file))
+                .andReturn().getResponse().getStatus()).isEqualTo(401);
+        String mine = body(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/talent/me/avatar")
+                .file(file).header("Authorization", candidateBearer(tutor))).andReturn());
+        assertThat((String) JsonPath.read(mine, "$.avatarUrl")).endsWith("first.png");
+        assertThat(body(mockMvc.perform(get("/api/public/talent/tutors/" + tutor.getPublicSlug())).andReturn())).contains("first.png");
+        assertThat(body(mockMvc.perform(get("/api/public/talent/tutors?size=24")).andReturn())).contains("first.png");
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/talent/me/avatar")
+                .file(file).header("Authorization", candidateBearer(tutor))).andReturn();
+        verify(fileService).deleteFile("https://cdn.test/talent-avatars/first.png");
+
+        String cleared = body(mockMvc.perform(delete("/api/talent/me/avatar").header("Authorization", candidateBearer(tutor))).andReturn());
+        assertThat((Object) JsonPath.read(cleared, "$.avatarUrl")).isNull();
+        verify(fileService).deleteFile("https://cdn.test/talent-avatars/second.png");
+        assertThat(body(mockMvc.perform(get("/api/public/talent/tutors/" + tutor.getPublicSlug())).andReturn())).doesNotContain("second.png");
+    }
+
+    @Test
     @DisplayName("Danh sách lời mời đã gửi: chỉ của tổ chức mình, đã ứng tuyển chưa, gia sư tắt công khai thì không có slug, không lộ liên hệ")
     void sentInvitesList() throws Exception {
         Partner org = lite();

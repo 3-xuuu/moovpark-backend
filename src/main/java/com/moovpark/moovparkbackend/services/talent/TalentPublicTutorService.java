@@ -109,7 +109,7 @@ public class TalentPublicTutorService {
                 p.getYearsExp(), p.getProvince(), p.getCountry(), p.isTeachOnline(), p.getTeachRadiusKm(),
                 TalentTutoringCodes.split(p.getSubjects()), TalentTutoringCodes.split(p.getGradeLevels()),
                 TalentTutoringCodes.split(p.getAvailability()), verified, p.getVideoUrl(), p.getIdentityVerifiedAt() != null,
-                rosterDirectory.representatives(List.of(p.getId())).getOrDefault(p.getId(), List.of()));
+                rosterDirectory.representatives(List.of(p.getId())).getOrDefault(p.getId(), List.of()), p.getAvatarUrl());
     }
 
     /** Slug của hồ sơ ĐANG hiện công khai (cùng {@link #visible()} với danh sách), mới cập nhật trước, tối đa {@link #MAX_SITEMAP_ENTRIES}. */
@@ -275,7 +275,7 @@ public class TalentPublicTutorService {
         return new TutorCard(p.getPublicSlug(), TalentTutorNames.display(p.getFullName()), p.getHeadline(), p.getYearsExp(),
                 p.getProvince(), p.getCountry(), p.isTeachOnline(), TalentTutoringCodes.split(p.getSubjects()),
                 TalentTutoringCodes.split(p.getGradeLevels()), p.getIdentityVerifiedAt() != null, verifiedCertificates,
-                representedBy);
+                representedBy, p.getAvatarUrl());
     }
 
     private static boolean hasText(String s) {

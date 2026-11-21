@@ -240,6 +240,32 @@ public class TalentSelfController {
         return fileService.saveImageFile(file, "talent-certificates", 10 * 1024 * 1024);
     }
 
+    @Operation(summary = "Upload ảnh đại diện (JPG, PNG, WebP; tối đa 5MB). Ảnh cũ bị xoá")
+    @PostMapping(value = "/me/avatar", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public ResponseEntity<ProfileView> uploadAvatar(
+            @AuthenticationPrincipal UserDetails principal,
+            @RequestPart("file") MultipartFile file) {
+        TalentProfile profile = resolveSelf(principal);
+        String previous = profile.getAvatarUrl();
+        profile.setAvatarUrl(fileService.saveImageFile(file, "talent-avatars", 5 * 1024 * 1024));
+        talentProfileRepository.save(profile);
+        if (previous != null) fileService.deleteFile(previous);
+        return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
+    }
+
+    @Operation(summary = "Xoá ảnh đại diện")
+    @DeleteMapping("/me/avatar")
+    @Transactional
+    public ResponseEntity<ProfileView> deleteAvatar(@AuthenticationPrincipal UserDetails principal) {
+        TalentProfile profile = resolveSelf(principal);
+        String previous = profile.getAvatarUrl();
+        profile.setAvatarUrl(null);
+        talentProfileRepository.save(profile);
+        if (previous != null) fileService.deleteFile(previous);
+        return ResponseEntity.ok(ProfileView.of(profile, certificateRepository.findByTalentProfileIdOrderByIdAsc(profile.getId())));
+    }
+
     @Operation(summary = "Upload CV (PDF) — trả URL để gắn vào hồ sơ qua PUT /me")
     @PostMapping(value = "/me/cv", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional
@@ -446,7 +472,9 @@ public class TalentSelfController {
             /** Gia sư tự bật hiện ở /tutors (chỉ hiện khi đồng thời openToWork). */
             boolean publicProfile,
             /** Slug trang công khai, null nếu chưa từng bật. Xem trước ở /tutors/{publicSlug}. */
-            String publicSlug) {
+            String publicSlug,
+            /** Ảnh đại diện (null nếu chưa có). */
+            String avatarUrl) {
 
         static ProfileView of(TalentProfile p, List<com.moovpark.moovparkbackend.models.TalentCertificate> certificates) {
             List<String> skillList = p.getSkills() == null || p.getSkills().isBlank()
@@ -461,7 +489,7 @@ public class TalentSelfController {
                     p.getIdentityVerifiedAt() != null,
                     p.getTeachLatitude(), p.getTeachLongitude(), p.getTeachRadiusKm(),
                     p.isTeachOnline(), TalentTutoringCodes.split(p.getAvailability()),
-                    p.isPublicProfile(), p.getPublicSlug());
+                    p.isPublicProfile(), p.getPublicSlug(), p.getAvatarUrl());
         }
     }
 

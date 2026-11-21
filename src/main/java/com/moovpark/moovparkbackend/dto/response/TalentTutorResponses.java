@@ -20,7 +20,8 @@ public final class TalentTutorResponses {
 
     public record TutorCard(String slug, String displayName, String headline, Integer yearsExp, String province, String country,
                             boolean online, List<String> subjects, List<String> gradeLevels,
-                            boolean identityVerified, int verifiedCertificateCount, List<Representative> representedBy) {}
+                            boolean identityVerified, int verifiedCertificateCount, List<Representative> representedBy,
+                            String avatarUrl) {}
 
     /** Chỉ chứng chỉ admin đã xác minh, chỉ tên: file chứng chỉ không bao giờ ra công khai. */
     public record TutorCertificate(String name) {}
@@ -29,7 +30,7 @@ public final class TalentTutorResponses {
                               String province, String country, boolean online, Integer radiusKm,
                               List<String> subjects, List<String> gradeLevels, List<String> availability,
                               List<TutorCertificate> certificates, String videoUrl, boolean identityVerified,
-                              List<Representative> representedBy) {}
+                              List<Representative> representedBy, String avatarUrl) {}
 
     public record TutorPage(List<TutorCard> items, long totalElements, int totalPages, int page, int size) {}
 

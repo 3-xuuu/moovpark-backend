@@ -81,6 +81,8 @@ public class TalentPrivacyService {
         profile.setSubjects(null); profile.setGradeLevels(null); profile.setCertificates(null);
         profile.setTeachLatitude(null); profile.setTeachLongitude(null); profile.setTeachRadiusKm(null);
         profile.setTeachOnline(false); profile.setAvailability(null);
+        if (profile.getAvatarUrl() != null) files.deleteFile(profile.getAvatarUrl());
+        profile.setAvatarUrl(null);
         profile.setPublicProfile(false); profile.setPublicSlug(null); profile.setManagedByPartnerId(null);
         profile.setIdentityVerifiedAt(null); profile.setIdentityVerifiedByUserId(null);
         profiles.saveAndFlush(profile);

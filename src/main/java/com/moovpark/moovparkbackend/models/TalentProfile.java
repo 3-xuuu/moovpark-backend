@@ -131,6 +131,10 @@ public class TalentProfile extends BaseEntity {
     @Builder.Default
     private boolean publicProfile = false;
 
+    /** Ảnh đại diện (CDN công khai, V186). Chỉ hiện ở /tutors khi hồ sơ công khai. */
+    @Column(name = "avatar_url", columnDefinition = "text")
+    private String avatarUrl;
+
     /** Bị ẩn khỏi /tutors vì đủ báo cáo (V185); không đổi {@link #publicProfile}. Admin bỏ qua báo cáo thì xoá cột này. */
     @Column(name = "report_hidden_at")
     private java.time.LocalDateTime reportHiddenAt;
