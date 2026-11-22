@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -15,6 +16,8 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -41,15 +44,22 @@ public class AiServiceClient {
                            @Value("${app.ai.service-key:}") String serviceKey) {
         // Timeout tường minh: mặc định RestClient KHÔNG timeout → 1 lần LLM treo là giữ thread mãi.
         // Growth profile có deadline 60s; chừa thêm 10s để transport dọn dẹp và trả lỗi rõ ràng.
-        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(java.time.Duration.ofSeconds(5));
-        factory.setReadTimeout(java.time.Duration.ofSeconds(70));
-        this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
-        var adminFactory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-        adminFactory.setConnectTimeout(java.time.Duration.ofSeconds(5));
-        adminFactory.setReadTimeout(java.time.Duration.ofSeconds(15));
-        this.adminRest = RestClient.builder().baseUrl(baseUrl).requestFactory(adminFactory).build();
+        this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(factory(Duration.ofSeconds(70))).build();
+        this.adminRest = RestClient.builder().baseUrl(baseUrl).requestFactory(factory(Duration.ofSeconds(15))).build();
         this.serviceKey = serviceKey == null ? "" : serviceKey;
+    }
+
+    /**
+     * TC-G-08: the JDK HttpClient factory, not SimpleClientHttpRequestFactory — HttpURLConnection cannot send PATCH
+     * (chat rename failed with "AI service unavailable"). HTTP/1.1 is forced: the AI service is plain-HTTP uvicorn and
+     * must not see an h2c upgrade attempt.
+     */
+    private static JdkClientHttpRequestFactory factory(Duration readTimeout) {
+        var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(5)).build();
+        var factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(readTimeout);
+        return factory;
     }
 
     private RestClient.RequestHeadersSpec<?> auth(RestClient.RequestHeadersSpec<?> spec) {
