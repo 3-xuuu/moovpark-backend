@@ -60,6 +60,7 @@ public class PartnerInvoiceController {
     private final com.moovpark.moovparkbackend.repositories.PointTopupRepository pointTopupRepository;
     private final com.moovpark.moovparkbackend.repositories.PointWalletRepository pointWalletRepository;
     private final com.moovpark.moovparkbackend.services.points.PointOwnerResolver pointOwnerResolver;
+    private final com.moovpark.moovparkbackend.services.InvoiceLifecycleService lifecycle;
 
     private static final Set<String> ALLOWED_EINVOICE_STATUS =
             Set.of("PENDING", "ISSUED", "FAILED");
@@ -171,7 +172,8 @@ public class PartnerInvoiceController {
     public ResponseEntity<PartnerInvoiceItem> vatAction(@AuthenticationPrincipal User user,
                                                         @PathVariable Integer invoiceId,
                                                         @PathVariable String action,
-                                                        @RequestParam(required = false) String number) {
+                                                        @RequestParam(required = false) String number,
+                                                        @RequestParam(required = false) String reason) {
         Invoice invoice = invoiceRepository.findById(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
         var ctx = callerContextService.resolve(user);
@@ -181,21 +183,15 @@ public class PartnerInvoiceController {
         if (!Boolean.TRUE.equals(invoice.getInvoiceRequested())) {
             throw new BusinessException("Cannot update e-invoice status when no VAT invoice was requested.");
         }
+        Invoice saved;
         if ("approve".equalsIgnoreCase(action)) {
-            if (number == null || number.isBlank()) {
-                throw new BusinessException("E-invoice number is required when approving.");
-            }
-            invoice.setEinvoiceStatus("ISSUED");
-            invoice.setEinvoiceNumber(number.trim());
-            invoice.setEinvoiceIssuedAt(java.time.LocalDateTime.now());
+            saved = lifecycle.approveVat(invoice, number, user.getId());
         } else if ("reissue".equalsIgnoreCase(action)) {
-            invoice.setEinvoiceStatus("PENDING");
-            invoice.setEinvoiceNumber(null);
-            invoice.setEinvoiceIssuedAt(null);
+            // TC-E-03: reissue needs a reason, keeps the replaced number and leaves an audit row.
+            saved = lifecycle.reissueVat(invoice, reason, user.getId());
         } else {
             throw new BusinessException("Unknown VAT action: " + action);
         }
-        Invoice saved = invoiceRepository.save(invoice);
         return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
                 resolveConfirmerNames(List.of(saved)), resolvePointTopupOwnerNames(List.of(saved))));
     }
@@ -205,21 +201,32 @@ public class PartnerInvoiceController {
     @org.springframework.web.bind.annotation.PostMapping("/{invoiceId}/cancel")
     @Transactional
     public ResponseEntity<PartnerInvoiceItem> cancel(@AuthenticationPrincipal User user,
-                                                     @PathVariable Integer invoiceId) {
+                                                     @PathVariable Integer invoiceId,
+                                                     @RequestParam(required = false) String reason) {
         Invoice invoice = invoiceRepository.findById(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
         var ctx = callerContextService.resolve(user);
         if (!callerContextService.ownsNode(ctx, invoice.getPartnerId())) {
             throw new ForbiddenException("Invoice is outside your tenant scope.");
         }
-        if (invoice.getStatus() == InvoiceStatus.CONFIRMED || invoice.getStatus() == InvoiceStatus.CANCELLED) {
-            throw new BusinessException("INVOICE_NOT_CANCELLABLE",
-                    "A confirmed invoice must go through the refund/credit flow; a cancelled one cannot be cancelled again.");
-        }
-        invoice.setStatus(InvoiceStatus.CANCELLED);
-        Invoice saved = invoiceRepository.save(invoice);
+        Invoice saved = lifecycle.cancel(invoice, reason, user.getId());
         return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
                 resolveConfirmerNames(List.of(saved)), resolvePointTopupOwnerNames(List.of(saved))));
+    }
+
+    /** TC-E-03: email the invoice PDF to the VAT address or the parent. */
+    @Operation(summary = "Email an invoice PDF to the parent (or the VAT email)")
+    @PostMapping("/{invoiceId}/send-email")
+    @Transactional
+    public ResponseEntity<Map<String, String>> sendEmail(@AuthenticationPrincipal User user,
+                                                         @PathVariable Integer invoiceId) {
+        Invoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
+        var ctx = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(ctx, invoice.getPartnerId())) {
+            throw new ForbiddenException("Invoice is outside your tenant scope.");
+        }
+        return ResponseEntity.ok(Map.of("sentTo", lifecycle.sendEmail(invoice, user.getId())));
     }
 
     @PatchMapping("/{invoiceId}/einvoice")
@@ -448,7 +455,9 @@ public class PartnerInvoiceController {
                 bank != null ? bank.accountHolder() : null,
                 PaymentSenderResponse.from(inv.getSender()),
                 inv.getConfirmedBy(),
-                inv.getConfirmedBy() != null ? confirmerNames.get(inv.getConfirmedBy()) : null
+                inv.getConfirmedBy() != null ? confirmerNames.get(inv.getConfirmedBy()) : null,
+                inv.getCancelReason(),
+                inv.getEinvoiceReplacesNumber()
         );
     }
 

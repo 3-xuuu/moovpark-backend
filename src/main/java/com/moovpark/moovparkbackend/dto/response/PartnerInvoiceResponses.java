@@ -59,7 +59,11 @@ public class PartnerInvoiceResponses {
             PaymentSenderResponse sender,
             Integer confirmedBy,
             /** users.fullName (fallback username) của staff xác nhận; null = webhook tự động. */
-            String confirmedByName
+            String confirmedByName,
+            /** Why the invoice was cancelled (TC-E-03); null otherwise. */
+            String cancelReason,
+            /** E-invoice number this one replaces after a VAT reissue; null when never reissued. */
+            String einvoiceReplacesNumber
     ) {}
 
     public record PartnerInvoicePage(

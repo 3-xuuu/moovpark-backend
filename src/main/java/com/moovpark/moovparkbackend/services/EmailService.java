@@ -23,6 +23,9 @@ public interface EmailService {
     void sendEmail(String toEmail, String subject, String htmlContent, String replyTo);
     void sendEmailWithAttachments(String toEmail, String subject,
                                             String htmlContent, List<String> attachmentPaths);
+    /** One PDF attached from memory (invoice receipts); no file on disk needed. */
+    void sendEmailWithPdfAttachment(String toEmail, String subject, String htmlContent,
+                                    String attachmentName, byte[] pdfBytes);
     void sendEmailWithInlineImages(String toEmail, String subject,
                                             String htmlContent, Map<String, String> inlineImagesBase64);
     void sendNewAccountEmail(String toEmail, String username,

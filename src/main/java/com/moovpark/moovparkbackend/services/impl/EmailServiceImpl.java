@@ -106,6 +106,24 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Async
+    public void sendEmailWithPdfAttachment(String toEmail, String subject, String htmlContent,
+                                           String attachmentName, byte[] pdfBytes) {
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(fromAddress, "MoovPark");
+            helper.setReplyTo(replyToAddress);
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(EmailLayout.toPlainText(htmlContent), htmlContent);
+            helper.addAttachment(attachmentName, new ByteArrayResource(pdfBytes), "application/pdf");
+            mailSender.send(message);
+        } catch (Exception ex) {
+            log.error("Email with PDF failed to {}: {}", toEmail, ex.getMessage());
+        }
+    }
+
+    @Async
     public void sendEmailWithInlineImages(String toEmail, String subject,
                                           String htmlContent, Map<String, String> inlineImagesBase64) {
         try {

@@ -184,6 +184,19 @@ public class Invoice {
     @Column(name = "einvoice_issued_at")
     private LocalDateTime einvoiceIssuedAt;
 
+    /** Number of the e-invoice this one replaces after a VAT reissue (TC-E-03); null when never reissued. */
+    @Column(name = "einvoice_replaces_number", length = 100)
+    private String einvoiceReplacesNumber;
+
+    @Column(name = "cancel_reason", length = 500)
+    private String cancelReason;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    @Column(name = "cancelled_by")
+    private Integer cancelledBy;
+
     @PrePersist
     private void initializeEinvoiceStatus() {
         if (Boolean.TRUE.equals(invoiceRequested)
