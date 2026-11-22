@@ -303,7 +303,8 @@ public class AttendanceServiceImpl implements AttendanceService {
             for (Integer parentId : guardianAccess.noticeRecipientParentIds(student)) {
                 parentRepository.findById(parentId).map(com.moovpark.moovparkbackend.models.Parent::getUserId)
                         .ifPresent(userId -> notificationService.notifyParentUser(
-                                student.getRootTenantId(), userId, title, body, null));
+                                student.getRootTenantId(), userId, title, body,
+                                "/attendance?studentId=" + student.getId() + "&scheduleId=" + schedule.getId()));
             }
         } catch (RuntimeException ex) {
             log.warn("Could not notify parents of attendance (student {}, schedule {}): {}",
@@ -643,14 +644,16 @@ public class AttendanceServiceImpl implements AttendanceService {
             String body = com.moovpark.moovparkbackend.utils.ParentNotificationI18n.t(lang, bodyKey,
                     student.getFullName() == null ? "" : student.getFullName(), className, date,
                     request.getRejectionReason() == null ? "" : request.getRejectionReason());
+            // TC-H-02: deep link so the row can open the session; the web app resolves the path.
+            String link = "/attendance?studentId=" + student.getId() + "&scheduleId=" + schedule.getId();
             for (Integer parentId : guardianAccess.noticeRecipientParentIds(student)) {
                 parentRepository.findById(parentId).map(com.moovpark.moovparkbackend.models.Parent::getUserId)
-                        .ifPresent(userId -> notificationService.notifyParentUser(rootId, userId, title, body, null));
+                        .ifPresent(userId -> notificationService.notifyParentUser(rootId, userId, title, body, link));
             }
             if (staffUserId != null && schedule.getTeacherId() != null) {
                 teacherRepository.findById(schedule.getTeacherId())
                         .map(com.moovpark.moovparkbackend.models.Teacher::getUserId)
-                        .ifPresent(userId -> notificationService.notifyTeacherUser(rootId, userId, title, body, null));
+                        .ifPresent(userId -> notificationService.notifyTeacherUser(rootId, userId, title, body, link));
             }
         } catch (RuntimeException ex) {
             log.warn("Could not notify leave decision (request {}): {}", request.getId(), ex.getMessage());

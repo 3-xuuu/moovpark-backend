@@ -80,6 +80,13 @@ class AttendanceParentNotificationTest {
     }
 
     @Test
+    void attendanceNoticeCarriesDeepLinkToTheSession() {
+        service.notifyParentsOfAttendance(schedule, student, null, AttendanceStatus.ABSENT);
+        verify(notificationService).notifyParentUser(eq(1), eq(70), anyString(), anyString(),
+                eq("/attendance?studentId=5&scheduleId=100"));
+    }
+
+    @Test
     void unchangedStatusDoesNotNotifyAgain() {
         service.notifyParentsOfAttendance(schedule, student, AttendanceStatus.PRESENT, AttendanceStatus.PRESENT);
         verify(notificationService, never()).notifyParentUser(any(), any(), any(), any(), any());

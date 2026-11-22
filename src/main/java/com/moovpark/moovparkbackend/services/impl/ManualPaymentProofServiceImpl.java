@@ -466,6 +466,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 .title("Ảnh chuyển khoản mới")
                 .message("%s — chờ xác nhận đã nhận tiền".formatted(label))
                 .type("manual_payment_proof")
+                .url("/admin/manual-payments")
                 .createdAt(LocalDateTime.now())
                 .build());
     }

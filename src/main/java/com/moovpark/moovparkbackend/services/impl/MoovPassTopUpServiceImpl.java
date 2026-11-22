@@ -696,6 +696,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                 .title("Yêu cầu nạp buổi mới")
                 .message("Thẻ #%s xin nạp thêm %d buổi".formatted(key.getKeyCode(), request.getRequestedSessions()))
                 .type("moovpass_topup")
+                .url("/admin/moovpass")
                 .createdAt(LocalDateTime.now())
                 .build());
     }
