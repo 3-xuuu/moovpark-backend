@@ -24,5 +24,22 @@ public record ClassCreateRequest(
         /** COHORT (mặc định) hoặc ROLLING. Null → giữ giá trị hiện tại khi sửa, COHORT khi tạo. */
         ClassMode classMode,
         /** Phòng học mặc định (tối đa 80 ký tự). Null = giữ nguyên khi sửa; chuỗi rỗng = bỏ phòng. */
-        @jakarta.validation.constraints.Size(max = 80) String room
-) {}
+        @jakarta.validation.constraints.Size(max = 80) String room,
+        /** TC-B-02, create only: also generate the class sessions from {@code weeklySlots} (needs startDate and endDate or numberOfSessions). */
+        Boolean generateSessions,
+        /** Weekly time slots used when {@code generateSessions} is true. */
+        java.util.List<@jakarta.validation.Valid WeeklySlot> weeklySlots
+) {
+    public record WeeklySlot(
+            @jakarta.validation.constraints.NotNull java.time.DayOfWeek dayOfWeek,
+            @jakarta.validation.constraints.NotNull java.time.LocalTime startTime,
+            @jakarta.validation.constraints.NotNull java.time.LocalTime endTime) {}
+
+    /** Callers that do not generate sessions. */
+    public ClassCreateRequest(String className, String note, Integer capacity, Integer numberOfSessions,
+                              Integer teacherId, Integer courseId, LocalDate startDate, LocalDate endDate,
+                              ClassMode classMode, String room) {
+        this(className, note, capacity, numberOfSessions, teacherId, courseId, startDate, endDate, classMode, room,
+                null, null);
+    }
+}

@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.AcademicProgram;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.ClassMode;
 import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
@@ -28,6 +29,7 @@ class ClassCourseLinkIT extends RoleAuditTestSupport {
 
     @Autowired CourseRepository courseRepository;
     @Autowired AcademicProgramRepository programRepository;
+    @Autowired com.moovpark.moovparkbackend.repositories.ClassScheduleRepository scheduleRepository;
 
     private Course courseOf(Partner root, String title) {
         AcademicProgram program = programRepository.save(AcademicProgram.builder()
@@ -48,6 +50,42 @@ class ClassCourseLinkIT extends RoleAuditTestSupport {
                 + (start == null ? "" : ",\"startDate\":\"" + start + "\"")
                 + (end == null ? "" : ",\"endDate\":\"" + end + "\"")
                 + (mode == null ? "" : ",\"classMode\":\"" + mode + "\"") + "}";
+    }
+
+    @Test
+    @DisplayName("TC-B-02: generateSessions + weeklySlots tạo sẵn các buổi học khi lưu lớp")
+    void createClassGeneratesSessionsFromWeeklySlots() throws Exception {
+        Partner root = rootCenter("B02sessions");
+        Partner branch = branchOf(root, "b");
+        Course course = courseOf(root, "Robotics 2");
+        User teacher = teacherOf(root);
+        Integer teacherId = teacherRepository.findAll().stream()
+                .filter(t -> teacher.getId().equals(t.getUserId())).findFirst().orElseThrow().getId();
+        String slots = ",\"generateSessions\":true,\"weeklySlots\":["
+                + "{\"dayOfWeek\":\"TUESDAY\",\"startTime\":\"18:00\",\"endTime\":\"19:30\"},"
+                + "{\"dayOfWeek\":\"THURSDAY\",\"startTime\":\"18:00\",\"endTime\":\"19:30\"}],\"teacherId\":" + teacherId + "}";
+        String json = json("Sessions " + uid(), course.getId(), "2027-01-12", "2027-01-22", null);
+        MvcResult result = createClass(root, branch, json.substring(0, json.length() - 1) + slots);
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isBetween(200, 201);
+        ClassEntity saved = classRepository.findAll().stream()
+                .filter(c -> branch.getId().equals(c.getPartnerId())).findFirst().orElseThrow();
+        // 2027-01-12 Tue, 14 Thu, 19 Tue, 21 Thu
+        assertThat(scheduleRepository.findByClassId(saved.getId())).hasSize(4);
+    }
+
+    @Test
+    @DisplayName("TC-B-02: generateSessions without a schedule is rejected and the class is not created")
+    void generateSessionsNeedsSlotsAndDates() throws Exception {
+        Partner root = rootCenter("B02noslots");
+        Partner branch = branchOf(root, "b");
+        Course course = courseOf(root, "Robotics 3");
+        String json = json("NoSlots " + uid(), course.getId(), "2027-01-12", "2027-01-22", null);
+        MvcResult result = createClass(root, branch, json.substring(0, json.length() - 1) + ",\"generateSessions\":true}");
+
+        assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(400);
+        assertThat(body(result)).contains("SCHEDULE_INPUT_REQUIRED");
+        assertThat(classRepository.findAll().stream().filter(c -> branch.getId().equals(c.getPartnerId())).count()).isZero();
     }
 
     @Test

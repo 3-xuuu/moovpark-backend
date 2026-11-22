@@ -44,6 +44,7 @@ public class ClassServiceImpl implements ClassService {
     private final PartnerRepository partnerRepository;
     private final AcademicCalendarService academicCalendarService;
     private final com.moovpark.moovparkbackend.services.SeatWaitlistService seatWaitlistService;
+    private final com.moovpark.moovparkbackend.services.ScheduleService scheduleService;
 
     /**
      * WHY batch resolve studentCount truoc khi map?
@@ -171,10 +172,39 @@ public class ClassServiceImpl implements ClassService {
                 .room(blankToNull(request.room()))
                 .build();
 
+        if (Boolean.TRUE.equals(request.generateSessions())) assertSessionInput(request);
+
         var saved = classRepository.save(clazz);
         // Lớp theo khoá có khoá + ngày → tự có kỳ riêng để làm học bạ (HOC_BA plan Q2).
         academicCalendarService.syncClassPeriod(saved);
+        if (Boolean.TRUE.equals(request.generateSessions())) generateSessions(saved, request);
         return toSummary(saved);
+    }
+
+    /** TC-B-02: the schedule must be complete before a class is saved with generateSessions. */
+    private static void assertSessionInput(ClassCreateRequest request) {
+        if (request.weeklySlots() == null || request.weeklySlots().isEmpty() || request.startDate() == null
+                || request.endDate() == null && (request.numberOfSessions() == null || request.numberOfSessions() <= 0)) {
+            throw new BusinessException("SCHEDULE_INPUT_REQUIRED",
+                    "To generate sessions provide weeklySlots, startDate and an endDate or numberOfSessions.");
+        }
+    }
+
+    /** TC-B-02: sessions follow the weekly slots, skip center holidays and stop at endDate (or numberOfSessions). */
+    private void generateSessions(ClassEntity saved, ClassCreateRequest request) {
+        boolean byCount = request.endDate() == null;
+        var items = request.weeklySlots().stream()
+                .map(slot -> new com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest.WeeklyItem(
+                        saved.getId(), saved.getCourseId(), saved.getTeacherId(),
+                        slot.dayOfWeek(), slot.startTime(), slot.endTime(), null))
+                .toList();
+        try {
+            scheduleService.createWeeklySchedule(new com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest(
+                    saved.getPartnerId(), request.startDate(), byCount ? request.startDate() : request.endDate(), items, byCount));
+        } catch (IllegalStateException conflict) {
+            // Roll the class back too: a class saved without its sessions is the defect this option removes.
+            throw new BusinessException("SCHEDULE_GENERATION_FAILED", conflict.getMessage());
+        }
     }
 
     @Override
