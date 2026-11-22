@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class TuitionInstallmentController {
     private final TuitionInstallmentCollectionService collections;
-    private final TuitionInstallmentService installments;
 
     public record CreatePlanRequest(int periods, LocalDate firstDueDate, Integer intervalDays) {}
 
@@ -34,14 +33,14 @@ public class TuitionInstallmentController {
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACCOUNTANT')")
     public TuitionInstallmentService.PlanView createPlan(@PathVariable Integer chargeId,
             @RequestBody CreatePlanRequest request, @AuthenticationPrincipal User user) {
-        return installments.createPlan(chargeId, request.periods(), request.firstDueDate(),
-                request.intervalDays(), user.getId());
+        return collections.createPlan(chargeId, request.periods(), request.firstDueDate(),
+                request.intervalDays(), user);
     }
 
     @GetMapping("/api/partner/tuition-charges/{chargeId}/installment-plan")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
-    public TuitionInstallmentService.PlanView plan(@PathVariable Integer chargeId) {
-        return installments.plan(chargeId);
+    public TuitionInstallmentService.PlanView plan(@PathVariable Integer chargeId, @AuthenticationPrincipal User user) {
+        return collections.plan(chargeId, user);
     }
 
     @GetMapping("/api/partner/tuition-charges/{chargeId}/installment-balance")

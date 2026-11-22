@@ -149,6 +149,31 @@ public class TuitionInstallmentCollectionService {
         return balance(charge.getId(), actor);
     }
 
+    /** TC-E-09: plan creation and reading go through the same tenant scope check as collecting. */
+    @Transactional
+    public TuitionInstallmentService.PlanView createPlan(Integer chargeId, int periods, java.time.LocalDate firstDueDate,
+                                                         Integer intervalDays, User actor) {
+        assertEnabled();
+        requireChargeInScope(chargeId, actor, "Only tenant staff can create installment plans.");
+        return installments.createPlan(chargeId, periods, firstDueDate, intervalDays, actor.getId());
+    }
+
+    @Transactional(readOnly = true, noRollbackFor = BusinessException.class)
+    public TuitionInstallmentService.PlanView plan(Integer chargeId, User actor) {
+        assertEnabled();
+        requireChargeInScope(chargeId, actor, "Only tenant staff can view installment plans.");
+        return installments.plan(chargeId);
+    }
+
+    private void requireChargeInScope(Integer chargeId, User actor, String notTenantMessage) {
+        Object[] scope = charges.findScopeById(chargeId).stream().findFirst()
+                .orElseThrow(() -> new BusinessException("TUITION_INSTALLMENT_CHARGE_NOT_FOUND", "Tuition charge does not exist."));
+        var ctx = callers.resolve(actor);
+        if (!ctx.persona().isTenant()) throw new ForbiddenException(notTenantMessage);
+        callers.requireStudent(ctx, (Integer) scope[1]);
+        callers.requireNodeInScope(ctx, (Integer) scope[0]);
+    }
+
     private void assertEnabled() {
         if (!enabled) throw new BusinessException("TUITION_INSTALLMENTS_DISABLED",
                 "Installment collection is not enabled for this environment.");

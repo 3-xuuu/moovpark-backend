@@ -345,8 +345,9 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         .requestMatchers(HttpMethod.GET,Endpoints.TUITION_INSTALLMENT_BALANCE_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
+                        // TC-E-09: createPlan lists RECEPTION and ACCOUNTANT too; the route rule used to cut them off first.
                         .requestMatchers(HttpMethod.POST,Endpoints.TUITION_INSTALLMENT_BALANCE_ROUTES)
-                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         // Quản trị key/audit tại quầy: owner + RECEPTION. Không mở cho
                         // SALES/ACADEMIC/ACCOUNTANT/HR dù họ thuộc STAFF_ROLES chung.
                         .requestMatchers(Endpoints.MOOVPASS_ADMIN_ROUTES)
