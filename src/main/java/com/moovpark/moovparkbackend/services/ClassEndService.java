@@ -269,9 +269,11 @@ public class ClassEndService {
         }
         rows.sort(Comparator.comparing(StudentEndRow::studentName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         ClassEndReview r = reviewRepository.findByClassId(clazz.getId()).orElse(null);
+        List<Integer> missing = sessionsWithoutAttendance(clazz.getId(), clock.today(rootId));
         return new EndReview(clazz.getId(), clazz.getClassName(), clazz.getEndDate(), isEnded(clazz, rootId), clazz.isClosed(),
                 r == null ? null : r.getStatus(), r == null ? null : r.getOpenedAt(), r == null ? null : r.getCompletedAt(),
-                minPct, held, rows, checklist(clazz, r, rows), requireReport, requiredCodes);
+                minPct, held, rows, checklist(clazz, r, rows), requireReport, requiredCodes,
+                missing, missing.isEmpty() ? List.of() : List.of("UNATTENDED_SESSIONS"));
     }
 
     /**

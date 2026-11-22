@@ -29,7 +29,9 @@ public final class ClassEndResponses {
     public record EndReview(Integer classId, String className, LocalDate endDate, boolean ended, boolean classClosed,
                             String status, LocalDateTime openedAt, LocalDateTime completedAt, int minAttendancePct,
                             int heldSessions, List<StudentEndRow> students, List<ChecklistItem> checklist,
-                            boolean requireFinalReport, List<String> requiredClassificationCodes) {}
+                            boolean requireFinalReport, List<String> requiredClassificationCodes,
+                            /** TC-B-06: past sessions with no attendance row, shown before the class is completed. */
+                            List<Integer> missingSessionIds, List<String> warnings) {}
 
     /**
      * Một mục checklist cuối khoá suy từ dữ liệu: RESULTS_CONFIRMED | CERTIFICATES_ISSUED | RENEWAL_OFFERED | PARENT_MEETING |

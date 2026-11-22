@@ -129,6 +129,25 @@ class ClassEndIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("TC-B-06: GET review names the unattended sessions before the class is completed")
+    void reviewWarnsAboutUnattendedSessionsBeforeCompleting() throws Exception {
+        Setup s = new Setup();
+        JsonNode clean = JSON.readTree(body(call(get(BASE + "/" + s.clazz.getId()), s.owner, null)));
+        assertThat(clean.get("missingSessionIds")).isEmpty();
+        assertThat(clean.get("warnings")).isEmpty();
+
+        ClassSchedule gap = scheduleOf(s.clazz, s.teacherId, s.root.getId());
+        gap.setDate(LocalDate.now().minusDays(1));
+        gap = classScheduleRepository.save(gap);
+
+        JsonNode review = JSON.readTree(body(call(get(BASE + "/" + s.clazz.getId()), s.owner, null)));
+        assertThat(review.get("missingSessionIds")).hasSize(1);
+        assertThat(review.at("/missingSessionIds/0").asInt()).isEqualTo(gap.getId());
+        assertThat(review.at("/warnings/0").asText()).isEqualTo("UNATTENDED_SESSIONS");
+        assertThat(review.at("/status").isNull() || !"COMPLETED".equals(review.at("/status").asText())).isTrue();
+    }
+
+    @Test
     @DisplayName("L4: ngưỡng chuyên cần lấy từ academic policy")
     void thresholdComesFromPolicy() throws Exception {
         Setup s = new Setup();
