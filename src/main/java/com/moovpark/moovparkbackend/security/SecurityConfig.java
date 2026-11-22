@@ -225,7 +225,7 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.SETTLEMENT_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         // docs/EXECUTIVE_DASHBOARD_PLAN.md: Branch Matrix — xem WHY ở
                         // Endpoints.EXECUTIVE_DASHBOARD_ROUTES.
-                        .requestMatchers(Endpoints.EXECUTIVE_DASHBOARD_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        .requestMatchers(Endpoints.EXECUTIVE_DASHBOARD_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER", "SYSTEM_ADMIN")
                         // ROLE-AUDIT P1-7 (22/09/2026): checkout (nâng gói/mua slot/AI
                         // addon) là quyết định tiền, chỉ chủ.
                         .requestMatchers(Endpoints.PAYMENT_CHECKOUT_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")

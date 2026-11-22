@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.Tre
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendSeries;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendResponse;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -82,15 +83,15 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     @Override
     @Transactional(readOnly = true)
     @Cacheable(value = CacheConfig.EXECUTIVE_BRANCH_MATRIX,
-            key = "#caller.id + ':' + #from + ':' + #to + ':' + (#sortKey == null ? 'REVENUE' : #sortKey.name()) + ':' + #descending",
+            key = "#caller.id + ':' + #requestedRootId + ':' + #from + ':' + #to + ':' + (#sortKey == null ? 'REVENUE' : #sortKey.name()) + ':' + #descending",
             sync = true)
-    public BranchMatrixResponse getBranchMatrix(User caller, LocalDate from, LocalDate to,
+    public BranchMatrixResponse getBranchMatrix(User caller, Integer requestedRootId, LocalDate from, LocalDate to,
                                                  MetricKey sortKey, boolean descending) {
         // WHY branchIds LUÔN từ CallerContext, KHÔNG NHẬN branchId nào từ client:
         //   điểm tựa bảo mật duy nhất của module (xem ExecutiveScope javadoc + plan
         //   §3.6). BRANCH_OWNER tự nhiên chỉ có 1 phần tử trong visiblePartnerIds()
         //   → matrix tự "degrade" còn 1 dòng, không cần if/else theo persona.
-        CallerContext ctx = callerContextService.resolve(caller);
+        CallerContext ctx = resolveScope(caller, requestedRootId);
         Integer rootId = ctx.rootId();
         Partner root = partnerRepository.findById(rootId).orElse(null);
         List<Integer> branchIds = operationalBranchIds(ctx, root);
@@ -146,8 +147,8 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     }
 
     @Override
-    public PulseResponse getOverview(User caller, LocalDate from, LocalDate to) {
-        BranchMatrixResponse matrix = getBranchMatrix(caller, from, to, null, true);
+    public PulseResponse getOverview(User caller, Integer rootId, LocalDate from, LocalDate to) {
+        BranchMatrixResponse matrix = getBranchMatrix(caller, rootId, from, to, null, true);
         List<MetricKey> pulseKeys = List.of(MetricKey.REVENUE, MetricKey.RECEIVABLE_OVERDUE,
                 MetricKey.ENROLLMENT_NET, MetricKey.CAPACITY, MetricKey.SATISFACTION);
         List<PulseMetric> metrics = pulseKeys.stream()
@@ -219,13 +220,13 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
 
     @Override
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
-    public TrendResponse getTrend(User caller, LocalDate from, LocalDate to, MetricKey metric, String granularity,
-                                  List<Integer> requestedBranchIds) {
+    public TrendResponse getTrend(User caller, Integer requestedRootId, LocalDate from, LocalDate to, MetricKey metric,
+                                  String granularity, List<Integer> requestedBranchIds) {
         if (metric != MetricKey.REVENUE && metric != MetricKey.SATISFACTION
                 && metric != MetricKey.ENROLLMENT_NET && metric != MetricKey.STAFF_COST_RATIO) {
             throw new BusinessException("Unsupported trend metric.");
         }
-        CallerContext ctx = callerContextService.resolve(caller);
+        CallerContext ctx = resolveScope(caller, requestedRootId);
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
         List<Integer> visible = operationalBranchIds(ctx, root);
         List<Integer> selected = requestedBranchIds == null || requestedBranchIds.isEmpty()
@@ -326,15 +327,40 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     }
 
     @Override
-    public BranchMatrixRow getBranchSnapshot(User caller, Integer branchId, LocalDate from, LocalDate to) {
-        CallerContext ctx = callerContextService.resolve(caller);
+    public BranchMatrixRow getBranchSnapshot(User caller, Integer rootId, Integer branchId, LocalDate from, LocalDate to) {
+        CallerContext ctx = resolveScope(caller, rootId);
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
         if (!operationalBranchIds(ctx, root).contains(branchId)) {
             throw new ForbiddenException("Branch is outside your visible scope.");
         }
-        return getBranchMatrix(caller, from, to, null, true).rows().stream()
+        return getBranchMatrix(caller, rootId, from, to, null, true).rows().stream()
                 .filter(row -> row.branchId().equals(branchId)).findFirst()
                 .orElseThrow(() -> new BusinessException("Branch data is unavailable."));
+    }
+
+    /**
+     * TC-E-18. SYSTEM_ADMIN không có tenant nên BẮT BUỘC chọn tenant gốc bằng {@code rootId}
+     * (phải là node gốc thật); ta dựng context như chủ trung tâm đó. Vai trò tenant luôn dùng
+     * tenant của chính họ — {@code rootId} khác tenant của họ bị từ chối (403), không bao giờ
+     * được dùng để mở rộng phạm vi.
+     */
+    private CallerContext resolveScope(User caller, Integer requestedRootId) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        if (!ctx.isSystemAdmin()) {
+            if (requestedRootId != null && !requestedRootId.equals(ctx.rootId())) {
+                throw new ForbiddenException("rootId is outside your tenant.");
+            }
+            return ctx;
+        }
+        if (requestedRootId == null) {
+            throw new BusinessException("rootId is required for system administrators.");
+        }
+        Partner root = partnerRepository.findById(requestedRootId)
+                .filter(p -> p.getParentId() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("Tenant root not found: " + requestedRootId));
+        return new CallerContext(CallerContext.Persona.ROOT_OWNER, root.getId(), root.getId(), true, null, null, true,
+                root.getName(), root.getName(), partnerRepository.findIdsByParentId(root.getId()),
+                null, null, List.of());
     }
 
     /**

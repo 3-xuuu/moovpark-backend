@@ -27,11 +27,33 @@ public interface ExecutiveDashboardService {
      *                    và "tốt/xấu" là 2 trục độc lập: CEO có thể muốn xem chi
      *                    nhánh nợ NHIỀU NHẤT lên đầu để xử lý trước).
      */
-    BranchMatrixResponse getBranchMatrix(User caller, LocalDate from, LocalDate to,
+    BranchMatrixResponse getBranchMatrix(User caller, Integer rootId, LocalDate from, LocalDate to,
                                           MetricKey sortKey, boolean descending);
 
-    PulseResponse getOverview(User caller, LocalDate from, LocalDate to);
-    TrendResponse getTrend(User caller, LocalDate from, LocalDate to, MetricKey metric,
+    PulseResponse getOverview(User caller, Integer rootId, LocalDate from, LocalDate to);
+    TrendResponse getTrend(User caller, Integer rootId, LocalDate from, LocalDate to, MetricKey metric,
                            String granularity, List<Integer> branchIds);
-    BranchMatrixRow getBranchSnapshot(User caller, Integer branchId, LocalDate from, LocalDate to);
+    BranchMatrixRow getBranchSnapshot(User caller, Integer rootId, Integer branchId, LocalDate from, LocalDate to);
+
+    /**
+     * TC-E-18: {@code rootId} chọn tenant gốc. SYSTEM_ADMIN BẮT BUỘC truyền (không có tenant
+     * riêng); vai trò tenant bỏ qua được, và nếu truyền thì phải đúng tenant của mình.
+     */
+    default BranchMatrixResponse getBranchMatrix(User caller, LocalDate from, LocalDate to,
+                                                 MetricKey sortKey, boolean descending) {
+        return getBranchMatrix(caller, null, from, to, sortKey, descending);
+    }
+
+    default PulseResponse getOverview(User caller, LocalDate from, LocalDate to) {
+        return getOverview(caller, null, from, to);
+    }
+
+    default TrendResponse getTrend(User caller, LocalDate from, LocalDate to, MetricKey metric,
+                                   String granularity, List<Integer> branchIds) {
+        return getTrend(caller, null, from, to, metric, granularity, branchIds);
+    }
+
+    default BranchMatrixRow getBranchSnapshot(User caller, Integer branchId, LocalDate from, LocalDate to) {
+        return getBranchSnapshot(caller, null, branchId, from, to);
+    }
 }

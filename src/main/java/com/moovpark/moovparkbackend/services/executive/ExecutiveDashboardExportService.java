@@ -24,7 +24,15 @@ public class ExecutiveDashboardExportService {
     private final PdfRenderSupport pdfRenderSupport;
 
     public byte[] exportXlsx(User caller, LocalDate from, LocalDate to, MetricKey sort, boolean desc) {
-        BranchMatrixResponse matrix = dashboardService.getBranchMatrix(caller, from, to, sort, desc);
+        return exportXlsx(caller, null, from, to, sort, desc);
+    }
+
+    public byte[] exportPdf(User caller, LocalDate from, LocalDate to, MetricKey sort, boolean desc) {
+        return exportPdf(caller, null, from, to, sort, desc);
+    }
+
+    public byte[] exportXlsx(User caller, Integer rootId, LocalDate from, LocalDate to, MetricKey sort, boolean desc) {
+        BranchMatrixResponse matrix = dashboardService.getBranchMatrix(caller, rootId, from, to, sort, desc);
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Branch Matrix");
             CellStyle titleStyle = style(workbook, true, IndexedColors.INDIGO.getIndex());
@@ -71,8 +79,8 @@ public class ExecutiveDashboardExportService {
         }
     }
 
-    public byte[] exportPdf(User caller, LocalDate from, LocalDate to, MetricKey sort, boolean desc) {
-        BranchMatrixResponse matrix = dashboardService.getBranchMatrix(caller, from, to, sort, desc);
+    public byte[] exportPdf(User caller, Integer rootId, LocalDate from, LocalDate to, MetricKey sort, boolean desc) {
+        BranchMatrixResponse matrix = dashboardService.getBranchMatrix(caller, rootId, from, to, sort, desc);
         StringBuilder html = new StringBuilder("<html><head><meta charset='UTF-8'/><style>")
                 .append("@page{size:A4 landscape;margin:12mm}body{font-family:'DejaVu Sans';font-size:8px;color:#111827}")
                 .append("h1{font-size:16px;margin:0 0 4px}.meta{color:#6b7280;margin-bottom:10px}")

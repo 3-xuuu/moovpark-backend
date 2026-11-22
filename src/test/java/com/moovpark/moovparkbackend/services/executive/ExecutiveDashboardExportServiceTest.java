@@ -28,7 +28,7 @@ class ExecutiveDashboardExportServiceTest {
 
     @Test
     void xlsxContainsMetadataAndMatrixValues() throws Exception {
-        when(dashboardService.getBranchMatrix(any(), any(), any(), any(), anyBoolean())).thenReturn(matrix());
+        when(dashboardService.getBranchMatrix(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(matrix());
 
         byte[] bytes = service.exportXlsx(caller, LocalDate.parse("2026-09-01"),
                 LocalDate.parse("2026-09-30"), MetricKey.REVENUE, true);
@@ -43,7 +43,7 @@ class ExecutiveDashboardExportServiceTest {
 
     @Test
     void pdfUsesSharedUnicodeRenderer() {
-        when(dashboardService.getBranchMatrix(any(), any(), any(), any(), anyBoolean())).thenReturn(matrix());
+        when(dashboardService.getBranchMatrix(any(), any(), any(), any(), any(), anyBoolean())).thenReturn(matrix());
         when(pdfRenderSupport.toPdf(anyString(), anyString(), isNull())).thenReturn(new byte[]{1, 2, 3});
 
         assertThat(service.exportPdf(caller, LocalDate.parse("2026-09-01"),
