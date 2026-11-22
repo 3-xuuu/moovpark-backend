@@ -166,6 +166,8 @@ public class StaffServiceImpl implements StaffService {
         // Cập nhật staff-specific fields
         if (request.position() != null) staff.setPosition(request.position());
         if (request.role() != null) {
+            // TC-A-14: role grants are the most sensitive change here, keep before/after in the audit trail.
+            com.moovpark.moovparkbackend.utils.AuditChangeContext.record("role", staff.getRole(), request.role());
             staff.setRole(request.role());
             // Staff.role drives the business persona shown by the JWT/UI, while
             // User.roles drives Spring Security. They must change atomically or
@@ -182,7 +184,10 @@ public class StaffServiceImpl implements StaffService {
             }
         }
         if (request.jobCategoryId() != null) staff.setJobCategoryId(request.jobCategoryId());
-        if (request.isActive() != null) staff.setActive(request.isActive());
+        if (request.isActive() != null) {
+            com.moovpark.moovparkbackend.utils.AuditChangeContext.record("isActive", staff.isActive(), request.isActive());
+            staff.setActive(request.isActive());
+        }
 
         // Chuyển chi nhánh (= staff.partnerId): null → root (toàn chuỗi); <id> → zone.
         //   TÁI DỤNG resolveTargetBranch (validate branchId ∈ {caller} ∪ con-trực-tiếp):

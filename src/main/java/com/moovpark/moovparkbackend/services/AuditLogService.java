@@ -29,7 +29,8 @@ public class AuditLogService {
 
     @Async("auditLogExecutor")
     public void record(String actorUsername, String actorRole, Integer actorPartnerId,
-                        String httpMethod, String path, String queryString, int statusCode, String ipAddress) {
+                        String httpMethod, String path, String queryString, int statusCode, String ipAddress,
+                        String changeDetail) {
         try {
             AuditLog entry = AuditLog.builder()
                     .actorUsername(actorUsername)
@@ -41,6 +42,7 @@ public class AuditLogService {
                     .queryString(com.moovpark.moovparkbackend.utils.AuditQueryRedactor.redact(queryString))
                     .statusCode(statusCode)
                     .ipAddress(ipAddress)
+                    .changeDetail(changeDetail)
                     .build();
             auditLogRepository.save(entry);
         } catch (Exception ex) {

@@ -103,6 +103,7 @@ public class AuditLogFilter extends OncePerRequestFilter {
                 username, role, partnerId,
                 request.getMethod(), request.getRequestURI(), request.getQueryString(),
                 response.getStatus(),
-                VnPayIpnInterceptor.resolveClientIp(request));
+                VnPayIpnInterceptor.resolveClientIp(request),
+                com.moovpark.moovparkbackend.utils.AuditChangeContext.toJson(request));
     }
 }

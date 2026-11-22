@@ -60,4 +60,8 @@ public class AuditLog {
 
     @Column(name = "ip_address", length = 64)
     private String ipAddress;
+
+    /** TC-A-14: JSON {"field":{"before":..,"after":..}} for sensitive changes; null for plain request rows. */
+    @Column(name = "change_detail", columnDefinition = "TEXT")
+    private String changeDetail;
 }

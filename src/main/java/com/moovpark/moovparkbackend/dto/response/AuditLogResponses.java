@@ -19,14 +19,16 @@ public class AuditLogResponses {
             String businessAction,
             String target,
             int statusCode,
-            String ipAddress
+            String ipAddress,
+            /** TC-A-14: {"field":{"before":..,"after":..}} for sensitive changes; null otherwise. */
+            com.fasterxml.jackson.databind.JsonNode changes
     ) {
         /** Backward-compatible constructor for callers that only log HTTP-level data. */
         public AuditLogItem(Long id, LocalDateTime occurredAt, String actorUsername, String actorRole,
                             Integer actorPartnerId, Integer rootPartnerId, String httpMethod, String path,
                             String queryString, int statusCode, String ipAddress) {
             this(id, occurredAt, actorUsername, actorRole, actorPartnerId, rootPartnerId, httpMethod, path,
-                    queryString, actionOf(httpMethod), targetOf(path), statusCode, ipAddress);
+                    queryString, actionOf(httpMethod), targetOf(path), statusCode, ipAddress, null);
         }
 
         static String actionOf(String method) {

@@ -63,7 +63,7 @@ class AuditLogFilterTest {
         verify(auditLogService).record(
                 eq("alice"), eq("CENTER"), eq(5),
                 eq("GET"), eq("/api/certificates"), eq("partnerId=7"),
-                eq(200), any());
+                eq(200), any(), isNull());
     }
 
     @Test
@@ -82,7 +82,7 @@ class AuditLogFilterTest {
         verify(auditLogService).record(
                 eq("alice"), eq("CENTER"), eq(5),
                 eq("GET"), eq("/api/certificates"), isNull(),
-                eq(200), any());
+                eq(200), any(), isNull());
     }
 
     @Test
@@ -141,6 +141,6 @@ class AuditLogFilterTest {
         verify(auditLogService).record(
                 eq("alice"), eq("RECEPTION"), eq(9),
                 eq("POST"), eq("/api/students"), isNull(),
-                eq(201), any());
+                eq(201), any(), isNull());
     }
 }
