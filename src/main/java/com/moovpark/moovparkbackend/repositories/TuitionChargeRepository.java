@@ -26,6 +26,18 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     Optional<TuitionCharge> findByIdForUpdate(@Param("id") Integer id);
 
     /**
+     * Claims the right to remind a charge: stamps {@code lastRemindedAt} only when no reminder was sent after
+     * {@code threshold}. One atomic statement, so two staff clicking at once cannot both deliver (TC-E-04).
+     *
+     * @return 1 when this caller may send, 0 when a recent reminder already went out
+     */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("UPDATE TuitionCharge c SET c.lastRemindedAt = :now "
+            + "WHERE c.id = :id AND (c.lastRemindedAt IS NULL OR c.lastRemindedAt < :threshold)")
+    int markReminded(@Param("id") Integer id, @Param("now") java.time.LocalDateTime now,
+                     @Param("threshold") java.time.LocalDateTime threshold);
+
+    /**
      * Scope read before taking a row lock: the caller must reject another tenant's charge before
      * locking it, otherwise a 403/404 probe also locks a foreign row (P2-7). Deliberately a projection,
      * so it does not populate the entity cache that {@link #findByIdForUpdate} must refresh.

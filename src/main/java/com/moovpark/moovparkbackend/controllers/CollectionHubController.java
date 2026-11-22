@@ -104,8 +104,8 @@ public class CollectionHubController {
     public Map<String, Object> remind(@RequestParam(required = false) Integer partnerId,
                                       @RequestBody RemindRequest request,
                                       @AuthenticationPrincipal User user) {
-        int sent = tuitionReminderService.remind(scope(user, partnerId), request.chargeIds());
-        return Map.of("sent", sent);
+        var result = tuitionReminderService.remind(scope(user, partnerId), request.chargeIds());
+        return Map.of("sent", result.sent(), "skippedRecent", result.skippedRecent());
     }
 
     /** TC-E-04: receivables export for the accountant's collection workbook. */

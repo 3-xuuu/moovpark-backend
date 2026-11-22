@@ -84,6 +84,10 @@ public class TuitionCharge extends BaseEntity {
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 
+    /** Last payment reminder sent for this charge; the cooldown in TuitionReminderService reads it (TC-E-04). */
+    @Column(name = "last_reminded_at")
+    private LocalDateTime lastRemindedAt;
+
     @Column(name = "invoice_id")
     private Integer invoiceId;
 
