@@ -74,7 +74,7 @@ public class MessageServiceImpl implements MessageService {
      * loopback, link-local or private network addresses. Relative upload paths are generated
      * by this backend and stay allowed.
      */
-    private static void assertSafeAttachment(String raw) {
+    static void assertSafeAttachment(String raw) {
         if (raw == null || raw.isBlank()) return;
         String url = raw.trim();
         if (url.startsWith("/")) return;
@@ -86,20 +86,31 @@ public class MessageServiceImpl implements MessageService {
                     "Attachment URL is invalid.");
         }
         String scheme = uri.getScheme();
-        String host = uri.getHost();
+        String host = hostOf(uri);
         if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) || host == null) {
             throw new com.moovpark.moovparkbackend.exceptions.BusinessException("ATTACHMENT_URL_INVALID",
                     "Attachment URL must be http(s) or a relative upload path.");
         }
-        String h = host.toLowerCase();
-        boolean privateHost = h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".internal")
-                || h.equals("0.0.0.0") || h.equals("::1") || h.startsWith("127.")
-                || h.startsWith("169.254.") || h.startsWith("10.") || h.startsWith("192.168.")
-                || h.matches("172\\.(1[6-9]|2[0-9]|3[0-1])\\..*");
-        if (privateHost) {
+        // One shared check (also used for custom domains) that understands decimal/hex/octal IPv4, IPv6 and mapped forms.
+        if (com.moovpark.moovparkbackend.utils.NetworkAddressGuard.isInternalHost(host)) {
             throw new com.moovpark.moovparkbackend.exceptions.BusinessException("ATTACHMENT_URL_PRIVATE",
                     "Attachment URL must not point at an internal or loopback address.");
         }
+    }
+
+    /** URI.getHost() is null for authorities such as a bare decimal IP; fall back to the raw authority minus userinfo and port. */
+    private static String hostOf(java.net.URI uri) {
+        if (uri.getHost() != null) return uri.getHost();
+        String authority = uri.getRawAuthority();
+        if (authority == null) return null;
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) authority = authority.substring(at + 1);
+        if (authority.startsWith("[")) {
+            int end = authority.indexOf(']');
+            return end < 0 ? authority : authority.substring(0, end + 1);
+        }
+        int colon = authority.lastIndexOf(':');
+        return colon >= 0 ? authority.substring(0, colon) : authority;
     }
 
     private MessageSummary toSummary(Message m) {

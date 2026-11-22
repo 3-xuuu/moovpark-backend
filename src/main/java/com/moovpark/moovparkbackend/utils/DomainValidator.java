@@ -36,12 +36,6 @@ public final class DomainValidator {
     /** TLD cong khai: chi chu cai (2..63) hoac punycode IDN ("xn--..."). Khong cho toan so → khong the la IP. */
     private static final Pattern TLD = Pattern.compile("^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$");
 
-    /** Duoi khong bao gio la domain cong khai: mang noi bo, du phong theo RFC 2606/6761/6762, Tor. */
-    private static final Set<String> RESERVED_TLDS = Set.of(
-            "internal", "local", "localhost", "localdomain", "lan", "intranet", "corp", "home", "private",
-            "test", "invalid", "example", "onion", "arpa"
-    );
-
     /** 1 label DNS: a-z0-9, hyphen o giua, dai 1..63. */
     private static final Pattern LABEL = Pattern.compile(
             "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
@@ -79,7 +73,8 @@ public final class DomainValidator {
         if (!TLD.matcher(tld).matches()) {
             return "The domain extension must be letters only; IP addresses are not allowed";
         }
-        if (RESERVED_TLDS.contains(tld)) {
+        // Mot kiem tra dung chung voi attachmentUrl cua tin nhan (TC-I-02): duoi du phong va moi dang dia chi noi bo.
+        if (NetworkAddressGuard.isInternalHost(d)) {
             return "This domain extension is reserved for internal use and cannot be used as a custom domain.";
         }
 
