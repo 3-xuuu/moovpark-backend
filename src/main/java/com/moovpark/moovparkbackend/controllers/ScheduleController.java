@@ -156,6 +156,12 @@ public class ScheduleController {
             var schedule = scheduleService.createSchedule(
                     request.teacherId(), request.classId(), request.courseId(), request.partnerId(),
                     request.date(), request.startTime(), request.endTime(), request.lessonIds());
+            if (schedule.getHolidayName() != null) {
+                // TC-B-04: created, but the day is a center holiday — the web shows this as a warning, not an error.
+                return ResponseEntity.ok(Map.of("success", true, "data", schedule, "warnings", List.of(Map.of(
+                        "code", "SESSION_ON_HOLIDAY", "holidayName", schedule.getHolidayName(),
+                        "date", schedule.getDate().toString()))));
+            }
             return ResponseEntity.ok(Map.of("success", true, "data", schedule));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));

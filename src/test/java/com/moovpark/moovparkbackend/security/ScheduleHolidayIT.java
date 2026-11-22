@@ -33,6 +33,8 @@ class ScheduleHolidayIT extends RoleAuditTestSupport {
 
     @Autowired ScheduleService scheduleService;
     @Autowired HolidayCalendarService holidays;
+    @Autowired com.moovpark.moovparkbackend.repositories.AcademicProgramRepository programRepository;
+    @Autowired com.moovpark.moovparkbackend.repositories.CourseRepository courseRepository;
 
     /** Thứ Hai đầu tiên của năm 2030 — xa hiện tại để không đụng buổi mẫu của các test khác. */
     private static final LocalDate FIRST_MONDAY = LocalDate.of(2030, 1, 1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
@@ -153,5 +155,33 @@ class ScheduleHolidayIT extends RoleAuditTestSupport {
         assertThat(first).isGreaterThan(0);
         assertThat(second).isZero();
         assertThat(holidays.list(s.root.getId(), 2026)).hasSize(first);
+    }
+
+    @Test
+    @DisplayName("TC-B-04: một buổi tạo đơn lẻ vào ngày lễ vẫn được tạo nhưng có cảnh báo")
+    void singleSessionOnAHolidayWarnsButIsCreated() throws Exception {
+        Setup s = new Setup(6);
+        var program = programRepository.save(com.moovpark.moovparkbackend.models.AcademicProgram.builder()
+                .partnerId(s.root.getId()).name("Program " + uid()).build());
+        var course = courseRepository.save(com.moovpark.moovparkbackend.models.Course.builder()
+                .partnerId(s.root.getId()).programId(program.getId()).title("Course " + uid()).level("L1").build());
+        LocalDate holiday = FIRST_MONDAY.plusWeeks(3);
+        holidays.add(s.root.getId(), holiday, "Tết", s.owner.getId());
+
+        String onHoliday = mockMvc.perform(post("/api/schedules").header("Authorization", bearer(s.owner))
+                .contentType(MediaType.APPLICATION_JSON).content(sessionJson(s, course.getId(), holiday)))
+                .andReturn().getResponse().getContentAsString();
+        String normalDay = mockMvc.perform(post("/api/schedules").header("Authorization", bearer(s.owner))
+                .contentType(MediaType.APPLICATION_JSON).content(sessionJson(s, course.getId(), holiday.plusDays(1))))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(onHoliday).contains("\"success\":true").contains("SESSION_ON_HOLIDAY").contains("\"holidayName\":\"Tết\"");
+        assertThat(normalDay).contains("\"success\":true").doesNotContain("SESSION_ON_HOLIDAY");
+        assertThat(s.datesOf()).contains(holiday, holiday.plusDays(1));
+    }
+
+    private String sessionJson(Setup s, Integer courseId, LocalDate date) {
+        return "{\"classId\":" + s.clazz.getId() + ",\"courseId\":" + courseId + ",\"partnerId\":" + s.root.getId()
+                + ",\"teacherId\":" + s.teacherId + ",\"date\":\"" + date + "\",\"startTime\":\"18:00\",\"endTime\":\"19:00\"}";
     }
 }

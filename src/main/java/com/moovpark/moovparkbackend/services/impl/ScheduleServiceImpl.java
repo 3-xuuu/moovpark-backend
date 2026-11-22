@@ -152,6 +152,15 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .build();
 
         ClassSchedule saved = scheduleRepository.save(schedule);
+        // TC-B-04: a single session on a center holiday is allowed (makeup days) but the caller gets the holiday name to warn.
+        if (partnerId != null) {
+            Integer rootId = partnerRepository.findById(partnerId).map(Partner::resolveTenantRootId).orElse(null);
+            if (rootId != null) {
+                holidayCalendar.list(rootId, date.getYear()).stream()
+                        .filter(h -> date.equals(h.getHolidayDate())).findFirst()
+                        .ifPresent(h -> saved.setHolidayName(h.getName()));
+            }
+        }
 
         // Gắn giáo án (lesson) cho buổi học để phụ huynh + giáo viên biết nội dung sẽ dạy.
         List<ClassScheduleLesson> links = buildLessonLinks(saved.getId(), courseId, lessonIds);
