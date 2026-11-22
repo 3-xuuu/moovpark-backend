@@ -67,7 +67,7 @@ public class LegacyRevenueCurrencyAuditService {
         } catch (DataAccessException failure) {
             log.warn("Legacy currency review rejected root={} currency={}: {}", rootId, currency, failure.getMessage());
             throw new BusinessException("LEGACY_CURRENCY_REVIEW_REJECTED",
-                    "The database rejected this currency review. Check the evidence and retry.");
+                    "The database rejected this currency review: " + failure.getMostSpecificCause().getMessage());
         }
         return audit(rootId);
     }

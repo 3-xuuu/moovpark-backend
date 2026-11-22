@@ -1457,12 +1457,16 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         //   Nếu invoiceRequested=false/null → bỏ qua company/tax dù FE có gửi (tránh
         //   data rác khi khách bỏ tick checkbox sau khi đã nhập).
         boolean wantInvoice = Boolean.TRUE.equals(content.invoiceRequested());
+        // TC-E-13: zero-amount enrolments and manual confirms without a due charge carry no currency;
+        // use the same resolution as online payment so the invoice and its ledger row never stay NULL.
+        String currency = content.currencyCode() == null || content.currencyCode().isBlank()
+                ? resolvePaymentCurrency(registrationRequestId, partnerId) : content.currencyCode();
 
         return Invoice.builder()
                 .registrationRequestId(registrationRequestId)
                 .partnerId(partnerId)
                 .amount(content.amount())
-                .currencyCode(CurrencyResolver.snapshotCode(content.currencyCode()))
+                .currencyCode(CurrencyResolver.snapshotCode(currency))
                 .note(content.note())
                 .status(InvoiceStatus.CONFIRMED)
                 .paymentProofUrl(evidence.proofUrl())

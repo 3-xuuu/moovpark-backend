@@ -96,6 +96,15 @@ class LegacyRevenueCurrencyReviewMigrationIT {
                 .hasMessageContaining("no unknown-currency revenue rows");
     }
 
+    @Test void rejectedReviewNamesTheDatabaseReason() {
+        ledger(root, null, null, "100");
+        ledger(root, "USD", null, "7.5");
+
+        assertThatThrownBy(() -> auditService.applyReview(root,
+                new LegacyRevenueCurrencyAuditService.ReviewRequest("VND", "receipts"), actor))
+                .hasMessageContaining("Root already holds revenue rows in another currency");
+    }
+
     @Test void newUnknownRowsAfterAReviewCanBeReviewedAgain() {
         int first = ledger(root, null, null, "100");
         auditService.applyReview(root, new LegacyRevenueCurrencyAuditService.ReviewRequest("VND", "first"), actor);

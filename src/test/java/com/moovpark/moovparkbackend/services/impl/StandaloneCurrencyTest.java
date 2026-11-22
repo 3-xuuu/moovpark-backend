@@ -133,7 +133,8 @@ class StandaloneCurrencyTest {
                 .issueCurrencyCode(currency).build();
         writer.recordMoovPassStandaloneRevenue(key);
         var row = ArgumentCaptor.forClass(RevenueLedger.class); verify(ledger).save(row.capture());
-        assertThat(row.getValue().getCurrencyCode()).isEqualTo(currency);
+        // Unknown issue currency falls back to the tenant currency (branch country VN).
+        assertThat(row.getValue().getCurrencyCode()).isEqualTo(currency == null ? "VND" : currency);
         assertThat(row.getValue().getGrossAmount()).isEqualByComparingTo("100");
         assertThat(row.getValue().getComplexNet()).isEqualByComparingTo("10");
         assertThat(row.getValue().getZoneNet()).isEqualByComparingTo("90");

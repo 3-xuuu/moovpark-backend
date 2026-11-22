@@ -39,11 +39,23 @@ class RevenueCurrencyTest {
         return rows.getAllValues();
     }
 
-    @ParameterizedTest @NullSource @ValueSource(strings = {"USD", "VND"})
+    @ParameterizedTest @ValueSource(strings = {"USD", "VND"})
     void sellerRevenueKeepsReceiptCurrencyDespitePartnerCountry(String currency) {
         service.recordGuestOrderRevenue(Invoice.builder().guestOrderId(3).partnerId(1)
                 .amount(new BigDecimal("12.34")).currencyCode(currency).build());
         assertThat(saved(1).get(0).getCurrencyCode()).isEqualTo(currency);
+    }
+
+    @Test void guestOrderWithoutReceiptCurrencyUsesTenantCurrency() {
+        service.recordGuestOrderRevenue(Invoice.builder().guestOrderId(3).partnerId(1)
+                .amount(new BigDecimal("12.34")).build());
+        assertThat(saved(1).get(0).getCurrencyCode()).isEqualTo("VND");
+    }
+
+    @Test void zeroAmountRegistrationWithoutInvoiceCurrencyUsesTenantCurrency() {
+        service.recordRegistrationRevenue(RegistrationRequest.builder().id(7).partnerId(1).build(),
+                Invoice.builder().amount(BigDecimal.ZERO).build());
+        assertThat(saved(1).get(0).getCurrencyCode()).isEqualTo("VND");
     }
 
     @Test void registrationKeepsReceiptCurrency() {
@@ -70,9 +82,9 @@ class RevenueCurrencyTest {
         assertThat(saved(1).get(0).getCurrencyCode()).isEqualTo(expected);
     }
 
-    @Test void legacyTopupSignatureKeepsUnknownCurrency() {
+    @Test void legacyTopupSignatureUsesTenantCurrency() {
         service.recordMoovPassTopUp(pass, new BigDecimal("12.34"), "legacy", 1);
-        assertThat(saved(1).get(0).getCurrencyCode()).isNull();
+        assertThat(saved(1).get(0).getCurrencyCode()).isEqualTo("VND");
     }
 
     @Test void pointTopupKeepsCurrency() {
@@ -116,10 +128,10 @@ class RevenueCurrencyTest {
         assertThat(row.getGrossAmount()).isEqualByComparingTo("-12.34");
     }
 
-    @Test void legacyPointSignaturesKeepUnknownCurrency() {
+    @Test void legacyPointSignaturesUseTenantCurrency() {
         service.recordPointRefund(1, 4, new BigDecimal("12.34"), "legacy");
         service.recordMoovPassPaidWithPoints(pass, new BigDecimal("12.34"), "legacy", 1);
-        assertThat(saved(3)).extracting(RevenueLedger::getCurrencyCode).containsExactly(null, null, null);
+        assertThat(saved(3)).extracting(RevenueLedger::getCurrencyCode).containsExactly("VND", "VND", "VND");
     }
 
     @ParameterizedTest @NullSource @ValueSource(strings = {"USD", "VND"})

@@ -224,7 +224,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
 
         verify(tuitionChargeRepository, never()).save(any());
-        verify(invoiceRepository).save(argThat(invoice -> invoice.getCurrencyCode() == null));
+        verify(invoiceRepository).save(argThat(invoice -> "VND".equals(invoice.getCurrencyCode())));
     }
 
     @Test

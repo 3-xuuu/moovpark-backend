@@ -1113,7 +1113,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .grossAmount(gross)
                 // C12: sources that cannot reuse credit move exactly their gross; credit-capable sources set it explicitly.
                 .cashMovementAmount(sourceType.cashEqualsGross() ? gross : null)
-                .currencyCode(CurrencyResolver.snapshotCode(currencyCode))
+                // TC-E-13: no ledger row without a currency. Zero-amount enrolments and legacy callers pass none,
+                // so fall back to the seller tenant's currency instead of writing NULL.
+                .currencyCode(currencyCode == null || currencyCode.isBlank()
+                        ? CurrencyResolver.fromCountry(currencyCountryOf(seller))
+                        : CurrencyResolver.snapshotCode(currencyCode))
                 .commissionRate(split.rate())
                 .zoneNet(split.zoneNet())
                 .complexNet(split.complexNet())
