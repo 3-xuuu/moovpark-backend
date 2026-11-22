@@ -341,6 +341,9 @@ public class StudentServiceImpl implements StudentService {
         }
 
         assertNoDueChargesBeforeArchive(student, request.status());
+        // TC-A-14: before/after of the sensitive student fields go to the request's audit row.
+        com.moovpark.moovparkbackend.utils.AuditChangeContext.record("fullName", student.getFullName(), request.fullName());
+        com.moovpark.moovparkbackend.utils.AuditChangeContext.record("status", student.getStatus(), request.status());
         student.setFullName(request.fullName());
         student.setGender(parseGender(request.gender()));
         student.setDateOfBirth(request.dateOfBirth());
@@ -351,7 +354,9 @@ public class StudentServiceImpl implements StudentService {
         //   root chọn null → HS lên pool CẤP CHUỖI (mọi chi nhánh đăng ký được = học chéo);
         //   root chọn <id> → gán về 1 chi nhánh (resolveHomeBranch validate con của root).
         //   Zone caller: resolveHomeBranch ép = zone → KHÔNG tự ý đẩy HS ra pool / chuyển zone.
-        student.setBranchId(resolveHomeBranch(scope, request.branchId()));
+        Integer newBranchId = resolveHomeBranch(scope, request.branchId());
+        com.moovpark.moovparkbackend.utils.AuditChangeContext.record("branchId", student.getBranchId(), newBranchId);
+        student.setBranchId(newBranchId);
 
         updateParentInfo(student.getParent(), request);
         if (request.parentMarketingConsent() != null && student.getParent() != null) {
