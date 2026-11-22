@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.CourseActivities;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import com.moovpark.moovparkbackend.services.storage.SignedFileUrl;
 
 /**
  * Response DTOs cho Academic module.
@@ -109,7 +110,7 @@ public class AcademicResponses {
 
     public record AttachmentResponse(
             Integer id,
-            String fileUrl,
+            @SignedFileUrl String fileUrl,
             String fileType,
             String description
     ) {}

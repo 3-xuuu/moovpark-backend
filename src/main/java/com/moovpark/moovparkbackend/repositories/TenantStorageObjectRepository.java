@@ -11,4 +11,6 @@ public interface TenantStorageObjectRepository extends JpaRepository<TenantStora
     long sumBytesByRootTenantId(@Param("rootId") Integer rootId);
 
     void deleteByFileUrl(String fileUrl);
+
+    java.util.Optional<TenantStorageObject> findByFileUrl(String fileUrl);
 }

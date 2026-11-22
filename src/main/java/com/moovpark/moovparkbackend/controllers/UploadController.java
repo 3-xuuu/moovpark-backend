@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.TenantStorageObject;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -8,6 +9,7 @@ import com.moovpark.moovparkbackend.repositories.TenantStorageObjectRepository;
 import com.moovpark.moovparkbackend.services.ChatMembershipService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.storage.StorageUrlSigner;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -15,12 +17,14 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -37,15 +41,16 @@ public class UploadController {
     private final PlanQuotaValidator planQuotaValidator;
     private final ChatMembershipService chatMembershipService;
     private final TenantStorageObjectRepository tenantStorageObjectRepository;
+    private final StorageUrlSigner urlSigner;
 
     @Operation(summary = "Upload general image")
     @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> uploadImage(
+    public ResponseEntity<Map<String, Object>> uploadImage(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
         Integer rootTenantId = assertStorageQuota(user, file.getSize());
         String url = fileService.saveImageFile(file, "uploads", 10 * 1024 * 1024); // 10MB limit
         trackTenantUpload(rootTenantId, url, file.getSize(), "IMAGE");
-        return ResponseEntity.ok(Map.of("url", url));
+        return ResponseEntity.ok(uploadBody(url));
     }
 
     /**
@@ -54,22 +59,23 @@ public class UploadController {
      */
     @Operation(summary = "Upload general media (image or video)")
     @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> uploadMedia(
+    public ResponseEntity<Map<String, Object>> uploadMedia(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
         Integer rootTenantId = assertStorageQuota(user, file.getSize());
         String url = fileService.saveImageFile(file, "uploads", 50 * 1024 * 1024); // 50MB limit
         trackTenantUpload(rootTenantId, url, file.getSize(), "MEDIA");
-        return ResponseEntity.ok(Map.of("url", url));
+        return ResponseEntity.ok(uploadBody(url));
     }
 
     @Operation(summary = "Upload general document (PDF/DOC/DOCX)")
     @PostMapping(value = "/document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> uploadDocument(
+    public ResponseEntity<Map<String, Object>> uploadDocument(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
         Integer rootTenantId = assertStorageQuota(user, file.getSize());
-        String url = fileService.saveDocumentFile(file, "uploads", 20 * 1024 * 1024); // 20MB limit
+        // TC-M-09: general documents are private; "url" is the canonical value to store, "signedUrl" opens it.
+        String url = fileService.saveDocumentFile(file, "uploads/docs", 20 * 1024 * 1024); // 20MB limit
         trackTenantUpload(rootTenantId, url, file.getSize(), "DOCUMENT");
-        return ResponseEntity.ok(Map.of("url", url));
+        return ResponseEntity.ok(uploadBody(url));
     }
 
     /**
@@ -106,6 +112,45 @@ public class UploadController {
         assertStorageQuota(user, file.getSize());
         String url = fileService.saveDocumentFile(file, "chat", 20 * 1024 * 1024); // 20MB limit
         return ResponseEntity.ok(Map.of("url", url, "sizeBytes", file.getSize()));
+    }
+
+    /**
+     * TC-M-09: deletes one upload owned by the caller's tenant (object and storage ledger row).
+     * {@code url} may be the stored URL or a signed one (the query string is ignored).
+     * Only uploads tracked in tenant_storage_objects can be deleted here.
+     */
+    @Operation(summary = "Delete an uploaded file owned by the caller's tenant")
+    @DeleteMapping
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<Void> deleteUpload(@RequestParam String url, @AuthenticationPrincipal User user) {
+        if (user == null) {
+            throw new ForbiddenException("Authentication is required to delete files.");
+        }
+        Integer rootTenantId = user.getRoles().contains(UserRole.SYSTEM_ADMIN)
+                ? null : chatMembershipService.rootIdForUser(user.getId());
+        if (rootTenantId == null) {
+            throw new ForbiddenException("Your account is not assigned to a tenant.");
+        }
+        int query = url.indexOf('?');
+        String stored = query < 0 ? url : url.substring(0, query);
+        TenantStorageObject object = tenantStorageObjectRepository.findByFileUrl(stored)
+                .orElseThrow(() -> new ResourceNotFoundException("Upload not found."));
+        if (!object.getRootTenantId().equals(rootTenantId)) {
+            throw new ForbiddenException("This file belongs to another tenant.");
+        }
+        fileService.deletePrivateFile(stored);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** "url" is what clients store; "signedUrl" (only for private files) is what the browser opens. */
+    private Map<String, Object> uploadBody(String url) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("url", url);
+        String signed = urlSigner.sign(url);
+        if (!url.equals(signed)) {
+            body.put("signedUrl", signed);
+        }
+        return body;
     }
 
     private Integer assertStorageQuota(User user, long incomingBytes) {

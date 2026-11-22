@@ -5,6 +5,7 @@ import com.google.cloud.storage.BlobInfo;
 import com.google.cloud.storage.Storage;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.storage.StorageUrlSigner;
 import com.moovpark.moovparkbackend.repositories.TenantStorageObjectRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,6 +46,7 @@ public class GcsFileServiceImpl implements FileService {
 
     private final Storage storage;
     private final TenantStorageObjectRepository tenantStorageObjectRepository;
+    private final StorageUrlSigner urlSigner;
 
     @Value("${app.gcs.bucket-name}")
     private String bucket;
@@ -177,15 +179,14 @@ public class GcsFileServiceImpl implements FileService {
 
     @Override
     public void deleteFile(String url) {
-        if (url == null || url.isBlank() || !url.startsWith(publicBaseUrl)) return;
+        if (url == null || url.isBlank()) return;
         try {
-            // objectName = phan sau publicBaseUrl + "/". Vd https://cdn.moovpark.com/avatars/x.jpg
-            //   -> avatars/x.jpg
-            String objectName = url.substring(publicBaseUrl.length());
-            if (objectName.startsWith("/")) objectName = objectName.substring(1);
-            boolean deleted = storage.delete(BlobId.of(bucket, objectName));
+            // TC-M-09: resolves objects in the public bucket and in the private bucket; foreign URLs are ignored.
+            var id = urlSigner.locate(url);
+            if (id.isEmpty()) return;
+            boolean deleted = storage.delete(id.get());
             tenantStorageObjectRepository.deleteByFileUrl(url);
-            log.info("GCS delete [{}]: {}", objectName, deleted ? "ok" : "not found");
+            log.info("GCS delete [{}]: {}", id.get().getName(), deleted ? "ok" : "not found");
         } catch (Exception e) {
             log.warn("Could not delete GCS file [{}]: {}", url, e.getMessage());
         }
@@ -194,9 +195,10 @@ public class GcsFileServiceImpl implements FileService {
     @Override
     public void deletePrivateFile(String url) {
         if (url == null || url.isBlank()) return;
-        if (!url.startsWith(publicBaseUrl + "/")) throw new BusinessException("Unrecognized private file location.");
+        var id = urlSigner.locate(url)
+                .orElseThrow(() -> new BusinessException("Unrecognized private file location."));
         try {
-            storage.delete(BlobId.of(bucket, url.substring(publicBaseUrl.length() + 1)));
+            storage.delete(id);
             tenantStorageObjectRepository.deleteByFileUrl(url);
         } catch (Exception e) {
             throw new BusinessException("Could not delete private file. Please retry.");
@@ -210,10 +212,15 @@ public class GcsFileServiceImpl implements FileService {
         // Điểm chặn duy nhất của mọi đường tải lên: kiểm NỘI DUNG, không tin tên file/Content-Type do client khai.
         com.moovpark.moovparkbackend.utils.UploadContentGuard.assertSafe(bytes, ext);
         String objectName = folder + "/" + UUID.randomUUID() + ext;
-        BlobInfo info = BlobInfo.newBuilder(BlobId.of(bucket, objectName))
+        // TC-M-09: private kinds (documents, attachments, reports) live in the private bucket once one
+        // is configured and are only reachable through short-lived signed URLs.
+        boolean privateKind = StorageUrlSigner.isPrivateFolder(folder);
+        BlobId blobId = BlobId.of(privateKind && urlSigner.hasPrivateBucket() ? urlSigner.privateBucketName() : bucket,
+                objectName);
+        BlobInfo info = BlobInfo.newBuilder(blobId)
                 .setContentType(contentType)
                 // 1 nam, immutable — an toan vi ten la UUID (noi dung khong doi).
-                .setCacheControl(folder.startsWith("talent-") || folder.equals("job-applications")
+                .setCacheControl(privateKind || folder.startsWith("talent-") || folder.equals("job-applications")
                         ? "private, no-store, max-age=0" : "public, max-age=31536000, immutable")
                 // WHY content-disposition theo type:
                 //   File served tu cdn.moovpark.com. SVG/HTML/XML chua JS -> render inline
@@ -228,7 +235,7 @@ public class GcsFileServiceImpl implements FileService {
             log.error("GCS upload failed for [{}]: {}", objectName, e.getMessage());
             throw new BusinessException("File upload failed");
         }
-        return publicBaseUrl + "/" + objectName;
+        return blobId.getBucket().equals(bucket) ? publicBaseUrl + "/" + objectName : urlSigner.canonicalUrl(blobId);
     }
 
     /**

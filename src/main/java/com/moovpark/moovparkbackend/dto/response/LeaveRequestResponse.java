@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.LeaveRequest;
 import java.time.LocalDateTime;
+import com.moovpark.moovparkbackend.services.storage.SignedFileUrl;
 
 /**
  * Response DTOs cho LeaveRequest module. Entity NEVER leaks ra controller.
@@ -16,7 +17,7 @@ public class LeaveRequestResponse {
             String reasonType,
             String customReason,
             String rejectionReason,
-            String attachmentUrl,
+            @SignedFileUrl String attachmentUrl,
             LocalDateTime createdAt,
             String status,
             Integer approvedByTeacherId,

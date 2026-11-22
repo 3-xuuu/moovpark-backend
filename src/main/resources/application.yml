@@ -679,6 +679,10 @@ app:
     public-base-url: ${GCS_PUBLIC_BASE_URL}
     project-id: ${GCS_PROJECT_ID:}
     credentials-json: ${GCS_CREDENTIALS_JSON:}
+    # TC-M-09: private bucket for documents/attachments/reports (reached only through signed URLs).
+    #   Empty = private kinds stay in bucket-name (no behaviour change until the bucket exists).
+    private-bucket-name: ${GCS_PRIVATE_BUCKET_NAME:}
+    signed-url-ttl-seconds: ${GCS_SIGNED_URL_TTL_SECONDS:3600}
 
   # ──────────────────────────────────────────────────────────────────────
   # Meta (Facebook + Instagram) — school-web kết nối Page để hứng Lead Ads.

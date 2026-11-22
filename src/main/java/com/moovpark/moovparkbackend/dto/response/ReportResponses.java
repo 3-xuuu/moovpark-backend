@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import com.moovpark.moovparkbackend.services.storage.SignedFileUrl;
 
 /**
  * Response DTOs cho Report & ReportTemplate modules.
@@ -90,7 +91,7 @@ public class ReportResponses {
             String className,
             String programName,
             String comment,
-            String fileUrl,
+            @SignedFileUrl String fileUrl,
             LocalDate sessionDate,
             LocalDateTime createdAt,
             String status,
@@ -115,7 +116,7 @@ public class ReportResponses {
             String periodType,
             String term,
             String comment,
-            String fileUrl,
+            @SignedFileUrl String fileUrl,
             List<ReportDetailInfo> results,
             LocalDate sessionDate,
             LocalDateTime createdAt,

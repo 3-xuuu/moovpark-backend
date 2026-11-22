@@ -1223,6 +1223,7 @@ public class Endpoints {
             "/api/translation-reviews/{id}/history",
             "/api/translation-reviews/{id}/reject",
 
+            "/api/upload",
             "/api/upload/chat-document",
             "/api/upload/chat-image",
             "/api/upload/document",

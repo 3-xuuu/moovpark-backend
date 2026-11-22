@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import com.moovpark.moovparkbackend.services.storage.SignedFileUrl;
 
 public class KidsmoovResponses {
 
@@ -71,7 +72,7 @@ public class KidsmoovResponses {
     ) {}
 
     public record AttachmentDto(
-            Integer id, String fileUrl, String fileType, String description
+            Integer id, @SignedFileUrl String fileUrl, String fileType, String description
     ) {}
 
     public record StudentClassBasicDto(Integer studentId, Integer classId, LocalDateTime registrationDate) {}
