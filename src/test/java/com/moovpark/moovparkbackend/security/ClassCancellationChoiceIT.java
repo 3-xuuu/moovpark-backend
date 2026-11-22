@@ -168,6 +168,31 @@ class ClassCancellationChoiceIT extends RoleAuditTestSupport {
     }
 
     @Test
+    void guardianChoosesTuitionCreditAndItResolvesWithoutCenterStep() throws Exception {
+        // TC-B-05: prod CHECK constraints/triggers only knew TRANSFER and REFUND, so CREDIT returned 500.
+        Fixture f = fixture("Q13Credit");
+        assertThat(cancel(f).getResponse().getStatus()).isEqualTo(200);
+        JsonNode quote = json(preview(f, f.parent(), "CREDIT", null));
+        MvcResult chosen = choose(f, f.parent(), "CREDIT", quote.get("quoteHash").asText());
+        assertThat(chosen.getResponse().getStatus()).as(body(chosen)).isEqualTo(200);
+        assertThat(json(chosen).get("choice").asText()).isEqualTo("CREDIT");
+        assertThat(json(chosen).get("resolved").asBoolean()).isTrue();
+        assertThat(enrollments.findByStudentIdAndClassId(f.student().getId(), f.clazz().getId())
+                .orElseThrow().getStatus()).isEqualTo(EnrollmentStatus.WITHDRAWN);
+    }
+
+    @Test
+    void guardianConfirmsMakeupAndItResolves() throws Exception {
+        Fixture f = fixture("Q13Makeup");
+        assertThat(cancel(f).getResponse().getStatus()).isEqualTo(200);
+        JsonNode quote = json(preview(f, f.parent(), "MAKEUP", null));
+        MvcResult chosen = choose(f, f.parent(), "MAKEUP", quote.get("quoteHash").asText());
+        assertThat(chosen.getResponse().getStatus()).as(body(chosen)).isEqualTo(200);
+        assertThat(json(chosen).get("choice").asText()).isEqualTo("MAKEUP");
+        assertThat(json(chosen).get("resolved").asBoolean()).isTrue();
+    }
+
+    @Test
     void parentAndStaffListsExposePendingAndResolvedChoices() throws Exception {
         Fixture f = fixture("Q13Lists");
         MvcResult cancelled = cancel(f);
