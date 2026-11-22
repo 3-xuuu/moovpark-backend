@@ -156,6 +156,12 @@ public interface RevenueLedgerService {
     PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to);
 
     /**
+     * Same as {@link #getSummaryForPartner(Integer, LocalDate, LocalDate)} but restricted to one ISO currency (no
+     * conversion). Rows of other known currencies are left out; unknown-currency rows still require review.
+     */
+    PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to, String currency);
+
+    /**
      * Additive multi-currency view for a chain with more than one currency.
      * Amounts are never converted across currencies and the NULL currency stays
      * a separate group that requires evidence review.

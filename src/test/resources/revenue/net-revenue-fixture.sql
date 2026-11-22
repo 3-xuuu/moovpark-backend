@@ -1,7 +1,8 @@
 -- Transaction-local table shadows the financial ledger; no historical rows are changed.
 CREATE TEMP TABLE revenue_ledger (
  id SERIAL PRIMARY KEY, complex_id INTEGER, zone_id INTEGER, occurred_at TIMESTAMP,
- source_type TEXT, source_ref_id INTEGER, gross_amount NUMERIC(18,2), complex_net NUMERIC(18,2), zone_net NUMERIC(18,2), custodian_node_id INTEGER DEFAULT 1
+ source_type TEXT, source_ref_id INTEGER, gross_amount NUMERIC(18,2), complex_net NUMERIC(18,2), zone_net NUMERIC(18,2), custodian_node_id INTEGER DEFAULT 1,
+ currency_code VARCHAR(3)
 ) ON COMMIT DROP;
 INSERT INTO revenue_ledger(complex_id,zone_id,occurred_at,source_type,source_ref_id,gross_amount,complex_net,zone_net) VALUES
  (1,2,'2026-09-01 00:00:00','REGISTRATION_FEE',1,1200000,0,1200000),

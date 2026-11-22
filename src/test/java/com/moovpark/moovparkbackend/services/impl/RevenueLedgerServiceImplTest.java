@@ -177,7 +177,7 @@ class RevenueLedgerServiceImplTest {
         when(partnerRepository.findAllById(any())).thenReturn(List.of(branch, selfOperated));
 
         var rows = (List<?>) ReflectionTestUtils.invokeMethod(service, "buildComplexCustody",
-                root, CONFIRMED_AT, CONFIRMED_AT);
+                root, CONFIRMED_AT, CONFIRMED_AT, null);
 
         assertThat(rows).hasSize(1);
     }

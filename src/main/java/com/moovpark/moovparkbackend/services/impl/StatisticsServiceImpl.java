@@ -695,7 +695,17 @@ public class StatisticsServiceImpl implements StatisticsService {
                 //   1 REGISTRATION_FEE entry, pass bundled KHÔNG tạo entry riêng. Đây cũng
                 //   chính là nguồn trang /revenue + RevenueLedgerWidget dùng → 3 view khớp số.
                 //   getSummaryForPartner(centerId) tự climb root → gộp doanh thu root + zones.
-                var revSummary = revenueLedgerService.getSummaryForPartner(centerId, fromDate, toDate);
+                // TC-H-01: a period with more than one KNOWN currency used to fail the whole dashboard. The card is
+                //   labelled with one currency, so fall back to the tenant currency (no conversion); unknown-currency
+                //   rows still raise REVENUE_CURRENCY_REVIEW_REQUIRED from the filtered call as well.
+                com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueSummary revSummary;
+                try {
+                        revSummary = revenueLedgerService.getSummaryForPartner(centerId, fromDate, toDate);
+                } catch (com.moovpark.moovparkbackend.exceptions.BusinessException mixed) {
+                        if (!"REVENUE_CURRENCY_REVIEW_REQUIRED".equals(mixed.getErrorCode()) || currencyRoot == null) throw mixed;
+                        revSummary = revenueLedgerService.getSummaryForPartner(centerId, fromDate, toDate,
+                                        com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyRoot.getCountry()));
+                }
                 BigDecimal totalRevenue = revSummary.grossTotal() != null
                                 ? revSummary.grossTotal()
                                 : BigDecimal.ZERO;

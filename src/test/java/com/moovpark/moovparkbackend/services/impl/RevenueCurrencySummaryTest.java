@@ -134,6 +134,42 @@ class RevenueCurrencySummaryTest {
         rejectedBeforeSums(branch);
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void currencyFilterViewsOneKnownCurrencyOfAMixedPeriod(boolean branch) {
+        scope(branch, List.of(new Object[]{"USD", 2L}, new Object[]{"VND", 5L}));
+        var breakdown = List.<Object[]>of(new Object[]{RevenueSourceType.REGISTRATION_FEE, new BigDecimal("700"), new BigDecimal("700"), 5L});
+        if (branch) when(ledger.breakdownZone(2, start, end, "VND")).thenReturn(breakdown);
+        else when(ledger.breakdownComplex(2, start, end, "VND")).thenReturn(breakdown);
+
+        var result = service.getSummaryForPartner(2, from, to, "vnd");
+
+        assertThat(result.currencyCode()).isEqualTo("VND");
+        assertThat(result.grossTotal()).isEqualByComparingTo("700");
+        if (branch) verify(ledger).dailyTrendZone(2, start, end, "VND");
+        else verify(ledger).dailyTrendComplex(2, start, end, "VND");
+    }
+
+    @Test void currencyFilterWithNoRowsInThatCurrencyIsAnEmptyViewInThatCurrency() {
+        scope(false, List.<Object[]>of(new Object[]{"VND", 5L}));
+
+        var result = service.getSummaryForPartner(2, from, to, "USD");
+
+        assertThat(result.currencyCode()).isEqualTo("USD");
+        assertThat(result.grossTotal()).isZero();
+    }
+
+    @Test void currencyFilterNeverHidesUnknownCurrencyRows() {
+        scope(false, List.of(new Object[]{"VND", 5L}, new Object[]{null, 1L}));
+
+        assertThatThrownBy(() -> service.getSummaryForPartner(2, from, to, "VND")).isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("REVENUE_CURRENCY_REVIEW_REQUIRED");
+    }
+
+    @Test void malformedCurrencyFilterIsRejected() {
+        assertThatThrownBy(() -> service.getSummaryForPartner(2, from, to, "DONG")).isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo("REVENUE_CURRENCY_INVALID");
+    }
+
     private void rejectedBeforeSums(boolean branch) {
         assertThatThrownBy(() -> service.getSummaryForPartner(2, from, to)).isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo("REVENUE_CURRENCY_REVIEW_REQUIRED");

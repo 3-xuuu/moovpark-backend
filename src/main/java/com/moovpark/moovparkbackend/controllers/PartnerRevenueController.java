@@ -69,9 +69,11 @@ public class PartnerRevenueController {
             @Parameter(description = "Ngay bat dau (inclusive), format YYYY-MM-DD")
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @Parameter(description = "Ngay ket thuc (inclusive), format YYYY-MM-DD")
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Parameter(description = "ISO 4217 code (vd VND): chi xem doanh thu cua dong tien nay, khong quy doi")
+            @RequestParam(required = false) String currency
     ) {
         var partnerId = partnerService.findByUserId(user.getId()).id();
-        return ResponseEntity.ok(revenueLedgerService.getSummaryForPartner(partnerId, from, to));
+        return ResponseEntity.ok(revenueLedgerService.getSummaryForPartner(partnerId, from, to, currency));
     }
 }

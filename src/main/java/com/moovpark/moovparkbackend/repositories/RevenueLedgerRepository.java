@@ -216,13 +216,19 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM RevenueLedger r
             WHERE r.complexId = :complexId
               AND r.occurredAt BETWEEN :from AND :to
+              AND (CAST(:currency AS string) IS NULL OR r.currencyCode = :currency)
             GROUP BY r.sourceType
             """)
     List<Object[]> breakdownComplex(
             @Param("complexId") Integer complexId,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> breakdownComplex(Integer complexId, LocalDateTime from, LocalDateTime to) {
+        return breakdownComplex(complexId, from, to, null);
+    }
 
     /**
      * Breakdown cho 1 Zone — chi tinh phan zone_net (phan Zone thuc su giu).
@@ -236,13 +242,19 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM RevenueLedger r
             WHERE r.zoneId = :zoneId
               AND r.occurredAt BETWEEN :from AND :to
+              AND (CAST(:currency AS string) IS NULL OR r.currencyCode = :currency)
             GROUP BY r.sourceType
             """)
     List<Object[]> breakdownZone(
             @Param("zoneId") Integer zoneId,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> breakdownZone(Integer zoneId, LocalDateTime from, LocalDateTime to) {
+        return breakdownZone(zoneId, from, to, null);
+    }
 
     /**
      * Daily trend cho Complex — group by date (DATE(occurred_at)).
@@ -265,14 +277,20 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM revenue_ledger
             WHERE complex_id = :complexId
               AND occurred_at BETWEEN :from AND :to
+              AND (CAST(:currency AS varchar) IS NULL OR currency_code = :currency)
             GROUP BY CAST(occurred_at AS DATE)
             ORDER BY day ASC
             """, nativeQuery = true)
     List<Object[]> dailyTrendComplex(
             @Param("complexId") Integer complexId,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> dailyTrendComplex(Integer complexId, LocalDateTime from, LocalDateTime to) {
+        return dailyTrendComplex(complexId, from, to, null);
+    }
 
     /** Daily trend cho Zone — projection: [date, sumZoneNet, sumGross]. */
     @Query(value = """
@@ -282,14 +300,20 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM revenue_ledger
             WHERE zone_id = :zoneId
               AND occurred_at BETWEEN :from AND :to
+              AND (CAST(:currency AS varchar) IS NULL OR currency_code = :currency)
             GROUP BY CAST(occurred_at AS DATE)
             ORDER BY day ASC
             """, nativeQuery = true)
     List<Object[]> dailyTrendZone(
             @Param("zoneId") Integer zoneId,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> dailyTrendZone(Integer zoneId, LocalDateTime from, LocalDateTime to) {
+        return dailyTrendZone(zoneId, from, to, null);
+    }
 
     /**
      * Top zones theo doanh thu net trong 1 Complex — cho widget "Zone hang dau".
@@ -336,14 +360,20 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM RevenueLedger r
             WHERE r.complexId = :complexId
               AND r.occurredAt BETWEEN :from AND :to
+              AND (CAST(:currency AS string) IS NULL OR r.currencyCode = :currency)
             GROUP BY r.zoneId
             ORDER BY COALESCE(SUM(r.grossAmount), 0) DESC
             """)
     List<Object[]> partnerBreakdownComplex(
             @Param("complexId") Integer complexId,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> partnerBreakdownComplex(Integer complexId, LocalDateTime from, LocalDateTime to) {
+        return partnerBreakdownComplex(complexId, from, to, null);
+    }
 
     /**
      * L5 — tiền do tung chi nhanh BAN, chia theo node dang GIU, cho 1 root.
@@ -376,6 +406,7 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
                        AND EXISTS (SELECT x.id FROM EnrollmentExit x WHERE x.id = r.sourceRefId
                            AND x.outcome = com.moovpark.moovparkbackend.models.enums.ExitOutcome.REFUNDED_OUTSIDE)))
               AND r.occurredAt BETWEEN :from AND :to
+              AND (CAST(:currency AS string) IS NULL OR r.currencyCode = :currency)
             GROUP BY r.zoneId, r.custodianNodeId
             """)
     List<Object[]> custodyByBranchComplex(
@@ -383,8 +414,13 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("excluded") java.util.Collection<RevenueSourceType> excluded,
             @Param("cashSources") java.util.Collection<RevenueSourceType> cashSources,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> custodyByBranchComplex(Integer complexId, java.util.Collection<RevenueSourceType> excluded, java.util.Collection<RevenueSourceType> cashSources, LocalDateTime from, LocalDateTime to) {
+        return custodyByBranchComplex(complexId, excluded, cashSources, from, to, null);
+    }
 
     /** L5 — ban cho 1 chi nhanh. Projection: [custodianNodeId (nullable), sumCash, unclassifiedRows] (see {@link #custodyByBranchComplex}). */
     @Query("""
@@ -401,6 +437,7 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
                        AND EXISTS (SELECT x.id FROM EnrollmentExit x WHERE x.id = r.sourceRefId
                            AND x.outcome = com.moovpark.moovparkbackend.models.enums.ExitOutcome.REFUNDED_OUTSIDE)))
               AND r.occurredAt BETWEEN :from AND :to
+              AND (CAST(:currency AS string) IS NULL OR r.currencyCode = :currency)
             GROUP BY r.custodianNodeId
             """)
     List<Object[]> custodyZone(
@@ -408,8 +445,13 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("excluded") java.util.Collection<RevenueSourceType> excluded,
             @Param("cashSources") java.util.Collection<RevenueSourceType> cashSources,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> custodyZone(Integer zoneId, java.util.Collection<RevenueSourceType> excluded, java.util.Collection<RevenueSourceType> cashSources, LocalDateTime from, LocalDateTime to) {
+        return custodyZone(zoneId, excluded, cashSources, from, to, null);
+    }
 
     // ──────────────────── P3: đối soát root ↔ chi nhánh (§10) ────────────────────
 
@@ -473,13 +515,19 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             WHERE r.complexId = :complexId
               AND r.zoneId IS NULL
               AND r.occurredAt BETWEEN :from AND :to
+              AND (CAST(:currency AS string) IS NULL OR r.currencyCode = :currency)
             GROUP BY r.sourceType
             """)
     List<Object[]> rootOwnSalesComplex(
             @Param("complexId") Integer complexId,
             @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("to") LocalDateTime to,
+            @Param("currency") String currency
     );
+
+    default List<Object[]> rootOwnSalesComplex(Integer complexId, LocalDateTime from, LocalDateTime to) {
+        return rootOwnSalesComplex(complexId, from, to, null);
+    }
 
     // ──────────────────── Executive Dashboard (docs/EXECUTIVE_DASHBOARD_PLAN.md) ────────────────────
 

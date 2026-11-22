@@ -713,6 +713,26 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
             propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to) {
+        return getSummaryForPartner(partnerId, from, to, null);
+    }
+
+    /**
+     * Same summary restricted to one currency (TC-E-13). {@code currency == null} keeps the strict rule: a period with
+     * several currencies or an unknown one is refused. With a currency, a period of several KNOWN currencies is viewed one
+     * currency at a time; unknown-currency rows still stop the view, because they cannot be placed in any currency.
+     */
+    @Override
+    @Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to, String currencyFilter) {
+        String filter = null;
+        if (currencyFilter != null && !currencyFilter.isBlank()) {
+            filter = currencyFilter.trim().toUpperCase(java.util.Locale.ROOT);
+            if (!filter.matches("[A-Z]{3}")) {
+                throw new BusinessException("REVENUE_CURRENCY_INVALID", "Use an ISO 4217 currency code such as VND.");
+            }
+        }
         if (partnerId == null) {
             throw new BusinessException("partnerId is required");
         }
@@ -736,26 +756,32 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         var currencyGroups = isZone
                 ? ledgerRepository.currencyGroupsZone(scopeId, fromDt, toDt)
                 : ledgerRepository.currencyGroupsComplex(scopeId, fromDt, toDt);
-        if (currencyGroups.size() > 1 || !currencyGroups.isEmpty() && currencyGroups.get(0)[0] == null) {
+        boolean hasUnknown = currencyGroups.stream().anyMatch(g -> g[0] == null);
+        if (filter == null ? currencyGroups.size() > 1 || hasUnknown : hasUnknown) {
             throw new BusinessException("REVENUE_CURRENCY_REVIEW_REQUIRED",
                     "This revenue period contains multiple or unknown currencies. Reconcile currency evidence before using a single-currency summary.");
         }
         // TC-E-13/E-14: an empty period must still carry the tenant's currency, not
         // null (the UI used to turn null into "S$0.00" even for a VND center).
-        String currency = currencyGroups.isEmpty()
+        String currency = filter != null ? filter
+                : currencyGroups.isEmpty()
                 ? CurrencyResolver.fromCountry(currencyCountryOf(partner))
                 : (String) currencyGroups.get(0)[0];
 
         // WHY 2 nhanh repository: Zone va Complex query 2 cot khac nhau (zone_id vs
         // complex_id), su dung index khac nhau. Tach method o repository -> JPQL
         // tach va planner toi uu rieng cho moi case.
-        var breakdownRows = isZone
-                ? ledgerRepository.breakdownZone(scopeId, fromDt, toDt)
-                : ledgerRepository.breakdownComplex(scopeId, fromDt, toDt);
+        var breakdownRows = filter == null
+                ? (isZone ? ledgerRepository.breakdownZone(scopeId, fromDt, toDt)
+                          : ledgerRepository.breakdownComplex(scopeId, fromDt, toDt))
+                : (isZone ? ledgerRepository.breakdownZone(scopeId, fromDt, toDt, filter)
+                          : ledgerRepository.breakdownComplex(scopeId, fromDt, toDt, filter));
 
-        var trendRows = isZone
-                ? ledgerRepository.dailyTrendZone(scopeId, fromDt, toDt)
-                : ledgerRepository.dailyTrendComplex(scopeId, fromDt, toDt);
+        var trendRows = filter == null
+                ? (isZone ? ledgerRepository.dailyTrendZone(scopeId, fromDt, toDt)
+                          : ledgerRepository.dailyTrendComplex(scopeId, fromDt, toDt))
+                : (isZone ? ledgerRepository.dailyTrendZone(scopeId, fromDt, toDt, filter)
+                          : ledgerRepository.dailyTrendComplex(scopeId, fromDt, toDt, filter));
 
         List<SourceBreakdown> breakdown = new ArrayList<>();
         BigDecimal grossTotal = BigDecimal.ZERO;
@@ -809,7 +835,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         // moi co partner con — ZONE tra list rong.
         List<PartnerBreakdown> partnerBreakdown = isZone
                 ? List.of()
-                : buildComplexPartnerBreakdown(partner, fromDt, toDt);
+                : buildComplexPartnerBreakdown(partner, fromDt, toDt, filter);
 
         return new RevenueResponses.PartnerRevenueSummary(
                 from,
@@ -826,8 +852,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 partnerBreakdown,
                 trend,
                 currency,
-                isZone ? buildZoneCustody(partner, fromDt, toDt) : buildComplexCustody(partner, fromDt, toDt),
-                isZone ? List.of() : buildRootOwnSales(partner, fromDt, toDt)
+                isZone ? buildZoneCustody(partner, fromDt, toDt, filter) : buildComplexCustody(partner, fromDt, toDt, filter),
+                isZone ? List.of() : buildRootOwnSales(partner, fromDt, toDt, filter)
         );
     }
 
@@ -867,8 +893,9 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
      * đều mang zone_id (xem {@code splitNet}). Giữ cả dòng đảo trong kết quả và để FE lọc —
      * cùng quy ước với {@code breakdown}, để hai phần trên một trang không lệch luật.
      */
-    private List<SourceBreakdown> buildRootOwnSales(Partner root, LocalDateTime fromDt, LocalDateTime toDt) {
-        var rows = ledgerRepository.rootOwnSalesComplex(root.getId(), fromDt, toDt);
+    private List<SourceBreakdown> buildRootOwnSales(Partner root, LocalDateTime fromDt, LocalDateTime toDt, String currency) {
+        var rows = currency == null ? ledgerRepository.rootOwnSalesComplex(root.getId(), fromDt, toDt)
+                : ledgerRepository.rootOwnSalesComplex(root.getId(), fromDt, toDt, currency);
         List<SourceBreakdown> result = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             RevenueSourceType type = (RevenueSourceType) row[0];
@@ -886,8 +913,10 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
      * nhom trong query; gom lai thanh 1 dong / chi nhanh.
      */
     private List<RevenueResponses.CustodyRow> buildComplexCustody(
-            Partner root, LocalDateTime fromDt, LocalDateTime toDt) {
-        var rows = ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt);
+            Partner root, LocalDateTime fromDt, LocalDateTime toDt, String currency) {
+        var rows = currency == null
+                ? ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt)
+                : ledgerRepository.custodyByBranchComplex(root.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt, currency);
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -912,12 +941,14 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     }
 
     private List<RevenueResponses.CustodyRow> buildZoneCustody(
-            Partner zone, LocalDateTime fromDt, LocalDateTime toDt) {
+            Partner zone, LocalDateTime fromDt, LocalDateTime toDt, String currency) {
         Partner root = zone.getParentId() == null ? null : partnerRepository.findById(zone.getParentId()).orElse(null);
         if (com.moovpark.moovparkbackend.services.OperatingUnitService.isSelfOperatedZone(zone, root)) {
             return List.of();
         }
-        var rows = ledgerRepository.custodyZone(zone.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt);
+        var rows = currency == null
+                ? ledgerRepository.custodyZone(zone.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt)
+                : ledgerRepository.custodyZone(zone.getId(), REVERSAL_TYPES, CASH_SOURCES, fromDt, toDt, currency);
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -989,10 +1020,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
      * gom het zoneId roi fetch 1 lan, map id -> name trong memory.
      */
     private List<PartnerBreakdown> buildComplexPartnerBreakdown(
-            Partner complex, LocalDateTime fromDt, LocalDateTime toDt) {
+            Partner complex, LocalDateTime fromDt, LocalDateTime toDt, String currency) {
 
-        var rows = ledgerRepository.partnerBreakdownComplex(
-                complex.getId(), fromDt, toDt);
+        var rows = currency == null
+                ? ledgerRepository.partnerBreakdownComplex(complex.getId(), fromDt, toDt)
+                : ledgerRepository.partnerBreakdownComplex(complex.getId(), fromDt, toDt, currency);
         if (rows.isEmpty()) {
             return List.of();
         }

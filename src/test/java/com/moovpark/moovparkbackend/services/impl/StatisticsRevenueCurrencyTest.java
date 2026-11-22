@@ -52,10 +52,26 @@ class StatisticsRevenueCurrencyTest {
 
     @Test void dashboardDoesNotFallBackWhenSummaryNeedsReview() {
         root();
-        when(revenueLedgerService.getSummaryForPartner(1, from, to)).thenThrow(new BusinessException(
-                "REVENUE_CURRENCY_REVIEW_REQUIRED", "Currency evidence needs reconciliation."));
+        var review = new BusinessException("REVENUE_CURRENCY_REVIEW_REQUIRED", "Currency evidence needs reconciliation.");
+        when(revenueLedgerService.getSummaryForPartner(1, from, to)).thenThrow(review);
+        when(revenueLedgerService.getSummaryForPartner(1, from, to, "VND")).thenThrow(review);
         assertThatThrownBy(() -> service.getCenterDashboard(1, from, to)).isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo("REVENUE_CURRENCY_REVIEW_REQUIRED");
+    }
+
+    @Test void dashboardOfAMixedKnownCurrencyPeriodShowsTheTenantCurrency() {
+        root();
+        when(revenueLedgerService.getSummaryForPartner(1, from, to)).thenThrow(new BusinessException(
+                "REVENUE_CURRENCY_REVIEW_REQUIRED", "Currency evidence needs reconciliation."));
+        var summary = mock(PartnerRevenueSummary.class);
+        when(summary.grossTotal()).thenReturn(new BigDecimal("700"));
+        when(summary.currencyCode()).thenReturn("VND");
+        when(revenueLedgerService.getSummaryForPartner(1, from, to, "VND")).thenReturn(summary);
+
+        var result = service.getCenterDashboard(1, from, to);
+
+        assertThat(result.currencyCode()).isEqualTo("VND");
+        assertThat(result.totalRevenue()).isEqualByComparingTo("700");
     }
 
     @Test void emptyDashboardRetainsConfiguredDisplayCurrency() {

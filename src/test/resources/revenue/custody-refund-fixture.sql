@@ -1,7 +1,7 @@
 CREATE TEMP TABLE revenue_ledger (
  id SERIAL PRIMARY KEY,complex_id INTEGER,zone_id INTEGER,custodian_node_id INTEGER,occurred_at TIMESTAMP,
  source_type TEXT,source_ref_id INTEGER,gross_amount NUMERIC(18,2),zone_net NUMERIC(18,2),complex_net NUMERIC(18,2),
- cash_movement_amount NUMERIC(18,2)
+ cash_movement_amount NUMERIC(18,2),currency_code VARCHAR(3)
 ) ON COMMIT DROP;
 CREATE TEMP TABLE enrollment_exits(id INTEGER PRIMARY KEY,outcome TEXT) ON COMMIT DROP;
 INSERT INTO enrollment_exits VALUES(1,'REFUNDED_OUTSIDE'),(2,'REFUNDED_OUTSIDE'),(3,'REFUNDED_OUTSIDE'),

@@ -63,6 +63,27 @@ class RevenueCurrencySummaryIT extends RoleAuditTestSupport {
                 .andExpect(jsonPath("$.errorCode").value("REVENUE_CURRENCY_REVIEW_REQUIRED"));
     }
 
+    @Test void currencyParamViewsOneCurrencyOfAMixedPeriod() throws Exception {
+        var root = root("currency-filter"); var usd = branchOf(root,"usd"); var vnd = branchOf(root,"vnd");
+        entry(root,usd,"USD","100"); entry(root,vnd,"VND","500000"); entry(root,null,"VND","20000");
+        mockMvc.perform(get("/api/partner/revenue/summary").param("from","2026-09-01").param("to","2026-09-30")
+                .param("currency","VND").header("Authorization",bearer(ownerUserOf(root))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.currencyCode").value("VND"))
+                .andExpect(jsonPath("$.grossTotal").value(520000));
+        mockMvc.perform(get("/api/partner/revenue/summary").param("from","2026-09-01").param("to","2026-09-30")
+                .param("currency","usd").header("Authorization",bearer(ownerUserOf(root))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.currencyCode").value("USD"))
+                .andExpect(jsonPath("$.grossTotal").value(100));
+    }
+
+    @Test void currencyParamStillRefusesUnknownRows() throws Exception {
+        var root = root("currency-filter-unknown"); entry(root,null,"VND","10"); entry(root,null,null,"0");
+        mockMvc.perform(get("/api/partner/revenue/summary").param("from","2026-09-01").param("to","2026-09-30")
+                .param("currency","VND").header("Authorization",bearer(ownerUserOf(root))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("REVENUE_CURRENCY_REVIEW_REQUIRED"));
+    }
+
     @Test void emptyPeriodStillReturnsZero() throws Exception {
         var root = root("currency-empty");
         summary(root).andExpect(status().isOk()).andExpect(jsonPath("$.grossTotal").value(0));
