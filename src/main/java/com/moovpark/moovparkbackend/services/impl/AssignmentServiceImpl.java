@@ -44,6 +44,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final FileService fileService;
     private final PrivateFileService privateFiles;
     private final ClassRepository classRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassScheduleRepository classScheduleRepository;
     private final PartnerRepository partnerRepository;
     private final ObjectMapper objectMapper;
 
@@ -494,8 +495,12 @@ public class AssignmentServiceImpl implements AssignmentService {
     }
 
     private Integer rootOfAssignment(Integer assignmentId) {
+        // WHY đi qua classScheduleId (cột) thay vì a.getClassSchedule(): quan hệ đó read-only và
+        // KHÔNG được nạp cho entity vừa save trong cùng transaction (createAssignment), nên trả
+        // null -> private_files.root_tenant_id NULL -> 500 khi giáo viên đính kèm file.
         return assignmentRepository.findById(assignmentId)
-                .map(a -> a.getClassSchedule())
+                .map(Assignment::getClassScheduleId)
+                .flatMap(classScheduleRepository::findById)
                 .map(ClassSchedule::getClassId)
                 .map(this::rootOfClass)
                 .orElse(null);

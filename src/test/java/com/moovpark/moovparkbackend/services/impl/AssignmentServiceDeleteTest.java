@@ -29,6 +29,7 @@ class AssignmentServiceDeleteTest {
                 mock(StudentClassRepository.class), mock(FileService.class),
                 mock(com.moovpark.moovparkbackend.services.PrivateFileService.class),
                 mock(com.moovpark.moovparkbackend.repositories.ClassRepository.class),
+                mock(com.moovpark.moovparkbackend.repositories.ClassScheduleRepository.class),
                 mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class),
                 new ObjectMapper());
         Assignment assignment = new Assignment();
