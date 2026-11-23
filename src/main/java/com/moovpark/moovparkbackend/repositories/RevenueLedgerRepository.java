@@ -595,6 +595,53 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
     );
 
     /**
+     * TC-E-18: same as {@link #aggregateGrossByBranch} but only rows labelled {@code :currency}. WHY a separate
+     * method instead of "(:currency IS NULL OR ...)": a null bind on a native Postgres query loses its type, and the
+     * unfiltered default must stay byte-for-byte the query it was. Current and previous period are both read in the
+     * same currency, so the delta never compares two different currencies.
+     */
+    @Query(value = """
+            SELECT COALESCE(r.zone_id, r.complex_id)                                                       AS branchId,
+                   COALESCE(SUM(r.gross_amount) FILTER (WHERE r.occurred_at BETWEEN :from AND :to), 0)     AS curValue,
+                   COALESCE(SUM(r.gross_amount) FILTER (WHERE r.occurred_at BETWEEN :prevFrom AND :prevTo), 0) AS prevValue
+            FROM revenue_ledger r
+            WHERE r.complex_id = :rootId
+              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+              AND r.occurred_at BETWEEN :prevFrom AND :to
+              AND r.currency_code = :currency
+            GROUP BY COALESCE(r.zone_id, r.complex_id)
+            """, nativeQuery = true)
+    List<BranchAmountRow> aggregateGrossByBranch(
+            @Param("rootId") Integer rootId,
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("prevFrom") LocalDateTime prevFrom,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("prevTo") LocalDateTime prevTo,
+            @Param("currency") String currency
+    );
+
+    /** TC-E-18: executive revenue trend restricted to one currency (no conversion). */
+    @Query(value = """
+            SELECT COALESCE(r.zone_id, r.complex_id) AS branchId,
+                   CAST(date_trunc(:granularity, r.occurred_at) AS date) AS bucket,
+                   SUM(r.gross_amount) AS value
+            FROM revenue_ledger r
+            WHERE r.complex_id = :rootId
+              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+              AND r.occurred_at BETWEEN :from AND :to
+              AND r.currency_code = :currency
+            GROUP BY 1, 2
+            ORDER BY bucket, branchId
+            """, nativeQuery = true)
+    List<BranchTrendRow> revenueTrend(@Param("rootId") Integer rootId,
+                                      @Param("branchIds") List<Integer> branchIds,
+                                      @Param("from") LocalDateTime from,
+                                      @Param("to") LocalDateTime to,
+                                      @Param("granularity") String granularity,
+                                      @Param("currency") String currency);
+
+    /**
      * So hoc sinh nghi hoc theo branch cho EnrollmentMetricProvider: don huy-dao-toan-bo (REGISTRATION_REVERSAL, xem doc
      * comment RevenueSourceType.REGISTRATION_REVERSAL) CONG cac lan rut lop theo luat 12.6 (enrollment_exits co don da thu
      * tien) — rut lop giu doanh thu nen khong sinh dong REVERSAL.

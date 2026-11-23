@@ -27,11 +27,27 @@ public record ExecutiveScope(
         LocalDateTime to,
         LocalDateTime prevFrom,
         LocalDateTime prevTo,
-        String currencyCode
+        String currencyCode,
+        boolean currencyFiltered
 ) {
 
     public ExecutiveScope {
         branchIds = List.copyOf(branchIds);
+    }
+
+    /** Default (unfiltered) scope: {@code currencyCode} is the tenant currency and mixed evidence is refused. */
+    public ExecutiveScope(Integer rootId, List<Integer> branchIds, LocalDateTime from, LocalDateTime to,
+                          LocalDateTime prevFrom, LocalDateTime prevTo, String currencyCode) {
+        this(rootId, branchIds, from, to, prevFrom, prevTo, currencyCode, false);
+    }
+
+    /**
+     * TC-E-18: the caller asked for one currency with {@code ?currency=}. WHY a flag instead of just reusing
+     * {@code currencyCode}: the default scope REFUSES a period that mixes currencies (REVENUE_CURRENCY_REVIEW_REQUIRED),
+     * whereas a filtered scope reads that one currency and ignores the rest (no FX conversion, per-currency view).
+     */
+    public ExecutiveScope inCurrency(String currency) {
+        return new ExecutiveScope(rootId, branchIds, from, to, prevFrom, prevTo, currency, true);
     }
 
     /**
@@ -53,7 +69,8 @@ public record ExecutiveScope(
                 to.atTime(23, 59, 59),
                 prevFrom.atStartOfDay(),
                 prevTo.atTime(23, 59, 59),
-                currencyCode
+                currencyCode,
+                false
         );
     }
 }
