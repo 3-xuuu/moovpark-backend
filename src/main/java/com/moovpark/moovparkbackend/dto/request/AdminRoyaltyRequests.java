@@ -43,6 +43,10 @@ public class AdminRoyaltyRequests {
             @NotBlank String reason
     ) {}
 
+    public record ReopenPeriodRequest(
+            @NotBlank @jakarta.validation.constraints.Size(max = 500) String reason
+    ) {}
+
     public record CollectPeriodRequest(
             @NotBlank String proofUrl
     ) {}

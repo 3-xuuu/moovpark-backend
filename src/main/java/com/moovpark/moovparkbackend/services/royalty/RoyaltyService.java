@@ -37,6 +37,13 @@ public interface RoyaltyService {
     RoyaltyPeriod closePeriod(Long periodId, Integer adminUserId);
 
     /**
+     * Mở lại kỳ CLOSED về DRAFT (TC-E-14) và tính lại. Chỉ khi chưa COLLECTED: sau khi thu tiền,
+     * hoa hồng affiliate đã sinh nên sửa phải làm ở kỳ sau. Bắt buộc có lý do; before/after được ghi
+     * vào audit log của request.
+     */
+    RoyaltyPeriod reopenPeriod(Long periodId, String reason, Integer adminUserId);
+
+    /**
      * Xác nhận đã thu tiền royalty thật: CLOSED → COLLECTED. Kích hoạt
      * AffiliateService.accrueRoyalty ngay trong CÙNG transaction (đúng nguyên
      * tắc "chỉ COLLECTED mới sinh hoa hồng").

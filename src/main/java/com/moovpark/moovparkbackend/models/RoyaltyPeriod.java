@@ -67,6 +67,16 @@ public class RoyaltyPeriod {
     @Column(name = "closed_at")
     private LocalDateTime closedAt;
 
+    /** Set when an admin reopens a CLOSED period; kept (not cleared on re-close) as the last-reopen trail. */
+    @Column(name = "reopened_at")
+    private LocalDateTime reopenedAt;
+
+    @Column(name = "reopen_reason", length = 500)
+    private String reopenReason;
+
+    @Column(name = "reopened_by_user_id")
+    private Integer reopenedByUserId;
+
     @Column(name = "collected_at")
     private LocalDateTime collectedAt;
 

@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
 import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -173,6 +174,50 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         periodRepository.save(period);
         log.info("Royalty period closed: id={}, partnerId={}, period={}, feeAmount={} {}",
                 periodId, period.getPartnerId(), period.getPeriod(), period.getFeeAmount(), period.getCurrency());
+        return period;
+    }
+
+    @Override
+    @Transactional
+    public RoyaltyPeriod reopenPeriod(Long periodId, String reason, Integer adminUserId) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("ROYALTY_REOPEN_REASON_REQUIRED", "A reason is required to reopen a closed royalty period.");
+        }
+        RoyaltyPeriod period = periodRepository.findById(periodId)
+                .orElseThrow(() -> new ResourceNotFoundException("Royalty period not found: " + periodId));
+        // WHY check collectedAt as well as status: COLLECTED already triggered affiliate accrual
+        // (AffiliateService.accrueRoyalty); reopening would let the fee change under a paid commission.
+        if (period.getStatus() == RoyaltyPeriodStatus.COLLECTED || period.getCollectedAt() != null) {
+            throw new BusinessException("ROYALTY_PERIOD_COLLECTED",
+                    "A collected royalty period cannot be reopened; make the correction in a later period.");
+        }
+        if (period.getStatus() != RoyaltyPeriodStatus.CLOSED) {
+            throw new BusinessException("ROYALTY_PERIOD_NOT_CLOSED",
+                    "Only CLOSED periods can be reopened (current: " + period.getStatus() + ").");
+        }
+
+        RoyaltyPeriodStatus beforeStatus = period.getStatus();
+        long beforeFee = period.getFeeAmount();
+        long beforeGross = period.getGrossSnapshot();
+
+        String trimmed = reason.trim();
+        period.setStatus(RoyaltyPeriodStatus.DRAFT);
+        period.setReopenedAt(LocalDateTime.now());
+        period.setReopenReason(trimmed);
+        period.setReopenedByUserId(adminUserId);
+        recompute(period);
+        periodRepository.save(period);
+
+        // The AuditLogFilter row of this request carries these; actor comes from the row itself,
+        // actor id is recorded too so the trail does not depend on username lookups.
+        AuditChangeContext.record("royaltyPeriod.status", beforeStatus, period.getStatus());
+        AuditChangeContext.record("royaltyPeriod.feeAmount", beforeFee, period.getFeeAmount());
+        AuditChangeContext.record("royaltyPeriod.grossSnapshot", beforeGross, period.getGrossSnapshot());
+        AuditChangeContext.record("royaltyPeriod.reopenReason", null, trimmed);
+        AuditChangeContext.record("royaltyPeriod.reopenedByUserId", null, adminUserId);
+        log.info("Royalty period reopened: id={}, partnerId={}, period={}, actor={}, fee {}->{}, gross {}->{}",
+                periodId, period.getPartnerId(), period.getPeriod(), adminUserId,
+                beforeFee, period.getFeeAmount(), beforeGross, period.getGrossSnapshot());
         return period;
     }
 

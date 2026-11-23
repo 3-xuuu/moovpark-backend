@@ -76,14 +76,18 @@ public class AdminRoyaltyResponses {
             LocalDateTime closedAt,
             LocalDateTime collectedAt,
             String proofUrl,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            LocalDateTime reopenedAt,
+            String reopenReason,
+            Integer reopenedByUserId
     ) {
         public static PeriodView of(RoyaltyPeriod p, String partnerName) {
             return new PeriodView(
                     p.getId(), p.getPartnerId(), partnerName, p.getPeriod(),
                     p.getGrossSnapshot(), p.getAdjustmentTotal(), p.getFeeRateSnapshot(), p.getFeeAmount(),
                     p.getCurrency(), p.getStatus().name(), p.getClosedByUserId(), p.getClosedAt(),
-                    p.getCollectedAt(), p.getProofUrl(), p.getCreatedAt()
+                    p.getCollectedAt(), p.getProofUrl(), p.getCreatedAt(),
+                    p.getReopenedAt(), p.getReopenReason(), p.getReopenedByUserId()
             );
         }
     }

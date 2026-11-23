@@ -227,6 +227,16 @@ public class AdminRoyaltyController {
         return ResponseEntity.ok(PeriodView.of(period, resolvePartnerName(period.getPartnerId())));
     }
 
+    @Operation(summary = "Mở lại kỳ CLOSED → DRAFT (chỉ SYSTEM_ADMIN, chưa COLLECTED, bắt buộc lý do)")
+    @PostMapping("/periods/{id}/reopen")
+    @Transactional
+    public ResponseEntity<PeriodView> reopenPeriod(
+            @PathVariable Long id, @Valid @RequestBody ReopenPeriodRequest request,
+            @AuthenticationPrincipal User user) {
+        RoyaltyPeriod period = royaltyService.reopenPeriod(id, request.reason(), user != null ? user.getId() : null);
+        return ResponseEntity.ok(PeriodView.of(period, resolvePartnerName(period.getPartnerId())));
+    }
+
     @Operation(summary = "Xác nhận đã thu tiền royalty: CLOSED → COLLECTED (kích hoạt affiliate Luồng 2)")
     @PostMapping("/periods/{id}/collect")
     @Transactional
