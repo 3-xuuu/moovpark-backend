@@ -202,6 +202,14 @@ public class JwtService {
         return extractExpiration(token).before(new Date());
     }
 
+    /**
+     * Claim của token dạng Map (KHÔNG phải token) — cho trình duyệt dùng cookie HttpOnly: JS không đọc được token
+     * nên backend trả claim trực tiếp (token/info, refresh) thay vì để JS giải mã JWT từ body (TC-I-01).
+     */
+    public java.util.Map<String, Object> claimsOf(String token) {
+        return new java.util.LinkedHashMap<>(extractAllClaims(token));
+    }
+
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
                 .verifyWith(getSignInKey())

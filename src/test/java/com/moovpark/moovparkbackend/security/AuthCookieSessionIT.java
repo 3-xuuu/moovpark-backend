@@ -99,6 +99,7 @@ class AuthCookieSessionIT extends RoleAuditTestSupport {
         MvcResult r = mockMvc.perform(get("/api/auth/token/info").cookie(new Cookie("mp_at", at))).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         assertThat(body(r)).contains("\"active\":true");
+        assertThat(body(r)).contains("\"claims\"");
     }
 
     @Test
@@ -127,11 +128,16 @@ class AuthCookieSessionIT extends RoleAuditTestSupport {
         assertThat(setCookie(ok, "mp_at")).contains("Path=/;");
         assertThat(setCookie(ok, "mp_rt")).contains("Path=/api/auth/token/");
         assertThat(value(setCookie(ok, "mp_rt"))).isNotEqualTo(rt);
+        // HttpOnly would be pointless if the body handed the same tokens to page JavaScript (TC-I-01).
+        assertThat(body(ok)).doesNotContain("access_token").doesNotContain("refresh_token").doesNotContain("eyJ");
+        assertThat(body(ok)).contains("\"claims\"").contains("\"role\"");
 
         MvcResult body = mockMvc.perform(post("/api/auth/token/refresh").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"refreshToken\":\"" + rt + "\"}")).andReturn();
         assertThat(body.getResponse().getStatus()).isEqualTo(200);
         assertThat(body.getResponse().getHeaders("Set-Cookie")).isEmpty();
+        // Bearer/body clients keep the token body exactly as before.
+        assertThat(body.getResponse().getContentAsString()).contains("access_token").contains("refresh_token");
     }
 
     @Test

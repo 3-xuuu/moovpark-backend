@@ -216,7 +216,16 @@ public class TokenController {
                 authCookieService.issueIfRequested(http, httpResponse, newAccessToken, newRefreshToken,
                         jwtService.getAccessTokenExpirationMs(), jwtService.getRefreshTokenExpirationMs());
             }
-            return ResponseEntity.ok(buildTokenResponse(newAccessToken, newRefreshToken, claims));
+            Map<String, Object> out = buildTokenResponse(newAccessToken, newRefreshToken, claims);
+            if (fromCookie) {
+                // WHY bỏ token khỏi body: cookie đã là HttpOnly; nếu body vẫn trả JWT thì XSS gọi refresh là đọc
+                // được cả hai token, vô hiệu hoá HttpOnly. Trả claim (không phải token) để web cập nhật menu/guard.
+                out = new java.util.LinkedHashMap<>(out);
+                out.remove("access_token");
+                out.remove("refresh_token");
+                out.put("claims", jwtService.claimsOf(newAccessToken));
+            }
+            return ResponseEntity.ok(out);
 
         } catch (io.jsonwebtoken.ExpiredJwtException ex) {
             return ResponseEntity.status(401).body(Map.of(
@@ -303,7 +312,7 @@ public class TokenController {
             String planName  = jwtService.extractPlanName(token);
             java.util.Date expiry = jwtService.extractExpiration(token);
 
-            return ResponseEntity.ok(Map.of(
+            Map<String, Object> info = new java.util.LinkedHashMap<>(Map.<String, Object>of(
                     "active",     true,
                     "username",   username,
                     "role",       role != null ? role : "User",
@@ -314,6 +323,9 @@ public class TokenController {
                     "exp",        expiry.toInstant().getEpochSecond(),
                     "token_type", "Bearer"
             ));
+            // Claim đầy đủ cho web cookie-mode (không thể giải mã JWT HttpOnly): xem claimsOf.
+            info.put("claims", jwtService.claimsOf(token));
+            return ResponseEntity.ok(info);
         } catch (io.jsonwebtoken.ExpiredJwtException ex) {
             return ResponseEntity.ok(Map.of("active", false, "error", "token_expired"));
         } catch (Exception ex) {
