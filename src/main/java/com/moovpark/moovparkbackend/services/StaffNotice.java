@@ -88,7 +88,10 @@ public enum StaffNotice {
     POINT_VOID_REJECTED,
 
     /** Giáo viên trả theo buổi xin nhận lương sớm, chờ trung tâm chuyển khoản. subject = "giáo viên — số tiền". */
-    PAY_ADVANCE_REQUESTED;
+    PAY_ADVANCE_REQUESTED,
+
+    /** Bản dịch bị người duyệt từ chối. subject = "nội dung — lý do". */
+    TRANSLATION_REJECTED;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -326,6 +329,16 @@ public enum StaffNotice {
                 case "fr" -> "Votre demande d'annulation de commande de points est refusée";
                 case "es" -> "Tu solicitud de anulación de pedido de puntos fue rechazada";
                 default -> "Your points order void request was rejected";
+            };
+            case TRANSLATION_REJECTED -> switch (safe(lang)) {
+                case "vi" -> "Bản dịch bị từ chối";
+                case "th" -> "คำแปลถูกปฏิเสธ";
+                case "id" -> "Terjemahan ditolak";
+                case "ms" -> "Terjemahan ditolak";
+                case "zh" -> "译文已被拒绝";
+                case "fr" -> "Une traduction a été refusée";
+                case "es" -> "Una traducción fue rechazada";
+                default -> "A translation was rejected";
             };
             case SESSION_BALANCE_MISMATCH -> switch (safe(lang)) {
                 case "vi" -> "Số buổi trên thẻ lệch với sổ buổi học, cần kiểm tra";

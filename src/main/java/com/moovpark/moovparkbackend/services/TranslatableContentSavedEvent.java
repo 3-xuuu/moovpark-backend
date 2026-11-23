@@ -27,6 +27,24 @@ public record TranslatableContentSavedEvent(
         String fieldName,
         String sourceText,
         String sourceLang,
-        Integer partnerId
+        Integer partnerId,
+        Integer submittedByUserId
 ) {
+
+    /**
+     * WHY the submitter is captured HERE, in the constructor, instead of passing it through ~40 publish sites:
+     * events are built on the request thread inside the save call, where the SecurityContext is still the user who
+     * pressed Save. The listener runs @Async on another thread with an empty context, so this is the last moment the
+     * identity is knowable. Jobs/system saves have no authenticated {@link User}, giving null (owner-only notice).
+     */
+    public TranslatableContentSavedEvent(String entityType, Integer entityId, String fieldName,
+                                         String sourceText, String sourceLang, Integer partnerId) {
+        this(entityType, entityId, fieldName, sourceText, sourceLang, partnerId, currentUserId());
+    }
+
+    private static Integer currentUserId() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getPrincipal() instanceof com.moovpark.moovparkbackend.models.User user
+                ? user.getId() : null;
+    }
 }

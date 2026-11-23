@@ -89,6 +89,13 @@ public class TranslationReview extends BaseEntity {
     @Column(name = "reviewed_by")
     private Integer reviewedBy;
 
+    /**
+     * TC-F-10: user whose save put this text in the review queue. Nullable: rows from before the column existed, and
+     * saves made by a job rather than a signed-in user, have none. Reject notifies this user plus the tenant owner.
+     */
+    @Column(name = "submitted_by_user_id")
+    private Integer submittedByUserId;
+
     /** TC-F-10: reason entered by the reviewer when rejecting a draft. */
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;

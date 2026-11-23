@@ -25,7 +25,8 @@ class TranslationBackfillCatalogTest {
 
         TranslationReviewServiceImpl service = new TranslationReviewServiceImpl(
                 reviews, mock(com.moovpark.moovparkbackend.repositories.TranslationReviewVersionRepository.class),
-                listener, publisher, catalog);
+                listener, publisher, catalog, mock(NotificationService.class),
+                mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class));
 
         assertThat(service.backfillForTenant(7)).isEqualTo(2);
         verify(publisher).publishEvent(fields.get(0));
