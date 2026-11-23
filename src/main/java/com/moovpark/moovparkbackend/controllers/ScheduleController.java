@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateScheduleRequest;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
@@ -318,11 +319,20 @@ public class ScheduleController {
      */
     @Operation(summary = "[WEB] Get schedules for a class")
     @GetMapping("/api/schedules/by-class/{classId}")
+    // WHY permitAll: @PreAuthorize cấp class chỉ cho staff nên chặn anonymous (403) TRƯỚC khi
+    // vào method, dù URL đã nằm trong PUBLIC_GET_ENDPOINTS. Phân quyền thật nằm trong body:
+    // anonymous nhận DTO không PII, user đăng nhập vẫn qua assertClassInScope.
+    @PreAuthorize("permitAll()")
     public ResponseEntity<?> getByClass(@PathVariable Integer classId,
                                         @AuthenticationPrincipal User user) {
         // TC-J-267: contract is public for the class timetable; anonymous gets the
         // PII-safe DTO, authenticated staff keep the full row they edit.
-        if (user == null) return ResponseEntity.ok(scheduleService.getPublicSchedulesByClass(classId));
+        // Non-staff (PARENT/TEACHER...) used to be rejected by the class-level role check; keep them
+        // on the PII-safe DTO so permitAll does not widen them to full schedule rows.
+        boolean staff = user != null && user.getRoles() != null && user.getRoles().stream()
+                .anyMatch(r -> java.util.Set.of(UserRole.CENTER, UserRole.COMPLEX, UserRole.PARTNER,
+                        UserRole.RECEPTION, UserRole.SALES, UserRole.ACADEMIC).contains(r));
+        if (!staff) return ResponseEntity.ok(scheduleService.getPublicSchedulesByClass(classId));
         assertClassInScope(user, classId);
         return ResponseEntity.ok(scheduleService.getSchedulesByClass(classId));
     }
