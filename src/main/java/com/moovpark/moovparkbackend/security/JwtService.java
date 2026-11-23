@@ -216,6 +216,10 @@ public class JwtService {
         return Keys.hmacShaKeyFor(keyBytes);
     }
 
+    public long getRefreshTokenExpirationMs() {
+        return refreshTokenExpiration;
+    }
+
     /** Expose expiration milliseconds cho response */
     public long getAccessTokenExpirationMs() {
         return accessTokenExpiration;

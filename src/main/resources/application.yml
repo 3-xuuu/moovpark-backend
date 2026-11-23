@@ -142,6 +142,15 @@ application:
         expiration: 604800000         # 7 ngày (milliseconds)
 
 app:
+  # TC-I-01: optional HttpOnly cookie sessions for browsers, alongside Bearer. OFF by default: nothing
+  # changes until enabled AND the client sends "X-Auth-Mode: cookie" on login/refresh.
+  auth:
+    cookie:
+      enabled: ${APP_AUTH_COOKIE_ENABLED:false}
+      # e.g. .moovpark.com so admin.moovpark.com and api.moovpark.com share it; empty = host-only.
+      domain: ${APP_AUTH_COOKIE_DOMAIN:}
+      secure: ${APP_AUTH_COOKIE_SECURE:true}
+      same-site: ${APP_AUTH_COOKIE_SAME_SITE:Lax}
   bot-protection:
     mode: ${BOT_PROTECTION_MODE:OFF}
     secret-key: ${TURNSTILE_SECRET_KEY:}

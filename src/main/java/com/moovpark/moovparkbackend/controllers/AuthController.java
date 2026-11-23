@@ -43,6 +43,8 @@ public class AuthController {
     private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.services.LoginAttemptLimiter loginAttemptLimiter;
     private final com.moovpark.moovparkbackend.services.security.ClientIpResolver ipResolver;
+    private final com.moovpark.moovparkbackend.security.AuthCookieService authCookieService;
+    private final com.moovpark.moovparkbackend.security.JwtService jwtService;
 
     // ──────────────────── App Login (Teacher / Parent) ────────────────────
 
@@ -56,7 +58,7 @@ public class AuthController {
      */
     @Operation(summary = "[APP] Login for Teacher/Parent mobile app")
     @PostMapping("/app/login")
-    public ResponseEntity<?> appLogin(@Valid @RequestBody AppLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+    public ResponseEntity<?> appLogin(@Valid @RequestBody AppLoginRequest request, jakarta.servlet.http.HttpServletRequest http, jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
         if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForApp(
@@ -74,6 +76,8 @@ public class AuthController {
         }
 
         loginAttemptLimiter.reset(request.username());
+        authCookieService.issueIfRequested(http, httpResponse, result.token(), result.refreshToken(),
+                jwtService.getAccessTokenExpirationMs(), jwtService.getRefreshTokenExpirationMs());
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", result.message(),
@@ -96,7 +100,7 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Login for Staff/MoovPass web portal")
     @PostMapping("/web/login")
-    public ResponseEntity<?> webLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+    public ResponseEntity<?> webLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http, jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
         if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForWeb(
@@ -114,6 +118,8 @@ public class AuthController {
         }
 
         loginAttemptLimiter.reset(request.username());
+        authCookieService.issueIfRequested(http, httpResponse, result.token(), result.refreshToken(),
+                jwtService.getAccessTokenExpirationMs(), jwtService.getRefreshTokenExpirationMs());
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", result.message(),
@@ -136,7 +142,7 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Login for academy.moovpark.com — accepts every role")
     @PostMapping("/academy/login")
-    public ResponseEntity<?> academyLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+    public ResponseEntity<?> academyLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http, jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
         if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
         AuthService.LoginResult result = authService.loginForAcademy(
@@ -154,6 +160,8 @@ public class AuthController {
         }
 
         loginAttemptLimiter.reset(request.username());
+        authCookieService.issueIfRequested(http, httpResponse, result.token(), result.refreshToken(),
+                jwtService.getAccessTokenExpirationMs(), jwtService.getRefreshTokenExpirationMs());
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", result.message(),

@@ -40,7 +40,8 @@ class JwtAuthenticationFilterUnknownUserTest {
         when(userDetailsService.loadUserByUsername("parent@example.com"))
                 .thenThrow(new UsernameNotFoundException("not an investor"));
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
-                jwtService, userDetailsService, new ObjectMapper(), mock(StaffRepository.class));
+                jwtService, userDetailsService, new ObjectMapper(), mock(StaffRepository.class),
+                new AuthCookieService(false, "", true, "Lax"));
 
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/portal/documents");
         request.addHeader("Authorization", "Bearer tok");

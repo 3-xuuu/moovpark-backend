@@ -43,6 +43,7 @@ public class SecurityConfig {
     // riêng (UserDetails KHÔNG phải User — instanceof guard trong filter tự no-op cho
     // chúng), nhưng vẫn phải truyền đủ tham số constructor.
     private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
+    private final AuthCookieService authCookieService;
 
     // ──────────────────── Security Filter Chain ────────────────────
 
@@ -53,7 +54,7 @@ public class SecurityConfig {
         // (bảng investments), KHÔNG dùng global UDS (users). Ngăn token investor bị
         // resolve nhầm sang User trùng username → 403 ở anyRequest().hasRole("INVESTOR").
         JwtAuthenticationFilter portalJwtAuthFilter =
-                new JwtAuthenticationFilter(jwtService, investorUserDetailsService, objectMapper, staffRepository);
+                new JwtAuthenticationFilter(jwtService, investorUserDetailsService, objectMapper, staffRepository, authCookieService);
 
         http.securityMatcher("/api/portal/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -89,7 +90,7 @@ public class SecurityConfig {
     @org.springframework.core.annotation.Order(2)
     public SecurityFilterChain affiliateSecurityFilterChain(HttpSecurity http) throws Exception {
         JwtAuthenticationFilter affiliateJwtAuthFilter =
-                new JwtAuthenticationFilter(jwtService, affiliateUserDetailsService, objectMapper, staffRepository);
+                new JwtAuthenticationFilter(jwtService, affiliateUserDetailsService, objectMapper, staffRepository, authCookieService);
 
         http.securityMatcher("/api/affiliate/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -122,7 +123,7 @@ public class SecurityConfig {
     @org.springframework.core.annotation.Order(2)
     public SecurityFilterChain talentEmployerSecurityFilterChain(HttpSecurity http) throws Exception {
         JwtAuthenticationFilter employerJwtAuthFilter =
-                new JwtAuthenticationFilter(jwtService, talentEmployerUserDetailsService, objectMapper, staffRepository);
+                new JwtAuthenticationFilter(jwtService, talentEmployerUserDetailsService, objectMapper, staffRepository, authCookieService);
 
         http.securityMatcher("/api/talent/employer/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -156,7 +157,7 @@ public class SecurityConfig {
     @org.springframework.core.annotation.Order(3)
     public SecurityFilterChain talentSecurityFilterChain(HttpSecurity http) throws Exception {
         JwtAuthenticationFilter talentJwtAuthFilter =
-                new JwtAuthenticationFilter(jwtService, talentUserDetailsService, objectMapper, staffRepository);
+                new JwtAuthenticationFilter(jwtService, talentUserDetailsService, objectMapper, staffRepository, authCookieService);
 
         http.securityMatcher("/api/talent/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -490,6 +491,9 @@ public class SecurityConfig {
                 "Accept",
                 "X-Requested-With",
                 "Origin",
+                // TC-I-01 cookie sessions: opt-in marker on login/refresh. Origins above are an explicit
+                // moovpark.com list (patterns, echoed back) + allowCredentials; never a bare "*".
+                "X-Auth-Mode",
                 // Quầy thu điểm gửi kèm khoá chống trừ 2 lần (PointCounterController#charge).
                 // Thiếu ở đây thì preflight từ admin / staff web bị từ chối → không trừ được điểm.
                 "Idempotency-Key"));
@@ -512,7 +516,7 @@ public class SecurityConfig {
         // Authorization cần có: endpoint public nhưng staff đã login (reception) vẫn gửi
         // kèm Bearer token → preflight liệt kê 'authorization' trong Access-Control-Request-Headers.
         // Thiếu nó → Spring reject preflight, không trả ACAO header → lỗi CORS.
-        publicConfig.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"));
+        publicConfig.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-Auth-Mode"));
         publicConfig.setAllowCredentials(true);
         publicConfig.setMaxAge(3600L);
 

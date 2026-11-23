@@ -38,7 +38,9 @@ class AuthCheckInBusinessRuleTest {
         when(moovPassService.checkIn(any(), anyInt(), any())).thenThrow(new BusinessException(
                 "The student has used all paid sessions and reached the debt limit; top up before attending."));
         var controller = new AuthController(mock(AuthService.class), moovPassService, mock(PasswordEncoder.class),
-                callerContextService, mock(LoginAttemptLimiter.class), mock(ClientIpResolver.class));
+                callerContextService, mock(LoginAttemptLimiter.class), mock(ClientIpResolver.class),
+                mock(com.moovpark.moovparkbackend.security.AuthCookieService.class),
+                mock(com.moovpark.moovparkbackend.security.JwtService.class));
 
         var response = controller.checkIn(new CheckInRequest("KEY-1", 55, null), user);
 

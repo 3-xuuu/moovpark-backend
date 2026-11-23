@@ -9,6 +9,7 @@ import io.jsonwebtoken.security.SignatureException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +26,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * JwtAuthenticationFilter — intercept mọi request, validate Bearer token.
@@ -53,6 +59,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserDetailsService userDetailsService;
     private final ObjectMapper objectMapper;
     private final StaffRepository staffRepository;
+    private final AuthCookieService authCookieService;
 
     @Override
     protected void doFilterInternal(
@@ -62,14 +69,34 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
 
         final String authHeader = request.getHeader("Authorization");
+        final boolean hasBearer = authHeader != null && authHeader.startsWith("Bearer ");
+        // Cookie session only when there is NO Bearer header: Bearer clients (mobile, scripts, current web)
+        // follow the exact old path.
+        final String cookieJwt = hasBearer || isCookieExemptPath(request.getRequestURI())
+                ? null : authCookieService.readAccessCookie(request);
 
-        // Không có Bearer token → bỏ qua (sẽ bị SecurityFilterChain block nếu endpoint cần auth)
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+        // Không có Bearer token và không có cookie phiên → bỏ qua (sẽ bị SecurityFilterChain block nếu endpoint cần auth)
+        if (!hasBearer && cookieJwt == null) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        final String jwt = authHeader.substring(7);
+        // CSRF: browsers attach cookies to cross-site requests on their own, Authorization headers they do
+        // not. For a cookie-authenticated unsafe request demand a header a cross-site form cannot send
+        // (custom header => CORS preflight). Reject loudly; never fall back to anonymous for a present cookie.
+        if (cookieJwt != null && !isSafeMethod(request.getMethod()) && !authCookieService.hasCsrfMarker(request)) {
+            writeErrorResponse(response, HttpStatus.FORBIDDEN,
+                    "Missing X-Requested-With header for cookie-authenticated request.");
+            return;
+        }
+
+        final String jwt = hasBearer ? authHeader.substring(7) : cookieJwt;
+        HttpServletRequest downstream = request;
+        if (cookieJwt != null) {
+            // TrialReadOnlyFilter, AuditLogFilter and some controllers read the Authorization header directly;
+            // present the cookie token as Bearer to them so a cookie session cannot dodge the trial lock/audit.
+            downstream = new BearerHeaderRequest(request, "Bearer " + cookieJwt);
+        }
         boolean chainInvoked = false;
 
         try {
@@ -132,7 +159,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             chainInvoked = true;
-            filterChain.doFilter(request, response);
+            filterChain.doFilter(downstream, response);
 
         } catch (ExpiredJwtException ex) {
             log.debug("JWT expired for request: {}", request.getRequestURI());
@@ -155,6 +182,48 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // Never log ex.getMessage(): it can contain the submitted email/username.
             log.error("JWT filter error: {}", ex.getClass().getSimpleName());
             writeErrorResponse(response, HttpStatus.INTERNAL_SERVER_ERROR, "Authentication error.");
+        }
+    }
+
+    /**
+     * Token/login endpoints never authenticate from mp_at: a stale or revoked access cookie would otherwise
+     * 401 the very refresh/login/logout call that is meant to replace it. They authenticate by body or mp_rt.
+     */
+    private static boolean isCookieExemptPath(String uri) {
+        return uri != null && (uri.startsWith("/api/auth/token")
+                || uri.equals("/api/auth/web/login") || uri.equals("/api/auth/app/login")
+                || uri.equals("/api/auth/academy/login"));
+    }
+
+    private static boolean isSafeMethod(String method) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)
+                || "OPTIONS".equalsIgnoreCase(method) || "TRACE".equalsIgnoreCase(method);
+    }
+
+    /** Request view that reports a synthetic Authorization header (cookie session -> Bearer). */
+    private static final class BearerHeaderRequest extends HttpServletRequestWrapper {
+        private final String value;
+
+        BearerHeaderRequest(HttpServletRequest request, String value) {
+            super(request);
+            this.value = value;
+        }
+
+        @Override
+        public String getHeader(String name) {
+            return "Authorization".equalsIgnoreCase(name) ? value : super.getHeader(name);
+        }
+
+        @Override
+        public Enumeration<String> getHeaders(String name) {
+            return "Authorization".equalsIgnoreCase(name) ? Collections.enumeration(List.of(value)) : super.getHeaders(name);
+        }
+
+        @Override
+        public Enumeration<String> getHeaderNames() {
+            Set<String> names = new LinkedHashSet<>(Collections.list(super.getHeaderNames()));
+            names.add("Authorization");
+            return Collections.enumeration(names);
         }
     }
 

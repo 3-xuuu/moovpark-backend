@@ -57,6 +57,7 @@ public class TokenController {
     private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
     private final com.moovpark.moovparkbackend.services.LoginAttemptLimiter loginAttemptLimiter;
     private final com.moovpark.moovparkbackend.services.security.ClientIpResolver ipResolver;
+    private final AuthCookieService authCookieService;
 
     /**
      * POST /api/auth/token
@@ -67,7 +68,8 @@ public class TokenController {
      * @param request  login credentials + clientType hint
      */
     @PostMapping("/token")
-    public ResponseEntity<?> issueToken(@Valid @RequestBody TokenRequest request, jakarta.servlet.http.HttpServletRequest http) {
+    public ResponseEntity<?> issueToken(@Valid @RequestBody TokenRequest request, jakarta.servlet.http.HttpServletRequest http,
+                                        jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
         if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) {
             return ResponseEntity.status(429)
@@ -107,6 +109,8 @@ public class TokenController {
             String refreshToken = jwtService.generateRefreshToken(user);
 
             log.info("Token issued for user: {} role: {}", user.getUsername(), claims.get("role"));
+            authCookieService.issueIfRequested(http, httpResponse, accessToken, refreshToken,
+                    jwtService.getAccessTokenExpirationMs(), jwtService.getRefreshTokenExpirationMs());
 
             return ResponseEntity.ok(buildTokenResponse(accessToken, refreshToken, claims));
 
@@ -132,7 +136,29 @@ public class TokenController {
      *      Client gọi endpoint này khi access token hết hạn.
      */
     @PostMapping("/token/refresh")
-    public ResponseEntity<?> refreshToken(@Valid @RequestBody RefreshRequest request) {
+    public ResponseEntity<?> refreshToken(@RequestBody(required = false) RefreshRequest body,
+                                          jakarta.servlet.http.HttpServletRequest http,
+                                          jakarta.servlet.http.HttpServletResponse httpResponse) {
+        // Body token wins (unchanged contract); the mp_rt cookie is only a fallback for browsers that cannot
+        // read the token. Cookie-sourced refresh also needs the CSRF marker: the cookie rides along on
+        // cross-site requests automatically, and a refresh mints fresh tokens.
+        String presented = body == null ? null : body.refreshToken();
+        boolean fromCookie = false;
+        if (presented == null || presented.isBlank()) {
+            presented = authCookieService.readRefreshCookie(http);
+            fromCookie = presented != null;
+        }
+        if (presented == null) {
+            return ResponseEntity.status(400).body(Map.of(
+                    "error", "invalid_request",
+                    "error_description", "refresh_token is required"));
+        }
+        if (fromCookie && !authCookieService.hasCsrfMarker(http)) {
+            return ResponseEntity.status(403).body(Map.of(
+                    "error", "invalid_request",
+                    "error_description", "Missing X-Requested-With header for cookie-authenticated request."));
+        }
+        final RefreshRequest request = new RefreshRequest(presented);
         try {
             // 1. Validate đây là refresh token
             if (!jwtService.isRefreshToken(request.refreshToken())) {
@@ -182,6 +208,14 @@ public class TokenController {
             String newRefreshToken = jwtService.generateRefreshToken(user); // Rotate!
 
             log.info("Tokens refreshed for user: {}", username);
+            // Re-issue when the refresh came from the cookie (browser session) or the client opted in by header.
+            if (fromCookie) {
+                authCookieService.issue(httpResponse, newAccessToken, newRefreshToken,
+                        jwtService.getAccessTokenExpirationMs(), jwtService.getRefreshTokenExpirationMs());
+            } else {
+                authCookieService.issueIfRequested(http, httpResponse, newAccessToken, newRefreshToken,
+                        jwtService.getAccessTokenExpirationMs(), jwtService.getRefreshTokenExpirationMs());
+            }
             return ResponseEntity.ok(buildTokenResponse(newAccessToken, newRefreshToken, claims));
 
         } catch (io.jsonwebtoken.ExpiredJwtException ex) {
@@ -209,13 +243,31 @@ public class TokenController {
      *   Hiện tại access token ngắn hạn nên risk là thấp.
      */
     @PostMapping("/token/revoke")
-    public ResponseEntity<?> revokeToken(@RequestHeader(value = "Authorization", required = false) String authHeader) {
+    public ResponseEntity<?> revokeToken(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                         jakarta.servlet.http.HttpServletRequest http,
+                                         jakarta.servlet.http.HttpServletResponse httpResponse) {
+        // Browser logout without JS access to the tokens: take the token from the cookies. The refresh cookie
+        // (Path=/api/auth/token/) always reaches this endpoint; the access cookie (Path=/) does too.
+        String token = null;
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            token = authHeader.substring(7);
+        } else {
+            // Prefer mp_rt: mp_at may be expired/stale. Cookie-sourced revoke needs the CSRF marker so a
+            // cross-site page cannot sign the user out.
+            token = authCookieService.readRefreshCookie(http);
+            if (token == null) token = authCookieService.readAccessCookie(http);
+            if (token != null && !authCookieService.hasCsrfMarker(http)) {
+                return ResponseEntity.status(403).body(Map.of(
+                        "error", "invalid_request",
+                        "error_description", "Missing X-Requested-With header for cookie-authenticated request."));
+            }
+        }
         // Đăng xuất thật: đặt mốc users.tokens_valid_after → mọi access/refresh token đã phát hành của tài khoản này
         // (mọi thiết bị) bị từ chối từ giờ. Luôn trả 200 như cũ, kể cả token sai/hết hạn: endpoint không được
         // thành oracle cho biết token hay tài khoản có hợp lệ hay không.
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+        if (token != null) {
             try {
-                String username = jwtService.extractUsername(authHeader.substring(7));
+                String username = jwtService.extractUsername(token);
                 userRepository.findByUsername(username).ifPresent(user -> {
                     user.revokeIssuedTokens();
                     userRepository.save(user);
@@ -224,6 +276,7 @@ public class TokenController {
                 log.debug("Revoke ignored (token not usable): {}", ex.getMessage());
             }
         }
+        authCookieService.clearIfPresent(http, httpResponse);
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "message", "Token revoked. Please delete the token on client side."
