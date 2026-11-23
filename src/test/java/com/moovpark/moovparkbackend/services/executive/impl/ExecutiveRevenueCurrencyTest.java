@@ -224,7 +224,7 @@ class ExecutiveRevenueCurrencyTest {
     @Test
     void trendDeclaresIndependentReadOnlyRepeatableReadSnapshot() throws Exception {
         var tx = ExecutiveDashboardServiceImpl.class.getMethod("getTrend", User.class, Integer.class, LocalDate.class, LocalDate.class,
-                MetricKey.class, String.class, List.class).getAnnotation(Transactional.class);
+                MetricKey.class, String.class, List.class, String.class).getAnnotation(Transactional.class);
         assertThat(tx).isNotNull();
         assertThat(tx.readOnly()).isTrue();
         assertThat(tx.propagation()).isEqualTo(Propagation.REQUIRES_NEW);

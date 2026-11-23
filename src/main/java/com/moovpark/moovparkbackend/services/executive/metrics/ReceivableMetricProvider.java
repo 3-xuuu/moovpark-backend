@@ -48,16 +48,26 @@ public class ReceivableMetricProvider implements BranchMetricProvider {
     public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
         var currencies = tuitionChargeRepository.currencyGroupsForOverdueSnapshot(
                 scope.branchIds(), scope.to().toLocalDate());
-        com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireSingle(currencies,
-                scope.currencyCode(), "EXECUTIVE_RECEIVABLE_CURRENCY_REVIEW_REQUIRED",
-                "Overdue receivables contain mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
+        if (scope.currencyFiltered()) {
+            com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireNoUnknown(currencies,
+                    "EXECUTIVE_RECEIVABLE_CURRENCY_REVIEW_REQUIRED",
+                    "Overdue receivables contain rows with unknown currency. Reconcile currency evidence before viewing this report.");
+        } else {
+            com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireSingle(currencies,
+                    scope.currencyCode(), "EXECUTIVE_RECEIVABLE_CURRENCY_REVIEW_REQUIRED",
+                    "Overdue receivables contain mixed, unknown, or differently labeled currencies. Reconcile currency evidence before viewing this report.");
+        }
         // Query trả row cho mọi branch có tuition charge, kể cả khi overdue = 0.
         // Branch hoàn toàn chưa có charge không được seed giả thành 0: FE phải hiện
         // "—" và không đưa nó vào percentile (A.1, docs §2.6).
         Map<Integer, MetricCell> result = new HashMap<>();
 
-        for (TuitionChargeRepository.BranchAmountRow row : tuitionChargeRepository.aggregateOverdueSnapshotByBranch(
-                scope.branchIds(), scope.from().toLocalDate(), scope.to().toLocalDate())) {
+        var rows = scope.currencyFiltered()
+                ? tuitionChargeRepository.aggregateOverdueSnapshotByBranch(scope.branchIds(),
+                        scope.from().toLocalDate(), scope.to().toLocalDate(), scope.currencyCode())
+                : tuitionChargeRepository.aggregateOverdueSnapshotByBranch(scope.branchIds(),
+                        scope.from().toLocalDate(), scope.to().toLocalDate());
+        for (TuitionChargeRepository.BranchAmountRow row : rows) {
             result.put(row.getBranchId(), MetricCell.snapshot(row.getCurValue()));
         }
         return result;

@@ -28,20 +28,39 @@ public class StaffCostRatioMetricProvider implements BranchMetricProvider {
     @Override
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
-        requireCurrency(payrollItemRepository.currencyGroupsForExecutiveCost(
-                scope.branchIds(), scope.prevFrom().toLocalDate(), scope.to().toLocalDate()), scope.currencyCode());
-        requireCurrency(revenueLedgerRepository.currencyGroupsForExecutiveTrend(
-                scope.rootId(), scope.branchIds(), scope.prevFrom(), scope.to()), scope.currencyCode());
+        var costGroups = payrollItemRepository.currencyGroupsForExecutiveCost(
+                scope.branchIds(), scope.prevFrom().toLocalDate(), scope.to().toLocalDate());
+        var revenueGroups = revenueLedgerRepository.currencyGroupsForExecutiveTrend(
+                scope.rootId(), scope.branchIds(), scope.prevFrom(), scope.to());
+        if (scope.currencyFiltered()) {
+            // ?currency= : the ratio is cost / revenue of ONE currency, so both sides are read in that currency.
+            String msg = "Staff cost ratio sources contain rows with unknown currency. Reconcile currency evidence before viewing this report.";
+            com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireNoUnknown(costGroups,
+                    "EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED", msg);
+            com.moovpark.moovparkbackend.services.executive.CurrencyEvidence.requireNoUnknown(revenueGroups,
+                    "EXECUTIVE_STAFF_COST_CURRENCY_REVIEW_REQUIRED", msg);
+        } else {
+            requireCurrency(costGroups, scope.currencyCode());
+            requireCurrency(revenueGroups, scope.currencyCode());
+        }
         Map<Integer, PayrollItemRepository.BranchAmountRow> costs = new HashMap<>();
-        for (PayrollItemRepository.BranchAmountRow row : payrollItemRepository.aggregateCostByBranch(
-                scope.branchIds(), scope.prevFrom().toLocalDate(), scope.prevTo().toLocalDate(),
-                scope.from().toLocalDate(), scope.to().toLocalDate())) {
+        var costRows = scope.currencyFiltered()
+                ? payrollItemRepository.aggregateCostByBranch(scope.branchIds(), scope.prevFrom().toLocalDate(),
+                        scope.prevTo().toLocalDate(), scope.from().toLocalDate(), scope.to().toLocalDate(),
+                        scope.currencyCode())
+                : payrollItemRepository.aggregateCostByBranch(scope.branchIds(), scope.prevFrom().toLocalDate(),
+                        scope.prevTo().toLocalDate(), scope.from().toLocalDate(), scope.to().toLocalDate());
+        for (PayrollItemRepository.BranchAmountRow row : costRows) {
             costs.put(row.getBranchId(), row);
         }
 
         Map<Integer, RevenueLedgerRepository.BranchAmountRow> revenues = new HashMap<>();
-        for (RevenueLedgerRepository.BranchAmountRow row : revenueLedgerRepository.aggregateGrossByBranch(
-                scope.rootId(), scope.branchIds(), scope.prevFrom(), scope.from(), scope.to(), scope.prevTo())) {
+        var revenueRows = scope.currencyFiltered()
+                ? revenueLedgerRepository.aggregateGrossByBranch(scope.rootId(), scope.branchIds(), scope.prevFrom(),
+                        scope.from(), scope.to(), scope.prevTo(), scope.currencyCode())
+                : revenueLedgerRepository.aggregateGrossByBranch(scope.rootId(), scope.branchIds(), scope.prevFrom(),
+                        scope.from(), scope.to(), scope.prevTo());
+        for (RevenueLedgerRepository.BranchAmountRow row : revenueRows) {
             revenues.put(row.getBranchId(), row);
         }
 

@@ -171,6 +171,23 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
             @Param("asOfTo") java.time.LocalDate asOfTo
     );
 
+    /** TC-E-18: overdue snapshot restricted to one currency (no conversion). */
+    @Query(value = """
+            SELECT c.partner_id                                                                            AS branchId,
+                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.status = 'DUE' AND c.due_date < :asOfTo), 0)   AS curValue,
+                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.status = 'DUE' AND c.due_date < :asOfFrom), 0) AS prevValue
+            FROM tuition_charges c
+            WHERE c.partner_id IN (:branchIds)
+              AND c.currency_code = :currency
+            GROUP BY c.partner_id
+            """, nativeQuery = true)
+    List<BranchAmountRow> aggregateOverdueSnapshotByBranch(
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("asOfFrom") java.time.LocalDate asOfFrom,
+            @Param("asOfTo") java.time.LocalDate asOfTo,
+            @Param("currency") String currency
+    );
+
     /** Currency evidence for amounts contributing to the current overdue stock. */
     @Query(value = """
             SELECT c.currency_code, COUNT(*)

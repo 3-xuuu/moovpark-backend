@@ -57,6 +57,7 @@ public class ExecutiveDashboardController {
             @RequestParam(required = false) String sort,
             @RequestParam(required = false, defaultValue = "true") boolean desc,
             @RequestParam(required = false) Integer rootId,
+            @RequestParam(required = false) String currency,
             @AuthenticationPrincipal User user) {
 
         // WHY default range = 30 ngày gần nhất: mirror StatisticsController (mọi
@@ -66,7 +67,7 @@ public class ExecutiveDashboardController {
         if (toDate == null) toDate = LocalDate.now();
 
         return ResponseEntity.ok(executiveDashboardService.getBranchMatrix(
-                user, rootId, fromDate, toDate, parseSortKey(sort), desc));
+                user, rootId, fromDate, toDate, parseSortKey(sort), desc, currency));
     }
 
     @GetMapping("/branch-matrix.xlsx")
@@ -76,8 +77,9 @@ public class ExecutiveDashboardController {
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "true") boolean desc,
             @RequestParam(required = false) Integer rootId,
+            @RequestParam(required = false) String currency,
             @AuthenticationPrincipal User user) {
-        return download(exportService.exportXlsx(user, rootId, fromDate, toDate, parseSortKey(sort), desc),
+        return download(exportService.exportXlsx(user, rootId, fromDate, toDate, parseSortKey(sort), desc, currency),
                 "MoovPark-Branch-Matrix-" + toDate + ".xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     }
@@ -89,8 +91,9 @@ public class ExecutiveDashboardController {
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "true") boolean desc,
             @RequestParam(required = false) Integer rootId,
+            @RequestParam(required = false) String currency,
             @AuthenticationPrincipal User user) {
-        return download(exportService.exportPdf(user, rootId, fromDate, toDate, parseSortKey(sort), desc),
+        return download(exportService.exportPdf(user, rootId, fromDate, toDate, parseSortKey(sort), desc, currency),
                 "MoovPark-Branch-Matrix-" + toDate + ".pdf", MediaType.APPLICATION_PDF_VALUE);
     }
 
@@ -108,10 +111,11 @@ public class ExecutiveDashboardController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(required = false) Integer rootId,
+            @RequestParam(required = false) String currency,
             @AuthenticationPrincipal User user) {
         if (fromDate == null) fromDate = LocalDate.now().minusDays(30);
         if (toDate == null) toDate = LocalDate.now();
-        return ResponseEntity.ok(executiveDashboardService.getOverview(user, rootId, fromDate, toDate));
+        return ResponseEntity.ok(executiveDashboardService.getOverview(user, rootId, fromDate, toDate, currency));
     }
 
     @Operation(summary = "Executive trend — doanh thu / sĩ số ròng / hài lòng theo chi nhánh")
@@ -123,8 +127,9 @@ public class ExecutiveDashboardController {
             @RequestParam(defaultValue = "MONTH") String granularity,
             @RequestParam(required = false) List<Integer> branchIds,
             @RequestParam(required = false) Integer rootId,
+            @RequestParam(required = false) String currency,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(executiveDashboardService.getTrend(user, rootId, fromDate, toDate, metric, granularity, branchIds));
+        return ResponseEntity.ok(executiveDashboardService.getTrend(user, rootId, fromDate, toDate, metric, granularity, branchIds, currency));
     }
 
     @GetMapping("/branches/{id}/snapshot")
@@ -133,8 +138,9 @@ public class ExecutiveDashboardController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
             @RequestParam(required = false) Integer rootId,
+            @RequestParam(required = false) String currency,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(executiveDashboardService.getBranchSnapshot(user, rootId, id, fromDate, toDate));
+        return ResponseEntity.ok(executiveDashboardService.getBranchSnapshot(user, rootId, id, fromDate, toDate, currency));
     }
 
     /** sort không hợp lệ/rỗng → null, service tự fallback MetricKey.REVENUE. */

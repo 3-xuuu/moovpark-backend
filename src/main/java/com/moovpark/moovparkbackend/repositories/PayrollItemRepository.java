@@ -70,6 +70,27 @@ public interface PayrollItemRepository extends JpaRepository<PayrollItem, Intege
             @Param("fromMonth") LocalDate fromMonth,
             @Param("toMonth") LocalDate toMonth);
 
+    /** TC-E-18: staff cost restricted to one currency (no conversion). */
+    @Query(value = """
+            SELECT i.partner_id AS branchId,
+                   COALESCE(SUM(i.amount) FILTER (WHERE p.period BETWEEN :fromMonth AND :toMonth), 0) AS curValue,
+                   COALESCE(SUM(i.amount) FILTER (WHERE p.period BETWEEN :prevFromMonth AND :prevToMonth), 0) AS prevValue
+            FROM payroll_items i
+            JOIN payroll_periods p ON p.id = i.period_id
+            WHERE i.partner_id IN (:branchIds)
+              AND p.status IN ('LOCKED', 'APPROVED', 'PAID')
+              AND p.period BETWEEN :prevFromMonth AND :toMonth
+              AND i.currency = :currency
+            GROUP BY i.partner_id
+            """, nativeQuery = true)
+    List<BranchAmountRow> aggregateCostByBranch(
+            @Param("branchIds") Collection<Integer> branchIds,
+            @Param("prevFromMonth") LocalDate prevFromMonth,
+            @Param("prevToMonth") LocalDate prevToMonth,
+            @Param("fromMonth") LocalDate fromMonth,
+            @Param("toMonth") LocalDate toMonth,
+            @Param("currency") String currency);
+
     List<PayrollItem> findByPeriodIdOrderByStaffIdAscItemTypeAsc(Integer periodId);
 
     /** Dòng lương của một người ở nhiều kỳ — bản batch cho "Phiếu lương của tôi". */

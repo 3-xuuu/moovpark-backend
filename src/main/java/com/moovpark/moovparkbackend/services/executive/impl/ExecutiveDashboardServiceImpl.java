@@ -24,6 +24,7 @@ import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.executive.BranchMatrixRow;
+import com.moovpark.moovparkbackend.services.executive.CurrencyEvidence;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveDashboardService;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveMatrixAssembler;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveScope;
@@ -83,10 +84,11 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     @Override
     @Transactional(readOnly = true)
     @Cacheable(value = CacheConfig.EXECUTIVE_BRANCH_MATRIX,
-            key = "#caller.id + ':' + #requestedRootId + ':' + #from + ':' + #to + ':' + (#sortKey == null ? 'REVENUE' : #sortKey.name()) + ':' + #descending",
+            key = "#caller.id + ':' + #requestedRootId + ':' + #from + ':' + #to + ':' + (#sortKey == null ? 'REVENUE' : #sortKey.name()) + ':' + #descending + ':' + #currency",
             sync = true)
     public BranchMatrixResponse getBranchMatrix(User caller, Integer requestedRootId, LocalDate from, LocalDate to,
-                                                 MetricKey sortKey, boolean descending) {
+                                                 MetricKey sortKey, boolean descending, String currency) {
+        String currencyFilter = CurrencyEvidence.normalizeFilter(currency);
         // WHY branchIds LUÔN từ CallerContext, KHÔNG NHẬN branchId nào từ client:
         //   điểm tựa bảo mật duy nhất của module (xem ExecutiveScope javadoc + plan
         //   §3.6). BRANCH_OWNER tự nhiên chỉ có 1 phần tử trong visiblePartnerIds()
@@ -96,13 +98,18 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         Partner root = partnerRepository.findById(rootId).orElse(null);
         List<Integer> branchIds = operationalBranchIds(ctx, root);
 
-        String currencyCode = CurrencyResolver.fromCountry(root != null ? root.getCountry() : null);
+        String tenantCurrency = CurrencyResolver.fromCountry(root != null ? root.getCountry() : null);
+        // TC-E-18: with ?currency= the matrix is that currency only (no FX). The branch-country guard below is about
+        // summing different currencies into one number, which a single-currency view never does, so it only runs
+        // for the default view.
+        String currencyCode = currencyFilter != null ? currencyFilter : tenantCurrency;
 
         // 1 query duy nhat cho ca guard tien te LAN ten hien thi (xem resolveBranchNames).
         List<Partner> branches = partnerRepository.findAllById(branchIds);
-        guardSingleCurrency(branches, currencyCode);
+        if (currencyFilter == null) guardSingleCurrency(branches, currencyCode);
 
         ExecutiveScope scope = ExecutiveScope.of(rootId, branchIds, from, to, currencyCode);
+        if (currencyFilter != null) scope = scope.inCurrency(currencyFilter);
 
         // Fan-out song song trên executiveExecutor (xem ExecutiveMetricRunner), rồi
         // join() đợi tất cả — mỗi provider độc lập nên không có thứ tự phụ thuộc.
@@ -147,8 +154,8 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     }
 
     @Override
-    public PulseResponse getOverview(User caller, Integer rootId, LocalDate from, LocalDate to) {
-        BranchMatrixResponse matrix = getBranchMatrix(caller, rootId, from, to, null, true);
+    public PulseResponse getOverview(User caller, Integer rootId, LocalDate from, LocalDate to, String currency) {
+        BranchMatrixResponse matrix = getBranchMatrix(caller, rootId, from, to, null, true, currency);
         List<MetricKey> pulseKeys = List.of(MetricKey.REVENUE, MetricKey.RECEIVABLE_OVERDUE,
                 MetricKey.ENROLLMENT_NET, MetricKey.CAPACITY, MetricKey.SATISFACTION);
         List<PulseMetric> metrics = pulseKeys.stream()
@@ -221,7 +228,8 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     @Override
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
     public TrendResponse getTrend(User caller, Integer requestedRootId, LocalDate from, LocalDate to, MetricKey metric,
-                                  String granularity, List<Integer> requestedBranchIds) {
+                                  String granularity, List<Integer> requestedBranchIds, String currencyParam) {
+        String currencyFilter = CurrencyEvidence.normalizeFilter(currencyParam);
         if (metric != MetricKey.REVENUE && metric != MetricKey.SATISFACTION
                 && metric != MetricKey.ENROLLMENT_NET && metric != MetricKey.STAFF_COST_RATIO) {
             throw new BusinessException("Unsupported trend metric.");
@@ -241,18 +249,32 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         };
         Map<Integer, String> names = partnerRepository.findAllById(selected).stream()
                 .collect(Collectors.toMap(Partner::getId, Partner::getName));
-        String currency = CurrencyResolver.fromCountry(root == null ? null : root.getCountry());
+        // TC-E-18: a requested currency becomes the label; the staff-cost trend then demands its sources be exactly that currency.
+        String currency = currencyFilter != null ? currencyFilter
+                : CurrencyResolver.fromCountry(root == null ? null : root.getCountry());
         Map<Integer, List<TrendPoint>> points;
         if (metric == MetricKey.REVENUE) {
             var currencyGroups = revenueLedgerRepository.currencyGroupsForExecutiveTrend(ctx.rootId(), selected,
                     from.atStartOfDay(), to.plusDays(1).atStartOfDay().minusNanos(1));
-            if (currencyGroups.size() > 1 || !currencyGroups.isEmpty() && currencyGroups.get(0)[0] == null) {
-                throw new BusinessException("EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED",
-                        "Selected revenue contains mixed or unknown currencies. Reconcile currency evidence before viewing the trend.");
+            var trendFrom = from.atStartOfDay();
+            var trendTo = to.plusDays(1).atStartOfDay().minusNanos(1);
+            List<RevenueLedgerRepository.BranchTrendRow> trendRows;
+            if (currencyFilter != null) {
+                // TC-E-18: one currency at a time; only unlabeled rows stop the view.
+                CurrencyEvidence.requireNoUnknown(currencyGroups, "EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED",
+                        "Selected revenue contains rows with unknown currency. Reconcile currency evidence before viewing the trend.");
+                currency = currencyFilter;
+                trendRows = revenueLedgerRepository.revenueTrend(ctx.rootId(), selected, trendFrom, trendTo, bucket,
+                        currencyFilter);
+            } else {
+                if (currencyGroups.size() > 1 || !currencyGroups.isEmpty() && currencyGroups.get(0)[0] == null) {
+                    throw new BusinessException("EXECUTIVE_REVENUE_CURRENCY_REVIEW_REQUIRED",
+                            "Selected revenue contains mixed or unknown currencies. Reconcile currency evidence before viewing the trend.");
+                }
+                currency = currencyGroups.isEmpty() ? null : (String) currencyGroups.get(0)[0];
+                trendRows = revenueLedgerRepository.revenueTrend(ctx.rootId(), selected, trendFrom, trendTo, bucket);
             }
-            currency = currencyGroups.isEmpty() ? null : (String) currencyGroups.get(0)[0];
-            points = revenueLedgerRepository.revenueTrend(ctx.rootId(), selected, from.atStartOfDay(),
-                            to.plusDays(1).atStartOfDay().minusNanos(1), bucket).stream()
+            points = trendRows.stream()
                     .collect(Collectors.groupingBy(RevenueLedgerRepository.BranchTrendRow::getBranchId,
                             Collectors.mapping(r -> new TrendPoint(r.getBucket(), r.getValue()), Collectors.toList())));
         } else if (metric == MetricKey.SATISFACTION) {
@@ -327,13 +349,14 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
     }
 
     @Override
-    public BranchMatrixRow getBranchSnapshot(User caller, Integer rootId, Integer branchId, LocalDate from, LocalDate to) {
+    public BranchMatrixRow getBranchSnapshot(User caller, Integer rootId, Integer branchId, LocalDate from, LocalDate to,
+                                             String currency) {
         CallerContext ctx = resolveScope(caller, rootId);
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
         if (!operationalBranchIds(ctx, root).contains(branchId)) {
             throw new ForbiddenException("Branch is outside your visible scope.");
         }
-        return getBranchMatrix(caller, rootId, from, to, null, true).rows().stream()
+        return getBranchMatrix(caller, rootId, from, to, null, true, currency).rows().stream()
                 .filter(row -> row.branchId().equals(branchId)).findFirst()
                 .orElseThrow(() -> new BusinessException("Branch data is unavailable."));
     }

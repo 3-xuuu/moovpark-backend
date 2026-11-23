@@ -28,12 +28,36 @@ public interface ExecutiveDashboardService {
      *                    nhánh nợ NHIỀU NHẤT lên đầu để xử lý trước).
      */
     BranchMatrixResponse getBranchMatrix(User caller, Integer rootId, LocalDate from, LocalDate to,
-                                          MetricKey sortKey, boolean descending);
+                                          MetricKey sortKey, boolean descending, String currency);
 
-    PulseResponse getOverview(User caller, Integer rootId, LocalDate from, LocalDate to);
+    PulseResponse getOverview(User caller, Integer rootId, LocalDate from, LocalDate to, String currency);
     TrendResponse getTrend(User caller, Integer rootId, LocalDate from, LocalDate to, MetricKey metric,
-                           String granularity, List<Integer> branchIds);
-    BranchMatrixRow getBranchSnapshot(User caller, Integer rootId, Integer branchId, LocalDate from, LocalDate to);
+                           String granularity, List<Integer> branchIds, String currency);
+    BranchMatrixRow getBranchSnapshot(User caller, Integer rootId, Integer branchId, LocalDate from, LocalDate to,
+                                      String currency);
+
+    /*
+     * TC-E-18: {@code currency} is the optional {@code ?currency=} filter (ISO code, case-insensitive; invalid -> 400).
+     * null/blank = the unchanged default view. A filter shows ONE currency with NO FX conversion; previous-period
+     * values and deltas are read in that same currency.
+     */
+    default BranchMatrixResponse getBranchMatrix(User caller, Integer rootId, LocalDate from, LocalDate to,
+                                                 MetricKey sortKey, boolean descending) {
+        return getBranchMatrix(caller, rootId, from, to, sortKey, descending, null);
+    }
+
+    default PulseResponse getOverview(User caller, Integer rootId, LocalDate from, LocalDate to) {
+        return getOverview(caller, rootId, from, to, null);
+    }
+
+    default TrendResponse getTrend(User caller, Integer rootId, LocalDate from, LocalDate to, MetricKey metric,
+                                   String granularity, List<Integer> branchIds) {
+        return getTrend(caller, rootId, from, to, metric, granularity, branchIds, null);
+    }
+
+    default BranchMatrixRow getBranchSnapshot(User caller, Integer rootId, Integer branchId, LocalDate from, LocalDate to) {
+        return getBranchSnapshot(caller, rootId, branchId, from, to, null);
+    }
 
     /**
      * TC-E-18: {@code rootId} chọn tenant gốc. SYSTEM_ADMIN BẮT BUỘC truyền (không có tenant
