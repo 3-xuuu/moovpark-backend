@@ -199,6 +199,9 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         RoyaltyPeriodStatus beforeStatus = period.getStatus();
         long beforeFee = period.getFeeAmount();
         long beforeGross = period.getGrossSnapshot();
+        // Giữ giá trị trước đó của lần reopen cũ (nếu có) để audit "before" không bị null ở lần thứ hai.
+        String beforeReason = period.getReopenReason();
+        Integer beforeActor = period.getReopenedByUserId();
 
         String trimmed = reason.trim();
         period.setStatus(RoyaltyPeriodStatus.DRAFT);
@@ -213,8 +216,8 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         AuditChangeContext.record("royaltyPeriod.status", beforeStatus, period.getStatus());
         AuditChangeContext.record("royaltyPeriod.feeAmount", beforeFee, period.getFeeAmount());
         AuditChangeContext.record("royaltyPeriod.grossSnapshot", beforeGross, period.getGrossSnapshot());
-        AuditChangeContext.record("royaltyPeriod.reopenReason", null, trimmed);
-        AuditChangeContext.record("royaltyPeriod.reopenedByUserId", null, adminUserId);
+        AuditChangeContext.record("royaltyPeriod.reopenReason", beforeReason, trimmed);
+        AuditChangeContext.record("royaltyPeriod.reopenedByUserId", beforeActor, adminUserId);
         log.info("Royalty period reopened: id={}, partnerId={}, period={}, actor={}, fee {}->{}, gross {}->{}",
                 periodId, period.getPartnerId(), period.getPeriod(), adminUserId,
                 beforeFee, period.getFeeAmount(), beforeGross, period.getGrossSnapshot());

@@ -44,7 +44,9 @@ public class AdminRoyaltyRequests {
     ) {}
 
     public record ReopenPeriodRequest(
-            @NotBlank @jakarta.validation.constraints.Size(max = 500) String reason
+            // WHY không @NotBlank: để RoyaltyService trả mã ROYALTY_REOPEN_REASON_REQUIRED rõ nghĩa;
+            // @NotBlank sẽ chặn trước bằng lỗi validation chung và client không phân biệt được.
+            @jakarta.validation.constraints.Size(max = 500) String reason
     ) {}
 
     public record CollectPeriodRequest(
