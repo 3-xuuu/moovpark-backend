@@ -92,6 +92,16 @@ class AuthCookieSessionIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("filter: GET /api/auth/token/info works from the mp_at cookie (web guard calls it on every load)")
+    void tokenInfoWorksFromCookie() throws Exception {
+        User u = staffWithPassword();
+        String at = value(setCookie(login(u, true, "/api/auth/token"), "mp_at"));
+        MvcResult r = mockMvc.perform(get("/api/auth/token/info").cookie(new Cookie("mp_at", at))).andReturn();
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(body(r)).contains("\"active\":true");
+    }
+
+    @Test
     @DisplayName("filter: a refresh token in mp_at is rejected as an access token")
     void refreshTokenInAccessCookieRejected() throws Exception {
         User u = staffWithPassword();

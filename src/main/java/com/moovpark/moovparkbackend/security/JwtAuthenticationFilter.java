@@ -190,7 +190,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      * 401 the very refresh/login/logout call that is meant to replace it. They authenticate by body or mp_rt.
      */
     private static boolean isCookieExemptPath(String uri) {
-        return uri != null && (uri.startsWith("/api/auth/token")
+        // /api/auth/token/info is the exception (TC-I-01): it is a plain authenticated READ that the web guard calls on
+        // every page load to learn the session claims. Exempting it made every cookie session 401 on reload.
+        return uri != null && ((uri.startsWith("/api/auth/token") && !uri.equals("/api/auth/token/info"))
                 || uri.equals("/api/auth/web/login") || uri.equals("/api/auth/app/login")
                 || uri.equals("/api/auth/academy/login"));
     }
