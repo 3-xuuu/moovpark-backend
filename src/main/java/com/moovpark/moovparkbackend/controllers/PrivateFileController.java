@@ -26,6 +26,7 @@ public class PrivateFileController {
 
     private final PrivateFileService files;
     private final CallerContextService callers;
+    private final com.moovpark.moovparkbackend.services.PrivateFileAccessService access;
 
     @Operation(summary = "Download a private file by its opaque token")
     @GetMapping("/{token}")
@@ -33,7 +34,11 @@ public class PrivateFileController {
                                            @AuthenticationPrincipal User user) {
         PrivateFile file = files.load(token);
         CallerContext ctx = callers.resolve(user);
-        if (ctx.rootId() == null || !ctx.rootId().equals(file.getRootTenantId())) {
+        // PARENT không có root tenant (ctx.rootId() sẽ ném 403): kiểm theo con của họ.
+        boolean allowed = ctx.isParent()
+                ? access.parentMayRead(ctx, token)
+                : ctx.rootId() != null && ctx.rootId().equals(file.getRootTenantId());
+        if (!allowed) {
             throw new ForbiddenException("File is outside your tenant.");
         }
         byte[] body = files.bytes(file);

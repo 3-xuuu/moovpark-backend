@@ -17,6 +17,9 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Integer>
 
     List<Attachment> findByAttachableType(AttachableType attachableType);
 
+    /** Tra ngược đính kèm từ URL private (/api/files/private/{token}) để kiểm quyền người đọc. */
+    List<Attachment> findByFileUrl(String fileUrl);
+
     /**
      * File đào tạo "bắt buộc đọc" — phục vụ onboarding gate.
      * Lọc ngôn ngữ làm ở service layer (partnerLang + 'all') để giữ query đơn giản.
