@@ -69,7 +69,11 @@ public class AuthCookieService {
                       long accessTtlMs, long refreshTtlMs) {
         if (!enabled || accessToken == null || refreshToken == null) return;
         response.addHeader(HttpHeaders.SET_COOKIE,
-                build(ACCESS_COOKIE, accessToken, "/", Duration.ofMillis(accessTtlMs)).toString());
+                // WHY Max-Age = hạn refresh token chứ không phải hạn access token: nếu cookie biến mất cùng lúc
+                // access token hết hạn (24h) thì reload trang sẽ bị đẩy về đăng nhập dù phiên refresh còn 7 ngày,
+                // và edge middleware (không thấy mp_rt vì Path hẹp) không còn cookie để nhận ra phiên.
+                // JWT hết hạn nằm trong cookie vẫn vô hại: backend trả 401 và client refresh bằng mp_rt.
+                build(ACCESS_COOKIE, accessToken, "/", Duration.ofMillis(Math.max(accessTtlMs, refreshTtlMs))).toString());
         response.addHeader(HttpHeaders.SET_COOKIE,
                 build(REFRESH_COOKIE, refreshToken, REFRESH_PATH, Duration.ofMillis(refreshTtlMs)).toString());
     }

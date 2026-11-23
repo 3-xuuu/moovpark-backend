@@ -59,7 +59,7 @@ class AuthCookieSessionIT extends RoleAuditTestSupport {
         MvcResult web = login(u, true, "/api/auth/token");
         String at = setCookie(web, "mp_at");
         String rt = setCookie(web, "mp_rt");
-        assertThat(at).contains("HttpOnly", "Secure", "SameSite=Lax", "Path=/;", "Domain=.moovpark.com", "Max-Age=86400");
+        assertThat(at).contains("HttpOnly", "Secure", "SameSite=Lax", "Path=/;", "Domain=.moovpark.com", "Max-Age=604800");
         assertThat(rt).contains("HttpOnly", "Secure", "SameSite=Lax", "Path=/api/auth/token/", "Domain=.moovpark.com", "Max-Age=604800");
         assertThat(body(web)).contains("access_token").contains("refresh_token");
 
