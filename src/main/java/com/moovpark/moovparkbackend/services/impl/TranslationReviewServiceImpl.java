@@ -8,6 +8,10 @@ import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewVersionRepository;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.TranslationReviewService;
 import com.moovpark.moovparkbackend.services.TenantTranslationCatalog;
 
@@ -45,6 +49,8 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     private final TranslationListener translationListener;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantTranslationCatalog tenantTranslationCatalog;
+    private final NotificationService notificationService;
+    private final PartnerRepository partnerRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -123,7 +129,37 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         TranslationReview saved = reviewRepository.save(row);
         saveVersion(saved, saved.getDraftI18n(), trimmed, reviewerUserId);
         log.info("TranslationReview #{} REJECTED by user#{}: {}", reviewId, reviewerUserId, trimmed);
+        notifyRejected(saved, saved.getRejectionReason());
         return toResponse(saved, saved.getDraftI18n());
+    }
+
+    /**
+     * TC-F-10: tell the submitter AND the tenant owner. WHY both: the submitter has to fix the text, the owner is
+     * accountable for what the center publishes. Rows from before submitted_by_user_id existed notify the owner only.
+     *
+     * <p>WHY swallow failures: a notification must never undo a rejection the reviewer already made (the
+     * notification service also swallows its own delivery errors; this guards the owner lookup).</p>
+     */
+    private void notifyRejected(TranslationReview row, String reason) {
+        try {
+            Partner partner = row.getPartnerId() == null ? null : partnerRepository.findById(row.getPartnerId()).orElse(null);
+            if (partner == null) return;
+            Integer rootId = partner.resolveTenantRootId();
+            Partner root = rootId == null ? null
+                    : rootId.equals(partner.getId()) ? partner : partnerRepository.findById(rootId).orElse(null);
+            Integer ownerUserId = root == null ? null : root.getUserId();
+            String subject = row.getEntityType() + "#" + row.getEntityId() + "." + row.getFieldName() + " — " + reason;
+
+            java.util.Set<Integer> recipients = new java.util.LinkedHashSet<>();
+            if (row.getSubmittedByUserId() != null) recipients.add(row.getSubmittedByUserId());
+            if (ownerUserId != null) recipients.add(ownerUserId); // Set: owner who also submitted is told once
+            for (Integer userId : recipients) {
+                notificationService.notifyStaffUser(rootId, userId, StaffNotice.TRANSLATION_REJECTED, subject,
+                        "/admin/translation-reviews");
+            }
+        } catch (Exception ex) {
+            log.warn("Could not notify rejection of TranslationReview #{}: {}", row.getId(), ex.getMessage());
+        }
     }
 
     @Override
@@ -223,7 +259,9 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         //   → Giu kien truc nhat quan: moi dich deu di qua event pipeline.
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                 row.getEntityType(), row.getEntityId(), row.getFieldName(),
-                row.getSourceText(), row.getSourceLang(), row.getPartnerId()));
+                row.getSourceText(), row.getSourceLang(), row.getPartnerId(),
+                // a reviewer's retry must not turn the reviewer into the "submitter"
+                row.getSubmittedByUserId()));
 
         // Tam set status PENDING — listener se update lai NEEDS_REVIEW khi xong.
         row.setStatus(TranslationStatus.PENDING);

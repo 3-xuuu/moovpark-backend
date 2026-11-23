@@ -341,6 +341,10 @@ public class TranslationListener {
         // Reset review state — dich moi → admin can review lai.
         row.setReviewedAt(null);
         row.setReviewedBy(null);
+        // A system re-save (no signed-in user) must not erase who originally submitted the text.
+        if (event.submittedByUserId() != null) {
+            row.setSubmittedByUserId(event.submittedByUserId());
+        }
 
         reviewRepository.save(row);
         log.info("TranslationReview upsert {}#{} field={} status={} draft={}",
