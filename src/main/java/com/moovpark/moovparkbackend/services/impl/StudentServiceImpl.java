@@ -456,6 +456,12 @@ public class StudentServiceImpl implements StudentService {
                 // trong cùng yêu cầu.
                 boolean hasLiveRegistration = registrations.stream().anyMatch(RegistrationRequest::isConfirmed);
                 if (!registrations.isEmpty() && !hasLiveRegistration) continue;
+                // WHY: trigger DB chặn "reactivate" ghi danh của lớp đang huỷ/đã đóng (không nhận
+                // ghi danh mới) và ném lỗi -> 500 cho cả yêu cầu. Giữ cờ rút, các lớp khác vẫn xử lý.
+                boolean classOpen = classRepository.findById(sc.getClassId())
+                        .map(com.moovpark.moovparkbackend.models.ClassEntity::isAcceptingEnrollments)
+                        .orElse(true);
+                if (!classOpen) continue;
                 restorePasses(registrations);
                 enrollmentService.restore(sc.getStudentId(), sc.getClassId(), null);
             }

@@ -147,4 +147,25 @@ class StudentServiceImplWithdrawTest {
         verify(enrollmentService, never()).restore(anyInt(), anyInt(), any());
         verify(enrollmentService).withdraw(5, 21, "Withdrawn from the student screen", null);
     }
+
+    @Test
+    void classBeingCancelled_staysWithdrawn_insteadOfFailingTheWholeRequest() {
+        StudentClass cancellingClass = studentClass(20, true);
+        StudentClass otherClass = studentClass(21, false);
+        givenRootCaller();
+        when(studentClassRepository.findByStudentIdAndPartnerId(5, 10))
+                .thenReturn(List.of(cancellingClass, otherClass));
+        when(registrationRepository.findByStudentId(5)).thenReturn(List.of(
+                registration(8, 21, RegistrationStatus.CONFIRMED)));
+        when(moovPassKeyRepository.findByRegistrationRequestId(8)).thenReturn(List.of(pass()));
+        com.moovpark.moovparkbackend.models.ClassEntity cancelling = new com.moovpark.moovparkbackend.models.ClassEntity();
+        cancelling.setCancellationStartedAt(java.time.LocalDateTime.now());
+        when(classRepository.findById(20)).thenReturn(java.util.Optional.of(cancelling));
+
+        // Lớp 20 đang huỷ: DB không cho kích hoạt lại ghi danh -> bỏ qua, vẫn rút lớp 21.
+        studentService.withdrawClasses(new WithdrawRequest(5, List.of(21)), CTX);
+
+        verify(enrollmentService, never()).restore(anyInt(), anyInt(), any());
+        verify(enrollmentService).withdraw(5, 21, "Withdrawn from the student screen", null);
+    }
 }
