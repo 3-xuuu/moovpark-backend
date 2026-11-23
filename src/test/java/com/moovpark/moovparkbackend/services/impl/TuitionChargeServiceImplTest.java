@@ -438,8 +438,25 @@ class TuitionChargeServiceImplTest {
 
         assertThat(result.intentId()).isEqualTo(999L);
         assertThat(result.checkoutUrl()).isEqualTo("https://pay.example/999");
-        verifyNoInteractions(tuitionGatewayResolver);
+        // Chỉ kiểm cổng còn ACTIVE (TC-E-12), không tạo intent mới.
+        verify(tuitionGatewayResolver).resolveFor(any());
         verify(tuitionPaymentIntentRepository, never()).save(any());
+    }
+
+    @Test
+    void createPaymentIntentForParent_dedupe_gatewayDisconnected_doesNotReserveOldLink() {
+        when(tuitionChargeRepository.findById(1)).thenReturn(Optional.of(dueCharge()));
+        var existing = TuitionPaymentIntent.builder().id(999L).checkoutUrl("https://pay.example/999").build();
+        when(tuitionPaymentIntentRepository
+                .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                        eq(TuitionPaymentSourceType.TUITION_CHARGE), eq(1), eq(TuitionPaymentIntentStatus.PENDING), any()))
+                .thenReturn(Optional.of(existing));
+        when(tuitionGatewayResolver.resolveFor(any()))
+                .thenThrow(new BusinessException("The tuition payment gateway is temporarily suspended."));
+
+        assertThatThrownBy(() -> service.createPaymentIntentForParent(1, 200))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("suspended");
     }
 
     @Test

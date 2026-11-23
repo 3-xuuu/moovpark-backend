@@ -110,6 +110,23 @@ class TuitionPaymentProviderServiceImplTest {
     }
 
     @Test
+    void getStatus_disconnectedRow_isReportedAsNotConfigured() {
+        PartnerPaymentProvider p = new PartnerPaymentProvider();
+        p.setProvider(TuitionPaymentProvider.VNPAY);
+        p.setClientId("client-abc");
+        p.setPartnerId(7);
+        p.setStatus("DISCONNECTED");
+        stubRoot(7);
+        when(repository.findByPartnerId(7)).thenReturn(Optional.of(p));
+
+        ProviderStatus status = service.getStatus(7);
+
+        assertThat(status.configured()).isFalse();
+        assertThat(status.provider()).isNull();
+        assertThat(status.clientId()).isNull();
+    }
+
+    @Test
     void getStatus_notConfigured_whenNoRow() {
         stubRoot(7);
         when(repository.findByPartnerId(7)).thenReturn(Optional.empty());

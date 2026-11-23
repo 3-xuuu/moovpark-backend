@@ -226,6 +226,39 @@ class RoyaltyCurrencyTest {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value(ERROR));
     }
 
+    private RoyaltyPeriod closedFlagged(long fee) {
+        RoyaltyPeriod closed = RoyaltyPeriod.builder().id(7L).partnerId(1).period(PERIOD).currency("VND")
+                .status(RoyaltyPeriodStatus.CLOSED).reviewRequired(true).feeAmount(fee).grossSnapshot(1000L).build();
+        when(periods.findByPartnerIdAndPeriod(1, PERIOD)).thenReturn(Optional.of(closed));
+        return closed;
+    }
+
+    @Test
+    void refreshClearsStaleReviewFlagOnClosedPeriodWithoutChangingMoney() {
+        var closed = closedFlagged(321_000L);
+        evidence(accrual("VND", "100"));
+        var row = royalty.getOrRefreshDraft(1, PERIOD);
+        assertThat(row.isReviewRequired()).isFalse();
+        assertThat(row.getFeeAmount()).isEqualTo(321_000L);
+        assertThat(row.getGrossSnapshot()).isEqualTo(1000L);
+        assertThat(row.getStatus()).isEqualTo(RoyaltyPeriodStatus.CLOSED);
+        assertThat(closed.getCurrency()).isEqualTo("VND");
+    }
+
+    @Test
+    void refreshKeepsReviewFlagWhenSourcesStillNeedReview() {
+        closedFlagged(321_000L);
+        evidence(accrual("VND", "100").markReviewRequired());
+        assertThat(royalty.getOrRefreshDraft(1, PERIOD).isReviewRequired()).isTrue();
+    }
+
+    @Test
+    void refreshKeepsReviewFlagWhenEvidencedCurrencyDiffersFromSnapshot() {
+        closedFlagged(321_000L);
+        evidence(accrual("USD", "100"));
+        assertThat(royalty.getOrRefreshDraft(1, PERIOD).isReviewRequired()).isTrue();
+    }
+
     private void evidence(PlatformFeeCalculator.FeeAccrual... rows) {
         when(calculator.computeForPartner(eq(1), any(), any())).thenReturn(List.of(rows));
     }

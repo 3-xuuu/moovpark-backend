@@ -114,8 +114,31 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         if (row.getStatus() == RoyaltyPeriodStatus.DRAFT) {
             recompute(row);
             periodRepository.save(row);
+        } else if (row.isReviewRequired()) {
+            clearStaleReviewFlag(row);
         }
         return row;
+    }
+
+    /**
+     * Kỳ đã đóng giữ nguyên số tiền (snapshot bất biến), nhưng cờ reviewRequired bật lúc đóng sẽ kẹt vĩnh viễn
+     * dù nguồn tiền tệ sau đó đã được xác minh (TC-E-15). Chỉ HẠ cờ khi bằng chứng hiện tại không còn
+     * nguồn cần review VÀ tiền tệ khớp snapshot; không đụng gross/phí/tiền tệ của kỳ.
+     */
+    private void clearStaleReviewFlag(RoyaltyPeriod period) {
+        try {
+            YearMonth ym = YearMonth.parse(period.getPeriod());
+            var accruals = platformFeeCalculator.computeForPartner(period.getPartnerId(),
+                    ym.atDay(1).atStartOfDay(), ym.plusMonths(1).atDay(1).atStartOfDay());
+            if (accruals.stream().anyMatch(PlatformFeeCalculator.FeeAccrual::reviewRequired)) return;
+            String evidenced = PlatformFeeCalculator.currencyOf(accruals);
+            if (evidenced != null && !evidenced.equals(period.getCurrency())) return;
+            period.setReviewRequired(false);
+            periodRepository.save(period);
+            log.info("Royalty period {} ({}): cleared stale reviewRequired flag", period.getPeriod(), period.getStatus());
+        } catch (DateTimeParseException ex) {
+            log.warn("Royalty period {} has an unparsable period; review flag left as is", period.getId());
+        }
     }
 
     @Override

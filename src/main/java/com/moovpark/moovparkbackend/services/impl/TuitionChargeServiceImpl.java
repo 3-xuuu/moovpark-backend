@@ -254,6 +254,9 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                         TuitionPaymentSourceType.TUITION_CHARGE, chargeId,
                         TuitionPaymentIntentStatus.PENDING, LocalDateTime.now());
         if (existing.isPresent()) {
+            // WHY resolve trước khi trả link cũ: cổng đã ngắt thì không phát lại link thanh toán
+            // (IPN của link đã phát vẫn được xác minh ở webhook). resolveFor ném 400 khi cổng không ACTIVE.
+            tuitionGatewayResolver.resolveFor(charge.getPartnerId());
             var i = existing.get();
             log.info("createPaymentIntentForParent: reuse existing PENDING intent={} for charge={}",
                     i.getId(), chargeId);

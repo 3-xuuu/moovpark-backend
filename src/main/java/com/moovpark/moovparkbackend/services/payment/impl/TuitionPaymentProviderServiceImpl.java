@@ -57,7 +57,10 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
     public ProviderStatus getStatus(Integer partnerId) {
         Map<String, String> webhookUrls = buildWebhookUrls(partnerId);
         String defaultUrl = webhookUrls.get(TuitionPaymentProvider.PAYOS.name());
+        // WHY lọc ACTIVE: findCollectingConfig còn trả cấu hình DISCONNECTED (để webhook của intent đang
+        // chạy vẫn xác minh được). Trạng thái hiển thị cho staff phải là "chưa kết nối" sau khi ngắt.
         return gatewayResolver.findCollectingConfig(partnerId)
+                .filter(cfg -> "ACTIVE".equalsIgnoreCase(cfg.getStatus()))
                 .map(cfg -> partnerId.equals(cfg.getPartnerId())
                         ? new ProviderStatus(true, cfg.getProvider().name(), cfg.getClientId(),
                                 // URL của ĐÚNG vendor center đang dùng — không phải PayOS mặc định.
