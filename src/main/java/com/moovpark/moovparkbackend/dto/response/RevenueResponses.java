@@ -169,4 +169,17 @@ public final class RevenueResponses {
      *              dong bo voi KPI + breakdown.
      */
     public record DailyPoint(LocalDate date, BigDecimal net, BigDecimal gross) {}
+
+    /** TC-E-13: one read-only ledger row. A DTO on purpose: the entity carries nets, custodian and notes callers must not see. */
+    public record LedgerRowView(
+            Integer id,
+            java.time.LocalDateTime date,
+            String sourceType,
+            BigDecimal amount,
+            String currencyCode,
+            Integer partnerId,
+            String reference
+    ) {}
+
+    public record LedgerPage(java.util.List<LedgerRowView> items, int page, int size, long totalElements, int totalPages) {}
 }

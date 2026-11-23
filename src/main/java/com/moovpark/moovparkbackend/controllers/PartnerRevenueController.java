@@ -41,6 +41,20 @@ public class PartnerRevenueController {
 
     private final RevenueLedgerService revenueLedgerService;
     private final PartnerService partnerService;
+    private final com.moovpark.moovparkbackend.services.RevenueLedgerRowsService ledgerRowsService;
+
+    /** TC-E-13. No partnerId parameter by design: scope is derived from the caller (root = whole tree, branch = itself). */
+    @Operation(summary = "Ledger rows (paged) cua tenant caller")
+    @GetMapping("/ledger")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.RevenueResponses.LedgerPage> getLedger(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String currency,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(ledgerRowsService.forCaller(user, from, to, currency, page, size));
+    }
 
     /**
      * GET /api/partner/revenue/summary?from=YYYY-MM-DD&to=YYYY-MM-DD

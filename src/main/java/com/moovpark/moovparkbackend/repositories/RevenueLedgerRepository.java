@@ -14,6 +14,28 @@ import java.util.List;
 @Repository
 public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, Integer> {
 
+    /** TC-E-13 ledger rows for a whole tenant tree (complex_id = root). Newest first, id as tiebreaker for stable paging. */
+    @Query("""
+            SELECT r FROM RevenueLedger r
+            WHERE r.complexId = :complexId AND r.occurredAt BETWEEN :from AND :to
+              AND (:currency IS NULL OR r.currencyCode = :currency)
+            ORDER BY r.occurredAt DESC, r.id DESC
+            """)
+    org.springframework.data.domain.Page<RevenueLedger> pageComplex(@Param("complexId") Integer complexId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+            @Param("currency") String currency, org.springframework.data.domain.Pageable pageable);
+
+    /** Same for a single branch (zone_id) caller, who must never see sibling branches' rows. */
+    @Query("""
+            SELECT r FROM RevenueLedger r
+            WHERE r.zoneId = :zoneId AND r.occurredAt BETWEEN :from AND :to
+              AND (:currency IS NULL OR r.currencyCode = :currency)
+            ORDER BY r.occurredAt DESC, r.id DESC
+            """)
+    org.springframework.data.domain.Page<RevenueLedger> pageZone(@Param("zoneId") Integer zoneId,
+            @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+            @Param("currency") String currency, org.springframework.data.domain.Pageable pageable);
+
     /** Include NULL and negative/zero rows: cancellation does not establish a currency. */
     @Query("""
             SELECT r.currencyCode, COUNT(r)

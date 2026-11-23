@@ -40,6 +40,21 @@ public class AdminRevenueController {
 
     private final AdminRevenueService adminRevenueService;
     private final AccountingScopeService scopeService;
+    private final com.moovpark.moovparkbackend.services.RevenueLedgerRowsService ledgerRowsService;
+
+    /** TC-E-13. SYSTEM_ADMIN only (stricter than the class): raw rows are not part of the accountant's country-narrowed report. */
+    @Operation(summary = "Ledger rows (paged) of one root partner's tenant tree")
+    @GetMapping("/ledger")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.RevenueResponses.LedgerPage> ledger(
+            @RequestParam Integer rootPartnerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String currency,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(ledgerRowsService.forRoot(rootPartnerId, from, to, currency, page, size));
+    }
 
     @Operation(summary = "Báo cáo doanh thu nền tảng: phí nền tảng + subscription − hoa hồng")
     @GetMapping
