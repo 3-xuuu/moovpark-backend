@@ -46,7 +46,7 @@ class PlatformFeeCurrencyTest {
     void invoiceAndRefundKeepUsdAmountDateRateAndRootScope() {
         invoice("USD", "100");
         when(ledger.findByComplexIdAndSourceTypeInAndOccurredAtBetween(1,
-                List.of(RevenueSourceType.POINT_REFUND), FROM, TO)).thenReturn(List.of(
+                List.of(RevenueSourceType.POINT_REFUND, RevenueSourceType.ENROLLMENT_REFUND), FROM, TO)).thenReturn(List.of(
                 RevenueLedger.builder().currencyCode("USD").grossAmount(new BigDecimal("-40"))
                         .occurredAt(AT).build()));
         var result = calculator.computeForPartner(1, FROM, TO);
@@ -68,12 +68,30 @@ class PlatformFeeCurrencyTest {
     @NullAndEmptySource
     @ValueSource(strings = {" "})
     void unknownInvoiceCurrencyDoesNotBecomeCountryCurrency(String currency) {
-        invoice(currency, "0");
+        invoice(currency, "100");
         assertThat(calculator.computeForPartner(1, FROM, TO)).allSatisfy(a -> {
             assertThat(a.currency()).isNull();
             assertThat(a.reviewRequired()).isTrue();
         });
         assertReview(calculator.computeAll(FROM, TO));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" "})
+    void zeroInvoiceWithoutCurrencyCarriesNoMoneyAndDoesNotBlockRoyalty(String currency) {
+        when(invoices.findConfirmedInRange(List.of(2, 1), InvoiceStatus.CONFIRMED, FROM, TO))
+                .thenReturn(List.of(receipt(currency, "0"), receipt("VND", "200")));
+        var accruals = calculator.computeForPartner(1, FROM, TO);
+        assertThat(accruals).noneMatch(PlatformFeeCalculator.FeeAccrual::reviewRequired);
+        assertThat(PlatformFeeCalculator.currencyOf(accruals)).isEqualTo("VND");
+    }
+
+    @Test
+    void zeroInvoiceThatNamesAnotherCurrencyStillBlocksRoyalty() {
+        when(invoices.findConfirmedInRange(List.of(2, 1), InvoiceStatus.CONFIRMED, FROM, TO))
+                .thenReturn(List.of(receipt("USD", "0"), receipt("VND", "200")));
+        assertReview(calculator.computeForPartner(1, FROM, TO));
     }
 
     @Test

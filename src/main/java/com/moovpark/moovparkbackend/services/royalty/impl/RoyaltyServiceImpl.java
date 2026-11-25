@@ -277,6 +277,14 @@ public class RoyaltyServiceImpl implements RoyaltyService {
      * kỳ đối soát này giờ khớp CHÍNH XÁC con số complex nhìn thấy ở trang doanh
      * thu, và hoa hồng affiliate Luồng 2 (tính trên feeAmount) không còn lệch theo.
      */
+    private long lateRefundCarry(RoyaltyPeriod period, LocalDateTime from) {
+        String previous = YearMonth.from(from).minusMonths(1).toString();
+        return periodRepository.findByPartnerIdAndPeriod(period.getPartnerId(), previous)
+                .filter(p -> p.getStatus() != RoyaltyPeriodStatus.DRAFT && p.getClosedAt() != null)
+                .map(p -> platformFeeCalculator.refundCreditTotal(period.getPartnerId(), p.getClosedAt(), from.minusNanos(1)))
+                .orElse(0L);
+    }
+
     private void recompute(RoyaltyPeriod period) {
         YearMonth ym;
         try {
@@ -302,11 +310,16 @@ public class RoyaltyServiceImpl implements RoyaltyService {
             throw new BusinessException("ROYALTY_CURRENCY_REVIEW_REQUIRED",
                     "Royalty adjustments use a different currency from the fee sources. Reconcile currency evidence before recalculating the period.");
         }
+        // TC-M-24: a refund/credit booked AFTER the previous month's period was closed can no longer change that period;
+        // it is carried into this (current) period so the sum of all periods still equals the ledger.
+        long lateCarry = lateRefundCarry(period, from);
         long gross = accruals.stream()
                 .map(PlatformFeeCalculator.FeeAccrual::base)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(0, RoundingMode.HALF_UP)
-                .longValue();
+                .longValue() + lateCarry;
+
+        long refundCreditTotal = platformFeeCalculator.refundCreditTotal(period.getPartnerId(), from, to) + lateCarry;
 
         long adjustmentTotal = adjustments.stream().mapToLong(RoyaltyAdjustment::getAmount).sum();
 
@@ -321,6 +334,7 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         period.setReviewRequired(reviewRequired);
         period.setGrossSnapshot(gross);
         period.setAdjustmentTotal(adjustmentTotal);
+        period.setRefundCreditTotal(refundCreditTotal);
         period.setFeeRateSnapshot(feeRate);
         period.setFeeAmount(feeAmount);
     }

@@ -259,8 +259,14 @@ public class PlatformFeeCalculator {
         for (Invoice inv : invoiceRepository.findConfirmedInRange(
                 poolIds, InvoiceStatus.CONFIRMED, from, to)) {
             BigDecimal base = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
+            // A confirmed invoice of amount 0 with NO currency (free enrolment, fully-discounted charge) carries no
+            // money, so it needs no currency evidence. A zero invoice that DOES name a currency still counts, so a
+            // mixed-currency history cannot hide behind net-zero rows. Without this, one NULL-currency zero invoice
+            // left reviewRequired stuck on the whole period (TC-E-15, prod tenant 56: 31 such invoices).
+            boolean noCurrencyZeroInvoice = base.signum() == 0
+                    && (inv.getCurrencyCode() == null || inv.getCurrencyCode().isBlank());
             out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), inv.getCurrencyCode(), rootId, name, type,
-                    base, feeRate, base.multiply(feeRate), false));
+                    base, feeRate, base.multiply(feeRate), false, noCurrencyZeroInvoice));
         }
 
         // SOURCE 2: MoovPass bán lẻ tại quầy của root + chi nhánh con. Chi nhánh được
@@ -276,9 +282,11 @@ public class PlatformFeeCalculator {
                     base, feeRate, base.multiply(feeRate), true, recordedFree));
         }
 
-        // SOURCE 3: hoàn tiền điểm khi đóng ví (§7.17) — dòng âm.
+        // SOURCE 3: dòng ledger ÂM — hoàn tiền điểm khi đóng ví (§7.17) và hoàn tiền / quy đổi credit khi học viên
+        // rút lớp (ENROLLMENT_REFUND, TC-M-24). Hoá đơn gốc vẫn CONFIRMED sau refund/credit nên nguồn 1 không tự giảm;
+        // dòng đảo được tính vào kỳ chứa occurred_at của nó (kỳ hiện tại), KHÔNG sửa kỳ đã chốt của hoá đơn gốc.
         for (RevenueLedger r : ledgerRepository.findByComplexIdAndSourceTypeInAndOccurredAtBetween(
-                rootId, POINT_SOURCES, from, to)) {
+                rootId, NEGATIVE_LEDGER_SOURCES, from, to)) {
             BigDecimal base = r.getGrossAmount();
             out.add(new FeeAccrual(r.getOccurredAt().toLocalDate(), r.getCurrencyCode(), rootId, name, type,
                     base, feeRate, base.multiply(feeRate), false));
@@ -287,8 +295,20 @@ public class PlatformFeeCalculator {
         return out;
     }
 
-    private static final List<RevenueSourceType> POINT_SOURCES =
-            List.of(RevenueSourceType.POINT_REFUND);
+    private static final List<RevenueSourceType> NEGATIVE_LEDGER_SOURCES =
+            List.of(RevenueSourceType.POINT_REFUND, RevenueSourceType.ENROLLMENT_REFUND);
+
+    /**
+     * TC-M-24: tổng dòng điều chỉnh âm do refund/credit (ENROLLMENT_REFUND) của một root trong kỳ — số âm hoặc 0.
+     * Đã nằm TRONG gross của {@link #computeForPartner}; tách riêng để kỳ royalty lưu lại và đối soát với ledger.
+     */
+    public long refundCreditTotal(Integer rootId, LocalDateTime from, LocalDateTime to) {
+        return ledgerRepository.findByComplexIdAndSourceTypeInAndOccurredAtBetween(
+                        rootId, List.of(RevenueSourceType.ENROLLMENT_REFUND), from, to).stream()
+                .map(RevenueLedger::getGrossAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(0, RoundingMode.HALF_UP).longValue();
+    }
 
     /**
      * Key bán lẻ tại quầy — loại DUY NHẤT thu tiền mà không có Invoice riêng.

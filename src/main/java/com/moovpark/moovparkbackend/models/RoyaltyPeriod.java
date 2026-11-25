@@ -39,6 +39,11 @@ public class RoyaltyPeriod {
     @Builder.Default
     private Long adjustmentTotal = 0L;
 
+    /** TC-M-24: negative refund/credit lines (ledger ENROLLMENT_REFUND) of this month; already included in {@code grossSnapshot}. */
+    @Column(name = "refund_credit_total", nullable = false)
+    @Builder.Default
+    private Long refundCreditTotal = 0L;
+
     @Column(name = "fee_rate_snapshot", nullable = false, precision = 5, scale = 2)
     @Builder.Default
     private BigDecimal feeRateSnapshot = BigDecimal.ZERO;
