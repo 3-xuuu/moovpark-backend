@@ -86,6 +86,27 @@ class TenantPurgeIT {
     }
 
     @Test
+    @DisplayName("Một file xoá lỗi không chặn các file còn lại; request chưa được đánh dấu purged để lần sau thử lại (code review 25/11)")
+    void oneFailingFile_doesNotStopTheOthers() {
+        String tag = UUID.randomUUID().toString().substring(0, 8);
+        int userId = jdbc.queryForObject("INSERT INTO users (username, password, is_active) VALUES (?, 'x', true) RETURNING id", Integer.class, "f-" + tag);
+        int root = jdbc.queryForObject("INSERT INTO partners (name, partner_type, is_verified, operated_by, user_id) VALUES ('Flaky Files Tenant', 'CENTER', false, 'ROOT', ?) RETURNING id", Integer.class, userId);
+        int student = jdbc.queryForObject("INSERT INTO students (full_name, root_tenant_id) VALUES ('Child', ?) RETURNING id", Integer.class, root);
+        String bad = "/files/" + tag + "-bad.pdf", good = "/files/" + tag + "-good.pdf";
+        jdbc.update("INSERT INTO reports (period_type, root_tenant_id, student_id, status, file_url) VALUES ('SESSION', ?, ?, 'DRAFT', ?)", root, student, bad);
+        jdbc.update("INSERT INTO reports (period_type, root_tenant_id, student_id, status, file_url) VALUES ('SESSION', ?, ?, 'DRAFT', ?)", root, student, good);
+        long requestId = jdbc.queryForObject("INSERT INTO tenant_deletion_requests (root_tenant_id, requested_by_user_id, status, due_at, resolved_at) "
+                + "VALUES (?, ?, 'APPROVED', ?, ?) RETURNING id", Long.class, root, userId, LocalDateTime.now(), LocalDateTime.now().minusDays(31));
+        org.mockito.Mockito.doThrow(new RuntimeException("storage unavailable")).when(fileService).deleteFile(bad);
+
+        purge.purge(requestId);
+
+        verify(fileService).deleteFile(good); // still attempted although the other URL failed
+        assertThat(jdbc.queryForObject("SELECT purged_at IS NULL FROM tenant_deletion_requests WHERE id = ?", Boolean.class, requestId)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT purge_error LIKE '%storage unavailable%' FROM tenant_deletion_requests WHERE id = ?", Boolean.class, requestId)).isTrue();
+    }
+
+    @Test
     @DisplayName("Trong thời hạn 30 ngày thì KHÔNG purge")
     void doesNotPurgeInsideRetentionWindow() {
         String tag = UUID.randomUUID().toString().substring(0, 8);

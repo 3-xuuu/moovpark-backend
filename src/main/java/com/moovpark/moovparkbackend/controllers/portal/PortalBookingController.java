@@ -95,12 +95,15 @@ public class PortalBookingController {
                 token, hybeLiveClient.getBaseUrl(), tokenFactory.getAccessTokenMinutes()));
     }
 
-    /** ISO-8601 (FE gửi {@code Date.toISOString()}, UTC 'Z') → LocalDateTime UTC. Server chạy UTC. */
     /**
-     * Blank means "now". A value without a zone offset is read as UTC (the stored zone). An unparseable value or a
-     * time in the past is a 400: previously both were silently replaced by "now", so a booking for next week was
-     * stored as an immediate meeting (TC-H-17).
+     * ISO-8601 (FE sends {@code Date.toISOString()}, UTC 'Z') → LocalDateTime UTC. Blank means "now". A value without a zone
+     * offset is read as UTC (the stored zone). An unparseable value or a time clearly in the past is a 400: previously both
+     * were silently replaced by "now", so a booking for next week was stored as an immediate meeting (TC-H-17).
+     * A small grace ({@link #PAST_TOLERANCE_MINUTES}) absorbs a visitor's device clock running behind, so "book now" still works.
      */
+    /** How far in the past a requested time may be before it counts as a mistake (client clock skew). */
+    static final long PAST_TOLERANCE_MINUTES = 15;
+
     static LocalDateTime parseWhen(String iso) {
         return parseWhen(iso, LocalDateTime.now(ZoneOffset.UTC));
     }
@@ -118,7 +121,7 @@ public class PortalBookingController {
                         "Invalid meeting time. Use an ISO-8601 date-time, for example 2026-12-01T10:00:00Z.");
             }
         }
-        if (when.isBefore(nowUtc.minusMinutes(5))) {
+        if (when.isBefore(nowUtc.minusMinutes(PAST_TOLERANCE_MINUTES))) {
             throw new com.moovpark.moovparkbackend.exceptions.BusinessException("The meeting time must be in the future.");
         }
         return when;

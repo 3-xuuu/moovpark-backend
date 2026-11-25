@@ -31,4 +31,10 @@ class PortalBookingParseWhenTest {
         assertThrows(BusinessException.class, () -> PortalBookingController.parseWhen("2020-01-01T10:00", NOW));
         assertThrows(BusinessException.class, () -> PortalBookingController.parseWhen("2026-11-23T11:00:00Z", NOW));
     }
+
+    @Test
+    void smallClockSkewIsToleratedButNotMuchMore() {
+        assertEquals(LocalDateTime.of(2026, 11, 23, 11, 46), PortalBookingController.parseWhen("2026-11-23T11:46:00Z", NOW)); // 14 min behind
+        assertThrows(BusinessException.class, () -> PortalBookingController.parseWhen("2026-11-23T11:44:00Z", NOW));           // 16 min behind
+    }
 }

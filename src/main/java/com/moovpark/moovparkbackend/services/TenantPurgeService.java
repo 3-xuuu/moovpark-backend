@@ -153,15 +153,23 @@ public class TenantPurgeService {
         // 1. Files first: once the DB references are gone the objects could never be found again.
         int files = 0;
         for (String[] q : FILE_QUERIES) {
+            List<String> urls;
             try {
-                List<String> urls = jdbc.queryForList(q[0], p, String.class);
-                for (String url : urls) {
-                    if (url == null || url.isBlank()) continue;
-                    if ("p".equals(q[1])) fileService.deletePrivateFile(url); else fileService.deleteFile(url);
-                    files++;
-                }
+                urls = jdbc.queryForList(q[0], p, String.class);
             } catch (RuntimeException e) {
                 errors.add("files: " + e.getMessage());
+                continue;
+            }
+            for (String url : urls) {
+                if (url == null || url.isBlank()) continue;
+                // One bad URL must not stop the rest: step 3 below deletes the DB rows that reference these files even when a
+                // file step failed, so on the next run the remaining URLs would be gone and their objects orphaned for good.
+                try {
+                    if ("p".equals(q[1])) fileService.deletePrivateFile(url); else fileService.deleteFile(url);
+                    files++;
+                } catch (RuntimeException e) {
+                    errors.add("file " + url + ": " + e.getMessage());
+                }
             }
         }
         summary.put("filesDeleted", files);

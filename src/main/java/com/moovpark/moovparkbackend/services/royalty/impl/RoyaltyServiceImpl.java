@@ -196,6 +196,19 @@ public class RoyaltyServiceImpl implements RoyaltyService {
                     "Only CLOSED periods can be reopened (current: " + period.getStatus() + ").");
         }
 
+        // WHY block when the NEXT period is already closed (code review 25/11): a refund booked after this period closed is carried
+        // into the next one (lateRefundCarry). If this period were reopened and recomputed, that refund would fall inside its
+        // range again while the next period's stored gross still contains it, so it would reduce the fee twice. A DRAFT next period
+        // recomputes on every view and stays consistent, so only a locked one blocks.
+        String nextPeriod = YearMonth.parse(period.getPeriod()).plusMonths(1).toString();
+        periodRepository.findByPartnerIdAndPeriod(period.getPartnerId(), nextPeriod)
+                .filter(next -> next.getStatus() != RoyaltyPeriodStatus.DRAFT)
+                .ifPresent(next -> {
+                    throw new BusinessException("ROYALTY_NEXT_PERIOD_LOCKED",
+                            "The next period (" + nextPeriod + ") is already " + next.getStatus()
+                                    + " and may include refunds carried over from this one; make the correction in a later period.");
+                });
+
         RoyaltyPeriodStatus beforeStatus = period.getStatus();
         long beforeFee = period.getFeeAmount();
         long beforeGross = period.getGrossSnapshot();
