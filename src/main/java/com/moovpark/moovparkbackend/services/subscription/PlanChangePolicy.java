@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.subscription;
 
+import com.moovpark.moovparkbackend.models.enums.AiAddonTier;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 
 import java.time.Duration;
@@ -41,6 +43,35 @@ public final class PlanChangePolicy {
         long unused = Math.min(Math.max(unusedDays, 0), periodDays);
         long credit = Math.multiplyExact(amountPaid, unused) / periodDays;
         return Math.min(credit, newPlanPrice);
+    }
+
+    /**
+     * What a previous order paid for bundled add-ons (Moov AI tier and flexible add-ons, both billed once per month of the period),
+     * so the upgrade credit can be based on the PLAN part only. The order total includes those add-ons: crediting it all let a
+     * tenant who bundled an expensive add-on discount the new plan by more than the unused plan time is worth (code review 25/11).
+     * Talent Network is free in its first 12 months and is never part of the total, so it is skipped like in checkout.
+     * Unknown or blank values count as 0 rather than failing the checkout.
+     */
+    public static long bundledAddonsTotal(String aiAddonTier, String flexibleAddonCodes, int months, boolean vnd) {
+        long perMonth = 0;
+        if (aiAddonTier != null && !aiAddonTier.isBlank()) {
+            try {
+                AiAddonTier tier = AiAddonTier.parse(aiAddonTier);
+                perMonth += vnd ? tier.priceVnd() : tier.priceUsdCents();
+            } catch (RuntimeException ignored) {
+                // legacy/invalid tier text: no add-on amount can be derived
+            }
+        }
+        if (flexibleAddonCodes != null && !flexibleAddonCodes.isBlank()) {
+            for (String raw : flexibleAddonCodes.split(",")) {
+                for (FlexibleAddonCode code : FlexibleAddonCode.values()) {
+                    if (code != FlexibleAddonCode.TALENT_NETWORK && code.name().equalsIgnoreCase(raw.trim())) {
+                        perMonth += vnd ? code.monthlyPriceVnd() : code.monthlyPriceUsdCents();
+                    }
+                }
+            }
+        }
+        return Math.multiplyExact(perMonth, (long) Math.max(months, 1));
     }
 
     /**

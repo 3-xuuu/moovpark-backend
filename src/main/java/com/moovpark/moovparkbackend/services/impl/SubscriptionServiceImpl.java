@@ -580,8 +580,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      *    để PaymentService chủ động kiểm soát transaction. Sau khi FE migrate
      *    xong, 2 method cũ sẽ bị xóa.
      */
+    // noRollbackFor: this method only reads. When the dunning job calls it inside its own transaction and swallows the
+    // failure of ONE tenant, the default rollback rule marked that outer transaction rollback-only, so the whole daily run
+    // (reminder stages, demotions) was rolled back with UnexpectedRollbackException (code review 25/11, reproduced in
+    // SubscriptionDunningIT). Callers still receive the exception.
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = RuntimeException.class)
     public CheckoutPreparation prepareUpgradeCheckout(Partner partner, String planName,
                                                        BillingPeriod billingPeriod,
                                                        Integer centerCount,
@@ -652,8 +656,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         stampDiscount(invoice, discount);
         invoice.setProrationCredit(credit > 0 ? -credit : null);
         // TC-F-04: a renewal of the current paid plan becomes overdue when the paid period ends.
+        // The renewal of a SCHEDULED downgrade (lower plan, billed once the paid period has ended) is overdue from the same date,
+        // otherwise dunning would not remind about it and the job would create a new one on every run.
+        boolean renewsScheduledDowngrade = partner.getScheduledPlanName() != null && partner.getSubscriptionExpiry() != null
+                && !partner.getSubscriptionExpiry().isAfter(LocalDateTime.now())
+                && resolved.plan().getDisplayName().equalsIgnoreCase(partner.getScheduledPlanName());
         if (partner.getSubscriptionExpiry() != null && !partner.isTrialPlan()
-                && resolved.plan().getDisplayName().equalsIgnoreCase(partner.getPlanName())) {
+                && (resolved.plan().getDisplayName().equalsIgnoreCase(partner.getPlanName()) || renewsScheduledDowngrade)) {
             invoice.setDueDate(partner.getSubscriptionExpiry());
         }
         invoice.setAiAddonTier(bundledAiTier != null ? bundledAiTier.name() : null);
@@ -707,8 +716,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     int months = prev.getBillingPeriod() != null ? prev.getBillingPeriod().getMonths() : 1;
                     long periodDays = PlanChangePolicy.wholeDays(expiry.minusMonths(months), expiry);
                     long unusedDays = PlanChangePolicy.wholeDays(now, expiry);
-                    return PlanChangePolicy.upgradeCredit(
-                            prev.getTotalAmount().longValueExact(), unusedDays, periodDays, newPlanPrice);
+                    // Credit the PLAN part of what was paid, not bundled add-ons (those are not refundable as plan time).
+                    long addons = PlanChangePolicy.bundledAddonsTotal(prev.getAiAddonTier(), prev.getFlexibleAddonCodes(),
+                            months, "VND".equalsIgnoreCase(prev.getCurrency()));
+                    long planPaid = Math.max(0, prev.getTotalAmount().longValueExact() - addons);
+                    return PlanChangePolicy.upgradeCredit(planPaid, unusedDays, periodDays, newPlanPrice);
                 })
                 .orElse(0L);
     }
@@ -1457,9 +1469,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
         // TC-F-04: renewing the CURRENT plan is allowed once its paid period has ended (dunning grace window);
         // before that the plan is still running, so "buy the same plan again" stays rejected.
-        boolean renewalOfExpiredPlan = targetPlan == currentPlan && partner.getSubscriptionExpiry() != null
+        boolean periodEnded = partner.getSubscriptionExpiry() != null
                 && !partner.getSubscriptionExpiry().isAfter(LocalDateTime.now());
-        if (targetPlan.ordinal() <= currentPlan.ordinal() && !renewalOfExpiredPlan) {
+        boolean renewalOfExpiredPlan = targetPlan == currentPlan && periodEnded;
+        // A scheduled downgrade is applied by paying the renewal of the LOWER plan once the paid period has ended; before that
+        // the lower plan is still rejected here (use POST /api/subscription/downgrade to schedule it).
+        boolean scheduledDowngradeRenewal = periodEnded && partner.getScheduledPlanName() != null
+                && PlanChangePolicy.parseTargetPlan(partner.getScheduledPlanName()).filter(p -> p == targetPlan).isPresent();
+        if (targetPlan.ordinal() <= currentPlan.ordinal() && !renewalOfExpiredPlan && !scheduledDowngradeRenewal) {
             throw new BusinessException("Khong the downgrade hoac chon goi hien tai (downgrade: POST /api/subscription/downgrade, hieu luc cuoi ky). Goi hien tai: " + currentPlan.getDisplayName());
         }
 

@@ -82,24 +82,35 @@ public class SubscriptionDunningService {
         for (Partner center : partners.findExpiredCenters(now)) {
             if (center.isTrialPlan() || center.getSubscriptionExpiry() == null
                     || center.getSubscriptionExpiry().isBefore(now.minusDays(demoteAfterDays + 1L))) continue;
-            if (invoices.existsRenewalInGrace(center.getId(), center.getPlanName(),
+            // A scheduled downgrade is applied by renewing onto the LOWER plan (code review 25/11: scheduleDowngrade() only wrote
+            // scheduledPlanName and nothing ever read it, so the tenant was demoted to Trial or renewed on the old plan).
+            // The tenant keeps its current plan until that renewal is paid (applyPaidInvoice switches the plan and clears the
+            // schedule); unpaid past the grace window it falls to Trial like any other lapsed plan.
+            String renewalPlan = renewalPlanOf(center);
+            if (invoices.existsRenewalInGrace(center.getId(), renewalPlan,
                     now.minusDays(demoteAfterDays + 1L))) continue; // an open renewal already exists
             try {
                 BillingPeriod period = invoices
                         .findFirstByPartnerIdAndPaymentStatusAndPurchaseTypeOrderByPaymentDateDesc(center.getId(), "PAID", "UPGRADE")
                         .map(InvoiceSubscription::getBillingPeriod).orElse(BillingPeriod.MONTHLY);
                 String orderId = "SUB" + String.format("%06d", center.getId()) + java.util.UUID.randomUUID().toString().substring(0, 8);
-                var prep = subscriptionService.prepareUpgradeCheckout(center, center.getPlanName(), period,
+                var prep = subscriptionService.prepareUpgradeCheckout(center, renewalPlan, period,
                         center.getPartnerQuota(), null, null, null, null, false, null, orderId);
                 invoices.save(prep.invoice());
                 created++;
                 log.info("Dunning: renewal invoice {} generated for partner {} ({}), due {}", orderId, center.getId(),
-                        center.getPlanName(), center.getSubscriptionExpiry());
+                        renewalPlan, center.getSubscriptionExpiry());
             } catch (RuntimeException e) {
                 log.warn("Dunning: could not generate renewal invoice for partner {}: {}", center.getId(), e.getMessage());
             }
         }
         return created;
+    }
+
+    /** Plan the next renewal is billed for: the scheduled downgrade target when there is one, else the current plan. */
+    static String renewalPlanOf(Partner center) {
+        String scheduled = center.getScheduledPlanName();
+        return scheduled != null && !scheduled.isBlank() ? scheduled : center.getPlanName();
     }
 
     @Transactional
@@ -113,7 +124,8 @@ public class SubscriptionDunningService {
         for (InvoiceSubscription inv : invoices.findOpenOverdueRenewals(now.minusDays(Math.min(first, demoteAfterDays)))) {
             if (!seenPartners.add(inv.getPartnerId())) continue; // oldest open invoice leads
             Partner partner = partners.findById(inv.getPartnerId()).orElse(null);
-            if (partner == null || partner.isTrialPlan() || !sameText(partner.getPlanName(), inv.getPlanName())) continue;
+            if (partner == null || partner.isTrialPlan() || !sameText(renewalPlanOf(partner), inv.getPlanName())
+                    && !sameText(partner.getPlanName(), inv.getPlanName())) continue;
             if (partner.getSubscriptionExpiry() != null && partner.getSubscriptionExpiry().isAfter(now)) {
                 // Renewed by other means (admin extension, other order): nothing is overdue any more.
                 invoices.closeOpenDunning(partner.getId(), now);

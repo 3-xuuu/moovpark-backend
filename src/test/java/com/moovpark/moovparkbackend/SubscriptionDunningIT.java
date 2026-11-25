@@ -146,6 +146,78 @@ class SubscriptionDunningIT {
     }
 
     @Test
+    @DisplayName("Hạ gói có lịch: hoá đơn gia hạn lập cho gói THẤP hơn, trả tiền thì đổi gói và xoá lịch (code review 25/11)")
+    void scheduledDowngrade_isAppliedByTheRenewalInvoice() {
+        jdbc.update("INSERT INTO subscription_plans (id,created_at,updated_at,code,display_name,features,is_active,is_purchasable,min_partners,sort_order) VALUES "
+                + "(2,now(),now(),'PROFESSIONAL','Professional','[]',true,true,1,1) ON CONFLICT DO NOTHING");
+        jdbc.update("INSERT INTO plan_pricing (id,base_price_sgd_cents,base_price_vnd,discount_percent,extra_partner_price_sgd_cents,extra_partner_price_vnd,plan_id,"
+                + "student_block_price_sgd_cents,student_block_price_vnd,valid_from,yearly_discount_percent,base_price_eur_cents,extra_partner_price_eur_cents,"
+                + "student_block_price_eur_cents,created_at) VALUES (2,11900,3000000,0,5000,1000000,2,2000,500000,now()-interval '1 day',10,10900,4500,1800,now()) ON CONFLICT DO NOTHING");
+        LocalDateTime expiry = LocalDateTime.now().minusHours(12).withNano(0);
+        int partner = jdbc.queryForObject("INSERT INTO partners (name, partner_type, is_verified, operated_by, plan_name, scheduled_plan_name, is_trial, subscription_expiry, country, partner_quota) "
+                + "VALUES ('Downgrade Tenant', 'CENTER', false, 'ROOT', 'Professional Plus', 'Professional', false, ?, 'VN', 1) RETURNING id", Integer.class, expiry);
+
+        assertThat(dunning.generateRenewalInvoices(LocalDateTime.now())).isGreaterThanOrEqualTo(1);
+        // the renewal is billed for the scheduled LOWER plan, not for the plan being left
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invoice_subscriptions WHERE partner_id = ? AND purchase_type = 'UPGRADE' AND payment_status = 'PENDING' AND plan_name = 'Professional'",
+                Integer.class, partner)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invoice_subscriptions WHERE partner_id = ? AND plan_name = 'Professional Plus'", Integer.class, partner)).isZero();
+        // still on the old plan until the renewal is paid, and the second run adds no duplicate
+        assertThat(plan(partner)).isEqualTo("Professional Plus");
+        dunning.generateRenewalInvoices(LocalDateTime.now());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invoice_subscriptions WHERE partner_id = ?", Integer.class, partner)).isEqualTo(1);
+
+        // overdue reminders are sent for that invoice even though its plan differs from the current one
+        jdbc.update("UPDATE invoice_subscriptions SET email = 'downgrade-owner@x.test' WHERE partner_id = ?", partner);
+        LocalDateTime due = jdbc.queryForObject("SELECT due_date FROM invoice_subscriptions WHERE partner_id = ?", LocalDateTime.class, partner);
+        dunning.run(due.plusDays(1)); // the run is global (other tenants of this shared test DB may be processed too): assert on this tenant only
+        verify(email, times(1)).sendEmail(eq("downgrade-owner@x.test"), anyString(), anyString());
+
+        // paying it switches the plan and clears the schedule
+        String order = jdbc.queryForObject("SELECT order_id FROM invoice_subscriptions WHERE partner_id = ?", String.class, partner);
+        subscriptions.applyPaidInvoice(order, "TXN-DOWNGRADE");
+        assertThat(plan(partner)).isEqualTo("Professional");
+        assertThat(jdbc.queryForObject("SELECT scheduled_plan_name IS NULL FROM partners WHERE id = ?", Boolean.class, partner)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Hạ gói có lịch nhưng không trả hoá đơn gia hạn: hết thời gian ân hạn thì về Trial và xoá lịch")
+    void scheduledDowngrade_unpaidFallsToTrial() {
+        LocalDateTime due = LocalDateTime.now().minusDays(30).withNano(0);
+        int partner = jdbc.queryForObject("INSERT INTO partners (name, partner_type, is_verified, operated_by, plan_name, scheduled_plan_name, is_trial, subscription_expiry, source_lang) "
+                + "VALUES ('Unpaid Downgrade Tenant', 'CENTER', false, 'ROOT', 'Professional Plus', 'Professional', false, ?, 'en') RETURNING id", Integer.class, due);
+        insertInvoice(partner, "Professional", "FAILED", due, "unpaid-owner@x.test");
+
+        dunning.run(due.plusDays(8)); // the due reminder goes first (the downgrade follows on the next run)
+        assertThat(plan(partner)).isEqualTo("Professional Plus");
+        dunning.run(due.plusDays(9));
+        assertThat(plan(partner)).isEqualTo("Trial");
+        assertThat(jdbc.queryForObject("SELECT scheduled_plan_name IS NULL FROM partners WHERE id = ?", Boolean.class, partner)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Một tenant làm prepareUpgradeCheckout ném lỗi không được làm rollback cả lượt sinh hoá đơn gia hạn (code review 25/11)")
+    void renewalInvoiceGeneration_survivesOneTenantFailing() {
+        jdbc.update("INSERT INTO subscription_plans (id,created_at,updated_at,code,display_name,features,is_active,is_purchasable,min_partners,sort_order) VALUES "
+                + "(2,now(),now(),'PROFESSIONAL','Professional','[]',true,true,1,1) ON CONFLICT DO NOTHING");
+        jdbc.update("INSERT INTO plan_pricing (id,base_price_sgd_cents,base_price_vnd,discount_percent,extra_partner_price_sgd_cents,extra_partner_price_vnd,plan_id,"
+                + "student_block_price_sgd_cents,student_block_price_vnd,valid_from,yearly_discount_percent,base_price_eur_cents,extra_partner_price_eur_cents,"
+                + "student_block_price_eur_cents,created_at) VALUES (2,11900,3000000,0,5000,1000000,2,2000,500000,now()-interval '1 day',10,10900,4500,1800,now()) ON CONFLICT DO NOTHING");
+        LocalDateTime expiry = LocalDateTime.now().minusHours(3).withNano(0);
+        // 'Professional Plus' has no plan/pricing row in this test database -> prepareUpgradeCheckout throws for this tenant
+        int broken = jdbc.queryForObject("INSERT INTO partners (name, partner_type, is_verified, operated_by, plan_name, is_trial, subscription_expiry, country, partner_quota) "
+                + "VALUES ('Failing Renewal Tenant', 'CENTER', false, 'ROOT', 'Professional Plus', false, ?, 'VN', 1) RETURNING id", Integer.class, expiry);
+        int healthy = jdbc.queryForObject("INSERT INTO partners (name, partner_type, is_verified, operated_by, plan_name, is_trial, subscription_expiry, country, partner_quota) "
+                + "VALUES ('Healthy Renewal Tenant', 'CENTER', false, 'ROOT', 'Professional', false, ?, 'VN', 1) RETURNING id", Integer.class, expiry);
+
+        // must not throw UnexpectedRollbackException at commit, and the healthy tenant keeps its invoice
+        dunning.generateRenewalInvoices(LocalDateTime.now());
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invoice_subscriptions WHERE partner_id = ?", Integer.class, healthy)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invoice_subscriptions WHERE partner_id = ?", Integer.class, broken)).isZero();
+    }
+
+    @Test
     @DisplayName("Job chạy trễ nhiều ngày: gửi mail mốc cao nhất trước, hạ gói ở lần chạy kế tiếp (mail ngày 7 không bị nuốt)")
     void lateFirstRunSendsFinalReminderBeforeDowngrade() {
         LocalDateTime due = LocalDateTime.now().minusDays(20).withNano(0);

@@ -81,4 +81,29 @@ class PlanChangePolicyTest {
         assertThat(PlanChangePolicy.parseTargetPlan("Trial")).contains(PlanType.TRIAL);
         assertThat(PlanChangePolicy.parseTargetPlan(" professional ")).contains(PlanType.PROFESSIONAL);
     }
+
+    @Test
+    void bundledAddonsTotal_sumsAiTierAndFlexibleAddonsPerMonth() {
+        // 12-month order: AI_GROWTH 1,000,000/month + website add-on 750,000/month
+        assertThat(PlanChangePolicy.bundledAddonsTotal("AI_GROWTH", "WEBSITE_CUSTOM_DOMAIN", 12, true)).isEqualTo(12 * (1_000_000L + 750_000L));
+        assertThat(PlanChangePolicy.bundledAddonsTotal("AI_STARTER", null, 1, true)).isEqualTo(750_000L);
+        assertThat(PlanChangePolicy.bundledAddonsTotal("AI_STARTER", "", 3, false)).isEqualTo(3 * 2_900L);
+    }
+
+    @Test
+    void bundledAddonsTotal_ignoresTalentNetworkUnknownAndBlankValues() {
+        assertThat(PlanChangePolicy.bundledAddonsTotal(null, "TALENT_NETWORK", 12, true)).isZero(); // free for 12 months, never in the total
+        assertThat(PlanChangePolicy.bundledAddonsTotal("not-a-tier", "nope,,", 6, true)).isZero();
+        assertThat(PlanChangePolicy.bundledAddonsTotal(null, null, 0, true)).isZero();
+    }
+
+    @Test
+    void creditBasedOnPlanPartIsSmallerThanCreditOnTheWholeOrder() {
+        long total = 3_000_000L + 1_000_000L;                    // plan + AI add-on, 1-month order
+        long addons = PlanChangePolicy.bundledAddonsTotal("AI_GROWTH", null, 1, true);
+        long onWhole = PlanChangePolicy.upgradeCredit(total, 15, 30, 10_000_000L);
+        long onPlanOnly = PlanChangePolicy.upgradeCredit(total - addons, 15, 30, 10_000_000L);
+        assertThat(onWhole).isEqualTo(2_000_000L);
+        assertThat(onPlanOnly).isEqualTo(1_500_000L);
+    }
 }
