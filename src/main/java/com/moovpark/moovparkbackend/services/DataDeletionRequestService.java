@@ -42,10 +42,13 @@ public interface DataDeletionRequestService {
      * transaction. Xem WHY giữ lại dữ liệu tài chính ở
      * {@link com.moovpark.moovparkbackend.services.impl.DataDeletionRequestServiceImpl#approveAndAnonymize}.
      *
+     * @param acknowledgeOpenCharges mặc định false: còn khoản thu DUE thì từ chối (errorCode OPEN_CHARGES_REQUIRE_CONFIRMATION,
+     *                               kèm openCharges[currencyCode,count,total]); true = admin đã xác nhận bỏ qua
      * @throws com.moovpark.moovparkbackend.exceptions.ForbiddenException request không thuộc tenant caller
      * @throws com.moovpark.moovparkbackend.exceptions.BusinessException request không còn ở trạng thái PENDING
      */
-    DataDeletionRequest approveAndAnonymize(Integer requestId, Integer callerRootTenantId, Integer adminUserId, String note);
+    DataDeletionRequest approveAndAnonymize(Integer requestId, Integer callerRootTenantId, Integer adminUserId, String note,
+                                         boolean acknowledgeOpenCharges);
 
     /** Từ chối — request quay lại phụ huynh nguyên trạng, không đụng dữ liệu học sinh. */
     DataDeletionRequest reject(Integer requestId, Integer callerRootTenantId, Integer adminUserId, String note);

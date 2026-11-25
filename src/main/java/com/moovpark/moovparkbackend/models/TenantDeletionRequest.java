@@ -45,4 +45,14 @@ public class TenantDeletionRequest {
 
     @Column(name = "resolution_note", columnDefinition = "TEXT")
     private String resolutionNote;
+
+    /** TC-M-18: set once the hard-purge job has removed the tenant's data (null = still inside the retention window). */
+    @Column(name = "purged_at")
+    private LocalDateTime purgedAt;
+
+    @Column(name = "purge_summary", columnDefinition = "TEXT")
+    private String purgeSummary;
+
+    @Column(name = "purge_error", columnDefinition = "TEXT")
+    private String purgeError;
 }

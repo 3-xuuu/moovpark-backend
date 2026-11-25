@@ -57,7 +57,7 @@ public class PartnerDataDeletionRequestController {
                 items, safePage, safeSize, pageResult.getTotalElements(), pageResult.getTotalPages()));
     }
 
-    @Operation(summary = "Duyệt — ẩn danh hoá học sinh NGAY, không thể hoàn tác")
+    @Operation(summary = "Duyệt — ẩn danh hoá học sinh NGAY, không thể hoàn tác; còn khoản thu DUE thì 400 OPEN_CHARGES_REQUIRE_CONFIRMATION trừ khi acknowledgeOpenCharges=true")
     @PostMapping("/{id}/approve")
     public ResponseEntity<Item> approve(
             @AuthenticationPrincipal User user,
@@ -66,7 +66,8 @@ public class PartnerDataDeletionRequestController {
     ) {
         Integer rootTenantId = rootTenantOf(user);
         String note = body != null ? body.note() : null;
-        DataDeletionRequest resolved = requestService.approveAndAnonymize(id, rootTenantId, user.getId(), note);
+        boolean acknowledge = body != null && Boolean.TRUE.equals(body.acknowledgeOpenCharges());
+        DataDeletionRequest resolved = requestService.approveAndAnonymize(id, rootTenantId, user.getId(), note, acknowledge);
         return ResponseEntity.ok(toItem(resolved));
     }
 

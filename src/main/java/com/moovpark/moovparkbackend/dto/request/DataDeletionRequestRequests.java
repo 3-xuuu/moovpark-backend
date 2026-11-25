@@ -10,6 +10,8 @@ public class DataDeletionRequestRequests {
     ) {}
 
     public record ResolveRequest(
-            String note
+            String note,
+            /** true = admin đã thấy cảnh báo còn nợ (DUE) và vẫn muốn ẩn danh hoá học sinh. */
+            Boolean acknowledgeOpenCharges
     ) {}
 }

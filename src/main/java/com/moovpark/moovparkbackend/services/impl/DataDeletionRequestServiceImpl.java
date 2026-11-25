@@ -21,7 +21,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +34,7 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
     private final DataDeletionRequestRepository requestRepository;
     private final ParentRepository parentRepository;
     private final StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.TuitionChargeRepository tuitionChargeRepository;
     /** B7 (plan AI_SERVICE): xoá luôn lịch sử chat Moov AI của phụ huynh (customer_id = parent.id). */
     private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
     private final com.moovpark.moovparkbackend.services.FileService fileService;
@@ -115,8 +119,12 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
 
     @Override
     @Transactional
-    public DataDeletionRequest approveAndAnonymize(Integer requestId, Integer callerRootTenantId, Integer adminUserId, String note) {
+    public DataDeletionRequest approveAndAnonymize(Integer requestId, Integer callerRootTenantId, Integer adminUserId, String note,
+                                                  boolean acknowledgeOpenCharges) {
         DataDeletionRequest request = loadOwnedPendingRequest(requestId, callerRootTenantId);
+        if (!acknowledgeOpenCharges) {
+            rejectIfOpenCharges(request.getStudentId());
+        }
 
         // WHY chỉ xoá fullName/cccd/mô tả, GIỮ dateOfBirth/gender/enrollment/hoá đơn?
         // -> PRD yêu cầu xoá "dữ liệu cá nhân/hình ảnh" — tên và CCCD là định
@@ -125,9 +133,8 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         //    nguyên FK (studentId) vì luật kế toán bắt buộc lưu chứng từ tài
         //    chính — chúng tự động hiện "Học viên đã xoá #<id>" khi join tới
         //    Student vì fullName đã bị ghi đè ở đây, không cần sửa nơi khác.
-        // GIỚI HẠN CHƯA XỬ LÝ: PDF report/certificate/hoá đơn ĐÃ XUẤT trước đó
-        //    vẫn còn tên cũ trong file tĩnh — không thể sửa ngược, chỉ chặn từ
-        //    lúc này trở đi. Ảnh học sinh trong tin nhắn chat/đính kèm cũng
+        // PDF report ĐÃ XUẤT và ảnh người đón bị xoá file (TC-I-14);
+        //    PDF hoá đơn/chứng chỉ giữ theo nghĩa vụ lưu chứng từ. Ảnh học sinh trong tin nhắn chat/đính kèm cũng
         //    KHÔNG bị xoá ở bước này (nằm ngoài phạm vi entity Student).
         Student student = studentRepository.findById(request.getStudentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + request.getStudentId()));
@@ -167,6 +174,28 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         return requestRepository.save(request);
     }
 
+    /** TC-C-17: còn khoản thu DUE thì không ẩn danh hoá trừ khi admin xác nhận; trả danh sách nợ để UI cảnh báo. */
+    private void rejectIfOpenCharges(Integer studentId) {
+        List<Object[]> rows = tuitionChargeRepository.summarizeDueByStudent(studentId);
+        if (rows == null || rows.isEmpty()) return;
+        List<Map<String, Object>> openCharges = new ArrayList<>();
+        long count = 0;
+        for (Object[] r : rows) {
+            long n = ((Number) r[1]).longValue();
+            count += n;
+            // Map.of rejects null values and a legacy DUE charge may have no currency_code, which turned the warning into a
+            // 500 (code review 25/11). LinkedHashMap keeps the null and the SUM may come back as any Number type.
+            Map<String, Object> line = new java.util.LinkedHashMap<>();
+            line.put("currencyCode", r[0]);
+            line.put("count", n);
+            line.put("total", r[2] == null ? BigDecimal.ZERO : new BigDecimal(r[2].toString()));
+            openCharges.add(line);
+        }
+        throw new BusinessException("OPEN_CHARGES_REQUIRE_CONFIRMATION",
+                "Student has " + count + " open (DUE) tuition charge(s). Resend with acknowledgeOpenCharges=true to anonymise anyway.",
+                Map.of("openChargeCount", count, "openCharges", openCharges));
+    }
+
     private DataDeletionRequest loadOwnedPendingRequest(Integer requestId, Integer callerRootTenantId) {
         DataDeletionRequest request = requestRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Data deletion request not found: " + requestId));
@@ -180,6 +209,18 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         return request;
     }
 
+    private void deleteStoredFiles(String selectSql, Integer studentId) {
+        @SuppressWarnings("unchecked")
+        List<String> urls = entityManager.createNativeQuery(selectSql).setParameter("id", studentId).getResultList();
+        for (String url : urls) {
+            try {
+                fileService.deleteFile(url);
+            } catch (Exception ex) {
+                log.warn("Could not delete stored file of student {}: {}", studentId, ex.getMessage());
+            }
+        }
+    }
+
     /**
      * A13-03 / C9 — bản đồ xoá theo loại dữ liệu của MỘT học viên (ngoài tên/CCCD/mô tả và dữ liệu AI ở trên):
      * <ul>
@@ -190,18 +231,13 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
      * GIỮ vì có nghĩa vụ lưu: chứng từ kế toán (hoá đơn, phiếu thu), sổ buổi học, điểm danh dạng trạng thái, sổ đồng ý. CHƯA xử lý:
      * học bạ đã ký/phát hành (bản bất biến có mã băm — cần quyết định pháp lý về lưu hồ sơ học tập), tin nhắn và ảnh chat, bài nộp.
      */
-    private void purgeLearningRecords(Integer studentId) {
-        @SuppressWarnings("unchecked")
-        List<String> attachments = entityManager.createNativeQuery(
-                        "SELECT attachment_url FROM leave_requests WHERE student_id = :id AND attachment_url IS NOT NULL")
-                .setParameter("id", studentId).getResultList();
-        for (String url : attachments) {
-            try {
-                fileService.deleteFile(url);
-            } catch (Exception ex) {
-                log.warn("Could not delete leave attachment of student {}: {}", studentId, ex.getMessage());
-            }
-        }
+    void purgeLearningRecords(Integer studentId) {
+        // TC-I-14: exported report PDFs and pickup-person photos are files outside the DB; remove the file, then the reference.
+        deleteStoredFiles("SELECT attachment_url FROM leave_requests WHERE student_id = :id AND attachment_url IS NOT NULL", studentId);
+        deleteStoredFiles("SELECT file_url FROM reports WHERE student_id = :id AND file_url IS NOT NULL", studentId);
+        deleteStoredFiles("SELECT photo_url FROM student_pickup_persons WHERE student_id = :id AND photo_url IS NOT NULL", studentId);
+        entityManager.createNativeQuery("UPDATE reports SET file_url = NULL WHERE student_id = :id")
+                .setParameter("id", studentId).executeUpdate();
         int attendance = entityManager.createNativeQuery(
                         "UPDATE attendances SET note = NULL, teacher_comment = NULL WHERE student_id = :id")
                 .setParameter("id", studentId).executeUpdate();

@@ -241,7 +241,9 @@ public class TenantServiceImpl implements TenantService {
                 localizedIntro,
                 partner.getAvatarUrl(),
                 partner.getCoverUrl(),
-                partner.getEmail(),
+                // KHÔNG lộ email: partners.email trùng username đăng nhập của chủ tenant.
+                // Giữ field (null) để FE cũ không vỡ; liên hệ công khai đi qua phone/theme.
+                null,
                 partner.getPhone(),
                 partner.getAddress(),
                 theme,
@@ -1078,7 +1080,7 @@ public class TenantServiceImpl implements TenantService {
                         .map(Staff::getPartnerId)
                         .orElse(null));
         if (!partnerId.equals(callerPartnerId)) {
-            throw new BusinessException("Khong co quyen quan ly noi dung cua tenant khac.");
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException("Khong co quyen quan ly noi dung cua tenant khac.");
         }
     }
 
@@ -1107,7 +1109,7 @@ public class TenantServiceImpl implements TenantService {
                         .map(Staff::getPartnerId)
                         .orElse(null));
         if (!partnerId.equals(callerPartnerId)) {
-            throw new BusinessException("Khong co quyen quan ly noi dung cua tenant khac.");
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException("Khong co quyen quan ly noi dung cua tenant khac.");
         }
     }
 
@@ -1541,7 +1543,7 @@ public class TenantServiceImpl implements TenantService {
                             LocalizationHelper.pick(child.getIntroductionI18n(), child.getIntroduction(),
                                     targetLang, childSourceLang),
                             child.getAvatarUrl(), child.getCoverUrl(),
-                            child.getAddress(), child.getPhone(), child.getEmail(),
+                            child.getAddress(), child.getPhone(), null /* email = username đăng nhập, không public */,
                             courseCounts.getOrDefault(child.getId(), 0L).intValue(),
                             teacherCounts.getOrDefault(child.getId(), 0L).intValue(),
                             programBriefs,

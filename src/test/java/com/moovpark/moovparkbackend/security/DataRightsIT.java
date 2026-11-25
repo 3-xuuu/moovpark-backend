@@ -88,7 +88,7 @@ class DataRightsIT extends RoleAuditTestSupport {
                 s.student.getId());
         var request = deletions.submit(s.parentUser.getId(), s.student.getId(), "delete");
 
-        deletions.approveAndAnonymize(request.getId(), s.root.getId(), s.owner.getId(), "ok");
+        deletions.approveAndAnonymize(request.getId(), s.root.getId(), s.owner.getId(), "ok", false);
 
         assertThat(jdbc().queryForObject("SELECT note FROM attendances WHERE student_id = ?", String.class, s.student.getId())).isNull();
         assertThat(jdbc().queryForObject("SELECT status FROM attendances WHERE student_id = ?", String.class, s.student.getId()))
