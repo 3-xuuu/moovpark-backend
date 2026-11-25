@@ -304,8 +304,8 @@ public class PartnerServiceImpl implements PartnerService {
                 .build();
         partnerRepository.save(partner);
 
-        emailService.sendNewAccountEmail(request.email(), request.email(),
-                "Password sent via email", "Partner");
+        // Email mật khẩu tạm đã được createUser() gửi đúng 1 lần ở trên (TC-BUG-4: trước đây ở đây gửi thêm
+        // một thư thứ hai -> 2 thư trong vài ms, khách nhầm lẫn). Không gửi lại.
 
         log.info("Sub-partner created: {} under parent #{}", request.email(), parentPartnerId);
         return new SubPartnerCreated(partner.getId(), partner.getName(), partner.getEmail());

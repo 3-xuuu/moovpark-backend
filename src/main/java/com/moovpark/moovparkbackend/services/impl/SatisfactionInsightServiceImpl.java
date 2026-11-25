@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.So
 import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.ClassMetric;
 import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.FeedbackExample;
 import com.moovpark.moovparkbackend.dto.response.SatisfactionInsightResponses.MonthlySummary;
+import com.moovpark.moovparkbackend.exceptions.AiServiceException;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -183,7 +184,7 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
         Set<String> allowedIds = examples.stream().map(item -> String.valueOf(item.get("id"))).collect(Collectors.toSet());
         if (new HashSet<>(representativeIds).size() != representativeIds.size()
                 || representativeIds.stream().anyMatch(id -> !allowedIds.contains(id))) {
-            throw new BusinessException("AI satisfaction summary returned invalid representative feedback IDs.");
+            throw AiServiceException.providerFailed("AI satisfaction summary returned invalid representative feedback IDs.");
         }
         SatisfactionMonthlySummary saved = monthlySummaryRepository.saveAndFlush(SatisfactionMonthlySummary.builder()
                 .rootTenantId(rootTenantId).branchId(branchId).summaryMonth(first)
@@ -224,12 +225,12 @@ public class SatisfactionInsightServiceImpl implements SatisfactionInsightServic
     private MonthlySummary response(SatisfactionMonthlySummary item) { return new MonthlySummary(item.getId(), item.getSummaryMonth(), item.getTopPraises(), item.getRecurringIssues(), item.getRepresentativeSourceIds(), item.getModel()); }
     private List<String> strings(com.fasterxml.jackson.databind.JsonNode node, String field, int minimum, int maximum) {
         if (!node.isArray() || node.size() < minimum || node.size() > maximum) {
-            throw new BusinessException("AI satisfaction summary returned invalid " + field + ".");
+            throw AiServiceException.providerFailed("AI satisfaction summary returned invalid " + field + ".");
         }
         List<String> values = new ArrayList<>();
         node.forEach(value -> {
             if (!value.isTextual() || value.asText().isBlank()) {
-                throw new BusinessException("AI satisfaction summary returned invalid " + field + ".");
+                throw AiServiceException.providerFailed("AI satisfaction summary returned invalid " + field + ".");
             }
             values.add(value.asText().trim());
         });

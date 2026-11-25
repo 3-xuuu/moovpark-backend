@@ -73,7 +73,7 @@ class AiChildDataPrivacyIT extends RoleAuditTestSupport {
                 "[{\"studentId\":" + child.getId() + ",\"studentName\":\"x\",\"note\":\"Focused\"}]");
 
         var request = dataDeletionRequestService.submit(parentUser.getId(), child.getId(), "Delete my child's data");
-        dataDeletionRequestService.approveAndAnonymize(request.getId(), root.getId(), ownerUserOf(root).getId(), "ok");
+        dataDeletionRequestService.approveAndAnonymize(request.getId(), root.getId(), ownerUserOf(root).getId(), "ok", false);
 
         assertThat(growthProfileRepository.findAll()).extracting(StudentGrowthProfile::getStudentId)
                 .doesNotContain(child.getId()).contains(sibling.getId());

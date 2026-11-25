@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.moovpark.moovparkbackend.exceptions.AiServiceException;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +12,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,7 +31,7 @@ import java.util.concurrent.CompletableFuture;
  *     partnerId = root rồi gọi ai-service bằng service-key → không chia sẻ JWT secret,
  *     không IDOR (client không tự chọn partnerId).
  *
- * Mọi lỗi mạng → BusinessException 503 kèm message ngắn (FE hiện toast), không nuốt im.
+ * Lỗi mạng → AiServiceException 503, lỗi provider → 502, hết credit → 402, kèm message ngắn (FE hiện toast), không nuốt im.
  */
 @Slf4j
 @Service
@@ -75,15 +77,23 @@ public class AiServiceClient {
             return auth(spec)
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (req, res) -> {
-                        if (res.getStatusCode().value() == 402) {
-                            throw new BusinessException("AI_CREDITS_EXHAUSTED", "AI credits are insufficient.");
+                        int code = res.getStatusCode().value();
+                        if (code == 402) throw AiServiceException.creditsExhausted();
+                        // 5xx / 429 = provider or ai-service failure → 502; other 4xx stay a plain 400 (bad request, 404 on delete).
+                        if (code >= 500 || code == 429) {
+                            log.warn("AI service {} failed: {}", what, res.getStatusCode());
+                            throw AiServiceException.providerFailed("AI service " + what + " failed: " + res.getStatusCode());
                         }
                         throw new BusinessException("AI service " + what + " failed: " + res.getStatusCode());
                     })
                     .body(JsonNode.class);
-        } catch (RestClientException e) {
+        } catch (ResourceAccessException e) {
             log.warn("AI service {} unreachable: {}", what, e.getMessage());
-            throw new BusinessException("AI service unavailable. Please try again later.");
+            throw AiServiceException.unavailable();
+        } catch (RestClientException e) {
+            // Unreadable / non-JSON body from ai-service: it answered, but with unusable output.
+            log.warn("AI service {} returned unusable response: {}", what, e.getMessage());
+            throw AiServiceException.providerFailed("AI service " + what + " returned an invalid response.");
         }
     }
 

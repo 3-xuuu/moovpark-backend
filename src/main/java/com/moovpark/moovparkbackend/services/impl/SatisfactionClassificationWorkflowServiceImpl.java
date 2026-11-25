@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.moovpark.moovparkbackend.exceptions.AiServiceException;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -308,7 +309,7 @@ public class SatisfactionClassificationWorkflowServiceImpl implements Satisfacti
 
     private String requiredText(JsonNode node) {
         String value = textOrNull(node);
-        if (value == null) throw new BusinessException("AI satisfaction response is missing summary.");
+        if (value == null) throw AiServiceException.providerFailed("AI satisfaction response is missing summary.");
         return value;
     }
 

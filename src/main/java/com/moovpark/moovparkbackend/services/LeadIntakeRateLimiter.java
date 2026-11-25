@@ -47,6 +47,9 @@ public class LeadIntakeRateLimiter {
      */
     private static final int MAX_TUTOR_BROWSE_PER_WINDOW = 120;
 
+    /** Affiliate link clicks per IP per window: wide (a school NAT shares one IP) but stops click-count inflation. */
+    private static final int MAX_AFFILIATE_CLICKS_PER_WINDOW = 60;
+
     private static final Duration WINDOW = Duration.ofMinutes(10);
     private static final Duration TENANT_WINDOW = Duration.ofHours(1);
 
@@ -96,6 +99,12 @@ public class LeadIntakeRateLimiter {
         return tryAcquireIpWide(clientIp, endpoint)
                 && tryAcquire(endpoint, "public|" + endpoint + "|" + clientIp, MAX_FORM_PER_WINDOW, WINDOW,
                         () -> log.warn("Public intake rate limit hit: endpoint={}", endpoint));
+    }
+
+    /** Public affiliate click tracking, per IP only (vanity metric, not an intake form). */
+    public boolean tryAcquireAffiliateClick(String clientIp) {
+        return tryAcquire("affiliate_click", "affclick|" + clientIp, MAX_AFFILIATE_CLICKS_PER_WINDOW, WINDOW,
+                () -> log.warn("Affiliate click rate limit hit"));
     }
 
     /** @param step "request" (gửi mã) hoặc "verify" (nhập mã) */

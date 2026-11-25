@@ -186,12 +186,59 @@ public class NotificationServiceImpl implements NotificationService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    action.run();
+                    // afterCommit chạy khi connection của transaction gốc CHƯA được trả về
+                    // pool (Spring chỉ release sau afterCompletion). Chạy action ngay tại đây
+                    // thì các action cần transaction mới (REQUIRES_NEW) giữ 2 connection cùng
+                    // lúc trên 1 request -> N request song song cạn pool Hikari. Đẩy sang
+                    // executor riêng để request thread trả connection trước.
+                    dispatchOffRequestThread(action);
                 }
             });
         } else {
             action.run();
         }
+    }
+
+    // Test profile tắt (app.notifications.after-commit-async=false) để assert đọc được thông báo ngay sau request.
+    @Value("${app.notifications.after-commit-async:true}")
+    private boolean afterCommitAsync = true;
+
+    private void dispatchOffRequestThread(Runnable action) {
+        Runnable safe = () -> {
+            try {
+                action.run();
+            } catch (RuntimeException ex) {
+                log.error("Notification side-effect sau commit thất bại: {}", ex.getMessage());
+            }
+        };
+        if (!afterCommitAsync) {
+            safe.run();
+            return;
+        }
+        try {
+            AFTER_COMMIT_EXECUTOR.execute(safe);
+        } catch (java.util.concurrent.RejectedExecutionException ex) {
+            // Hàng đợi đầy: thà chạy inline (chậm) còn hơn mất thông báo.
+            log.warn("After-commit executor đầy, chạy inline");
+            safe.run();
+        }
+    }
+
+    /** Executor nhỏ, có giới hạn, cho side-effect thông báo sau commit (daemon, không chặn shutdown). */
+    private static final java.util.concurrent.ThreadPoolExecutor AFTER_COMMIT_EXECUTOR = newAfterCommitExecutor();
+
+    private static java.util.concurrent.ThreadPoolExecutor newAfterCommitExecutor() {
+        java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ThreadPoolExecutor ex = new java.util.concurrent.ThreadPoolExecutor(
+                4, 4, 30, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(5000),
+                r -> {
+                    Thread t = new Thread(r, "notif-after-commit-" + seq.incrementAndGet());
+                    t.setDaemon(true);
+                    return t;
+                });
+        ex.allowCoreThreadTimeOut(true);
+        return ex;
     }
 
     /**

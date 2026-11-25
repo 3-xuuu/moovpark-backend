@@ -64,4 +64,14 @@ class LeadIntakeRateLimiterTest {
 
         assertTrue(limiter.tryAcquireWebhook("moov"));
     }
+
+    @Test
+    void affiliateClicksAreCappedPerIp() {
+        int accepted = 0;
+        for (int i = 0; i < 100; i++) {
+            if (limiter.tryAcquireAffiliateClick("203.0.113.1")) accepted++;
+        }
+        assertEquals(60, accepted);
+        assertTrue(limiter.tryAcquireAffiliateClick("203.0.113.2"));
+    }
 }

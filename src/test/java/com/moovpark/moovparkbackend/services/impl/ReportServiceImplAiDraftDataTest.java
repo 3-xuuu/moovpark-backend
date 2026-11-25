@@ -163,10 +163,29 @@ class ReportServiceImplAiDraftDataTest {
     }
 
     @Test
+    void generateAiDraft_refusesClassOfAnotherTenant() {
+        Partner mine = partnerRepository.saveAndFlush(Partner.builder().name("Mine").type(PartnerType.CENTER).build());
+        Partner other = partnerRepository.saveAndFlush(Partner.builder().name("Other").type(PartnerType.CENTER).build());
+        ClassEntity foreign = classRepository.saveAndFlush(
+                ClassEntity.builder().partnerId(other.getId()).className("Foreign Class").build());
+        Parent parent = parentRepository.saveAndFlush(Parent.builder().partnerId(mine.getId()).fullName("PH").build());
+        parentConsentService.record(parent.getId(), com.moovpark.moovparkbackend.models.enums.ConsentPurpose.AI_PROCESSING, true, "APP", null, null);
+        Student student = studentRepository.saveAndFlush(Student.builder()
+                .rootTenantId(mine.getId()).parentId(parent.getId()).fullName("Be").build());
+        var request = new AiDraftRequest(student.getId(), foreign.getId(), null, null, null, null, null, null,
+                null, null, null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> reportService.generateAiDraft(request, mine.getId(), null))
+                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class)
+                .hasMessageContaining("outside your report scope");
+        org.mockito.Mockito.verifyNoInteractions(aiServiceClient);
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void generateAiDraft_scopesAttendanceHomeworkLessonsAndNotesToClassAndPeriod() throws Exception {
         // ── Tenant + lớp (2 lớp — để chứng minh scope ĐÚNG LỚP loại được lớp kia) ──
-        Partner partner = partnerRepository.saveAndFlush(Partner.builder().name("Test Center").build());
+        Partner partner = partnerRepository.saveAndFlush(Partner.builder().name("Test Center").type(PartnerType.CENTER).build());
         int rootId = partner.getId();
         ClassEntity clazz = classRepository.saveAndFlush(
                 ClassEntity.builder().partnerId(rootId).className("Coding Kids").build());

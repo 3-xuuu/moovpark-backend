@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.coobird.thumbnailator.Thumbnails;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -40,6 +41,7 @@ import java.util.UUID;
  */
 @Service
 @Primary
+@ConditionalOnProperty(name = "app.file-service.mode", havingValue = "gcs", matchIfMissing = true)
 @RequiredArgsConstructor
 @Slf4j
 public class GcsFileServiceImpl implements FileService {

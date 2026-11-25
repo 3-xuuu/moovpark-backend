@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Missin
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Ratio;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Readiness;
 import com.moovpark.moovparkbackend.dto.response.TeacherCoachingResponses.Snapshot;
+import com.moovpark.moovparkbackend.exceptions.AiServiceException;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.TeacherCoachingSnapshot;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -127,7 +128,7 @@ public class TeacherCoachingServiceImpl implements TeacherCoachingService {
         List<CoachingItem> improvements = coachingItems(ai.path("improvements"));
         String toneNote = ai.path("tone_note").asText("");
         if (strengths.size() != 2 || improvements.isEmpty() || improvements.size() > 2 || toneNote.isBlank()) {
-            throw new BusinessException("AI teacher coaching returned invalid content.");
+            throw AiServiceException.providerFailed("AI teacher coaching returned invalid content.");
         }
 
         TeacherCoachingSnapshot saved = snapshotRepository.saveAndFlush(TeacherCoachingSnapshot.builder()

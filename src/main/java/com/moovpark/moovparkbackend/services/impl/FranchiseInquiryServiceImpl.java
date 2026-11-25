@@ -3,7 +3,6 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.FranchiseInquiryRequests.CreateFranchiseInquiryRequest;
 import com.moovpark.moovparkbackend.dto.request.FranchiseInquiryRequests.UpdateFranchiseInquiryStatusRequest;
 import com.moovpark.moovparkbackend.dto.response.FranchiseInquiryResponses.FranchiseInquiryResponse;
-import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.FranchiseInquiry;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -97,7 +96,7 @@ public class FranchiseInquiryServiceImpl implements FranchiseInquiryService {
         boolean owns = inquiry.getPartnerId().equals(partnerId)
                 || partnerRepository.existsByIdAndParentId(inquiry.getPartnerId(), partnerId);
         if (!owns) {
-            throw new BusinessException("You do not have permission to update this inquiry");
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException("You do not have permission to update this inquiry");
         }
 
         inquiry.setStatus(FranchiseInquiryStatus.valueOf(request.status()));

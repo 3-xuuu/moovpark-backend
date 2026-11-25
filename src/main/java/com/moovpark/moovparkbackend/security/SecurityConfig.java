@@ -206,6 +206,8 @@ public class SecurityConfig {
                         //   - Health endpoint chi tra ve {"status":"UP"} khi nhom 'never',
                         //     KHONG leak DB version / disk / mem -> an toan public.
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Local QA file mode only (no handler exists in default GCS mode -> 404).
+                        .requestMatchers(HttpMethod.GET, "/local-files/**").permitAll()
 
                         // Public POST endpoints
                         .requestMatchers(HttpMethod.POST, Endpoints.PUBLIC_POST_ENDPOINTS).permitAll()

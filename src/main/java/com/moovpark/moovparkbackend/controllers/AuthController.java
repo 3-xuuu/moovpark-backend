@@ -298,7 +298,7 @@ public class AuthController {
         }
 
         try {
-            MoovPassResponses.CheckInResult result = moovPassService.checkIn(
+            MoovPassResponses.CheckInResult result = checkInWithRetry(
                     request.keyCode(), staffId, request.classId());
 
             if (!result.success()) {
@@ -343,6 +343,14 @@ public class AuthController {
                     "message", ex.getMessage(),
                     "errorCode", ex.getErrorCode() != null ? ex.getErrorCode() : "BUSINESS_RULE"
             ));
+        } catch (org.springframework.dao.ConcurrencyFailureException ex) {
+            // Hết lượt thử lại vì tranh chấp SERIALIZABLE: không phải lỗi máy chủ, client quét lại được.
+            log.warn("Check-in still conflicting after retries: {}", ex.getMessage());
+            return ResponseEntity.status(409).body(Map.of(
+                    "success", false,
+                    "message", "Too many concurrent scans, please scan again.",
+                    "errorCode", "CONCURRENT_SCAN"
+            ));
         } catch (Exception ex) {
             log.error("Check-in error: {}", ex.getMessage());
             return ResponseEntity.status(500).body(Map.of(
@@ -351,6 +359,67 @@ public class AuthController {
                     "errorCode", "SERVER_ERROR"
             ));
         }
+    }
+
+    private static final int CHECKIN_MAX_ATTEMPTS = 8;
+    private static final long CHECKIN_QUEUE_TIMEOUT_SECONDS = 15;
+    // Giới hạn số lượt quét chạy đồng thời trong 1 instance: SERIALIZABLE + predicate lock làm xác suất
+    // xung đột (40001) tăng theo bình phương số giao dịch song song, kể cả với các thẻ khác nhau.
+    private final java.util.concurrent.Semaphore checkInPermits = new java.util.concurrent.Semaphore(4, true);
+
+    /**
+     * checkIn chạy SERIALIZABLE nên quét song song có thể bị Postgres huỷ (SQLState 40001,
+     * "could not serialize access"). Đó là lỗi tạm thời, thử lại cả transaction là đúng chuẩn:
+     * lần sau sẽ thấy trạng thái đã commit (vd. đã quét hôm nay / đã trừ buổi) và trả kết quả
+     * nghiệp vụ đúng, không trừ buổi lần hai. Vòng lặp nằm NGOÀI transaction (gọi qua proxy).
+     */
+    private MoovPassResponses.CheckInResult checkInWithRetry(String keyCode, Integer staffId, Integer classId) {
+        // WHY tryAcquire có timeout (code review 25/11): acquire() không giới hạn giữ servlet thread vô hạn khi có đợt quét
+        // dồn dập, làm cạn pool Tomcat. Hết hạn chờ thì trả 409 CONCURRENT_SCAN (cùng nhánh với hết lượt thử lại).
+        try {
+            if (!checkInPermits.tryAcquire(CHECKIN_QUEUE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new org.springframework.dao.CannotSerializeTransactionException(
+                        "check-in queue full: waited " + CHECKIN_QUEUE_TIMEOUT_SECONDS + " s for a scan slot");
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting to scan", ie);
+        }
+        try {
+            return checkInWithRetryLocked(keyCode, staffId, classId);
+        } finally {
+            checkInPermits.release();
+        }
+    }
+
+    private MoovPassResponses.CheckInResult checkInWithRetryLocked(String keyCode, Integer staffId, Integer classId) {
+        RuntimeException last = null;
+        for (int attempt = 1; attempt <= CHECKIN_MAX_ATTEMPTS; attempt++) {
+            try {
+                return moovPassService.checkIn(keyCode, staffId, classId);
+            } catch (RuntimeException ex) {
+                if (!isSerializationFailure(ex)) throw ex;
+                last = ex;
+                try {
+                    Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextLong(10, 40L * attempt + 10));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ex;
+                }
+            }
+        }
+        throw new org.springframework.dao.CannotSerializeTransactionException(
+                "check-in conflicted " + CHECKIN_MAX_ATTEMPTS + " times", last);
+    }
+
+    private static boolean isSerializationFailure(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof org.springframework.dao.ConcurrencyFailureException) return true;
+            if (t instanceof java.sql.SQLException sql
+                    && ("40001".equals(sql.getSQLState()) || "40P01".equals(sql.getSQLState()))) return true;
+            if (t.getCause() == t) break;
+        }
+        return false;
     }
 
     /**

@@ -7,6 +7,10 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.GuestOrderService;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
+import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -31,6 +35,8 @@ public class GuestOrderController {
     private final GuestOrderService guestOrderService;
     private final PartnerService partnerService;
     private final FinanceSettingsService financeSettingsService;
+    private final LeadIntakeRateLimiter rateLimiter;
+    private final ClientIpResolver ipResolver;
 
     // ==========================================
     // PUBLIC: Khách web đặt vé
@@ -45,8 +51,13 @@ public class GuestOrderController {
     @Operation(summary = "Create a guest order / walk-in ticket (public, no auth)")
     @PostMapping("/api/public/tenants/{slug}/orders")
     public ResponseEntity<GuestOrderCreatedResponse> createOrder(
+            HttpServletRequest http,
             @PathVariable String slug,
             @Valid @RequestBody CreateGuestOrderRequest request) {
+        // Per-IP cap: each accepted order is a PENDING row the center has to triage (TC-J-165).
+        if (!rateLimiter.tryAcquirePublicIntake(ipResolver.resolve(http), "guest_order")) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
+        }
         return ResponseEntity.ok(guestOrderService.createOrder(slug, request));
     }
 

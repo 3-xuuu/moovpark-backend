@@ -7,6 +7,10 @@ import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateClickDailyRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountRegisteredEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateWithholding;
+import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
+import com.moovpark.moovparkbackend.services.LeadIntakeRateLimiter;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -30,10 +34,10 @@ import java.util.Set;
  * Public affiliate click tracking — người click link giới thiệu CHƯA đăng
  * nhập, endpoint phải permitAll (xem Endpoints.PUBLIC_POST_ENDPOINTS).
  *
- * WHY không rate-limit như PublicLeadController?
- * -> Click count chỉ là vanity metric hiển thị cho đối tác — bot bơm số không
- *    tạo ra tiền (chỉ affiliate_commissions từ invoice PAID thật mới sinh hoa
- *    hồng). Rủi ro thấp hơn hẳn lead intake nên chưa cần rate limiter riêng.
+ * Click: giới hạn rộng theo IP (60/10 phút) chỉ để chặn bơm số click. Bot bơm số
+ * không tạo ra tiền (chỉ affiliate_commissions từ invoice PAID thật mới sinh hoa
+ * hồng). Register: giới hạn theo IP như các form public khác (TC-J-243).
+ * Chưa có Turnstile vì form FE chưa gửi botToken — xem báo cáo TC-J-243.
  */
 @RestController
 @RequestMapping("/api/public/affiliate")
@@ -50,6 +54,8 @@ public class PublicAffiliateController {
     /** Chỉ để sinh mã không đụng namespace promo — xem generateUniqueCode(). */
     private final com.moovpark.moovparkbackend.repositories.PromoCodeRepository promoCodeRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final LeadIntakeRateLimiter rateLimiter;
+    private final ClientIpResolver ipResolver;
 
     /**
      * Log 1 click. KHÔNG validate mã tồn tại/active trước khi đếm — mã sai chỉ
@@ -58,7 +64,11 @@ public class PublicAffiliateController {
      */
     @Operation(summary = "[PUBLIC] Ghi nhận 1 click link giới thiệu")
     @PostMapping("/clicks")
-    public ResponseEntity<Map<String, Object>> recordClick(@Valid @RequestBody ClickRequest request) {
+    public ResponseEntity<Map<String, Object>> recordClick(HttpServletRequest http,
+                                                            @Valid @RequestBody ClickRequest request) {
+        if (!rateLimiter.tryAcquireAffiliateClick(ipResolver.resolve(http))) {
+            throw new RateLimitedException("Too many requests. Please try again later.");
+        }
         String code = request.code().trim().toUpperCase();
         String landing = ALLOWED_LANDINGS.contains(request.landing()) ? request.landing() : "home";
 
@@ -89,7 +99,12 @@ public class PublicAffiliateController {
     @Operation(summary = "[PUBLIC] KOL nộp hồ sơ làm đối tác giới thiệu (chờ admin duyệt)")
     @PostMapping("/register")
     @Transactional
-    public ResponseEntity<Map<String, Object>> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<Map<String, Object>> register(HttpServletRequest http,
+                                                        @Valid @RequestBody RegisterRequest request) {
+        // Per-IP cap: every accepted registration creates a PENDING account and mails the admin queue.
+        if (!rateLimiter.tryAcquirePublicIntake(ipResolver.resolve(http), "affiliate_register")) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
+        }
         String email = request.email().trim().toLowerCase();
 
         // Email trùng → trả 200 giả vờ thành công, KHÔNG tạo row thứ 2 (email là

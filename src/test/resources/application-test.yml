@@ -59,6 +59,9 @@ APP_CRYPTO_PII_INDEX_KEY: 7H6CUfQGgQ40iTxaFAyh5zkXmTsHvWx2SfREpbDJ6nE=
 app:
   points:
     customer-funds-enabled: true
+  # Thông báo sau commit chạy trên executor riêng ở production; test cần chạy đồng bộ để assert ngay sau request.
+  notifications:
+    after-commit-async: false
   # CRM email: tắt job outbox định kỳ trong test — test gọi CrmOutboxService.processOutbox() bằng tay
   # để kiểm soát thời điểm gửi, tránh job nền gửi mất thư mà test đang assert.
   crm:

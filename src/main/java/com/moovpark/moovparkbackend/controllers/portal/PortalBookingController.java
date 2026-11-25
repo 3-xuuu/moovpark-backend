@@ -16,7 +16,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -97,17 +96,32 @@ public class PortalBookingController {
     }
 
     /** ISO-8601 (FE gửi {@code Date.toISOString()}, UTC 'Z') → LocalDateTime UTC. Server chạy UTC. */
-    private static LocalDateTime parseWhen(String iso) {
-        if (iso == null || iso.isBlank()) return LocalDateTime.now();
+    /**
+     * Blank means "now". A value without a zone offset is read as UTC (the stored zone). An unparseable value or a
+     * time in the past is a 400: previously both were silently replaced by "now", so a booking for next week was
+     * stored as an immediate meeting (TC-H-17).
+     */
+    static LocalDateTime parseWhen(String iso) {
+        return parseWhen(iso, LocalDateTime.now(ZoneOffset.UTC));
+    }
+
+    static LocalDateTime parseWhen(String iso, LocalDateTime nowUtc) {
+        if (iso == null || iso.isBlank()) return nowUtc;
+        LocalDateTime when;
         try {
-            return OffsetDateTime.parse(iso).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
-        } catch (Exception e) {
+            when = OffsetDateTime.parse(iso.trim()).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+        } catch (Exception offsetFailed) {
             try {
-                return LocalDateTime.ofInstant(Instant.parse(iso), ZoneOffset.UTC);
-            } catch (Exception ignored) {
-                return LocalDateTime.now();
+                when = LocalDateTime.parse(iso.trim());
+            } catch (Exception localFailed) {
+                throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                        "Invalid meeting time. Use an ISO-8601 date-time, for example 2026-12-01T10:00:00Z.");
             }
         }
+        if (when.isBefore(nowUtc.minusMinutes(5))) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException("The meeting time must be in the future.");
+        }
+        return when;
     }
 
     public record LiveTokenResponse(String accessToken, String hybeLiveBaseUrl, long tokenExpiresMinutes) {}

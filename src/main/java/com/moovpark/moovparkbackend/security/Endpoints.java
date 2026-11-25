@@ -1201,6 +1201,8 @@ public class Endpoints {
             "/api/subscription/addons/{addonCode}/cancel",
             "/api/subscription/invoices",
             "/api/subscription/invoices/{orderId}/invoice-request",
+            "/api/subscription/invoices/{orderId}/pdf",
+            "/api/subscription/downgrade",
             "/api/subscription/plan-usage",
             "/api/subscription/plans",
             "/api/subscription/top-up/preview",

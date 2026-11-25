@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.GrowthProfileRequests.UpdateGrowthProfileRequest;
 import com.moovpark.moovparkbackend.dto.response.GrowthProfileResponses.GrowthProfileContext;
 import com.moovpark.moovparkbackend.dto.response.StudentGrowthProfileResponses.GrowthProfileDetail;
+import com.moovpark.moovparkbackend.exceptions.AiServiceException;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -355,20 +356,20 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
 
     private ParsedContent parseAiContent(JsonNode json, Map<String, String> skillTrends,
                                          List<Integer> candidateIds, String childName) {
-        if (json == null || !json.isObject()) throw new BusinessException("AI service returned an invalid growth profile.");
+        if (json == null || !json.isObject()) throw AiServiceException.providerFailed("AI service returned an invalid growth profile.");
         Function<String, String> fill = value -> value == null ? null
                 : value.replace("{{child}}", childName == null ? "" : childName);
         String overview = fill.apply(requiredText(json, "overview"));
         List<SkillInsight> insights = new ArrayList<>();
         JsonNode insightNodes = json.path("skill_insights");
-        if (!insightNodes.isArray()) throw new BusinessException("AI service returned invalid skill insights.");
+        if (!insightNodes.isArray()) throw AiServiceException.providerFailed("AI service returned invalid skill insights.");
         insightNodes.forEach(node -> insights.add(new SkillInsight(
                 requiredText(node, "skill"), requiredText(node, "direction"),
                 fill.apply(requiredText(node, "narrative")))));
         List<String> learning = stringList(json.path("learning_style"), fill);
         List<RoadmapStep> roadmap = new ArrayList<>();
         JsonNode roadmapNodes = json.path("roadmap");
-        if (!roadmapNodes.isArray()) throw new BusinessException("AI service returned an invalid roadmap.");
+        if (!roadmapNodes.isArray()) throw AiServiceException.providerFailed("AI service returned an invalid roadmap.");
         roadmapNodes.forEach(node -> roadmap.add(new RoadmapStep(
                 requiredText(node, "horizon"), fill.apply(requiredText(node, "goal")),
                 stringList(node.path("in_class"), fill), stringList(node.path("at_home"), fill),
@@ -498,7 +499,7 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
     private static String requiredText(JsonNode node, String field) {
         JsonNode value = node.get(field);
         if (value == null || !value.isTextual() || value.asText().isBlank()) {
-            throw new BusinessException("AI service response is missing " + field + ".");
+            throw AiServiceException.providerFailed("AI service response is missing " + field + ".");
         }
         return value.asText();
     }
@@ -508,11 +509,11 @@ public class StudentGrowthProfileWorkflowServiceImpl implements StudentGrowthPro
     }
 
     private static List<String> stringList(JsonNode node, Function<String, String> transform) {
-        if (!node.isArray()) throw new BusinessException("AI service returned an invalid text list.");
+        if (!node.isArray()) throw AiServiceException.providerFailed("AI service returned an invalid text list.");
         List<String> values = new ArrayList<>();
         node.forEach(value -> {
             if (!value.isTextual() || value.asText().isBlank()) {
-                throw new BusinessException("AI service returned an invalid text item.");
+                throw AiServiceException.providerFailed("AI service returned an invalid text item.");
             }
             values.add(transform.apply(value.asText()));
         });

@@ -831,7 +831,19 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         java.math.BigDecimal unitPrice = configOpt
                 .map(c -> c.getPrice() != null ? c.getPrice() : java.math.BigDecimal.ZERO)
                 .orElse(java.math.BigDecimal.ZERO);
-        java.math.BigDecimal issuePrice = unitPrice.multiply(java.math.BigDecimal.valueOf(Math.max(1, sessions)));
+        java.math.BigDecimal issuePrice;
+        if (technicalPassType == 3) {
+            // Session Pass: config.price is already the TOTAL for defaultSessions (admin sets pricePerSession x
+            // defaultSessions). Multiplying by sessions again over-charged by a factor of the session count.
+            // Pro-rate when the issued quantity differs from the configured bundle.
+            int bundle = configOpt.map(c -> c.getDefaultSessions() != null ? c.getDefaultSessions() : 0).orElse(0);
+            issuePrice = bundle > 0 && sessions != bundle
+                    ? unitPrice.multiply(java.math.BigDecimal.valueOf(sessions))
+                            .divide(java.math.BigDecimal.valueOf(bundle), 2, java.math.RoundingMode.HALF_UP)
+                    : unitPrice;
+        } else {
+            issuePrice = unitPrice.multiply(java.math.BigDecimal.valueOf(Math.max(1, sessions)));
+        }
         String issueCurrency = configOpt.map(c -> CurrencyResolver.snapshotCode(c.getCurrencyCode())).orElse(null);
         boolean validCurrency = issueCurrency != null && issueCurrency.matches("[A-Z]{3}");
         if (issuePrice.signum() > 0 && !validCurrency) {

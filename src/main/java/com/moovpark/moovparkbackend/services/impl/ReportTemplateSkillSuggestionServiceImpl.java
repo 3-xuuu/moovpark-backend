@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.dto.request.ReportTemplateSkillSuggestionRequests.ReviewDecision;
 import com.moovpark.moovparkbackend.dto.request.ReportTemplateSkillSuggestionRequests.ReviewRequest;
 import com.moovpark.moovparkbackend.dto.response.ReportTemplateSkillSuggestionResponses.SkillSuggestionResponse;
+import com.moovpark.moovparkbackend.exceptions.AiServiceException;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ReportTemplate;
@@ -159,23 +160,23 @@ public class ReportTemplateSkillSuggestionServiceImpl implements ReportTemplateS
     private List<ParsedSuggestion> parseAndValidate(JsonNode result, List<ReportTemplateSection> targets,
                                                      Set<String> allowedKeys) {
         JsonNode rows = result == null ? null : result.get("suggestions");
-        if (rows == null || !rows.isArray()) throw new BusinessException("AI skill mapping returned an invalid response.");
+        if (rows == null || !rows.isArray()) throw AiServiceException.providerFailed("AI skill mapping returned an invalid response.");
         Set<Integer> expected = targets.stream().map(ReportTemplateSection::getId).collect(Collectors.toSet());
         Set<Integer> seen = new HashSet<>();
         List<ParsedSuggestion> parsed = new ArrayList<>();
         for (JsonNode row : rows) {
             int sectionId = row.path("section_id").asInt(Integer.MIN_VALUE);
             if (!expected.contains(sectionId) || !seen.add(sectionId)) {
-                throw new BusinessException("AI skill mapping returned an unknown or duplicate section: " + sectionId);
+                throw AiServiceException.providerFailed("AI skill mapping returned an unknown or duplicate section: " + sectionId);
             }
             String key = row.hasNonNull("skill_key") ? row.get("skill_key").asText() : null;
             if (key != null && !allowedKeys.contains(key)) {
-                throw new BusinessException("AI skill mapping returned an unknown canonical key: " + key);
+                throw AiServiceException.providerFailed("AI skill mapping returned an unknown canonical key: " + key);
             }
             double confidence = row.path("confidence").asDouble(-1);
             String reason = row.path("reason").asText("").trim();
             if (confidence < 0 || confidence > 1 || reason.isEmpty() || reason.length() > 500) {
-                throw new BusinessException("AI skill mapping returned invalid confidence or reason.");
+                throw AiServiceException.providerFailed("AI skill mapping returned invalid confidence or reason.");
             }
             parsed.add(new ParsedSuggestion(sectionId, key, BigDecimal.valueOf(confidence), reason));
         }

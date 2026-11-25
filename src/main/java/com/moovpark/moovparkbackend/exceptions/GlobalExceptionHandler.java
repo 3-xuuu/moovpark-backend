@@ -137,6 +137,19 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    /** ai-service failures: 402 credits, 502 provider failure / invalid output, 503 unreachable. errorCode kept in body. */
+    @ExceptionHandler(AiServiceException.class)
+    public ProblemDetail handleAiServiceException(AiServiceException ex) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        problemDetail.setTitle("AI Service Error");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/ai-service"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", ex.getMessage());
+        problemDetail.setProperty("errorCode", ex.getErrorCode());
+        ex.getProperties().forEach(problemDetail::setProperty);
+        return problemDetail;
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusinessException(BusinessException ex) {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());

@@ -212,7 +212,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
 
         Page<GuestOrder> pageResult;
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
-            GuestOrderStatus guestStatus = GuestOrderStatus.valueOf(status);
+            GuestOrderStatus guestStatus = parseStatus(status);
             pageResult = orderRepository.findAllByPartnerIdAndStatus(partnerId, guestStatus, pageable);
         } else {
             pageResult = orderRepository.findAllByPartnerId(partnerId, pageable);
@@ -522,7 +522,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     @Transactional
     public void updateOrderStatus(int orderId, int partnerId, UpdateGuestOrderStatusRequest request) {
         GuestOrder order = findOrderForPartner(orderId, partnerId);
-        GuestOrderStatus newStatus = GuestOrderStatus.valueOf(request.status());
+        GuestOrderStatus newStatus = parseStatus(request.status());
 
         // Endpoint này chỉ để đóng đơn CHƯA thu tiền. Xác nhận phải qua confirmOrder
         // (tạo invoice + ledger + vé); đơn đã CONFIRMED có invoice và vé đang dùng được,
@@ -556,9 +556,20 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         GuestOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
         if (!order.getPartnerId().equals(partnerId)) {
-            throw new BusinessException("You do not have permission to manage this order.");
+            // 404, not 403/400: do not confirm to another tenant that this order id exists.
+            throw new ResourceNotFoundException("Order not found: " + orderId);
         }
         return order;
+    }
+
+    /** Parses a status; an unknown value is a clean 400 that does not leak the Java enum class name. */
+    static GuestOrderStatus parseStatus(String raw) {
+        try {
+            return GuestOrderStatus.valueOf(raw == null ? "" : raw.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessException("Invalid status. Allowed values: "
+                    + java.util.Arrays.toString(GuestOrderStatus.values()));
+        }
     }
 
     private GuestOrderSummary toSummary(GuestOrder o) {

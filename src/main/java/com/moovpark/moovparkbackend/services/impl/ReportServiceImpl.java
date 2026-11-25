@@ -298,6 +298,13 @@ public class ReportServiceImpl implements ReportService {
         }
         var clazz = classRepository.findById(request.classId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
+        // Same scope rule as createReport: a class of another tenant/branch must not feed the AI prompt (and bill credits).
+        Integer draftClassRootId = partnerRepository.findById(clazz.getPartnerId())
+                .map(p -> p.resolveTenantRootId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class tenant not found."));
+        if (!rootTenantId.equals(draftClassRootId) || (branchId != null && !branchId.equals(clazz.getPartnerId()))) {
+            throw new ForbiddenException("Class is outside your report scope.");
+        }
         var template = request.reportTemplateId() == null ? null
                 : reportTemplateRepository.findWithSectionsByIdAndRootTenantId(request.reportTemplateId(), rootTenantId)
                         .orElseThrow(() -> new ForbiddenException("Report template is outside your tenant scope."));

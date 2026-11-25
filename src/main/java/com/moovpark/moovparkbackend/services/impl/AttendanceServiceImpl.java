@@ -110,8 +110,22 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional
     public int recordAttendanceBatch(Integer teacherId,
             java.util.List<com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest> records) {
+        // WHY kiểm tra theo từng BUỔI một lần thay vì gọi recordAttendance cho mỗi dòng (TC-I-06):
+        //   assertSessionOpen tra kỳ học, khoá kỳ và chính sách học vụ — chỉ phụ thuộc vào buổi học, không phụ thuộc
+        //   học viên. Lô 200 học viên từng lặp lại các truy vấn đó 200 lần (~41 ms/dòng, 8 s/lô) trong MỘT transaction
+        //   giữ 1 kết nối, làm cạn pool khi có nhiều lô song song. Kiểm một lần khi gặp buổi lần đầu giữ nguyên hành vi:
+        //   lỗi buổi vẫn ném ở dòng đầu tiên của buổi đó, và cả lô vẫn là một transaction (lỗi thì không dòng nào được ghi).
+        java.util.Map<Integer, ClassSchedule> checked = new java.util.HashMap<>();
         for (var r : records) {
-            recordAttendance(r.scheduleId(), r.studentId(), teacherId, r.status(), r.note());
+            ClassSchedule schedule = checked.get(r.scheduleId());
+            if (schedule == null) {
+                schedule = scheduleRepository.findById(r.scheduleId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+                assertAssignedTeacher(schedule, teacherId);
+                assertSessionOpen(schedule, false);
+                checked.put(r.scheduleId(), schedule);
+            }
+            writeAttendance(schedule, r.studentId(), r.status(), r.note());
         }
         return records.size();
     }

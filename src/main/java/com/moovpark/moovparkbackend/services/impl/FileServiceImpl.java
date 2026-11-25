@@ -100,7 +100,7 @@ public class FileServiceImpl implements FileService {
      * attacker-controlled. A Windows executable renamed .jpg or an HTML page renamed .pdf
      * must be rejected before it is stored and served back with a trusted type.
      */
-    private static void assertMagicBytes(MultipartFile file) {
+    static void assertMagicBytes(MultipartFile file) {
         String type = file.getContentType();
         byte[] head = new byte[32];
         int read;
