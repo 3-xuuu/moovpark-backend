@@ -214,4 +214,7 @@ public class SubscriptionResponses {
             return new CallbackResult(false, "INVALID", reason, null, null);
         }
     }
+
+    /** Result of scheduling a downgrade; takes effect at {@code effectiveAt}, not immediately. */
+    public record DowngradeScheduled(String targetPlan, java.time.Instant effectiveAt, String warning) {}
 }

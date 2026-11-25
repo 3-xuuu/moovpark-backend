@@ -66,12 +66,14 @@ class TuitionReconciliationJobTest {
     @Test
     void legacyIntentWithoutMerchant_fallsBackToCurrentRouting() {
         when(intentRepository.findStalePending(any(), any())).thenReturn(List.of(intent(null)));
-        when(gatewayResolver.resolveFor(100)).thenReturn(new Resolved(gateway, Map.of()));
+        // TC-E-12: reconcile always uses the verification path (keeps credentials of a
+        // disconnected gateway), also for legacy intents without a recorded merchant.
+        when(gatewayResolver.resolveForWebhook(100)).thenReturn(new Resolved(gateway, Map.of()));
 
         job.reconcileStalePending();
 
-        verify(gatewayResolver).resolveFor(100);
-        verify(gatewayResolver, never()).resolveForWebhook(anyInt());
+        verify(gatewayResolver).resolveForWebhook(100);
+        verify(gatewayResolver, never()).resolveFor(anyInt());
     }
 
     private static TuitionPaymentIntent intent(Integer gatewayPartnerId) {

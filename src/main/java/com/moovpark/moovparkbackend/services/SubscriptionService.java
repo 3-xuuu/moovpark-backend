@@ -116,4 +116,13 @@ public interface SubscriptionService {
      * Guard ownership: đơn phải thuộc partnerId này. Cùng guard PAID/ISSUED như đường token.
      */
     InvoiceRequestView submitInvoiceRequestAsPartner(Integer partnerId, String orderId, InvoiceInfo info);
+
+    /**
+     * Schedule a downgrade for the end of the current period (never immediate).
+     * Blocked when current usage exceeds the target plan limits.
+     */
+    DowngradeScheduled scheduleDowngrade(Integer partnerId, String targetPlanName);
+
+    /** PDF receipt of one of the partner's own subscription invoices (ownership enforced). */
+    byte[] renderMyInvoicePdf(Integer partnerId, String orderId);
 }

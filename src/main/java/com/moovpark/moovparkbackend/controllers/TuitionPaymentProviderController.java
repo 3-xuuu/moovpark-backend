@@ -239,11 +239,19 @@ public class TuitionPaymentProviderController {
         // WHY "00" cho cả CANCELLED/FAILED? Xem javadoc: RspCode nói về việc NHẬN IPN,
         // không phải kết cục giao dịch. Chỉ chữ ký sai mới là "97".
         String rspCode = switch (result.outcome()) {
-            case SUCCESS -> applied ? "00" : "02";
+            case SUCCESS -> applied ? "00" : unappliedVnPayCode(result);
             case CANCELLED, FAILED -> "00";
             case INVALID -> "97";
         };
         String message = result.message() != null ? result.message() : "Confirm Success";
+        if (result.outcome() == PaymentVerification.Outcome.SUCCESS && !applied) {
+            // Do not claim success for a payment that was not applied.
+            message = switch (rspCode) {
+                case "01" -> "Order not found";
+                case "04" -> "Invalid amount";
+                default -> "Order already confirmed";
+            };
+        }
 
         auditLogger.logIpnInbound("VNPAY_TUITION", result.orderId(), clientIp, true,
                 params, rspCode, message);
@@ -328,6 +336,21 @@ public class TuitionPaymentProviderController {
             applyDispatcher.markFailed(Long.parseLong(result.orderId()));
         } catch (NumberFormatException ex) {
             log.warn("Tuition webhook FAILED với orderId không phải intent id: {}", result.orderId());
+        }
+    }
+
+    /** SUCCESS IPN that was not applied: 01 order not found, 04 invalid amount, 02 already confirmed. */
+    private String unappliedVnPayCode(PaymentVerification result) {
+        try {
+            long intentId = Long.parseLong(result.orderId());
+            long paid = result.paidAmount() != null ? result.paidAmount() : 0L;
+            return switch (applyDispatcher.classifyUnapplied(intentId, paid)) {
+                case ORDER_NOT_FOUND -> "01";
+                case AMOUNT_MISMATCH -> "04";
+                case ALREADY_PROCESSED -> "02";
+            };
+        } catch (RuntimeException ex) { // non-numeric orderId (NumberFormatException) or lookup failure
+            return "01";
         }
     }
 

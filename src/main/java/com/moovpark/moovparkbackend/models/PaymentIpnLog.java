@@ -34,7 +34,7 @@ public class PaymentIpnLog {
     @Column(nullable = false, length = 16)
     private String direction;
 
-    @Column(nullable = false, length = 16)
+    @Column(nullable = false, length = 32)
     @Builder.Default
     private String provider = "VNPAY";
 
@@ -54,7 +54,7 @@ public class PaymentIpnLog {
     private String rawData;
 
     /** RspCode BE trả về VNPAY (00/01/02/04/97/99). NULL cho INIT. */
-    @Column(name = "response_code", length = 8)
+    @Column(name = "response_code", length = 32)
     private String responseCode;
 
     @Column(name = "response_body", length = 500)

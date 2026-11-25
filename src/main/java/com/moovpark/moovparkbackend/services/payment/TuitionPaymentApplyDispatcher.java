@@ -65,6 +65,26 @@ public class TuitionPaymentApplyDispatcher {
         }
     }
 
+    /** Why a verified SUCCESS IPN could not be applied; maps to VNPAY IPN codes 01 / 04 / 02. */
+    public enum UnappliedReason { ORDER_NOT_FOUND, AMOUNT_MISMATCH, ALREADY_PROCESSED }
+
+    /**
+     * Classifies a SUCCESS notification that {@link #apply} returned false for, so the VNPAY IPN answers
+     * 01 (order not found) / 04 (invalid amount) / 02 (already confirmed or no longer payable) per spec 2.1.0
+     * instead of 02 for everything (TC-J-304).
+     */
+    public UnappliedReason classifyUnapplied(Long intentId, long paidAmount) {
+        TuitionPaymentIntent intent = intentRepository.findById(intentId).orElse(null);
+        if (intent == null) {
+            return UnappliedReason.ORDER_NOT_FOUND;
+        }
+        if (intent.getAmount() != null
+                && intent.getAmount().compareTo(java.math.BigDecimal.valueOf(paidAmount)) != 0) {
+            return UnappliedReason.AMOUNT_MISMATCH;
+        }
+        return UnappliedReason.ALREADY_PROCESSED;
+    }
+
     public boolean apply(Long intentId, long paidAmount, String transactionId, String provider) {
         TuitionPaymentSourceType sourceType = intentRepository.findById(intentId)
                 .map(TuitionPaymentIntent::getSourceType)

@@ -20,7 +20,7 @@ class RevenueSourceTypeCashTest {
                         Arrays.stream(RevenueSourceType.values()).filter(RevenueSourceType::cashEqualsGross).toList());
         for (var method : new String[]{"custodyByBranchComplex", "custodyZone"}) {
             var query = Arrays.stream(RevenueLedgerRepository.class.getMethods())
-                    .filter(m -> m.getName().equals(method)).findFirst().orElseThrow()
+                    .filter(m -> m.getName().equals(method) && m.isAnnotationPresent(Query.class)).findFirst().orElseThrow()
                     .getAnnotation(Query.class).value();
             assertThat(query)
                     .as("%s uses the shared :cashSources parameter", method)

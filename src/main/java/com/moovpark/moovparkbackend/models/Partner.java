@@ -315,6 +315,10 @@ public class Partner extends BaseEntity {
     @Column(name = "subscription_expiry")
     private LocalDateTime subscriptionExpiry;
 
+    /** Plan to switch to when the current period ends (scheduled downgrade). Null = none. */
+    @Column(name = "scheduled_plan_name", length = 100)
+    private String scheduledPlanName;
+
     /**
      * Số PARTNER con CENTER được phép tạo (đã trả tiền).
      *

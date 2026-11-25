@@ -223,6 +223,34 @@ public class PlanQuotaValidator {
     }
 
     /**
+     * Downgrade guard: usage (per resource label) that exceeds the limits of {@code target}.
+     * Fail-open when plan_limits is missing, like every other check here.
+     */
+    public java.util.List<String> downgradeBlockers(Integer callerPartnerId, PlanType target) {
+        PlanContext ctx = loadContext(callerPartnerId);
+        PlanLimit targetLimit = planLimitRepository.findByPlanCode(target.code()).orElse(null);
+        if (targetLimit == null) return java.util.List.of();
+
+        java.util.Map<String, Long> usage = new java.util.LinkedHashMap<>();
+        java.util.Map<String, Integer> limits = new java.util.LinkedHashMap<>();
+        for (QuotaResource r : QuotaResource.values()) {
+            int limit = effectiveLimit(r, r.limitOf(targetLimit), ctx.root());
+            if (PlanLimit.isUnlimited(limit)) continue;
+            usage.put(r.label(), currentUsage(r, ctx.rootId(), ctx.root()));
+            limits.put(r.label(), limit);
+        }
+        java.util.List<String> blockers = new java.util.ArrayList<>(
+                com.moovpark.moovparkbackend.services.subscription.PlanChangePolicy
+                        .downgradeBlockers(usage, limits));
+        int branchLimit = branchLimit(ctx.root());
+        if (!PlanLimit.isUnlimited(branchLimit)) {
+            long branches = partnerRepository.countByParentId(ctx.rootId());
+            if (branches > branchLimit) blockers.add("branches (" + branches + "/" + branchLimit + ")");
+        }
+        return blockers;
+    }
+
+    /**
      * Số chi nhánh con tối đa của root (-1 = không giới hạn). Mirror check trong
      * PartnerServiceImpl.addSubPartner: chỉ CENTER mua gói (Trial/Pro/Plus) bị giới hạn bởi
      * partnerQuota; COMPLEX và CENTER Hyper License không giới hạn. partnerQuota null → 0

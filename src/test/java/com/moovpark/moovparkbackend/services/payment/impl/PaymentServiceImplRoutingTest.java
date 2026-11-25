@@ -222,6 +222,8 @@ class PaymentServiceImplRoutingTest {
 
         assertThat(result.status()).isEqualTo("AMOUNT_INVALID");
         verify(subscriptionService, never()).applyPaidInvoice(any(), any());
+        // wrong amount must not permanently fail the invoice (stays PENDING)
+        verify(subscriptionService, never()).markInvoiceTerminal(any(), any(), any(), any());
     }
 
     @Test

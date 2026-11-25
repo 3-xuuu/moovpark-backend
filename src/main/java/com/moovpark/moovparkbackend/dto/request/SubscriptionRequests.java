@@ -109,4 +109,10 @@ public class SubscriptionRequests {
             return billingPeriod != null ? billingPeriod : BillingPeriod.MONTHLY;
         }
     }
+
+    /** Schedule a downgrade to take effect at the end of the current period. */
+    public record DowngradeRequest(
+            @NotBlank(message = "Plan name is required")
+            String planName
+    ) {}
 }

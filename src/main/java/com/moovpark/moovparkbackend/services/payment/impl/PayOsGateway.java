@@ -38,6 +38,8 @@ import java.util.Map;
 @Slf4j
 public class PayOsGateway implements TuitionPaymentGateway {
 
+    /** WebhookData.code của PayOS khi thanh toán thành công. */
+    private static final String PAYOS_SUCCESS_CODE = "00";
     private static final String KEY_CLIENT_ID = "clientId";
     private static final String KEY_API_KEY = "apiKey";
     private static final String KEY_CHECKSUM_KEY = "checksumKey";
@@ -157,18 +159,26 @@ public class PayOsGateway implements TuitionPaymentGateway {
     /**
      * Map WebhookData ĐÃ VERIFY chữ ký → PaymentVerification. Tách khỏi
      * verifyWebhook (thay vì inline) để test được logic map mà KHÔNG cần gọi
-     * PayOS API thật — mirror StripeGateway.resolveOutcome. SDK chỉ trả
-     * WebhookData khi verify() không ném exception, nên tới đây coi là SUCCESS
-     * — PayOS không gửi webhook cho case pending/cancelled (khác VNPAY gộp cả
-     * outcome vào 1 IPN), những case đó phải hỏi qua queryPaymentLink.
+     * PayOS API thật — mirror StripeGateway.resolveOutcome.
      *
-     * WHY KHÔNG null-check data.getAmount()?
-     * -> Đã xác minh qua javap: WebhookData.amount là Lombok @NonNull — cả
+     * WHY chỉ code "00" mới là SUCCESS?
+     * -> Chữ ký hợp lệ chỉ chứng minh payload do PayOS gửi, KHÔNG chứng minh giao dịch
+     *    thành công: {@code data.code} mới là kết quả ("00" = thanh toán thành công, theo
+     *    tài liệu PayOS). Trước đây mọi webhook ký đúng đều bị coi là đã thanh toán, nên
+     *    một thông báo thất bại/huỷ có chữ ký hợp lệ vẫn đánh dấu hoá đơn PAID (TC-M-08).
+     *    Code khác "00" → unresolved (INVALID kèm orderId): giữ nguyên trạng thái, để
+     *    đối soát chủ động qua queryPaymentLink quyết định (cùng cách xử lý khi chưa xác định).
+     *
+     * WHY KHÔNG null-check data.getAmount()/getCode()?
+     * -> Đã xác minh qua javap: WebhookData.amount và code là Lombok @NonNull — cả
      *    setter lẫn builder ném NullPointerException nếu null, KHÔNG BAO GIỜ
      *    tới được đây với giá trị null (chặn từ tầng deserialize của SDK).
-     *    Null-check ở đây sẽ là code chết không test được thật.
      */
     PaymentVerification mapWebhookData(WebhookData data) {
+        if (!PAYOS_SUCCESS_CODE.equals(data.getCode())) {
+            return PaymentVerification.unresolved(String.valueOf(data.getOrderCode()), data.getCode(),
+                    "PayOS webhook reports code " + data.getCode() + ", not a successful payment");
+        }
         return PaymentVerification.success(
                 String.valueOf(data.getOrderCode()),
                 data.getReference(),

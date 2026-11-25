@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
+import com.moovpark.moovparkbackend.services.subscription.PlanChangePolicy;
 import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
 import com.moovpark.moovparkbackend.repositories.AiAddonSubscriptionRepository;
 import com.moovpark.moovparkbackend.repositories.AiCreditTopUpGrantRepository;
@@ -89,6 +90,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final TalentWalletPolicy talentWalletPolicy;
     private final TalentWalletService talentWalletService;
     private final com.moovpark.moovparkbackend.services.talent.TalentPosterAccess talentPosterAccess;
+    private final com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator planQuotaValidator;
+    private final com.moovpark.moovparkbackend.services.subscription.SubscriptionInvoicePdfService invoicePdfService;
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
@@ -632,7 +635,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .mapToLong(code -> (isVn ? code.monthlyPriceVnd() : code.monthlyPriceUsdCents())
                         * billingPeriod.getMonths())
                 .sum();
-        long total = Math.addExact(Math.addExact(subscriptionTotal, aiTotal), flexibleAddonTotal);
+        // TC-F-02: credit the unused time of the current paid period (capped at the new plan price).
+        long credit = computeUpgradeCredit(partner, currency, subscriptionTotal);
+        long total = Math.addExact(Math.addExact(subscriptionTotal - credit, aiTotal), flexibleAddonTotal);
 
         // Snapshot giá theo đúng cột của currency đang thu; cột còn lại để null.
         InvoiceSubscription invoice = buildInvoiceSnapshot(
@@ -645,6 +650,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         // Snapshot mã giảm giá vào invoice (mã + số tiền giảm) cho audit/hoá đơn.
         stampDiscount(invoice, discount);
+        invoice.setProrationCredit(credit > 0 ? -credit : null);
+        // TC-F-04: a renewal of the current paid plan becomes overdue when the paid period ends.
+        if (partner.getSubscriptionExpiry() != null && !partner.isTrialPlan()
+                && resolved.plan().getDisplayName().equalsIgnoreCase(partner.getPlanName())) {
+            invoice.setDueDate(partner.getSubscriptionExpiry());
+        }
         invoice.setAiAddonTier(bundledAiTier != null ? bundledAiTier.name() : null);
         invoice.setFlexibleAddonCodes(bundledFlexibleAddons.isEmpty() ? null
                 : String.join(",", bundledFlexibleAddons.stream().map(Enum::name).toList()));
@@ -676,6 +687,77 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         );
 
         return new CheckoutPreparation(invoice, total, currency, description, metadata);
+    }
+
+    /**
+     * Credit = unusedDays / periodDays x amount paid for the current period, capped at the new
+     * plan price. Zero for trial / no paid history / currency mismatch / expired period.
+     * Note: amount paid is the whole previous invoice total (add-ons included); the cap bounds it.
+     */
+    private long computeUpgradeCredit(Partner partner, String currency, long newPlanPrice) {
+        LocalDateTime expiry = partner.getSubscriptionExpiry();
+        if (expiry == null || Boolean.TRUE.equals(partner.getIsTrial())) return 0;
+        LocalDateTime now = LocalDateTime.now();
+        if (!expiry.isAfter(now)) return 0;
+        return invoiceSubRepository
+                .findFirstByPartnerIdAndPaymentStatusAndPurchaseTypeOrderByPaymentDateDesc(
+                        partner.getId(), "PAID", "UPGRADE")
+                .filter(prev -> currency.equalsIgnoreCase(prev.getCurrency()) && prev.getTotalAmount() != null)
+                .map(prev -> {
+                    int months = prev.getBillingPeriod() != null ? prev.getBillingPeriod().getMonths() : 1;
+                    long periodDays = PlanChangePolicy.wholeDays(expiry.minusMonths(months), expiry);
+                    long unusedDays = PlanChangePolicy.wholeDays(now, expiry);
+                    return PlanChangePolicy.upgradeCredit(
+                            prev.getTotalAmount().longValueExact(), unusedDays, periodDays, newPlanPrice);
+                })
+                .orElse(0L);
+    }
+
+    @Override
+    @Transactional
+    public DowngradeScheduled scheduleDowngrade(Integer partnerId, String targetPlanName) {
+        Partner partner = findPartner(partnerId);
+        if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
+            throw new BusinessException("Only Center accounts can change plans.");
+        }
+        PlanType current = PlanType.fromDisplayName(partner.getPlanName());
+        PlanType target = PlanChangePolicy.parseTargetPlan(targetPlanName)
+                .orElseThrow(() -> new BusinessException("Unknown plan: " + targetPlanName));
+        if (current == PlanType.ENTERPRISE || current == PlanType.HYPER_LICENSE
+                || target == PlanType.ENTERPRISE || target == PlanType.HYPER_LICENSE) {
+            throw new BusinessException("Hyper Licensing plans cannot be changed via the subscription page.");
+        }
+        if (!PlanChangePolicy.isDowngrade(current, target)) {
+            throw new BusinessException("The target plan is not a downgrade. Current plan: " + current.getDisplayName());
+        }
+        if (partner.getSubscriptionExpiry() == null || !partner.getSubscriptionExpiry().isAfter(LocalDateTime.now())) {
+            throw new BusinessException("There is no active paid period to downgrade from.");
+        }
+        List<String> blockers = planQuotaValidator.downgradeBlockers(partnerId, target);
+        if (!blockers.isEmpty()) {
+            throw new BusinessException("Cannot downgrade to " + target.getDisplayName()
+                    + ": current usage exceeds the plan limits: " + String.join(", ", blockers)
+                    + ". Reduce usage first.");
+        }
+        partner.setScheduledPlanName(target.getDisplayName());
+        partnerRepository.save(partner);
+        String warning = "Your plan stays " + current.getDisplayName() + " until the current period ends; then it switches to "
+                + target.getDisplayName() + " and features beyond its limits become unavailable. No refund is issued.";
+        return new DowngradeScheduled(target.getDisplayName(),
+                toInstantUtc(partner.getSubscriptionExpiry()), warning);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] renderMyInvoicePdf(Integer partnerId, String orderId) {
+        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId)
+                .filter(inv -> partnerId.equals(inv.getPartnerId()))
+                // 404 (not 403) for other tenants' orders so order ids cannot be probed.
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + orderId));
+        if (!"PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            throw new BusinessException("The order has not been paid, so no invoice PDF is available.");
+        }
+        return invoicePdfService.render(invoice, findPartner(partnerId).getName());
     }
 
     @Override
@@ -1267,7 +1349,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
 
         // UPGRADE flow
+        invoiceSubRepository.closeOpenDunning(partner.getId(), LocalDateTime.now()); // TC-F-04: paying (again) ends dunning
         partner.setPlanName(invoice.getPlanName());
+        partner.setScheduledPlanName(null); // a new purchase supersedes any scheduled downgrade
         partner.setIsTrial(false);
         // WHY: gỡ khoá read-only của Trial hết hạn (nếu có) — mua gói xong phải
         // ghi được ngay, không đợi vòng SubscriptionExpiryJob tiếp theo.
@@ -1371,8 +1455,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (targetPlan == PlanType.TRIAL) {
             throw new BusinessException("Khong the upgrade sang goi Trial.");
         }
-        if (targetPlan.ordinal() <= currentPlan.ordinal()) {
-            throw new BusinessException("Khong the downgrade hoac chon goi hien tai. Goi hien tai: " + currentPlan.getDisplayName());
+        // TC-F-04: renewing the CURRENT plan is allowed once its paid period has ended (dunning grace window);
+        // before that the plan is still running, so "buy the same plan again" stays rejected.
+        boolean renewalOfExpiredPlan = targetPlan == currentPlan && partner.getSubscriptionExpiry() != null
+                && !partner.getSubscriptionExpiry().isAfter(LocalDateTime.now());
+        if (targetPlan.ordinal() <= currentPlan.ordinal() && !renewalOfExpiredPlan) {
+            throw new BusinessException("Khong the downgrade hoac chon goi hien tai (downgrade: POST /api/subscription/downgrade, hieu luc cuoi ky). Goi hien tai: " + currentPlan.getDisplayName());
         }
 
         return targetPlan;

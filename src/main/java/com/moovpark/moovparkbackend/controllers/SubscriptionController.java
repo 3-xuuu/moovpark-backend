@@ -17,7 +17,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.DowngradeRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -153,6 +156,28 @@ public class SubscriptionController {
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(
                 subscriptionService.submitInvoiceRequestAsPartner(getPartnerId(user), orderId, info));
+    }
+
+    @Operation(summary = "PDF của 1 hóa đơn subscription thuộc center đang đăng nhập")
+    @GetMapping(value = "/invoices/{orderId}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACCOUNTANT')")
+    public ResponseEntity<byte[]> getInvoicePdf(
+            @PathVariable String orderId,
+            @AuthenticationPrincipal User user) {
+        byte[] pdf = subscriptionService.renderMyInvoicePdf(getPartnerId(user), orderId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"invoice-" + orderId + ".pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf);
+    }
+
+    @Operation(summary = "Schedule a plan downgrade for the end of the current period")
+    @PostMapping("/downgrade")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<DowngradeScheduled> scheduleDowngrade(
+            @Valid @RequestBody DowngradeRequest request,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(subscriptionService.scheduleDowngrade(getPartnerId(user), request.planName()));
     }
 
     private Integer getPartnerId(User user) {

@@ -247,6 +247,13 @@ public class InvoiceSubscription {
     @Builder.Default
     private String purchaseType = "UPGRADE";
 
+    /**
+     * Credit for the unused time of the previous plan on an upgrade, stored as a NEGATIVE
+     * amount (smallest currency unit) so it renders as a deduction line. Null = no credit.
+     */
+    @Column(name = "proration_credit")
+    private Long prorationCredit;
+
     /** Optional AI add-on fulfilled atomically with a subscription upgrade. */
     @Column(name = "ai_addon_tier", length = 20)
     private String aiAddonTier;
@@ -311,4 +318,22 @@ public class InvoiceSubscription {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
+
+    /** TC-F-04: payable-by date of a renewal invoice (end of the paid period). NULL = not subject to dunning. */
+    @Column(name = "due_date")
+    private LocalDateTime dueDate;
+
+    /** Highest overdue reminder already sent (0, 1, 3 or 7 days). */
+    @Column(name = "dunning_stage", nullable = false)
+    @Builder.Default
+    private Integer dunningStage = 0;
+
+    @Column(name = "dunning_last_sent_at")
+    private LocalDateTime dunningLastSentAt;
+
+    @Column(name = "dunning_demoted_at")
+    private LocalDateTime dunningDemotedAt;
+
+    @Column(name = "dunning_closed_at")
+    private LocalDateTime dunningClosedAt;
 }

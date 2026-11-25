@@ -57,14 +57,15 @@ class StandaloneCurrencyTest {
         var result = service.generateKeys(new GenerateMoovPassRequest("par-9", 8, 3, 3, 1, null, null), 2);
         var key = savedKeys(1).getFirst();
         assertThat(result.count()).isEqualTo(1);
-        assertThat(key.getIssuePrice()).isEqualByComparingTo("30");
+        // config.price (10) is the TOTAL for defaultSessions (3); quantity 3 = the full bundle, so no x3 (TC-C-12).
+        assertThat(key.getIssuePrice()).isEqualByComparingTo("10");
         assertThat(key.getIssueCurrencyCode()).isEqualTo("USD");
         assertThat(key.getTotalSessions()).isEqualTo(3);
         assertThat(key.getRemainingSessions()).isEqualTo(3);
         assertThat(key.getPartnerId()).isEqualTo(2);
         assertThat(key.getClassId()).isEqualTo(8);
         assertThat(key.getParentId()).isEqualTo(9);
-        verify(sessions).recordPurchase(key, 3, "STANDALONE", 7, null, new BigDecimal("30"), "USD");
+        verify(sessions).recordPurchase(key, 3, "STANDALONE", 7, null, new BigDecimal("10"), "USD");
         verify(sessions, never()).recordPurchase(any(), anyInt(), any(), any(), any());
         verify(revenue).recordMoovPassStandaloneRevenue(key);
     }

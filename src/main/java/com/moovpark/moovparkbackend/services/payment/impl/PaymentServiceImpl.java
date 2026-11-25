@@ -401,11 +401,23 @@ public class PaymentServiceImpl implements PaymentService {
     // ──────────────────────────────────────────────────────────────────────────
     // RECONCILE (querydr) — đối soát chủ động khi IPN miss
     // ──────────────────────────────────────────────────────────────────────────
+    /**
+     * KHÔNG @Transactional: gọi querydr sang cổng (timeout tới 20s) mà giữ transaction thì
+     * giữ luôn 1 connection Hikari suốt thời gian đó -> vài request reconcile song song là
+     * cạn pool. Đọc invoice (repo tự mở tx ngắn) -> gọi cổng NGOÀI tx -> tx ngắn để áp kết
+     * cục (applyVerification khoá row + applyPaidInvoice idempotent nên vẫn an toàn nếu
+     * IPN/job khác đã áp trước).
+     */
     @Override
-    @Transactional
     public CallbackResult reconcileOrder(String orderId, String clientIp) {
-        InvoiceSubscription invoice = invoiceRepository.findByOrderId(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + orderId));
+        // Đọc bằng EntityManager RIÊNG, đóng ngay: spring.jpa.open-in-view=true + Spring đặt
+        // connection handling DELAYED_ACQUISITION_AND_HOLD nên EntityManager của request GIỮ connection
+        // tới hết request sau lần chạm DB đầu tiên (kể cả REQUIRES_NEW cũng dùng lại EM đó). Đọc bằng
+        // EM của request thì vẫn giữ 1 connection Hikari suốt cú gọi querydr (timeout 20s).
+        InvoiceSubscription invoice = readInvoiceDetached(orderId);
+        if (invoice == null) {
+            throw new ResourceNotFoundException("Invoice not found: " + orderId);
+        }
 
         // Đã PAID thì khỏi đối soát lại (idempotent).
         if ("PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
@@ -424,7 +436,38 @@ public class PaymentServiceImpl implements PaymentService {
         PaymentVerification v = queryable.queryTransaction(
                 orderId, invoice.getCreatedAt(), clientIp, invoice.getStripeSessionId());
         log.info("Reconcile orderId={}: outcome={}, msg={}", orderId, v.outcome(), v.message());
-        return applyVerification(v, provider);
+        return inShortTransaction(() -> applyVerification(v, provider));
+    }
+
+    // Field injection (không vào constructor) để các unit test dựng service thủ công vẫn chạy:
+    // null -> chạy thẳng không transaction.
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    private <T> T inShortTransaction(java.util.function.Supplier<T> work) {
+        if (transactionManager == null) {
+            return work.get();
+        }
+        return new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> work.get());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private jakarta.persistence.EntityManagerFactory entityManagerFactory;
+
+    private InvoiceSubscription readInvoiceDetached(String orderId) {
+        if (entityManagerFactory == null) {
+            return invoiceRepository.findByOrderId(orderId).orElse(null);
+        }
+        jakarta.persistence.EntityManager em = entityManagerFactory.createEntityManager();
+        try {
+            return em.createQuery("select i from InvoiceSubscription i where i.orderId = :o",
+                            InvoiceSubscription.class)
+                    .setParameter("o", orderId)
+                    .getResultStream().findFirst().orElse(null);
+        } finally {
+            em.close();
+        }
     }
 
     /**
@@ -484,7 +527,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     /**
      * Cross-check amount gateway báo vs amount trong invoice.
-     * Trả null nếu OK, trả CallbackResult.failed() nếu mismatch.
+     * Trả null nếu OK, trả CallbackResult.amountInvalid() (invoice giữ nguyên PENDING) nếu mismatch.
      */
     private CallbackResult verifyAmount(PaymentVerification v) {
         if (v.paidAmount() == null) return null; // gateway không cung cấp, skip check
@@ -493,13 +536,11 @@ public class PaymentServiceImpl implements PaymentService {
             if (v.paidAmount() != expected) {
                 log.warn("Amount mismatch: orderId={}, expected={}, paid={}",
                         v.orderId(), expected, v.paidAmount());
-                // Persist FAILED để có audit trail, NHƯNG trả status AMOUNT_INVALID
-                // riêng — controller cần map sang RspCode 04 chuẩn VNPAY, không phải
-                // 99. Nếu return thẳng kết quả markInvoiceTerminal (status FAILED) thì
-                // controller map nhầm 99 → rớt kịch bản "sai số tiền" của SIT.
-                subscriptionService.markInvoiceTerminal(
-                        v.orderId(), "FAILED", v.transactionId(),
-                        "Amount mismatch: expected=" + expected + ", paid=" + v.paidAmount());
+                // KHÔNG khoá FAILED: chữ ký hợp lệ nhưng sai số tiền (vd thanh toán thiếu/dư,
+                // hoặc callback replay của link cũ) không được làm hỏng vĩnh viễn invoice —
+                // invoice giữ PENDING (tiền vào đúng số sau vẫn áp dụng được, hoặc hết hạn
+                // qua job expiry). Chỉ log WARN (đã có ở trên) + audit IPN ở controller với
+                // status AMOUNT_INVALID để controller map RspCode 04.
                 return CallbackResult.amountInvalid(v.orderId(), expected, v.paidAmount());
             }
             return (CallbackResult) null;

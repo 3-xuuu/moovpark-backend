@@ -26,6 +26,15 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     Optional<TuitionCharge> findByIdForUpdate(@Param("id") Integer id);
 
     /**
+     * Khoản thu còn nợ (DUE) của 1 học sinh, gom theo tiền tệ: [currencyCode, count, sum(totalAmount)].
+     * Dùng để cảnh báo trước khi duyệt xoá dữ liệu (TC-C-17).
+     */
+    @Query("SELECT c.currencyCode, COUNT(c), SUM(c.totalAmount) FROM TuitionCharge c "
+            + "WHERE c.studentId = :studentId AND c.status = com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus.DUE "
+            + "GROUP BY c.currencyCode ORDER BY c.currencyCode")
+    List<Object[]> summarizeDueByStudent(@Param("studentId") Integer studentId);
+
+    /**
      * Claims the right to remind a charge: stamps {@code lastRemindedAt} only when no reminder was sent after
      * {@code threshold}. One atomic statement, so two staff clicking at once cannot both deliver (TC-E-04).
      *

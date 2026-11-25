@@ -64,7 +64,7 @@ class PayOsGatewayTest {
     }
 
     @Test
-    void mapWebhookData_isAlwaysSuccess_sdkOnlyReturnsAfterSignatureVerified() {
+    void mapWebhookData_codeZeroZero_isSuccess() {
         // WebhookData cung dung @NonNull tren hau het field (orderCode/amount/
         // description/accountNumber/reference/transactionDateTime/currency/
         // paymentLinkId/code/desc) — dien du de builder khong nem NPE, du test
@@ -88,6 +88,31 @@ class PayOsGatewayTest {
         assertThat(result.orderId()).isEqualTo("123");
         assertThat(result.transactionId()).isEqualTo("FT26081812345");
         assertThat(result.paidAmount()).isEqualTo(2_400_000L);
+    }
+
+    @Test
+    void mapWebhookData_nonSuccessCode_isNotSuccess_keepsStateAndOrderId() {
+        // Chữ ký hợp lệ ≠ thanh toán thành công (TC-M-08): code khác "00" không được đánh dấu PAID.
+        for (String code : new String[] {"01", "02", "99", "0"}) {
+            WebhookData data = WebhookData.builder()
+                    .orderCode(123L)
+                    .amount(2_400_000L)
+                    .description("Hoc phi")
+                    .accountNumber("0123456789")
+                    .reference("FT26081812345")
+                    .transactionDateTime("2026-08-16T10:00:00Z")
+                    .currency("VND")
+                    .paymentLinkId("pl_test")
+                    .code(code)
+                    .desc("failed")
+                    .build();
+
+            PaymentVerification result = gateway.mapWebhookData(data);
+
+            assertThat(result.outcome()).as("code %s", code).isEqualTo(PaymentVerification.Outcome.INVALID);
+            assertThat(result.orderId()).isEqualTo("123");
+            assertThat(result.paidAmount()).isNull();
+        }
     }
 
     @Test

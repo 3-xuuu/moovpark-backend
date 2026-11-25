@@ -43,7 +43,7 @@ public class PaymentAuditLogger {
         try {
             repository.save(PaymentIpnLog.builder()
                     .direction("INIT")
-                    .provider(provider)
+                    .provider(clip(provider, 32))
                     .orderId(orderId)
                     .sourceIp(sourceIp)
                     .rawData(truncate(paymentUrl))
@@ -65,12 +65,12 @@ public class PaymentAuditLogger {
         try {
             repository.save(PaymentIpnLog.builder()
                     .direction("IPN_IN")
-                    .provider(provider)
+                    .provider(clip(provider, 32))
                     .orderId(orderId)
                     .sourceIp(sourceIp)
                     .ipAllowed(ipAllowed)
                     .rawData(truncate(flatten(params)))
-                    .responseCode(responseCode)
+                    .responseCode(clip(responseCode, RESPONSE_CODE_MAX))
                     .responseBody(truncate500(responseBody))
                     .build());
         } catch (Exception ex) {
@@ -84,6 +84,14 @@ public class PaymentAuditLogger {
         return params.entrySet().stream()
                 .map(e -> e.getKey() + "=" + e.getValue())
                 .collect(Collectors.joining("&"));
+    }
+
+    /** Giới hạn cột payment_ipn_log.response_code (varchar(32)) — tránh commit lỗi làm webhook trả 500. */
+    static final int RESPONSE_CODE_MAX = 32;
+
+    static String clip(String s, int max) {
+        if (s == null) return null;
+        return s.length() > max ? s.substring(0, max) : s;
     }
 
     private String truncate(String s) {

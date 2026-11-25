@@ -30,6 +30,7 @@ import java.util.List;
 public class SubscriptionExpiryJob {
 
     private final PartnerRepository partnerRepository;
+    private final SubscriptionDunningService dunningService;
 
     /**
      * Scans and demotes expired parent centers and their child sub-partners.
@@ -50,25 +51,16 @@ public class SubscriptionExpiryJob {
 
         for (Partner center : expiredCenters) {
             try {
-                String oldPlan = center.getPlanName();
-                
-                // 2. Demote the parent center to TRIAL
-                center.setPlanName(PlanType.TRIAL.getDisplayName());
-                center.setIsTrial(true);
-                center.setSubscriptionExpiry(null); // Clear expiry date as it is now trial
-                partnerRepository.save(center);
-
-                // 3. Cascade demotion down to all child sub-partners
-                List<Partner> children = partnerRepository.findByParentId(center.getId());
-                for (Partner child : children) {
-                    child.setPlanName(PlanType.TRIAL.getDisplayName());
-                    child.setIsTrial(true);
-                    child.setSubscriptionExpiry(null);
-                    partnerRepository.save(child);
+                // TC-F-04: an unpaid renewal of the current plan keeps the paid plan during the dunning grace window;
+                // SubscriptionDunningService downgrades it once the window elapsed.
+                if (dunningService.inGrace(center, now)) {
+                    log.info("Expired centerId={} kept on {} during dunning grace.", center.getId(), center.getPlanName());
+                    continue;
                 }
-
+                String oldPlan = center.getPlanName();
+                int children = demoteToTrial(partnerRepository, center);
                 log.info("Successfully demoted centerId={} (oldPlan={}) and its {} child sub-partners to TRIAL.",
-                        center.getId(), oldPlan, children.size());
+                        center.getId(), oldPlan, children);
 
             } catch (Exception ex) {
                 log.error("Failed to demote expired subscription for centerId={}: {}", center.getId(), ex.getMessage(), ex);
@@ -76,6 +68,28 @@ public class SubscriptionExpiryJob {
         }
 
         lockExpiredTrials(now);
+    }
+
+    /**
+     * Demote a paid root center (and its zones) to the Trial/free plan. Shared by the expiry job and the dunning job.
+     *
+     * @return number of child partners demoted
+     */
+    public static int demoteToTrial(PartnerRepository partnerRepository, Partner center) {
+        center.setPlanName(PlanType.TRIAL.getDisplayName());
+        center.setScheduledPlanName(null); // scheduled downgrade is consumed (period ended unpaid)
+        center.setIsTrial(true);
+        center.setSubscriptionExpiry(null); // Clear expiry date as it is now trial
+        partnerRepository.save(center);
+
+        List<Partner> children = partnerRepository.findByParentId(center.getId());
+        for (Partner child : children) {
+            child.setPlanName(PlanType.TRIAL.getDisplayName());
+            child.setIsTrial(true);
+            child.setSubscriptionExpiry(null);
+            partnerRepository.save(child);
+        }
+        return children.size();
     }
 
     /**

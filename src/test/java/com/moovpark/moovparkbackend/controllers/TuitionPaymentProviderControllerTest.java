@@ -129,4 +129,30 @@ class TuitionPaymentProviderControllerTest {
         verify(auditLogger).logIpnInbound(
                 eq("PAYOS"), any(), eq("198.51.100.5, 10.0.0.1"), eq(true), anyMap(), any(), any());
     }
+
+    /** TC-J-304: a signed SUCCESS IPN that is not applied must not answer 02 "Payment successful". */
+    @Test
+    void vnpayWebhook_unappliedSuccess_usesSpecCodes01_04_02() {
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        Map<String, String> creds = Map.of();
+        when(gatewayResolver.resolveForWebhook(42)).thenReturn(new Resolved(gateway, creds));
+        when(gateway.verifyWebhook(any(), eq(creds)))
+                .thenReturn(PaymentVerification.success("123", "T1", 500_000L, "Payment successful"));
+        when(applyDispatcher.apply(123L, 500_000L, "T1", "VNPAY")).thenReturn(false);
+
+        when(applyDispatcher.classifyUnapplied(123L, 500_000L))
+                .thenReturn(TuitionPaymentApplyDispatcher.UnappliedReason.ORDER_NOT_FOUND);
+        var notFound = controller.vnpayWebhook(42, Map.of(), request).getBody();
+        assertThat(notFound).containsEntry("RspCode", "01").containsEntry("Message", "Order not found");
+
+        when(applyDispatcher.classifyUnapplied(123L, 500_000L))
+                .thenReturn(TuitionPaymentApplyDispatcher.UnappliedReason.AMOUNT_MISMATCH);
+        var badAmount = controller.vnpayWebhook(42, Map.of(), request).getBody();
+        assertThat(badAmount).containsEntry("RspCode", "04").containsEntry("Message", "Invalid amount");
+
+        when(applyDispatcher.classifyUnapplied(123L, 500_000L))
+                .thenReturn(TuitionPaymentApplyDispatcher.UnappliedReason.ALREADY_PROCESSED);
+        var already = controller.vnpayWebhook(42, Map.of(), request).getBody();
+        assertThat(already).containsEntry("RspCode", "02").containsEntry("Message", "Order already confirmed");
+    }
 }

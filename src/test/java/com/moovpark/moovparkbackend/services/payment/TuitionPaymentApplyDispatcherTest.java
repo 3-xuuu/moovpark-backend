@@ -134,4 +134,19 @@ class TuitionPaymentApplyDispatcherTest {
 
         assertThat(applied).isFalse();
     }
+
+    @Test
+    void classifyUnapplied_mapsMissingIntentAmountMismatchAndAlreadyProcessed() {
+        var intent = TuitionPaymentIntent.builder().id(7L).sourceType(TuitionPaymentSourceType.REGISTRATION)
+                .amount(java.math.BigDecimal.valueOf(400_000)).build();
+        when(intentRepository.findById(7L)).thenReturn(Optional.of(intent));
+        when(intentRepository.findById(8L)).thenReturn(Optional.empty());
+
+        assertThat(dispatcher.classifyUnapplied(8L, 400_000L))
+                .isEqualTo(TuitionPaymentApplyDispatcher.UnappliedReason.ORDER_NOT_FOUND);
+        assertThat(dispatcher.classifyUnapplied(7L, 1_000L))
+                .isEqualTo(TuitionPaymentApplyDispatcher.UnappliedReason.AMOUNT_MISMATCH);
+        assertThat(dispatcher.classifyUnapplied(7L, 400_000L))
+                .isEqualTo(TuitionPaymentApplyDispatcher.UnappliedReason.ALREADY_PROCESSED);
+    }
 }

@@ -63,6 +63,9 @@ class StandaloneCurrencyIT extends RoleAuditTestSupport {
 
     private void config(Partner root, int type, String currency) {
         configs.saveAndFlush(CenterKeyConfig.builder().centerId(root.getId()).partnerId(root.getId())
-                .passType(type).price(BigDecimal.TEN).currencyCode(currency).effectiveFrom(LocalDateTime.now()).build());
+                .passType(type)
+                // Session Pass: price là TỔNG của defaultSessions (xem MoovPassIssuePriceTest), nên 3 buổi = 30.
+                .price(type == 3 ? BigDecimal.valueOf(30) : BigDecimal.TEN)
+                .defaultSessions(type == 3 ? 3 : null).currencyCode(currency).effectiveFrom(LocalDateTime.now()).build());
     }
 }

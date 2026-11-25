@@ -54,7 +54,9 @@ class AiAddonCheckoutServiceTest {
                 mock(PromoService.class), affiliate, addons, grants,
                 mock(FlexibleAddonService.class), mock(PaymentGatewayResolver.class),
                 mock(TalentWalletPolicy.class), mock(TalentWalletService.class),
-                mock(com.moovpark.moovparkbackend.services.talent.TalentPosterAccess.class));
+                mock(com.moovpark.moovparkbackend.services.talent.TalentPosterAccess.class),
+                mock(com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.class),
+                mock(com.moovpark.moovparkbackend.services.subscription.SubscriptionInvoicePdfService.class));
     }
 
     @Test

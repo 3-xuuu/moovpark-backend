@@ -52,6 +52,10 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
      */
     List<InvoiceSubscription> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
 
+    /** Latest PAID invoice of a purchase type — basis for the upgrade proration credit. */
+    Optional<InvoiceSubscription> findFirstByPartnerIdAndPaymentStatusAndPurchaseTypeOrderByPaymentDateDesc(
+            Integer partnerId, String paymentStatus, String purchaseType);
+
     /**
      * Admin search invoice — full filter cho trang /admin/system/invoices.
      *
@@ -235,4 +239,33 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
     """)
     List<InvoiceSubscription> findPendingByProviderCreatedBefore(@Param("provider") String provider,
                                                                  @Param("before") LocalDateTime before);
+
+    /** TC-F-04: unpaid renewal invoices that are overdue by at least the first reminder and still open for dunning. */
+    @Query("SELECT i FROM InvoiceSubscription i WHERE i.purchaseType = 'UPGRADE' AND i.paymentStatus IN ('PENDING', 'FAILED') "
+            + "AND i.dueDate IS NOT NULL AND i.dueDate <= :cutoff AND i.dunningClosedAt IS NULL AND i.dunningDemotedAt IS NULL "
+            + "AND i.partnerId IS NOT NULL ORDER BY i.partnerId, i.dueDate, i.id")
+    List<InvoiceSubscription> findOpenOverdueRenewals(@Param("cutoff") LocalDateTime cutoff);
+
+    /** Compare-and-set of the reminder stage: only the caller that advances it may send (idempotent across runs/instances). */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE InvoiceSubscription i SET i.dunningStage = :stage, i.dunningLastSentAt = :now "
+            + "WHERE i.id = :id AND i.dunningStage < :stage")
+    int advanceDunningStage(@Param("id") Integer id, @Param("stage") int stage, @Param("now") LocalDateTime now);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE InvoiceSubscription i SET i.dunningDemotedAt = :now WHERE i.id = :id AND i.dunningDemotedAt IS NULL")
+    int markDunningDemoted(@Param("id") Integer id, @Param("now") LocalDateTime now);
+
+    /** A paid purchase supersedes every other open renewal invoice of the partner. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE InvoiceSubscription i SET i.dunningClosedAt = :now WHERE i.partnerId = :partnerId "
+            + "AND i.paymentStatus IN ('PENDING', 'FAILED') AND i.dunningClosedAt IS NULL AND i.dueDate IS NOT NULL")
+    int closeOpenDunning(@Param("partnerId") Integer partnerId, @Param("now") LocalDateTime now);
+
+    /** Is the partner still inside the post-expiry grace window for an unpaid renewal of its current plan? */
+    @Query("SELECT COUNT(i) > 0 FROM InvoiceSubscription i WHERE i.partnerId = :partnerId AND i.purchaseType = 'UPGRADE' "
+            + "AND i.paymentStatus IN ('PENDING', 'FAILED') AND i.planName = :planName AND i.dueDate IS NOT NULL "
+            + "AND i.dueDate >= :graceCutoff AND i.dunningClosedAt IS NULL AND i.dunningDemotedAt IS NULL")
+    boolean existsRenewalInGrace(@Param("partnerId") Integer partnerId, @Param("planName") String planName,
+                                 @Param("graceCutoff") LocalDateTime graceCutoff);
 }
