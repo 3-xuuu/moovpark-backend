@@ -45,6 +45,23 @@ public class SecurityConfig {
     private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
     private final AuthCookieService authCookieService;
 
+    /**
+     * Separate management port (TC-I-09): when {@code management.server.port} AND {@code management.server.address} are both set
+     * (ops bind it to 127.0.0.1), a local Prometheus/health scraper can reach {@code /actuator/**} on that port without a JWT.
+     * WHY both: the port alone would also open it on 0.0.0.0 if the address were forgotten. Unset = old behaviour: only
+     * /actuator/health is public and /actuator/prometheus needs a Bearer token on the main port.
+     */
+    @org.springframework.beans.factory.annotation.Value("${management.server.port:-1}")
+    private int managementPort;
+    @org.springframework.beans.factory.annotation.Value("${management.server.address:}")
+    private String managementAddress;
+
+    /** True for /actuator requests that arrived on the dedicated, explicitly-bound management port. */
+    static boolean isManagementRequest(int localPort, int managementPort, String managementAddress, String uri) {
+        return managementPort > 0 && managementAddress != null && !managementAddress.isBlank()
+                && localPort == managementPort && uri != null && uri.startsWith("/actuator/");
+    }
+
     // ──────────────────── Security Filter Chain ────────────────────
 
     @Bean
@@ -206,6 +223,7 @@ public class SecurityConfig {
                         //   - Health endpoint chi tra ve {"status":"UP"} khi nhom 'never',
                         //     KHONG leak DB version / disk / mem -> an toan public.
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(req -> isManagementRequest(req.getLocalPort(), managementPort, managementAddress, req.getRequestURI())).permitAll()
                         // Local QA file mode only (no handler exists in default GCS mode -> 404).
                         .requestMatchers(HttpMethod.GET, "/local-files/**").permitAll()
 

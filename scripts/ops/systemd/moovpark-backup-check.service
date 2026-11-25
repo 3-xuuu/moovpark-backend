@@ -1,0 +1,8 @@
+[Unit]
+Description=MoovPark Hourly check that the newest backup is fresh and intact (TC-I-08)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/moovpark/ops.env
+ExecStart=/opt/moovpark/scripts/check-backup-fresh.sh

@@ -1,0 +1,26 @@
+# TC-I-09: starter alert rules. Scrape the backend on its loopback management port (see docs/OPERATIONS_MONITORING.md):
+#   scrape_configs: [{job_name: moovpark-backend, metrics_path: /actuator/prometheus, static_configs: [{targets: ['127.0.0.1:8081']}]}]
+# Route severity=page to Slack (Alertmanager slack_configs) or email. Thresholds are starting points, tune after a week of data.
+groups:
+  - name: moovpark-backend
+    rules:
+      - alert: BackendDown
+        expr: up{job="moovpark-backend"} == 0
+        for: 2m
+        labels: {severity: page}
+        annotations: {summary: "Backend metrics endpoint is down for 2 minutes"}
+      - alert: HighServerErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels: {severity: page}
+        annotations: {summary: "More than 5% of requests answer 5xx for 5 minutes"}
+      - alert: DbPoolSaturated
+        expr: hikaricp_connections_pending > 0
+        for: 3m
+        labels: {severity: page}
+        annotations: {summary: "Requests are waiting for a DB connection (pool starvation)"}
+      - alert: JvmHeapHigh
+        expr: sum(jvm_memory_used_bytes{area="heap"}) / sum(jvm_memory_max_bytes{area="heap"}) > 0.9
+        for: 10m
+        labels: {severity: warn}
+        annotations: {summary: "JVM heap above 90% for 10 minutes"}

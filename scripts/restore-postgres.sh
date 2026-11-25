@@ -14,7 +14,7 @@ FILE="${1:?usage: restore-postgres.sh <backup.dump>}"
 [ -f "$FILE" ] || { echo "backup not found: $FILE" >&2; exit 1; }
 
 if [ -f "${FILE}.sha256" ]; then
-  sha256sum -c "${FILE}.sha256"
+  (cd "$(dirname "$FILE")" && sha256sum -c "$(basename "$FILE").sha256")
 fi
 
 pg_restore --list "$FILE" >/dev/null

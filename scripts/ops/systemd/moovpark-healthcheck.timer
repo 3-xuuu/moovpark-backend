@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule: MoovPark Backend/AI health check with Slack alert (TC-I-09)
+
+[Timer]
+OnCalendar=*:0/2
+Persistent=true
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target

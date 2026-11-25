@@ -1,0 +1,8 @@
+[Unit]
+Description=MoovPark Backend/AI health check with Slack alert (TC-I-09)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/moovpark/ops.env
+ExecStart=/opt/moovpark/scripts/healthcheck-alert.sh

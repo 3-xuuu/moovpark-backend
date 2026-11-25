@@ -1,0 +1,8 @@
+[Unit]
+Description=MoovPark Daily PostgreSQL backup (TC-I-08)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/moovpark/ops.env
+ExecStart=/opt/moovpark/scripts/backup-postgres.sh
