@@ -212,17 +212,17 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("HR không giao lớp qua Talent được vì phí tính trên lương, mà lương chỉ chủ trung tâm đặt")
-    void onlyTheOwnerCanAssignAClassWithPay() {
+    @DisplayName("HR Hired gia sư Talent kèm lớp và lương được: phí tính trên lương HR nhập, placement mở cho lớp đó")
+    void hrCanAssignAClassWithPay() {
         Partner root = vnCenter();
         topUp(root, 500_000);
         ClassEntity clazz = classOf(root);
         JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
         JobApplication application = apply(post, profile());
 
-        assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, false, clazz.getId(),
-                new BigDecimal("200000"))).isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
-        assertThat(placementRepository.findAll()).noneMatch(p -> clazz.getId().equals(p.getClassId()));
+        hiring.hire(post.getId(), application.getId(), root.getId(), null, false, clazz.getId(), new BigDecimal("200000"));
+
+        assertThat(placementRepository.findAll()).anyMatch(p -> clazz.getId().equals(p.getClassId()));
     }
 
     @Test
@@ -252,18 +252,18 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Hired kèm lương theo buổi: chủ trung tâm mở được hợp đồng PER_SESSION, HR thì bị từ chối, không ghi đè hợp đồng đang mở")
-    void hireCanOpenAPerSessionContractForTheOwnerOnly() {
+    @DisplayName("Hired kèm lương theo buổi: chủ trung tâm và HR đều mở được hợp đồng PER_SESSION, không ghi đè hợp đồng đang mở")
+    void hireCanOpenAPerSessionContractForOwnerAndHr() {
         Partner root = vnCenter();
         topUp(root, 500_000);
         JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
         JobApplication hr = apply(post, profile());
         JobApplication owner = apply(post, profile());
 
-        assertThatThrownBy(() -> hiring.hire(post.getId(), hr.getId(), root.getId(), null, false, null,
-                new BigDecimal("150000"))).isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
+        var hrResult = hiring.hire(post.getId(), hr.getId(), root.getId(), null, false, null, new BigDecimal("150000"));
         assertThat(applicationRepository.findById(hr.getId()).orElseThrow().getStage())
-                .isNotEqualTo(com.moovpark.moovparkbackend.models.enums.ApplicationStage.HIRED);
+                .isEqualTo(com.moovpark.moovparkbackend.models.enums.ApplicationStage.HIRED);
+        assertThat(teacherRepository.findByUserId(hrResult.userId())).isPresent();
 
         var result = hiring.hire(post.getId(), owner.getId(), root.getId(), null, true, null, new BigDecimal("150000"));
         Teacher teacher = teacherRepository.findByUserId(result.userId()).orElseThrow();
@@ -319,15 +319,17 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Ví đang bật: HR không Hired gia sư Talent được, chủ trung tâm Hired mà thiếu lương bị từ chối")
-    void talentTutorHireNeedsTheOwnerAndAPay() {
+    @DisplayName("Ví đang bật: Hired gia sư Talent mà thiếu lương bị từ chối, kể cả HR lẫn chủ trung tâm")
+    void talentTutorHireNeedsAPay() {
         Partner root = vnCenter();
         topUp(root, 500_000);
         JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
         JobApplication application = apply(post, profile());
 
+        // Cả HR lẫn chủ trung tâm đều phải nhập lương: phí Talent tính trên số này.
         assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, false, null, null))
-                .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ForbiddenException.class);
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo("TALENT_PAY_REQUIRED"));
         assertThatThrownBy(() -> hiring.hire(post.getId(), application.getId(), root.getId(), null, true, null, null))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo("TALENT_PAY_REQUIRED"));

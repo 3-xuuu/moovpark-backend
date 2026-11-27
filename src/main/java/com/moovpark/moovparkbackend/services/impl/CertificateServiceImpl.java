@@ -134,6 +134,7 @@ public class CertificateServiceImpl implements CertificateService {
     @Override
     @Transactional
     public CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile,
+                                                      Integer classId, String overrideReason,
                                                       Integer rootTenantId, Integer branchId) {
         if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
         // Guard IDOR: HS phải thuộc scope caller (root pool / zone nhà+khách) —
@@ -147,12 +148,15 @@ public class CertificateServiceImpl implements CertificateService {
         // Scope theo tenant root của học sinh; gate TRƯỚC khi upload để tránh ghi file rác.
         quotaValidator.assertFeatureAllowed(PlanFeature.CERTIFICATES, student.getRootTenantId());
 
+        // Kiểm điều kiện TRƯỚC khi ghi file để chặn không để lại ảnh rác.
+        String reasonToKeep = eligibilityOverrideReason(studentId, classId, overrideReason);
         String imageUrl = fileService.saveImageFile(imageFile, "certificates", MAX_CERT_IMAGE_SIZE);
 
         CertificateStudent cert = CertificateStudent.builder()
                 .studentId(studentId)
                 .title(title)
                 .image(imageUrl)
+                .eligibilityOverrideReason(reasonToKeep)
                 .build();
         certificateRepository.save(cert);
 
@@ -196,7 +200,7 @@ public class CertificateServiceImpl implements CertificateService {
                         .map(ClassEntity::getClassName).orElse(null);
             }
         }
-        String overrideReason = eligibilityOverrideReason(request);
+        String overrideReason = eligibilityOverrideReason(request.studentId(), request.classId(), request.overrideReason());
 
         CertificateStudent cert = CertificateStudent.builder()
                 .studentId(request.studentId())
@@ -218,21 +222,25 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     /**
-     * Học viên đã được kết luận NOT_COMPLETED ở lớp này chỉ được cấp chứng chỉ khi người cấp ghi đè có lý do
-     * (TC-B-06: trước đây cấp thẳng, không kiểm tra, không lý do). Cấp hàng loạt vốn chỉ chọn COMPLETED nên không đi qua đây.
-     * Chưa có kết luận (lớp chưa kết thúc) thì giữ cách cũ. Trả về lý do ghi đè đã cắt gọn, hoặc null nếu cấp bình thường.
+     * Điều kiện cấp chứng chỉ (UAT B4, quyết định Q2-b): chỉ cấp thẳng khi học viên đã được chốt COMPLETED ở lớp được cấp.
+     * Mọi trường hợp khác (chưa gắn lớp, chưa ghi danh lớp đó, lớp chưa kết thúc nên chưa có kết luận, hoặc NOT_COMPLETED)
+     * là cấp ngoại lệ: bắt buộc có lý do, lý do được lưu cùng chứng chỉ để kiểm tra sau. Dùng chung cho cấp theo mẫu và
+     * cấp bằng tải ảnh. Cấp hàng loạt vốn chỉ chọn COMPLETED nên không đi qua đây.
+     *
+     * @return lý do ghi đè đã cắt gọn, hoặc null nếu cấp bình thường
      */
-    private String eligibilityOverrideReason(IssueCertificateRequest request) {
-        if (request.classId() == null) return null;
-        var enrollment = studentClassRepository.findByStudentIdAndClassId(request.studentId(), request.classId()).orElse(null);
-        if (enrollment == null
-                || enrollment.getCompletionResult() != com.moovpark.moovparkbackend.models.enums.CompletionResult.NOT_COMPLETED) {
-            return null;
+    private String eligibilityOverrideReason(Integer studentId, Integer classId, String overrideReason) {
+        if (classId != null) {
+            var enrollment = studentClassRepository.findByStudentIdAndClassId(studentId, classId).orElse(null);
+            if (enrollment != null
+                    && enrollment.getCompletionResult() == com.moovpark.moovparkbackend.models.enums.CompletionResult.COMPLETED) {
+                return null;
+            }
         }
-        String reason = request.overrideReason() == null ? "" : request.overrideReason().strip();
+        String reason = overrideReason == null ? "" : overrideReason.strip();
         if (reason.isEmpty()) {
             throw new BusinessException("CERTIFICATE_NOT_ELIGIBLE",
-                    "This student did not complete the class. Provide an override reason to issue the certificate anyway.");
+                    "This student has not been confirmed as having completed this class. Provide an override reason to issue the certificate anyway.");
         }
         return reason.length() > 500 ? reason.substring(0, 500) : reason;
     }

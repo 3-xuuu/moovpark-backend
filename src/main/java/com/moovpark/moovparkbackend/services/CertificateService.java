@@ -39,6 +39,7 @@ public interface CertificateService {
      *        chặn cấp cert cho HS ngoài phạm vi qua crafted request.
      */
     CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile,
+                                               Integer classId, String overrideReason,
                                                Integer rootTenantId, Integer branchId);
 
     /**

@@ -239,7 +239,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                     return new StudentImportResult(false, true,
                             StudentImportI18n.t(lng, Key.ERR_STRICT_REJECTED, String.valueOf(dry.errors())),
                             dry.totalRows(), dry.toCreateParent(), dry.toLinkParent(), dry.duplicates(),
-                            dry.errors(), 0, 0, dry.rows());
+                            dry.errors(), 0, 0, dry.rows(), dry.quota());
                 }
             }
             StudentImportResult result = run(file, scope, lng, options.commit(), options.actorUserId());
@@ -321,6 +321,7 @@ public class StudentImportServiceImpl implements StudentImportService {
         var studentQuota = quotaValidator.resolve(QuotaResource.STUDENT, scope.rootTenantId());
         int studentHeadroom = studentQuota.remaining();
         int projectedNewStudents = 0;
+        int quotaBlockedRows = 0;
 
         // Preload 1 lan: PH cua tenant theo SDT E.164 + theo email; khoa dedupe HS; lop theo ten.
         Map<String, Integer> tenantParentByPhone = new HashMap<>();
@@ -480,6 +481,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                     results.add(error(excelRowNo, studentName, parentEmail, parentPhone, className,
                             StudentImportI18n.t(lng, Key.ERR_QUOTA, studentQuota.planDisplayName(), studentQuota.limit())));
                     errors++;
+                    quotaBlockedRows++;
                     continue;
                 }
                 projectedNewStudents++;
@@ -541,7 +543,10 @@ public class StudentImportServiceImpl implements StudentImportService {
                 imported, enrolled);
 
         return new StudentImportResult(commit, false, null, results.size(), toCreate, toLink, duplicates, errors,
-                imported, enrolled, results);
+                imported, enrolled, results,
+                quotaBlockedRows > 0
+                        ? new StudentImportResult.QuotaNotice(studentQuota.planDisplayName(), studentQuota.limit(), studentHeadroom, quotaBlockedRows)
+                        : null);
     }
 
     // ═══════════════════════════ HELPERS ═══════════════════════════

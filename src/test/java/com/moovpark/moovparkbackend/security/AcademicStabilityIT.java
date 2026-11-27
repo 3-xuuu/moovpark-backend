@@ -153,6 +153,37 @@ class AcademicStabilityIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("B-06 (Q2-b): chưa có kết luận hoàn thành hoặc không gắn lớp cũng phải có lý do ngoại lệ; có lý do thì cấp được")
+    void withoutACompletedResultEveryIssueNeedsAReason() {
+        CertFixture f = certFixture();
+        Student notYetConcluded = enrolledWith(f, null);
+
+        assertThat(codeOf(() -> certificateService.issueCertificate(issue(f, notYetConcluded, null), f.root().getId(), null)))
+                .isEqualTo("CERTIFICATE_NOT_ELIGIBLE");
+        // Không gắn lớp nên không có gì để kiểm điều kiện → cũng là ngoại lệ.
+        var noClass = new IssueCertificateRequest(notYetConcluded.getId(), f.templateId(), null, "Certificate", null, null, null, null);
+        assertThat(codeOf(() -> certificateService.issueCertificate(noClass, f.root().getId(), null)))
+                .isEqualTo("CERTIFICATE_NOT_ELIGIBLE");
+
+        var issued = certificateService.issueCertificate(issue(f, notYetConcluded, "Xin gấp để nộp hồ sơ du học"), f.root().getId(), null);
+        assertThat(certificateRepository.findById(issued.id()).orElseThrow().getEligibilityOverrideReason())
+                .isEqualTo("Xin gấp để nộp hồ sơ du học");
+    }
+
+    @Test
+    @DisplayName("B-06 (Q2-b): cấp bằng tải ảnh cũng bị chặn khi chưa COMPLETED và không có lý do")
+    void uploadedCertificateIsGatedToo() {
+        CertFixture f = certFixture();
+        Student student = enrolledWith(f, CompletionResult.NOT_COMPLETED);
+        var image = new org.springframework.mock.web.MockMultipartFile("image", "c.png", "image/png", new byte[]{1, 2, 3});
+
+        assertThat(codeOf(() -> certificateService.createCertificate(student.getId(), "Manual", image,
+                f.clazz().getId(), null, f.root().getId(), null))).isEqualTo("CERTIFICATE_NOT_ELIGIBLE");
+        assertThat(codeOf(() -> certificateService.createCertificate(student.getId(), "Manual", image,
+                null, "   ", f.root().getId(), null))).isEqualTo("CERTIFICATE_NOT_ELIGIBLE");
+    }
+
+    @Test
     @DisplayName("B-06: học viên COMPLETED cấp bình thường, không cần lý do và không ghi lý do")
     void completedStudentIsCertifiedNormally() {
         CertFixture f = certFixture();

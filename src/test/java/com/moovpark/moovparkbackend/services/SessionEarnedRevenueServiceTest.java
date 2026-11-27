@@ -132,4 +132,56 @@ class SessionEarnedRevenueServiceTest {
         assertThatThrownBy(() -> service.report(10,from,LocalDate.MAX,actor)).isInstanceOf(BusinessException.class);
         clazz.setPartnerId(0);assertThatThrownBy(this::report).isInstanceOf(ResourceNotFoundException.class);
     }
+
+    // ── Báo cáo cả đơn vị (UAT 6.4.5) ──────────────────────────────────────────────
+    private ClassEntity otherClass(int id,String name) {
+        var c=new ClassEntity();c.setId(id);c.setPartnerId(1);c.setClassName(name);return c;
+    }
+    private SessionLedgerEntry entry(int cls,int student,Integer key,LedgerEntryType kind,int quantity,String amount,String currency,int month,int day) {
+        return SessionLedgerEntry.builder().id(100+cls*10+student).studentId(student).classId(cls).moovPassKeyId(key).entryType(kind)
+                .quantity(quantity).lotAmount(amount==null?null:new BigDecimal(amount)).lotCurrency(currency)
+                .classScheduleId(kind==LedgerEntryType.CONSUME?cls:null).createdAt(LocalDateTime.of(2026,month,day,12,0)).build();
+    }
+    @Test void tenantReportSumsEveryClassAndKeepsCurrenciesSeparate() {
+        clazz.setClassName("Toán 6");var english=otherClass(11,"Anh văn");
+        when(classes.findByPartnerIdIn(any())).thenReturn(List.of(clazz,english));
+        // Lớp 10: 10 buổi 1.000.000 VND, học 4 buổi trong kỳ -> 400.000. Lớp 11: 2 buổi 100 USD, học 1 buổi -> 50.
+        var ledgerRows=List.of(
+                entry(10,5,1,LedgerEntryType.PURCHASE,10,"1000000","VND",8,1),entry(10,5,1,LedgerEntryType.CONSUME,-4,null,null,9,5),
+                entry(11,6,2,LedgerEntryType.PURCHASE,2,"100","USD",8,1),entry(11,6,2,LedgerEntryType.CONSUME,-1,null,null,9,6));
+        when(ledger.classesHistoryBefore(any(),any())).thenReturn(ledgerRows);
+
+        var result=service.tenantReport(from,to,actor);
+
+        assertThat(result.basis()).isEqualTo("POSTED_SESSION_VALUE");
+        assertThat(result.amounts()).extracting(SessionEarnedRevenueService.CurrencyAmount::currencyCode).containsExactly("USD","VND");
+        assertThat(result.amounts().stream().filter(a -> a.currencyCode().equals("VND")).findFirst().orElseThrow().amount()).isEqualByComparingTo("400000");
+        assertThat(result.amounts().stream().filter(a -> a.currencyCode().equals("USD")).findFirst().orElseThrow().amount()).isEqualByComparingTo("50");
+        assertThat(result.chargedSessionChange()).isEqualTo(5);assertThat(result.complete()).isTrue();
+        // Mỗi lớp một dòng, xếp theo tên; tổng các dòng bằng số cả đơn vị.
+        assertThat(result.classes()).extracting(SessionEarnedRevenueService.ClassRow::className).containsExactly("Anh văn","Toán 6");
+        assertThat(result.classes().get(1).amounts()).singleElement().satisfies(a -> assertThat(a.amount()).isEqualByComparingTo("400000"));
+    }
+    @Test void tenantReportDoesNotCountSessionsHeldOutsideThePeriodOrListIdleClasses() {
+        var idle=otherClass(12,"Lớp chưa học");
+        when(classes.findByPartnerIdIn(any())).thenReturn(List.of(clazz,idle));
+        when(ledger.classesHistoryBefore(any(),any())).thenReturn(List.of(
+                entry(10,5,1,LedgerEntryType.PURCHASE,2,"200","USD",8,1),entry(10,5,1,LedgerEntryType.CONSUME,-1,null,null,8,2),
+                entry(10,5,1,LedgerEntryType.CONSUME,-1,null,null,9,2)));
+
+        var result=service.tenantReport(from,to,actor);
+
+        // Buổi ngày 2/8 đã ghi nhận ở kỳ trước nên chỉ buổi 2/9 (100 USD) tính vào kỳ này; lớp không có buổi nào không hiện.
+        assertThat(result.amounts()).singleElement().satisfies(a -> assertThat(a.amount()).isEqualByComparingTo("100"));
+        assertThat(result.classes()).extracting(SessionEarnedRevenueService.ClassRow::classId).containsExactly(10);
+    }
+    @Test void tenantReportWithNoClassesSkipsTheLedgerAndRejectsNonFinanceCallers() {
+        when(classes.findByPartnerIdIn(any())).thenReturn(List.of());
+        var empty=service.tenantReport(from,to,actor);
+        assertThat(empty.amounts()).isEmpty();assertThat(empty.classes()).isEmpty();assertThat(empty.complete()).isTrue();
+        verify(ledger,never()).classesHistoryBefore(any(),any());
+        when(callers.resolve(actor)).thenReturn(new CallerContext(1,1,true,8,StaffRole.RECEPTION,false,"Center","Center"));
+        assertThatThrownBy(() -> service.tenantReport(from,to,actor)).isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.tenantReport(to,from,actor)).isInstanceOf(BusinessException.class);
+    }
 }

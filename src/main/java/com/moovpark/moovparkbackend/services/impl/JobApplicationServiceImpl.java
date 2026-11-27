@@ -462,8 +462,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         UserRole newUserRole = isTeacherHire ? UserRole.TEACHER : mapStaffRoleToUserRole(effectiveStaffRole);
 
         // Gia sư do Talent mang tới (ví đang bật): mọi lần Hired đều mở placement, kể cả khi chưa giao lớp, để phí đi theo gia sư ở
-        // mọi lớp trung tâm xếp sau này. Căn cứ phí là lương mỗi buổi, mà lương chỉ chủ trung tâm đặt, nên Hired gia sư Talent phải
-        // do chủ trung tâm làm và bắt buộc nhập lương. Kiểm tra trước khi tạo tài khoản để lỗi không để lại tài khoản thừa.
+        // mọi lớp trung tâm xếp sau này. Căn cứ phí là lương mỗi buổi nên Hired gia sư Talent bắt buộc nhập lương. Chủ trung tâm và
+        // HR đều làm được (UAT 7.2.4): HR vốn đã quản lý bảng lương nên nhập mức lương lúc tuyển không mở thêm quyền mới.
+        // Kiểm tra trước khi tạo tài khoản để lỗi không để lại tài khoản thừa.
         boolean chargeable = isTeacherHire && !existingMember && talentWalletPolicy.isEnabled();
         Long feeBase = null;
         if (chargeable) {
@@ -473,10 +474,6 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             // Ví phí Talent hết số dư thì không giao thêm gia sư mới từ Talent (Kanban và lớp đang chạy không bị chặn). Chỉ chặn
             // hire có tính phí: tuyển nhân viên, người sẵn có của trung tâm, hay trung tâm phí 0% không trừ gì từ ví (B6, B7).
             if (talentFeeRateService.rateFor(hiringRootId) > 0) talentWalletGuard.assertCanSpend(hiringRootId);
-            if (!callerIsOwner) {
-                throw new ForbiddenException("Only the school owner can hire a Talent tutor: the MoovPark fee is a share of the "
-                        + "pay per session the owner sets.");
-            }
             feeBase = talentPlacementService.feeBaseFromPay(hiringRootId, teacherPayPerSession);
         } else if (classId != null) {
             if (!isTeacherHire) throw new BusinessException("Only tutor hires can be assigned to a class.");
@@ -515,8 +512,6 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         if (teacherPayPerSession != null) {
             if (!isTeacherHire) throw new BusinessException("Only tutor hires can have a pay per session.");
-            // Mức lương là quyết định của chủ trung tâm; HR không được tự đặt.
-            if (!callerIsOwner) throw new ForbiddenException("Only the school owner can set the pay of a new tutor.");
             var payee = teacherRepository.findByUserId(user.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
             // Hợp đồng ký với đơn vị trả lương buổi dạy: lớp được giao ở chi nhánh tự chạy lương thì ký ở chi nhánh đó.

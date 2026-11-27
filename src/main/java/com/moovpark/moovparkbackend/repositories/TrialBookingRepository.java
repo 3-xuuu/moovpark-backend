@@ -16,6 +16,20 @@ public interface TrialBookingRepository extends JpaRepository<TrialBooking, Inte
 
     List<TrialBooking> findByLeadIdOrderByIdDesc(Integer leadId);
 
+    List<TrialBooking> findByStudentIdOrderByIdDesc(Integer studentId);
+
+    /** Danh sách học thử của trung tâm trong khoảng ngày buổi học; partnerId null = cả cây. Mới nhất trước. */
+    @Query("""
+            SELECT b FROM TrialBooking b, ClassSchedule s
+            WHERE s.id = b.classScheduleId AND b.rootTenantId = :rootId
+              AND (:partnerId IS NULL OR b.partnerId = :partnerId)
+              AND s.date BETWEEN :from AND :to
+            ORDER BY s.date DESC, s.startTime DESC, b.id DESC
+            """)
+    List<TrialBooking> findForTenant(@Param("rootId") Integer rootId, @Param("partnerId") Integer partnerId,
+                                     @Param("from") java.time.LocalDate from, @Param("to") java.time.LocalDate to,
+                                     org.springframework.data.domain.Pageable page);
+
     /** Lượt học thử còn hiệu lực mà chưa nhắc, buổi trong khoảng ngày (AdmissionReminderJob lọc tiếp theo giờ trung tâm). */
     @Query("""
             SELECT b FROM TrialBooking b, ClassSchedule s

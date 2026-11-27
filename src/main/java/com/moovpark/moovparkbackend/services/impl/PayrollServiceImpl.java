@@ -827,7 +827,7 @@ public class PayrollServiceImpl implements PayrollService {
         PayrollSubjectType type = subjectTypeOrStaff(request.subjectType());
         Subject subject = findSubjectInTree(type, request.staffId(), scope.unit().rootId());
         // Ghi chi trả cho đúng 1 người — chặn ngay ở người đó, không cần xét cả kỳ
-        // (mirror assertPeriodHasNoSelfPayslip nhưng phạm vi hẹp hơn: markPaid/
+        // (từng mirror assertPeriodHasNoSelfPayslip, đã bỏ; nhưng phạm vi hẹp hơn: markPaid/
         // approvePeriod là hành động CẢ KỲ, còn đây chỉ 1 dòng).
         assertNotEditingSelfPayslip(ctx, type, subject.id());
         if (payoutRepository.findByPeriodIdAndSubjectTypeAndStaffId(period.getId(), type, subject.id()).isPresent()) {
@@ -1527,10 +1527,11 @@ public class PayrollServiceImpl implements PayrollService {
     @Transactional
     public PeriodDetail approvePeriod(User caller, Integer periodId) {
         // Chủ trường HOẶC kế toán root — user chốt 2026-09-11: kế toán được duyệt + xác nhận chi.
+        // UAT 7.3.1 (chủ sản phẩm chốt): bỏ luật "người tạo kỳ không tự duyệt" và "kỳ có phiếu lương của chính mình" — kế toán và
+        //   chủ trường tự tạo, chốt, duyệt, chi một mình được. Hệ quả: không còn ai chéo kiểm; dấu vết nằm ở nhật ký audit bên dưới.
         // P4.10 ("cách 2"): chi nhánh chốt → TRỤ SỞ duyệt → chi nhánh chi. Chi nhánh không tự
         //   duyệt kỳ của mình: tiền chi nhánh trực thuộc nằm ở tài khoản của trụ sở.
         PayrollScope scope = requireManagerWithPlan(caller);
-        CallerContext ctx = scope.ctx();
         if (!scope.unit().isRoot()) {
             throw new ForbiddenException("Payroll periods are approved by the headquarters.");
         }
@@ -1538,8 +1539,6 @@ public class PayrollServiceImpl implements PayrollService {
         if (period.getStatus() != PayrollPeriodStatus.LOCKED) {
             throw new BusinessException("Only locked (LOCKED) periods can be approved.");
         }
-        assertPeriodHasNoSelfPayslip(ctx, period);
-        assertCreatorMayApprove(scope, period, caller);
         period.setStatus(PayrollPeriodStatus.APPROVED);
         period.setApprovedAt(java.time.LocalDateTime.now());
         period.setApprovedBy(caller.getId());
@@ -1561,7 +1560,6 @@ public class PayrollServiceImpl implements PayrollService {
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
             throw new BusinessException("Only approved (APPROVED) periods can be paid out.");
         }
-        assertPeriodHasNoSelfPayslip(ctx, period);
         period.setStatus(PayrollPeriodStatus.PAID);
         period.setPaidAt(java.time.LocalDateTime.now());
         period.setPaidBy(caller.getId());
@@ -1908,25 +1906,7 @@ public class PayrollServiceImpl implements PayrollService {
      * trung tâm hoặc kế toán root: kế toán tạo kỳ thì chủ luôn là người khác; chủ tạo kỳ thì phải còn một kế toán đang
      * hoạt động, nếu không (trung tâm nhỏ chỉ có chủ) chủ vẫn tự duyệt được. Kỳ cũ không có người tạo thì bỏ qua.
      */
-    private void assertCreatorMayApprove(PayrollScope scope, PayrollPeriod period, User caller) {
-        if (period.getCreatedBy() == null || !period.getCreatedBy().equals(caller.getId())) return;
-        boolean anotherApprover = !scope.ctx().isOwner()
-                || staffRepository.findActiveWithUserByPartnerId(scope.unit().rootId()).stream()
-                        .anyMatch(s -> s.getRole() == StaffRole.ACCOUNTANT && !caller.getId().equals(s.getUserId()));
-        if (anotherApprover) {
-            throw new ForbiddenException("You created this payroll period, so another authorised person must approve it.");
-        }
-    }
 
-    private void assertPeriodHasNoSelfPayslip(CallerContext ctx, PayrollPeriod period) {
-        if (ctx.isOwner() || ctx.staffId() == null) return;
-        boolean containsSelf = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId()).stream()
-                .anyMatch(i -> isSelf(ctx, i.getSubjectType(), i.getStaffId()));
-        if (containsSelf) {
-            throw new ForbiddenException(
-                    "This payroll period contains your own payslip — ask the school owner to approve/pay it.");
-        }
-    }
 
     /**
      * ROLE-AUDIT P0-8: không ai tự sửa/thêm dòng lương (thưởng/phụ cấp/điều chỉnh)

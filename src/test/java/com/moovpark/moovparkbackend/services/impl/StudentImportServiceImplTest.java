@@ -146,6 +146,35 @@ class StudentImportServiceImplTest {
     // ───────────────────────── SDT la khoa, email tuy chon ─────────────────────────
 
     @Test
+    void rowsBeyondPlanQuota_areBlocked_andResultCarriesQuotaNotice() {
+        // Gói Professional tối đa 4, đang có 3 → còn đúng 1 chỗ; file có 3 học viên mới.
+        when(quotaValidator.resolve(eq(QuotaResource.STUDENT), anyInt()))
+                .thenReturn(new ResolvedQuota(QuotaResource.STUDENT, "Professional", 4, 3));
+        byte[] file = withRows("vi", List.<String[]>of(
+                row("Bé An", "2018-03-04", "Nữ", "Chị Hoa", "0901 234 567", "", "", "", ""),
+                row("Bé Bình", "2017-01-02", "Nam", "Chị Lan", "0902 345 678", "", "", "", ""),
+                row("Bé Chi", "2016-05-06", "Nữ", "Chị Mai", "0903 456 789", "", "", "", "")));
+
+        StudentImportResult result = preview(file);
+
+        assertThat(result.toCreateParent()).isEqualTo(1);
+        assertThat(result.errors()).isEqualTo(2);
+        assertThat(result.quota()).isNotNull();
+        assertThat(result.quota().planName()).isEqualTo("Professional");
+        assertThat(result.quota().limit()).isEqualTo(4);
+        assertThat(result.quota().slotsLeft()).isEqualTo(1);
+        assertThat(result.quota().blockedRows()).isEqualTo(2);
+    }
+
+    @Test
+    void withinQuota_hasNoQuotaNotice() {
+        byte[] file = withRows("vi", List.<String[]>of(
+                row("Bé An", "2018-03-04", "Nữ", "Chị Hoa", "0901 234 567", "", "", "", "")));
+
+        assertThat(preview(file).quota()).isNull();
+    }
+
+    @Test
     void phoneOnlyParent_isCreatedWithoutEmail() {
         byte[] file = withRows("vi", List.<String[]>of(
                 row("Bé An", "2018-03-04", "Nữ", "Chị Hoa", "0901 234 567", "", "", "", "")));

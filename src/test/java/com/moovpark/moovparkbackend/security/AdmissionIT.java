@@ -8,6 +8,8 @@ import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.TrialBooking;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
@@ -289,6 +291,57 @@ class AdmissionIT extends RoleAuditTestSupport {
         MvcResult rebook = send(post("/api/admissions/leads/" + s.lead.getId() + "/trial-bookings"), s.sales,
                 "{\"scheduleId\":" + second.getId() + "}");
         assertThat(status(rebook)).as(body(rebook)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("B5: màn học thử trên web admin liệt kê theo trung tâm; chuyển lead thành học viên gắn lịch sử học thử vào học viên")
+    void trialListAndStudentHistory() throws Exception {
+        Setup s = new Setup();
+        ClassEntity open = s.trialClass(10, true);
+        ClassSchedule slot = s.session(open, LocalDateTime.now().plusDays(3));
+        MvcResult booked = send(post("/api/admissions/leads/" + s.lead.getId() + "/trial-bookings"), s.sales,
+                "{\"scheduleId\":" + slot.getId() + "}");
+        assertThat(status(booked)).as(body(booked)).isEqualTo(200);
+        int bookingId = json(booked).get("id").asInt();
+
+        // Chủ và lễ tân thấy; SALES làm việc ở phễu nên không có màn này; trung tâm khác không thấy lượt này.
+        for (User viewer : new User[]{s.owner, s.reception}) {
+            MvcResult list = send(get("/api/admissions/trial-bookings"), viewer, null);
+            assertThat(status(list)).as(body(list)).isEqualTo(200);
+            java.util.Set<Integer> ids = new java.util.HashSet<>();
+            json(list).forEach(n -> ids.add(n.get("id").asInt()));
+            assertThat(ids).contains(bookingId);
+        }
+        assertThat(status(send(get("/api/admissions/trial-bookings"), s.sales, null))).isEqualTo(403);
+        MvcResult foreign = send(get("/api/admissions/trial-bookings"), new Setup().owner, null);
+        json(foreign).forEach(n -> assertThat(n.get("id").asInt()).isNotEqualTo(bookingId));
+
+        // Bộ lọc trạng thái.
+        MvcResult cancelledOnly = send(get("/api/admissions/trial-bookings?status=CANCELLED"), s.owner, null);
+        assertThat(json(cancelledOnly)).isEmpty();
+
+        // Lead chuyển thành học viên: lượt học thử được gắn học viên (đã đến → CONVERTED).
+        TrialBooking booking = trialBookingRepository.findById(bookingId).orElseThrow();
+        booking.setStatus(TrialBookingStatus.ATTENDED);
+        trialBookingRepository.save(booking);
+        User parentUser = parentOf(s.root);
+        Integer parentId = parentRepository.findByUserId(parentUser.getId()).orElseThrow().getId();
+        Student student = studentOf(s.root, parentId);
+        MvcResult converted = send(post("/api/partner/leads/" + s.lead.getId() + "/convert"), s.owner,
+                "{\"studentId\":" + student.getId() + ",\"classId\":" + open.getId() + "}");
+        assertThat(status(converted)).as(body(converted)).isEqualTo(200);
+
+        TrialBooking after = trialBookingRepository.findById(bookingId).orElseThrow();
+        assertThat(after.getStudentId()).isEqualTo(student.getId());
+        assertThat(after.getStatus()).isEqualTo(TrialBookingStatus.CONVERTED);
+
+        MvcResult history = send(get("/api/admissions/students/" + student.getId() + "/trial-bookings"), s.reception, null);
+        assertThat(status(history)).as(body(history)).isEqualTo(200);
+        assertThat(json(history)).hasSize(1);
+        assertThat(json(history).get(0).get("studentId").asInt()).isEqualTo(student.getId());
+        // Học viên của trung tâm khác → 404.
+        assertThat(status(send(get("/api/admissions/students/" + student.getId() + "/trial-bookings"), new Setup().owner, null)))
+                .isEqualTo(404);
     }
 
     @Test

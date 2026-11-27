@@ -64,6 +64,9 @@ public final class AdmissionResponses {
             Integer leadId,
             String parentName,
             String childName,
+            String parentPhone,
+            /** Học viên đã chuyển chính thức từ lead này; null nếu chưa. */
+            Integer studentId,
             Integer classId,
             String className,
             Integer scheduleId,

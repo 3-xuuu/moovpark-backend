@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.security.TokenClaimsBuilder;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +39,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordGeneratorService passwordGenerator;
     private final JwtService jwtService;
     private final TokenClaimsBuilder claimsBuilder;
+    private final PlanQuotaValidator quotaValidator;
 
     /**
      * Trạng thái con cho phép phụ huynh đăng nhập app: đang học, và CHỜ GHI DANH (vừa chốt từ lead, còn phải vào app
@@ -222,6 +225,14 @@ public class AuthServiceImpl implements AuthService {
             // GATE_SCANNER chỉ được login App
             if (staff.getRole() == StaffRole.GATE_SCANNER) {
                 return LoginResult.fail("Tài khoản Gate Scanner không đăng nhập web admin. Vui lòng dùng Staff web hoặc ứng dụng di động.", "RESTRICTED_ROLE");
+            }
+
+            // CASHIER chỉ làm việc ở quầy thu điểm: gói không có tính năng Điểm thì không có gì để làm,
+            // chặn từ lúc đăng nhập thay vì cho vào rồi mọi thao tác báo lỗi.
+            if (staff.getRole() == StaffRole.CASHIER
+                    && !quotaValidator.isFeatureAllowed(PlanFeature.POINTS, staff.getPartnerId())) {
+                return LoginResult.fail("Gói hiện tại không có tính năng Ví điểm nên tài khoản thu ngân chưa đăng nhập được. Vui lòng liên hệ chủ đơn vị để nâng gói.",
+                        "PLAN_FEATURE_UNAVAILABLE");
             }
 
             Map<String, Object> claims = claimsBuilder.buildClaims(user);

@@ -70,6 +70,8 @@ public class ClassResponse {
             int studentId,
             String fullName,
             boolean withdrawn,
-            LocalDateTime registrationDate
+            LocalDateTime registrationDate,
+            /** Kết quả hoàn thành khoá đã chốt ở lớp này (COMPLETED / NOT_COMPLETED); null = chưa có kết luận. */
+            String completionResult
     ) {}
 }

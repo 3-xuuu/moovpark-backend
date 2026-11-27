@@ -96,7 +96,7 @@ public interface JobApplicationService {
      *                          quyền xem hoá đơn/tiền cho người khác là việc chỉ chủ mới quyết.
      * @param classId           (tuỳ chọn, chỉ với tin giáo viên) lớp giao cho gia sư ngay khi hire; có lớp thì mở placement
      *                          để tính phí Talent vào ví.
-     * @param teacherPayPerSession (tuỳ chọn, chỉ tin giáo viên, chỉ chủ trung tâm) lương gia sư mỗi buổi: mở hợp đồng lương theo buổi
+     * @param teacherPayPerSession (tuỳ chọn, chỉ tin giáo viên; chủ trung tâm và HR đều nhập được) lương gia sư mỗi buổi: mở hợp đồng lương theo buổi
      *                          để kế toán không phải ký tay; giáo viên đã có hợp đồng mở thì giữ nguyên.
      *                          Bắt buộc khi Hired gia sư Talent lúc ví phí Talent đang bật: phí Talent là 5% của mức lương này,
      *                          tính cho mọi buổi gia sư dạy ở trung tâm trong thời hạn tính phí.

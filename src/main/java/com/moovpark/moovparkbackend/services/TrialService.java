@@ -72,6 +72,9 @@ public class TrialService {
     private final MoovPassKeyRepository keyRepository;
     private final QRCodeService qrCodeService;
     private final AcademicPolicyService academicPolicies;
+    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+
+    private static final int LIST_LIMIT = 500;
 
     /** Số lượt học thử còn sống tối đa mỗi lead (0 = không giới hạn). */
     @Value("${app.trial.max-per-lead:1}")
@@ -320,6 +323,36 @@ public class TrialService {
         return bookingRepository.findByLeadIdOrderByIdDesc(lead.getId()).stream().map(this::toDto).toList();
     }
 
+    /**
+     * Danh sách học thử của cả trung tâm (hoặc một chi nhánh) trong khoảng ngày buổi học, cho màn quản trị.
+     * Tối đa {@value #LIST_LIMIT} dòng, mới nhất trước. {@code status} null = mọi trạng thái.
+     */
+    @Transactional(readOnly = true)
+    public List<TrialBookingDto> listForTenant(Integer rootTenantId, Integer branchId, LocalDate from, LocalDate to,
+                                               TrialBookingStatus status) {
+        LocalDate today = clock.today(rootTenantId);
+        if (from == null) from = today.minusDays(30);
+        if (to == null) to = today.plusDays(60);
+        return bookingRepository.findForTenant(rootTenantId, branchId, from, to,
+                        org.springframework.data.domain.PageRequest.of(0, LIST_LIMIT)).stream()
+                .filter(b -> status == null || b.getStatus() == status)
+                .map(this::toDto).toList();
+    }
+
+    /**
+     * Lịch sử học thử của một học viên (qua lead đã chuyển). Học viên phải thuộc trung tâm của caller; nhân viên chi nhánh
+     * chỉ thấy học viên của chi nhánh mình hoặc học viên cấp chuỗi (branchId null).
+     */
+    @Transactional(readOnly = true)
+    public List<TrialBookingDto> forStudent(Integer studentId, Integer rootTenantId, Integer branchId) {
+        var student = studentRepository.findByIdAndRootTenantId(studentId, rootTenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+        if (branchId != null && student.getBranchId() != null && !branchId.equals(student.getBranchId())) {
+            throw new ResourceNotFoundException("Student not found.");
+        }
+        return bookingRepository.findByStudentIdOrderByIdDesc(studentId).stream().map(this::toDto).toList();
+    }
+
     /** Danh sách học thử của một buổi, cho giáo viên / học vụ. */
     @Transactional(readOnly = true)
     public List<TrialBookingDto> forSchedule(Integer scheduleId, User user) {
@@ -368,7 +401,8 @@ public class TrialService {
     private TrialBookingDto toDto(TrialBooking b, Lead lead, ClassSchedule schedule, ClassEntity clazz) {
         MoovPassKey pass = keyRepository.findByTrialBookingId(b.getId()).orElse(null);
         return new TrialBookingDto(b.getId(), b.getLeadId(), lead == null ? null : lead.getParentName(),
-                lead == null ? null : lead.getChildName(), b.getClassId(), clazz == null ? null : clazz.getClassName(),
+                lead == null ? null : lead.getChildName(), lead == null ? null : lead.getParentPhone(),
+                b.getStudentId(), b.getClassId(), clazz == null ? null : clazz.getClassName(),
                 b.getClassScheduleId(), schedule == null ? null : schedule.getDate(),
                 schedule == null ? null : schedule.getStartTime(), schedule == null ? null : schedule.getEndTime(),
                 b.getStatus(), b.getTeacherFeedback(), b.getRecommendedCourseId(), titleOf(b.getRecommendedCourseId()),

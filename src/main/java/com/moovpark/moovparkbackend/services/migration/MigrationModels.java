@@ -64,6 +64,11 @@ public final class MigrationModels {
         public int totalCredits;
         /** Số người sẽ nhận email ngay khi ghi thật (phụ huynh mới có email + giáo viên mới). Preview: dự kiến; sau run: đã gửi. */
         public int emailsToSend;
+        /** Dòng học viên bị chặn vì hết hạn mức gói; kèm tên gói, hạn mức và số chỗ còn lại LÚC BẮT ĐẦU job (để FE báo trước). */
+        public int quotaBlocked;
+        public String planName;
+        public int studentLimit;
+        public int studentSlotsLeft;
 
         public void inc(MigrationEntity entity, String status) {
             byEntity.computeIfAbsent(entity.name(), k -> new HashMap<>()).merge(status, 1, Integer::sum);

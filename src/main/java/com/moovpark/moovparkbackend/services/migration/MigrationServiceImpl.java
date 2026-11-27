@@ -691,6 +691,9 @@ public class MigrationServiceImpl implements MigrationService {
         }
         summary.emailsToSend = (int) rowRepository.countByJobIdAndPhaseAndStatusAndCodeIn(
                 job.getId(), MigrationRow.Phase.PREVIEW, MigrationRow.Status.CREATE, MigrationMessage.emailingCodes());
+        summary.quotaBlocked = (int) rowRepository.countByJobIdAndPhaseAndStatusAndCodeIn(
+                job.getId(), MigrationRow.Phase.PREVIEW, MigrationRow.Status.ERROR,
+                java.util.List.of(MigrationMessage.STUDENT_QUOTA_EXCEEDED.name()));
         job.setSummaryJson(writeJson(summary));
         jobRepository.save(job);
         return new RowFixResult(saved.stream().map(this::toView).toList(), summary);

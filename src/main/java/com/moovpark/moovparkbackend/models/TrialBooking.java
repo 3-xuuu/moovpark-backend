@@ -30,6 +30,10 @@ public class TrialBooking extends BaseEntity {
     @Column(name = "lead_id", nullable = false)
     private Integer leadId;
 
+    /** Học viên mà lead đã chuyển thành (gắn khi chuyển chính thức); null nếu lead chưa chuyển. */
+    @Column(name = "student_id")
+    private Integer studentId;
+
     @Column(name = "class_id", nullable = false)
     private Integer classId;
 

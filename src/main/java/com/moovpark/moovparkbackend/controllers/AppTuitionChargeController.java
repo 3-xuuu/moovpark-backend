@@ -33,6 +33,7 @@ public class AppTuitionChargeController {
     private final AppIdentityGuard identityGuard;
     private final com.moovpark.moovparkbackend.repositories.InvoiceRepository invoiceRepository;
     private final com.moovpark.moovparkbackend.services.InvoicePdfService invoicePdfService;
+    private final com.moovpark.moovparkbackend.services.TuitionInvoiceVatService vatService;
 
     @Operation(summary = "Khoản học phí đang chờ trả của tất cả con (parent tự khởi tạo được)")
     @GetMapping("/for-parent")
@@ -57,6 +58,7 @@ public class AppTuitionChargeController {
     @PreAuthorize("hasRole('PARENT')")
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public ResponseEntity<byte[]> receiptPdf(@PathVariable Integer id, @RequestParam Integer parentId,
+                                             @RequestParam(required = false) String lang,
                                              @AuthenticationPrincipal User user) {
         var parent = identityGuard.requireParent(user, parentId);
         Integer invoiceId = tuitionChargeService.paidInvoiceIdForParent(id, parent.getId());
@@ -66,7 +68,27 @@ public class AppTuitionChargeController {
                 .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
                         org.springframework.http.ContentDisposition.attachment().filename("receipt-" + id + ".pdf").build().toString())
-                .body(invoicePdfService.render(invoice));
+                .body(invoicePdfService.render(invoice, lang));
+    }
+
+    @Operation(summary = "Trạng thái xin hoá đơn VAT của các khoản đã trả")
+    @GetMapping("/company-invoices")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<List<com.moovpark.moovparkbackend.services.TuitionInvoiceVatService.State>> companyInvoiceStates(
+            @RequestParam Integer parentId, @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(vatService.statesForParent(parent.getId()));
+    }
+
+    @Operation(summary = "Xin hoá đơn VAT (công ty) cho khoản học phí đã trả")
+    @PostMapping("/{id}/company-invoice")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<com.moovpark.moovparkbackend.services.TuitionInvoiceVatService.State> requestCompanyInvoice(
+            @PathVariable Integer id, @RequestParam Integer parentId,
+            @Valid @RequestBody com.moovpark.moovparkbackend.services.TuitionInvoiceVatService.Request body,
+            @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(vatService.request(id, parent.getId(), body));
     }
 
     @Operation(summary = "Trạng thái 1 khoản — app poll sau khi mở checkoutUrl (webhook mới là xác nhận thật)")

@@ -7,6 +7,9 @@ import com.moovpark.moovparkbackend.models.EventRegistration;
 import com.moovpark.moovparkbackend.models.GuestOrder;
 import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.GuestOrderRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.services.InvoiceLifecycleService;
 import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
 import com.moovpark.moovparkbackend.services.VatInvoiceRequestService;
 import lombok.RequiredArgsConstructor;
@@ -25,11 +28,16 @@ public class VatInvoiceRequestServiceImpl implements VatInvoiceRequestService {
 
     private static final String GUEST_ORDER = "GUEST_ORDER";
     private static final String EVENT_REGISTRATION = "EVENT_REGISTRATION";
+    /** Hoá đơn học phí do phụ huynh xin VAT sau khi trả (UAT 6.4.2). */
+    private static final String INVOICE = "INVOICE";
     private static final DateTimeFormatter FMT = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
 
     private final GuestOrderRepository guestOrderRepository;
     private final EventRegistrationRepository eventRegistrationRepository;
     private final PartnerScopeResolver partnerScopeResolver;
+    private final InvoiceRepository invoiceRepository;
+    private final StudentRepository studentRepository;
+    private final InvoiceLifecycleService invoiceLifecycle;
 
     @Override
     @Transactional(readOnly = true)
@@ -80,6 +88,28 @@ public class VatInvoiceRequestServiceImpl implements VatInvoiceRequestService {
                     .build());
         }
 
+        for (var inv : invoiceRepository
+                .findByPartnerIdInAndInvoiceRequestedTrueAndGuestOrderIdIsNullAndEventRegistrationIdIsNullAndPointTopupIdIsNullOrderByCreatedAtDesc(scope)) {
+            String student = inv.getRegistrationRequest() == null || inv.getRegistrationRequest().getStudentId() == null ? null
+                    : studentRepository.findById(inv.getRegistrationRequest().getStudentId()).map(st -> st.getFullName()).orElse(null);
+            items.add(VatInvoiceRequestItem.builder()
+                    .sourceType(INVOICE)
+                    .sourceId(inv.getId())
+                    .reference("INV-" + inv.getId())
+                    .customerName(student != null ? student : inv.getCompanyName())
+                    .customerEmail(inv.getInvoiceEmail())
+                    .amount(inv.getAmount())
+                    .currencyCode(inv.getCurrencyCode())
+                    .companyName(inv.getCompanyName())
+                    .taxCode(inv.getTaxCode())
+                    .invoiceAddress(inv.getInvoiceAddress())
+                    .invoiceEmail(inv.getInvoiceEmail())
+                    .createdAt(fmt(inv.getInvoiceRequestedAt() != null ? inv.getInvoiceRequestedAt() : inv.getCreatedAt()))
+                    .invoiceIssued("ISSUED".equals(inv.getEinvoiceStatus()))
+                    .invoiceIssuedAt(fmt(inv.getEinvoiceIssuedAt()))
+                    .build());
+        }
+
         items.sort(Comparator.comparing(VatInvoiceRequestItem::createdAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
         return items;
@@ -87,7 +117,7 @@ public class VatInvoiceRequestServiceImpl implements VatInvoiceRequestService {
 
     @Override
     @Transactional
-    public void markIssued(String sourceType, Integer sourceId, Integer partnerId) {
+    public void markIssued(String sourceType, Integer sourceId, Integer partnerId, String number, Integer actorUserId) {
         List<Integer> scope = partnerScopeResolver.resolve(partnerId);
 
         if (GUEST_ORDER.equals(sourceType)) {
@@ -111,6 +141,17 @@ public class VatInvoiceRequestServiceImpl implements VatInvoiceRequestService {
             reg.setInvoiceIssued(true);
             reg.setInvoiceIssuedAt(LocalDateTime.now());
             eventRegistrationRepository.save(reg);
+            return;
+        }
+
+        if (INVOICE.equals(sourceType)) {
+            var invoice = invoiceRepository.findById(sourceId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + sourceId));
+            if (!scope.contains(invoice.getPartnerId()) || !Boolean.TRUE.equals(invoice.getInvoiceRequested())) {
+                throw new BusinessException("You do not have permission to manage this invoice.");
+            }
+            // Đi qua vòng đời hoá đơn để có số HĐ điện tử + dòng nhật ký, giống nút duyệt VAT ở hàng đợi cũ.
+            invoiceLifecycle.approveVat(invoice, number, actorUserId);
             return;
         }
 

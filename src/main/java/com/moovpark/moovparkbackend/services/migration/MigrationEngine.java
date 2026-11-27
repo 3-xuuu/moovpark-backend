@@ -267,6 +267,7 @@ public class MigrationEngine {
         final Set<Integer> reportedClassLinks = new HashSet<>();
         /** Chỗ học viên còn lại theo gói (giảm dần khi job "tạo" HS mới); MAX_VALUE = không giới hạn. */
         int studentSlots = Integer.MAX_VALUE;
+        int studentSlotsAtStart = Integer.MAX_VALUE;
         String planName = "";
         int studentLimit = -1;
 
@@ -289,6 +290,7 @@ public class MigrationEngine {
         State s = new State(job, commit);
         PlanQuotaValidator.ResolvedQuota studentQuota = quotaValidator.resolve(QuotaResource.STUDENT, s.rootId);
         s.studentSlots = studentQuota.remaining();
+        s.studentSlotsAtStart = s.studentSlots;
         s.planName = studentQuota.planDisplayName();
         s.studentLimit = studentQuota.limit();
         for (Parent p : parentRepository.findByPartnerId(s.rootId)) {
@@ -370,7 +372,15 @@ public class MigrationEngine {
             out.add(unexpectedErrorRow(s.job.getId(), s.commit ? MigrationRow.Phase.COMMIT : MigrationRow.Phase.PREVIEW, r, ex));
             if (s.commit) throw ex; // để chunk transaction rollback; service quyết định strict/lenient
         }
-        for (MigrationRow m : out) summary.inc(MigrationEntity.valueOf(m.getEntityType()), m.getStatus().name());
+        for (MigrationRow m : out) {
+            summary.inc(MigrationEntity.valueOf(m.getEntityType()), m.getStatus().name());
+            if (MigrationMessage.STUDENT_QUOTA_EXCEEDED.name().equals(m.getCode())) {
+                summary.quotaBlocked++;
+                summary.planName = s.planName;
+                summary.studentLimit = s.studentLimit;
+                summary.studentSlotsLeft = s.studentSlotsAtStart;
+            }
+        }
         return out;
     }
 

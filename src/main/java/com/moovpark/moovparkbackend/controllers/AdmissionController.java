@@ -33,6 +33,9 @@ public class AdmissionController {
 
     private static final String LEAD_STAFF = "hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')";
 
+    /** Màn học thử trên web quản trị: SALES làm việc ở phễu center-web nên không nằm ở đây. */
+    private static final String TRIAL_ADMIN = "hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','ACADEMIC')";
+
     private final PlacementTestService placementTestService;
     private final TrialService trialService;
     private final LeadService leadService;
@@ -109,6 +112,26 @@ public class AdmissionController {
                               @AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
         trialService.setAllowTrial(classId, request.allowTrial(), ctx.rootId(), branchOf(ctx));
+    }
+
+    @Operation(summary = "Trial bookings of the school (or the caller's branch) by session date; from/to default to the last 30 and next 60 days")
+    @PreAuthorize(TRIAL_ADMIN)
+    @GetMapping("/trial-bookings")
+    public List<TrialBookingDto> trialBookingsOfSchool(
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(required = false) com.moovpark.moovparkbackend.models.enums.TrialBookingStatus status,
+            @AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        return trialService.listForTenant(ctx.rootId(), branchOf(ctx), from, to, status);
+    }
+
+    @Operation(summary = "Trial history of a student (the lead it came from)")
+    @PreAuthorize(TRIAL_ADMIN)
+    @GetMapping("/students/{studentId}/trial-bookings")
+    public List<TrialBookingDto> trialBookingsOfStudent(@PathVariable Integer studentId, @AuthenticationPrincipal User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        return trialService.forStudent(studentId, ctx.rootId(), branchOf(ctx));
     }
 
     @Operation(summary = "Trial bookings of a lead")

@@ -36,6 +36,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
 
     List<Invoice> findByPartnerId(Integer partnerId);
 
+    /** Hoá đơn học phí có yêu cầu VAT (không thuộc đơn khách, vé sự kiện hay nạp điểm) trong cây đơn vị. */
+    List<Invoice> findByPartnerIdInAndInvoiceRequestedTrueAndGuestOrderIdIsNullAndEventRegistrationIdIsNullAndPointTopupIdIsNullOrderByCreatedAtDesc(
+            java.util.Collection<Integer> partnerIds);
+
     List<Invoice> findByRegistrationRequestId(Integer registrationRequestId);
 
     Optional<Invoice> findByTuitionCreditTopupId(Integer topupRequestId);

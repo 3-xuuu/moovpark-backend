@@ -15,6 +15,10 @@ public interface SessionLedgerRepository extends JpaRepository<SessionLedgerEntr
     @Query("SELECT e FROM SessionLedgerEntry e WHERE e.classId=:classId AND e.createdAt<:until ORDER BY e.studentId,e.createdAt,e.id")
     List<SessionLedgerEntry> classHistoryBefore(@Param("classId") Integer classId,@Param("until") java.time.LocalDateTime until);
 
+    /** Như {@link #classHistoryBefore} cho nhiều lớp một lượt: gom theo lớp rồi theo học viên để dựng báo cáo cả đơn vị. */
+    @Query("SELECT e FROM SessionLedgerEntry e WHERE e.classId IN :classIds AND e.createdAt<:until ORDER BY e.classId,e.studentId,e.createdAt,e.id")
+    List<SessionLedgerEntry> classesHistoryBefore(@Param("classIds") java.util.Collection<Integer> classIds,@Param("until") java.time.LocalDateTime until);
+
     List<SessionLedgerEntry> findByStudentIdAndClassIdOrderByCreatedAtAscIdAsc(Integer studentId, Integer classId);
 
     List<SessionLedgerEntry> findByStudentIdOrderByCreatedAtAscIdAsc(Integer studentId);

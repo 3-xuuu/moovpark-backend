@@ -31,8 +31,12 @@ public record StudentImportResult(
         int errors,           // so dong loi -> skip
         int imported,         // so HS thuc su duoc ghi (chi co nghia khi committed=true)
         int enrolled,         // so HS duoc xep lop (cot Lop) — chi co nghia khi committed=true
-        List<RowResult> rows
+        List<RowResult> rows,
+        QuotaNotice quota     // null neu khong co dong nao bi chan boi han muc goi
 ) {
+    /** Dong bi chan vi het han muc hoc vien cua goi: ten goi, han muc, so cho con lai LUC BAT DAU file, so dong bi chan. */
+    public record QuotaNotice(String planName, int limit, int slotsLeft, int blockedRows) {}
+
     /**
      * Trang thai phan loai 1 dong sau khi validate:
      *   - CREATE    : hop le, se/đa tao phu huynh moi + hoc vien.

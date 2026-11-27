@@ -74,8 +74,14 @@ public class StaffServiceImpl implements StaffService {
         //   tuyển dụng + nhân viên của chi nhánh mình vì mọi truy vấn đi theo node của HR.
         Integer targetPartnerId = resolveTargetBranch(request.branchId(), callerPartnerId);
 
+        // Chức danh không bắt buộc tài khoản vẫn được cấp đăng nhập nếu nhập CẢ email lẫn vai trò hệ thống
+        // (vd Thủ kho cần xem giao dịch). Chỉ có vai trò mà thiếu email → báo lỗi, không tạo "nửa vời".
+        boolean optionalLogin = !category.isNeedsSystemAccount() && request.role() != null;
+        if (optionalLogin && !hasText(request.email())) {
+            throw new BusinessException("Please enter an email to give this person a login account.");
+        }
         Staff staff;
-        if (category.isNeedsSystemAccount()) {
+        if (category.isNeedsSystemAccount() || optionalLogin) {
             if (!hasText(request.email())) {
                 throw new BusinessException("Please enter an email — this job title requires a login account.");
             }

@@ -82,6 +82,7 @@ public class LeadServiceImpl implements LeadService {
     private final com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
     private final LeadStageEventRepository stageEventRepository;
     private final LeadActivityRepository activityRepository;
+    private final com.moovpark.moovparkbackend.repositories.TrialBookingRepository trialBookingRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
@@ -615,6 +616,7 @@ public class LeadServiceImpl implements LeadService {
 
         lead.setStage(LeadStage.WON);
         leadRepository.save(lead);
+        linkTrialBookingsToStudent(lead);
         if (from != LeadStage.WON) {
             recordEvent(lead, from, LeadStage.WON, ctx.staffId());
         }
@@ -628,6 +630,22 @@ public class LeadServiceImpl implements LeadService {
             enrollFromConvert(lead, request.classId());
         }
         return toResponse(lead);
+    }
+
+    /**
+     * Gắn các lượt học thử của lead vào học viên vừa chuyển để hồ sơ học viên giữ lịch sử học thử. Lượt đã đến học thử
+     * (ATTENDED) thành CONVERTED = "ở lại học sau buổi thử này"; lượt đã huỷ, vắng hoặc chưa diễn ra chỉ được gắn học viên.
+     */
+    private void linkTrialBookingsToStudent(Lead lead) {
+        if (lead.getConvertedStudentId() == null) return;
+        for (var booking : trialBookingRepository.findByLeadIdOrderByIdDesc(lead.getId())) {
+            if (booking.getStatus() == com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.CANCELLED) continue;
+            booking.setStudentId(lead.getConvertedStudentId());
+            if (booking.getStatus() == com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.ATTENDED) {
+                booking.setStatus(com.moovpark.moovparkbackend.models.enums.TrialBookingStatus.CONVERTED);
+            }
+            trialBookingRepository.save(booking);
+        }
     }
 
     /**

@@ -43,9 +43,10 @@ public class VatInvoiceRequestController {
     public ResponseEntity<Void> markIssued(
             @AuthenticationPrincipal User user,
             @PathVariable String sourceType,
-            @PathVariable Integer sourceId) {
+            @PathVariable Integer sourceId,
+            @RequestParam(required = false) String number) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
-        service.markIssued(sourceType, sourceId, partnerId);
+        service.markIssued(sourceType, sourceId, partnerId, number, user.getId());
         return ResponseEntity.noContent().build();
     }
 }

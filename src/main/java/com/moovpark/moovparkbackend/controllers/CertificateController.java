@@ -117,13 +117,16 @@ public class CertificateController {
     public ResponseEntity<CertificateStudentDetail> createCertificate(
             @RequestParam Integer studentId,
             @RequestParam(required = false) String title,
+            // Lớp được cấp (tuỳ chọn): học viên COMPLETED ở lớp này thì cấp thẳng; còn lại phải có lý do ngoại lệ.
+            @RequestParam(required = false) Integer classId,
+            @RequestParam(required = false) String overrideReason,
             @RequestPart("image") MultipartFile imageFile,
             @AuthenticationPrincipal User user) {
         // Scope caller (staff-aware) → service guard chặn cấp cert chéo zone.
         TemplateScope scope = scopeOf(user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(certificateService.createCertificate(
-                        studentId, title, imageFile, scope.rootTenantId(), scope.branchId()));
+                        studentId, title, imageFile, classId, overrideReason, scope.rootTenantId(), scope.branchId()));
     }
 
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")

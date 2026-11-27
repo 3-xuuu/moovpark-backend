@@ -114,7 +114,8 @@ public class ClassServiceImpl implements ClassService {
                         sc.getStudentId(),
                         sc.getStudent() != null ? sc.getStudent().getFullName() : null,
                         sc.isWithdrawn(),
-                        sc.getRegistrationDate()
+                        sc.getRegistrationDate(),
+                        sc.getCompletionResult() == null ? null : sc.getCompletionResult().name()
                 ))
                 .toList();
 

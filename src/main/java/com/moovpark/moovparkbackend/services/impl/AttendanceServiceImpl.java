@@ -595,7 +595,13 @@ public class AttendanceServiceImpl implements AttendanceService {
     public List<LeaveRequestResponse.LeaveRequestDto> pendingLeaveRequests(Integer rootId, Integer branchId) {
         return leaveRequestRepository.findPendingInRootScope(rootId).stream()
                 .filter(lr -> branchId == null || branchId.equals(lr.getClassSchedule().getPartnerId()))
-                .map(LeaveRequestResponse::fromEntity)
+                .map(lr -> {
+                    var schedule = lr.getClassSchedule();
+                    var clazz = schedule.getClassEntity();
+                    return LeaveRequestResponse.fromEntity(lr).withSession(
+                            clazz == null ? null : clazz.getClassName(),
+                            schedule.getDate(), schedule.getStartTime(), schedule.getEndTime());
+                })
                 .toList();
     }
 
