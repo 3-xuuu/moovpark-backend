@@ -221,7 +221,7 @@ public class AuthServiceImpl implements AuthService {
             
             // GATE_SCANNER chỉ được login App
             if (staff.getRole() == StaffRole.GATE_SCANNER) {
-                return LoginResult.fail("Gate Scanner role is restricted to mobile app only.", "RESTRICTED_ROLE");
+                return LoginResult.fail("Tài khoản Gate Scanner không đăng nhập web admin. Vui lòng dùng Staff web hoặc ứng dụng di động.", "RESTRICTED_ROLE");
             }
 
             Map<String, Object> claims = claimsBuilder.buildClaims(user);

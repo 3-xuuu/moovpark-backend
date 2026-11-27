@@ -34,6 +34,8 @@ import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.ParentProvisioningService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.services.migration.MigrationModels.Mapping;
 import com.moovpark.moovparkbackend.services.migration.MigrationModels.SheetMapping;
 import com.moovpark.moovparkbackend.services.migration.MigrationModels.SheetProfile;
@@ -98,6 +100,7 @@ public class MigrationEngine {
     private final TeacherManagementService teacherManagementService;
     private final MoovPassKeyService moovPassKeyService;
     private final ObjectMapper objectMapper;
+    private final PlanQuotaValidator quotaValidator;
 
     // ═══════════════════════════ Parse ═══════════════════════════
 
@@ -262,6 +265,10 @@ public class MigrationEngine {
         final Map<String, String> previewClassRef = new HashMap<>();
         /** Lớp đã báo LINK trong job (1 dòng / 1 lớp, không lặp theo từng HS). */
         final Set<Integer> reportedClassLinks = new HashSet<>();
+        /** Chỗ học viên còn lại theo gói (giảm dần khi job "tạo" HS mới); MAX_VALUE = không giới hạn. */
+        int studentSlots = Integer.MAX_VALUE;
+        String planName = "";
+        int studentLimit = -1;
 
         State(MigrationJob job, boolean commit) {
             this.job = job;
@@ -280,6 +287,10 @@ public class MigrationEngine {
 
     public State newState(MigrationJob job, boolean commit) {
         State s = new State(job, commit);
+        PlanQuotaValidator.ResolvedQuota studentQuota = quotaValidator.resolve(QuotaResource.STUDENT, s.rootId);
+        s.studentSlots = studentQuota.remaining();
+        s.planName = studentQuota.planDisplayName();
+        s.studentLimit = studentQuota.limit();
         for (Parent p : parentRepository.findByPartnerId(s.rootId)) {
             PhoneCanonicalizer.toE164(p.getPhone(), s.country).ifPresent(e -> s.parentByPhone.putIfAbsent(e, p.getId()));
             if (p.getEmail() != null && !p.getEmail().isBlank()) s.parentByEmail.putIfAbsent(p.getEmail().trim().toLowerCase(), p.getId());
@@ -541,6 +552,13 @@ public class MigrationEngine {
                     MigrationMessage.STUDENT_DUPLICATE.msg()), "STUDENT", studentId));
             if (studentId == null) return; // trùng với HS đã có trước job → không biết id → dừng (không xếp lớp/nợ)
         } else {
+            // Hạn mức học viên của gói: dòng vượt số chỗ còn lại bị chặn (cùng luật với import ở trang Học viên).
+            if (s.studentSlots <= 0) {
+                out.add(row(s, r, MigrationEntity.STUDENT, MigrationRow.Status.ERROR, studentName,
+                        MigrationMessage.STUDENT_QUOTA_EXCEEDED.msg("plan", s.planName, "limit", String.valueOf(s.studentLimit))));
+                return;
+            }
+            s.studentSlots--;
             studentId = -1;
             if (s.commit) {
                 Student st = Student.builder()

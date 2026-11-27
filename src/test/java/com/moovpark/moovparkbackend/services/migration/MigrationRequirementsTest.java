@@ -26,6 +26,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -67,7 +68,15 @@ class MigrationRequirementsTest {
                 teacherRepository, staffRepository, leadRepository, userRepository, partnerRepository,
                 mock(RegistrationRequestRepository.class), mock(TuitionChargeRepository.class), extRepo,
                 mock(ParentProvisioningService.class), mock(TeacherManagementService.class), mock(MoovPassKeyService.class),
-                new ObjectMapper());
+                new ObjectMapper(), unlimitedStudentQuota());
+    }
+
+    private static com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator unlimitedStudentQuota() {
+        var validator = mock(com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.class);
+        when(validator.resolve(eq(com.moovpark.moovparkbackend.services.quota.QuotaResource.STUDENT), any()))
+                .thenReturn(new com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.ResolvedQuota(
+                        com.moovpark.moovparkbackend.services.quota.QuotaResource.STUDENT, "Test", -1, 0));
+        return validator;
     }
 
     /** Một dòng hợp lệ cho từng loại dữ liệu. */

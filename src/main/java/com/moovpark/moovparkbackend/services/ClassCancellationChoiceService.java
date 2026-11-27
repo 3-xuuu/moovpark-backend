@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.ClassCancellationChoice.Option;
 import com.moovpark.moovparkbackend.models.enums.ExitOutcome;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,7 @@ public class ClassCancellationChoiceService {
     private final DelegationGuard delegation;
     private final PlatformTransactionManager transactions;
     private final EntityManager entityManager;
+    private final EnrollmentNotifier notifier;
 
     public record Quote(Integer studentId,Integer classId,Option choice,Integer destinationClassId,
                         int sessions,BigDecimal amount,String currencyCode,String quoteHash) {}
@@ -131,6 +133,8 @@ public class ClassCancellationChoiceService {
     }
 
     public Decision choose(Integer student,Integer clazz,Option option,Integer destination,String hash,User user) {
+        // {chi nhánh của lớp, root} cần báo — chỉ điền ở lần chọn hoàn tiền ĐẦU TIÊN (replay thì để null, không báo lại).
+        Integer[] refundNotify={null,null};
         Decision decision=new TransactionTemplate(transactions).execute(status -> {
             var child=parentStudent(student,user);
             // Serialize the first decision on class rows; use the same ordering as transfer execution.
@@ -174,8 +178,13 @@ public class ClassCancellationChoiceService {
                 // TC-B-05: makeup rights were granted when the class was cancelled.
                 row.setResolvedAt(LocalDateTime.now());choices.saveAndFlush(row);
             }
+            if (option==Option.REFUND) {
+                refundNotify[0]=changes.classInScope(clazz,child.getRootTenantId(),null).getPartnerId();
+                refundNotify[1]=child.getRootTenantId();
+            }
             return view(row,child.getFullName(),false);
         });
+        if (refundNotify[0]!=null) notifyRefundPending(decision,refundNotify[0],refundNotify[1]);
         finalizeAfterSettlement(decision);
         return decision;
     }
@@ -213,6 +222,14 @@ public class ClassCancellationChoiceService {
         });
         finalizeAfterSettlement(decision);
         return decision;
+    }
+
+    /** Hoàn tiền xảy ra ngoài hệ thống nên trung tâm phải được báo; gửi sau commit, lỗi thông báo không làm hỏng lựa chọn. */
+    private void notifyRefundPending(Decision decision,Integer partnerId,Integer rootTenantId) {
+        String amount=ParentNotificationI18n.formatMoney(decision.amount(),decision.currencyCode(),"en");
+        notifier.toStaffAbout(decision.studentId(),partnerId,rootTenantId,"cancellation_refund_pending",
+                ParentNotificationI18n.Key.CANCELLATION_REFUND_STAFF_TITLE,ParentNotificationI18n.Key.CANCELLATION_REFUND_STAFF_BODY,
+                decision.className(),amount);
     }
 
     private void finalizeAfterSettlement(Decision decision) {

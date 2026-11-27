@@ -116,6 +116,8 @@ public final class ParentNotificationI18n {
         LOW_BALANCE_TITLE, LOW_BALANCE_BODY,
         /** Học nợ buổi (A3-01). Phụ huynh: {0}=số buổi nợ, {1}=lớp, {2}=nợ tối đa. Lễ tân: {0}=tên bé, {1}=lớp, {2}=số buổi nợ. */
         SESSION_DEBT_TITLE, SESSION_DEBT_BODY, SESSION_DEBT_STAFF_TITLE, SESSION_DEBT_STAFF_BODY,
+        /** Phụ huynh chọn hoàn tiền khi lớp bị hủy — báo trung tâm. {0}=tên bé, {1}=lớp, {2}=số tiền cần hoàn. */
+        CANCELLATION_REFUND_STAFF_TITLE, CANCELLATION_REFUND_STAFF_BODY,
         /** Chốt kết quả cuối khoá. {0}=lớp. */
         COURSE_RESULT_TITLE, COURSE_COMPLETED_BODY, COURSE_NOT_COMPLETED_BODY,
         /** Đề nghị tái tục. {0}=lớp mới, {1}=hạn giữ chỗ; _EXPIRED: {0}=lớp mới. */
@@ -545,6 +547,24 @@ public final class ParentNotificationI18n {
                 "Anak anda menunggak %1$s sesi di kelas %2$s (had %3$s). Sila tambah sesi supaya pembelajaran diteruskan; sesi tambahan akan menyelesaikan tunggakan dahulu.",
                 "Votre enfant doit %1$s séance(s) dans la classe %2$s (limite %3$s). Rechargez pour continuer ; les séances ajoutées règlent d'abord la dette.",
                 "Su hijo/a debe %1$s sesión(es) en la clase %2$s (límite %3$s). Recargue para continuar; las sesiones añadidas saldan primero la deuda.");
+        reg(Key.CANCELLATION_REFUND_STAFF_TITLE,
+                "Phụ huynh chọn hoàn tiền",
+                "Guardian chose a refund",
+                "家长选择退款",
+                "ผู้ปกครองเลือกขอคืนเงิน",
+                "Wali memilih pengembalian dana",
+                "Penjaga memilih bayaran balik",
+                "Le parent demande un remboursement",
+                "La familia eligió un reembolso");
+        reg(Key.CANCELLATION_REFUND_STAFF_BODY,
+                "Phụ huynh của %1$s chọn hoàn tiền cho lớp %2$s bị hủy: %3$s. Kế toán hoặc chủ trung tâm cần hoàn khoản này rồi ghi nhận minh chứng.",
+                "The guardian of %1$s chose a refund for the cancelled class %2$s: %3$s. Accounting or the owner needs to refund it and record the evidence.",
+                "%1$s 的家长为已取消的 %2$s 班选择退款：%3$s。请财务或负责人退款并登记凭证。",
+                "ผู้ปกครองของ %1$s เลือกขอคืนเงินสำหรับชั้นเรียน %2$s ที่ถูกยกเลิก: %3$s ฝ่ายบัญชีหรือเจ้าของต้องคืนเงินและบันทึกหลักฐาน",
+                "Wali %1$s memilih pengembalian dana untuk kelas %2$s yang dibatalkan: %3$s. Akuntansi atau pemilik perlu mengembalikannya dan mencatat bukti.",
+                "Penjaga %1$s memilih bayaran balik untuk kelas %2$s yang dibatalkan: %3$s. Perakaunan atau pemilik perlu membayar balik dan merekod bukti.",
+                "Le parent de %1$s demande le remboursement de la classe annulée %2$s : %3$s. La comptabilité ou le propriétaire doit rembourser et enregistrer la preuve.",
+                "La familia de %1$s eligió el reembolso de la clase cancelada %2$s: %3$s. Contabilidad o el propietario debe reembolsarlo y registrar el comprobante.");
         reg(Key.SESSION_DEBT_STAFF_TITLE,
                 "Học viên học nợ buổi",
                 "Student attending on credit",

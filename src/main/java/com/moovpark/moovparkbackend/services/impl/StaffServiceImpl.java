@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.StaffService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
@@ -62,6 +63,10 @@ public class StaffServiceImpl implements StaffService {
         //   branch nao cung tru vao han muc chung cua goi root. Khop quyet dinh
         //   "quota gop root" (xem project_branch_delegation).
         quotaValidator.assertCanAdd(QuotaResource.STAFF, callerPartnerId);
+        // CASHIER chỉ có nghĩa khi gói có tính năng Điểm — chặn sớm thay vì để tới lúc dùng quầy.
+        if (request.role() == StaffRole.CASHIER) {
+            quotaValidator.assertFeatureAllowed(PlanFeature.POINTS, callerPartnerId);
+        }
 
         JobCategory category = jobCategoryRepository.findById(request.jobCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Job category not found: " + request.jobCategoryId()));
@@ -140,6 +145,10 @@ public class StaffServiceImpl implements StaffService {
                 && request.email() != null
                 && !request.email().equalsIgnoreCase(staff.getUser().getEmail());
         assertCanManageStaff(caller, staff, request.role(), changesLoginEmail);
+        // Chỉ chặn khi GÁN MỚI role CASHIER; CASHIER cũ vẫn sửa được dù gói đã hạ.
+        if (request.role() == StaffRole.CASHIER && staff.getRole() != StaffRole.CASHIER) {
+            quotaValidator.assertFeatureAllowed(PlanFeature.POINTS, partnerId);
+        }
         String previousEmail = staff.getUser() != null ? staff.getUser().getEmail() : null;
 
         // Có tài khoản: User là Single Source of Truth. Không tài khoản (nhân sự

@@ -199,7 +199,7 @@ public class CertificateTemplatePdfService {
                 + ".footer{font-size:9.5px;color:#9ca3af;margin-top:14px;}"
                 + ".verify{margin:10px 0 0 auto;border-collapse:collapse;}"
                 + ".verify td{vertical-align:middle;padding:0 0 0 6px;}"
-                + ".qr{width:54px;height:54px;}"
+                + ".qr{width:100px;height:100px;}"
                 + ".verify-code{font-size:9px;color:#6b7280;letter-spacing:0.5px;}";
     }
 

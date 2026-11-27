@@ -43,6 +43,7 @@ class MigrationEngineTest {
     private ClassRepository classRepository;
     private UserRepository userRepository;
     private MigrationEngine engine;
+    private com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator quotaValidator;
 
     @BeforeEach
     void setUp() {
@@ -73,7 +74,15 @@ class MigrationEngineTest {
                 teacherRepository, staffRepository, leadRepository, userRepository, partnerRepository,
                 mock(RegistrationRequestRepository.class), mock(TuitionChargeRepository.class), extRepo,
                 mock(ParentProvisioningService.class), mock(TeacherManagementService.class), mock(MoovPassKeyService.class),
-                new ObjectMapper());
+                new ObjectMapper(), quotaValidator = unlimitedStudentQuota());
+    }
+
+    private static com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator unlimitedStudentQuota() {
+        var validator = mock(com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.class);
+        when(validator.resolve(eq(com.moovpark.moovparkbackend.services.quota.QuotaResource.STUDENT), any()))
+                .thenReturn(new com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.ResolvedQuota(
+                        com.moovpark.moovparkbackend.services.quota.QuotaResource.STUDENT, "Test", -1, 0));
+        return validator;
     }
 
     // ───────────────────────── (a) Excel tay VN ─────────────────────────
@@ -100,6 +109,23 @@ class MigrationEngineTest {
                 .containsEntry("10", "credits.remaining")
                 .containsEntry("11", "student.note");
         assertThat(m.sheets.get(p.name()).entity).isEqualTo("STUDENT");
+    }
+
+    @Test
+    void preview_blocksStudentRowsBeyondPlanQuota() throws IOException {
+        byte[] file = FakeSourceFiles.vietnameseHandmade();
+        List<SheetProfile> profiles = profile(file);
+        Mapping mapping = MigrationHeaderMatcher.heuristic(profiles);
+        // Gói còn đúng 2 chỗ: 4 HS mới trong file → 2 CREATE, 2 ERROR (không dòng nào bị lọt qua hạn mức).
+        when(quotaValidator.resolve(eq(com.moovpark.moovparkbackend.services.quota.QuotaResource.STUDENT), any()))
+                .thenReturn(new com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.ResolvedQuota(
+                        com.moovpark.moovparkbackend.services.quota.QuotaResource.STUDENT, "Professional", 10, 8));
+
+        List<MigrationRow> students = byEntity(preview(file, profiles, mapping), "STUDENT");
+
+        assertThat(students).extracting(MigrationRow::getStatus)
+                .containsExactly(MigrationRow.Status.CREATE, MigrationRow.Status.CREATE,
+                        MigrationRow.Status.ERROR, MigrationRow.Status.ERROR);
     }
 
     @Test

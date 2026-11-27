@@ -1143,7 +1143,15 @@ public class MigrationServiceImpl implements MigrationService {
                 sheets,
                 readJson(j.getMappingJson(), Mapping.class), readJson(j.getSummaryJson(), Summary.class),
                 j.getProgressDone(), j.getProgressTotal(), readProgress(j.getProgressJson()), j.getErrorMessage(),
-                j.getCreatedAt(), j.getStartedAt(), j.getFinishedAt(), j.getRolledBackAt());
+                j.getCreatedAt(), j.getStartedAt(), j.getFinishedAt(), j.getRolledBackAt(), previousImportOf(j));
+    }
+
+    /** Job DONE trước đó có cùng file → FE cảnh báo "file này đã được import ngày …". */
+    private LocalDateTime previousImportOf(MigrationJob j) {
+        if (j.getFileSha256() == null) return null;
+        return jobRepository.findFirstByRootPartnerIdAndFileSha256AndStatusAndIdNotOrderByFinishedAtDesc(
+                        j.getRootPartnerId(), j.getFileSha256(), MigrationJob.Status.DONE, j.getId())
+                .map(MigrationJob::getFinishedAt).orElse(null);
     }
 
     private Map<String, EntityProgress> readProgress(String json) {

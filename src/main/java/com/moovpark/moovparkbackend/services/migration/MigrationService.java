@@ -22,7 +22,9 @@ public interface MigrationService {
     record JobDetail(Long id, MigrationJob.Status status, boolean strict, String sourceSystem, Integer branchId,
                      String fileName, List<SheetProfile> sheets, Mapping mapping, Summary summary,
                      int progressDone, int progressTotal, Map<String, EntityProgress> progressByEntity, String errorMessage,
-                     LocalDateTime createdAt, LocalDateTime startedAt, LocalDateTime finishedAt, LocalDateTime rolledBackAt) {}
+                     LocalDateTime createdAt, LocalDateTime startedAt, LocalDateTime finishedAt, LocalDateTime rolledBackAt,
+                     /** Thời điểm file này (cùng nội dung) đã được import xong ở lần trước; null nếu chưa từng. */
+                     LocalDateTime alreadyImportedAt) {}
 
     record JobItem(Long id, MigrationJob.Status status, String fileName, String sourceSystem, Integer branchId, Summary summary,
                    LocalDateTime createdAt, LocalDateTime finishedAt) {}

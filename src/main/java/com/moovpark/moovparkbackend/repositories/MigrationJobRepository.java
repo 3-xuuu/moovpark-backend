@@ -16,6 +16,9 @@ public interface MigrationJobRepository extends JpaRepository<MigrationJob, Long
     Page<MigrationJob> findAllByRootPartnerIdOrderByCreatedAtDesc(Integer rootPartnerId, Pageable pageable);
     Page<MigrationJob> findAllByRootPartnerIdAndStatusOrderByCreatedAtDesc(Integer rootPartnerId, MigrationJob.Status status, Pageable pageable);
     Optional<MigrationJob> findByIdAndRootPartnerId(Long id, Integer rootPartnerId);
+    /** Lần import xong trước đó của đúng file này (cùng SHA-256) — để cảnh báo upload lại. */
+    Optional<MigrationJob> findFirstByRootPartnerIdAndFileSha256AndStatusAndIdNotOrderByFinishedAtDesc(
+            Integer rootPartnerId, String fileSha256, MigrationJob.Status status, Long excludeId);
     boolean existsByRootPartnerIdAndStatus(Integer rootPartnerId, MigrationJob.Status status);
     List<MigrationJob> findByStoragePathIsNotNullAndCreatedAtBefore(LocalDateTime before);
 

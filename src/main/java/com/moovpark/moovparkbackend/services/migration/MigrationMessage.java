@@ -45,6 +45,8 @@ public enum MigrationMessage {
     STUDENT_DUPLICATE("Student already exists for this parent (same name + date of birth).",
             "Học viên đã có với phụ huynh này (cùng tên và ngày sinh)."),
     STUDENT_NEW("New student.", "Học viên mới."),
+    STUDENT_QUOTA_EXCEEDED("Plan {plan} allows at most {limit} students. This row was skipped — upgrade your plan to import it.",
+            "Gói {plan} chỉ cho tối đa {limit} học viên. Dòng này bị bỏ qua — hãy nâng gói để nhập."),
     ENROLLED("Enrolled in class.", "Đã xếp vào lớp."),
     ENROLL_PENDING("Will be enrolled in class.", "Sẽ được xếp vào lớp."),
     ENROLL_EXISTS("Already enrolled.", "Đã học lớp này."),

@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.dto.response.EnrollmentChangeResponses.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -26,6 +27,7 @@ class ClassCancellationChoiceServiceTest {
     @Mock CallerContextService callers; @Mock GuardianAccessService guardians; @Mock EnrollmentChangeService changes;
     @Mock EnrollmentTransferService transfers; @Mock EnrollmentExitService exits; @Mock ClassCancellationService cancellations;
     @Mock FinanceSettingsService finance; @Mock DelegationGuard delegation; @Mock PlatformTransactionManager transactions; @Mock jakarta.persistence.EntityManager entityManager;
+    @Mock EnrollmentNotifier notifier;
     @InjectMocks ClassCancellationChoiceService service;
     User parent=User.builder().id(70).build(),owner=User.builder().id(99).build();
     Student child=Student.builder().id(5).fullName("Student Five").rootTenantId(1).parentId(7).build();
@@ -57,6 +59,15 @@ class ClassCancellationChoiceServiceTest {
         var decision=service.choose(5,10,Option.REFUND,null,quote.quoteHash(),parent);
         assertThat(decision.resolved()).isFalse();assertThat(decision.studentName()).isEqualTo("Student Five");
         var row=choices.findById(12).orElseThrow();when(choices.findByStudentIdAndClassId(5,10)).thenReturn(Optional.of(row));return row;
+    }
+    @Test void refundChoiceNotifiesCenterOnlyOnFirstChoice() {
+        var row=chooseRefund();
+        verify(notifier).toStaffAbout(eq(5),eq(clazz.getPartnerId()),eq(1),eq("cancellation_refund_pending"),
+                eq(ParentNotificationI18n.Key.CANCELLATION_REFUND_STAFF_TITLE),eq(ParentNotificationI18n.Key.CANCELLATION_REFUND_STAFF_BODY),
+                any(),any());
+        // Gọi lại đúng lựa chọn cũ là replay — không báo lần hai.
+        service.choose(5,10,Option.REFUND,null,row.getQuoteHash(),parent);
+        verify(notifier,times(1)).toStaffAbout(any(),any(),any(),any(),any(),any(),any(),any());
     }
     @Test void refundChoiceRecordsConsentWithoutWithdrawingOrMovingMoney() {
         var row=chooseRefund();assertThat(row.getAmount()).isEqualByComparingTo(amount);assertThat(row.getGuardianUserId()).isEqualTo(70);
