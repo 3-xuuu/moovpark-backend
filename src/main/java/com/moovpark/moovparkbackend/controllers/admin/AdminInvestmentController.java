@@ -614,11 +614,16 @@ public class AdminInvestmentController {
     public record MeetingStatusRequest(String status) {}
 
     /** Không lộ mã phòng HybeLive và trường nội bộ của entity cho sales (quy tắc DTO của backend). */
-    public record MeetingView(Integer id, LocalDateTime scheduledAt, Integer durationMinutes, String note, String status,
-                              LocalDateTime createdAt) {
+    public record MeetingView(Integer id, String scheduledAt, Integer durationMinutes, String note, String status,
+                              String createdAt) {
         static MeetingView of(MeetingBooking b) {
-            return new MeetingView(b.getId(), b.getScheduledAt(), b.getDurationMinutes(), b.getNote(), b.getStatus(),
-                    b.getCreatedAt());
+            return new MeetingView(b.getId(), utc(b.getScheduledAt()), b.getDurationMinutes(), b.getNote(), b.getStatus(),
+                    utc(b.getCreatedAt()));
+        }
+
+        /** Cột lưu giờ UTC không kèm múi giờ; trả ISO có "Z" để trình duyệt đổi đúng sang giờ địa phương. */
+        private static String utc(LocalDateTime t) {
+            return t == null ? null : t.toInstant(java.time.ZoneOffset.UTC).toString();
         }
     }
 
@@ -646,16 +651,19 @@ public class AdminInvestmentController {
         if (request == null || request.scheduledAt() == null || request.scheduledAt().isBlank()) {
             throw new BusinessException("MEETING_TIME_REQUIRED", "Chọn ngày giờ hẹn");
         }
+        // Giờ hẹn là một thời điểm tuyệt đối: bắt buộc kèm múi giờ (web gửi Date.toISOString(), UTC), lưu UTC như đặt lịch từ
+        // portal, để người ở múi giờ khác không đặt lệch giờ (UAT 10.5.2).
         LocalDateTime when;
         try {
-            when = LocalDateTime.parse(request.scheduledAt());
+            when = java.time.OffsetDateTime.parse(request.scheduledAt().trim())
+                    .withOffsetSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime();
         } catch (java.time.format.DateTimeParseException ex) {
-            throw new BusinessException("MEETING_TIME_INVALID", "Ngày giờ hẹn không hợp lệ");
+            throw new BusinessException("MEETING_TIME_INVALID",
+                    "Ngày giờ hẹn không hợp lệ: cần định dạng ISO-8601 kèm múi giờ, ví dụ 2026-12-01T03:00:00Z");
         }
-        // Giờ hẹn là giờ địa phương của người đặt, không kèm múi giờ; máy chủ có thể lệch múi (VPS chạy UTC). Chỉ chặn giờ
-        // đã qua rõ ràng; ô chọn ngày giờ trên web đã đặt min theo giờ máy người dùng.
-        if (when.isBefore(LocalDateTime.now().minusHours(24))) {
-            throw new BusinessException("MEETING_TIME_PAST", "Giờ hẹn đã qua");
+        // Cho lệch đồng hồ máy khách 15 phút như đặt lịch ở portal.
+        if (when.isBefore(LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(15))) {
+            throw new BusinessException("MEETING_TIME_PAST", "Giờ hẹn phải ở tương lai");
         }
         int duration = request.durationMinutes() == null ? 30 : request.durationMinutes();
         if (duration < 15 || duration > 240) {

@@ -55,7 +55,7 @@ public class MeetingBookingService {
     private String portalUrl;
 
     private static final DateTimeFormatter FMT =
-            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm 'UTC'");
 
     /**
      * Tạo booking + reserve phòng + gửi mail.
