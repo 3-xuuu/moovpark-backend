@@ -403,6 +403,17 @@ public class AuthServiceImpl implements AuthService {
             return generateResetLink(partnerOpt.get().getUserId(), email, "Partner", baseUrl);
         }
 
+        // Tài khoản hệ thống (SYSTEM_ADMIN/SALES/ACCOUNTANT/MARKETING) KHÔNG có dòng Staff hay Partner — chỉ có
+        // users + user_roles. Trước đây hai nhánh trên bỏ sót họ nên "quên mật khẩu" im lặng không gửi mail.
+        // Chỉ nhận user còn hoạt động và thật sự mang role SYSTEM_*: không mở rộng cho Teacher/Parent
+        // (đi đường /reset-password riêng) hay user vô chủ.
+        Optional<User> systemUser = userRepository.findByEmail(email)
+                .filter(User::isEnabled)
+                .filter(u -> u.getRoles().stream().anyMatch(r -> r.name().startsWith("SYSTEM_")));
+        if (systemUser.isPresent()) {
+            return generateResetLink(systemUser.get().getId(), email, "Team member", baseUrl);
+        }
+
         return Optional.empty();
     }
 
