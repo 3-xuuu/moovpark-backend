@@ -699,8 +699,10 @@ public class LeadServiceImpl implements LeadService {
         }
 
         // Học viên thuộc node đang xử lý lead, không phải node nguồn marketing.
+        // Lead ở pool trụ sở của chuỗi nhiều chi nhánh chưa có chi nhánh nhà: người chốt chọn ngay lúc convert (UAT 11.3),
+        // thay vì bị StudentService từ chối "Choose the student's home branch" rồi phải nhờ chủ trường phân lead trước.
         Integer branchId = ctx.rootId().equals(lead.getAssignedPartnerId())
-                ? null
+                ? request.branchId()
                 : lead.getAssignedPartnerId();
 
         Integer parentId = resolveParentForLead(ctx, lead, request.parentId());

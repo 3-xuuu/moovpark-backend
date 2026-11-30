@@ -345,6 +345,30 @@ class AdmissionIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("UAT 11.3: lead ở trụ sở của chuỗi nhiều chi nhánh chỉ chốt được khi chọn chi nhánh nhà cho học viên mới")
+    void convertAtRootNeedsHomeBranchWhenChainHasManyBranches() throws Exception {
+        Setup s = new Setup();
+        Partner branchA = branchOf(s.root, "A");
+        branchOf(s.root, "B");
+        ClassEntity open = s.trialClass(5, false);
+        String body = "{\"createStudent\":true,\"classId\":" + open.getId() + ",\"studentFullName\":\"Be Moi\",\"parentEmail\":\"p"
+                + uid() + "@example.test\"%s}";
+
+        // Chốt WON đòi ít nhất một lần liên hệ đã ghi.
+        assertThat(status(send(post("/api/partner/leads/" + s.lead.getId() + "/activities"), s.sales,
+                "{\"type\":\"NOTE\",\"content\":\"da goi\"}"))).isEqualTo(200);
+        MvcResult noBranch = send(post("/api/partner/leads/" + s.lead.getId() + "/convert"), s.sales, body.formatted(""));
+        assertThat(status(noBranch)).isEqualTo(400);
+        assertThat(body(noBranch)).contains("home branch");
+
+        MvcResult chosen = send(post("/api/partner/leads/" + s.lead.getId() + "/convert"), s.sales,
+                body.formatted(",\"branchId\":" + branchA.getId()));
+        assertThat(status(chosen)).as(body(chosen)).isEqualTo(200);
+        Integer studentId = leadRepository.findById(s.lead.getId()).orElseThrow().getConvertedStudentId();
+        assertThat(studentRepository.findById(studentId).orElseThrow().getBranchId()).isEqualTo(branchA.getId());
+    }
+
+    @Test
     @DisplayName("L3: học thử chiếm chỗ của buổi; lớp đầy (kể cả vì học thử) thì hết chỗ; bật→tắt học thử khi còn lượt đặt bị chặn")
     void trialBookingsHoldASeat() throws Exception {
         Setup s = new Setup();

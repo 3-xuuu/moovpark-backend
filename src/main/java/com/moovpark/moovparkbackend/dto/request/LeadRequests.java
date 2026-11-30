@@ -180,7 +180,12 @@ public class LeadRequests {
              */
             String parentFullName,
             String parentEmail,
-            String parentPhone
+            String parentPhone,
+            /**
+             * Chi nhánh nhà của học viên mới (UAT 11.3). Chỉ dùng khi lead còn ở pool trụ sở của chuỗi nhiều chi nhánh:
+             * lead đã giao cho một chi nhánh thì học viên theo chi nhánh đó, giá trị này bị bỏ qua.
+             */
+            Integer branchId
     ) {}
 
     /**
