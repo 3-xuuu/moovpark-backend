@@ -364,8 +364,14 @@ public class CrmTemplateService {
      * chung trần 20 lần/ngày/người với gửi thử 1-1. contactId null thì render với dữ liệu rỗng và cảnh báo biến thiếu.
      */
     public TestSent sendTest(Integer id, TestTemplate request, Integer actorUserId, String actorEmail, CrmScope scope) {
-        if (actorEmail == null || actorEmail.isBlank()) {
+        String recipient = request == null || request.toEmail() == null || request.toEmail().isBlank()
+                ? actorEmail : request.toEmail().trim();
+        if (recipient == null || recipient.isBlank()) {
             throw new BusinessException("CRM_TEST_NO_EMAIL", "Tài khoản của bạn chưa có email để nhận thư thử");
+        }
+        // Một địa chỉ duy nhất: chặn danh sách "a@x,b@y" biến thư thử thành đường gửi hàng loạt (trần 20 lần/ngày vẫn áp).
+        if (!SINGLE_ADDRESS.matcher(recipient).matches()) {
+            throw new BusinessException("CRM_TEST_EMAIL_INVALID", "Email nhận thư thử không hợp lệ");
         }
         CrmTemplate template = require(id);
         Integer contactId = request == null ? null : request.contactId();
@@ -380,6 +386,7 @@ public class CrmTemplateService {
         }
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("templateId", id);
+        auditDetail.put("to", CrmContactService.maskEmail(recipient));
         if (!mail.missing().isEmpty()) auditDetail.put("missing", mail.missing());
 
         var reservation = tx.execute(status -> {
@@ -396,7 +403,7 @@ public class CrmTemplateService {
 
         try {
             String from = template.getKind() == CrmTemplateKind.CAMPAIGN ? campaignFrom : testFrom;
-            mailGateway.send(new MailGateway.OutboundMail("template-test-" + UUID.randomUUID(), from, actorEmail.trim(),
+            mailGateway.send(new MailGateway.OutboundMail("template-test-" + UUID.randomUUID(), from, recipient,
                     null, "[TEST] " + mail.subject(), mail.html(), mail.text(), Map.of(), Map.of()));
         } catch (RuntimeException ex) {
             tx.executeWithoutResult(status -> {
@@ -406,8 +413,11 @@ public class CrmTemplateService {
             });
             throw new BusinessException("CRM_TEST_SEND_FAILED", "Gửi thử thất bại, chưa trừ lượt thử");
         }
-        return new TestSent(CrmContactService.maskEmail(actorEmail), !"log".equalsIgnoreCase(mailProvider));
+        return new TestSent(CrmContactService.maskEmail(recipient), !"log".equalsIgnoreCase(mailProvider));
     }
+
+    private static final java.util.regex.Pattern SINGLE_ADDRESS =
+            java.util.regex.Pattern.compile("^[^\\s,;<>\"@]+@[^\\s,;<>\"@]+\\.[^\\s,;<>\"@]+$");
 
     private CrmContact requireVisibleContact(Integer contactId, CrmScope scope) {
         return contactRepository.findOne(CrmContactSpecs.visibleTo(scope)

@@ -349,6 +349,13 @@ public final class CrmRequests {
     /** Gửi thử tới email của người bấm; {@code contactId} (tuỳ chọn) để cá nhân hoá như khách thật. */
     public record TestCampaign(Integer contactId) {}
 
-    /** Gửi thử một mẫu đã lưu; {@code contactId} null = dữ liệu mẫu/biến rỗng. */
-    public record TestTemplate(Integer contactId) {}
+    /**
+     * Gửi thử một mẫu đã lưu; {@code contactId} null = dữ liệu mẫu/biến rỗng. {@code toEmail} (tuỳ chọn, UAT 10.4.1):
+     * một địa chỉ nhận thư thử; trống = email của người bấm.
+     */
+    public record TestTemplate(Integer contactId, @Size(max = 254) String toEmail) {
+        public TestTemplate(Integer contactId) {
+            this(contactId, null);
+        }
+    }
 }

@@ -253,6 +253,34 @@ class CrmTemplateIT {
     }
 
     @Test
+    @DisplayName("Gửi thử tới email tự chọn; danh sách nhiều địa chỉ bị từ chối; trống thì về email người bấm")
+    void testSendHonoursChosenRecipient() {
+        User mkt = marketing();
+        var template = templateService.create(template("TestTo " + uid(), CrmTemplateKind.CAMPAIGN,
+                CrmTemplateLayout.NEWSLETTER, "vi", "grp-testto-" + uid()), mkt.getId());
+        List<MailGateway.OutboundMail> sent = new CopyOnWriteArrayList<>();
+        when(mailGateway.send(any())).thenAnswer(inv -> {
+            sent.add(inv.getArgument(0));
+            return new MailGateway.SendResult("test_" + UUID.randomUUID());
+        });
+        var scope = CrmScope.global(mkt.getId());
+
+        var chosen = templateService.sendTest(template.id(), new TestTemplate(null, "  reviewer@example.test "), mkt.getId(), mkt.getEmail(), scope);
+        assertEquals("reviewer@example.test", sent.get(0).to());
+        assertEquals("r***@example.test", chosen.to());
+
+        templateService.sendTest(template.id(), new TestTemplate(null, " "), mkt.getId(), mkt.getEmail(), scope);
+        assertEquals(mkt.getEmail().trim(), sent.get(1).to());
+
+        for (String bad : new String[] {"a@x.test,b@y.test", "not-an-email", "a@x.test b@y.test"}) {
+            var error = assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                    () -> templateService.sendTest(template.id(), new TestTemplate(null, bad), mkt.getId(), mkt.getEmail(), scope));
+            assertEquals("CRM_TEST_EMAIL_INVALID", error.getErrorCode());
+        }
+        assertEquals(2, sent.size(), "địa chỉ sai không được gửi");
+    }
+
+    @Test
     @DisplayName("Hai update song song cùng expectedRevision: một thắng, một 409")
     void revisionRaceAllowsOnlyOneUpdate() throws Exception {
         var created = templateService.create(template("RaceRev " + uid(), CrmTemplateKind.CAMPAIGN,

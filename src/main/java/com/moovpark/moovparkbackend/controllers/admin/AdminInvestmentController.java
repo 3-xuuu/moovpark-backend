@@ -652,8 +652,10 @@ public class AdminInvestmentController {
         } catch (java.time.format.DateTimeParseException ex) {
             throw new BusinessException("MEETING_TIME_INVALID", "Ngày giờ hẹn không hợp lệ");
         }
-        if (!when.isAfter(LocalDateTime.now())) {
-            throw new BusinessException("MEETING_TIME_PAST", "Giờ hẹn phải ở tương lai");
+        // Giờ hẹn là giờ địa phương của người đặt, không kèm múi giờ; máy chủ có thể lệch múi (VPS chạy UTC). Chỉ chặn giờ
+        // đã qua rõ ràng; ô chọn ngày giờ trên web đã đặt min theo giờ máy người dùng.
+        if (when.isBefore(LocalDateTime.now().minusHours(24))) {
+            throw new BusinessException("MEETING_TIME_PAST", "Giờ hẹn đã qua");
         }
         int duration = request.durationMinutes() == null ? 30 : request.durationMinutes();
         if (duration < 15 || duration > 240) {
