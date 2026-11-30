@@ -82,6 +82,7 @@ public class PartnerServiceImpl implements PartnerService {
     private final ApplicationEventPublisher eventPublisher;
     private final AffiliateService affiliateService;
     private final TranslationReviewService translationReviewService;
+    private final com.moovpark.moovparkbackend.services.AuthService authService;
 
     // ──────────────────── Registration ────────────────────
 
@@ -1227,8 +1228,9 @@ public class PartnerServiceImpl implements PartnerService {
      * (AddPartner, CreateAcademic, CreateSales, CreateReception).
      */
     private User createUser(String fullName, String email, String phone, UserRole role) {
+        // UAT 2.1.3: không gửi mật khẩu tạm nữa; chủ đơn vị tự đặt mật khẩu qua link một lần (72 giờ).
         NewUser created = createUserSilently(fullName, email, phone, role);
-        emailService.sendNewAccountEmail(email, email, created.rawPassword(), role.name());
+        authService.sendAccountSetupLink(created.user(), role.name());
         return created.user();
     }
 

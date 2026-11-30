@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.models.User;
 import java.util.Optional;
 
 public interface AuthService {
@@ -41,6 +42,11 @@ public interface AuthService {
     void requestParentPasswordReset(String email);
     /** Đặt mật khẩu mới bằng token từ link; token dùng một lần. false = token sai/hết hạn/đã dùng. */
     boolean resetPasswordWithToken(String token, String newPassword);
+    /**
+     * Gửi thư mời kích hoạt cho tài khoản web vừa tạo: link đặt mật khẩu một lần (72 giờ), không kèm mật khẩu.
+     * Mật khẩu sinh sẵn của user chỉ là chỗ giữ chỗ, không ai biết.
+     */
+    void sendAccountSetupLink(User user, String role);
     Optional<String> resetPasswordWithLink(String email, String baseUrl);
     boolean confirmResetPassword(String token);
 }

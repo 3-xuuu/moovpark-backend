@@ -103,6 +103,18 @@ public class JwtService {
         return buildToken(claims, userId, 1_800_000);
     }
 
+    /**
+     * Token link kích hoạt tài khoản mới (72 giờ). Cùng {@code type} và cơ chế dùng-một-lần với
+     * {@link #generatePasswordResetLinkToken}, nên {@code resetPasswordWithToken} xử lý được cả hai; chỉ khác hạn,
+     * vì người được mời có thể mở thư sau nhiều giờ (UAT 2.1.3).
+     */
+    public String generateAccountSetupToken(String userId, String passwordFingerprint) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("type", "reset_password_link");
+        claims.put("pwv", passwordFingerprint);
+        return buildToken(claims, userId, 259_200_000L);
+    }
+
     // ──────────────────── Token Validation ────────────────────
 
     /**

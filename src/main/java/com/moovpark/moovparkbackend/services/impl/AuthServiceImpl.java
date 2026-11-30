@@ -357,6 +357,16 @@ public class AuthServiceImpl implements AuthService {
                                 + EmailLayout.signature()));
     }
 
+    @org.springframework.beans.factory.annotation.Value("${app.auth.admin-set-password-url:https://admin.moovpark.com/auth/set-password}")
+    private String adminSetPasswordUrl = "https://admin.moovpark.com/auth/set-password";
+
+    @Override
+    public void sendAccountSetupLink(User user, String role) {
+        if (user == null || user.getEmail() == null) return;
+        String token = jwtService.generateAccountSetupToken(user.getId().toString(), passwordFingerprint(user));
+        emailService.sendAccountSetupEmail(user.getEmail(), role, adminSetPasswordUrl + "?token=" + token);
+    }
+
     @Override
     @Transactional
     public boolean resetPasswordWithToken(String token, String newPassword) {

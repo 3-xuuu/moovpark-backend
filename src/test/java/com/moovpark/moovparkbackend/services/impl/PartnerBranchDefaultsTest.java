@@ -35,6 +35,7 @@ class PartnerBranchDefaultsTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock EmailService emailService;
+    @Mock com.moovpark.moovparkbackend.services.AuthService authService;
     @Mock PasswordGeneratorService passwordGenerator;
 
     @InjectMocks PartnerServiceImpl partnerService;

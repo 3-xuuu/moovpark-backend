@@ -28,6 +28,9 @@ public interface EmailService {
                                     String attachmentName, byte[] pdfBytes);
     void sendEmailWithInlineImages(String toEmail, String subject,
                                             String htmlContent, Map<String, String> inlineImagesBase64);
+    /** Thư mời kích hoạt: link đặt mật khẩu một lần thay cho mật khẩu tạm. */
+    void sendAccountSetupEmail(String toEmail, String role, String setupUrl);
+
     void sendNewAccountEmail(String toEmail, String username,
                                     String password, String role);
     void sendPasswordResetEmail(String toEmail, String role,

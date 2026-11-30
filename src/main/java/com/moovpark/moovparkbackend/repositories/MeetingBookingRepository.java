@@ -10,6 +10,9 @@ import java.util.Optional;
 @Repository
 public interface MeetingBookingRepository extends JpaRepository<MeetingBooking, Integer> {
 
+    /** Lịch hẹn của một hồ sơ đầu tư — gần nhất trước (sales xem trên trang chi tiết hồ sơ). */
+    List<MeetingBooking> findByInvestmentIdOrderByScheduledAtDesc(Integer investmentId);
+
     /** Admin list — mới nhất trước. */
     List<MeetingBooking> findAllByOrderByCreatedAtDesc();
 

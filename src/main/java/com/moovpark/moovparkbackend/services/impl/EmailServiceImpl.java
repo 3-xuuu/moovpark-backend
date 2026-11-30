@@ -209,6 +209,26 @@ public class EmailServiceImpl implements EmailService {
     }
 
     /**
+     * Thư mời kích hoạt tài khoản web: nút đặt mật khẩu một lần, không có mật khẩu trong thư (UAT 2.1.3).
+     */
+    @Async
+    public void sendAccountSetupEmail(String toEmail, String role, String setupUrl) {
+        log.info("Account setup link sent: role={}", role);
+        String body = EmailLayout.p("Dear " + EmailLayout.esc(toEmail) + ",")
+                + EmailLayout.p("You have been registered as a <strong>" + EmailLayout.esc(role)
+                        + "</strong> in the MoovPark system. Choose your password to activate the account:")
+                + EmailLayout.button(setupUrl, "Set my password")
+                + EmailLayout.callout("This link works once and is valid for <strong>72 hours</strong>.")
+                + EmailLayout.small("Your username is this email address. If the link has expired, use "
+                        + "\"Forgot password\" on the sign-in page. If you were not expecting this email, "
+                        + "you can safely ignore it.")
+                + EmailLayout.signature();
+
+        sendEmail(toEmail, "Activate your MoovPark account",
+                EmailLayout.wrap("Set your password", body));
+    }
+
+    /**
      * Gửi link reset mật khẩu (tương đương C# SendEmailWithAttachments với token link).
      */
     @Async

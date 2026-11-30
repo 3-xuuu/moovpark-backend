@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentJourney;
 import com.moovpark.moovparkbackend.models.InvestmentStageLog;
 import com.moovpark.moovparkbackend.models.InvestmentTimelineMilestone;
+import com.moovpark.moovparkbackend.models.MeetingBooking;
 import com.moovpark.moovparkbackend.models.PortalDocumentComment;
 import com.moovpark.moovparkbackend.models.PortalDocumentVersion;
 import com.moovpark.moovparkbackend.models.User;
@@ -20,11 +21,13 @@ import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentStageLogRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentTimelineMilestoneRepository;
+import com.moovpark.moovparkbackend.repositories.MeetingBookingRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentCommentRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentVersionRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.MeetingBookingService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.portal.InvestmentAccessGuard;
@@ -71,6 +74,8 @@ public class AdminInvestmentController {
     private final ApplicationEventPublisher eventPublisher;
     private final InvestmentAccessGuard accessGuard;
     private final SalesAssignmentService salesAssignmentService;
+    private final MeetingBookingService meetingBookingService;
+    private final MeetingBookingRepository meetingBookingRepository;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
@@ -597,6 +602,92 @@ public class AdminInvestmentController {
         result.put("country", newCountry);
         result.put("assignedSalesId", investment.getAssignedSalesId());
         return ResponseEntity.ok(result);
+    }
+
+    // ──────────────────── Lịch hẹn của hồ sơ (UAT 10.5.2) ────────────────────
+    // WHY endpoint riêng thay vì mở /api/admin/bookings cho SALES: màn đó chỉ SYSTEM_ADMIN
+    // (host phòng, xem mọi booking). Sales chỉ cần đặt/đổi trạng thái lịch của hồ sơ mình phụ
+    // trách — accessGuard giữ đúng phạm vi vùng/gán như các thao tác khác trên hồ sơ.
+
+    public record MeetingCreateRequest(String scheduledAt, Integer durationMinutes, String note) {}
+
+    public record MeetingStatusRequest(String status) {}
+
+    /** Không lộ mã phòng HybeLive và trường nội bộ của entity cho sales (quy tắc DTO của backend). */
+    public record MeetingView(Integer id, LocalDateTime scheduledAt, Integer durationMinutes, String note, String status,
+                              LocalDateTime createdAt) {
+        static MeetingView of(MeetingBooking b) {
+            return new MeetingView(b.getId(), b.getScheduledAt(), b.getDurationMinutes(), b.getNote(), b.getStatus(),
+                    b.getCreatedAt());
+        }
+    }
+
+    /** Sales chỉ đi tới: PENDING→CONFIRMED|COMPLETED|CANCELLED, CONFIRMED→COMPLETED|CANCELLED. LIVE/COMPLETED/CANCELLED là của admin hoặc đã đóng. */
+    private static final Map<String, Set<String>> SALES_MEETING_TRANSITIONS = Map.of(
+            "PENDING", Set.of("CONFIRMED", "COMPLETED", "CANCELLED"),
+            "CONFIRMED", Set.of("COMPLETED", "CANCELLED"));
+
+    @GetMapping("/{id}/meetings")
+    public ResponseEntity<?> listMeetings(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
+        return ResponseEntity.ok(meetingBookingRepository.findByInvestmentIdOrderByScheduledAtDesc(id).stream()
+                .map(MeetingView::of).toList());
+    }
+
+    @PostMapping("/{id}/meetings")
+    public ResponseEntity<?> createMeeting(@PathVariable Integer id,
+                                           @RequestBody MeetingCreateRequest request,
+                                           @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
+        if (request == null || request.scheduledAt() == null || request.scheduledAt().isBlank()) {
+            throw new BusinessException("MEETING_TIME_REQUIRED", "Chọn ngày giờ hẹn");
+        }
+        LocalDateTime when;
+        try {
+            when = LocalDateTime.parse(request.scheduledAt());
+        } catch (java.time.format.DateTimeParseException ex) {
+            throw new BusinessException("MEETING_TIME_INVALID", "Ngày giờ hẹn không hợp lệ");
+        }
+        if (!when.isAfter(LocalDateTime.now())) {
+            throw new BusinessException("MEETING_TIME_PAST", "Giờ hẹn phải ở tương lai");
+        }
+        int duration = request.durationMinutes() == null ? 30 : request.durationMinutes();
+        if (duration < 15 || duration > 240) {
+            throw new BusinessException("MEETING_DURATION_INVALID", "Thời lượng từ 15 đến 240 phút");
+        }
+        String note = request.note() == null || request.note().isBlank() ? null : request.note().trim();
+        if (note != null && note.length() > 1000) {
+            throw new BusinessException("MEETING_NOTE_TOO_LONG", "Nội dung hẹn tối đa 1000 ký tự");
+        }
+        MeetingBooking booking = meetingBookingService.createBooking(investment.getId(), investment.getFullName(),
+                investment.getEmail(), investment.getPhone(), when, duration, note);
+        return ResponseEntity.ok(MeetingView.of(booking));
+    }
+
+    @PatchMapping("/{id}/meetings/{bookingId}/status")
+    public ResponseEntity<?> updateMeetingStatus(@PathVariable Integer id,
+                                                 @PathVariable Integer bookingId,
+                                                 @RequestBody MeetingStatusRequest request,
+                                                 @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
+        String status = request == null || request.status() == null ? "" : request.status().trim().toUpperCase(java.util.Locale.ROOT);
+        MeetingBooking booking = meetingBookingRepository.findById(bookingId).orElse(null);
+        // Lịch phải thuộc đúng hồ sơ trên URL — không để sales đổi booking của hồ sơ khác qua id đoán.
+        if (booking == null || !id.equals(booking.getInvestmentId())) return ResponseEntity.notFound().build();
+        if (!SALES_MEETING_TRANSITIONS.getOrDefault(booking.getStatus(), Set.of()).contains(status)) {
+            throw new BusinessException("MEETING_STATUS_INVALID",
+                    "Không chuyển được lịch hẹn từ trạng thái " + booking.getStatus() + " sang " + status);
+        }
+        MeetingBooking updated = meetingBookingService.updateStatus(bookingId, status);
+        // updateStatus trả null nếu booking vừa bị xoá giữa hai bước — không trả 200 với body rỗng.
+        if (updated == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok(MeetingView.of(updated));
     }
 
     // ──────────────────── Quản lý phiên bản hợp đồng ────────────────────
