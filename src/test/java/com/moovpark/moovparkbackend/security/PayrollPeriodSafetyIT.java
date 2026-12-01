@@ -77,8 +77,8 @@ class PayrollPeriodSafetyIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("E-16: chủ tạo kỳ và còn kế toán đang hoạt động → chủ không tự duyệt (403), kế toán duyệt được")
-    void ownerCannotApproveOwnPeriodWhenAnAccountantExists() throws Exception {
+    @DisplayName("E-16: chủ tạo kỳ dù còn kế toán đang hoạt động → chủ vẫn tự duyệt được (UAT 7.3.1 bỏ luật người tạo không tự duyệt)")
+    void ownerCanApproveOwnPeriodEvenWhenAnAccountantExists() throws Exception {
         Partner center = rootCenter("E16b");
         User owner = ownerUserOf(center);
         User accountant = staffOf(center, StaffRole.ACCOUNTANT);
@@ -86,8 +86,7 @@ class PayrollPeriodSafetyIT extends RoleAuditTestSupport {
         PayrollPeriod period = period(center, PayrollPeriodStatus.LOCKED, owner.getId());
         baseSalary(period, staff, 6_000_000);
 
-        assertThat(approve(period, owner)).isEqualTo(403);
-        assertThat(approve(period, accountant)).isEqualTo(200);
+        assertThat(approve(period, owner)).isEqualTo(200);
     }
 
     @Test
@@ -103,8 +102,8 @@ class PayrollPeriodSafetyIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("E-16: kế toán tạo kỳ thì không tự duyệt (chủ luôn là người khác), chủ duyệt được")
-    void accountantCannotApproveOwnPeriod() throws Exception {
+    @DisplayName("E-16: kế toán tạo kỳ vẫn tự duyệt được (UAT 7.3.1 bỏ luật người tạo không tự duyệt)")
+    void accountantCanApproveOwnPeriod() throws Exception {
         Partner center = rootCenter("E16d");
         User owner = ownerUserOf(center);
         User accountant = staffOf(center, StaffRole.ACCOUNTANT);
@@ -112,8 +111,7 @@ class PayrollPeriodSafetyIT extends RoleAuditTestSupport {
         PayrollPeriod period = period(center, PayrollPeriodStatus.LOCKED, accountant.getId());
         baseSalary(period, staff, 6_000_000);
 
-        assertThat(approve(period, accountant)).isEqualTo(403);
-        assertThat(approve(period, owner)).isEqualTo(200);
+        assertThat(approve(period, accountant)).isEqualTo(200);
     }
 
     @Test

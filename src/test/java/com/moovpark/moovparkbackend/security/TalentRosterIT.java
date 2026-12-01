@@ -183,15 +183,23 @@ class TalentRosterIT extends RoleAuditTestSupport {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** Token thô trong thư gửi {@code email}: chọn thư có hash khớp token đang sống của dòng (thư cũ sau gửi lại có token đã chết). */
+    /**
+     * Token thô trong thư gửi {@code email}: chọn thư có hash khớp token đang sống của dòng (thư cũ sau gửi lại có token đã chết).
+     * Thư gửi async nên thư mang token mới có thể tới SAU thư cũ: `verify(timeout).atLeastOnce()` trả về ngay khi thư đầu tiên
+     * có mặt, và chụp danh sách lúc đó thì bỏ lỡ thư mới (CI chậm hơn máy local). Vì thế thăm dò tới khi thấy token sống.
+     */
     private String tokenFor(Integer rosterId, String email) throws Exception {
-        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
-        verify(emailService, timeout(5000).atLeastOnce()).sendEmail(eq(email), anyString(), html.capture());
         String liveHash = jdbc.queryForObject("select token_hash from talent_roster where id = ?", String.class, rosterId);
-        for (String body : html.getAllValues()) {
-            Matcher m = LINK.matcher(body);
-            while (m.find()) if (sha256(m.group(1)).equals(liveHash)) return m.group(1);
-        }
+        long deadline = System.currentTimeMillis() + 10_000;
+        do {
+            ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+            verify(emailService, timeout(5000).atLeastOnce()).sendEmail(eq(email), anyString(), html.capture());
+            for (String body : html.getAllValues()) {
+                Matcher m = LINK.matcher(body);
+                while (m.find()) if (sha256(m.group(1)).equals(liveHash)) return m.group(1);
+            }
+            Thread.sleep(150);
+        } while (System.currentTimeMillis() < deadline);
         throw new AssertionError("no email carries the live token for roster " + rosterId);
     }
 

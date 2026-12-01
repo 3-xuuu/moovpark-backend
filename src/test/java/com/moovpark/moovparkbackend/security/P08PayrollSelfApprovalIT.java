@@ -64,8 +64,8 @@ class P08PayrollSelfApprovalIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("P0-8a: kế toán duyệt kỳ LOCKED có phiếu của chính mình -> 403")
-    void accountantApprovingPeriodWithOwnPayslipIsBlocked() throws Exception {
+    @DisplayName("P0-8a: kế toán duyệt kỳ LOCKED có phiếu của chính mình -> được (UAT 7.3.1 bỏ luật này)")
+    void accountantApprovingPeriodWithOwnPayslipIsAllowed() throws Exception {
         Partner center = rootCenter("A");
         User accountant = staffOf(center, StaffRole.ACCOUNTANT);
         PayrollPeriod period = periodFor(center, PayrollPeriodStatus.LOCKED);
@@ -76,8 +76,8 @@ class P08PayrollSelfApprovalIT extends RoleAuditTestSupport {
                 .andReturn();
 
         System.out.println("[P0-8a] status=" + r.getResponse().getStatus() + " body=" + body(r));
-        assertEquals(403, r.getResponse().getStatus(),
-                "Kế toán không được duyệt kỳ có chứa phiếu lương của chính mình (P0-8).");
+        assertEquals(200, r.getResponse().getStatus(),
+                "UAT 7.3.1: kế toán được tự duyệt kỳ có phiếu lương của chính mình; dấu vết nằm ở nhật ký audit.");
     }
 
     @Test
@@ -116,8 +116,8 @@ class P08PayrollSelfApprovalIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("P0-8d: kế toán xác nhận chi (mark-paid) kỳ APPROVED có phiếu của chính mình -> 403")
-    void accountantMarkingPaidWithOwnPayslipIsBlocked() throws Exception {
+    @DisplayName("P0-8d: kế toán xác nhận chi (mark-paid) kỳ APPROVED có phiếu của chính mình -> được (UAT 7.3.1 bỏ luật này)")
+    void accountantMarkingPaidWithOwnPayslipIsAllowed() throws Exception {
         Partner center = rootCenter("D");
         User accountant = staffOf(center, StaffRole.ACCOUNTANT);
         PayrollPeriod period = periodFor(center, PayrollPeriodStatus.APPROVED);
@@ -128,8 +128,8 @@ class P08PayrollSelfApprovalIT extends RoleAuditTestSupport {
                 .andReturn();
 
         System.out.println("[P0-8d] status=" + r.getResponse().getStatus() + " body=" + body(r));
-        assertEquals(403, r.getResponse().getStatus(),
-                "Kế toán không được xác nhận chi kỳ có chứa phiếu lương của chính mình (P0-8).");
+        assertEquals(200, r.getResponse().getStatus(),
+                "UAT 7.3.1: kế toán được tự xác nhận chi kỳ có phiếu lương của chính mình; dấu vết nằm ở nhật ký audit.");
     }
 
     @Test
