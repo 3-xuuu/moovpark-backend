@@ -224,7 +224,7 @@ public class AuthServiceImpl implements AuthService {
             
             // GATE_SCANNER chỉ được login App
             if (staff.getRole() == StaffRole.GATE_SCANNER) {
-                return LoginResult.fail("Tài khoản Gate Scanner không đăng nhập web admin. Vui lòng dùng Staff web hoặc ứng dụng di động.", "RESTRICTED_ROLE");
+                return LoginResult.fail("Gate Scanner accounts cannot sign in to the admin site. Please use Staff web or the mobile app.", "RESTRICTED_ROLE");
             }
 
             // CASHIER chỉ làm việc ở quầy thu điểm: gói không có tính năng Điểm thì không có gì để làm,

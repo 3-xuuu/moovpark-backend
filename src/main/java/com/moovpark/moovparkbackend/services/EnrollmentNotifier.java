@@ -63,8 +63,13 @@ public class EnrollmentNotifier {
             Object[] args = new Object[bodyArgs.length + 1];
             args[0] = student == null || student.getFullName() == null ? "#" + studentId : student.getFullName();
             System.arraycopy(bodyArgs, 0, args, 1, bodyArgs.length);
+            // Notification.partnerId = root tenant, chi nhánh nằm ở branchId (NotificationScope lọc partnerId == root).
+            // Lưu partnerId của chi nhánh thì danh sách quản trị không bao giờ thấy thông báo này.
+            Integer root = rootTenantId != null ? rootTenantId : partnerId;
+            Integer branch = partnerId != null && !partnerId.equals(root) ? partnerId : null;
             notificationRepository.save(Notification.builder()
-                    .partnerId(partnerId)
+                    .partnerId(root)
+                    .branchId(branch)
                     .title(ParentNotificationI18n.t(lang, titleKey))
                     .message(ParentNotificationI18n.t(lang, bodyKey, args))
                     .type(type)
