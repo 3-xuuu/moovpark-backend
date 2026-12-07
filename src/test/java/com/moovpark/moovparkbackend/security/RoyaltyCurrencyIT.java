@@ -50,18 +50,20 @@ class RoyaltyCurrencyIT extends RoleAuditTestSupport {
     }
 
     @Test
-    void reviewRequiredPeriodCanStillBeAdjustedAndClosed() {
+    void reviewRequiredPeriodCanBeAdjustedButNotClosed() {
         var root = root();
         var draft = royaltyPeriods.saveAndFlush(RoyaltyPeriod.builder()
                 .partnerId(root.getId()).period(PERIOD).currency("VND").build());
         entry(root, "USD", "-40"); entry(root, "VND", "0");
         royalty.addAdjustment(draft.getId(), 10, "correction", null);
         assertThat(royaltyAdjustments.findAllByPeriodIdOrderByCreatedAtDesc(draft.getId())).hasSize(1);
-        royalty.closePeriod(draft.getId(), null);
+        // UAT 17.6: nguồn tiền tệ chưa đối soát thì không được chốt sổ.
+        assertThatThrownBy(() -> royalty.closePeriod(draft.getId(), null))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ERROR));
         var stored = royaltyPeriods.findById(draft.getId()).orElseThrow();
-        assertThat(stored.getStatus()).isEqualTo(RoyaltyPeriodStatus.CLOSED);
-        assertThat(stored.getCurrency()).isEqualTo("VND");
-        assertThat(stored.getClosedAt()).isNotNull();
+        assertThat(stored.getStatus()).isEqualTo(RoyaltyPeriodStatus.DRAFT);
+        assertThat(stored.getClosedAt()).isNull();
     }
 
     @Test
