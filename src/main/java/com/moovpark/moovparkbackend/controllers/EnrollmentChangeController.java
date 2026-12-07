@@ -105,6 +105,18 @@ public class EnrollmentChangeController {
         return makeupService.rightsOf(studentId, ctx.rootId(), branchOf(ctx));
     }
 
+    @Operation(summary = "Grant a manual make-up right when a leave request was sent too late")
+    @PostMapping("/makeup/rights/manual")
+    public com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupRightDto grantManualMakeup(
+            @Valid @RequestBody ManualMakeupRequest request, @AuthenticationPrincipal User user) {
+        CallerContext ctx = scoped(user);
+        return makeupService.grantManual(request.studentId(), request.scheduleId(), ctx.rootId(), branchOf(ctx));
+    }
+
+    public record ManualMakeupRequest(
+            @jakarta.validation.constraints.NotNull Integer studentId,
+            @jakarta.validation.constraints.NotNull Integer scheduleId) {}
+
     @Operation(summary = "Sessions a makeup right can be booked into (same course, another class, free seat)")
     @GetMapping("/makeup/rights/{id}/options")
     public java.util.List<com.moovpark.moovparkbackend.dto.response.MakeupResponses.MakeupOption> makeupOptions(

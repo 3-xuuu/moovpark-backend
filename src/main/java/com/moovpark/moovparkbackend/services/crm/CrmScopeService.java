@@ -116,6 +116,11 @@ public class CrmScopeService {
             }
         }
 
+        // UAT 10.2.1: SYSTEM_SALES chưa được gán vùng vẫn phải thấy lead public của tenant
+        // (trước đây REP + managerCountries rỗng làm màn lead trả 0). Có vùng thì vẫn scope theo vùng.
+        if (isSales && rows.isEmpty()) {
+            return new CrmScope(CrmScope.Level.GLOBAL, Set.of(), user.getId(), List.of(), Set.copyOf(managerCountries), false);
+        }
         CrmScope.Level level = countries.isEmpty() ? CrmScope.Level.REP : CrmScope.Level.COUNTRIES;
         return new CrmScope(level, Set.copyOf(countries), user.getId(), List.copyOf(coverage), Set.copyOf(managerCountries), false);
     }

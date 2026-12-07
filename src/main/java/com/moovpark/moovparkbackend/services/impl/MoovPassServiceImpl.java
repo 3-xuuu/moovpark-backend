@@ -67,6 +67,13 @@ public class MoovPassServiceImpl implements MoovPassService {
     private static final int PASS_TYPE_ENTRY = 1;
     private static final int PASS_TYPE_CLASS = 2;
 
+    /**
+     * UAT 8.1.7: hết lượt phải bị chặn ở cổng. Cơ chế ghi nợ (debt allowance) chỉ bật khi
+     * trung tâm chủ động cấu hình; mặc định tắt để "remaining = 0" luôn bị từ chối.
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.moovpass.debt-allowance-enabled:false}")
+    private boolean debtAllowanceEnabled;
+
     @Override
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public MoovPassResponses.CheckInResult checkIn(String keyCode, Integer staffId, Integer classId) {
@@ -794,7 +801,8 @@ public class MoovPassServiceImpl implements MoovPassService {
      * với điểm danh của giáo viên, để cổng và lớp không lệch nhau (trước đây giáo viên cho vào còn cổng chặn).
      */
     private boolean withinDebtAllowance(MoovPassKey key) {
-        return key.getPassType() == 3 && key.getStudentId() != null && key.getClassId() != null
+        return debtAllowanceEnabled
+                && key.getPassType() == 3 && key.getStudentId() != null && key.getClassId() != null
                 && key.getRemainingSessions() > -sessionLedgerService.maxDebtSessions(key.getClassId());
     }
 

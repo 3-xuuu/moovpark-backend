@@ -24,7 +24,7 @@ public interface StudentService {
      * Paginated + searchable student list.
      * @param search optional substring match on fullName/parentName/parentPhone (case-insensitive). Empty = all.
      */
-    Page<StudentResponse.StudentSummary> pageStudents(StudentAccessContext context, String search, Pageable pageable);
+    Page<StudentResponse.StudentSummary> pageStudents(StudentAccessContext context, String search, Integer branchId, Pageable pageable);
 
     StudentResponse.StudentDetail getStudent(Integer studentId, StudentAccessContext context);
 

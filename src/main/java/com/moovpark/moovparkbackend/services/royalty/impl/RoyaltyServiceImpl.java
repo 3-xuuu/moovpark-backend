@@ -168,6 +168,11 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         RoyaltyPeriod period = getDraftOrThrow(periodId);
 
         recompute(period); // lần tính cuối trước khi đóng băng
+        // UAT 17.6: không chốt sổ khi còn nguồn tiền tệ chưa đối soát.
+        if (period.isReviewRequired()) {
+            throw new BusinessException("ROYALTY_CURRENCY_REVIEW_REQUIRED",
+                    "This period has revenue sources with unverified currency. Reconcile them before closing.");
+        }
         period.setStatus(RoyaltyPeriodStatus.CLOSED);
         period.setClosedByUserId(adminUserId);
         period.setClosedAt(LocalDateTime.now());

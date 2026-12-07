@@ -161,7 +161,7 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional(readOnly = true)
     public Page<StudentResponse.StudentSummary> pageStudents(
-            StudentAccessContext context, String search, Pageable pageable) {
+            StudentAccessContext context, String search, Integer branchId, Pageable pageable) {
         String normalizedSearch = (search == null) ? "" : search.trim();
 
         // Dual-mode: zone caller (PARTNER) -> scope theo enrollment;
@@ -174,7 +174,7 @@ public class StudentServiceImpl implements StudentService {
                 ? studentRepository.pageStudentIdsInZoneScope(scope.zoneId(), normalizedSearch,
                         phoneTerms.phoneHash(), phoneTerms.phoneTail(), pageable)
                 : studentRepository.pageStudentIds(scope.rootTenantId(), normalizedSearch,
-                        phoneTerms.phoneHash(), phoneTerms.phoneTail(), pageable);
+                        branchId, phoneTerms.phoneHash(), phoneTerms.phoneTail(), pageable);
         if (idPage.isEmpty()) {
             return new PageImpl<>(java.util.List.of(), pageable, idPage.getTotalElements());
         }

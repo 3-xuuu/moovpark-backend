@@ -56,7 +56,7 @@ class StudentServiceImplAccessTest {
         when(studentRepository.pageStudentIdsInZoneScope(22, "", "", "", pageable))
                 .thenReturn(Page.empty(pageable));
 
-        studentService.pageStudents(new StudentAccessContext(22, false), "", pageable);
+        studentService.pageStudents(new StudentAccessContext(22, false), "", null, pageable);
 
         verifyNoInteractions(delegationGuard);
     }
@@ -69,7 +69,7 @@ class StudentServiceImplAccessTest {
         when(studentRepository.pageStudentIdsInZoneScope(eq(22), eq(""), eq(""), eq(""), any()))
                 .thenReturn(Page.empty(pageable));
 
-        studentService.pageStudents(new StudentAccessContext(22, true), "", pageable);
+        studentService.pageStudents(new StudentAccessContext(22, true), "", null, pageable);
 
         verify(delegationGuard).assertDelegated(22, DelegatedCapability.MANAGE_STUDENTS);
     }

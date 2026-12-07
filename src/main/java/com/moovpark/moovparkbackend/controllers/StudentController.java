@@ -88,10 +88,11 @@ public class StudentController {
             @AuthenticationPrincipal User user,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
-            @RequestParam(defaultValue = "") String search) {
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) Integer branchId) {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
-        return ResponseEntity.ok(studentService.pageStudents(getAccessContext(user), search, pageable));
+        return ResponseEntity.ok(studentService.pageStudents(getAccessContext(user), search, branchId, pageable));
     }
 
     @Operation(summary = "Get student detail")

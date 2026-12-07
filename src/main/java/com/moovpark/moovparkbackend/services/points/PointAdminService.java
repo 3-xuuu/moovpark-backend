@@ -229,8 +229,9 @@ public class PointAdminService {
             walletService.credit(new Credit(walletId, PointLedgerEntryType.BONUS_GRANT, 0, points, null, null,
                     actorUserId, key, note));
         } else if (points > 0) {
-            if (!ctx.isRootOwner()) {
-                throw new ForbiddenException("Only the owner can add paid points manually.");
+            // UAT 9.8: kế toán trung tâm được sửa sai số dư điểm nạp, có lý do + audit.
+            if (!isFinance(ctx)) {
+                throw new ForbiddenException("Only the owner or the accountant can add paid points manually.");
             }
             walletService.credit(new Credit(walletId, PointLedgerEntryType.ADJUST, points, 0, null, null,
                     actorUserId, key, note));

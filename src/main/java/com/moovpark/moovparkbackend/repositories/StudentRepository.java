@@ -273,6 +273,7 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             SELECT s.id FROM Student s
             LEFT JOIN s.parent p
             WHERE s.rootTenantId = :rootTenantId
+              AND (:branchId IS NULL OR s.branchId = :branchId)
               AND (:search = '' OR
                    LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
@@ -282,6 +283,7 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     Page<Integer> pageStudentIds(
             @Param("rootTenantId") Integer rootTenantId,
             @Param("search") String search,
+            @Param("branchId") Integer branchId,
             @Param("phoneHash") String phoneHash,
             @Param("phoneTail") String phoneTail,
             Pageable pageable);

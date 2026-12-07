@@ -265,11 +265,11 @@ public class CrmLeadBoardService {
      * null = mọi nước (chỉ admin không chọn nước). Sales thường không vào đây.
      */
     static Set<String> managedCountries(CrmScope scope, String country) {
-        if (!scope.admin() && !scope.manager()) {
+        if (!scope.admin() && !scope.manager() && !scope.isGlobal()) {
             throw new ForbiddenException("Chỉ giám đốc nước hoặc HQ xem được màn điều phối lead");
         }
         String wanted = country == null || country.isBlank() ? null : country.trim().toUpperCase();
-        if (scope.admin()) {
+        if (scope.admin() || scope.isGlobal()) {
             return wanted == null ? null : Set.of(wanted);
         }
         if (wanted != null) {

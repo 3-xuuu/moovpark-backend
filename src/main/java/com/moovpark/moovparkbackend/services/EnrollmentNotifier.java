@@ -38,11 +38,14 @@ public class EnrollmentNotifier {
         try {
             Student student = studentRepository.findById(studentId).orElse(null);
             if (student == null) return;
-            String lang = languageOf(rootTenantId);
+            String tenantLang = languageOf(rootTenantId);
             // A9-02: người giám hộ chính và các người giám hộ phụ được nhận tin (trừ bên bị hạn chế pháp lý).
             for (Integer parentId : guardianAccess.noticeRecipientParentIds(student)) {
                 Parent parent = parentRepository.findById(parentId).orElse(null);
                 if (parent == null || parent.getUserId() == null) continue;
+                // UAT 19.3: mỗi phụ huynh nhận đúng preferred_lang của mình; tenant lang chỉ là fallback.
+                String lang = parent.getPreferredLang() != null && !parent.getPreferredLang().isBlank()
+                        ? parent.getPreferredLang() : tenantLang;
                 notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
                         ParentNotificationI18n.t(lang, titleKey), ParentNotificationI18n.t(lang, bodyKey, bodyArgs), null);
             }

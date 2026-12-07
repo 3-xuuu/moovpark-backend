@@ -104,6 +104,32 @@ public class MakeupService {
     }
 
     /**
+     * Học vụ cấp tay quyền học bù cho một buổi nghỉ (UAT 5.2.4): dùng khi đơn gửi sát buổi
+     * nhưng trung tâm vẫn đồng ý cho học bù. Vẫn tuân thủ hạn dùng + số quyền tối đa của policy.
+     */
+    @Transactional
+    public MakeupRightDto grantManual(Integer studentId, Integer scheduleId, Integer rootTenantId, Integer branchId) {
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found."));
+        ClassEntity clazz = classRepository.findById(schedule.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        Integer root = partnerRepository.findById(clazz.getPartnerId()).map(Partner::resolveTenantRootId).orElse(null);
+        if (!rootTenantId.equals(root) || (branchId != null && !branchId.equals(clazz.getPartnerId()))) {
+            throw new ResourceNotFoundException("Session not found.");
+        }
+        MakeupPolicy policy = policyFor(clazz, studentId);
+        if (!policy.enabled()) {
+            throw new BusinessException("MAKEUP_DISABLED", "Make-up is disabled for this center.");
+        }
+        Optional<MakeupRight> granted = grant(studentId, schedule, clazz, policy.expiryDays(), MakeupRightSource.MANUAL);
+        if (granted.isPresent()) return toDto(granted.get());
+        return rightRepository.findByStudentIdOrderByExpiresOnAscIdAsc(studentId).stream()
+                .filter(r -> scheduleId.equals(r.getSourceScheduleId()))
+                .findFirst().map(this::toDto)
+                .orElseThrow(() -> new BusinessException("MAKEUP_NOT_GRANTED", "Could not grant a make-up right for this student."));
+    }
+
+    /**
      * Trung tâm huỷ một buổi: mọi học viên đang học của lớp nhận một quyền (không giới hạn số lần, lỗi không phải của học viên).
      *
      * @return số quyền đã cấp

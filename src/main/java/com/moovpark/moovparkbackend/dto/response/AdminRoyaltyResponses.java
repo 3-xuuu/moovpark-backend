@@ -80,7 +80,8 @@ public class AdminRoyaltyResponses {
             LocalDateTime reopenedAt,
             String reopenReason,
             Integer reopenedByUserId,
-            Long refundCreditTotal
+            Long refundCreditTotal,
+            boolean reviewRequired
     ) {
         public static PeriodView of(RoyaltyPeriod p, String partnerName) {
             return new PeriodView(
@@ -89,7 +90,7 @@ public class AdminRoyaltyResponses {
                     p.getCurrency(), p.getStatus().name(), p.getClosedByUserId(), p.getClosedAt(),
                     p.getCollectedAt(), p.getProofUrl(), p.getCreatedAt(),
                     p.getReopenedAt(), p.getReopenReason(), p.getReopenedByUserId(),
-                    p.getRefundCreditTotal()
+                    p.getRefundCreditTotal(), p.isReviewRequired()
             );
         }
     }
