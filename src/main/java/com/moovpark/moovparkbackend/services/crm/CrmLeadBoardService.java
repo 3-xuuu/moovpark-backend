@@ -82,7 +82,8 @@ public class CrmLeadBoardService {
 
     @Transactional(readOnly = true)
     public Board board(CrmScope scope, String country, LocalDate from, LocalDate to) {
-        Set<String> countries = managedCountries(scope, country);
+        // UAT 10.2.1: SYSTEM_SALES (REP) vẫn mở được màn lead; các màn quản trị khác giữ guard cũ.
+        Set<String> countries = scope.level() == CrmScope.Level.REP ? null : managedCountries(scope, country);
         LocalDate end = to != null ? to : LocalDate.now();
         LocalDate start = from != null ? from : end.minusDays(29);
         Timestamp t0 = Timestamp.valueOf(start.atStartOfDay());
@@ -265,11 +266,11 @@ public class CrmLeadBoardService {
      * null = mọi nước (chỉ admin không chọn nước). Sales thường không vào đây.
      */
     static Set<String> managedCountries(CrmScope scope, String country) {
-        if (!scope.admin() && !scope.manager() && !scope.isGlobal()) {
+        if (!scope.admin() && !scope.manager()) {
             throw new ForbiddenException("Chỉ giám đốc nước hoặc HQ xem được màn điều phối lead");
         }
         String wanted = country == null || country.isBlank() ? null : country.trim().toUpperCase();
-        if (scope.admin() || scope.isGlobal()) {
+        if (scope.admin()) {
             return wanted == null ? null : Set.of(wanted);
         }
         if (wanted != null) {
