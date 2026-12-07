@@ -72,9 +72,11 @@ public class User extends BaseEntity implements UserDetails {
     @Builder.Default
     private Boolean isActive = true;
 
+    // Nullable: legacy rows (vd user 11743) có email_confirmed = NULL. Kiểu primitive
+    // làm Hibernate ném PropertyAccessException khi load → public tenant 500.
     @Column(name = "email_confirmed")
     @Builder.Default
-    private boolean emailConfirmed = false;
+    private Boolean emailConfirmed = false;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
