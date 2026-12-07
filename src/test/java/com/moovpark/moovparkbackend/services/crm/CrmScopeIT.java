@@ -73,14 +73,14 @@ class CrmScopeIT extends CrmScopeTestSupport {
     }
 
     @Test
-    @DisplayName("Sales không có vùng chỉ thấy khách của chính mình")
-    void repWithoutTerritorySeesOnlyOwn() {
+    @DisplayName("UAT 10.2.1: Sales không có vùng thấy khách của mình + kho lead chưa gán")
+    void repWithoutTerritorySeesOwnAndUnassignedPool() {
         String tag = "sc" + uid();
         User lone = user("Lone", UserRole.SYSTEM_SALES);
         Integer own = contact(tag, "VN", "Hà Nội", lone.getId());
-        contact(tag, "VN", "Hà Nội", null);
+        Integer pool = contact(tag, "VN", "Hà Nội", null);
 
-        assertEquals(Set.of(own), visibleIds(lone, tag));
+        assertEquals(Set.of(own, pool), visibleIds(lone, tag));
     }
 
     @Test
