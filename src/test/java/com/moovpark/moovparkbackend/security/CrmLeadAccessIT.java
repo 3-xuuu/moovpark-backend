@@ -76,12 +76,13 @@ class CrmLeadAccessIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Màn Điều phối lead: sales thường 403, giám đốc 200, admin 200, marketing 403")
+    @DisplayName("Màn Điều phối lead: sales thường và giám đốc 200, admin 200, marketing 403")
     void boardIsForManagersOnly() throws Exception {
         User manager = sales("NC", true);
         User rep = sales("NC", false);
 
-        assertEquals(403, status(get(BASE + "/leads/board"), rep));
+        // UAT 10.2.1: REP vẫn mở được bảng lead để thấy lead của mình.
+        assertEquals(200, status(get(BASE + "/leads/board"), rep));
         assertEquals(403, status(get(BASE + "/leads/board"), user("mkt", UserRole.SYSTEM_MARKETING)));
         assertEquals(200, status(get(BASE + "/leads/board"), manager));
         assertEquals(200, status(get(BASE + "/leads/board"), user("adm", UserRole.SYSTEM_ADMIN)));

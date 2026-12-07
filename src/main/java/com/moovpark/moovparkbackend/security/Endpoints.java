@@ -224,6 +224,8 @@ public class Endpoints {
             // TC-F-13: hàng yêu cầu xoá tenant và ẩn danh người dùng (controller còn @PreAuthorize SYSTEM_ADMIN).
             "/api/admin/system/tenant-deletion-requests", "/api/admin/system/tenant-deletion-requests/**",
             "/api/admin/system/users/*/anonymize",
+            // UAT 15.6: hộp yêu cầu hỗ trợ từ portal (AdminPortalSupportController).
+            "/api/admin/system/support-requests", "/api/admin/system/support-requests/*",
             // C8: đối soát và chuyển điểm cũ sang tuition credit (AdminLegacyTuitionCreditController).
             "/api/admin/tenants/*/legacy-tuition-credits", "/api/admin/tenants/*/legacy-tuition-credits/**",
             // GET is the audit view; POST applies a reviewed currency. Both stay SYSTEM_ADMIN.

@@ -259,8 +259,8 @@ class SessionLedgerIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("A3-01: cổng vẫn cho quét khi hết buổi nhưng còn trong hạn nợ; chặn khi nợ đã đủ 2 buổi")
-    void gateAllowsDebtUntilTheLimit() {
+    @DisplayName("A3-01 (UAT 8.1.7): mặc định tắt debt allowance — quét cổng khi hết buổi bị chặn")
+    void gateBlocksAtZeroByDefault() {
         Setup s = new Setup(1);
         User gateStaff = staffOf(s.root, StaffRole.RECEPTION);
         Integer staffId = staffRepository.findAll().stream()
@@ -268,17 +268,38 @@ class SessionLedgerIT extends RoleAuditTestSupport {
         s.teacherMarks("PRESENT");
         assertThat(s.remaining()).isZero();
 
-        // Buổi thứ hai trong ngày: quét cổng ghi nợ 1 buổi thay vì bị chặn như trước.
-        ClassSchedule second = extraSession(s);
-        var scan = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
-        assertThat(scan.success()).as(scan.message()).isTrue();
-        assertThat(s.remaining()).isEqualTo(-1);
-
-        ClassSchedule third = extraSession(s);
-        attendanceService.recordAttendance(third.getId(), s.student.getId(), s.teacherId, "PRESENT", null);
-        assertThat(s.remaining()).isEqualTo(-2);
         var blocked = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
-        assertThat(blocked.success()).isFalse();
+        assertThat(blocked.success()).as(blocked.message()).isFalse();
+        assertThat(s.remaining()).isZero();
+    }
+
+    @Test
+    @DisplayName("A3-01: bật debt allowance thủ công — cổng cho quét khi còn trong hạn nợ; chặn khi đủ 2 buổi")
+    void gateAllowsDebtUntilTheLimitWhenEnabled() {
+        Setup s = new Setup(1);
+        User gateStaff = staffOf(s.root, StaffRole.RECEPTION);
+        Integer staffId = staffRepository.findAll().stream()
+                .filter(st -> gateStaff.getId().equals(st.getUserId())).findFirst().orElseThrow().getId();
+        s.teacherMarks("PRESENT");
+        assertThat(s.remaining()).isZero();
+
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(moovPassService);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "debtAllowanceEnabled", true);
+        try {
+            // Buổi thứ hai trong ngày: quét cổng ghi nợ 1 buổi.
+            extraSession(s);
+            var scan = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
+            assertThat(scan.success()).as(scan.message()).isTrue();
+            assertThat(s.remaining()).isEqualTo(-1);
+
+            ClassSchedule third = extraSession(s);
+            attendanceService.recordAttendance(third.getId(), s.student.getId(), s.teacherId, "PRESENT", null);
+            assertThat(s.remaining()).isEqualTo(-2);
+            var blocked = moovPassService.checkIn(s.key.getKeyCode(), staffId, s.clazz.getId());
+            assertThat(blocked.success()).isFalse();
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "debtAllowanceEnabled", false);
+        }
     }
 
     @Test

@@ -73,7 +73,7 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Ví khách: chỉ chủ cộng điểm nạp; kế toán cộng thưởng / trừ điểm; lễ tân chỉ khoá / mở")
+    @DisplayName("Ví khách: chủ và kế toán cộng điểm nạp; kế toán cộng thưởng / trừ điểm; lễ tân chỉ khoá / mở")
     void walletOperations() throws Exception {
         Shop s = shop("PaWal");
         User parent = parentOf(s.complex());
@@ -94,13 +94,14 @@ class PointAdminFlowIT extends RoleAuditTestSupport {
         call(post("/api/app/points/pay-tokens").content("{\"maxPoints\":100}"), parent, 201);
 
         call(post(w + "/adjustments").content("{\"points\":10,\"bonus\":false,\"reason\":\"Quầy nhập thiếu\"}"), reception, 403);
-        call(post(w + "/adjustments").content("{\"points\":10,\"bonus\":false,\"reason\":\"Quầy nhập thiếu\"}"),
-                accountant, 403);
+        // UAT 9.8: ACCOUNTANT được điều chỉnh điểm nạp (trước đây chỉ owner).
         assertThat(json(call(post(w + "/adjustments").content("{\"points\":10,\"bonus\":false,\"reason\":\"Quầy nhập thiếu\"}"),
-                ownerUserOf(s.complex()), 200)).get("paidBalance").asInt()).isEqualTo(510);
+                accountant, 200)).get("paidBalance").asInt()).isEqualTo(510);
+        assertThat(json(call(post(w + "/adjustments").content("{\"points\":10,\"bonus\":false,\"reason\":\"Quầy nhập thiếu\"}"),
+                ownerUserOf(s.complex()), 200)).get("paidBalance").asInt()).isEqualTo(520);
         assertThat(json(call(post(w + "/adjustments").content("{\"points\":20,\"bonus\":true,\"reason\":\"Bồi thường\"}"),
                 accountant, 200)).get("bonusBalance").asInt()).isEqualTo(70);
-        assertThat(json(call(post(w + "/adjustments").content("{\"points\":-10,\"bonus\":false,\"reason\":\"Sửa lại\"}"),
+        assertThat(json(call(post(w + "/adjustments").content("{\"points\":-20,\"bonus\":false,\"reason\":\"Sửa lại\"}"),
                 accountant, 200)).get("paidBalance").asInt()).isEqualTo(500);
 
         // §7.17: nạp là bán — doanh thu ghi ngay lần nạp.
