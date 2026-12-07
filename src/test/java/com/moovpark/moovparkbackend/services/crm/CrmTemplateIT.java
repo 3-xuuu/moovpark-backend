@@ -350,7 +350,7 @@ class CrmTemplateIT {
     }
 
     @Test
-    @DisplayName("Preview tôn trọng CrmScope: contact ngoài vùng/đã xoá trả 404, trong vùng render được")
+    @DisplayName("Preview tôn trọng CrmScope: contact ngoài vùng/đã xoá trả 404, trong vùng + kho chưa gán render được")
     void previewRespectsScopeAndErasedContact() {
         User mkt = marketing();
         CrmContact vn = contact("VN");
@@ -358,6 +358,9 @@ class CrmTemplateIT {
         CrmContact erased = contact("VN");
         erased.setErasedAt(LocalDateTime.now());
         contactRepository.save(erased);
+        CrmContact assignedElsewhere = contact("VN");
+        assignedElsewhere.setOwnerUserId(marketing().getId());
+        contactRepository.save(assignedElsewhere);
         CrmScope narrow = new CrmScope(CrmScope.Level.COUNTRIES, Set.of("VN"), mkt.getId(), List.of(), Set.of(), false);
         CrmScope salesRep = new CrmScope(CrmScope.Level.REP, Set.of(), mkt.getId() + 1000, List.of(), Set.of(), false);
 
@@ -368,8 +371,11 @@ class CrmTemplateIT {
                 new PreviewTemplate("Chào", "Nội dung", sg.getId()), mkt.getId(), narrow));
         assertThrows(ResourceNotFoundException.class, () -> templateService.preview(
                 new PreviewTemplate("Chào", "Nội dung", erased.getId()), mkt.getId(), narrow));
+        // UAT 10.2.1: sales không vùng thấy kho lead chưa gán, nhưng vẫn không thấy contact đã gán cho người khác.
+        assertTrue(templateService.preview(new PreviewTemplate("Chào {{contact_name}}", "Xin chào", vn.getId()),
+                mkt.getId(), salesRep).subject().contains("Lan"));
         assertThrows(ResourceNotFoundException.class, () -> templateService.preview(
-                new PreviewTemplate("Chào", "Nội dung", vn.getId()), mkt.getId(), salesRep));
+                new PreviewTemplate("Chào", "Nội dung", assignedElsewhere.getId()), mkt.getId(), salesRep));
     }
 
     @Test
