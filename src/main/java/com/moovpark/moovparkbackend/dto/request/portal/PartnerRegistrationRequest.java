@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.request.portal;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public record PartnerRegistrationRequest(
         @NotBlank(message = "Full name is required")
@@ -43,5 +44,12 @@ public record PartnerRegistrationRequest(
         String referralSource,
 
         /** Landing đã click — chỉ có ý nghĩa khi referralSource="LINK". Optional. */
-        String landingPage
+        String landingPage,
+
+        /**
+         * Cloudflare Turnstile token, action "partner_registration". Optional ở tầng DTO:
+         * có bắt buộc hay không do BotVerificationService quyết định theo mode (OFF/OBSERVE/ENFORCE),
+         * nên form FE cũ chưa gửi field này vẫn qua được khi mode chưa ENFORCE.
+         */
+        @Size(max = 2048) String botToken
 ) {}

@@ -10,6 +10,10 @@ import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import com.moovpark.moovparkbackend.services.portal.SalesAssignmentService;
+import com.moovpark.moovparkbackend.services.security.BotVerificationService;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import com.moovpark.moovparkbackend.services.security.RequestOrigin;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,15 +31,25 @@ import java.time.LocalDateTime;
 @Slf4j
 public class PortalRegistrationController {
 
+    /** Turnstile action of the partner forms on /moovpark-licensing and /moovos-franchise. */
+    static final String BOT_ACTION = "partner_registration";
+
     private final InvestmentRepository investmentRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final ApplicationEventPublisher eventPublisher;
     private final SalesAssignmentService salesAssignmentService;
     private final AffiliateService affiliateService;
+    private final BotVerificationService botVerification;
+    private final ClientIpResolver ipResolver;
 
     @PostMapping("/registration")
-    public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request) {
+    public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request,
+                                                                HttpServletRequest http) {
+        // Ngoài try/catch: BotVerificationFailed/Unavailable phải tới GlobalExceptionHandler (400/503 có mã lỗi
+        // cho FE), không bị catch bên dưới đổi thành 500. Mode theo action (BOT_PROTECTION_ACTION_MODES).
+        botVerification.verify(request.botToken(), BOT_ACTION, RequestOrigin.hostname(http), ipResolver.resolve(http));
+
         try {
             // Chuẩn hoá email về lowercase: login lookup (findByEmail) phân biệt hoa
             // thường ở DB → lưu lệch case sẽ khiến đăng nhập sau này không khớp.
