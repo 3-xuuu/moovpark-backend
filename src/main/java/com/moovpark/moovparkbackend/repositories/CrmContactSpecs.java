@@ -132,6 +132,11 @@ public final class CrmContactSpecs {
             if (!covered.isEmpty()) {
                 any.add(cb.and(cb.isNull(root.get("ownerUserId")), cb.or(covered.toArray(new Predicate[0]))));
             }
+            // UAT 10.2.1: sales chưa gắn vùng (SYSTEM_SALES HQ) vẫn thấy kho lead chưa gán —
+            // lead từ form website không có owner nên trước đây rơi khỏi mọi nhánh visible.
+            if (scope.level() == CrmScope.Level.REP && scope.countries().isEmpty() && scope.coverage().isEmpty()) {
+                any.add(cb.isNull(root.get("ownerUserId")));
+            }
             return any.isEmpty() ? cb.disjunction() : cb.or(any.toArray(new Predicate[0]));
         };
     }

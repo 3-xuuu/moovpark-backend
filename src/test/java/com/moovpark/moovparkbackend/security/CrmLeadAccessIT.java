@@ -90,6 +90,20 @@ class CrmLeadAccessIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("UAT 10.2.1: sales không gắn vùng vẫn thấy lead chưa gán từ form website")
+    void landlessSalesSeesUnassignedPool() throws Exception {
+        User rep = user("crm-landless", UserRole.SYSTEM_SALES);
+        String name = "Lead Pool " + uid();
+        Integer id = contactService.create(new CreateContact("pool-" + uid() + "@example.com", name, "Pool",
+                null, null, "ZZ", "test")).id();
+        assertTrue(contactRepository.findById(id).orElseThrow().getOwnerUserId() == null);
+        String body = mockMvc.perform(get(BASE + "/contacts?size=100").header("Authorization", bearer(rep)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(body.contains(name));
+    }
+
+    @Test
     @DisplayName("Thông báo và cài đặt: mọi vai CRM đọc được của chính mình; người ngoài CRM bị chặn")
     void notificationsAreOwnedByCaller() throws Exception {
         assertEquals(200, status(get(BASE + "/notifications"), user("mkt", UserRole.SYSTEM_MARKETING)));
