@@ -46,6 +46,29 @@ public final class EmailLayout {
      * @param bodyHtml HTML phan than (dung {@link #p}, {@link #table}, {@link #button}... de dung).
      */
     public static String wrap(String title, String bodyHtml) {
+        return wrap(title, bodyHtml, null);
+    }
+
+    /**
+     * Thương hiệu riêng cho một nhóm thư (thư vé của một sự kiện). Mọi trường có thể null = dùng MoovPark.
+     *
+     * @param logoUrl    URL ảnh đã tải lên kho công khai; thay chữ "MoovPark" ở dải đầu thư.
+     * @param accent     #RRGGBB, màu nút.
+     * @param background #RRGGBB, màu dải đầu thư.
+     * @param footerText văn bản thuần, đặt phía trên dòng thông báo tự động.
+     */
+    public record Brand(String logoUrl, String accent, String background, String footerText) {
+    }
+
+    public static String wrap(String title, String bodyHtml, Brand brand) {
+        String headerBg = brand != null && ColorContrast.isHex(brand.background()) ? brand.background() : BRAND_NAVY;
+        String headerContent = brand != null && brand.logoUrl() != null && !brand.logoUrl().isBlank()
+                ? "<img src=\"" + escAttr(brand.logoUrl()) + "\" alt=\"\" style=\"display:inline-block;max-height:56px;max-width:260px;border:0\">"
+                : "<span style=\"display:inline-block;font-size:24px;line-height:1;font-weight:700;letter-spacing:0.5px;color:"
+                        + ColorContrast.readableText(headerBg) + "\">MoovPark</span>";
+        String brandFooter = brand != null && brand.footerText() != null && !brand.footerText().isBlank()
+                ? "<p style=\"margin:0 0 10px;font-size:13px;line-height:1.6;color:" + TEXT + ";white-space:pre-line\">" + esc(brand.footerText()) + "</p>"
+                : "";
         String titleBlock = (title == null || title.isBlank()) ? "" : """
                 <h1 style="margin:0 0 20px;font-size:20px;line-height:1.35;font-weight:700;color:%s">%s</h1>
                 """.formatted(BRAND_NAVY, title);
@@ -55,7 +78,7 @@ public final class EmailLayout {
                   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%%" style="max-width:600px;margin:0 auto;border-collapse:collapse;background-color:#ffffff;border:1px solid %s">
                     <tr>
                       <td style="background-color:%s;padding:24px 32px;text-align:center">
-                        <span style="display:inline-block;font-size:24px;line-height:1;font-weight:700;letter-spacing:0.5px;color:#ffffff">MoovPark</span>
+                        %s
                       </td>
                     </tr>
                     <tr>
@@ -65,6 +88,7 @@ public final class EmailLayout {
                     </tr>
                     <tr>
                       <td style="background-color:#fafafa;border-top:1px solid %s;padding:20px 32px;text-align:center">
+                        %s
                         <p style="margin:0 0 6px;font-size:12px;line-height:1.6;color:%s">
                           This is an automated message from MoovPark. Please do not reply to this email.
                         </p>
@@ -75,8 +99,8 @@ public final class EmailLayout {
                     </tr>
                   </table>
                 </div>
-                """.formatted(PAGE_BG, BORDER, BRAND_NAVY, titleBlock, bodyHtml,
-                        BORDER, MUTED, MUTED, Year.now().getValue());
+                """.formatted(PAGE_BG, BORDER, headerBg, headerContent, titleBlock, bodyHtml,
+                        BORDER, brandFooter, MUTED, MUTED, Year.now().getValue());
     }
 
     /** Doan van thuong. */
@@ -123,13 +147,20 @@ public final class EmailLayout {
 
     /** Nut CTA chinh (nen xanh). */
     public static String button(String href, String label) {
+        return button(href, label, null);
+    }
+
+    /** Nút CTA với màu nhấn riêng (#RRGGBB); null hoặc sai định dạng thì dùng xanh MoovPark. Chữ trên nút tự chọn cho đọc rõ. */
+    public static String button(String href, String label, String accent) {
+        String bg = ColorContrast.isHex(accent) ? accent : ACCENT;
+        String fg = ColorContrast.isHex(accent) ? ColorContrast.readableText(accent) : "#ffffff";
         return """
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px">
                   <tr><td style="background-color:%s;padding:13px 28px">
-                    <a href="%s" style="font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;display:inline-block">%s</a>
+                    <a href="%s" style="font-size:15px;font-weight:600;color:%s;text-decoration:none;display:inline-block">%s</a>
                   </td></tr>
                 </table>
-                """.formatted(ACCENT, href, label);
+                """.formatted(bg, href, fg, label);
     }
 
     /** Khoi nhan manh — vien trai mau, dung cho luu y / ly do tu choi / huong dan. */
@@ -175,6 +206,14 @@ public final class EmailLayout {
     }
 
     /** Escape toi thieu chong HTML injection cho field do user nhap. */
+    /**
+     * Thoát cho GIÁ TRỊ THUỘC TÍNH: như {@link #esc} nhưng thêm dấu nháy, nếu không một URL chứa {@code "} đóng thuộc tính sớm
+     * và chèn được thuộc tính mới (vd {@code onerror=}). Dùng cho mọi dữ liệu do người dùng nhập mà đặt trong {@code src="..."}.
+     */
+    public static String escAttr(String s) {
+        return esc(s).replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
     public static String esc(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");

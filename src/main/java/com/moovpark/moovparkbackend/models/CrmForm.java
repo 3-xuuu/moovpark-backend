@@ -131,6 +131,26 @@ public class CrmForm {
     @Builder.Default
     private String reminderOffsetsMin = "1440,60";
 
+    // ───────────── giao diện riêng của form (V210) ─────────────
+
+    /** URL logo đã tải lên kho công khai của hệ thống. Null = dùng giao diện MoovPark. */
+    @Column(name = "theme_logo_url", length = 500)
+    private String themeLogoUrl;
+
+    @Column(name = "theme_cover_url", length = 500)
+    private String themeCoverUrl;
+
+    /** Màu nhấn #RRGGBB (nút, liên kết). */
+    @Column(name = "theme_accent", length = 7)
+    private String themeAccent;
+
+    /** Màu nền #RRGGBB (khung form, dải đầu thư). */
+    @Column(name = "theme_background", length = 7)
+    private String themeBackground;
+
+    @Column(name = "theme_footer", length = 1000)
+    private String themeFooter;
+
     @Column(name = "published_at")
     private LocalDateTime publishedAt;
 

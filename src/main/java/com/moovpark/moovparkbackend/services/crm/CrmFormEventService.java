@@ -450,7 +450,7 @@ public class CrmFormEventService {
     /** Điều chủ vé thấy trên trang vé. {@code onlineUrl} chỉ có khi đã giữ được chỗ. */
     public record TicketView(String formTitle, String slug, String locale, String status, String code, String name,
                              OffsetDateTime startsAt, OffsetDateTime endsAt, String timezone, String location, String onlineUrl,
-                             String googleCalendarUrl, boolean canCancel, boolean eventEnded) {
+                             String googleCalendarUrl, boolean canCancel, boolean eventEnded, CrmFormTheme.Theme theme) {
     }
 
     @Transactional(readOnly = true)
@@ -466,7 +466,7 @@ public class CrmFormEventService {
         return new TicketView(form.getTitle(), form.getSlug(), form.getLocale(), st.name(),
                 st == CrmFormTicketStatus.CANCELLED ? null : sub.getTicketCode(), name, form.getEventStartsAt(), form.getEventEndsAt(),
                 form.getEventTimezone(), form.getEventLocation(), seated ? form.getEventOnlineUrl() : null, cal,
-                (st == CrmFormTicketStatus.REGISTERED || st == CrmFormTicketStatus.WAITLISTED) && !ended, ended);
+                (st == CrmFormTicketStatus.REGISTERED || st == CrmFormTicketStatus.WAITLISTED) && !ended, ended, CrmFormTheme.of(form));
     }
 
     @Transactional(readOnly = true)
@@ -502,7 +502,7 @@ public class CrmFormEventService {
         String email = CrmMessageService.hasDeliverableEmail(contact) ? contact.getEmail() : null;
         return new CrmFormMailer.Ticket(form.getId(), form.getSlug(), form.getTitle(), form.getLocale(), form.getEventStartsAt(),
                 form.getEventEndsAt(), form.getEventTimezone(), form.getEventLocation(), form.getEventOnlineUrl(), sub.getId(),
-                sub.getTicketToken(), sub.getTicketCode(), email, contact.getContactName());
+                sub.getTicketToken(), sub.getTicketCode(), email, contact.getContactName(), CrmFormTheme.of(form));
     }
 
     // ───────────────────────── nội bộ ─────────────────────────

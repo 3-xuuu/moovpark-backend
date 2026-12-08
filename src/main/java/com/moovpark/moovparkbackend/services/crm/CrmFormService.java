@@ -72,7 +72,8 @@ public class CrmFormService {
                            String successRedirectUrl, LocalDateTime closesAt, Integer maxResponses, boolean onePerEmail,
                            boolean receiptEnabled, String receiptSubject, String receiptBody, List<String> tags,
                            List<Integer> notifyUserIds, long submissionCount, LocalDateTime publishedAt,
-                           LocalDateTime updatedAt, Long version, String publicUrl, CrmFormEventService.EventView event) {
+                           LocalDateTime updatedAt, Long version, String publicUrl, CrmFormEventService.EventView event,
+                           CrmFormTheme.Theme theme) {
     }
 
     private void requireEventsEnabled() {
@@ -219,6 +220,12 @@ public class CrmFormService {
         copy.setCapacity(src.getCapacity());
         copy.setWaitlistEnabled(src.isWaitlistEnabled());
         copy.setReminderOffsetsMin(src.getReminderOffsetsMin());
+        // Nhân bản mang theo giao diện: dựng sự kiện tiếp theo của cùng một thương hiệu chỉ cần đổi giờ và tên.
+        copy.setThemeLogoUrl(src.getThemeLogoUrl());
+        copy.setThemeCoverUrl(src.getThemeCoverUrl());
+        copy.setThemeAccent(src.getThemeAccent());
+        copy.setThemeBackground(src.getThemeBackground());
+        copy.setThemeFooter(src.getThemeFooter());
         copy.getTags().addAll(src.getTags());
         copy.getNotifyUserIds().addAll(src.getNotifyUserIds());
         CrmForm saved = forms.save(copy);
@@ -377,6 +384,6 @@ public class CrmFormService {
                 f.getSuccessMessage(), f.getSuccessRedirectUrl(), f.getClosesAt(), f.getMaxResponses(), f.isOnePerEmail(),
                 f.isReceiptEnabled(), f.getReceiptSubject(), f.getReceiptBody(), f.getTags().stream().sorted().toList(),
                 f.getNotifyUserIds().stream().sorted().toList(), submissions.countByFormId(f.getId()), f.getPublishedAt(),
-                f.getUpdatedAt(), f.getVersion(), config.publicUrl(f.getSlug()), eventService.view(f));
+                f.getUpdatedAt(), f.getVersion(), config.publicUrl(f.getSlug()), eventService.view(f), CrmFormTheme.of(f));
     }
 }

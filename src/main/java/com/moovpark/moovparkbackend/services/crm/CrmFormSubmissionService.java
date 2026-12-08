@@ -113,10 +113,11 @@ public class CrmFormSubmissionService {
     }
 
     public record PublicForm(String slug, String kind, String locale, String title, String description,
-                             List<PublicField> fields, String state, String identityRule, PublicEvent event) {
+                             List<PublicField> fields, String state, String identityRule, PublicEvent event,
+                             CrmFormTheme.Theme theme) {
         public PublicForm(String slug, String kind, String locale, String title, String description,
                           List<PublicField> fields, String state, String identityRule) {
-            this(slug, kind, locale, title, description, fields, state, identityRule, null);
+            this(slug, kind, locale, title, description, fields, state, identityRule, null, null);
         }
     }
 
@@ -133,7 +134,7 @@ public class CrmFormSubmissionService {
                     eventService.seatState(form), eventService.seatsLeft(form));
         }
         return new PublicForm(form.getSlug(), form.getKind().name(), form.getLocale(), form.getTitle(), form.getDescription(),
-                fields, isOpen(form) ? "OPEN" : "CLOSED", form.getIdentityRule().name(), event);
+                fields, isOpen(form) ? "OPEN" : "CLOSED", form.getIdentityRule().name(), event, CrmFormTheme.of(form));
     }
 
     @Transactional

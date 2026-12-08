@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.security.CrmAccess;
 import com.moovpark.moovparkbackend.services.crm.CrmFormConfig;
 import com.moovpark.moovparkbackend.services.crm.CrmFormEventService;
+import com.moovpark.moovparkbackend.services.crm.CrmFormThemeService;
 import com.moovpark.moovparkbackend.services.crm.CrmFormEventService.AttendanceTags;
 import com.moovpark.moovparkbackend.services.crm.CrmFormEventService.CheckInResult;
 import com.moovpark.moovparkbackend.services.crm.CrmFormEventService.EventSettings;
@@ -30,6 +31,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -50,6 +53,7 @@ public class AdminCrmFormController {
     private final CrmFormConfig config;
     private final CrmQrRenderer qr;
     private final CrmFormEventService events;
+    private final CrmFormThemeService themes;
 
     @Operation(summary = "[CRM] Danh sách form (không gồm đã lưu trữ)")
     @PreAuthorize(CrmAccess.MARKETING)
@@ -128,6 +132,22 @@ public class AdminCrmFormController {
     public FormView saveEvent(@PathVariable Integer id, @RequestBody EventSettings settings, @AuthenticationPrincipal User user) {
         events.saveSettings(id, settings, user.getId());
         return service.get(id);
+    }
+
+    @Operation(summary = "[MKT] Giao diện riêng của form: logo, ảnh bìa, màu, chân trang (chuỗi rỗng = gỡ)")
+    @PreAuthorize(CrmAccess.MARKETING)
+    @PutMapping("/{id}/theme")
+    public FormView saveTheme(@PathVariable Integer id, @RequestBody CrmFormThemeService.ThemeInput input, @AuthenticationPrincipal User user) {
+        themes.save(id, input, user.getId());
+        return service.get(id);
+    }
+
+    @Operation(summary = "[MKT] Tải ảnh logo hoặc ảnh bìa; trả URL công khai để lưu vào giao diện")
+    @PreAuthorize(CrmAccess.MARKETING)
+    @PostMapping(value = "/{id}/theme/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public java.util.Map<String, String> uploadThemeImage(@PathVariable Integer id, @RequestParam CrmFormThemeService.ImageKind kind,
+                                                          @RequestPart("file") MultipartFile file) {
+        return java.util.Map.of("url", themes.upload(id, kind, file));
     }
 
     @Operation(summary = "[MKT] Huỷ vé; người chờ lâu nhất được đôn lên")

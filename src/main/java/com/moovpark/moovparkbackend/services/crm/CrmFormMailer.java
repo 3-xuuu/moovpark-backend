@@ -40,7 +40,12 @@ public class CrmFormMailer {
     /** Ảnh chụp mọi thứ thư cần, dựng lúc còn trong giao dịch để afterCommit không đụng vào thực thể đã tách khỏi phiên. */
     public record Ticket(Integer formId, String slug, String title, String locale, OffsetDateTime startsAt, OffsetDateTime endsAt,
                          String timezone, String location, String onlineUrl, Long submissionId, String token, String code,
-                         String toEmail, String name) {
+                         String toEmail, String name, CrmFormTheme.Theme theme) {
+        /** Thương hiệu của sự kiện cho khung thư; null khi form không đặt giao diện riêng. */
+        EmailLayout.Brand brand() {
+            return theme == null || theme.isEmpty() ? null
+                    : new EmailLayout.Brand(theme.logoUrl(), theme.accentColor(), theme.backgroundColor(), theme.footerText());
+        }
     }
 
     private final EmailService emailService;
@@ -162,7 +167,7 @@ public class CrmFormMailer {
             }];
             boolean seated = kind == Kind.REGISTERED || kind == Kind.PROMOTED || kind == Kind.REMINDER;
             String details = details(kind, t, x, seated);
-            String html = EmailLayout.wrap(EmailLayout.esc(t.title()), body(kind, t, x, intro, details, seated));
+            String html = EmailLayout.wrap(EmailLayout.esc(t.title()), body(kind, t, x, intro, details, seated), t.brand());
             if (seated) {
                 byte[] ics = CrmIcsBuilder.build("crm-form-" + t.formId() + "-" + t.submissionId() + "@moovpark.com", t.title(),
                         null, t.location(), t.startsAt(), t.endsAt(),
@@ -186,7 +191,8 @@ public class CrmFormMailer {
         sb.append(EmailLayout.p(EmailLayout.esc(intro)));
         sb.append(details);
         if (kind != Kind.CANCELLED) {
-            sb.append(EmailLayout.button(EmailLayout.esc(ticketUrl(t.slug(), t.token())), EmailLayout.esc(x[VIEW_TICKET])));
+            sb.append(EmailLayout.button(EmailLayout.esc(ticketUrl(t.slug(), t.token())), EmailLayout.esc(x[VIEW_TICKET]),
+                    t.theme() == null ? null : t.theme().accentColor()));
         }
         if (seated) {
             String cal = CrmIcsBuilder.googleCalendarUrl(t.title(), null, t.location(), t.startsAt(), t.endsAt());
