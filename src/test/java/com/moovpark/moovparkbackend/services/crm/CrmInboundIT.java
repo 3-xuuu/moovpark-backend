@@ -178,6 +178,7 @@ class CrmInboundIT {
         assertEquals(1, incoming(c).size());
         assertEquals(CrmSource.MANUAL, contactRepository.findById(c.getId()).orElseThrow().getSource(), "không tạo khách mới");
         assertNotNull(messageRepository.findById(out.getId()).orElseThrow().getRepliedAt(), "thư gốc được đánh dấu đã trả lời");
+        assertNotNull(messageRepository.findById(out.getId()).orElseThrow().getOpenedAt(), "đã trả lời thì suy ra đã mở (Phase T)");
     }
 
     @Test
@@ -223,6 +224,7 @@ class CrmInboundIT {
 
         assertEquals(1, incoming(c).size());
         assertEquals(0, contactRepository.findById(c.getId()).orElseThrow().getScore());
+        assertNull(messageRepository.findById(out.getId()).orElseThrow().getOpenedAt(), "thư tự động không phải người mở thư");
     }
 
     @Test

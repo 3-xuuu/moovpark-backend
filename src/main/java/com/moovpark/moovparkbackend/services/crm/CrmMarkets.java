@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.crm;
 import com.moovpark.moovparkbackend.config.CrmProperties;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -24,6 +25,10 @@ import java.util.TreeSet;
  *
  * <p>Nước không khai báo trong cấu hình dùng thị trường mặc định ({@code app.crm.default-country}, lịch gốc
  * {@code app.crm.zone/workday/holidays}). Nhờ vậy khách ở nước chưa cấu hình vẫn có hạn hợp lý thay vì lỗi.</p>
+ *
+ * <p>Ngoài yml, admin khai thị trường ở màn Thị trường (bảng {@code crm_markets}); {@link #applyOverrides} nạp các dòng đó
+ * và dòng DB thay hẳn mục yml của nước ấy. Nước MẶC ĐỊNH luôn lấy từ yml: lịch của nó được bean
+ * {@code crmBusinessCalendar} giữ lại ở nhiều nơi, nên đổi lúc đang chạy sẽ không đến được các nơi đó.</p>
  */
 public class CrmMarkets {
 
@@ -40,26 +45,41 @@ public class CrmMarkets {
                          CrmProperties.QuoteEntity quoteEntity, String locale, boolean gdpr, boolean configured) {
     }
 
+    /**
+     * Một thị trường do admin khai báo ở màn Thị trường. Dòng DB đầy đủ, thay hẳn mục yml của cùng nước (không trộn từng
+     * trường: người sửa thấy đúng những gì đang chạy).
+     */
+    public record Override(String country, String zone, String workStart, String workEnd, Set<DayOfWeek> workdays,
+                           List<String> holidays, int slaHours, String locale, String senderName, String senderEmail,
+                           CrmProperties.QuoteEntity quoteEntity, Boolean gdpr) {
+    }
+
     private final String defaultCountry;
-    private final Map<String, Market> markets = new LinkedHashMap<>();
+    private final Clock clock;
+    /** Thị trường từ yml: nền để dựng lại mỗi lần nạp override. */
+    private final Map<String, Market> ymlMarkets = new LinkedHashMap<>();
+    /** Bản đang dùng. Thay nguyên cả map (không sửa tại chỗ) để luồng đang đọc không thấy trạng thái nửa vời. */
+    private volatile Map<String, Market> markets;
     private final Map<String, List<String>> regions = new LinkedHashMap<>();
 
     public CrmMarkets(CrmProperties properties, Clock clock) {
+        this.clock = clock;
         this.defaultCountry = normalize(properties.defaultCountry());
         if (defaultCountry == null) {
             throw new IllegalStateException("app.crm.default-country phải là mã ISO-2, ví dụ VN");
         }
         // Nước mặc định luôn có, kể cả khi không khai báo: lấy lịch gốc.
-        markets.put(defaultCountry, build(defaultCountry, properties.markets().get(defaultCountry), properties, clock, true));
+        ymlMarkets.put(defaultCountry, build(defaultCountry, properties.markets().get(defaultCountry), properties, clock, true));
         properties.markets().forEach((code, cfg) -> {
             String cc = normalize(code);
             if (cc == null) {
                 throw new IllegalStateException("app.crm.markets." + code + ": khoá phải là mã ISO-2");
             }
             if (!cc.equals(defaultCountry)) {
-                markets.put(cc, build(cc, cfg, properties, clock, true));
+                ymlMarkets.put(cc, build(cc, cfg, properties, clock, true));
             }
         });
+        this.markets = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(ymlMarkets));
         properties.regions().forEach((region, countries) -> {
             List<String> codes = new ArrayList<>();
             for (String c : countries) {
@@ -71,6 +91,44 @@ public class CrmMarkets {
             }
             regions.put(region.toUpperCase(Locale.ROOT), List.copyOf(codes));
         });
+    }
+
+    /**
+     * Nạp các thị trường admin khai báo ở màn Thị trường. Gọi lúc khởi động và sau mỗi lần lưu hoặc xoá. Nước mặc định bị
+     * bỏ qua (xem mô tả class). Dòng hỏng (múi giờ, giờ, ngày sai) cũng bị bỏ qua và dùng mục yml của nước đó, để một dòng
+     * lỗi không làm cả CRM mất lịch; màn Thị trường kiểm dữ liệu trước khi lưu nên dòng hỏng chỉ xảy ra khi sửa tay DB.
+     *
+     * @return các nước bị bỏ qua vì dòng hỏng (để ghi log)
+     */
+    public synchronized List<String> applyOverrides(java.util.Collection<Override> rows) {
+        Map<String, Market> next = new LinkedHashMap<>(ymlMarkets);
+        List<String> skipped = new ArrayList<>();
+        for (Override row : rows) {
+            String cc = normalize(row.country());
+            if (cc == null || cc.equals(defaultCountry)) continue;
+            try {
+                next.put(cc, buildOverride(cc, row));
+            } catch (RuntimeException broken) {
+                skipped.add(cc);
+            }
+        }
+        this.markets = java.util.Collections.unmodifiableMap(next);
+        return skipped;
+    }
+
+    private Market buildOverride(String cc, Override row) {
+        CrmBusinessCalendar calendar = new CrmBusinessCalendar(ZoneId.of(row.zone()), LocalTime.parse(row.workStart()),
+                LocalTime.parse(row.workEnd()), parseDates(row.holidays()),
+                row.workdays() == null || row.workdays().isEmpty() ? CrmBusinessCalendar.MON_TO_FRI : row.workdays(), clock);
+        boolean gdpr = row.gdpr() != null ? row.gdpr() : DEFAULT_GDPR_COUNTRIES.contains(cc);
+        return new Market(cc, calendar, row.senderName(), row.senderEmail(), row.slaHours() > 0 ? row.slaHours() : 6,
+                row.quoteEntity(), row.locale(), gdpr, true);
+    }
+
+    /** Thị trường đang khai trong yml (chưa tính dòng DB). Màn Thị trường dùng để biết nước nào do yml quản. */
+    public boolean isYmlMarket(String country) {
+        String cc = normalize(country);
+        return cc != null && ymlMarkets.containsKey(cc);
     }
 
     private static Market build(String cc, CrmProperties.Market cfg, CrmProperties base, Clock clock, boolean configured) {
@@ -102,11 +160,13 @@ public class CrmMarkets {
      * theo nước thật: khách ở Đức chưa cấu hình vẫn phải được đối xử như khách GDPR).
      */
     public Market forCountry(String country) {
+        // Một lần đọc: applyOverrides có thể thay cả map giữa hai lần tra.
+        Map<String, Market> snapshot = markets;
         String cc = normalize(country);
-        if (cc == null) return markets.get(defaultCountry);
-        Market m = markets.get(cc);
+        if (cc == null) return snapshot.get(defaultCountry);
+        Market m = snapshot.get(cc);
         if (m != null) return m;
-        Market fallback = markets.get(defaultCountry);
+        Market fallback = snapshot.get(defaultCountry);
         return new Market(cc, fallback.calendar(), fallback.senderName(), fallback.senderEmail(), fallback.slaHours(),
                 fallback.quoteEntity(), fallback.locale(), DEFAULT_GDPR_COUNTRIES.contains(cc), false);
     }

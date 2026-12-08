@@ -96,7 +96,7 @@ public class CrmInquiryService {
         contact.setLastActivityAt(now);
         contactRepository.save(contact);
         scoreService.recompute(contact.getId());
-        if (newsletterOptIn) requestOptInConfirmation(contact);
+        if (newsletterOptIn) requestOptInConfirmation(contact, "web-contact-form");
     }
 
     /**
@@ -105,7 +105,8 @@ public class CrmInquiryService {
      */
     private static final java.util.regex.Pattern SINGLE_ADDRESS = java.util.regex.Pattern.compile("^[^\\s,;<>\"@]+@[^\\s,;<>\"@]+\\.[^\\s,;<>\"@]+$");
 
-    private void requestOptInConfirmation(CrmContact contact) {
+    /** @param source nơi khách tick ô đồng ý, ghi vào nhật ký ("web-contact-form", "crm-form:<id>"). */
+    void requestOptInConfirmation(CrmContact contact, String source) {
         if (contact.getMarketingConsent() != CrmConsent.NOT_GIVEN || contact.isBlockedFromCampaigns()
                 || !CrmMessageService.hasDeliverableEmail(contact) || !SINGLE_ADDRESS.matcher(contact.getEmail().trim()).matches()) {
             // Form vẫn nhận mọi email (không đổi hành vi cũ); chỉ KHÔNG gửi thư xác nhận tới chuỗi không phải đúng một địa chỉ.
@@ -125,15 +126,15 @@ public class CrmInquiryService {
             log.warn("[CRM-OPTIN] không tạo được link xác nhận: {}", notConfigured.getClass().getSimpleName());
             return;
         }
-        auditService.record(CrmAuditService.CONSENT_REQUESTED, null, id, null, java.util.Map.of("source", "web-contact-form"));
+        auditService.record(CrmAuditService.CONSENT_REQUESTED, null, id, null, java.util.Map.of("source", source));
         Runnable send = () -> {
             try {
                 emailService.sendEmail(to,
                         "Xác nhận nhận tin từ MoovPark / Confirm MoovPark updates",
                         EmailLayout.wrap("Xác nhận đăng ký nhận tin / Confirm your subscription",
-                                EmailLayout.p("Bạn vừa chọn nhận tin và ưu đãi từ MoovPark khi gửi form liên hệ. Bấm nút dưới đây để xác nhận. "
+                                EmailLayout.p("Bạn vừa chọn nhận tin và ưu đãi từ MoovPark khi điền form trên website. Bấm nút dưới đây để xác nhận. "
                                         + "Nếu không phải bạn, hãy bỏ qua thư này: bạn sẽ không nhận bản tin.")
-                                        + EmailLayout.p("You chose to receive news and offers from MoovPark when you sent our contact form. "
+                                        + EmailLayout.p("You chose to receive news and offers from MoovPark when you filled in a form on our website. "
                                         + "Click the button below to confirm. If this was not you, ignore this email and you will not be subscribed.")
                                         + EmailLayout.button(link, "Xác nhận / Confirm")));
             } catch (RuntimeException ex) {

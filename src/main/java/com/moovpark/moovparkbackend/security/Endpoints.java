@@ -21,6 +21,8 @@ public class Endpoints {
             //   KidsmoovController). Chức năng chuyển sang GET /api/partners/active.
             //   Whitelist trỏ vào path không còn handler → chỉ gây nhiễu.
             "/api/public/tenants/**",
+            // Form công khai do marketing tạo trong CRM (Phase F): đọc định nghĩa form. Xem CrmFormPublicController.
+            "/api/public/crm/forms/**",
             // Trang xác nhận huỷ đăng ký chiến dịch CRM (GET chỉ hiện nút, không huỷ). Xem CrmUnsubscribeController.
             "/api/public/crm/unsubscribe",
             // Xác nhận đồng ý nhận bản tin (double opt-in): công khai, bảo mật bằng token HMAC trong link. Xem CrmConfirmController.
@@ -191,6 +193,10 @@ public class Endpoints {
             "/api/public/testimonials/{partnerId}/submit",
             "/api/public/events/{eventId}/register",
             "/api/public/teachers/apply",
+            // Gửi form CRM công khai (Phase F): bảo vệ bằng Turnstile action crm_form, honeypot và hạn mức theo form.
+            "/api/public/crm/forms/{slug}/submissions",
+            // Chủ vé sự kiện tự huỷ (Phase F2): bảo mật bằng token 256 bit trong đường dẫn.
+            "/api/public/crm/forms/tickets/{token}/cancel",
             "/api/contact",
             // Click link giới thiệu (affiliate) — người click CHƯA đăng nhập.
             "/api/public/affiliate/clicks",

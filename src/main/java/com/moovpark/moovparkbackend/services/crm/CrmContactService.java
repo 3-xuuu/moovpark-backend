@@ -174,7 +174,7 @@ public class CrmContactService {
         // nhân viên nhập/nhập file/đồng bộ kèm căn cứ (consentNote), giữ đúng hành vi cũ là đủ điều kiện vào chiến dịch.
         // Lead Ads cũng là khách tự điền form: chỉ hỏi thông tin, chưa đồng ý nhận bản tin.
         boolean askedOnly = cmd.source() == CrmSource.WEB_CONTACT || cmd.source() == CrmSource.INBOUND
-                || cmd.source() == CrmSource.META_LEAD || cmd.source() == CrmSource.LINKEDIN_LEAD;
+                || cmd.source() == CrmSource.META_LEAD || cmd.source() == CrmSource.LINKEDIN_LEAD || cmd.source() == CrmSource.FORM;
         applyGeo(created);
         created.setPhoneHash(phoneHash(created.getPhone(), created.getCountry()));
         // Nước GDPR không bao giờ được backfill GRANTED: "nguồn nhân viên nhập" không phải căn cứ đồng ý theo GDPR.
@@ -784,7 +784,7 @@ public class CrmContactService {
      * HMAC của SĐT đã chuẩn hoá về dạng quốc tế theo nước của khách, để {@code 0901234567} (VN) và {@code +84 901 234 567}
      * ra cùng một giá trị. Null nếu không có SĐT dùng được.
      */
-    static String phoneHash(String phone, String country) {
+    public static String phoneHash(String phone, String country) {
         if (phone == null || phone.isBlank()) return null;
         String digits = com.moovpark.moovparkbackend.utils.PhoneCanonicalizer.toE164(phone, country)
                 .orElseGet(() -> phone.replaceAll("\\D", ""));

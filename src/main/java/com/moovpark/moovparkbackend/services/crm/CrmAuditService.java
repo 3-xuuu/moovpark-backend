@@ -93,6 +93,10 @@ public class CrmAuditService {
     public static final String QUOTE_CUSTOMER_REJECTED = "QUOTE_CUSTOMER_REJECTED";
     public static final String QUOTE_EXPIRED = "QUOTE_EXPIRED";
     public static final String DISCOUNT_POLICY_CHANGED = "DISCOUNT_POLICY_CHANGED";
+    /** Admin sửa hoặc xoá thị trường (lịch làm việc, SLA, người gửi, pháp nhân) ở màn Thị trường. */
+    public static final String MARKET_CHANGED = "MARKET_CHANGED";
+    /** Marketing hoặc admin tạo, sửa, xuất bản, đóng, nhân bản hoặc lưu trữ một form công khai. */
+    public static final String FORM_CHANGED = "FORM_CHANGED";
 
     /** Phase 7a: vòng đời chuỗi và lượt đăng ký. */
     public static final String SEQUENCE_CREATED = "SEQUENCE_CREATED";

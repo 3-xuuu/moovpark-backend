@@ -273,6 +273,10 @@ public class CrmWebhookService {
      *
      * <p>Lượt bấm link huỷ đăng ký được ghi nhưng KHÔNG đặt {@code clicked_at}: không phải dấu hiệu quan tâm, nên
      * không được cộng điểm; và nhiều phần mềm quét thư cũng tự bấm mọi link.</p>
+     *
+     * <p>Bấm link thường (không phải link huỷ) cũng suy ra "đã mở": người bấm chắc chắn đã mở thư, kể cả khi pixel mở bị
+     * chặn hoặc domain gửi tắt Open tracking. Nếu không, báo cáo chiến dịch ra "mở 0, bấm 4". Mốc mở thật (nếu đến muộn
+     * hơn) vẫn thắng nhờ {@code markOpened} giữ mốc sớm nhất.</p>
      */
     private void recordClick(Integer messageId, String link, LocalDateTime occurredAt) {
         String url = stripQueryAndFragment(link);
@@ -281,7 +285,10 @@ public class CrmWebhookService {
             clickRepository.save(CrmMessageClick.builder()
                     .messageId(messageId).url(url).unsubscribe(unsubscribe).clickedAt(occurredAt).build());
         }
-        if (!unsubscribe) messageRepository.markClicked(messageId, occurredAt);
+        if (!unsubscribe) {
+            messageRepository.markClicked(messageId, occurredAt);
+            messageRepository.markOpened(messageId, occurredAt);
+        }
     }
 
     static String stripQueryAndFragment(String link) {

@@ -455,8 +455,13 @@ public interface CrmMessageRepository extends JpaRepository<CrmMessage, Integer>
     int markBounced(@Param("id") Integer id, @Param("bounceType") String bounceType, @Param("subType") String subType,
                     @Param("reason") String reason, @Param("detail") String detail, @Param("at") LocalDateTime at);
 
+    /**
+     * Ghi lần mở đầu tiên. Giữ mốc SỚM NHẤT (không chỉ "lần đầu nhận được"): một thư có thể được suy ra là đã mở từ lượt bấm
+     * link hoặc từ thư trả lời trước khi sự kiện {@code email.opened} thật đến muộn; mốc thật sớm hơn phải thắng.
+     * Webhook lặp có cùng mốc thì không đổi gì.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE CrmMessage m SET m.openedAt = :at WHERE m.id = :id AND m.openedAt IS NULL")
+    @Query("UPDATE CrmMessage m SET m.openedAt = :at WHERE m.id = :id AND (m.openedAt IS NULL OR m.openedAt > :at)")
     int markOpened(@Param("id") Integer id, @Param("at") LocalDateTime at);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)

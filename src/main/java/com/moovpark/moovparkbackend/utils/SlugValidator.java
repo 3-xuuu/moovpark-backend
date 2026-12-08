@@ -34,6 +34,7 @@ public final class SlugValidator {
     private static final Set<String> RESERVED = Set.of(
             // Core platform
             "admin", "api", "app", "apps", "moovpark", "www", "root",
+            "f", // /f/<slug> = form công khai của CRM (Phase F); static route che mất slug này, và slug tối thiểu 3 ký tự nên chỉ là phòng thủ
             // Common service routes
             "auth", "login", "logout", "register", "signup", "signin",
             "dashboard", "settings", "account", "profile",

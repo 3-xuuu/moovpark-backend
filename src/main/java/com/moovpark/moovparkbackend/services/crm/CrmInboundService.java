@@ -160,8 +160,12 @@ public class CrmInboundService {
                 .build());
 
         // Ghi "đã trả lời" vào thư gốc để báo cáo chiến dịch đếm được số người trả lời. Thư tự động (vắng mặt) không phải trả lời.
+        // Người đã trả lời chắc chắn đã mở thư (pixel mở có thể bị chặn), nên ghi luôn "đã mở" nếu chưa có.
         if (!auto) {
-            original.ifPresent(o -> messageRepository.markReplied(o.getId(), now));
+            original.ifPresent(o -> {
+                messageRepository.markReplied(o.getId(), now);
+                messageRepository.markOpened(o.getId(), now);
+            });
         }
         // UPDATE có mục tiêu: lưu cả entity sẽ ghi đè giai đoạn/người phụ trách mà sales vừa đổi.
         // Thư tự động KHÔNG làm mới "lần liên hệ cuối": máy trả lời vắng mặt không phải khách đang quan tâm.

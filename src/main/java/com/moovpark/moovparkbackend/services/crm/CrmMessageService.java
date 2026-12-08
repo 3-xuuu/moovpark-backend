@@ -543,6 +543,6 @@ public class CrmMessageService {
         if (email == null || email.isBlank()) return false;
         String lower = email.trim().toLowerCase(Locale.ROOT);
         // Địa chỉ giữ chỗ của các kênh khác (Zalo/Meta/WhatsApp) không phải hộp thư thật.
-        return !lower.endsWith("@zalo.invalid") && !lower.endsWith("@meta.invalid") && !lower.endsWith("@whatsapp.invalid");
+        return !lower.endsWith("@zalo.invalid") && !lower.endsWith("@meta.invalid") && !lower.endsWith("@whatsapp.invalid") && !lower.endsWith("@form.invalid");
     }
 }

@@ -30,13 +30,24 @@ public class CrmBusinessCalendar {
     private final LocalTime workStart;
     private final LocalTime workEnd;
     private final Set<LocalDate> holidays;
+    /** Các thứ làm việc trong tuần. Mặc định thứ 2 đến thứ 6; nước nghỉ thứ 6 và thứ 7 khai báo khác ở màn Thị trường. */
+    private final Set<DayOfWeek> workdays;
     private final Clock clock;
 
+    /** Tuần làm việc chuẩn: thứ 2 đến thứ 6. */
+    public static final Set<DayOfWeek> MON_TO_FRI = Set.copyOf(java.util.EnumSet.range(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
+
     public CrmBusinessCalendar(ZoneId zone, LocalTime workStart, LocalTime workEnd, Set<LocalDate> holidays, Clock clock) {
+        this(zone, workStart, workEnd, holidays, MON_TO_FRI, clock);
+    }
+
+    public CrmBusinessCalendar(ZoneId zone, LocalTime workStart, LocalTime workEnd, Set<LocalDate> holidays,
+                               Set<DayOfWeek> workdays, Clock clock) {
         this.zone = zone;
         this.workStart = workStart;
         this.workEnd = workEnd;
         this.holidays = Set.copyOf(holidays);
+        this.workdays = Set.copyOf(workdays);
         this.clock = clock;
     }
 
@@ -79,10 +90,19 @@ public class CrmBusinessCalendar {
         return day.atStartOfDay(zone).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
     }
 
-    /** Thứ 2 đến thứ 6 và không nằm trong danh sách ngày nghỉ. */
+    /** Thứ của tuần làm việc (mặc định thứ 2 đến thứ 6) và không nằm trong danh sách ngày nghỉ. */
     public boolean isWorkday(LocalDate day) {
-        DayOfWeek dow = day.getDayOfWeek();
-        return dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY && !holidays.contains(day);
+        return workdays.contains(day.getDayOfWeek()) && !holidays.contains(day);
+    }
+
+    /** Các thứ làm việc trong tuần. */
+    public Set<DayOfWeek> workdays() {
+        return workdays;
+    }
+
+    /** Ngày nghỉ riêng của lịch này, xếp tăng dần. */
+    public java.util.List<LocalDate> holidays() {
+        return holidays.stream().sorted().toList();
     }
 
     /** Trong ngày làm việc và trong khung giờ làm (đầu khung tính, cuối khung không tính). */

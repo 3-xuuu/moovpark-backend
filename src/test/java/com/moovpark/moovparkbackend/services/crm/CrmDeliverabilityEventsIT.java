@@ -136,6 +136,7 @@ class CrmDeliverabilityEventsIT {
         assertEquals("https://moovpark.com/gia", clicks.get(0).getUrl());
         assertFalse(clicks.get(0).isUnsubscribe());
         assertNotNull(messageRepository.findById(m.getId()).orElseThrow().getClickedAt());
+        assertNotNull(messageRepository.findById(m.getId()).orElseThrow().getOpenedAt(), "bấm link suy ra đã mở (Phase T)");
         assertEquals(5, contactRepository.findById(c.getId()).orElseThrow().getScore());
 
         // Khách thứ hai chỉ bấm link huỷ. Nhóm riêng: trần 7 ngày của Phase 5 không cho gửi chiến dịch thứ hai
@@ -149,7 +150,34 @@ class CrmDeliverabilityEventsIT {
 
         assertTrue(clickRepository.findAll().stream().anyMatch(k -> k.getMessageId().equals(om.getId()) && k.isUnsubscribe()));
         assertNull(messageRepository.findById(om.getId()).orElseThrow().getClickedAt(), "bấm huỷ không đặt clicked_at");
+        assertNull(messageRepository.findById(om.getId()).orElseThrow().getOpenedAt(), "bấm huỷ không suy ra đã mở");
         assertEquals(0, contactRepository.findById(other.getId()).orElseThrow().getScore());
+    }
+
+    @Test
+    @DisplayName("Bấm link suy ra đã mở; sự kiện mở thật đến muộn với mốc sớm hơn thì thắng, mốc muộn hơn không đè")
+    void clickImpliesOpenAndTheEarliestOpenWins() {
+        String g = "g" + uid();
+        CrmContact c = contact(g);
+        CampaignView campaign = sentCampaign(g, 1);
+        CrmMessage m = messageOf(campaign, c);
+
+        webhookService.handle("msg_" + uid(), "{\"type\":\"email.clicked\",\"created_at\":\"2026-10-28T05:10:00Z\",\"data\":{\"email_id\":\""
+                + m.getProviderId() + "\",\"click\":{\"link\":\"https://moovpark.com/gia\"}}}");
+        java.time.LocalDateTime inferred = messageRepository.findById(m.getId()).orElseThrow().getOpenedAt();
+        assertNotNull(inferred, "bấm link suy ra đã mở");
+        assertEquals(messageRepository.findById(m.getId()).orElseThrow().getClickedAt(), inferred);
+
+        // Pixel mở thật đến muộn nhưng mốc sớm hơn lượt bấm: mốc thật thắng.
+        webhookService.handle("msg_" + uid(), "{\"type\":\"email.opened\",\"created_at\":\"2026-10-28T05:00:00Z\",\"data\":{\"email_id\":\""
+                + m.getProviderId() + "\"}}");
+        java.time.LocalDateTime real = messageRepository.findById(m.getId()).orElseThrow().getOpenedAt();
+        assertTrue(real.isBefore(inferred), "mốc mở thật sớm hơn thắng");
+
+        // Lượt mở sau đó (mốc muộn hơn) không đè lên mốc đã có.
+        webhookService.handle("msg_" + uid(), "{\"type\":\"email.opened\",\"created_at\":\"2026-10-28T05:30:00Z\",\"data\":{\"email_id\":\""
+                + m.getProviderId() + "\"}}");
+        assertEquals(real, messageRepository.findById(m.getId()).orElseThrow().getOpenedAt());
     }
 
     @Test

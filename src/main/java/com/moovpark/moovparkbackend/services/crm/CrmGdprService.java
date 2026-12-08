@@ -38,6 +38,8 @@ public class CrmGdprService {
     private final CrmContactRepository contactRepository;
     private final JdbcTemplate jdbc;
     private final CrmAuditService auditService;
+    private final com.moovpark.moovparkbackend.repositories.CrmFormSubmissionRepository formSubmissions;
+    private final CrmFormEventService formEvents;
     private final CrmContactService contactService;
     private final CrmSequenceService sequenceService;
 
@@ -120,6 +122,12 @@ public class CrmGdprService {
                   AND document_snapshot IS NOT NULL
                 """, contactId);
 
+        // Phase F: câu trả lời form chứa chính email/SĐT/chữ tự do của khách. Dòng giữ lại để đếm số lượt, nội dung bị xoá.
+        java.util.List<Integer> seatedForms = formSubmissions.seatedFormIds(contactId);
+        formSubmissions.eraseForContact(contactId);
+        // Vé sự kiện bị huỷ nhả chỗ: đôn người chờ lên (bước này tự bỏ qua khi chế độ sự kiện tắt).
+        formEvents.promoteForms(seatedForms);
+
         // Nhật ký chỉ ghi lý do (do admin nhập) và số lượng, không có dữ liệu cá nhân của khách.
         auditService.record(CrmAuditService.ERASED, actorUserId, contactId, null,
                 Map.of("reason", why, "notes", notes, "tasks", tasks, "messages", messages));
@@ -158,6 +166,14 @@ public class CrmGdprService {
                 SELECT direction, status, subject, text_body, sent_at, delivered_at, opened_at, clicked_at
                 FROM crm_messages WHERE contact_id = ? ORDER BY created_at
                 """, contactId));
+        // Phase F: câu trả lời form (giải mã khi đọc) — dữ liệu của chính họ.
+        out.put("formSubmissions", formSubmissions.findByContactIdOrderBySubmittedAt(contactId).stream().map(s -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("formId", s.getFormId());
+            row.put("submittedAt", s.getSubmittedAt().toString());
+            row.put("answers", s.getAnswers());
+            return row;
+        }).toList());
         out.put("stageHistory", rows("SELECT from_stage, to_stage, created_at FROM crm_stage_events WHERE contact_id = ? ORDER BY created_at", contactId));
         auditService.record(CrmAuditService.DATA_EXPORTED, actorUserId, contactId, null, Map.of("sections", out.keySet().size()));
         return out;

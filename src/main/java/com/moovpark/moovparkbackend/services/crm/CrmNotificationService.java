@@ -34,6 +34,8 @@ public class CrmNotificationService {
 
     /** Lead mới chưa chia được cho ai: báo marketing/giám đốc để xử lý. */
     public static final String LEAD_CREATED = "LEAD_CREATED";
+    /** Có người điền form CRM: báo người phụ trách khách và những người được chọn trong cài đặt form. */
+    public static final String FORM_SUBMITTED = "FORM_SUBMITTED";
     public static final String LEAD_ASSIGNED = "LEAD_ASSIGNED";
     public static final String LEAD_DECLINED = "LEAD_DECLINED";
     public static final String LEAD_EXPIRED = "LEAD_EXPIRED";

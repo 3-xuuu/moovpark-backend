@@ -26,6 +26,9 @@ public interface EmailService {
     /** One PDF attached from memory (invoice receipts); no file on disk needed. */
     void sendEmailWithPdfAttachment(String toEmail, String subject, String htmlContent,
                                     String attachmentName, byte[] pdfBytes);
+    /** Một tệp đính kèm bất kỳ từ bộ nhớ (ví dụ lịch .ics của vé sự kiện). */
+    void sendEmailWithAttachment(String toEmail, String subject, String htmlContent,
+                                 String attachmentName, byte[] bytes, String contentType);
     void sendEmailWithInlineImages(String toEmail, String subject,
                                             String htmlContent, Map<String, String> inlineImagesBase64);
     /** Thư mời kích hoạt: link đặt mật khẩu một lần thay cho mật khẩu tạm. */

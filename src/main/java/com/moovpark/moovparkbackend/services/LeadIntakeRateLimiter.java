@@ -50,6 +50,10 @@ public class LeadIntakeRateLimiter {
     /** Affiliate link clicks per IP per window: wide (a school NAT shares one IP) but stops click-count inflation. */
     private static final int MAX_AFFILIATE_CLICKS_PER_WINDOW = 60;
 
+    /** Form CRM công khai: mỗi IP trong 10 phút (rộng hơn form liên hệ vì hội trường dùng chung IP) và tổng mỗi giờ. */
+    private static final int MAX_CRM_FORM_PER_IP_PER_WINDOW = 30;
+    private static final int MAX_CRM_FORM_PER_HOUR = 300;
+
     private static final Duration WINDOW = Duration.ofMinutes(10);
     private static final Duration TENANT_WINDOW = Duration.ofHours(1);
 
@@ -99,6 +103,21 @@ public class LeadIntakeRateLimiter {
         return tryAcquireIpWide(clientIp, endpoint)
                 && tryAcquire(endpoint, "public|" + endpoint + "|" + clientIp, MAX_FORM_PER_WINDOW, WINDOW,
                         () -> log.warn("Public intake rate limit hit: endpoint={}", endpoint));
+    }
+
+    /**
+     * Form CRM công khai (Phase F), theo (IP, form). KHÔNG cộng vào hạn mức theo IP của mọi form: cả hội trường dùng chung
+     * một wifi nên nhiều người thật cùng IP điền một form sự kiện. Kiểm TRƯỚC bước xác minh Turnstile.
+     */
+    public boolean tryAcquireCrmFormIp(String clientIp, String slug) {
+        return tryAcquire("crm_form", "crmform|" + slug + "|" + clientIp, MAX_CRM_FORM_PER_IP_PER_WINDOW, WINDOW,
+                () -> log.warn("CRM form rate limit hit"));
+    }
+
+    /** Trần tổng của một form cho mọi IP. Chỉ gọi SAU khi qua Turnstile, như {@link #tryAcquireTenantTotal}. */
+    public boolean tryAcquireCrmFormTotal(String slug) {
+        return tryAcquire("crm_form", "crmform-total|" + slug, MAX_CRM_FORM_PER_HOUR, TENANT_WINDOW,
+                () -> log.warn("CRM form total limit hit"));
     }
 
     /** Public affiliate click tracking, per IP only (vanity metric, not an intake form). */

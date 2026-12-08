@@ -48,6 +48,7 @@ public class CrmMetaService {
     private final StaffTerritoryRepository territoryRepository;
     private final CrmLeadConfig leadConfig;
     private final CrmViewerZone viewerZone;
+    private final CrmFormConfig formConfig;
     private final CrmSequenceConfig sequenceConfig;
     private final CrmCommissionService commissionService;
     private final com.moovpark.moovparkbackend.services.PlatformSettingsService platformSettings;
@@ -120,6 +121,10 @@ public class CrmMetaService {
         f.put("externalNotifications", externalNotificationsEnabled);
         // Phase E4: Web Push trên trình duyệt (APP_CRM_PUSH_ENABLED).
         f.put("push", pushEnabled);
+        // Phase F: form công khai vào CRM (APP_CRM_FORMS_ENABLED). Web hiện menu "Form" khi bật.
+        f.put("forms", formConfig.enabledByConfig());
+        // Phase F2: chế độ sự kiện của form (APP_CRM_FORM_EVENTS_ENABLED): số chỗ, vé, thư .ics, nhắc, check-in.
+        f.put("formEvents", formConfig.eventsEnabledByConfig());
         // Phase E5: LinkedIn Lead Gen (APP_CRM_LINKEDIN_ENABLED).
         f.put("linkedinLeads", linkedInEnabled);
         // Phase 7: chuỗi MANUAL (7a) và bước tự động gửi thư (7b) bật độc lập; web ẩn phần chưa bật.

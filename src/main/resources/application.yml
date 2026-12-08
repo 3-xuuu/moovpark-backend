@@ -265,6 +265,12 @@ app:
       web-base-url: ${APP_CRM_PUSH_WEB_BASE_URL:https://moovpark.com}
       # Chi nhan endpoint cua cac nha cung cap push; tranh bien server thanh proxy SSRF.
       allowed-hosts: ${APP_CRM_PUSH_ALLOWED_HOSTS:fcm.googleapis.com,android.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com,notify.windows.com}
+    # Phase F: form cong khai vao CRM (moovpark.com/f/<slug>). Mac dinh TAT; admin con bat/tat bang co DB `forms`.
+    forms:
+      enabled: ${APP_CRM_FORMS_ENABLED:false}
+      # Che do su kien (so cho, ve, thu .ics, nhac, check-in). Mac dinh TAT; co DB `formEvents`.
+      events-enabled: ${APP_CRM_FORM_EVENTS_ENABLED:false}
+      web-base-url: ${APP_CRM_FORMS_WEB_BASE_URL:https://moovpark.com}
     # Phase E5: LinkedIn Lead Gen. Can app LinkedIn duoc duyet Marketing API; URL lay lead de trong duoc cau hinh.
     linkedin:
       enabled: ${APP_CRM_LINKEDIN_ENABLED:false}
