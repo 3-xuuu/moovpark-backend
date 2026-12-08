@@ -44,7 +44,7 @@ public class CrmFormMailer {
         /** Thương hiệu của sự kiện cho khung thư; null khi form không đặt giao diện riêng. */
         EmailLayout.Brand brand() {
             return theme == null || theme.isEmpty() ? null
-                    : new EmailLayout.Brand(theme.logoUrl(), theme.accentColor(), theme.backgroundColor(), theme.footerText());
+                    : new EmailLayout.Brand(theme.logoUrl(), theme.accentColor(), theme.backgroundColor(), theme.footerText(), title);
         }
     }
 

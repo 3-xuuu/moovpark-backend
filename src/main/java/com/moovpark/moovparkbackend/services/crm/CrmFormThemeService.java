@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CrmForm;
 import com.moovpark.moovparkbackend.repositories.CrmFormRepository;
+import com.moovpark.moovparkbackend.utils.ColorContrast;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.crm.CrmFormTheme.Theme;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,8 @@ public class CrmFormThemeService {
     public static final long MAX_COVER_BYTES = 5L * 1024 * 1024;
     private static final int URL_MAX = 500;
     private static final int FOOTER_MAX = 1000;
+    /** Ngưỡng tương phản thành phần giao diện (WCAG 1.4.11) giữa màu nhấn và nền trắng. */
+    public static final double MIN_ACCENT_CONTRAST = 3.0;
     /** Chỉ định dạng mọi ứng dụng thư đều hiển thị: không SVG (có thể mang script), không HEIC, không video. */
     private static final Set<String> IMAGE_TYPES = Set.of("image/jpeg", "image/png", "image/webp", "image/gif");
 
@@ -56,7 +59,7 @@ public class CrmFormThemeService {
         CrmForm form = forms.findById(formId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy form " + formId));
         if (in.logoUrl() != null) form.setThemeLogoUrl(imageUrl(in.logoUrl(), "logo"));
         if (in.coverUrl() != null) form.setThemeCoverUrl(imageUrl(in.coverUrl(), "cover"));
-        if (in.accentColor() != null) form.setThemeAccent(color(in.accentColor(), "accent"));
+        if (in.accentColor() != null) form.setThemeAccent(accent(in.accentColor()));
         if (in.backgroundColor() != null) form.setThemeBackground(color(in.backgroundColor(), "background"));
         if (in.footerText() != null) form.setThemeFooter(footer(in.footerText()));
         form.setUpdatedBy(actorUserId);
@@ -88,11 +91,21 @@ public class CrmFormThemeService {
     private String imageUrl(String raw, String what) {
         String url = raw.trim();
         if (url.isEmpty()) return null;
-        boolean ours = url.startsWith(publicBaseUrl + "/");
-        if (!ours || url.length() > URL_MAX || url.chars().anyMatch(c -> c <= ' ' || c == '"' || c == '\'' || c == '<' || c == '>')) {
+        // Chỉ đúng dạng do upload() sinh ra: <kho>/crm-forms/<uuid>.<đuôi ảnh>. Kiểm cả hình dạng (không chỉ tiền tố) vì tiền tố
+        // thường là cả bucket: `<kho>/../bucket-khác/x.png` hay một tệp khác trong bucket sẽ lọt qua kiểm tra tiền tố.
+        if (url.length() > URL_MAX || !uploadedUrl(url)) {
             throw invalid("CRM_FORM_THEME_IMAGE_INVALID", "Ảnh " + what + " phải là ảnh đã tải lên hệ thống");
         }
         return url;
+    }
+
+    /** Nửa sau của URL do upload() trả về: thư mục crm-forms, tên là UUID, đuôi là một định dạng ảnh được nhận. */
+    private static final java.util.regex.Pattern UPLOADED_NAME =
+            java.util.regex.Pattern.compile("crm-forms/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.(jpg|jpeg|png|webp|gif)");
+
+    private boolean uploadedUrl(String url) {
+        String prefix = publicBaseUrl.endsWith("/") ? publicBaseUrl : publicBaseUrl + "/";
+        return url.startsWith(prefix) && UPLOADED_NAME.matcher(url.substring(prefix.length())).matches();
     }
 
     private static String color(String raw, String what) {
@@ -100,6 +113,18 @@ public class CrmFormThemeService {
         if (c.isEmpty()) return null;
         if (!CrmFormTheme.isHex(c)) throw invalid("CRM_FORM_THEME_COLOR_INVALID", "Màu " + what + " phải dạng #RRGGBB");
         return CrmFormTheme.normalizeColor(c);
+    }
+
+    /**
+     * Màu nhấn tô nút và vòng focus trên nền trắng của form và của thư, nên phải đạt tương phản 3:1 với nền trắng (WCAG 1.4.11).
+     * Màu chữ trên nút đã do máy chọn, nhưng màu trắng hoặc vàng nhạt thì chính nút biến mất khỏi nền.
+     */
+    private static String accent(String raw) {
+        String c = color(raw, "accent");
+        if (c != null && ColorContrast.ratio(ColorContrast.luminance("#ffffff"), ColorContrast.luminance(c)) < MIN_ACCENT_CONTRAST) {
+            throw invalid("CRM_FORM_THEME_ACCENT_TOO_LIGHT", "Màu nhấn quá nhạt so với nền trắng, hãy chọn màu đậm hơn");
+        }
+        return c;
     }
 
     private static String footer(String raw) {

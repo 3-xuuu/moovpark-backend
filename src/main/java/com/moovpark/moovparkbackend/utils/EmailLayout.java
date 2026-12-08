@@ -56,14 +56,19 @@ public final class EmailLayout {
      * @param accent     #RRGGBB, màu nút.
      * @param background #RRGGBB, màu dải đầu thư.
      * @param footerText văn bản thuần, đặt phía trên dòng thông báo tự động.
+     * @param name       tên hiển thị của thương hiệu (tên sự kiện), làm chữ thay thế của logo: Gmail và Outlook chặn ảnh từ xa
+     *                   theo mặc định, khi đó dải đầu thư phải còn chữ để người nhận biết thư của ai.
      */
-    public record Brand(String logoUrl, String accent, String background, String footerText) {
+    public record Brand(String logoUrl, String accent, String background, String footerText, String name) {
+        public Brand(String logoUrl, String accent, String background, String footerText) {
+            this(logoUrl, accent, background, footerText, null);
+        }
     }
 
     public static String wrap(String title, String bodyHtml, Brand brand) {
         String headerBg = brand != null && ColorContrast.isHex(brand.background()) ? brand.background() : BRAND_NAVY;
         String headerContent = brand != null && brand.logoUrl() != null && !brand.logoUrl().isBlank()
-                ? "<img src=\"" + escAttr(brand.logoUrl()) + "\" alt=\"\" style=\"display:inline-block;max-height:56px;max-width:260px;border:0\">"
+                ? "<img src=\"" + escAttr(brand.logoUrl()) + "\" alt=\"" + escAttr(brand.name()) + "\" style=\"display:inline-block;max-height:56px;max-width:260px;border:0\">"
                 : "<span style=\"display:inline-block;font-size:24px;line-height:1;font-weight:700;letter-spacing:0.5px;color:"
                         + ColorContrast.readableText(headerBg) + "\">MoovPark</span>";
         String brandFooter = brand != null && brand.footerText() != null && !brand.footerText().isBlank()
@@ -205,7 +210,6 @@ public final class EmailLayout {
                 .formatted(TEXT);
     }
 
-    /** Escape toi thieu chong HTML injection cho field do user nhap. */
     /**
      * Thoát cho GIÁ TRỊ THUỘC TÍNH: như {@link #esc} nhưng thêm dấu nháy, nếu không một URL chứa {@code "} đóng thuộc tính sớm
      * và chèn được thuộc tính mới (vd {@code onerror=}). Dùng cho mọi dữ liệu do người dùng nhập mà đặt trong {@code src="..."}.
@@ -214,6 +218,7 @@ public final class EmailLayout {
         return esc(s).replace("\"", "&quot;").replace("'", "&#39;");
     }
 
+    /** Escape toi thieu chong HTML injection cho field do user nhap. */
     public static String esc(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");

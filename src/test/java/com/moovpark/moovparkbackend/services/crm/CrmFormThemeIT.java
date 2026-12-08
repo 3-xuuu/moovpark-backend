@@ -41,6 +41,8 @@ import static org.mockito.Mockito.verify;
 class CrmFormThemeIT {
 
     private static final String CDN = "https://cdn.example.test";
+    private static final String LOGO_FILE = "0b1f3a5c-1d4e-4b7a-9c2d-5e6f7a8b9c0d.png";
+    private static final String COVER_FILE = "7c2d1e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f.jpg";
 
     @Autowired CrmFormService formService;
     @Autowired CrmFormThemeService themeService;
@@ -75,25 +77,25 @@ class CrmFormThemeIT {
         FormView form = eventForm(actor);
         assertTrue(form.theme().isEmpty(), "form mới chưa có giao diện riêng");
 
-        var saved = themeService.save(form.id(), new ThemeInput(CDN + "/crm-forms/logo.png", CDN + "/crm-forms/cover.jpg",
+        var saved = themeService.save(form.id(), new ThemeInput(CDN + "/crm-forms/"+LOGO_FILE+"", CDN + "/crm-forms/"+COVER_FILE+"",
                 "#E11D48", "#FDE047", "  Liên hệ: hello@sukien.vn  "), actor);
         assertEquals("#e11d48", saved.accentColor());
         assertEquals("#fde047", saved.backgroundColor());
         assertEquals("Liên hệ: hello@sukien.vn", saved.footerText());
 
         var publicForm = submitService.publicForm(form.slug());
-        assertEquals(CDN + "/crm-forms/logo.png", publicForm.theme().logoUrl());
+        assertEquals(CDN + "/crm-forms/"+LOGO_FILE+"", publicForm.theme().logoUrl());
         assertEquals("#e11d48", publicForm.theme().accentColor());
 
         var reg = submitService.submit(form.slug(), new CrmFormSubmissionService.Submit(
                 new java.util.HashMap<>(java.util.Map.of("name", "Khách", "email", "th-" + uid() + "@example.com")), "idem-" + uid() + uid(), null, null));
-        assertEquals(CDN + "/crm-forms/cover.jpg", eventService.ticket(reg.ticketToken()).theme().coverUrl());
+        assertEquals(CDN + "/crm-forms/"+COVER_FILE+"", eventService.ticket(reg.ticketToken()).theme().coverUrl());
 
         // Chuỗi rỗng gỡ đúng trường được nêu, giữ nguyên phần còn lại; null giữ nguyên.
         var cleared = themeService.save(form.id(), new ThemeInput("", null, "", null, null), actor);
         assertNull(cleared.logoUrl());
         assertNull(cleared.accentColor());
-        assertEquals(CDN + "/crm-forms/cover.jpg", cleared.coverUrl());
+        assertEquals(CDN + "/crm-forms/"+COVER_FILE+"", cleared.coverUrl());
         assertEquals("#fde047", cleared.backgroundColor());
     }
 
@@ -103,7 +105,12 @@ class CrmFormThemeIT {
         Integer actor = actor();
         FormView form = eventForm(actor);
         for (String bad : new String[]{"https://evil.example/pixel.png", "http://cdn.example.test/a.png", CDN + "evil/a.png",
-                CDN + "/a b.png", CDN + "/a\".png", CDN + "/<x>.png", CDN + "/" + "a".repeat(600)}) {
+                CDN + "/a b.png", CDN + "/a\".png", CDN + "/<x>.png", CDN + "/" + "a".repeat(600),
+                // Tiền tố đúng nhưng không phải tệp do upload() sinh ra: đi ngược thư mục, query, thư mục khác, không phải UUID, đuôi SVG.
+                CDN + "/../other-bucket/" + LOGO_FILE, CDN + "/crm-forms/../x/" + LOGO_FILE, CDN + "/crm-forms/" + LOGO_FILE + "?x=1",
+                CDN + "/crm-forms/" + LOGO_FILE + "#f", CDN + "/crm-forms/%2e%2e/" + LOGO_FILE, CDN + "/talent-cv/" + LOGO_FILE,
+                CDN + "/crm-forms/logo.png", CDN + "/crm-forms/0b1f3a5c-1d4e-4b7a-9c2d-5e6f7a8b9c0d.svg",
+                CDN + "/crm-forms/sub/" + LOGO_FILE}) {
             BusinessException e = assertThrows(BusinessException.class,
                     () -> themeService.save(form.id(), new ThemeInput(bad, null, null, null, null), actor), bad);
             assertEquals("CRM_FORM_THEME_IMAGE_INVALID", e.getErrorCode());
@@ -113,8 +120,15 @@ class CrmFormThemeIT {
                     () -> themeService.save(form.id(), new ThemeInput(null, null, bad, null, null), actor), bad);
             assertEquals("CRM_FORM_THEME_COLOR_INVALID", e.getErrorCode());
         }
+        // Màu nhấn quá nhạt so với nền trắng thì nút biến mất: bị từ chối; màu nền đầu trang thì nhạt cũng được vì chữ tự đổi.
+        for (String light : new String[]{"#ffffff", "#f5f5f5", "#facc15"}) {
+            assertEquals("CRM_FORM_THEME_ACCENT_TOO_LIGHT", assertThrows(BusinessException.class,
+                    () -> themeService.save(form.id(), new ThemeInput(null, null, light, null, null), actor), light).getErrorCode());
+        }
+        themeService.save(form.id(), new ThemeInput(null, null, null, "#ffffff", null), actor);
         assertEquals("CRM_FORM_THEME_FOOTER_TOO_LONG", assertThrows(BusinessException.class,
                 () -> themeService.save(form.id(), new ThemeInput(null, null, null, null, "x".repeat(1001)), actor)).getErrorCode());
+        themeService.save(form.id(), new ThemeInput(null, null, null, "", null), actor);
         assertTrue(formService.get(form.id()).theme().isEmpty(), "lỗi thì không lưu gì");
     }
 
@@ -142,10 +156,10 @@ class CrmFormThemeIT {
     void duplicateAndMail() {
         Integer actor = actor();
         FormView form = eventForm(actor);
-        themeService.save(form.id(), new ThemeInput(CDN + "/crm-forms/logo.png", null, "#e11d48", "#fde047", "Hẹn gặp bạn!"), actor);
+        themeService.save(form.id(), new ThemeInput(CDN + "/crm-forms/"+LOGO_FILE+"", null, "#e11d48", "#fde047", "Hẹn gặp bạn!"), actor);
 
         FormView copy = formService.duplicate(form.id(), actor);
-        assertEquals(CDN + "/crm-forms/logo.png", copy.theme().logoUrl());
+        assertEquals(CDN + "/crm-forms/"+LOGO_FILE+"", copy.theme().logoUrl());
         assertEquals("#e11d48", copy.theme().accentColor());
         assertEquals("Hẹn gặp bạn!", copy.theme().footerText());
 
@@ -156,7 +170,7 @@ class CrmFormThemeIT {
         verify(emailService, org.mockito.Mockito.timeout(5000).atLeastOnce()).sendEmailWithAttachment(eq(email), anyString(), html.capture(),
                 eq("event.ics"), any(byte[].class), anyString());
         String body = html.getValue();
-        assertTrue(body.contains(CDN + "/crm-forms/logo.png"), "logo sự kiện trong thư");
+        assertTrue(body.contains(CDN + "/crm-forms/"+LOGO_FILE+""), "logo sự kiện trong thư");
         assertTrue(body.contains("background-color:#e11d48"), "nút theo màu nhấn");
         assertTrue(body.contains("Hẹn gặp bạn!"), "chân trang riêng");
         assertNotNull(copy.id());

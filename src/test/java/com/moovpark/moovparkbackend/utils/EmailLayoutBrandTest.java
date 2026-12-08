@@ -62,4 +62,11 @@ class EmailLayoutBrandTest {
         assertTrue(bad.contains("background-color:#127BF9"));
         assertTrue(EmailLayout.button("https://x.test/t", "Xem vé").contains("background-color:#127BF9"));
     }
+
+    @Test
+    @DisplayName("Logo có chữ thay thế là tên sự kiện (đã thoát), để khi thư chặn ảnh dải đầu vẫn có chữ")
+    void logoAltCarriesName() {
+        String html = EmailLayout.wrap("T", "<p>x</p>", new EmailLayout.Brand("https://cdn.example.test/a.png", null, null, null, "Hội \"thảo\" <b>1</b>"));
+        assertTrue(html.contains("alt=\"Hội &quot;thảo&quot; &lt;b&gt;1&lt;/b&gt;\""), html);
+    }
 }
