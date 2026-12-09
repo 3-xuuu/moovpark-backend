@@ -1,0 +1,348 @@
+import { L, lesson, chapter } from "./new-text.mjs";
+
+// ───────────────────────────── PARENT (Moov Family) ─────────────────────────────
+
+export const parentChapters = {
+    "parent-wallet-points-growth": chapter(
+        "parent-wallet-points-growth",
+        L(
+            "Ví điểm, biên lai và hồ sơ phát triển",
+            "Points wallet, receipts, and growth profiles",
+            "积分钱包、收据与成长档案",
+            "กระเป๋าแต้ม ใบเสร็จ และโปรไฟล์การพัฒนา",
+            "Dompet poin, struk, dan profil perkembangan",
+            "Dompet mata, resit dan profil perkembangan",
+            "Portefeuille, reçus et profils de progression",
+            "Cartera, recibos y perfiles de progreso",
+        ),
+        [lesson(
+            "parent-wallet-points-growth",
+            L(
+                "Xem ví điểm, tải biên lai và đọc hồ sơ phát triển của con",
+                "View the points wallet, download receipts, and read your child’s growth profile",
+                "查看积分钱包、下载收据并阅读孩子的成长档案",
+                "ดูกระเป๋าแต้ม ดาวน์โหลดใบเสร็จ และอ่านโปรไฟล์การพัฒนาของบุตร",
+                "Melihat dompet poin, mengunduh struk, dan membaca profil perkembangan anak",
+                "Melihat dompet mata, memuat turun resit dan membaca profil perkembangan anak",
+                "Voir le portefeuille, télécharger les reçus et lire le profil de progression",
+                "Ver la cartera, descargar recibos y leer el perfil de progreso",
+            ),
+            "https://family.moovpark.com/?screen=wallet",
+            L("Mở ví", "Open wallet", "打开钱包", "เปิดกระเป๋า", "Buka dompet", "Buka dompet", "Ouvrir le portefeuille", "Abrir cartera"),
+            L(
+                "Ví trong Moov Family là ví điểm dùng cho căng tin, đồng phục, sự kiện hoặc quà tặng, không phải ví học phí. Hồ sơ phát triển tóm tắt điểm mạnh, thói quen học và gợi ý hỗ trợ con tại nhà; đây là gợi ý, không phải nhãn cố định về trẻ.",
+                "The Moov Family wallet holds points for canteen, uniforms, events, or gifts; it is not a tuition wallet. The growth profile summarizes strengths, learning habits, and suggestions for supporting your child at home; treat it as guidance, not a fixed label.",
+                "Moov Family 的钱包是用于食堂、校服、活动或礼品的积分钱包，不是学费钱包。成长档案总结优势、学习习惯和家庭支持建议，仅供参考，不是给孩子的固定标签。",
+                "กระเป๋าใน Moov Family เป็นกระเป๋าแต้มสำหรับโรงอาหาร ชุดนักเรียน กิจกรรม หรือของขวัญ ไม่ใช่กระเป๋าค่าเรียน โปรไฟล์การพัฒนาสรุปจุดแข็ง นิสัยการเรียน และคำแนะนำช่วยบุตรที่บ้าน เป็นแนวทาง ไม่ใช่ป้ายตายตัว",
+                "Dompet di Moov Family berisi poin untuk kantin, seragam, acara, atau hadiah; bukan dompet SPP. Profil perkembangan merangkum kekuatan, kebiasaan belajar, dan saran mendampingi anak di rumah; anggap panduan, bukan label tetap.",
+                "Dompet dalam Moov Family mengandungi mata untuk kantin, pakaian seragam, acara atau hadiah; bukan dompet yuran. Profil perkembangan merumuskan kekuatan, tabiat belajar dan cadangan bantuan di rumah; anggap panduan, bukan label tetap.",
+                "Le portefeuille Moov Family contient des points pour la cantine, les uniformes, les événements ou les cadeaux ; ce n’est pas un portefeuille de frais. Le profil de progression est un guide, pas une étiquette fixe.",
+                "La cartera de Moov Family contiene puntos para cantina, uniformes, eventos o regalos; no es matrícula. El perfil de progreso es una guía, no una etiqueta fija.",
+            ),
+            [
+                L("Mở Ví để xem số dư, lịch sử giao dịch, quà tặng và trạng thái khoá nếu có.", "Open Wallet to see balance, transaction history, gifts, and any lock reason.", "打开钱包查看余额、交易记录、礼品和锁定原因。", "เปิดกระเป๋าเพื่อดูยอด ประวัติ ของขวัญ และเหตุผลล็อกหากมี", "Buka Dompet untuk melihat saldo, riwayat, hadiah, dan alasan terkunci bila ada.", "Buka Dompet untuk melihat baki, sejarah, hadiah dan sebab dikunci jika ada.", "Ouvrez le portefeuille pour voir solde, historique, cadeaux et motif de blocage.", "Abra Cartera para ver saldo, historial, regalos y motivo de bloqueo."),
+                L("Mở biên lai để xem chi tiết và tải PDF; hoá đơn công ty dùng khi trung tâm xuất hoá đơn.", "Open a receipt for details and PDF; use the company invoice when the centre issues one.", "打开收据查看详情并下载 PDF；中心开票时使用公司发票。", "เปิดใบเสร็จเพื่อดูรายละเอียดและดาวน์โหลด PDF ใช้ใบแจ้งบริษัทเมื่อศูนย์ออกให้", "Buka struk untuk detail dan PDF; gunakan faktur perusahaan saat pusat menerbitkannya.", "Buka resit untuk butiran dan PDF; guna invois syarikat apabila pusat mengeluarkannya.", "Ouvrez un reçu pour le détail et le PDF ; utilisez la facture société si le centre en émet une.", "Abra un recibo para ver detalle y PDF; use la factura de empresa cuando el centro la emita."),
+                L("Mở Hồ sơ phát triển để đọc gợi ý và trao đổi với giáo viên nếu cần.", "Open Growth Profile to read suggestions and discuss them with the teacher if needed.", "打开成长档案阅读建议，必要时与老师沟通。", "เปิดโปรไฟล์การพัฒนาเพื่ออ่านคำแนะนำและพูดคุยกับครูหากจำเป็น", "Buka Profil Perkembangan untuk membaca saran dan berdiskusi dengan guru bila perlu.", "Buka Profil Perkembangan untuk membaca cadangan dan berbincang dengan guru jika perlu.", "Ouvrez le profil pour lire les suggestions et en parler avec l’enseignant.", "Abra el perfil para leer sugerencias y comentarlas con el profesor."),
+            ],
+            [
+                L("Đừng dùng ví điểm để đóng học phí; học phí nằm ở mục Học phí.", "Do not use the points wallet to pay tuition; tuition is under Payments.", "不要用积分钱包缴学费，学费在“学费”页面。", "อย่าใช้กระเป๋าแต้มจ่ายค่าเรียน ค่าเรียนอยู่ในเมนูค่าเรียน", "Jangan pakai dompet poin untuk SPP; biaya ada di menu Biaya.", "Jangan guna dompet mata untuk yuran; yuran ada di menu Yuran.", "N’utilisez pas le portefeuille pour les frais ; ils sont dans Paiements.", "No use la cartera para matrícula; está en Pagos."),
+                L("Đừng coi hồ sơ phát triển là chẩn đoán hay kết luận cố định về con.", "Do not treat a growth profile as a diagnosis or a fixed conclusion about your child.", "不要把成长档案当作诊断或对孩子的固定结论。", "อย่าถือโปรไฟล์การพัฒนาเป็นการวินิจฉัยหรือข้อสรุปตายตัวเกี่ยวกับบุตร", "Jangan anggap profil perkembangan sebagai diagnosis atau kesimpulan tetap tentang anak.", "Jangan anggap profil perkembangan sebagai diagnosis atau kesimpulan tetap tentang anak.", "Ne prenez pas le profil pour un diagnostic ou une conclusion définitive.", "No tome el perfil como diagnóstico o conclusión definitiva."),
+            ],
+            { durationSec: 330 },
+        )],
+    ),
+
+    "parent-privacy-data-deletion": chapter(
+        "parent-privacy-data-deletion",
+        L(
+            "Quyền riêng tư và dữ liệu gia đình",
+            "Family privacy and data",
+            "家庭隐私与数据",
+            "ความเป็นส่วนตัวและข้อมูลครอบครัว",
+            "Privasi dan data keluarga",
+            "Privasi dan data keluarga",
+            "Confidentialité et données familiales",
+            "Privacidad y datos familiares",
+        ),
+        [lesson(
+            "parent-privacy-data-deletion",
+            L(
+                "Đổi hồ sơ, mật khẩu, đồng ý marketing và yêu cầu xoá dữ liệu",
+                "Edit profile, password, marketing consent, and request data deletion",
+                "修改档案、密码、营销同意与申请删除数据",
+                "แก้โปรไฟล์ รหัสผ่าน ความยินยอมการตลาด และขอลบข้อมูล",
+                "Mengubah profil, kata sandi, persetujuan pemasaran, dan meminta penghapusan data",
+                "Mengubah profil, kata laluan, persetujuan pemasaran dan meminta pemadaman data",
+                "Modifier profil, mot de passe, consentement marketing et demander la suppression",
+                "Editar perfil, contraseña, consentimiento de marketing y solicitar borrado",
+            ),
+            "https://family.moovpark.com/?screen=more",
+            L("Mở mục khác", "Open More", "打开更多", "เปิดเพิ่มเติม", "Buka Lainnya", "Buka Lainnya", "Ouvrir Plus", "Abrir Más"),
+            L(
+                "Mục Khác chứa hồ sơ phụ huynh, đổi mật khẩu, quyền riêng tư, đồng ý nhận marketing và yêu cầu xoá dữ liệu. Yêu cầu xoá dữ liệu là quyền của phụ huynh nhưng không hoàn tác; hãy đọc kỹ phạm vi trước khi gửi và liên hệ trung tâm nếu còn công nợ hoặc hồ sơ đang học.",
+                "More contains the parent profile, password change, privacy, marketing consent, and data deletion requests. Deletion is a parent right but irreversible; read the scope before submitting and contact the centre if there are open charges or active records.",
+                "“更多”包含家长档案、修改密码、隐私、营销同意和数据删除申请。删除是家长权利但不可撤销；提交前阅读范围，如有未清费用或在读档案先联系中心。",
+                "เมนูเพิ่มเติมมีโปรไฟล์ผู้ปกครอง เปลี่ยนรหัสผ่าน ความเป็นส่วนตัว ความยินยอมการตลาด และคำขอลบข้อมูล การลบเป็นสิทธิ์แต่ย้อนกลับไม่ได้ อ่านขอบเขตก่อนส่งและติดต่อศูนย์หากมีค้างชำระหรือข้อมูลกำลังเรียน",
+                "Menu Lainnya berisi profil orang tua, ganti kata sandi, privasi, persetujuan pemasaran, dan permintaan hapus data. Penghapusan adalah hak orang tua tetapi tidak dapat dibatalkan; baca cakupannya dan hubungi pusat jika ada tagihan atau data aktif.",
+                "Menu Lainnya mengandungi profil ibu bapa, tukar kata laluan, privasi, persetujuan pemasaran dan permintaan padam data. Pemadaman ialah hak ibu bapa tetapi tidak boleh dibatalkan; baca skop dan hubungi pusat jika ada hutang atau rekod aktif.",
+                "Plus contient le profil, le mot de passe, la confidentialité, le consentement marketing et la suppression. La suppression est un droit mais irréversible ; lisez le périmètre et contactez le centre en cas de solde ou de dossier actif.",
+                "Más contiene perfil, contraseña, privacidad, consentimiento de marketing y borrado. El borrado es un derecho pero irreversible; lea el alcance y contacte al centro si hay cargos o expedientes activos.",
+            ),
+            [
+                L("Sửa hồ sơ phụ huynh và thông tin liên hệ để trung tâm gọi đúng số.", "Update the parent profile and contact details so the centre reaches the right number.", "更新家长档案和联系方式，让中心联系到正确号码。", "อัปเดตโปรไฟล์ผู้ปกครองและช่องทางติดต่อให้ศูนย์โทรถูก номер", "Perbarui profil orang tua dan kontak agar pusat menghubungi nomor yang benar.", "Kemas kini profil ibu bapa dan hubungan supaya pusat menghubungi nombor betul.", "Mettez à jour le profil et les coordonnées pour être joint correctement.", "Actualice perfil y contacto para que el centro llame al número correcto."),
+                L("Đổi mật khẩu khi dùng thiết bị chung hoặc nghi ngờ lộ tài khoản.", "Change the password on shared devices or if the account may be compromised.", "共用设备或怀疑账号泄露时修改密码。", "เปลี่ยนรหัสผ่านเมื่อใช้เครื่องร่วมหรือสงสัยว่าบัญชีรั่ว", "Ganti kata sandi di perangkat bersama atau bila akun dicurigai bocor.", "Tukar kata laluan pada peranti kongsi atau jika akaun disyaki terjejas.", "Changez le mot de passe sur un appareil partagé ou en cas de doute.", "Cambie la contraseña en dispositivos compartidos o si sospecha compromiso."),
+                L("Kiểm đồng ý marketing trước khi tắt; tắt không ảnh hưởng thông báo học vụ bắt buộc.", "Review marketing consent before opting out; opting out does not affect required academic notices.", "关闭前了解营销同意；关闭不影响必要的教务通知。", "ตรวจความยินยอมการตลาดก่อนปิด การปิดไม่กระทบประกาศวิชาการที่จำเป็น", "Tinjau persetujuan pemasaran sebelum keluar; keluar tidak memengaruhi pemberitahuan akademik wajib.", "Semak persetujuan pemasaran sebelum keluar; keluar tidak menjejaskan notis akademik wajib.", "Vérifiez le consentement avant de refuser ; cela ne touche pas les avis académiques obligatoires.", "Revise el consentimiento antes de rechazar; no afecta avisos académicos obligatorios."),
+            ],
+            [
+                L("Đừng gửi yêu cầu xoá dữ liệu khi còn đang học hoặc còn công nợ mà chưa hỏi trung tâm.", "Do not submit deletion while enrolled or owing money without asking the centre first.", "仍在读或欠费时，未咨询中心不要提交删除。", "อย่าส่งคำขอลบขณะยังเรียนหรือค้างชำระโดยไม่ถามศูนย์ก่อน", "Jangan ajukan penghapusan saat masih aktif atau menunggak tanpa bertanya ke pusat.", "Jangan hantar permintaan padam semasa masih aktif atau berhutang tanpa bertanya pusat.", "Ne demandez pas la suppression en cours d’inscription ou avec un solde sans consulter le centre.", "No solicite el borrado estando activo o con deuda sin consultar al centro."),
+                L("Đừng chia sẻ mật khẩu hoặc mã đăng nhập cho người khác dùng chung tài khoản.", "Do not share passwords or login codes for others to use the account.", "不要把密码或登录码给别人共用账号。", "อย่าแชร์รหัสผ่านหรือรหัสเข้าสู่ระบบให้ผู้อื่นใช้บัญชีร่วม", "Jangan bagikan kata sandi atau kode masuk agar orang lain memakai akun.", "Jangan kongsi kata laluan atau kod log masuk untuk orang lain guna akaun.", "Ne partagez pas mots de passe ou codes de connexion.", "No comparta contraseñas ni códigos de acceso."),
+            ],
+            { durationSec: 300 },
+        )],
+    ),
+};
+
+// ───────────────────────────── TEACHER (Moov Teacher) ─────────────────────────────
+
+export const teacherChapters = {
+    "teacher-wallet-points-coaching": chapter(
+        "teacher-wallet-points-coaching",
+        L(
+            "Ví điểm, thưởng điểm và coaching",
+            "Points wallet, student rewards, and coaching",
+            "积分钱包、学员奖励与辅导",
+            "กระเป๋าแต้ม รางวัลผู้เรียน และโค้ชชิ่ง",
+            "Dompet poin, hadiah siswa, dan coaching",
+            "Dompet mata, ganjaran pelajar dan coaching",
+            "Portefeuille, récompenses élèves et accompagnement",
+            "Cartera, recompensas y acompañamiento",
+        ),
+        [lesson(
+            "teacher-wallet-points-coaching",
+            L(
+                "Đọc ví điểm, thưởng điểm cho học viên và dùng không gian coaching",
+                "Read the points wallet, reward students, and use the coaching workspace",
+                "查看积分钱包、奖励学员并使用辅导空间",
+                "อ่านกระเป๋าแต้ม ให้รางวัลผู้เรียน และใช้พื้นที่โค้ชชิ่ง",
+                "Membaca dompet poin, memberi hadiah siswa, dan memakai ruang coaching",
+                "Membaca dompet mata, memberi ganjaran pelajar dan menggunakan ruang coaching",
+                "Lire le portefeuille, récompenser les élèves et utiliser l’espace d’accompagnement",
+                "Leer la cartera, recompensar alumnos y usar el espacio de acompañamiento",
+            ),
+            "/wallet",
+            L("Mở ví điểm", "Open points wallet", "打开积分钱包", "เปิดกระเป๋าแต้ม", "Buka dompet poin", "Buka dompet mata", "Ouvrir le portefeuille", "Abrir cartera"),
+            L(
+                "Ví ở /wallet là ví điểm của giáo viên: số dư đã nạp, điểm thưởng, hạn dùng, lịch sử và biên lai. Đây không phải ví lương; lương nằm ở Phiếu lương. Màn Thưởng điểm cho phép bạn tặng điểm cho học viên mình dạy trong hạn mức tháng của trung tâm, điểm sẽ vào ví phụ huynh kèm lý do.",
+                "The wallet at /wallet is the teacher’s points wallet: paid balance, bonus points, expiry, history, and receipts. It is not a salary wallet; salary lives in Payslip. Reward Points lets you give points to students you teach within the centre’s monthly allowance; points land in the parent wallet with a reason.",
+                "「/wallet」是教师积分钱包：已充值余额、奖励积分、有效期、历史和小票。它不是工资钱包；工资在工资单。奖励积分可在中心月度额度内给所教学员发积分，积分连同原因进入家长钱包。",
+                "กระเป๋าที่ /wallet คือกระเป๋าแต้มของครู: ยอดที่ชำระแล้ว แต้มโบนัส วันหมดอายุ ประวัติ และใบเสร็จ ไม่ใช่กระเป๋าเงินเดือน เงินเดือนอยู่ในสลิป หน้าให้รางวัลช่วยให้คุณให้แต้มกับผู้เรียนที่สอนภายในวงเงินเดือนของศูนย์ แต้มจะเข้าสู่กระเป๋าผู้ปกครองพร้อมเหตุผล",
+                "Dompet di /wallet adalah dompet poin guru: saldo berbayar, poin bonus, masa berlaku, riwayat, dan struk. Ini bukan dompet gaji; gaji ada di Slip Gaji. Poin Hadiah memungkinkan Anda memberi poin kepada siswa yang Anda ajar dalam batas bulanan pusat; poin masuk ke dompet orang tua beserta alasan.",
+                "Dompet di /wallet ialah dompet mata guru: baki berbayar, mata bonus, tempoh luput, sejarah dan resit. Ia bukan dompet gaji; gaji ada di Slip Gaji. Mata Ganjaran membolehkan anda memberi mata kepada pelajar yang anda ajar dalam had bulanan pusat; mata masuk ke dompet ibu bapa bersama sebab.",
+                "Le portefeuille sur /wallet est celui de l’enseignant : solde payé, points bonus, expiration, historique et reçus. Ce n’est pas un portefeuille de salaire ; le salaire est dans la fiche de paie. Les points de récompense permettent d’en donner aux élèves suivis dans la limite mensuelle du centre ; ils arrivent dans le portefeuille du parent avec un motif.",
+                "La cartera en /wallet es la cartera de puntos del profesor: saldo pagado, puntos bonus, caducidad, historial y recibos. No es una cartera de salario; el salario está en la nómina. Puntos de recompensa permite dar puntos a alumnos que enseña dentro del límite mensual del centro; los puntos llegan a la cartera del padre con un motivo.",
+            ),
+            [
+                L("Mở Ví để kiểm số dư đã nạp, điểm thưởng, hạn dùng và từng biên lai.", "Open Wallet to check paid balance, bonus points, expiry, and each receipt.", "打开钱包核对已充值余额、奖励积分、有效期和每张小票。", "เปิดกระเป๋าเพื่อตรวจยอดที่ชำระ แต้มโบนัส วันหมดอายุ และใบเสร็จแต่ละใบ", "Buka Dompet untuk memeriksa saldo berbayar, poin bonus, masa berlaku, dan setiap struk.", "Buka Dompet untuk menyemak baki berbayar, mata bonus, tempoh luput dan setiap resit.", "Ouvrez le portefeuille pour vérifier solde payé, points bonus, expiration et reçus.", "Abra Cartera para revisar saldo pagado, puntos bonus, caducidad y recibos."),
+                L("Mở Thưởng điểm, chọn đúng học viên mình dạy, nhập số điểm trong hạn mức và ghi lý do rõ ràng.", "Open Reward Points, choose a student you teach, enter points within the allowance, and write a clear reason.", "打开奖励积分，选择自己教的学生，在额度内输入积分并写清原因。", "เปิดให้รางวัล เลือกผู้เรียนที่สอน กรอกแต้มในวงเงิน และระบุเหตุผลให้ชัด", "Buka Poin Hadiah, pilih siswa yang Anda ajar, masukkan poin dalam batas, dan tulis alasan jelas.", "Buka Mata Ganjaran, pilih pelajar yang anda ajar, masukkan mata dalam had dan tulis sebab yang jelas.", "Ouvrez les points de récompense, choisissez un élève suivi, saisissez les points dans la limite et indiquez un motif clair.", "Abra Puntos de recompensa, elija un alumno al que enseña, introduzca puntos dentro del límite y escriba un motivo claro."),
+                L("Dùng Coaching và Hồ sơ phát triển để ghi mục tiêu, quan sát lớp và chuẩn bị phản hồi.", "Use Coaching and Growth Profile to record goals, class observations, and prepare feedback.", "用辅导和成长档案记录目标、课堂观察并准备反馈。", "ใช้ Coaching และโปรไฟล์การพัฒนาเพื่อบันทึกเป้าหมาย สังเกตคลาส และเตรียมข้อเสนอแนะ", "Gunakan Coaching dan Profil Perkembangan untuk mencatat tujuan, observasi kelas, dan menyiapkan umpan balik.", "Gunakan Coaching dan Profil Perkembangan untuk merekod matlamat, pemerhatian kelas dan menyediakan maklum balas.", "Utilisez Coaching et le profil pour noter objectifs, observations et préparer les retours.", "Use Coaching y el perfil para registrar objetivos, observaciones y preparar comentarios."),
+            ],
+            [
+                L("Đừng coi số dư trong ví điểm là lương hoặc dùng ví để đòi khoản không có chứng từ.", "Do not treat the points balance as salary or use the wallet to claim undocumented amounts.", "不要把积分余额当工资，也不要用钱包索要无凭证款项。", "อย่าถือยอดแต้มเป็นเงินเดือนหรือใช้กระเป๋าเรียกร้องยอดที่ไม่มีเอกสาร", "Jangan anggap saldo poin sebagai gaji atau memakai dompet untuk menuntut jumlah tanpa bukti.", "Jangan anggap baki mata sebagai gaji atau guna dompet menuntut jumlah tanpa bukti.", "Ne prenez pas le solde de points pour un salaire et ne réclamez pas de montants sans justificatif.", "No tome el saldo de puntos como salario ni reclame importes sin justificante."),
+                L("Đừng thưởng điểm ngoài hạn mức tháng hoặc cho học viên mình không dạy.", "Do not reward beyond the monthly allowance or to students you do not teach.", "不要超出月度额度或给非自己任教的学员奖励积分。", "อย่าให้แต้มเกินวงเงินเดือนหรือให้ผู้เรียนที่ไม่ได้สอน", "Jangan memberi poin melebihi batas bulanan atau kepada siswa yang tidak Anda ajar.", "Jangan beri mata melebihi had bulanan atau kepada pelajar yang tidak anda ajar.", "Ne dépassez pas la limite mensuelle et ne récompensez pas des élèves que vous ne suivez pas.", "No recompense por encima del límite ni a alumnos que no enseña."),
+            ],
+            { durationSec: 330 },
+        )],
+    ),
+
+    "teacher-settings-privacy-security": chapter(
+        "teacher-settings-privacy-security",
+        L(
+            "Cài đặt, quyền riêng tư và an toàn",
+            "Settings, privacy, and security",
+            "设置、隐私与安全",
+            "การตั้งค่า ความเป็นส่วนตัว และความปลอดภัย",
+            "Pengaturan, privasi, dan keamanan",
+            "Tetapan, privasi dan keselamatan",
+            "Paramètres, confidentialité et sécurité",
+            "Ajustes, privacidad y seguridad",
+        ),
+        [lesson(
+            "teacher-settings-privacy-security",
+            L(
+                "Sửa hồ sơ, cài đặt thông báo và bảo vệ tài khoản",
+                "Edit your profile, notification settings, and protect the account",
+                "修改档案、通知设置并保护账号",
+                "แก้โปรไฟล์ ตั้งค่าการแจ้งเตือน และปกป้องบัญชี",
+                "Mengubah profil, pengaturan notifikasi, dan melindungi akun",
+                "Mengubah profil, tetapan notifikasi dan melindungi akaun",
+                "Modifier le profil, les notifications et protéger le compte",
+                "Editar perfil, notificaciones y proteger la cuenta",
+            ),
+            "/settings",
+            L("Mở cài đặt", "Open settings", "打开设置", "เปิดการตั้งค่า", "Buka pengaturan", "Buka tetapan", "Ouvrir les paramètres", "Abrir ajustes"),
+            L(
+                "Giáo viên có thể sửa hồ sơ, ảnh, chữ ký, ngôn ngữ và lựa chọn thông báo. Quyền riêng tư kiểm soát ai thấy hồ sơ; đổi mật khẩu và đăng xuất thiết bị là việc bắt buộc khi dùng máy chung. Đánh giá của phụ huynh hiển thị trong mục Đánh giá để giáo viên phản hồi đúng cách.",
+                "Teachers can edit profile, photo, signature, language, and notification preferences. Privacy controls who can see the profile; changing the password and signing out devices is mandatory on shared computers. Parent reviews appear under Reviews so teachers can respond appropriately.",
+                "教师可以修改档案、照片、签名、语言和通知偏好。隐私控制谁能看到档案；使用共用电脑时必须改密码并退出设备。家长评价显示在评价页，教师可正确回应。",
+                "ครูแก้โปรไฟล์ รูป ลายเซ็น ภาษา และการแจ้งเตือนได้ ความเป็นส่วนตัวควบคุมว่าใครเห็นโปรไฟล์ ต้องเปลี่ยนรหัสและออกจากอุปกรณ์เมื่อใช้เครื่องร่วม รีวิวผู้ปกครองอยู่ในหน้ารีวิวเพื่อให้ตอบได้เหมาะสม",
+                "Guru dapat mengubah profil, foto, tanda tangan, bahasa, dan preferensi notifikasi. Privasi mengatur siapa melihat profil; ganti kata sandi dan keluar perangkat wajib di komputer bersama. Ulasan orang tua tampil di Ulasan agar guru menanggapi dengan tepat.",
+                "Guru boleh mengubah profil, foto, tandatangan, bahasa dan pilihan notifikasi. Privasi mengawal siapa melihat profil; tukar kata laluan dan keluar peranti wajib di komputer kongsi. Ulasan ibu bapa dipaparkan di Ulasan.",
+                "L’enseignant modifie profil, photo, signature, langue et notifications. La confidentialité contrôle la visibilité ; changez le mot de passe et déconnectez les appareils partagés. Les avis parents sont dans Avis.",
+                "El profesor edita perfil, foto, firma, idioma y notificaciones. La privacidad controla la visibilidad; cambie la contraseña y cierre sesión en equipos compartidos. Las reseñas están en Reseñas.",
+            ),
+            [
+                L("Cập nhật ảnh và chữ ký trước khi gửi báo cáo hoặc phản hồi phụ huynh.", "Update photo and signature before sending reports or parent feedback.", "发送报告或家长反馈前更新照片和签名。", "อัปเดตรูปและลายเซ็นก่อนส่งรายงานหรือตอบผู้ปกครอง", "Perbarui foto dan tanda tangan sebelum mengirim laporan atau umpan balik.", "Kemas kini foto dan tandatangan sebelum menghantar laporan atau maklum balas.", "Mettez à jour photo et signature avant d’envoyer rapports ou retours.", "Actualice foto y firma antes de enviar informes o comentarios."),
+                L("Kiểm lại ngôn ngữ hiển thị để thông báo và nút bấm đúng ngôn ngữ mình đọc.", "Check the display language so notices and buttons match what you read.", "检查显示语言，让通知和按钮符合你的阅读语言。", "ตรวจภาษาที่แสดงเพื่อให้ประกาศและปุ่มตรงกับภาษาที่อ่าน", "Periksa bahasa tampilan agar pemberitahuan dan tombol sesuai.", "Semak bahasa paparan supaya notis dan butang sesuai.", "Vérifiez la langue d’affichage des notifications et boutons.", "Revise el idioma para que avisos y botones coincidan."),
+                L("Trả lời đánh giá bằng dữ kiện lớp học, không tranh luận công khai với phụ huynh.", "Respond to reviews with class facts, not a public argument with the parent.", "用课堂事实回应评价，不要与家长公开争论。", "ตอบรีวิวด้วยข้อเท็จจริงในคลาส ไม่โต้แย้งผู้ปกครองต่อสาธารณะ", "Tanggapi ulasan dengan fakta kelas, bukan berdebat terbuka dengan orang tua.", "Balas ulasan dengan fakta kelas, bukan berbahas terbuka dengan ibu bapa.", "Répondez aux avis avec des faits, sans débat public avec le parent.", "Responda a reseñas con hechos, sin discutir en público."),
+            ],
+            [
+                L("Đừng dùng máy chung mà không đăng xuất; tài khoản giữ dữ liệu lớp và lương.", "Do not leave a shared computer without signing out; the account holds class and payroll data.", "共用电脑不要不退出；账号含班级和工资数据。", "อย่าใช้เครื่องร่วมโดยไม่ออกจากระบบ บัญชีมีข้อมูลคลาสและเงินเดือน", "Jangan tinggalkan komputer bersama tanpa keluar; akun memuat data kelas dan gaji.", "Jangan tinggalkan komputer kongsi tanpa log keluar; akaun menyimpan data kelas dan gaji.", "Ne laissez pas un poste partagé connecté ; le compte contient classes et paie.", "No deje un equipo compartido sin cerrar sesión; contiene clases y nómina."),
+                L("Đừng đổi thông tin ngân hàng hoặc lương trong hồ sơ cá nhân; gửi yêu cầu cho HR/kế toán.", "Do not change bank or salary details in your profile; send a request to HR or accounting.", "不要在个人档案改银行或工资信息，应向 HR/会计申请。", "อย่าแก้ข้อมูลธนาคารหรือเงินเดือนในโปรไฟล์ ให้ส่งคำขอถึง HR/บัญชี", "Jangan ubah data bank atau gaji di profil; kirim permintaan ke HR/akuntansi.", "Jangan ubah data bank atau gaji dalam profil; hantar permintaan kepada HR/akauntan.", "Ne modifiez pas vos coordonnées bancaires ou salaire ; contactez RH/comptabilité.", "No cambie datos bancarios o salario; solicite a RR. HH. o contabilidad."),
+            ],
+            { durationSec: 300 },
+        )],
+    ),
+};
+
+// ───────────────────────────── CASHIER (khoá mới) ─────────────────────────────
+
+const cashierTitle = L(
+    "Thu ngân quầy điểm",
+    "Points cashier",
+    "积分收银员",
+    "แคชเชียร์แต้ม",
+    "Kasir poin",
+    "Juruwang mata",
+    "Caissier de points",
+    "Cajero de puntos",
+);
+const cashierSummary = L(
+    "Nhận diện khách, trừ điểm, in biên lai và đóng ca đúng quy trình.",
+    "Identify customers, redeem points, print receipts, and close shifts correctly.",
+    "识别客户、扣分、打印小票并正确交班。",
+    "ระบุลูกค้า ใช้แต้ม พิมพ์ใบเสร็จ และปิดกะอย่างถูกต้อง",
+    "Kenali pelanggan, potong poin, cetak struk, dan tutup shift dengan benar.",
+    "Kenal pelanggan, potong mata, cetak resit dan tutup syif dengan betul.",
+    "Identifier les clients, débiter les points, imprimer les reçus et clôturer les services.",
+    "Identificar clientes, canjear puntos, imprimir recibos y cerrar turnos.",
+);
+const cashierDescription = L(
+    "Khoá dành riêng cho vai trò CASHIER: chỉ dùng quầy ví điểm, không nạp điểm, không sửa ví và không vào các màn quản trị khác.",
+    "Course for the CASHIER role: use the points POS only; no top-up, no wallet edits, and no other admin screens.",
+    "专为 CASHIER 角色：仅使用积分收银台，不充值、不修改钱包，也不进入其他管理页面。",
+    "คอร์สสำหรับบทบาท CASHIER: ใช้เฉพาะ POS แต้ม ไม่เติมแต้ม ไม่แก้กระเป๋า และไม่เข้าหน้าจัดการอื่น",
+    "Kursus khusus peran CASHIER: hanya POS poin; tanpa isi ulang, tanpa edit dompet, dan tanpa layar admin lain.",
+    "Kursus khas peranan CASHIER: hanya POS mata; tiada tambah nilai, tiada sunting dompet dan tiada skrin admin lain.",
+    "Cours réservé au rôle CASHIER : caisse de points uniquement, sans recharge ni modification de portefeuille.",
+    "Curso para el rol CASHIER: solo caja de puntos, sin recargas ni edición de carteras.",
+);
+
+export const cashierCourse = {
+    role: "CASHIER",
+    slug: "moovpark-for-cashier",
+    coverImageUrl: "https://storage.googleapis.com/moovpark-media/web/academy-banners/accounting-finance.webp",
+    accessMode: "ROLE_LOCKED",
+    level: "BEGINNER",
+    sortOrder: 105,
+    title: cashierTitle,
+    summary: cashierSummary,
+    description: cashierDescription,
+    chapters: [
+        chapter(
+            "cashier-pos-daily-flow",
+            L(
+                "Quầy điểm: nhận diện, trừ điểm, biên lai",
+                "Points POS: identify, redeem, receipt",
+                "积分收银：识别、扣分、小票",
+                "POS แต้ม: ระบุ ใช้แต้ม ใบเสร็จ",
+                "POS poin: kenali, potong poin, struk",
+                "POS mata: kenal, potong mata, resit",
+                "Caisse : identifier, débiter, reçu",
+                "Caja: identificar, canjear, recibo",
+            ),
+            [lesson(
+                "cashier-pos-daily-flow",
+                L(
+                    "Một giao dịch chuẩn tại quầy điểm",
+                    "A standard points POS transaction",
+                    "积分收银台的标准交易",
+                    "ธุรกรรมมาตรฐานที่ POS แต้ม",
+                    "Transaksi standar di POS poin",
+                    "Transaksi standard di POS mata",
+                    "Une transaction standard à la caisse",
+                    "Una transacción estándar en caja",
+                ),
+                "/admin/points/pos",
+                L("Mở quầy điểm", "Open points POS", "打开积分收银台", "เปิด POS แต้ม", "Buka POS poin", "Buka POS mata", "Ouvrir la caisse", "Abrir caja"),
+                L(
+                    "Thu ngân chỉ thao tác trên quầy ví điểm. Mỗi giao dịch gồm bốn bước: nhận diện khách, kiểm số dư, xác nhận món và in biên lai. Chỉ giao dịch do chính mình tạo trong ca mới được huỷ.",
+                    "Cashiers work only in the points POS. Every transaction has four steps: identify the customer, check the balance, confirm the items, and print the receipt. Only a transaction created by you during your shift can be cancelled.",
+                    "收银员只在积分收银台操作。每笔交易四步：识别客户、核对余额、确认商品、打印小票。只能取消自己在本班次创建的交易。",
+                    "แคชเชียร์ทำงานเฉพาะ POS แต้ม ทุกธุรกรรมมีสี่ขั้น: ระบุลูกค้า ตรวจยอด ยืนยันรายการ และพิมพ์ใบเสร็จ ยกเลิกได้เฉพาะธุรกรรมที่ตนสร้างในกะ",
+                    "Kasir hanya bekerja di POS poin. Setiap transaksi punya empat langkah: kenali pelanggan, cek saldo, konfirmasi item, dan cetak struk. Hanya transaksi yang Anda buat dalam shift ini yang dapat dibatalkan.",
+                    "Juruwang hanya bekerja di POS mata. Setiap transaksi ada empat langkah: kenal pelanggan, semak baki, sahkan item dan cetak resit. Hanya transaksi yang anda cipta dalam syif ini boleh dibatalkan.",
+                    "Le caissier travaille uniquement à la caisse de points. Quatre étapes : identifier, vérifier le solde, confirmer les articles, imprimer le reçu. Seules vos transactions du service peuvent être annulées.",
+                    "El cajero trabaja solo en la caja de puntos. Cuatro pasos: identificar, verificar saldo, confirmar artículos e imprimir recibo. Solo puede anular sus transacciones del turno.",
+                ),
+                [
+                    L("Quét thẻ hoặc nhập mã; đọc tên và số dư trước khi trừ.", "Scan the card or enter the code; read the name and balance before redeeming.", "扫描卡或输入代码，扣分前读姓名和余额。", "สแกนบัตรหรือกรอกรหัส อ่านชื่อและยอดก่อนใช้แต้ม", "Pindai kartu atau masukkan kode; baca nama dan saldo sebelum memotong.", "Imbas kad atau masukkan kod; baca nama dan baki sebelum potong.", "Scannez la carte ou saisissez le code ; lisez nom et solde avant de débiter.", "Escanee la tarjeta o introduzca el código; lea nombre y saldo antes de canjear."),
+                    L("Chọn món, kiểm tổng tiền và xác nhận; không tự sửa giá.", "Select items, check the total, and confirm; never edit a price.", "选择商品、核对总额并确认；不要自行改价。", "เลือกสินค้า ตรวจยอดรวม และยืนยัน ห้ามแก้ราคาเอง", "Pilih item, cek total, dan konfirmasi; jangan ubah harga.", "Pilih item, semak jumlah dan sahkan; jangan ubah harga.", "Sélectionnez les articles, vérifiez le total et confirmez ; ne modifiez pas les prix.", "Seleccione artículos, verifique el total y confirme; no edite precios."),
+                    L("In hoặc gửi biên lai, rồi kiểm giao dịch xuất hiện trong lịch sử ca.", "Print or send the receipt, then confirm the transaction appears in shift history.", "打印或发送小票，并确认交易出现在班次历史。", "พิมพ์หรือส่งใบเสร็จ แล้วตรวจว่าธุรกรรมปรากฏในประวัติกะ", "Cetak atau kirim struk, lalu pastikan transaksi muncul di riwayat shift.", "Cetak atau hantar resit, kemudian pastikan transaksi muncul dalam sejarah syif.", "Imprimez ou envoyez le reçu, puis vérifiez la transaction dans l’historique.", "Imprima o envíe el recibo y confirme la transacción en el historial."),
+                ],
+                [
+                    L("Đừng nạp điểm, sửa số dư hoặc mở ví khách ở màn khác.", "Do not top up points, edit balances, or open customer wallets elsewhere.", "不要充值、改余额或在其他页面打开客户钱包。", "อย่าเติมแต้ม แก้ยอด หรือเปิดกระเป๋าลูกค้าที่หน้าอื่น", "Jangan isi poin, ubah saldo, atau membuka dompet pelanggan di layar lain.", "Jangan tambah mata, ubah baki atau membuka dompet pelanggan di skrin lain.", "N’ajoutez pas de points, ne modifiez pas les soldes et n’ouvrez pas d’autres portefeuilles.", "No recargue puntos, edite saldos ni abra carteras en otras pantallas."),
+                    L("Đừng huỷ giao dịch của người khác hoặc ngoài ca của mình.", "Do not cancel another person’s transaction or one outside your shift.", "不要取消他人或非本班次的交易。", "อย่ายกเลิกธุรกรรมของผู้อื่นหรือนอกกะของตน", "Jangan batalkan transaksi orang lain atau di luar shift Anda.", "Jangan batalkan transaksi orang lain atau luar syif anda.", "N’annulez pas la transaction d’un autre ou hors de votre service.", "No anule transacciones ajenas o fuera de su turno."),
+                ],
+                { durationSec: 300 },
+            )],
+        ),
+        chapter(
+            "cashier-shift-and-security",
+            L(
+                "Đóng ca, đối soát và bàn giao",
+                "Shift close, reconciliation, and handover",
+                "交班、对账与交接",
+                "ปิดกะ กระทบยอด และส่งมอบ",
+                "Tutup shift, rekonsiliasi, dan serah terima",
+                "Tutup syif, rekonsiliasi dan serah tugas",
+                "Clôture, rapprochement et passation",
+                "Cierre, conciliación y relevo",
+            ),
+            [lesson(
+                "cashier-shift-and-security",
+                L(
+                    "Đối chiếu tiền mặt, biên lai và bảo mật quầy",
+                    "Reconcile cash, receipts, and desk security",
+                    "核对现金、小票与柜台安全",
+                    "กระทบยอดเงินสด ใบเสร็จ และความปลอดภัยเคาน์เตอร์",
+                    "Rekonsiliasi kas, struk, dan keamanan meja",
+                    "Rekonsiliasi tunai, resit dan keselamatan kaunter",
+                    "Rapprocher caisse, reçus et sécurité",
+                    "Conciliar efectivo, recibos y seguridad",
+                ),
+                "/admin/transactions?tab=shift",
+                L("Mở ca thu", "Open shift", "打开班次", "เปิดกะ", "Buka shift", "Buka syif", "Ouvrir le service", "Abrir turno"),
+                L(
+                    "Cuối ca, thu ngân đối chiếu tổng thu, tiền mặt, biên lai và giao dịch huỷ. Mọi chênh lệch phải ghi chú và báo người phụ trách. Không mang dữ liệu khách ra ngoài hoặc dùng tài khoản của người khác.",
+                    "At shift end, reconcile total sales, cash, receipts, and cancelled transactions. Record every difference and report it to the supervisor. Never take customer data outside or use another person’s account.",
+                    "班末核对总销售、现金、小票和取消交易。所有差异都要记录并报告主管。不要把客户数据带出，也不要使用他人账号。",
+                    "ตอนสิ้นกะ กระทบยอดยอดขาย เงินสด ใบเสร็จ และธุรกรรมยกเลิก บันทึกทุกส่วนต่างและรายงานหัวหน้า ห้ามนำข้อมูลลูกค้าออกหรือใช้บัญชีผู้อื่น",
+                    "Di akhir shift, rekonsiliasi total penjualan, kas, struk, dan transaksi batal. Catat setiap selisih dan laporkan ke atasan. Jangan membawa data pelanggan keluar atau memakai akun orang lain.",
+                    "Pada akhir syif, rekonsiliasi jumlah jualan, tunai, resit dan transaksi batal. Catat setiap beza dan laporkan kepada penyelia. Jangan bawa data pelanggan keluar atau guna akaun orang lain.",
+                    "En fin de service, rapprochez ventes, caisse, reçus et annulations. Notez chaque écart et signalez-le. Ne sortez pas les données clients et n’utilisez pas un autre compte.",
+                    "Al cerrar, concilie ventas, efectivo, recibos y anulaciones. Registre diferencias y avise al supervisor. No saque datos de clientes ni use cuentas ajenas.",
+                ),
+                [
+                    L("Đếm tiền mặt, khớp với tổng ca và giữ biên lai huỷ riêng để giải trình.", "Count cash, match the shift total, and keep cancelled receipts for explanation.", "清点现金、与班次总额核对，并保留取消小票备查。", "นับเงินสด ให้ตรงยอดกะ และเก็บใบเสร็จยกเลิกเพื่อชี้แจง", "Hitung kas, cocokkan total shift, dan simpan struk batal untuk penjelasan.", "Kira tunai, padankan jumlah syif dan simpan resit batal untuk penjelasan.", "Comptez la caisse, rapprochez le total et conservez les reçus annulés.", "Cuente efectivo, cuadre el total y guarde recibos anulados."),
+                    L("Ghi chú giao dịch bất thường và bàn giao ca kế tiếp qua kênh chính thức.", "Note unusual transactions and hand over to the next shift through the official channel.", "记录异常交易，并通过正式渠道交接下一班。", "บันทึกธุรกรรมผิดปกติและส่งมอบกะถัดไปผ่านช่องทางทางการ", "Catat transaksi tidak biasa dan serah terima ke shift berikut lewat saluran resmi.", "Catat transaksi luar biasa dan serah tugas kepada syif seterusnya melalui saluran rasmi.", "Notez les transactions inhabituelles et transmettez par le canal officiel.", "Anote transacciones inusuales y entregue por el canal oficial."),
+                    L("Đăng xuất khỏi thiết bị quầy và không lưu mật khẩu trên máy dùng chung.", "Sign out of the POS device and never save passwords on a shared machine.", "退出收银设备，共用机器不要保存密码。", "ออกจากอุปกรณ์ POS และอย่าบันทึกรหัสบนเครื่องร่วม", "Keluar dari perangkat POS dan jangan simpan kata sandi di mesin bersama.", "Log keluar peranti POS dan jangan simpan kata laluan pada mesin kongsi.", "Déconnectez-vous du terminal et n’enregistrez pas de mot de passe.", "Cierre sesión en el POS y no guarde contraseñas."),
+                ],
+                [
+                    L("Đừng tự bù tiền hoặc sửa giao dịch để cân ca; báo người phụ trách.", "Do not add money or edit transactions to balance the shift; report it.", "不要自行补钱或改交易来平账，应上报负责人。", "อย่าเติมเงินหรือแก้ธุรกรรมเพื่อให้ยอดลงตัว ให้รายงานหัวหน้า", "Jangan menambah uang atau mengedit transaksi untuk menyeimbangkan shift; laporkan.", "Jangan tambah wang atau ubah transaksi untuk mengimbangi syif; laporkan.", "N’ajoutez pas d’argent et ne modifiez pas les transactions ; signalez l’écart.", "No agregue dinero ni edite transacciones; informe la diferencia."),
+                    L("Đừng chụp hoặc chia sẻ màn hình có thông tin khách cho người ngoài.", "Do not photograph or share screens containing customer information.", "不要拍照或把含客户信息的屏幕分享给外人。", "อย่าถ่ายภาพหรือแชร์หน้าจอที่มีข้อมูลลูกค้าให้ผู้อื่น", "Jangan memotret atau membagikan layar berisi data pelanggan.", "Jangan mengambil gambar atau berkongsi skrin berisi data pelanggan.", "Ne photographiez pas et ne partagez pas les écrans clients.", "No fotografíe ni comparta pantallas con datos de clientes."),
+                ],
+                { durationSec: 270 },
+            )],
+        ),
+    ],
+};

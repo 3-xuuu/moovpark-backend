@@ -1,11 +1,20 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ACADEMY_LANGS, applyAcademyTranslations } from "./academy-i18n.mjs";
 
 const LANGS = ACADEMY_LANGS;
-const CONTENT_DIR = join(import.meta.dirname, "content");
-const SEED_DIR = join(import.meta.dirname, "..", "postgresql");
+/**
+ * Cho phép pipeline v2 chạy trên thư mục nội dung/seed riêng mà không ghi đè
+ * seed production cũ. Mặc định vẫn là hành vi cũ.
+ */
+const CONTENT_DIR = process.env.ACADEMY_CONTENT_DIR
+    ? resolve(process.env.ACADEMY_CONTENT_DIR)
+    : join(import.meta.dirname, "content");
+const SEED_DIR = process.env.ACADEMY_SEED_DIR
+    ? resolve(process.env.ACADEMY_SEED_DIR)
+    : join(import.meta.dirname, "..", "postgresql");
+const SEED_PREFIX = process.env.ACADEMY_SEED_PREFIX ?? "seed_academy_";
 const QUIZ_TITLE = {
     vi: "Kiểm tra chương",
     en: "Chapter check",
@@ -345,6 +354,10 @@ function buildSql(course) {
             sqlJson(question.explanation),
         ]);
     }
+    const questionInsert = questionRows.length
+        ? `INSERT INTO ${prefix}_questions (module_order, sort_order, question, question_i18n, options_json, options_i18n, explanation, explanation_i18n) VALUES
+${rows(questionRows)};`
+        : `-- Course has no chapter quiz; keep the temp table empty for the verification query.`;
 
     return `BEGIN;
 
@@ -538,8 +551,7 @@ CREATE TEMP TABLE ${prefix}_questions (
     options_json TEXT NOT NULL, options_i18n TEXT NOT NULL,
     explanation TEXT, explanation_i18n TEXT NOT NULL
 ) ON COMMIT DROP;
-INSERT INTO ${prefix}_questions (module_order, sort_order, question, question_i18n, options_json, options_i18n, explanation, explanation_i18n) VALUES
-${rows(questionRows)};
+${questionInsert}
 
 CREATE TEMP TABLE ${prefix}_target_quizzes AS
 SELECT quiz.id AS quiz_id, module.sort_order AS module_order
@@ -713,11 +725,13 @@ async function emitRole(roleArg) {
     const role = roleArg.toLowerCase();
     const contentPath = join(CONTENT_DIR, `${role}.mjs`);
     const mod = await import(pathToFileURL(contentPath).href + `?t=${Date.now()}`);
-    const course = applyAcademyTranslations(mod.default, role);
+    const course = process.env.ACADEMY_SKIP_TRANSLATIONS === "1"
+        ? mod.default
+        : applyAcademyTranslations(mod.default, role);
     const sql = buildSql(course);
     mkdirSync(SEED_DIR, { recursive: true });
     const seedRole = role.replace(/-/g, "_");
-    const outPath = join(SEED_DIR, `seed_academy_${seedRole}_courses_quizzes.sql`);
+    const outPath = join(SEED_DIR, `${SEED_PREFIX}${seedRole}_courses_quizzes.sql`);
     writeFileSync(outPath, sql, "utf8");
     console.log(`emitted ${outPath}`);
 }

@@ -1,5 +1,44 @@
 # Academy content pipeline
 
+## Academy v2 (MoovOS 2026-12)
+
+Nội dung v2 nằm ở `content/v2/` và seed ở `../postgresql/academy-v2/`.
+Đây là bộ đang dùng để thay thế pipeline role cũ.
+
+```bash
+cd moovpark-backend
+node scripts/academy/v2/build-v2.mjs
+ACADEMY_CONTENT_DIR=scripts/academy/content/v2 \
+ACADEMY_SKIP_TRANSLATIONS=1 \
+ACADEMY_SEED_DIR=scripts/postgresql/academy-v2 \
+  node scripts/academy/emit-seed.mjs operations partner parent teacher \
+    reception academic sales accountant hr gate-scanner cashier
+node scripts/academy/v2/build-video-plan.mjs
+node scripts/academy/v2/build-new-video-scripts.mjs
+node scripts/academy/v2/build-role-handbooks.mjs
+```
+
+PDF sổ tay vai trò ghi vào `moovpark-web/public/academy-pdfs/` và được upload
+lên `gs://moovpark-media/web/academy-handbooks/`. Link PDF cũng được gắn vào mô
+tả khoá bằng `scripts/postgresql/academy-v2/attach_handbook_links.sql` (apply
+file tự chạy cuối).
+
+`build-v2.mjs` đọc nội dung cũ + catalog dịch cũ, ghép 21 bài mới, sửa
+OPERATIONS sang `VIDEO`, rồi ghi file 8 ngôn ngữ. Vì vậy `emit-seed` phải chạy
+với `ACADEMY_SKIP_TRANSLATIONS=1`; đừng chạy translator lên file v2 nếu không
+muốn ghi đè bản đã kiểm.
+
+Apply:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f scripts/postgresql/academy-v2/apply_academy_v2.sql
+```
+
+Audit và kế hoạch video:
+`docs/ACADEMY_MOOVOS_AUDIT_2026-12.md`, `docs/ACADEMY_V2_VIDEO_PLAN.md`,
+`docs/ACADEMY_V2_NEW_VIDEO_SCRIPTS.md`.
+
 ## Bản dịch Academy (8 ngôn ngữ)
 
 Academy public hỗ trợ đủ `vi`, `en`, `zh`, `th`, `id`, `ms`, `fr`, `es`.
@@ -9,7 +48,7 @@ overlay catalog này, đồng thời dừng nếu thiếu ngôn ngữ, catalog �
 khác còn lẫn văn xuôi tiếng Việt.
 
 ```bash
-# Xem số field/ký tự cần dịch, không gọi Azure
+# Xem số field/ký tự cần dịch, không gọi AI service
 node scripts/academy/translate-content.mjs --dry-run
 
 # Bổ sung riêng hai ngôn ngữ mới
@@ -23,9 +62,10 @@ node scripts/academy/audit-content.mjs operations partner parent teacher sales a
 node scripts/academy/emit-seed.mjs operations partner parent teacher sales accountant reception academic hr gate-scanner
 ```
 
-Script dịch đọc Azure Translator key từ `.env`, bảo vệ tên sản phẩm/menu/route bằng
-HTML `notranslate`, lưu sau từng batch và giới hạn tốc độ cho tier F0. Không gọi lại
-Azure khi source và catalog không đổi. Kịch bản quay/voice-over là tiếng Việt nên
+Script dịch gọi `POST /api/content/translate` của moovpark-ai-service (đọc `APP_AI_SERVICE_URL`
+và `APP_AI_SERVICE_KEY` từ `.env`, mặc định `http://localhost:8090`), bảo vệ tên sản phẩm/menu/route bằng
+HTML `notranslate`, lưu sau từng batch, mỗi lượt một ngôn ngữ. Không gọi lại AI
+khi source và catalog không đổi. Kịch bản quay/voice-over là tiếng Việt nên
 không cần sinh lại chỉ vì bổ sung locale; chỉ sinh lại khi nội dung tiếng Việt hoặc
 cấu trúc lesson thay đổi.
 

@@ -1,0 +1,249 @@
+[
+  {
+    "role": "operations",
+    "slug": "moovpark-operations-academy",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/operations.mjs",
+    "lessons": 24,
+    "videoLessons": 24,
+    "withoutVideoUrl": 24,
+    "chapters": 17,
+    "quizzes": 7,
+    "newLessons": [
+      "root-overview-and-early-warning",
+      "root-academic-operations",
+      "root-revenue-settlements-permissions",
+      "root-points-and-pos",
+      "root-events-scan-trials",
+      "root-billing-addons-and-governance"
+    ],
+    "legacyLessons": [
+      "center-root-overview",
+      "branches-and-delegation",
+      "people-records-and-import",
+      "staff-recruitment-and-training",
+      "attendance-chainwide",
+      "moovpass-and-gate-scans",
+      "bank-and-online-payments",
+      "invoices-and-revenue",
+      "payroll-and-plan",
+      "hyper-inbox-banner-and-ai",
+      "targeted-notifications",
+      "reports-certificates-and-reviews",
+      "complex-tree-foundation",
+      "zone-delegation-and-guardrails",
+      "complex-finance-control",
+      "flagship-complex-map",
+      "public-tenant-content",
+      "migration-center-and-moov-ai"
+    ]
+  },
+  {
+    "role": "partner",
+    "slug": "moovpark-partner-branch-operations",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/partner.mjs",
+    "lessons": 10,
+    "videoLessons": 10,
+    "withoutVideoUrl": 10,
+    "chapters": 8,
+    "quizzes": 6,
+    "newLessons": [
+      "partner-frontdesk-moovpass-points-trials",
+      "partner-notifications-settings-translation"
+    ],
+    "legacyLessons": [
+      "partner-account-scope-and-delegation",
+      "partner-programs-and-courses",
+      "partner-classes-teachers-and-schedules",
+      "partner-registrations-students-attendance-and-events",
+      "partner-finance-and-reconciliation",
+      "partner-delegated-people-and-services",
+      "partner-reviews-and-reports",
+      "partner-certificates-and-month-end"
+    ]
+  },
+  {
+    "role": "parent",
+    "slug": "moovpark-for-parent",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/parent.mjs",
+    "lessons": 9,
+    "videoLessons": 9,
+    "withoutVideoUrl": 9,
+    "chapters": 9,
+    "quizzes": 7,
+    "newLessons": [
+      "parent-wallet-points-growth",
+      "parent-privacy-data-deletion"
+    ],
+    "legacyLessons": [
+      "parent-account-and-children",
+      "parent-class-registration-and-tuition-plans",
+      "parent-schedule-attendance-and-leave",
+      "parent-assignments-reports-and-certificates",
+      "parent-tuition-moovpass-and-reviews",
+      "parent-messages-calls-and-live",
+      "parent-notifications-assistant-and-security"
+    ]
+  },
+  {
+    "role": "teacher",
+    "slug": "moovpark-for-teacher",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/teacher.mjs",
+    "lessons": 9,
+    "videoLessons": 9,
+    "withoutVideoUrl": 9,
+    "chapters": 9,
+    "quizzes": 7,
+    "newLessons": [
+      "teacher-wallet-points-coaching",
+      "teacher-settings-privacy-security"
+    ],
+    "legacyLessons": [
+      "teacher-account-profile-and-scope",
+      "teacher-schedule-and-attendance",
+      "teacher-classes-and-session-content",
+      "teacher-assignments-and-grading",
+      "teacher-reports-and-family-contact",
+      "teacher-payslip",
+      "teacher-notifications-live-and-security"
+    ]
+  },
+  {
+    "role": "reception",
+    "slug": "moovpark-for-reception",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/reception.mjs",
+    "lessons": 9,
+    "videoLessons": 9,
+    "withoutVideoUrl": 9,
+    "chapters": 9,
+    "quizzes": 8,
+    "newLessons": [
+      "reception-points-trials-catalog"
+    ],
+    "legacyLessons": [
+      "reception-daily-dashboard",
+      "reception-student-lookup",
+      "reception-registration-receivable",
+      "reception-transactions",
+      "reception-moovpass-topup",
+      "reception-scan-troubleshooting",
+      "reception-public-inbox",
+      "reception-handoff-payslip"
+    ]
+  },
+  {
+    "role": "academic",
+    "slug": "moovpark-for-academic",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/academic.mjs",
+    "lessons": 11,
+    "videoLessons": 11,
+    "withoutVideoUrl": 11,
+    "chapters": 11,
+    "quizzes": 9,
+    "newLessons": [
+      "academic-teacher-assignments-holidays",
+      "academic-trials-churn-renewals"
+    ],
+    "legacyLessons": [
+      "academic-dashboard-scope",
+      "academic-content-management",
+      "academic-classes-schedules",
+      "academic-teacher-pool",
+      "academic-students-import",
+      "academic-attendance-quality",
+      "academic-reports-approval",
+      "academic-reviews-certificates-notifications",
+      "academic-handoff-payslip"
+    ]
+  },
+  {
+    "role": "sales",
+    "slug": "moovpark-for-sales",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/sales.mjs",
+    "lessons": 7,
+    "videoLessons": 7,
+    "withoutVideoUrl": 7,
+    "chapters": 7,
+    "quizzes": 5,
+    "newLessons": [
+      "sales-lookups-classes-and-tuition",
+      "sales-payslip-and-boundaries"
+    ],
+    "legacyLessons": [
+      "sales-scope-and-daily-rhythm",
+      "sales-inbox-to-registration",
+      "sales-lead-pipeline",
+      "sales-conversion-and-handoff",
+      "sales-priorities-and-self-service"
+    ]
+  },
+  {
+    "role": "accountant",
+    "slug": "moovpark-for-accountant",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/accountant.mjs",
+    "lessons": 8,
+    "videoLessons": 8,
+    "withoutVideoUrl": 8,
+    "chapters": 8,
+    "quizzes": 6,
+    "newLessons": [
+      "accountant-revenue-settlements",
+      "accountant-points-and-permissions"
+    ],
+    "legacyLessons": [
+      "accountant-receivables",
+      "accountant-transactions",
+      "accountant-invoices-and-vat",
+      "accountant-subscription",
+      "accountant-payroll-root-and-branch",
+      "accountant-my-payslip"
+    ]
+  },
+  {
+    "role": "hr",
+    "slug": "moovpark-for-hr",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/hr.mjs",
+    "lessons": 5,
+    "videoLessons": 5,
+    "withoutVideoUrl": 5,
+    "chapters": 5,
+    "quizzes": 5,
+    "newLessons": [],
+    "legacyLessons": [
+      "hr-job-posts-channels",
+      "hr-candidates-interviews",
+      "hr-hire-category-account",
+      "hr-teachers-staff",
+      "hr-payslip-privacy"
+    ]
+  },
+  {
+    "role": "gate-scanner",
+    "slug": "moovpark-for-gate-scanner",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/gate-scanner.mjs",
+    "lessons": 2,
+    "videoLessons": 2,
+    "withoutVideoUrl": 2,
+    "chapters": 2,
+    "quizzes": 2,
+    "newLessons": [],
+    "legacyLessons": [
+      "gate-scanner-correct-scan-flows",
+      "gate-scanner-failure-and-recovery"
+    ]
+  },
+  {
+    "role": "cashier",
+    "slug": "moovpark-for-cashier",
+    "file": "/data/projects/source/moovpark/moovpark-backend/scripts/academy/content/v2/cashier.mjs",
+    "lessons": 2,
+    "videoLessons": 2,
+    "withoutVideoUrl": 2,
+    "chapters": 2,
+    "quizzes": 0,
+    "newLessons": [
+      "cashier-pos-daily-flow",
+      "cashier-shift-and-security"
+    ],
+    "legacyLessons": []
+  }
+]
