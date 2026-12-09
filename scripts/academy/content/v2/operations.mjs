@@ -957,7 +957,7 @@ export default {
             "fr": "Ouvrir le tableau de bord",
             "es": "Abrir panel"
           },
-          "durationSec": 58,
+          "durationSec": 65,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -1010,7 +1010,7 @@ export default {
             "fr": "Ouvrir les classes",
             "es": "Abrir clases"
           },
-          "durationSec": 62,
+          "durationSec": 76,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -2458,7 +2458,7 @@ export default {
             "fr": "Ouvrir les règlements",
             "es": "Abrir liquidaciones"
           },
-          "durationSec": 61,
+          "durationSec": 72,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -2511,7 +2511,7 @@ export default {
             "fr": "Ouvrir le portefeuille",
             "es": "Abrir cartera"
           },
-          "durationSec": 57,
+          "durationSec": 64,
           "accessPolicy": "HYPER_ROOT"
         }
       ]
@@ -3205,7 +3205,7 @@ export default {
             "fr": "Ouvrir les événements",
             "es": "Abrir eventos"
           },
-          "durationSec": 58,
+          "durationSec": 71,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -4938,7 +4938,7 @@ export default {
             "fr": "Ouvrir les forfaits",
             "es": "Abrir planes"
           },
-          "durationSec": 86,
+          "durationSec": 99,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]

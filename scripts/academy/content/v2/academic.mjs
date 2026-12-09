@@ -2220,7 +2220,7 @@ export default {
             "fr": "Ouvrir les affectations",
             "es": "Abrir asignaciones"
           },
-          "durationSec": 60,
+          "durationSec": 71,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -4413,7 +4413,7 @@ export default {
             "fr": "Ouvrir les essais",
             "es": "Abrir pruebas"
           },
-          "durationSec": 71,
+          "durationSec": 78,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]

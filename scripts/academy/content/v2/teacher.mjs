@@ -2755,7 +2755,7 @@ export default {
             "fr": "Ouvrir le portefeuille",
             "es": "Abrir cartera"
           },
-          "durationSec": 69,
+          "durationSec": 81,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -3878,7 +3878,7 @@ export default {
             "fr": "Ouvrir les paramètres",
             "es": "Abrir ajustes"
           },
-          "durationSec": 62,
+          "durationSec": 73,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]

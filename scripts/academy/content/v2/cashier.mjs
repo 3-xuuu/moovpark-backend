@@ -84,7 +84,7 @@ export default {
             "fr": "Ouvrir la caisse",
             "es": "Abrir caja"
           },
-          "durationSec": 48,
+          "durationSec": 62,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -137,7 +137,7 @@ export default {
             "fr": "Ouvrir le service",
             "es": "Abrir turno"
           },
-          "durationSec": 52,
+          "durationSec": 62,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
