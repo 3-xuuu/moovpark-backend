@@ -37,7 +37,6 @@ APP_STRIPE_SECRET_KEY: sk_test_context_only
 APP_STRIPE_WEBHOOK_SECRET: whsec_test_context_only
 APP_STRIPE_SUCCESS_URL: https://example.test/payment/success
 APP_STRIPE_CANCEL_URL: https://example.test/payment/cancel
-APP_AZURE_TRANSLATOR_KEY: test-translator-key
 GCS_BUCKET_NAME: test-bucket
 GCS_PUBLIC_BASE_URL: https://cdn.example.test
 ONESIGNAL_REST_KEY_FAMILY: test-family-rest-key

@@ -1,23 +1,22 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.UpdateTranslationReviewRequest;
+import com.moovpark.moovparkbackend.dto.response.TranslationJobResponse;
 import com.moovpark.moovparkbackend.dto.response.TranslationReviewResponse;
 import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.TranslationReviewVersion;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewVersionRepository;
-import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.StaffNotice;
+import com.moovpark.moovparkbackend.services.TranslationJobService;
 import com.moovpark.moovparkbackend.services.TranslationReviewService;
-import com.moovpark.moovparkbackend.services.TenantTranslationCatalog;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -47,8 +46,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     private final TranslationReviewRepository reviewRepository;
     private final TranslationReviewVersionRepository versionRepository;
     private final TranslationListener translationListener;
-    private final ApplicationEventPublisher eventPublisher;
-    private final TenantTranslationCatalog tenantTranslationCatalog;
+    private final TranslationJobService translationJobService;
     private final NotificationService notificationService;
     private final PartnerRepository partnerRepository;
 
@@ -248,52 +246,19 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         return approved;
     }
 
+    // KHÔNG đánh @Transactional: các bước ghi của job (TranslationJobStore, REQUIRED) mà nhập vào transaction chỉ-đọc
+    // ngoài này sẽ bị DB từ chối ghi. Chỉ đọc một hàng nên không cần transaction.
     @Override
-    @Transactional
-    public void retry(Integer reviewId) {
+    public TranslationJobResponse retry(Integer reviewId, Integer scopePartnerId, Integer userId) {
         TranslationReview row = reviewRepository.findById(reviewId)
                 .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("TranslationReview not found: " + reviewId));
 
-        // Re-fire event → listener pickup → goi Azure → update i18n + upsert review row.
-        // WHY re-publish thay vi goi truc tiep translationService?
-        //   → Giu kien truc nhat quan: moi dich deu di qua event pipeline.
-        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                row.getEntityType(), row.getEntityId(), row.getFieldName(),
-                row.getSourceText(), row.getSourceLang(), row.getPartnerId(),
-                // a reviewer's retry must not turn the reviewer into the "submitter"
-                row.getSubmittedByUserId()));
-
-        // Tam set status PENDING — listener se update lai NEEDS_REVIEW khi xong.
-        row.setStatus(TranslationStatus.PENDING);
-        reviewRepository.save(row);
-        log.info("TranslationReview #{} RETRY queued", reviewId);
-    }
-
-    /**
-     * Dich bo sung cho tenant: ban lai event cho MOI field dang ton tai trong source catalog.
-     *
-     * <p>WHY duyet tren bang translation_reviews thay vi quet tung repository?
-     *   → Moi field tung di qua pipeline deu de lai dung mot hang o day, kem san
-     *     entityType/entityId/fieldName/sourceText/sourceLang. Duyet o day phu HET moi
-     *     loai noi dung (faq, blog, landing copy, legal page, academy...) ma khong phai
-     *     liet ke ~20 repository — danh sach ma chac chan se lac hau khi them entity moi.</p>
-     *
-     * <p>Khong ton tien dich lai: listener so sanh source text voi snapshot; source khong
-     * doi thi chi goi Azure cho ngon ngu CON THIEU. Tenant vua bat them tieng Phap se chi
-     * tra phi cho tieng Phap.</p>
-     *
-     * @return so field da duoc xep hang dich.
-     */
-    @Override
-    @Transactional
-    public int backfillForTenant(Integer partnerId) {
-        if (partnerId == null) return 0;
-
-        List<TranslatableContentSavedEvent> fields = tenantTranslationCatalog.scan(partnerId);
-        fields.forEach(eventPublisher::publishEvent);
-        log.info("Backfill dich bo sung cho partner#{}: xep hang {} field tu source catalog",
-                partnerId, fields.size());
-        return fields.size();
+        // Người gọi là tenant: dùng node của họ làm phạm vi (root phủ cả chi nhánh nên khóa trùng với job cả site).
+        // SYSTEM_ADMIN: phạm vi của chính hàng (null = nội dung hệ thống như Academy).
+        Integer partnerId = scopePartnerId != null ? scopePartnerId : row.getPartnerId();
+        log.info("TranslationReview #{} RETRY -> job (partner={}, {}#{} field={})", reviewId, partnerId,
+                row.getEntityType(), row.getEntityId(), row.getFieldName());
+        return translationJobService.startForField(partnerId, row.getEntityType(), row.getEntityId(), row.getFieldName(), userId);
     }
 
     @Override

@@ -632,10 +632,6 @@ app:
     #   Prod BAT BUOC override 2 bien duoi day.
     return-url: ${APP_PAYOS_TUITION_RETURN_URL:http://localhost:3000/payment/success}
     cancel-url: ${APP_PAYOS_TUITION_CANCEL_URL:http://localhost:3000/payment/cancel}
-  azure-translator:
-    key: ${APP_AZURE_TRANSLATOR_KEY}
-    endpoint: https://api.cognitive.microsofttranslator.com/
-    region: southeastasia
 
   # Booking lịch hẹn investor — email nội bộ nhận thông báo "có người đặt lịch". a
   # (Đã bỏ tích hợp Zoom — phòng họp dùng HybeLive, xem integration.proguidepass.)

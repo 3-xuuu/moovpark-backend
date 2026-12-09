@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.UpdateTranslationReviewRequest;
+import com.moovpark.moovparkbackend.dto.response.TranslationJobResponse;
 import com.moovpark.moovparkbackend.dto.response.TranslationReviewResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
@@ -23,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Endpoints cho admin review/edit cac ban dich Azure truoc khi public.
+ * Endpoints cho admin review/edit cac ban dich AI truoc khi public.
  *
  * Scope (ROLE-AUDIT H12 FO-2, P0-3):
  *   - SYSTEM_ADMIN: thay all rows (partnerId=null) — nhận diện bằng ROLE tường minh.
@@ -35,7 +36,7 @@ import java.util.Map;
 @PreAuthorize("hasAnyRole('SYSTEM_ADMIN', 'CENTER', 'COMPLEX', 'PARTNER')")
 @RequestMapping("/api/translation-reviews")
 @RequiredArgsConstructor
-@Tag(name = "Translation Review", description = "Admin review/edit ban dich Azure")
+@Tag(name = "Translation Review", description = "Admin review/edit ban dich AI")
 public class TranslationReviewController {
 
     private final TranslationReviewService reviewService;
@@ -135,27 +136,14 @@ public class TranslationReviewController {
         return ResponseEntity.ok(Map.of("approved", approved));
     }
 
-    @Operation(summary = "Re-trigger Azure dich (truong hop FAILED hoac muon dich lai)")
+    @Operation(summary = "Dịch lại một hàng: chạy job AI cho field đó sang mọi ngôn ngữ thiếu/lỗi thời (202)")
     @PostMapping("/{id}/retry")
-    public ResponseEntity<Void> retry(
+    public ResponseEntity<TranslationJobResponse> retry(
             @AuthenticationPrincipal User user,
             @PathVariable Integer id) {
         TranslationReviewResponse current = reviewService.getDetail(id);
         ensureSameTenant(user, current.partnerId());
-        reviewService.retry(id);
-        return ResponseEntity.accepted().build();
-    }
-
-    @Operation(summary = "Dich bo sung noi dung cu sang cac ngon ngu tenant vua bat")
-    @PostMapping("/backfill")
-    public ResponseEntity<Map<String, Integer>> backfill(@AuthenticationPrincipal User user) {
-        Integer scopedPartnerId = scopePartnerId(user);
-        if (scopedPartnerId == null) {
-            // SYSTEM_ADMIN khong gan voi tenant nao → khong co pham vi de backfill.
-            // Backfill toan he thong da co endpoint rieng (POST /api/translations/backfill).
-            return ResponseEntity.badRequest().body(Map.of("queued", 0));
-        }
-        return ResponseEntity.ok(Map.of("queued", reviewService.backfillForTenant(scopedPartnerId)));
+        return ResponseEntity.accepted().body(reviewService.retry(id, scopePartnerId(user), user.getId()));
     }
 
     @Operation(summary = "Count pending reviews (badge sidebar)")

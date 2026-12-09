@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.UpdateTranslationReviewRequest;
+import com.moovpark.moovparkbackend.dto.response.TranslationJobResponse;
 import com.moovpark.moovparkbackend.dto.response.TranslationReviewResponse;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import org.springframework.data.domain.Page;
@@ -56,16 +57,14 @@ public interface TranslationReviewService {
     int approveAll(List<Integer> reviewIds, Integer reviewerUserId);
 
     /**
-     * Re-trigger Azure dich (truong hop FAILED hoac admin muon dich lai).
-     * Fire event moi → listener pickup → upsert review row tro lai NEEDS_REVIEW.
+     * Dịch lại MỘT hàng (hàng FAILED cũ, hoặc admin muốn dịch lại): chạy job dịch cho đúng field đó, sang mọi ngôn ngữ đang
+     * thiếu hoặc lỗi thời. Chạy nền; FE poll {@code GET /api/translation-jobs/{id}}.
+     *
+     * @param scopePartnerId node của người gọi (null = SYSTEM_ADMIN). Job khoá theo phạm vi này để không chạy song song
+     *                       với job cả site của cùng tenant (hai job ghi cùng cột i18n sẽ làm mất bản dịch của nhau).
+     * @param userId         người bấm; trở thành người "nộp" nếu hàng chưa có ai
      */
-    void retry(Integer reviewId);
-
-    /**
-     * Dich bo sung cho tenant sau khi ho bat them ngon ngu. Quet truc tiep cac bang noi
-     * dung (khong phu thuoc translation_reviews); listener chi dich ngon ngu con thieu.
-     */
-    int backfillForTenant(Integer partnerId);
+    TranslationJobResponse retry(Integer reviewId, Integer scopePartnerId, Integer userId);
 
     /** Count pending — dung cho badge sidebar / dashboard. */
     long countNeedsReview(Integer partnerId);

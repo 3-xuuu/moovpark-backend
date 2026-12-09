@@ -31,6 +31,12 @@ public interface TranslationReviewRepository extends JpaRepository<TranslationRe
 
     List<TranslationReview> findByStatusOrderByCreatedAtDesc(TranslationStatus status);
 
+    /** Mọi hàng của một nhóm tenant (root + chi nhánh): dùng để tính trạng thái dịch cả site bằng một câu truy vấn. */
+    List<TranslationReview> findByPartnerIdIn(java.util.Collection<Integer> partnerIds);
+
+    /** Hàng theo loại entity: nội dung hệ thống (Academy, gói dịch vụ) không gắn tenant nào nên không lọc được theo partner. */
+    List<TranslationReview> findByEntityTypeIn(java.util.Collection<String> entityTypes);
+
     /** Count pending reviews — dung cho badge sidebar. */
     long countByPartnerIdAndStatus(Integer partnerId, TranslationStatus status);
 

@@ -26,7 +26,6 @@ import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
-import com.moovpark.moovparkbackend.services.TranslationReviewService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
@@ -81,7 +80,6 @@ public class PartnerServiceImpl implements PartnerService {
     private final RevalidationService revalidationService;
     private final ApplicationEventPublisher eventPublisher;
     private final AffiliateService affiliateService;
-    private final TranslationReviewService translationReviewService;
     private final com.moovpark.moovparkbackend.services.AuthService authService;
 
     // ──────────────────── Registration ────────────────────
@@ -533,10 +531,6 @@ public class PartnerServiceImpl implements PartnerService {
         boolean topBarLinkLabelChanged = false;
         // Landing copy keys vua thay doi → publish 1 translation event / key sau commit.
         java.util.Map<String, String> changedCopy = new java.util.HashMap<>();
-        java.util.Set<String> previousTranslationLangs = partner.getTranslationLangs() == null
-                ? java.util.Set.of()
-                : new java.util.HashSet<>(partner.getTranslationLangs());
-        boolean translationLanguagesAdded = false;
 
         // JSON fields
         if (req != null) {
@@ -569,8 +563,6 @@ public class PartnerServiceImpl implements PartnerService {
                         .distinct()
                         .toList();
                 partner.setTranslationLangs(cleaned);
-                translationLanguagesAdded = cleaned.stream()
-                        .anyMatch(lang -> !previousTranslationLangs.contains(lang));
             }
             if (req.requireTranslationApproval() != null) {
                 partner.setRequireTranslationApproval(req.requireTranslationApproval());
@@ -791,11 +783,8 @@ public class PartnerServiceImpl implements PartnerService {
             });
         }
 
-        // Existing source-only content has no translation_review rows. Scan the actual
-        // tenant content whenever a language is added so old Programs/Courses/etc. are included.
-        if (translationLanguagesAdded) {
-            translationReviewService.backfillForTenant(saved.getId());
-        }
+        // Bật thêm ngôn ngữ KHÔNG tự dịch nội dung cũ: tenant bấm "Dịch sang <ngôn ngữ>" ở trang cấu hình khi muốn
+        // (TranslationJobController). Dịch AI tốn token nên chỉ chạy khi có người yêu cầu.
 
         return toDetail(saved);
     }

@@ -149,6 +149,15 @@ public class AiServiceClient {
         return call(rest.post().uri("/api/migration/map-columns").contentType(MediaType.APPLICATION_JSON).body(body), "map columns");
     }
 
+    // ── Dịch nội dung tenant (thay Azure Translator) ─────────────────────
+    /**
+     * Dịch một lượt ô chữ (chữ thường hoặc HTML) sang một ngôn ngữ. Client {@code rest} (70s) vì ai-service tự chặn ở 60s.
+     * Ai-service không trừ credit của tenant. Lỗi theo {@link #call}: 502/503/400 → ném, caller (job dịch) coi cả lượt là hỏng.
+     */
+    public JsonNode translateContent(Map<String, Object> body) {
+        return call(rest.post().uri("/api/content/translate").contentType(MediaType.APPLICATION_JSON).body(body), "content translate");
+    }
+
     // ── Evaluation (plan §7) ─────────────────────────────────────────────
 
     /** Nháp nhận xét báo cáo. Timeout dài hơn (LLM thinking) — 30s theo plan B4. */

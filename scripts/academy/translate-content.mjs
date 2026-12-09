@@ -18,11 +18,10 @@ const RETRANSLATE_LANGS = new Set(["sales", "accountant", "reception", "academic
 const KEEP_EXISTING_LANGS = ["en", "zh", "th", "id", "ms"];
 const NEW_LANGS = ["fr", "es"];
 const REPAIRED_LANGS = ["zh", "th", "id", "ms", "fr", "es"];
-const AZURE_LANG = { zh: "zh-Hans" };
-const MAX_BATCH_ITEMS = 50;
-const MAX_BATCH_METERED_CHARS = 20_000;
-const F0_METERED_CHARS_PER_MINUTE = 20_000;
-const F0_MIN_REQUEST_INTERVAL_MS = 65_000;
+// Giới hạn của POST /api/content/translate (moovpark-ai-service): tối đa 40 ô và 20.000 ký tự mỗi lượt, một ngôn ngữ đích mỗi lượt.
+const MAX_BATCH_ITEMS = 40;
+const MAX_BATCH_CHARS = 20_000;
+const MAX_ATTEMPTS = 6;
 
 const PRESERVED_TERMS = [
     "MoovPark Academy", "Center Workspace", "Consultation Inbox", "Teacher Assignments",
@@ -142,22 +141,22 @@ function targetsFor(role, mode) {
     return RETRANSLATE_LANGS.has(role) ? REPAIRED_LANGS : NEW_LANGS;
 }
 
-function chunks(items, targetCount) {
+function chunks(items) {
     const out = [];
     let current = [];
-    let meteredChars = 0;
+    let chars = 0;
     for (const item of items) {
-        const itemMeteredChars = item.protected.text.length * targetCount;
-        if (itemMeteredChars > MAX_BATCH_METERED_CHARS) {
-            throw new Error(`${item.path} is too large for one Azure Translator request (${itemMeteredChars} metered chars)`);
+        const itemChars = item.protected.text.length;
+        if (itemChars > MAX_BATCH_CHARS) {
+            throw new Error(`${item.path} is too large for one AI translate request (${itemChars} chars)`);
         }
-        if (current.length && (current.length >= MAX_BATCH_ITEMS || meteredChars + itemMeteredChars > MAX_BATCH_METERED_CHARS)) {
+        if (current.length && (current.length >= MAX_BATCH_ITEMS || chars + itemChars > MAX_BATCH_CHARS)) {
             out.push(current);
             current = [];
-            meteredChars = 0;
+            chars = 0;
         }
         current.push(item);
-        meteredChars += itemMeteredChars;
+        chars += itemChars;
     }
     if (current.length) out.push(current);
     return out;
@@ -167,60 +166,63 @@ function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function translateBatch(batch, targets, config) {
-    const query = new URLSearchParams({ "api-version": "3.0", from: ACADEMY_SOURCE_LANG, textType: "html" });
-    for (const lang of targets) query.append("to", AZURE_LANG[lang] ?? lang);
-    const url = `${config.endpoint.replace(/\/$/, "")}/translate?${query}`;
+/**
+ * Dịch một lượt sang MỘT ngôn ngữ qua moovpark-ai-service. Văn bản đã được protectTokens bọc token trong
+ * <span class="notranslate">, nên gửi format "html": ai-service giữ nguyên thẻ và chỉ dịch chữ.
+ * Thử lại cả khi bước khôi phục token/kiểm cấu trúc Markdown thất bại (model có thể đổi thẻ ở lần chạy này mà đúng ở lần sau).
+ */
+async function translateLang(batch, lang, config) {
+    const headers = { "Content-Type": "application/json; charset=UTF-8" };
+    if (config.key) headers["x-ai-service-key"] = config.key;
+    const payload = {
+        source_language: ACADEMY_SOURCE_LANG,
+        target_language: lang,
+        texts: batch.map((item, index) => ({ key: `i${index}`, text: item.protected.text, format: "html" })),
+    };
     let lastError;
-    for (let attempt = 1; attempt <= 8; attempt++) {
-        let retryAfterMs = 0;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
-            const response = await fetch(url, {
+            const response = await fetch(`${config.url}/api/content/translate`, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json; charset=UTF-8",
-                    "Ocp-Apim-Subscription-Key": config.key,
-                    "Ocp-Apim-Subscription-Region": config.region,
-                },
-                body: JSON.stringify(batch.map((item) => ({ Text: item.protected.text }))),
+                headers,
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(90_000),
             });
             if (!response.ok) {
                 const detail = (await response.text()).slice(0, 300);
-                const error = new Error(`Azure Translator HTTP ${response.status}: ${detail}`);
-                if (response.status !== 429 && response.status < 500) throw error;
-                lastError = error;
-                if (response.status === 429) {
-                    const retryAfterSeconds = Number(response.headers.get("retry-after"));
-                    retryAfterMs = Number.isFinite(retryAfterSeconds)
-                        ? Math.max(65_000, retryAfterSeconds * 1_000)
-                        : 65_000;
-                }
-            } else {
-                const body = await response.json();
-                if (!Array.isArray(body) || body.length !== batch.length) {
-                    throw new Error(`Azure Translator returned ${body?.length ?? "invalid"} rows for ${batch.length} inputs`);
-                }
-                return body.map((row, index) => {
-                    const translated = {};
-                    for (const result of row.translations ?? []) {
-                        const lang = String(result.to).startsWith("zh") ? "zh" : result.to;
-                        const restored = batch[index].protected.restore(result.text);
-                        assertMarkdownStructure(batch[index].source, restored, batch[index].path, lang);
-                        translated[lang] = restored;
-                    }
-                    for (const lang of targets) {
-                        if (!translated[lang]?.trim()) throw new Error(`${batch[index].path}.${lang} was not returned by Azure Translator`);
-                    }
-                    return translated;
-                });
+                const error = new Error(`AI translate HTTP ${response.status}: ${detail}`);
+                // 4xx (trừ 429) là lỗi của request: gửi lại y nguyên cũng vậy.
+                if (response.status !== 429 && response.status < 500 && response.status !== 422) throw Object.assign(error, { fatal: true });
+                throw error;
             }
+            const body = await response.json();
+            const byKey = new Map((body.translations ?? []).map((row) => [row.key, row.text]));
+            return batch.map((item, index) => {
+                const text = byKey.get(`i${index}`);
+                if (!text?.trim()) throw new Error(`${item.path}.${lang} was not returned by the AI service`);
+                const restored = item.protected.restore(text);
+                assertMarkdownStructure(item.source, restored, item.path, lang);
+                return restored;
+            });
         } catch (error) {
+            if (error.fatal) throw error;
             lastError = error;
-            if (attempt === 8) break;
+            if (attempt === MAX_ATTEMPTS) break;
+            await sleep(Math.min(30_000, 1_000 * 2 ** (attempt - 1)));
         }
-        await sleep(Math.max(retryAfterMs, Math.min(30_000, 750 * 2 ** (attempt - 1))));
     }
     throw lastError;
+}
+
+async function translateBatch(batch, targets, config) {
+    const results = batch.map(() => ({}));
+    for (const lang of targets) {
+        const translated = await translateLang(batch, lang, config);
+        translated.forEach((text, index) => {
+            results[index][lang] = text;
+        });
+    }
+    return results;
 }
 
 function writeCatalog(role, entries) {
@@ -230,7 +232,7 @@ function writeCatalog(role, entries) {
         version: 1,
         role,
         sourceLang: ACADEMY_SOURCE_LANG,
-        provider: "azure-translator",
+        provider: "moovpark-ai-service",
         generatedAt: new Date().toISOString(),
         entries,
     };
@@ -278,11 +280,11 @@ async function translateRole(role, config, dryRun, mode) {
         }
     }
 
-    const billedChars = pending.reduce((sum, item) => sum + item.source.length * item.missing.length, 0);
-    console.log(`${role}: fields=${fields.length} pending=${pending.length} billedChars=${billedChars}`);
+    const translatedChars = pending.reduce((sum, item) => sum + item.source.length * item.missing.length, 0);
+    console.log(`${role}: fields=${fields.length} pending=${pending.length} chars=${translatedChars}`);
     if (dryRun || !pending.length) {
         if (!dryRun) writeCatalog(role, entries);
-        return { fields: fields.length, pending: pending.length, billedChars };
+        return { fields: fields.length, pending: pending.length, translatedChars };
     }
 
     // A role normally has one target set. Group by missing-language signature so
@@ -296,7 +298,7 @@ async function translateRole(role, config, dryRun, mode) {
     }
     for (const [signature, group] of groups) {
         const groupTargets = signature.split(",");
-        const batches = chunks(group, groupTargets.length);
+        const batches = chunks(group);
         for (const [batchIndex, batch] of batches.entries()) {
             const results = await translateBatch(batch, groupTargets, config);
             for (const [index, item] of batch.entries()) {
@@ -304,15 +306,9 @@ async function translateRole(role, config, dryRun, mode) {
             }
             writeCatalog(role, entries);
             console.log(`${role}: translated batch ${batchIndex + 1}/${batches.length} (${batch.length} fields -> ${signature})`);
-            const meteredChars = batch.reduce((sum, item) => sum + item.source.length * groupTargets.length, 0);
-            const throttleMs = Math.max(
-                F0_MIN_REQUEST_INTERVAL_MS,
-                Math.ceil((meteredChars / F0_METERED_CHARS_PER_MINUTE) * 60_000),
-            );
-            if (throttleMs > 0) await sleep(throttleMs);
         }
     }
-    return { fields: fields.length, pending: pending.length, billedChars };
+    return { fields: fields.length, pending: pending.length, translatedChars };
 }
 
 async function main() {
@@ -333,21 +329,20 @@ async function main() {
     }
 
     const dotEnv = readDotEnv();
+    // Cùng biến môi trường với backend (APP_AI_SERVICE_URL / APP_AI_SERVICE_KEY). Dev: ai-service để trống key thì bỏ qua cổng key.
     const config = {
-        key: process.env.APP_AZURE_TRANSLATOR_KEY || dotEnv.APP_AZURE_TRANSLATOR_KEY,
-        endpoint: process.env.APP_AZURE_TRANSLATOR_ENDPOINT || dotEnv.APP_AZURE_TRANSLATOR_ENDPOINT || "https://api.cognitive.microsofttranslator.com",
-        region: process.env.APP_AZURE_TRANSLATOR_REGION || dotEnv.APP_AZURE_TRANSLATOR_REGION || "southeastasia",
+        url: (process.env.APP_AI_SERVICE_URL || dotEnv.APP_AI_SERVICE_URL || "http://localhost:8090").replace(/\/$/, ""),
+        key: process.env.APP_AI_SERVICE_KEY || dotEnv.APP_AI_SERVICE_KEY,
     };
-    if (!dryRun && !config.key) throw new Error("APP_AZURE_TRANSLATOR_KEY is not configured");
 
     let totalChars = 0;
     let totalPending = 0;
     for (const role of roles) {
         const result = await translateRole(role, config, dryRun, mode);
-        totalChars += result.billedChars;
+        totalChars += result.translatedChars;
         totalPending += result.pending;
     }
-    console.log(`Academy translation ${dryRun ? "dry run" : "complete"}: pendingFields=${totalPending} billedChars=${totalChars}`);
+    console.log(`Academy translation ${dryRun ? "dry run" : "complete"}: pendingFields=${totalPending} chars=${totalChars}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

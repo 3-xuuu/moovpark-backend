@@ -90,20 +90,19 @@ public class AppConfig {
     }
 
     /**
-     * Thread pool danh rieng cho translation listener (Azure auto-translate).
+     * Thread pool danh rieng cho pipeline dich: listener dong bo ban goc (ngan, < 100ms) va job dich AI theo yeu cau
+     * ({@code TranslationJobRunner}, chay vai phut moi job).
      *
      * WHY tach pool rieng?
      *   → SimpleAsyncTaskExecutor default cua Spring tao thread moi cho moi task,
      *     leak resource khi traffic burst. Pool nay co bound → chi co toi da
      *     8 task chay song song du admin spam save 100 lan.
-     *   → Tach voi revalidate pool de translation cham (1-2s) khong an het slot
-     *     cua webhook revalidate (50-200ms).
+     *   → Tach voi revalidate pool de job dich dai khong an het slot cua webhook revalidate (50-200ms).
      *
      * WHY core=4, max=8, queue=1000?
-     *   → 1 admin save thuong fan-out 1-3 event (introduction + slogan + ...).
-     *     5 admin save cung luc → 15 event → 8 thread du. Queue 200 hap thu
-     *     burst + one-off Academy backfill (~450 field events) trong khi Azure rate-limit (Azure Free F0 = 2M chars/month;
-     *     Standard S1 unlimited rate). Task chay xong < 2s nen queue rarely sat.
+     *   → Moi job dich chiem 1 thread suot thoi gian chay, nhung toi da 1 job/tenant (index unique
+     *     ux_translation_jobs_active) nen 8 thread du cho 8 tenant bam dich cung luc. Phan con lai la event dong bo
+     *     ban goc moi lan luu; queue 1000 hap thu burst khi import hang loat.
      */
     @Bean(name = "translationExecutor")
     public TaskExecutor translationExecutor() {

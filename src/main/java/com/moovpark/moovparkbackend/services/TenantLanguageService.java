@@ -139,6 +139,35 @@ public class TenantLanguageService {
     }
 
     /** Leo len goc cay tenant. Tra null neu khong tim thay partner (du lieu da bi xoa). */
+    /**
+     * Bật {@code lang} cho tenant nếu chưa bật (idempotent). Gọi khi admin bấm "Dịch sang <ngôn ngữ>".
+     *
+     * <p>WHY tự bật? Bộ chuyển ngôn ngữ trang public chỉ hiện ngôn ngữ trong {@link #enabledLangsFor}; dịch xong mà
+     * ngôn ngữ chưa bật thì khách không bao giờ thấy bản dịch, nên bấm dịch coi như đồng ý bật. Tenant chưa từng cấu hình
+     * ({@code translationLangs = NULL}) kế thừa danh sách mặc định: phải chép danh sách đó ra trước khi thêm, nếu không
+     * thêm một ngôn ngữ sẽ làm mất các ngôn ngữ mặc định.</p>
+     */
+    @Transactional
+    public void ensureEnabled(Integer partnerId, String lang) {
+        Partner root = resolveRoot(partnerId);
+        if (root == null || lang == null) return;
+        String normalized = lang.trim().toLowerCase();
+        if (!LanguageResolver.supportedLangs().contains(normalized)) return;
+        if (normalized.equals(sourceLangOf(root))) return;
+
+        List<String> current = root.getTranslationLangs() != null && !root.getTranslationLangs().isEmpty()
+                ? new ArrayList<>(root.getTranslationLangs())
+                : new ArrayList<>(LanguageResolver.contentTranslationLangs());
+        if (current.contains(normalized)) {
+            // Đã nằm trong danh sách mặc định kế thừa nhưng chưa lưu: không cần ghi gì.
+            return;
+        }
+        current.add(normalized);
+        root.setTranslationLangs(current);
+        partnerRepository.save(root);
+        log.info("Bat ngon ngu '{}' cho partner#{} khi tenant bam dich", normalized, root.getId());
+    }
+
     private Partner resolveRoot(Integer partnerId) {
         if (partnerId == null) return null;
         Partner current = partnerRepository.findById(partnerId).orElse(null);

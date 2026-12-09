@@ -7,12 +7,11 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewVersionRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.TranslationJobService;
 import com.moovpark.moovparkbackend.services.StaffNotice;
-import com.moovpark.moovparkbackend.services.TenantTranslationCatalog;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Optional;
 
@@ -44,8 +43,7 @@ class TranslationReviewRejectNotifyTest {
         notifications = mock(NotificationService.class);
         partners = mock(PartnerRepository.class);
         service = new TranslationReviewServiceImpl(reviews, mock(TranslationReviewVersionRepository.class),
-                mock(TranslationListener.class), mock(ApplicationEventPublisher.class),
-                mock(TenantTranslationCatalog.class), notifications, partners);
+                mock(TranslationListener.class), mock(TranslationJobService.class), notifications, partners);
         when(reviews.save(any(TranslationReview.class))).thenAnswer(i -> i.getArgument(0));
     }
 

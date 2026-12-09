@@ -83,6 +83,18 @@ public class TranslationReview extends BaseEntity {
     @Column(name = "draft_i18n", columnDefinition = "TEXT")
     private java.util.Map<String, String> draftI18n;
 
+    /**
+     * Dấu vân tay của bản gốc tại thời điểm bản dịch của TỪNG ngôn ngữ được tạo: {@code {lang: sha256(sourceLang \0 sourceText)}}.
+     *
+     * <p>WHY theo từng ngôn ngữ chứ không dùng chung {@link #sourceText}? Không còn auto-dịch nên các ngôn ngữ được dịch ở
+     * những thời điểm khác nhau: bản gốc đổi giữa lần dịch {@code fr} và lần dịch {@code en} thì {@code fr} lỗi thời còn
+     * {@code en} thì không. Hàng cũ (Azure) chưa có map này: xem {@code TranslationFreshness} về cách suy ra từ
+     * {@link #sourceText}.</p>
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "translated_hashes", columnDefinition = "TEXT")
+    private java.util.Map<String, String> translatedHashes;
+
     @Column(name = "reviewed_at")
     private java.time.LocalDateTime reviewedAt;
 
