@@ -101,7 +101,7 @@ public class CrmFormPublicController {
         // Bấm gửi hai lần liên tiếp cùng nội dung chỉ tính một lượt (mã chống trùng chỉ chặn đúng cùng một lần tải trang).
         Map<String, Object> answers = request.answers() == null ? Map.of() : request.answers();
         var claim = deduplication.claim(DEDUP_ENDPOINT, DUPLICATE_COOLDOWN, slug, String.valueOf(new TreeMap<>(answers)));
-        if (!claim.accepted()) return success(new Result(null, null));
+        if (!claim.accepted()) return success(service.publicResult(slug));
         try {
             Result result = service.submit(slug, new Submit(answers, key, request.utm(), request.referrer()));
             return success(result);

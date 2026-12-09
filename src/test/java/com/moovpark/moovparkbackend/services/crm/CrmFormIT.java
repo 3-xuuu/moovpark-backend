@@ -145,6 +145,20 @@ class CrmFormIT {
     }
 
     @Test
+    @DisplayName("Lời cảm ơn của form trả về sau khi gửi và cả khi lượt gửi bị chống trùng nuốt")
+    void successMessageReturned() {
+        Integer actor = actor();
+        FormView form = published(actor, defaults(false), null);
+        formService.update(form.id(), new SaveRequest(null, null, null, null, null, null, null, null, null,
+                "Cảm ơn đã điền", null, null, null, null, null, null, null, null, null, null), actor);
+
+        var result = submitService.submit(form.slug(), submit(Map.of("name", "A", "email", email())));
+        assertEquals("Cảm ơn đã điền", result.successMessage());
+        assertEquals("Cảm ơn đã điền", submitService.publicResult(form.slug()).successMessage(),
+                "lượt bị chống trùng vẫn phải thấy lời cảm ơn của form");
+    }
+
+    @Test
     @DisplayName("Câu trả lời sai trả lỗi theo từng câu hỏi; form nháp, đã lưu trữ hoặc cờ tắt coi như không tồn tại")
     void invalidAndInvisible() {
         Integer actor = actor();

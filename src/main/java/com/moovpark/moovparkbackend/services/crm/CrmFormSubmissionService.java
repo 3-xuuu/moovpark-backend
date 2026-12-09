@@ -361,6 +361,16 @@ public class CrmFormSubmissionService {
         visible(slug);
     }
 
+    /**
+     * Kết quả người điền thấy khi lượt gửi bị chống trùng nuốt: vẫn phải là lời cảm ơn của form, không phải chữ mặc định.
+     * Chống trùng chỉ bỏ qua việc ghi lượt mới, không đổi thứ người điền thấy so với lượt đầu.
+     */
+    @Transactional(readOnly = true)
+    public Result publicResult(String slug) {
+        requireEnabled();
+        return result(visible(slug));
+    }
+
     private CrmForm visible(String slug) {
         CrmForm form = forms.findBySlug(slug == null ? "" : slug).orElseThrow(() -> new ResourceNotFoundException("Form không tồn tại"));
         if (form.getStatus() == CrmFormStatus.DRAFT || form.getStatus() == CrmFormStatus.ARCHIVED) {
