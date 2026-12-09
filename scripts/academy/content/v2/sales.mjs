@@ -619,7 +619,7 @@ export default {
             "fr": "Ouvrir les élèves",
             "es": "Abrir alumnos"
           },
-          "durationSec": 330,
+          "durationSec": 70,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -2277,7 +2277,7 @@ export default {
             "fr": "Ouvrir la fiche de paie",
             "es": "Abrir nómina"
           },
-          "durationSec": 270,
+          "durationSec": 60,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]

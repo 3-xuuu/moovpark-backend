@@ -3290,7 +3290,7 @@ export default {
             "fr": "Ouvrir la caisse de points",
             "es": "Abrir caja de puntos"
           },
-          "durationSec": 300,
+          "durationSec": 60,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]

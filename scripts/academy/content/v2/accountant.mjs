@@ -1689,7 +1689,7 @@ export default {
             "fr": "Ouvrir les revenus",
             "es": "Abrir ingresos"
           },
-          "durationSec": 330,
+          "durationSec": 61,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -2277,7 +2277,7 @@ export default {
             "fr": "Ouvrir le portefeuille",
             "es": "Abrir cartera"
           },
-          "durationSec": 300,
+          "durationSec": 62,
           "accessPolicy": "HYPER_ROOT"
         }
       ]

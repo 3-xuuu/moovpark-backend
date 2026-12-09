@@ -1805,7 +1805,7 @@ export default {
             "fr": "Ouvrir MoovPass",
             "es": "Abrir MoovPass"
           },
-          "durationSec": 360,
+          "durationSec": 65,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -3579,7 +3579,7 @@ export default {
             "fr": "Ouvrir les notifications",
             "es": "Abrir notificaciones"
           },
-          "durationSec": 300,
+          "durationSec": 55,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]

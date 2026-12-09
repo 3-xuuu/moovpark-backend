@@ -123,6 +123,34 @@ const ADDITIONS = {
 
 const ROLES = ["operations", "partner", "parent", "teacher", "reception", "academic", "sales", "accountant", "hr", "gate-scanner", "cashier"];
 
+/**
+ * Thời lượng THẬT của 21 video đã quay (giây). Giữ ở đây thay vì trong content
+ * để lần rebuild sau không ghi đè lại con số ước lượng 5-6 phút.
+ */
+const RECORDED_VIDEO_DURATIONS = {
+    "root-overview-and-early-warning": 58,
+    "root-academic-operations": 62,
+    "root-revenue-settlements-permissions": 61,
+    "root-points-and-pos": 57,
+    "root-events-scan-trials": 58,
+    "root-billing-addons-and-governance": 86,
+    "partner-frontdesk-moovpass-points-trials": 65,
+    "partner-notifications-settings-translation": 55,
+    "parent-wallet-points-growth": 64,
+    "parent-privacy-data-deletion": 63,
+    "teacher-wallet-points-coaching": 69,
+    "teacher-settings-privacy-security": 62,
+    "reception-points-trials-catalog": 60,
+    "academic-teacher-assignments-holidays": 60,
+    "academic-trials-churn-renewals": 71,
+    "sales-lookups-classes-and-tuition": 70,
+    "sales-payslip-and-boundaries": 60,
+    "accountant-revenue-settlements": 61,
+    "accountant-points-and-permissions": 62,
+    "cashier-pos-daily-flow": 48,
+    "cashier-shift-and-security": 52,
+};
+
 function assertEightLangs(where, value) {
     if (!value || typeof value !== "object") throw new Error(`${where} must be an object`);
     for (const lang of LANGS) {
@@ -248,6 +276,12 @@ for (const role of ROLES) {
     course = reorder(course, role);
     course = applyLegacyCorrections(course);
     if (role === "operations") course = fixLegacyMoovPassPolicy(course);
+    for (const chapterValue of course.chapters) {
+        for (const lessonItem of chapterValue.lessons) {
+            const recorded = RECORDED_VIDEO_DURATIONS[lessonItem.slug];
+            if (recorded) lessonItem.durationSec = recorded;
+        }
+    }
     validateCourse(course);
     const newSlugs = new Set(
         role === "cashier"

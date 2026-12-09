@@ -2224,7 +2224,7 @@ export default {
             "fr": "Ouvrir le portefeuille",
             "es": "Abrir cartera"
           },
-          "durationSec": 330,
+          "durationSec": 64,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
@@ -3962,7 +3962,7 @@ export default {
             "fr": "Ouvrir Plus",
             "es": "Abrir Más"
           },
-          "durationSec": 300,
+          "durationSec": 63,
           "accessPolicy": "INHERIT_COURSE"
         }
       ]
