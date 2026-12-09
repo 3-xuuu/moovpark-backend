@@ -48,7 +48,7 @@ public class AcademyHelpServiceImpl implements AcademyHelpService {
         if (normalizedPath.isBlank()) return List.of();
 
         List<AcademyLesson> candidates = lessonRepository.findAllWithPracticePath().stream()
-                .filter(l -> normalizedPath.startsWith(normalize(l.getPracticePath())))
+                .filter(l -> matchesPath(normalizedPath, l.getPracticePath()))
                 .sorted(Comparator.comparingInt((AcademyLesson l) -> normalize(l.getPracticePath()).length())
                         .reversed())
                 .toList();
@@ -94,10 +94,35 @@ public class AcademyHelpServiceImpl implements AcademyHelpService {
                 .toList();
     }
 
-    /** Bỏ dấu "/" cuối để "/admin/classes" và "/admin/classes/" khớp cùng 1 giá trị. */
-    private String normalize(String path) {
+    /**
+     * Khớp theo ĐOẠN đường dẫn, không phải tiền tố chuỗi thô.
+     *
+     * <p>Ba lỗi cũ cần chặn:</p>
+     * <ul>
+     *   <li>{@code /admin} khớp mọi màn con → dashboard hiện trên mọi trang.</li>
+     *   <li>{@code /admin/classes} khớp {@code /admin/classes-archive} — khác màn.</li>
+     *   <li>{@code /admin/transactions?tab=shift} không khớp pathname không query.</li>
+     * </ul>
+     *
+     * <p>Vì vậy bài có practicePath đúng {@code /admin} chỉ dành cho dashboard;
+     * các bài khác khớp chính nó hoặc màn con của nó.</p>
+     */
+    static boolean matchesPath(String normalizedPath, String practicePath) {
+        String current = normalize(normalizedPath);
+        String p = normalize(practicePath);
+        if (p.isBlank()) return false;
+        if (p.equals("/admin")) return current.equals("/admin");
+        return current.equals(p) || current.startsWith(p + "/");
+    }
+
+    /** Bỏ query/hash và dấu "/" cuối để cùng một màn hình chỉ có một dạng path. */
+    static String normalize(String path) {
         if (path == null) return "";
         String p = path.trim();
+        int cut = p.indexOf('?');
+        if (cut >= 0) p = p.substring(0, cut);
+        cut = p.indexOf('#');
+        if (cut >= 0) p = p.substring(0, cut);
         if (p.length() > 1 && p.endsWith("/")) p = p.substring(0, p.length() - 1);
         return p;
     }

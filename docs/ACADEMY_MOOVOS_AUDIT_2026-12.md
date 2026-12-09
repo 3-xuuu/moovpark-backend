@@ -269,7 +269,30 @@ bảng tổng hợp màn hình thực hành ở cuối.
   URL** (17 OPERATIONS, 6 PARTNER, 5 PARENT, 4 TEACHER, 3 RECEPTION, 7 ACADEMIC,
   6 SALES, 6 ACCOUNTANT, 1 HR, 2 GATE_SCANNER, 2 CASHIER).
 
-## 12. Việc còn lại
+## 12. Học nhanh (quick learn) — rà soát 2026-12-09
+
+Lỗi khớp path cũ:
+
+- Bài có `practicePath` đúng `/admin` bị so khớp tiền tố nên hiện trên **mọi**
+  màn admin, không chỉ dashboard.
+- `/admin/classes` cũng khớp nhầm `/admin/classes-archive` vì so khớp chuỗi thô.
+- `practicePath` có query `?tab=shift` không khớp pathname không query.
+
+Đã sửa `AcademyHelpServiceImpl`:
+
+- So khớp theo **đoạn path**: bằng chính nó hoặc màn con `/`.
+- Bài `/admin` chỉ khớp đúng dashboard.
+- Bỏ query/hash khi so khớp.
+- Thêm unit test `AcademyHelpServiceImplPathTest`.
+
+Đã sửa dữ liệu:
+
+- Bài cũ `center-root-overview` đổi path `/admin` → `/admin/settings`, tiêu đề
+  thành “Tổng quan chuỗi, hồ sơ trung tâm và màn Lớp học”.
+- Dashboard vì vậy chỉ còn gợi ý bài dashboard v2 đúng màn; không còn chen bài
+  cũ vào mọi trang con.
+
+## 13. Việc còn lại
 
 1. Dán `video_url` và kiểm player cho 96 bài; ưu tiên 21 bài mới + 18 bài
    OPERATIONS vừa đổi type.

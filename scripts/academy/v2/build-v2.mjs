@@ -5,7 +5,7 @@ import { operationsChapters } from "./new-text.mjs";
 import { partnerChapters, receptionChapters, academicChapters } from "./new-staff-text.mjs";
 import { salesChapters, accountantChapters } from "./new-office-text.mjs";
 import { parentChapters, teacherChapters, cashierCourse } from "./new-family-teacher-text.mjs";
-import { LEGACY_CORRECTIONS } from "./legacy-corrections.mjs";
+import { LEGACY_CORRECTIONS, LEGACY_LESSON_META } from "./legacy-corrections.mjs";
 
 const BASE_DIR = join(import.meta.dirname, "..", "content");
 const OUT_DIR = join(import.meta.dirname, "..", "content", "v2");
@@ -156,6 +156,12 @@ function applyLegacyCorrections(course) {
         for (const lessonItem of chapterValue.lessons) {
             const correction = LEGACY_CORRECTIONS[lessonItem.slug];
             if (correction) lessonItem.content = structuredClone(correction.content);
+            const meta = LEGACY_LESSON_META[lessonItem.slug];
+            if (meta) {
+                if (meta.practicePath) lessonItem.practicePath = meta.practicePath;
+                if (meta.practiceLabel) lessonItem.practiceLabel = structuredClone(meta.practiceLabel);
+                if (meta.title) lessonItem.title = structuredClone(meta.title);
+            }
         }
     }
     return course;

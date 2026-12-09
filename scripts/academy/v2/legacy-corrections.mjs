@@ -6,8 +6,7 @@ import { L } from "./new-text.mjs";
  * Ba bài dưới đây được viết lại toàn bộ nội dung thay vì thay một câu: bản cũ
  * còn nhiều đoạn dịch máy dài, dễ giữ lại đúng câu sai ở ngôn ngữ khác.
  */
-export const LEGACY_CORRECTIONS = {
-    "moovpass-and-gate-scans": {
+export const LEGACY_CORRECTIONS = {    "moovpass-and-gate-scans": {
         content: L(
             `## Lượt MoovPass đến từ đâu
 
@@ -483,6 +482,38 @@ Los banners siguen el derecho del plan. MoovPass es una función de plan distint
 - No responda por mensaje privado y deje el sistema vacío.
 - No envíe al cliente a un formulario si el centro no tiene web.
 - No diga que el complemento Website abre MoovPass o Moov AI.`,
+        ),
+    },
+};
+
+/**
+ * Bài cũ gộp ba chủ đề: vì sao root không thấy màn Lớp học, hồ sơ trung tâm,
+ * và đọc Tổng quan chuỗi. Path `/admin` làm nó xuất hiện trên MỌI màn admin
+ * trong tab Học nhanh, cạnh bài dashboard v2. Đưa về đúng màn Cài đặt — nơi có
+ * phần hồ sơ/mật khẩu thực hành được — và đổi tiêu đề cho khớp nội dung.
+ */
+export const LEGACY_LESSON_META = {
+    "center-root-overview": {
+        practicePath: "/admin/settings",
+        practiceLabel: L(
+            "Mở cài đặt",
+            "Open settings",
+            "打开设置",
+            "เปิดการตั้งค่า",
+            "Buka pengaturan",
+            "Buka tetapan",
+            "Ouvrir les paramètres",
+            "Abrir ajustes",
+        ),
+        title: L(
+            "Tổng quan chuỗi, hồ sơ trung tâm và màn Lớp học",
+            "Chain overview, centre profile, and the Classes menu",
+            "连锁总览、中心资料与班级菜单",
+            "ภาพรวมเครือข่าย โปรไฟล์ศูนย์ และเมนูคลาส",
+            "Ringkasan rantai, profil pusat, dan menu Kelas",
+            "Gambaran rantaian, profil pusat dan menu Kelas",
+            "Vue d’ensemble, profil du centre et menu Classes",
+            "Resumen de la cadena, perfil del centro y menú Clases",
         ),
     },
 };
