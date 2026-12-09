@@ -292,7 +292,19 @@ Lỗi khớp path cũ:
 - Dashboard vì vậy chỉ còn gợi ý bài dashboard v2 đúng màn; không còn chen bài
   cũ vào mọi trang con.
 
-## 13. Việc còn lại
+## 13. Video 21 bài mới (2026-12-09)
+
+Đã quay screencast 21 video bài mới, có TTS tiếng Việt và title card:
+
+- 1440×900 cho admin, 480×900 cho Moov Family / Moov Teacher.
+- Thời lượng 45–86 giây/video.
+- File trên bucket public:
+  `https://storage.googleapis.com/moovpark-media/web/academy-videos/<slug>.mp4`
+- Seed apply tự gắn `video_url` bằng
+  `scripts/postgresql/academy-v2/attach_academy_v2_videos.sql`.
+- Production sau khi gắn: 58/96 video lesson có URL, còn 38 bài cũ thiếu.
+
+## 14. Việc còn lại
 
 1. Dán `video_url` và kiểm player cho 96 bài; ưu tiên 21 bài mới + 18 bài
    OPERATIONS vừa đổi type.

@@ -55,7 +55,10 @@ WHERE lesson.module_id = module.id
 \echo '11/11 CASHIER (new)'
 \ir seed_academy_cashier_courses_quizzes.sql
 
-\echo '12/12 Attach PDF handbook links'
+\echo '12/13 Attach PDF handbook links'
 \ir attach_handbook_links.sql
+
+\echo '13/13 Attach recorded videos'
+\ir attach_academy_v2_videos.sql
 
 \echo 'Academy v2 applied. All 11 courses: 8 languages, 24 video lessons in OPERATIONS, CASHIER included.'
