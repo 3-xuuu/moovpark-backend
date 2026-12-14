@@ -103,6 +103,9 @@ public class JobPostResponses {
     /** Tin mới khớp một tìm kiếm đã lưu: tổng số và tên các tin mới nhất (cắt theo maxTitles). */
     public record NewJobMatches(long total, List<String> titles) {}
 
+    /** Trang chủ Talent: khối "Việc làm nổi bật" (tin đang đẩy, xoay theo khung 10 phút) và "Việc làm mới" (tin không trả phí). */
+    public record HomeJobs(List<PublicJobSummary> featured, List<PublicJobSummary> latest) {}
+
     /** Public listing (talent.moovpark.com/jobs) — chỉ PUBLISHED, không lộ số liệu nội bộ. */
     public record PublicJobSummary(
             String slug,

@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.services.talent.JobPostPublishValidator;
+import com.moovpark.moovparkbackend.services.talent.TalentRotation;
 import com.moovpark.moovparkbackend.services.talent.TalentUrls;
 import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter;
 import com.moovpark.moovparkbackend.services.talent.TalentJobTaxonomy;
@@ -572,6 +573,38 @@ public class JobPostServiceImpl implements JobPostService {
 
         Map<Integer, Partner> centers = loadCenters(page.getContent());
         return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), distanceFrom(filter, jp)));
+    }
+
+    /** Tối đa tin đẩy xét mỗi lần xoay; vượt thì lấy các tin đăng mới nhất trong số đó. */
+    private static final int HOME_BOOSTED_POOL = 2000;
+    /** Một đơn vị chiếm tối đa ngần này ô trong khối nổi bật, để đa dạng. */
+    private static final int HOME_PER_EMPLOYER = 2;
+
+    @Override
+    @Transactional(readOnly = true)
+    public com.moovpark.moovparkbackend.dto.response.JobPostResponses.HomeJobs getHomeJobs(int featuredSlots, int latestSlots) {
+        LocalDateTime now = LocalDateTime.now();
+        TutoringJobFilter none = normalizedFilter(null);
+        Specification<JobPost> active = publicSpec(null, null, null, null, null, null, null, null, none).and(notExpiredSpec());
+        Specification<JobPost> boosted = (root, query, cb) -> cb.greaterThan(root.<LocalDateTime>get("featuredUntil"), now);
+
+        List<JobPost> featured = featuredSlots == 0 ? List.of() : TalentRotation.pick(
+                jobPostRepository.findAll(active.and(boosted),
+                        PageRequest.of(0, HOME_BOOSTED_POOL, Sort.by(Sort.Direction.DESC, "publishedAt"))).getContent(),
+                JobPost::getId, JobPost::getPartnerId, TalentRotation.seed(java.time.Clock.systemDefaultZone()),
+                featuredSlots, HOME_PER_EMPLOYER);
+        // Khối mới chỉ có tin không trả phí, dành chỗ cho tin miễn phí. Tin đẩy không lọt vòng xoay thì chờ khung 10 phút kế (đó là ý của xoay vòng).
+        List<JobPost> latest = latestSlots == 0 ? List.of() : jobPostRepository.findAll(
+                active.and((root, query, cb) -> cb.or(cb.isNull(root.get("featuredUntil")),
+                        cb.lessThanOrEqualTo(root.<LocalDateTime>get("featuredUntil"), now))),
+                PageRequest.of(0, latestSlots, Sort.by(Sort.Direction.DESC, "urgent").and(Sort.by(Sort.Direction.DESC, "publishedAt")))).getContent();
+
+        List<JobPost> all = new ArrayList<>(featured);
+        all.addAll(latest);
+        Map<Integer, Partner> centers = loadCenters(all);
+        return new com.moovpark.moovparkbackend.dto.response.JobPostResponses.HomeJobs(
+                featured.stream().map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), null)).toList(),
+                latest.stream().map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), null)).toList());
     }
 
     private static TutoringJobFilter normalizedFilter(TutoringJobFilter tutoring) {

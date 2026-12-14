@@ -74,6 +74,9 @@ public interface JobPostService {
 
     // ──── Public (talent.moovpark.com) ────
 
+    /** Hai khối trang chủ (P1): nổi bật xoay vòng + mới nhất không trả phí. Chỉ tin còn hạn. */
+    com.moovpark.moovparkbackend.dto.response.JobPostResponses.HomeJobs getHomeJobs(int featuredSlots, int latestSlots);
+
     Page<PublicJobSummary> searchPublicJobs(
             String country, String province, String groupCode, String categorySlug,
             EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,

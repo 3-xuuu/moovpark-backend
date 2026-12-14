@@ -280,4 +280,27 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
         assertThat(update(org, second, "{\"urgent\":true}").getResponse().getStatus()).isEqualTo(200);
         verify(emailService, never()).sendEmail(any(), any(), any());
     }
+
+    // ───────────────────────────── trang chủ ─────────────────────────────
+
+    @Test
+    @DisplayName("Trang chủ: khối nổi bật chỉ có tin đang đẩy còn hạn, khối mới chỉ có tin không đẩy; tin hết hạn không xuất hiện")
+    void homeSplitsFeaturedAndLatest() throws Exception {
+        Partner org = liteOrg();
+        String token = "hm" + uid();
+        JobPost boosted = published(org, "Gia sư " + token + " đẩy");
+        JobPost plain = published(org, "Gia sư " + token + " thường");
+        JobPost expired = published(org, "Gia sư " + token + " hết hạn");
+        fund(org, 200);
+        jobPosts.boostJobPost(boosted.getId(), org.getId());
+        setExpiry(expired, LocalDateTime.now().minusMinutes(1));
+
+        MvcResult res = mockMvc.perform(get("/api/public/job-posts/home-jobs").param("featured", "24").param("latest", "24")).andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(200);
+        List<String> featured = JsonPath.read(body(res), "$.featured[*].slug");
+        List<String> latest = JsonPath.read(body(res), "$.latest[*].slug");
+        assertThat(featured).contains(boosted.getSlug()).doesNotContain(plain.getSlug(), expired.getSlug());
+        assertThat(latest).contains(plain.getSlug()).doesNotContain(boosted.getSlug(), expired.getSlug());
+    }
 }

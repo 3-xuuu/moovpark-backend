@@ -60,6 +60,13 @@ public class PublicJobController {
                 tutoring, activeOnly, pageable));
     }
 
+    /** Trang chủ talent.moovpark.com: hai khối nổi bật (xoay 10 phút) và mới nhất. */
+    @GetMapping("/home-jobs")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.JobPostResponses.HomeJobs> home(
+            @RequestParam(defaultValue = "8") int featured, @RequestParam(defaultValue = "8") int latest) {
+        return ResponseEntity.ok(jobPostService.getHomeJobs(Math.max(0, Math.min(featured, 24)), Math.max(0, Math.min(latest, 24))));
+    }
+
     @GetMapping("/{slug}")
     public ResponseEntity<PublicJobDetail> getBySlug(@PathVariable String slug) {
         return ResponseEntity.ok(jobPostService.getPublicJobBySlug(slug));
