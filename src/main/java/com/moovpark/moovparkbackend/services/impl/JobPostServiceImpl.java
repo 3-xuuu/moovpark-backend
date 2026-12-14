@@ -93,6 +93,7 @@ public class JobPostServiceImpl implements JobPostService {
         // publishJobPost, đúng lúc tin sắp lên thành PUBLISHED.
         assertCategoryExists(request.jobCategoryId());
         TalentTutoringCodes.assertCoordinates(request.latitude(), request.longitude());
+        assertExpiryWithinLimit(request.expiresOn());
 
         var jobPost = JobPost.builder()
                 .partnerId(partnerId)
@@ -182,15 +183,26 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.startsOn() != null) jobPost.setStartsOn(request.startsOn());
         if (request.contactName() != null) jobPost.setContactName(request.contactName());
         if (request.contactPhone() != null) jobPost.setContactPhone(request.contactPhone());
-        if (request.expiresOn() != null) jobPost.setExpiresAt(endOfDay(request.expiresOn()));
+        if (request.expiresOn() != null) {
+            assertExpiryWithinLimit(request.expiresOn());
+            LocalDateTime newExpiry = endOfDay(request.expiresOn());
+            // Gia hạn thì lần hết hạn kế được nhắc lại.
+            if (!newExpiry.equals(jobPost.getExpiresAt())) jobPost.setExpiryRemindedAt(null);
+            jobPost.setExpiresAt(newExpiry);
+        }
         if (request.description() != null) jobPost.setDescription(request.description());
         if (request.urgent() != null) {
             // Bật "gấp" trên tin ĐANG PUBLISHED tính vào trần 5 ngay lập tức — tin
             // còn DRAFT thì tự do, trần chỉ áp dụng khi đang hiển thị công khai.
             boolean turningUrgentOn = request.urgent() && !jobPost.isUrgent();
-            // Lite không có gói MoovOS nên không có trần "gấp" theo gói; đẩy tin trả bằng Credits làm ở slice 1e.
+            // Lite không có gói MoovOS nên không có trần "gấp" theo gói: có suất miễn phí riêng (D4), muốn nổi thêm thì Đẩy top.
             if (turningUrgentOn && jobPost.getStatus() == JobPostStatus.PUBLISHED && !lite) {
                 quotaValidator.assertCanAdd(QuotaResource.JOB_POST_URGENT, partnerId);
+            }
+            if (turningUrgentOn && lite && jobPost.occupiesActiveSlot()) {
+                // Cùng khoá tổ chức với submitJobPost: hai PATCH song song không cùng lọt qua phép đếm.
+                partnerRepository.lockById(partnerId);
+                assertLiteUrgentSlot(jobPost);
             }
             jobPost.setUrgent(request.urgent());
         }
@@ -347,6 +359,7 @@ public class JobPostServiceImpl implements JobPostService {
         // Bấm gửi 2 lần: tin đã chạy / đã chờ duyệt thì giữ nguyên, không đếm hạn mức lần nữa.
         if (jobPost.occupiesActiveSlot()) return toDetail(jobPost);
         publishValidator.assertComplete(jobPost);
+        if (jobPost.isUrgent()) assertLiteUrgentSlot(jobPost);
 
         long active = jobPostRepository.countByPartnerIdAndStatusIn(partnerId, ACTIVE_SLOT_STATUSES);
         if (active >= LITE_FREE_ACTIVE_POSTS) {
@@ -398,6 +411,25 @@ public class JobPostServiceImpl implements JobPostService {
         walletService.charge(org.getId(), TalentWalletEntryType.EXTRA_POST, price, key);
     }
 
+    /** Lite chỉ có {@link #LITE_FREE_URGENT_POSTS} tin Gấp đang chạy cùng lúc; tin Gấp cũ (trước D4) được giữ nguyên. */
+    private void assertLiteUrgentSlot(JobPost jobPost) {
+        Integer selfId = jobPost.getId() == null ? -1 : jobPost.getId();
+        long others = jobPostRepository.countActiveUrgent(
+                jobPost.getPartnerId(), ACTIVE_SLOT_STATUSES, selfId, LocalDateTime.now());
+        if (others >= LITE_FREE_URGENT_POSTS) {
+            throw new BusinessException(LITE_URGENT_LIMIT, "You already have " + LITE_FREE_URGENT_POSTS
+                    + " urgent job post running. Boost a post to make it stand out, or turn urgent off on the other one.");
+        }
+    }
+
+    /** Hạn tin đặt tay không được xa quá {@link JobPost#MAX_LIFETIME_DAYS} ngày kể từ hôm nay. */
+    private static void assertExpiryWithinLimit(LocalDate expiresOn) {
+        if (expiresOn != null && expiresOn.isAfter(LocalDate.now().plusDays(JobPost.MAX_LIFETIME_DAYS))) {
+            throw new BusinessException(EXPIRY_TOO_FAR,
+                    "A job post can run at most " + JobPost.MAX_LIFETIME_DAYS + " days. Pick an earlier expiry date, then extend it later.");
+        }
+    }
+
     @Override
     @Transactional
     public JobPostDetail boostJobPost(Integer id, Integer partnerId) {
@@ -412,12 +444,26 @@ public class JobPostServiceImpl implements JobPostService {
             throw new BusinessException(BOOST_NOT_PUBLISHED, "Only published job posts can be boosted.");
         }
         LocalDateTime now = LocalDateTime.now();
+        // Không bán Đẩy top cho tin sắp hết hạn (chặn trước khi trừ tiền): trả 100 Credits cho tin biến mất ngày mai là oan.
+        if (jobPost.getExpiresAt() != null
+                && jobPost.getExpiresAt().isBefore(now.plusHours(BOOST_MIN_REMAINING_HOURS))) {
+            throw new BusinessException(BOOST_EXPIRING,
+                    "This job post expires within " + BOOST_MIN_REMAINING_HOURS + " hours. Extend its expiry date before boosting.");
+        }
         // Một khoản trả cho mỗi tin mỗi ngày: bấm hai lần (double-click, client thử lại) không trừ hai lần, cũng không cộng hai lần.
         // Đẩy lại ở ngày khác khi đang đẩy dở thì trả thêm và cộng nối 7 ngày.
         String key = "boost:" + jobPost.getId() + ":" + now.toLocalDate();
         if (walletService.isCharged(key)) return toDetail(jobPost);
         walletService.charge(partnerId, TalentWalletEntryType.BOOST, walletPolicy.priceBoost7dCredits(), key);
         jobPost.boostFor(BOOST_DAYS, now);
+        // Tin hết hạn trước khi đẩy xong thì kéo hạn tới hết kỳ đẩy: người trả tiền được trọn kỳ đã mua.
+        if (jobPost.getExpiresAt() != null && jobPost.getExpiresAt().isBefore(jobPost.getFeaturedUntil())) {
+            // Không vượt trần 60 ngày kể từ hôm nay như mọi đường gia hạn khác.
+            LocalDate extendTo = jobPost.getFeaturedUntil().toLocalDate();
+            LocalDate cap = now.toLocalDate().plusDays(JobPost.MAX_LIFETIME_DAYS);
+            jobPost.setExpiresAt(endOfDay(extendTo.isAfter(cap) ? cap : extendTo));
+            jobPost.setExpiryRemindedAt(null);
+        }
         jobPostRepository.save(jobPost);
         log.info("JobPost boosted: id={}, partner={}, until={}", jobPost.getId(), partnerId, jobPost.getFeaturedUntil());
         return toDetail(jobPost);
@@ -512,10 +558,11 @@ public class JobPostServiceImpl implements JobPostService {
     public Page<PublicJobSummary> searchPublicJobs(
             String country, String province, String groupCode, String categorySlug,
             EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
-            TutoringJobFilter tutoring, Pageable pageable) {
+            TutoringJobFilter tutoring, boolean activeOnly, Pageable pageable) {
         TutoringJobFilter filter = normalizedFilter(tutoring);
         Specification<JobPost> spec = publicSpec(country, province, groupCode, categorySlug, employmentType, keyword,
                 salaryMin, salaryCurrency, filter);
+        if (activeOnly) spec = spec.and(notExpiredSpec());
         // Client gửi sort riêng thì theo sort đó. Không thì tin đang đẩy xếp đầu: lọc theo vị trí thì tutoringSpec orderBy
         // (đẩy trước, rồi gần nhất), còn lại thì boostedFirstSpec orderBy (đẩy trước, gấp trước, mới nhất trước).
         boolean userSorted = pageable.getSort().isSorted();
@@ -578,6 +625,12 @@ public class JobPostServiceImpl implements JobPostService {
         Page<JobPost> page = jobPostRepository.findAll(spec,
                 PageRequest.of(0, maxTitles, Sort.by(Sort.Direction.DESC, "publishedAt")));
         return new NewJobMatches(page.getTotalElements(), page.getContent().stream().map(JobPost::getTitle).toList());
+    }
+
+    /** Chưa hết hạn (không có hạn thì coi là còn). */
+    private static Specification<JobPost> notExpiredSpec() {
+        return (root, query, cb) -> cb.or(cb.isNull(root.get("expiresAt")),
+                cb.greaterThan(root.<LocalDateTime>get("expiresAt"), LocalDateTime.now()));
     }
 
     /**
@@ -739,10 +792,12 @@ public class JobPostServiceImpl implements JobPostService {
         };
     }
 
-    /** 1 nếu tin đang được đẩy, 0 nếu không; xếp giảm dần để tin đẩy lên đầu. */
+    /** 1 nếu tin đang được đẩy và chưa hết hạn, 0 nếu không; xếp giảm dần để tin đẩy lên đầu. */
     private static jakarta.persistence.criteria.Order boostRank(CriteriaBuilder cb, jakarta.persistence.criteria.Root<JobPost> root) {
+        LocalDateTime now = LocalDateTime.now();
         Expression<Integer> boosted = cb.<Integer>selectCase()
-                .when(cb.greaterThan(root.<LocalDateTime>get("featuredUntil"), LocalDateTime.now()), 1)
+                .when(cb.and(cb.greaterThan(root.<LocalDateTime>get("featuredUntil"), now),
+                        cb.or(cb.isNull(root.get("expiresAt")), cb.greaterThan(root.<LocalDateTime>get("expiresAt"), now))), 1)
                 .otherwise(0);
         return cb.desc(boosted);
     }

@@ -1,0 +1,283 @@
+package com.moovpark.moovparkbackend.security;
+
+import com.jayway.jsonpath.JsonPath;
+import com.moovpark.moovparkbackend.models.InvoiceSubscription;
+import com.moovpark.moovparkbackend.models.JobCategory;
+import com.moovpark.moovparkbackend.models.JobPost;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.TalentEmployerMember;
+import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
+import com.moovpark.moovparkbackend.models.enums.EmploymentType;
+import com.moovpark.moovparkbackend.models.enums.JobCategoryTrack;
+import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.TalentOrgType;
+import com.moovpark.moovparkbackend.models.enums.TenantKind;
+import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
+import com.moovpark.moovparkbackend.repositories.JobPostRepository;
+import com.moovpark.moovparkbackend.repositories.TalentEmployerMemberRepository;
+import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import com.moovpark.moovparkbackend.services.GoogleIndexingService;
+import com.moovpark.moovparkbackend.services.JobPostExpiryJob;
+import com.moovpark.moovparkbackend.services.JobPostService;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
+import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService;
+import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+/**
+ * Vòng đời tin Talent (docs/TALENT_HOT_JOBS_REVIEW.md P0): hạn mặc định 30 ngày và trần 60 ngày, job nhắc + tự đóng, Đẩy top không
+ * bán cho tin sắp hết hạn và không xếp hạng tin đã hết hạn, Lite chỉ có 1 tin Gấp miễn phí.
+ */
+class TalentJobLifecycleIT extends RoleAuditTestSupport {
+
+    @MockBean FlexibleAddonService flexibleAddonService;
+    @MockBean GoogleIndexingService indexing;
+
+    @Autowired TalentWalletService wallets;
+    @Autowired TalentWalletPolicy policy;
+    @Autowired JobPostService jobPosts;
+    @Autowired JobPostRepository jobPostRepository;
+    @Autowired JobPostExpiryJob expiryJob;
+    @Autowired TalentEmployerMemberRepository memberRepository;
+    @Autowired InvoiceSubscriptionRepository invoiceRepository;
+
+    @BeforeEach
+    void enable() {
+        ReflectionTestUtils.setField(policy, "enabled", true);
+    }
+
+    @AfterEach
+    void disable() {
+        ReflectionTestUtils.setField(policy, "enabled", false);
+    }
+
+    // ───────────────────────────── fixtures ─────────────────────────────
+
+    private Partner liteOrg() {
+        String email = "life-" + uid() + "@test.local";
+        Partner org = partnerRepository.save(Partner.builder()
+                .name("Lite " + uid()).type(PartnerType.CENTER).tenantKind(TenantKind.TALENT_LITE)
+                .orgType(TalentOrgType.CENTER).status(PartnerStatus.ACTIVATE).email(email).slug("life-" + uid())
+                .country("VN").verifiedAt(LocalDateTime.now()).build());
+        memberRepository.save(TalentEmployerMember.builder().partnerId(org.getId()).email(email)
+                .emailHash(IdentityBlindIndex.hashOf(email)).build());
+        return org;
+    }
+
+    private String bearer(Partner org) {
+        return "Bearer " + jwtService.generateTokenForSubject(TalentEmployerPrincipal.subjectOf(org.getEmail()),
+                Map.of("role", "TALENT_EMPLOYER", "partnerId", org.getId(), "email", org.getEmail()));
+    }
+
+    private JobPost draft(Partner org, String title) {
+        JobCategory cat = jobCategoryRepository.save(JobCategory.builder()
+                .groupCode("TEACHING").code("LC-" + uid()).slug("lc-" + uid()).name("Tutor " + uid())
+                .track(JobCategoryTrack.TEACHER).needsSystemAccount(true).isActive(true).build());
+        return jobPostRepository.save(JobPost.builder()
+                .partnerId(org.getId()).jobCategoryId(cat.getId()).title(title).slug("life-job-" + uid())
+                .employmentType(EmploymentType.PART_TIME).country("VN")
+                .description("Dạy kèm Toán lớp 9 tại nhà học sinh, ba buổi mỗi tuần, mã lớp " + uid() + " " + uid())
+                .status(JobPostStatus.DRAFT).build());
+    }
+
+    private JobPost published(Partner org, String title) {
+        return jobPostRepository.findById(jobPosts.submitJobPost(draft(org, title).getId(), org.getId()).id()).orElseThrow();
+    }
+
+    private void fund(Partner org, long credits) {
+        wallets.creditTopUp(invoiceRepository.save(InvoiceSubscription.builder()
+                .partnerId(org.getId()).orderId("TWL-" + uid()).email(org.getEmail()).fullName(org.getName())
+                .totalAmount(BigDecimal.valueOf(credits * 1_000)).currency("VND")
+                .planName("TALENT_WALLET_" + credits * 1_000).billingPeriod(BillingPeriod.MONTHLY).purchaseType("TALENT_WALLET")
+                .paymentStatus("PENDING").createdAt(LocalDateTime.now()).talentRenewalTermsAccepted(true)
+                .talentTermsVersion("2026-10-22").build()));
+    }
+
+    private void setExpiry(JobPost post, LocalDateTime expiresAt) {
+        post.setExpiresAt(expiresAt);
+        jobPostRepository.save(post);
+    }
+
+    private MvcResult update(Partner org, JobPost post, String json) throws Exception {
+        return mockMvc.perform(put("/api/talent/employer/job-posts/" + post.getId())
+                .header("Authorization", bearer(org)).contentType("application/json").content(json)).andReturn();
+    }
+
+    private List<String> publicSlugs(String keyword, boolean activeOnly) throws Exception {
+        MvcResult res = mockMvc.perform(get("/api/public/job-posts").param("country", "VN").param("keyword", keyword)
+                .param("activeOnly", String.valueOf(activeOnly))).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(200);
+        return JsonPath.read(body(res), "$.content[*].slug");
+    }
+
+    // ───────────────────────────── hạn tin ─────────────────────────────
+
+    @Test
+    @DisplayName("Đăng tin để trống hạn: hạn mặc định = 30 ngày kể từ lúc đăng, hết ngày")
+    void defaultExpiryIs30Days() {
+        JobPost post = published(liteOrg(), "Gia sư " + uid());
+        assertThat(post.getExpiresAt()).isEqualTo(LocalDate.now().plusDays(30).atTime(23, 59, 59));
+    }
+
+    @Test
+    @DisplayName("Đặt hoặc gia hạn quá 60 ngày bị từ chối; đúng 60 ngày thì được và xoá dấu đã nhắc")
+    void expiryCappedAt60Days() throws Exception {
+        Partner org = liteOrg();
+        JobPost post = published(org, "Gia sư " + uid());
+        post.setExpiryRemindedAt(LocalDateTime.now());
+        jobPostRepository.save(post);
+
+        MvcResult tooFar = update(org, post, "{\"expiresOn\":\"" + LocalDate.now().plusDays(61) + "\"}");
+        assertThat(tooFar.getResponse().getStatus()).isEqualTo(400);
+        assertThat((String) JsonPath.read(body(tooFar), "$.errorCode")).isEqualTo("TALENT_EXPIRY_TOO_FAR");
+
+        MvcResult ok = update(org, post, "{\"expiresOn\":\"" + LocalDate.now().plusDays(60) + "\"}");
+        assertThat(ok.getResponse().getStatus()).isEqualTo(200);
+        JobPost saved = jobPostRepository.findById(post.getId()).orElseThrow();
+        assertThat(saved.getExpiresAt()).isEqualTo(LocalDate.now().plusDays(60).atTime(23, 59, 59));
+        assertThat(saved.getExpiryRemindedAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("Job hạn tin: nhắc tin sắp hết hạn một lần, đóng tin quá hạn và báo Google, bỏ qua tin còn xa")
+    void expiryJobRemindsAndCloses() {
+        Partner org = liteOrg();
+        JobPost soon = published(org, "Gia sư " + uid());
+        JobPost overdue = published(org, "Gia sư " + uid());
+        JobPost far = published(org, "Gia sư " + uid());
+        setExpiry(soon, LocalDateTime.now().plusDays(2));
+        setExpiry(overdue, LocalDateTime.now().minusHours(1));
+
+        expiryJob.run();
+
+        assertThat(jobPostRepository.findById(overdue.getId()).orElseThrow().getStatus()).isEqualTo(JobPostStatus.CLOSED);
+        assertThat(jobPostRepository.findById(soon.getId()).orElseThrow().getStatus()).isEqualTo(JobPostStatus.PUBLISHED);
+        assertThat(jobPostRepository.findById(soon.getId()).orElseThrow().getExpiryRemindedAt()).isNotNull();
+        assertThat(jobPostRepository.findById(far.getId()).orElseThrow().getExpiryRemindedAt()).isNull();
+        verify(emailService).sendEmail(eq(org.getEmail()), contains("expire"), contains(soon.getTitle()));
+        verify(indexing).notifyUrlDeleted(contains(overdue.getSlug()));
+
+        // Chạy lại: không nhắc lần hai.
+        expiryJob.run();
+        verify(emailService, times(1)).sendEmail(eq(org.getEmail()), any(), any());
+    }
+
+    @Test
+    @DisplayName("Đăng lại tin đã hết hạn (bị tự đóng) nhận hạn mới, không bị đóng lại ngay")
+    void republishingAnExpiredPostGetsFreshExpiry() {
+        JobPost post = published(liteOrg(), "Gia sư " + uid());
+        setExpiry(post, LocalDateTime.now().minusHours(1));
+        post.close();
+        jobPostRepository.save(post);
+
+        post.publish();
+
+        assertThat(post.getExpiresAt()).isEqualTo(LocalDate.now().plusDays(30).atTime(23, 59, 59));
+        assertThat(post.isExpiredAt(LocalDateTime.now())).isFalse();
+    }
+
+    // ───────────────────────────── Đẩy top ─────────────────────────────
+
+    @Test
+    @DisplayName("Không bán Đẩy top cho tin còn dưới 24 giờ: không trừ Credits")
+    void boostRefusedForExpiringPost() throws Exception {
+        Partner org = liteOrg();
+        JobPost post = published(org, "Gia sư " + uid());
+        setExpiry(post, LocalDateTime.now().plusHours(5));
+        fund(org, 200);
+
+        MvcResult res = mockMvc.perform(post("/api/talent/employer/job-posts/" + post.getId() + "/boost")
+                .header("Authorization", bearer(org))).andReturn();
+
+        assertThat(res.getResponse().getStatus()).isEqualTo(400);
+        assertThat((String) JsonPath.read(body(res), "$.errorCode")).isEqualTo("TALENT_BOOST_EXPIRING");
+        assertThat(jobPostRepository.findById(post.getId()).orElseThrow().getFeaturedUntil()).isNull();
+    }
+
+    @Test
+    @DisplayName("Đẩy tin sắp hết hạn trong vòng 7 ngày: kéo hạn tới hết kỳ đẩy")
+    void boostExtendsExpiryToCoverTheBoostPeriod() {
+        Partner org = liteOrg();
+        JobPost post = published(org, "Gia sư " + uid());
+        setExpiry(post, LocalDateTime.now().plusDays(3));
+        fund(org, 200);
+
+        jobPosts.boostJobPost(post.getId(), org.getId());
+
+        JobPost saved = jobPostRepository.findById(post.getId()).orElseThrow();
+        assertThat(saved.getExpiresAt()).isAfterOrEqualTo(saved.getFeaturedUntil());
+    }
+
+    @Test
+    @DisplayName("Tin đã đẩy nhưng hết hạn không còn đứng đầu, và activeOnly bỏ hẳn tin hết hạn")
+    void expiredBoostedPostLosesRankAndActiveOnlyHidesIt() throws Exception {
+        Partner org = liteOrg();
+        String token = "ex" + uid();
+        JobPost boosted = published(org, "Gia sư " + token + " đẩy");
+        JobPost newer = published(org, "Gia sư " + token + " mới");
+        boosted.setPublishedAt(LocalDateTime.now().minusDays(2));
+        jobPostRepository.save(boosted);
+        fund(org, 200);
+        jobPosts.boostJobPost(boosted.getId(), org.getId());
+        assertThat(publicSlugs(token, false)).containsExactly(boosted.getSlug(), newer.getSlug());
+
+        setExpiry(jobPostRepository.findById(boosted.getId()).orElseThrow(), LocalDateTime.now().minusMinutes(1));
+
+        assertThat(publicSlugs(token, false)).containsExactly(newer.getSlug(), boosted.getSlug());
+        assertThat(publicSlugs(token, true)).containsExactly(newer.getSlug());
+    }
+
+    // ───────────────────────────── Gấp cho Lite ─────────────────────────────
+
+    @Test
+    @DisplayName("Lite: 1 tin Gấp miễn phí. Bật Gấp trên tin thứ hai, hoặc gửi tin Gấp thứ hai, đều bị chặn; tắt tin kia thì được")
+    void liteHasOneFreeUrgentPost() throws Exception {
+        Partner org = liteOrg();
+        JobPost first = published(org, "Gia sư " + uid());
+        JobPost second = published(org, "Gia sư " + uid());
+
+        assertThat(update(org, first, "{\"urgent\":true}").getResponse().getStatus()).isEqualTo(200);
+        MvcResult blocked = update(org, second, "{\"urgent\":true}");
+        assertThat(blocked.getResponse().getStatus()).isEqualTo(400);
+        assertThat((String) JsonPath.read(body(blocked), "$.errorCode")).isEqualTo("TALENT_LITE_URGENT_LIMIT");
+
+        JobPost urgentDraft = draft(org, "Gia sư " + uid());
+        urgentDraft.setUrgent(true);
+        jobPostRepository.save(urgentDraft);
+        MvcResult submit = mockMvc.perform(post("/api/talent/employer/job-posts/" + urgentDraft.getId() + "/submit")
+                .header("Authorization", bearer(org))).andReturn();
+        assertThat((String) JsonPath.read(body(submit), "$.errorCode")).isEqualTo("TALENT_LITE_URGENT_LIMIT");
+
+        assertThat(update(org, first, "{\"urgent\":false}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(update(org, second, "{\"urgent\":true}").getResponse().getStatus()).isEqualTo(200);
+        verify(emailService, never()).sendEmail(any(), any(), any());
+    }
+}

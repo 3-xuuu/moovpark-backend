@@ -51,11 +51,13 @@ public class PublicJobController {
             @RequestParam(required = false) Integer radiusKm,
             /** true = chỉ lớp online. */
             @RequestParam(required = false) Boolean online,
+            /** true = bỏ tin đã hết hạn (trang chủ). Mặc định giữ, để /jobs còn hiện tin hết hạn mờ đi. */
+            @RequestParam(defaultValue = "false") boolean activeOnly,
             Pageable pageable) {
         var tutoring = new TutoringJobFilter(subject, gradeLevel, latitude, longitude, radiusKm, online);
         return ResponseEntity.ok(jobPostService.searchPublicJobs(
                 country, province, groupCode, categorySlug, employmentType, keyword, salaryMin, salaryCurrency,
-                tutoring, pageable));
+                tutoring, activeOnly, pageable));
     }
 
     @GetMapping("/{slug}")

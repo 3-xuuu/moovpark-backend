@@ -26,6 +26,17 @@ public interface JobPostService {
     /** Chỉ tin PUBLISHED mới đẩy được. */
     String BOOST_NOT_PUBLISHED = "TALENT_BOOST_NOT_PUBLISHED";
 
+    /** Tin còn dưới {@link #BOOST_MIN_REMAINING_HOURS} giờ là hết hạn: đẩy lúc này là mất tiền oan. */
+    String BOOST_EXPIRING = "TALENT_BOOST_EXPIRING";
+    int BOOST_MIN_REMAINING_HOURS = 24;
+
+    /** Lite đã có {@link #LITE_FREE_URGENT_POSTS} tin Gấp đang chạy: muốn nổi thêm thì mua Đẩy top. */
+    String LITE_URGENT_LIMIT = "TALENT_LITE_URGENT_LIMIT";
+    int LITE_FREE_URGENT_POSTS = 1;
+
+    /** Hạn tin vượt {@code JobPost.MAX_LIFETIME_DAYS} ngày kể từ hôm nay. */
+    String EXPIRY_TOO_FAR = "TALENT_EXPIRY_TOO_FAR";
+
     /** Số ngày một lần đẩy tin kéo dài. */
     int BOOST_DAYS = 7;
 
@@ -67,7 +78,7 @@ public interface JobPostService {
             String country, String province, String groupCode, String categorySlug,
             EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
             com.moovpark.moovparkbackend.dto.request.JobPostRequests.TutoringJobFilter tutoring,
-            Pageable pageable);
+            boolean activeOnly, Pageable pageable);
 
     /**
      * Tin mới khớp một tìm kiếm đã lưu, cho thư cảnh báo hằng ngày. Dùng đúng bộ lọc của {@link #searchPublicJobs}, thêm điều kiện

@@ -359,7 +359,7 @@ class TalentHiringRulesIT extends RoleAuditTestSupport {
         when(flexibleAddonService.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK)).thenReturn(Set.of(active.getId()));
         when(flexibleAddonService.hasEntitlement(activePost.getPartnerId(), FlexibleAddonCode.TALENT_NETWORK)).thenReturn(true);
 
-        var found = jobPosts.searchPublicJobs(null, null, null, null, null, keyword, null, null, null, PageRequest.of(0, 20));
+        var found = jobPosts.searchPublicJobs(null, null, null, null, null, keyword, null, null, null, false, PageRequest.of(0, 20));
         assertThat(found.getContent()).extracting(j -> j.slug()).containsExactly(activePost.getSlug());
         assertThat(jobPosts.getPublicJobBySlug(activePost.getSlug())).isNotNull();
         assertThatThrownBy(() -> jobPosts.getPublicJobBySlug(lapsedPost.getSlug())).isInstanceOf(ResourceNotFoundException.class);

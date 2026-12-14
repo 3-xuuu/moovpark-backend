@@ -72,7 +72,7 @@ class TalentTutoringSearchIT extends RoleAuditTestSupport {
 
     private List<PublicJobSummary> search(String keyword, TutoringJobFilter filter) {
         return jobPosts.searchPublicJobs(null, null, null, null, null, keyword, null, null, filter,
-                PageRequest.of(0, 20)).getContent();
+                false, PageRequest.of(0, 20)).getContent();
     }
 
     @Test

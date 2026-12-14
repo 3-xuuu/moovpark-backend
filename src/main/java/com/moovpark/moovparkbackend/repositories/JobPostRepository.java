@@ -125,6 +125,24 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
 
     long countByPartnerIdAndStatusIn(Integer partnerId, java.util.Collection<JobPostStatus> statuses);
 
+    /** Tin PUBLISHED đã quá hạn — job nightly đóng theo lô. */
+    List<JobPost> findByStatusAndExpiresAtBefore(JobPostStatus status, java.time.LocalDateTime now,
+                                                 org.springframework.data.domain.Pageable pageable);
+
+    /** Tin PUBLISHED sắp hết hạn (trong (now, until]) chưa được nhắc. */
+    List<JobPost> findByStatusAndExpiresAtBetweenAndExpiryRemindedAtIsNull(
+            JobPostStatus status, java.time.LocalDateTime from, java.time.LocalDateTime until,
+            org.springframework.data.domain.Pageable pageable);
+
+    /** Tin Gấp đang chạy (chưa quá hạn) của một đơn vị, trừ tin {@code excludedId}. */
+    @Query("""
+            select count(j) from JobPost j where j.partnerId = :partnerId and j.urgent = true and j.status in :statuses
+            and j.id <> :excludedId and (j.expiresAt is null or j.expiresAt > :now)
+            """)
+    long countActiveUrgent(@Param("partnerId") Integer partnerId,
+                           @Param("statuses") java.util.Collection<JobPostStatus> statuses,
+                           @Param("excludedId") Integer excludedId, @Param("now") java.time.LocalDateTime now);
+
     /** DUPLICATE_CONTENT: tin KHÁC (của bất kỳ đơn vị nào) cùng mô tả chuẩn hoá, tạo trong cửa sổ thời gian. */
     @Query("""
             SELECT COUNT(jp) > 0 FROM JobPost jp

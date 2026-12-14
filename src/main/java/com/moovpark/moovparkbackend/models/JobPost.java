@@ -163,6 +163,10 @@ public class JobPost extends BaseEntity {
     @Column(name = "expires_at")
     private LocalDateTime expiresAt;
 
+    /** Lúc đã gửi thư nhắc sắp hết hạn; xoá khi gia hạn để lần hết hạn kế nhắc lại. */
+    @Column(name = "expiry_reminded_at")
+    private LocalDateTime expiryRemindedAt;
+
     @Column(name = "view_count", nullable = false)
     @Builder.Default
     private Integer viewCount = 0;
@@ -249,6 +253,23 @@ public class JobPost extends BaseEntity {
     public void publish() {
         this.status = JobPostStatus.PUBLISHED;
         this.publishedAt = LocalDateTime.now();
+        // Hạn mặc định tính từ lúc đăng (không phải lúc soạn nháp): D3 docs/TALENT_HOT_JOBS_REVIEW.md. Đăng lại tin đã hết hạn
+        // (bị job tự đóng) cũng nhận hạn mới, không thì vừa đăng đã bị đóng tiếp.
+        if (this.expiresAt == null || this.expiresAt.isBefore(this.publishedAt)) {
+            this.expiresAt = this.publishedAt.toLocalDate().plusDays(DEFAULT_LIFETIME_DAYS).atTime(23, 59, 59);
+            this.expiryRemindedAt = null;
+        }
+    }
+
+    /** Hạn mặc định của tin khi để trống, ngày. */
+    public static final int DEFAULT_LIFETIME_DAYS = 30;
+
+    /** Hạn tối đa cho một lần đặt hoặc gia hạn, tính từ hôm nay, ngày. */
+    public static final int MAX_LIFETIME_DAYS = 60;
+
+    /** Đã quá hạn tại {@code now}. Tin không có hạn thì không bao giờ hết. */
+    public boolean isExpiredAt(LocalDateTime now) {
+        return expiresAt != null && expiresAt.isBefore(now);
     }
 
     /** Gửi lại sau khi sửa: xoá kết quả duyệt cũ để hàng duyệt không hiện lý do từ chối đã lỗi thời. */
