@@ -30,6 +30,9 @@ public interface JobPostService {
     String BOOST_EXPIRING = "TALENT_BOOST_EXPIRING";
     int BOOST_MIN_REMAINING_HOURS = 24;
 
+    /** Tin đang có suất trang chủ (đã gồm Đẩy top): không bán Đẩy top riêng. */
+    String BOOST_HAS_HOME_SLOT = "TALENT_BOOST_HAS_HOME_SLOT";
+
     /** Lite đã có {@link #LITE_FREE_URGENT_POSTS} tin Gấp đang chạy: muốn nổi thêm thì mua Đẩy top. */
     String LITE_URGENT_LIMIT = "TALENT_LITE_URGENT_LIMIT";
     int LITE_FREE_URGENT_POSTS = 1;

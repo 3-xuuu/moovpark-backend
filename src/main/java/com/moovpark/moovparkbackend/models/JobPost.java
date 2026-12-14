@@ -318,6 +318,20 @@ public class JobPost extends BaseEntity {
         this.featuredUntil = from.plusDays(days);
     }
 
+    /**
+     * Đẩy trả phí {@code days} ngày (Đẩy top hoặc Lên trang chủ). Tin hết hạn trước khi kỳ đẩy xong thì kéo hạn tới hết kỳ, không
+     * vượt {@link #MAX_LIFETIME_DAYS} ngày kể từ hôm nay: người trả tiền được trọn kỳ đã mua.
+     */
+    public void applyPaidBoost(int days, LocalDateTime now) {
+        boostFor(days, now);
+        if (expiresAt != null && expiresAt.isBefore(featuredUntil)) {
+            java.time.LocalDate extendTo = featuredUntil.toLocalDate();
+            java.time.LocalDate cap = now.toLocalDate().plusDays(MAX_LIFETIME_DAYS);
+            expiresAt = (extendTo.isAfter(cap) ? cap : extendTo).atTime(23, 59, 59);
+            expiryRemindedAt = null;
+        }
+    }
+
     public void close() {
         this.status = JobPostStatus.CLOSED;
     }

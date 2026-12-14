@@ -23,6 +23,7 @@ import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.services.talent.JobPostPublishValidator;
 import com.moovpark.moovparkbackend.services.talent.JobPostMixedListing;
+import com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService;
 import com.moovpark.moovparkbackend.services.talent.TalentRotation;
 import com.moovpark.moovparkbackend.services.talent.TalentUrls;
 import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter;
@@ -77,6 +78,7 @@ public class JobPostServiceImpl implements JobPostService {
     private final TalentJobTaxonomy taxonomy;
     private final JobPostPublishValidator publishValidator;
     private final JobPostMixedListing mixedListing;
+    private final TalentHomeSlotService homeSlots;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -439,9 +441,9 @@ public class JobPostServiceImpl implements JobPostService {
         // Cùng thứ tự khoá với submitJobPost (tổ chức rồi ví) để hai thao tác song song không khoá chéo nhau.
         Partner org = partnerRepository.lockById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
-        if (!posterAccess.usesLiteRules(org)) {
-            throw new BusinessException("Only Talent Lite organisations boost job posts with Moov Credits.");
-        }
+        // D5: tổ chức MoovOS (có add-on Talent) cũng mua Đẩy top bằng Credits, cùng giá với Lite.
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
+        guardRecruitmentFeature(partnerId);
         var jobPost = findOwnedJobPost(id, partnerId);
         if (jobPost.getStatus() != JobPostStatus.PUBLISHED) {
             throw new BusinessException(BOOST_NOT_PUBLISHED, "Only published job posts can be boosted.");
@@ -453,20 +455,16 @@ public class JobPostServiceImpl implements JobPostService {
             throw new BusinessException(BOOST_EXPIRING,
                     "This job post expires within " + BOOST_MIN_REMAINING_HOURS + " hours. Extend its expiry date before boosting.");
         }
+        // Suất trang chủ đã gồm Đẩy top: mua thêm chỉ tốn Credits oan.
+        if (homeSlots.hasActiveSlot(jobPost.getId())) {
+            throw new BusinessException(BOOST_HAS_HOME_SLOT, "This job post already has a homepage slot, which includes boosting.");
+        }
         // Một khoản trả cho mỗi tin mỗi ngày: bấm hai lần (double-click, client thử lại) không trừ hai lần, cũng không cộng hai lần.
         // Đẩy lại ở ngày khác khi đang đẩy dở thì trả thêm và cộng nối 7 ngày.
         String key = "boost:" + jobPost.getId() + ":" + now.toLocalDate();
         if (walletService.isCharged(key)) return toDetail(jobPost);
-        walletService.charge(partnerId, TalentWalletEntryType.BOOST, walletPolicy.priceBoost7dCredits(), key);
-        jobPost.boostFor(BOOST_DAYS, now);
-        // Tin hết hạn trước khi đẩy xong thì kéo hạn tới hết kỳ đẩy: người trả tiền được trọn kỳ đã mua.
-        if (jobPost.getExpiresAt() != null && jobPost.getExpiresAt().isBefore(jobPost.getFeaturedUntil())) {
-            // Không vượt trần 60 ngày kể từ hôm nay như mọi đường gia hạn khác.
-            LocalDate extendTo = jobPost.getFeaturedUntil().toLocalDate();
-            LocalDate cap = now.toLocalDate().plusDays(JobPost.MAX_LIFETIME_DAYS);
-            jobPost.setExpiresAt(endOfDay(extendTo.isAfter(cap) ? cap : extendTo));
-            jobPost.setExpiryRemindedAt(null);
-        }
+        walletService.charge(org.resolveTenantRootId(), TalentWalletEntryType.BOOST, walletPolicy.priceBoost7dCredits(), key);
+        jobPost.applyPaidBoost(BOOST_DAYS, now);
         jobPostRepository.save(jobPost);
         log.info("JobPost boosted: id={}, partner={}, until={}", jobPost.getId(), partnerId, jobPost.getFeaturedUntil());
         return toDetail(jobPost);
@@ -583,10 +581,6 @@ public class JobPostServiceImpl implements JobPostService {
         return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), distanceFrom(filter, jp)));
     }
 
-    /** Tối đa tin đẩy xét mỗi lần xoay; vượt thì lấy các tin đăng mới nhất trong số đó. */
-    private static final int HOME_BOOSTED_POOL = 2000;
-    /** Một đơn vị chiếm tối đa ngần này ô trong khối nổi bật, để đa dạng. */
-    private static final int HOME_PER_EMPLOYER = 2;
 
     @Override
     @Transactional(readOnly = true)
@@ -594,17 +588,19 @@ public class JobPostServiceImpl implements JobPostService {
         LocalDateTime now = LocalDateTime.now();
         TutoringJobFilter none = normalizedFilter(null);
         Specification<JobPost> active = publicSpec(null, null, null, null, null, null, null, null, none).and(notExpiredSpec());
-        Specification<JobPost> boosted = (root, query, cb) -> cb.greaterThan(root.<LocalDateTime>get("featuredUntil"), now);
 
-        List<JobPost> featured = featuredSlots == 0 ? List.of() : TalentRotation.pick(
-                jobPostRepository.findAll(active.and(boosted),
-                        PageRequest.of(0, HOME_BOOSTED_POOL, Sort.by(Sort.Direction.DESC, "publishedAt"))).getContent(),
+        // Khối nổi bật = tin đang chiếm suất "Lên trang chủ" (tối đa 24, D1), thứ tự xoay theo khung 10 phút. Tin chỉ Đẩy top
+        // không lên trang chủ mà ở /jobs.
+        List<Integer> slotIds = homeSlots.activeJobPostIds();
+        List<JobPost> featured = featuredSlots == 0 || slotIds.isEmpty() ? List.of() : TalentRotation.pick(
+                jobPostRepository.findAll(active.and((root, query, cb) -> root.get("id").in(slotIds))),
                 JobPost::getId, JobPost::getPartnerId, TalentRotation.seed(java.time.Clock.systemDefaultZone()),
-                featuredSlots, HOME_PER_EMPLOYER);
-        // Khối mới chỉ có tin không trả phí, dành chỗ cho tin miễn phí. Tin đẩy không lọt vòng xoay thì chờ khung 10 phút kế (đó là ý của xoay vòng).
-        List<JobPost> latest = latestSlots == 0 ? List.of() : jobPostRepository.findAll(
-                active.and((root, query, cb) -> cb.or(cb.isNull(root.get("featuredUntil")),
-                        cb.lessThanOrEqualTo(root.<LocalDateTime>get("featuredUntil"), now))),
+                featuredSlots, featuredSlots);
+        // Khối mới chỉ loại những tin đã hiện ở khối nổi bật; tin có suất mà chưa lọt vòng xoay vẫn có chỗ ở đây.
+        List<Integer> shownIds = featured.stream().map(JobPost::getId).toList();
+        Specification<JobPost> notShown = shownIds.isEmpty() ? active
+                : active.and((root, query, cb) -> cb.not(root.get("id").in(shownIds)));
+        List<JobPost> latest = latestSlots == 0 ? List.of() : jobPostRepository.findAll(notShown,
                 PageRequest.of(0, latestSlots, Sort.by(Sort.Direction.DESC, "urgent").and(Sort.by(Sort.Direction.DESC, "publishedAt")))).getContent();
 
         List<JobPost> all = new ArrayList<>(featured);

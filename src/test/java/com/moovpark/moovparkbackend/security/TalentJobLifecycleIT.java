@@ -22,6 +22,9 @@ import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.GoogleIndexingService;
 import com.moovpark.moovparkbackend.services.JobPostExpiryJob;
 import com.moovpark.moovparkbackend.services.JobPostService;
+import com.moovpark.moovparkbackend.services.talent.TalentHomeSlotJob;
+import com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService;
+import com.moovpark.moovparkbackend.repositories.TalentHomeSlotRepository;
 import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
 import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletService;
 import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
@@ -42,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -66,6 +70,9 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
     @Autowired JobPostService jobPosts;
     @Autowired JobPostRepository jobPostRepository;
     @Autowired JobPostExpiryJob expiryJob;
+    @Autowired TalentHomeSlotService homeSlots;
+    @Autowired TalentHomeSlotJob homeSlotJob;
+    @Autowired TalentHomeSlotRepository homeSlotRepository;
     @Autowired TalentEmployerMemberRepository memberRepository;
     @Autowired InvoiceSubscriptionRepository invoiceRepository;
 
@@ -284,15 +291,15 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
     // ───────────────────────────── trang chủ ─────────────────────────────
 
     @Test
-    @DisplayName("Trang chủ: khối nổi bật chỉ có tin đang đẩy còn hạn, khối mới chỉ có tin không đẩy; tin hết hạn không xuất hiện")
+    @DisplayName("Trang chủ: khối nổi bật chỉ có tin đang chiếm suất, khối mới có tin còn lại; tin hết hạn không xuất hiện")
     void homeSplitsFeaturedAndLatest() throws Exception {
         Partner org = liteOrg();
         String token = "hm" + uid();
         JobPost boosted = published(org, "Gia sư " + token + " đẩy");
         JobPost plain = published(org, "Gia sư " + token + " thường");
         JobPost expired = published(org, "Gia sư " + token + " hết hạn");
-        fund(org, 200);
-        jobPosts.boostJobPost(boosted.getId(), org.getId());
+        fund(org, 400);
+        homeSlots.buy(boosted.getId(), org.getId());
         setExpiry(expired, LocalDateTime.now().minusMinutes(1));
 
         MvcResult res = mockMvc.perform(get("/api/public/job-posts/home-jobs").param("featured", "24").param("latest", "24")).andReturn();
@@ -342,5 +349,123 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
         }
         assertThat(seen).hasSize(17).doesNotHaveDuplicates();
         assertThat(seen).containsExactlyInAnyOrderElementsOf(all);
+    }
+
+    // ───────────────────────────── Lên trang chủ ─────────────────────────────
+
+    private long balance(Partner org) {
+        return wallets.snapshot(org.getId()).creditsBalance().longValue();
+    }
+
+    @Test
+    @DisplayName("Mua suất trang chủ: trừ 300 Credits, chạy ngay 7 ngày, đã gồm Đẩy top")
+    void buyingAHomeSlotActivatesAndBoosts() {
+        Partner org = liteOrg();
+        JobPost post = published(org, "Gia sư " + uid());
+        fund(org, 500);
+
+        var view = homeSlots.buy(post.getId(), org.getId());
+
+        assertThat(view.status()).isEqualTo("ACTIVE");
+        assertThat(view.endsAt()).isAfter(LocalDateTime.now().plusDays(6));
+        assertThat(balance(org)).isEqualTo(200);
+        assertThat(jobPostRepository.findById(post.getId()).orElseThrow().isBoostedAt(LocalDateTime.now())).isTrue();
+        assertThat(homeSlots.activeJobPostIds()).contains(post.getId());
+        assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                () -> homeSlots.buy(post.getId(), org.getId()));
+    }
+
+    @Test
+    @DisplayName("Hết suất thì xếp hàng không trừ tiền; có suất trống thì job cấp theo thứ tự và trừ Credits lúc đó")
+    void queueWhenFullAndPromoteWhenFreed() {
+        ReflectionTestUtils.setField(homeSlots, "capacity", (int) homeSlotRepository.countByStatusAndEndsAtAfter(
+                com.moovpark.moovparkbackend.models.enums.TalentHomeSlotStatus.ACTIVE, LocalDateTime.now()) + 1);
+        try {
+            Partner first = liteOrg();
+            Partner second = liteOrg();
+            JobPost p1 = published(first, "Gia sư " + uid());
+            JobPost p2 = published(second, "Gia sư " + uid());
+            fund(first, 300);
+            fund(second, 300);
+
+            assertThat(homeSlots.buy(p1.getId(), first.getId()).status()).isEqualTo("ACTIVE");
+            var waiting = homeSlots.buy(p2.getId(), second.getId());
+            assertThat(waiting.status()).isEqualTo("WAITING");
+            assertThat(waiting.queuePosition()).isEqualTo(1);
+            assertThat(balance(second)).isEqualTo(300);
+
+            // Chưa có suất trống: job không cấp.
+            homeSlotJob.promoteWaiting();
+            assertThat(homeSlots.overview(second.getId()).mine().get(0).status()).isEqualTo("WAITING");
+
+            // Suất đầu hết hạn: job cấp cho người chờ và trừ tiền lúc này.
+            var slot1 = homeSlotRepository.findFirstByJobPostIdAndStatusIn(p1.getId(),
+                    java.util.Set.of(com.moovpark.moovparkbackend.models.enums.TalentHomeSlotStatus.ACTIVE)).orElseThrow();
+            slot1.setEndsAt(LocalDateTime.now().minusMinutes(1));
+            homeSlotRepository.save(slot1);
+            homeSlotJob.run();
+
+            assertThat(homeSlots.overview(second.getId()).mine().get(0).status()).isEqualTo("ACTIVE");
+            assertThat(balance(second)).isZero();
+            assertThat(homeSlots.activeJobPostIds()).contains(p2.getId()).doesNotContain(p1.getId());
+        } finally {
+            ReflectionTestUtils.setField(homeSlots, "capacity", 24);
+        }
+    }
+
+    @Test
+    @DisplayName("Xếp hàng khi thiếu Credits bị từ chối; tới lượt mà hết tiền thì bị bỏ khỏi hàng; huỷ suất chờ được")
+    void queueRulesAboutMoney() {
+        ReflectionTestUtils.setField(homeSlots, "capacity", (int) homeSlotRepository.countByStatusAndEndsAtAfter(
+                com.moovpark.moovparkbackend.models.enums.TalentHomeSlotStatus.ACTIVE, LocalDateTime.now()));
+        try {
+            Partner poor = liteOrg();
+            JobPost post = published(poor, "Gia sư " + uid());
+            var ex = assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                    () -> homeSlots.buy(post.getId(), poor.getId()));
+            assertThat(ex.getErrorCode()).isEqualTo("TALENT_WALLET_INSUFFICIENT");
+
+            fund(poor, 300);
+            assertThat(homeSlots.buy(post.getId(), poor.getId()).status()).isEqualTo("WAITING");
+            homeSlots.cancelWaiting(post.getId(), poor.getId());
+            assertThat(homeSlots.overview(poor.getId()).mine()).isEmpty();
+            assertThat(balance(poor)).isEqualTo(300);
+        } finally {
+            ReflectionTestUtils.setField(homeSlots, "capacity", 24);
+        }
+    }
+
+    @Test
+    @DisplayName("Mỗi đơn vị tối đa 2 suất cùng lúc")
+    void perEmployerLimit() {
+        Partner org = liteOrg();
+        fund(org, 900);
+        homeSlots.buy(published(org, "Gia sư " + uid()).getId(), org.getId());
+        homeSlots.buy(published(org, "Gia sư " + uid()).getId(), org.getId());
+        JobPost third = published(org, "Gia sư " + uid());
+        var ex = assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                () -> homeSlots.buy(third.getId(), org.getId()));
+        assertThat(ex.getErrorCode()).isEqualTo("TALENT_HOME_SLOT_LIMIT");
+    }
+
+    @Test
+    @DisplayName("Đóng tin trả suất trang chủ về kho; tin có suất mà không lọt khối nổi bật vẫn hiện ở khối mới; không bán Đẩy top cho tin đã có suất")
+    void closingReleasesSlotAndLatestKeepsUnpicked() throws Exception {
+        Partner org = liteOrg();
+        JobPost post = published(org, "Gia sư " + uid());
+        fund(org, 700);
+        homeSlots.buy(post.getId(), org.getId());
+        var ex = assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                () -> jobPosts.boostJobPost(post.getId(), org.getId()));
+        assertThat(ex.getErrorCode()).isEqualTo("TALENT_BOOST_HAS_HOME_SLOT");
+
+        // featured=0: tin có suất không bị mất khỏi trang chủ, nằm ở khối mới.
+        MvcResult none = mockMvc.perform(get("/api/public/job-posts/home-jobs").param("featured", "0").param("latest", "24")).andReturn();
+        assertThat((List<String>) JsonPath.read(body(none), "$.latest[*].slug")).contains(post.getSlug());
+
+        jobPosts.closeJobPost(post.getId(), org.getId());
+        homeSlotJob.run();
+        assertThat(homeSlots.activeJobPostIds()).doesNotContain(post.getId());
+        assertThat(homeSlots.overview(org.getId()).mine()).isEmpty();
     }
 }

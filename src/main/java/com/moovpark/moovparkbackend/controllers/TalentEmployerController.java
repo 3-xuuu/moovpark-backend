@@ -41,6 +41,7 @@ public class TalentEmployerController {
     private final TalentEmployerService employerService;
     private final TalentEmployerUpgradeService upgradeService;
     private final JobPostService jobPostService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService homeSlotService;
     private final JobApplicationService jobApplicationService;
     private final com.moovpark.moovparkbackend.services.talent.TalentCenterService parentRequestService;
 
@@ -102,6 +103,27 @@ public class TalentEmployerController {
     public ResponseEntity<JobPostDetail> boost(@PathVariable Integer id,
                                                @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         return ResponseEntity.ok(jobPostService.boostJobPost(id, principal.partnerId()));
+    }
+
+    @Operation(summary = "Lên trang chủ 7 ngày (300 Credits, đã gồm Đẩy top): còn suất thì chạy ngay, hết suất thì xếp hàng")
+    @PostMapping("/job-posts/{id}/home-slot")
+    public ResponseEntity<com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService.SlotView> buyHomeSlot(
+            @PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(homeSlotService.buy(id, principal.partnerId()));
+    }
+
+    @Operation(summary = "Huỷ suất trang chủ đang chờ (chưa trừ Credits)")
+    @DeleteMapping("/job-posts/{id}/home-slot")
+    public ResponseEntity<Void> cancelHomeSlot(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        homeSlotService.cancelWaiting(id, principal.partnerId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Suất trang chủ của đơn vị: đang chạy, đang chờ (kèm vị trí), số suất còn trống và giá")
+    @GetMapping("/home-slots")
+    public ResponseEntity<com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService.Overview> homeSlots(
+            @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(homeSlotService.overview(principal.partnerId()));
     }
 
     @PostMapping("/job-posts/{id}/close")

@@ -45,7 +45,7 @@ public class TalentEmployerWalletService {
         var soon = wallets.expiringSoon(partnerId);
         return new WalletView(policy.isEnabled(), snapshot.creditsBalance(),
                 soon == null ? null : new ExpiringSoon(soon.credits(), soon.expiresAt()),
-                new WalletPrices(policy.priceExtraPostCredits(), policy.priceBoost7dCredits(), policy.priceUnlockContactCredits()),
+                new WalletPrices(policy.priceExtraPostCredits(), policy.priceBoost7dCredits(), policy.priceUnlockContactCredits(), policy.priceHomeSlot7dCredits()),
                 new TopUpRange(policy.minTopUpCredits(), policy.maxTopUpCredits()));
     }
 
@@ -89,7 +89,7 @@ public class TalentEmployerWalletService {
             case TOPUP -> "TOPUP";
             case FEE_REVERSAL -> "REFUND";
             case EXPIRY -> "EXPIRY";
-            case FEE, EXTRA_POST, BOOST, UNLOCK_CONTACT -> "CHARGE";
+            case FEE, EXTRA_POST, BOOST, UNLOCK_CONTACT, HOME_SLOT -> "CHARGE";
         };
     }
 }

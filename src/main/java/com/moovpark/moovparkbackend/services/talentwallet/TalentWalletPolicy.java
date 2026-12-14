@@ -56,6 +56,9 @@ public class TalentWalletPolicy {
     private long priceExtraPostCredits;
     @Value("${app.talent-wallet.price-boost-7d-credits:100}")
     private long priceBoost7dCredits;
+    /** "Lên trang chủ" 7 ngày, đã gồm Đẩy top (D1). */
+    @Value("${app.talent-wallet.price-home-slot-7d-credits:300}")
+    private long priceHomeSlot7dCredits;
     @Value("${app.talent-wallet.price-unlock-contact-credits:20}")
     private long priceUnlockContactCredits;
 
@@ -94,6 +97,10 @@ public class TalentWalletPolicy {
 
     public long priceExtraPostCredits() {
         return priceExtraPostCredits;
+    }
+
+    public long priceHomeSlot7dCredits() {
+        return priceHomeSlot7dCredits;
     }
 
     public long priceBoost7dCredits() {
