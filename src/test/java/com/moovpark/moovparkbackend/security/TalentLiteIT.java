@@ -51,6 +51,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -74,6 +75,7 @@ class TalentLiteIT extends RoleAuditTestSupport {
     @Autowired JobApplicationRepository applicationRepository;
     @Autowired TalentProfileRepository profileRepository;
     @Autowired TalentModerationService moderation;
+    @Autowired com.moovpark.moovparkbackend.repositories.TalentParentRequestRepository parentRequests;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     // ───────────────────────────── fixtures ─────────────────────────────
@@ -503,5 +505,43 @@ class TalentLiteIT extends RoleAuditTestSupport {
         Partner other = liteOrg(true);
         assertThat(mockMvc.perform(post("/api/talent/employer/applications/" + application.getId() + "/hire")
                 .header("Authorization", employerBearer(other))).andReturn().getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Yêu cầu phụ huynh: Lite thấy hộp thư của mình, tổ chức khác không nhận được, nhận → tin nháp, từ chối được")
+    void liteOrgHandlesParentRequests() throws Exception {
+        Partner org = liteOrg(true);
+        Partner other = liteOrg(true);
+        var accepted = parentRequests.save(com.moovpark.moovparkbackend.models.TalentParentRequest.builder().partnerId(org.getId())
+                .parentName("Phu huynh " + uid()).parentPhone("0909123456").subject("MATH").gradeLevel("GRADE_9")
+                .schedule("T3 T5 toi").location("Quan 7").budget("250000/buoi").consentedAt(java.time.LocalDateTime.now()).build());
+        var rejected = parentRequests.save(com.moovpark.moovparkbackend.models.TalentParentRequest.builder().partnerId(org.getId())
+                .parentName("Phu huynh " + uid()).parentPhone("0909123457").subject("ENGLISH").gradeLevel("GRADE_4")
+                .schedule("T7").location("Phu Nhuan").budget("200000/buoi").consentedAt(java.time.LocalDateTime.now()).build());
+
+        mockMvc.perform(get("/api/talent/employer/parent-requests").header("Authorization", employerBearer(org)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2));
+        mockMvc.perform(get("/api/talent/employer/parent-requests").header("Authorization", employerBearer(other)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+        mockMvc.perform(get("/api/talent/employer/parent-requests")).andExpect(status().isUnauthorized());
+
+        String payload = "{\"jobCategoryId\":" + category().getId() + ",\"title\":\"Gia su Toan 9\",\"employmentType\":\"PART_TIME\",\"country\":\"VN\"}";
+        String acceptUrl = "/api/talent/employer/parent-requests/" + accepted.getId() + "/accept";
+        mockMvc.perform(post(acceptUrl).header("Authorization", employerBearer(other)).contentType("application/json").content(payload))
+                .andExpect(status().isNotFound());
+        long before = jobPostRepository.count();
+        mockMvc.perform(post(acceptUrl).header("Authorization", employerBearer(org)).contentType("application/json").content(payload))
+                .andExpect(status().isOk());
+        assertThat(jobPostRepository.count()).isEqualTo(before + 1);
+        // Nhận lần hai bị chặn, không tạo thêm tin.
+        mockMvc.perform(post(acceptUrl).header("Authorization", employerBearer(org)).contentType("application/json").content(payload))
+                .andExpect(status().is4xxClientError());
+        assertThat(jobPostRepository.count()).isEqualTo(before + 1);
+
+        mockMvc.perform(post("/api/talent/employer/parent-requests/" + rejected.getId() + "/reject").header("Authorization", employerBearer(org)))
+                .andExpect(status().isNoContent());
+        assertThat(parentRequests.findById(rejected.getId()).orElseThrow().getStatus()).isEqualTo("REJECTED");
     }
 }

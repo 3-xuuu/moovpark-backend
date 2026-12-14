@@ -42,6 +42,7 @@ public class TalentEmployerController {
     private final TalentEmployerUpgradeService upgradeService;
     private final JobPostService jobPostService;
     private final JobApplicationService jobApplicationService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentCenterService parentRequestService;
 
     @Operation(summary = "Hồ sơ tổ chức + hạn mức tin miễn phí")
     @GetMapping("/me")
@@ -131,6 +132,29 @@ public class TalentEmployerController {
     @PostMapping("/applications/{id}/hire")
     public ResponseEntity<Void> hire(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         jobApplicationService.markHiredLite(id, principal.partnerId());
+        return ResponseEntity.noContent().build();
+    }
+
+    // ───────────────────────────── Yêu cầu phụ huynh ─────────────────────────────
+
+    @Operation(summary = "Yêu cầu tìm gia sư phụ huynh gửi tới trung tâm (SĐT phụ huynh chỉ hiện cho chủ trung tâm)")
+    @GetMapping("/parent-requests")
+    public ResponseEntity<?> parentRequests(@RequestParam(defaultValue = "0") @jakarta.validation.constraints.Min(0) int page,
+                                            @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(parentRequestService.list(principal.partnerId(), page));
+    }
+
+    @Operation(summary = "Nhận yêu cầu: tạo tin nháp điền sẵn từ yêu cầu (body = tin nháp)")
+    @PostMapping("/parent-requests/{id}/accept")
+    public ResponseEntity<JobPostSummary> acceptParentRequest(@PathVariable Integer id, @Valid @RequestBody CreateJobPostRequest request,
+                                                              @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(parentRequestService.accept(id, principal.partnerId(), request));
+    }
+
+    @Operation(summary = "Từ chối yêu cầu phụ huynh")
+    @PostMapping("/parent-requests/{id}/reject")
+    public ResponseEntity<Void> rejectParentRequest(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        parentRequestService.reject(id, principal.partnerId());
         return ResponseEntity.noContent().build();
     }
 }
