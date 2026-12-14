@@ -24,6 +24,7 @@ public class TalentCenterService {
     private final DelegationGuard delegation;
     private final TalentPosterAccess posterAccess;
     private final ApplicationEventPublisher events;
+    private final JobPostRepository jobPosts;
 
     /** Một yêu cầu phụ huynh cho màn của trung tâm (DTO, không trả entity ra API). */
     public record ParentRequestView(Integer id, String parentName, String parentPhone, String parentEmail, String subject,
@@ -37,9 +38,17 @@ public class TalentCenterService {
     }
 
     public record Center(Integer id, String slug, String name, String introduction,
-                         String avatarUrl, String address, String province, String country, String phone) {
-        static Center of(Partner p) { return new Center(p.getId(), p.getSlug(), p.getName(), p.getIntroduction(),
-                p.getAvatarUrl(), p.getAddress(), p.getProvince(), p.getCountry(), p.getPhone()); }
+                         String avatarUrl, String address, String province, String country, String phone,
+                         /** Huy hiệu "Đã xác minh": khách MoovOS, hoặc tổ chức Lite đã được duyệt GPKD. */
+                         boolean verified, TalentOrgType orgType,
+                         /** Số tin đang tuyển (PUBLISHED, chưa hết hạn) của trung tâm và chi nhánh. */
+                         long jobCount) {
+    }
+    private Center toCenter(Partner p) {
+        return new Center(p.getId(), p.getSlug(), p.getName(), p.getIntroduction(),
+                p.getAvatarUrl(), p.getAddress(), p.getProvince(), p.getCountry(), p.getPhone(),
+                p.getVerifiedAt() != null || !posterAccess.usesLiteRules(p), p.getOrgType(),
+                jobPosts.countPublicJobs(p.getId(), LocalDateTime.now()));
     }
     @Transactional(readOnly=true)
     public Page<Center> centers(String q, int page) {
@@ -48,16 +57,18 @@ public class TalentCenterService {
         var pageable = PageRequest.of(Math.max(0,page),20);
         var entitled = posterAccess.publicPosterRootIds();
         if (entitled.isEmpty()) return Page.empty(pageable);
-        return partners.findPublicTalentCenters(q.trim(), entitled, pageable).map(Center::of);
+        return partners.findPublicTalentCenters(q.trim(), entitled, pageable).map(this::toCenter);
     }
-    private Partner publicCenter(String slug) {
-        return partners.findBySlug(slug).filter(p -> p.getType() == PartnerType.CENTER
+    /** {@code ref} là slug tenant hoặc id số (URL mới /tuyen-dung/{slug}-{id} tra theo id). */
+    private Partner publicCenter(String ref) {
+        var found = ref.matches("\\d{1,9}") ? partners.findById(Integer.valueOf(ref)) : partners.findBySlug(ref);
+        return found.filter(p -> p.getType() == PartnerType.CENTER
                 && p.getParentId() == null && p.getStatus() == PartnerStatus.ACTIVATE
                 && posterAccess.canRecruit(p))
                 .orElseThrow(() -> new ResourceNotFoundException("Center not found."));
     }
     @Transactional(readOnly=true)
-    public Center center(String slug) { return Center.of(publicCenter(slug)); }
+    public Center center(String ref) { return toCenter(publicCenter(ref)); }
     @Transactional
     public void submit(String slug, Submit r) {
         var center = publicCenter(slug);

@@ -36,6 +36,9 @@ public class Endpoints {
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
             "/api/public/job-categories/**", // taxonomy nganh nghe — dung chung talent site + form Staff/Teacher trong /admin
             "/api/public/talent/centers", "/api/public/talent/centers/*",
+            // Tìm việc kiểu JobsGo: search + facet, chi tiết theo id, catalog bộ lọc, feed sitemap.
+            "/api/public/talent/jobs/search", "/api/public/talent/jobs/slugs", "/api/public/talent/jobs/*",
+            "/api/public/talent/catalog",
             // Bảng tin lớp phụ huynh đăng (Phase 2c): danh sách, chi tiết theo slug/id, và trang quản lý của phụ huynh
             // (bảo mật = token trong path, kiểm ở TalentClassTokenService). DTO công khai không có liên hệ phụ huynh.
             "/api/public/talent/classes", "/api/public/talent/classes/*", "/api/public/talent/classes/respond/*",

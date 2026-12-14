@@ -1,0 +1,233 @@
+package com.moovpark.moovparkbackend.security;
+
+import com.moovpark.moovparkbackend.models.JobCategory;
+import com.moovpark.moovparkbackend.models.JobPost;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.*;
+import com.moovpark.moovparkbackend.repositories.JobPostRepository;
+import com.moovpark.moovparkbackend.services.JobPostService;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import com.moovpark.moovparkbackend.services.talent.JobPostPublishValidator;
+import com.moovpark.moovparkbackend.services.talent.TalentCatalogService;
+import com.moovpark.moovparkbackend.services.talent.TalentJobBackfillRunner;
+import com.moovpark.moovparkbackend.services.talent.TalentJobSearchService;
+import com.moovpark.moovparkbackend.services.talent.TalentJobSearchService.Query;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Tìm việc kiểu JobsGo: lọc OR trong nhóm / AND giữa nhóm, facet disjunctive, nhóm lương, sắp xếp, backfill, validator đăng tin. */
+class TalentJobSearchIT extends RoleAuditTestSupport {
+
+    @MockBean FlexibleAddonService flexibleAddonService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void everyCenterIsEntitled() {
+        org.mockito.Mockito.when(flexibleAddonService.entitledRootIds(FlexibleAddonCode.TALENT_NETWORK)).thenAnswer(inv ->
+                partnerRepository.findAll().stream().map(Partner::getId).collect(java.util.stream.Collectors.toSet()));
+        org.mockito.Mockito.when(flexibleAddonService.hasEntitlement(org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.eq(FlexibleAddonCode.TALENT_NETWORK))).thenReturn(true);
+        search.clearCache();
+    }
+
+    @Autowired JobPostRepository jobPostRepository;
+    @Autowired TalentJobSearchService search;
+    @Autowired TalentCatalogService catalog;
+    @Autowired JobPostService jobPosts;
+    @Autowired TalentJobBackfillRunner backfill;
+
+    private JobCategory category() {
+        return jobCategoryRepository.save(JobCategory.builder()
+                .groupCode("TEACHING").code("TEACH-" + uid()).slug("teach-" + uid()).name("Teacher " + uid())
+                .track(JobCategoryTrack.TEACHER).needsSystemAccount(true).isActive(true).build());
+    }
+
+    /** Tin có từ khóa duy nhất {@code tag} trong tiêu đề để các test không lẫn dữ liệu của nhau. */
+    private JobPost post(Partner root, JobCategory c, String tag, java.util.function.Consumer<JobPost> tweak) {
+        JobPost jp = JobPost.builder()
+                .partnerId(root.getId()).jobCategoryId(c.getId()).title("Job " + tag).slug("t-" + uid())
+                .employmentType(EmploymentType.FULL_TIME).country("VN").status(JobPostStatus.PUBLISHED)
+                .publishedAt(LocalDateTime.now()).provinceCode("HN").jobLevel(JobLevel.TEACHER)
+                .experienceReq(ExperienceReq.NONE).educationReq(EducationReq.NONE).workMode(WorkMode.ONSITE)
+                .fieldCodes(new String[]{"MATH"}).certificateCodes(new String[]{})
+                .salaryMin(8_000_000).salaryMax(12_000_000).salaryCurrency("VND")
+                .salaryUnit(SalaryUnit.MONTH).searchText(tag.toLowerCase()).build();
+        tweak.accept(jp);
+        return jobPostRepository.save(jp);
+    }
+
+    private Query q(String tag, java.util.function.UnaryOperator<QueryBuilder> f) {
+        return f.apply(new QueryBuilder(tag)).build();
+    }
+
+    /** Dựng Query gọn cho test. */
+    private static final class QueryBuilder {
+        final String tag;
+        List<String> province, field, type, level, exp, edu, cert, mode, salary;
+        String sort = "moi-nhat";
+
+        QueryBuilder(String tag) {
+            this.tag = tag;
+        }
+
+        QueryBuilder province(String... v) { province = List.of(v); return this; }
+        QueryBuilder field(String... v) { field = List.of(v); return this; }
+        QueryBuilder type(String... v) { type = List.of(v); return this; }
+        QueryBuilder level(String... v) { level = List.of(v); return this; }
+        QueryBuilder mode(String... v) { mode = List.of(v); return this; }
+        QueryBuilder salary(String... v) { salary = List.of(v); return this; }
+        QueryBuilder sort(String v) { sort = v; return this; }
+
+        Query build() {
+            return new Query(tag, null, province, null, field, type, level, exp, edu, cert, mode, salary, sort, 0, 20, true);
+        }
+    }
+
+    @Test
+    @DisplayName("Cùng nhóm OR, khác nhóm AND; facet đếm bỏ qua chính nhóm đó")
+    void orWithinGroupAndAcrossGroups() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        String tag = "zq" + uid().replace("-", "");
+        post(root, c, tag + "a", j -> {});
+        post(root, c, tag + "b", j -> { j.setProvinceCode("HCM"); j.setFieldCodes(new String[]{"ENGLISH"}); });
+        post(root, c, tag + "c", j -> { j.setProvinceCode("HCM"); j.setEmploymentType(EmploymentType.PART_TIME); });
+
+        var all = search.search(q(tag, b -> b));
+        assertThat(all.total()).isEqualTo(3);
+
+        var hnOrHcm = search.search(q(tag, b -> b.province("hn", "HCM")));
+        assertThat(hnOrHcm.total()).isEqualTo(3);
+
+        var hcmPart = search.search(q(tag, b -> b.province("HCM").type("ban-thoi-gian")));
+        assertThat(hcmPart.total()).isEqualTo(1);
+        // Facet tỉnh bỏ điều kiện tỉnh nhưng giữ điều kiện loại hình: 1 tin part-time ở HCM, 0 ở HN.
+        assertThat(hcmPart.facets().get("province")).containsEntry("HCM", 1L).doesNotContainKey("HN");
+        // Facet loại hình bỏ điều kiện loại hình nhưng giữ tỉnh HCM: 1 full-time + 1 part-time.
+        assertThat(hcmPart.facets().get("type")).containsEntry("FULL_TIME", 1L).containsEntry("PART_TIME", 1L);
+
+        var english = search.search(q(tag, b -> b.field("tieng-anh")));
+        assertThat(english.total()).isEqualTo(1);
+        // Giá trị lạ cho 0 tin, không bị bỏ qua.
+        assertThat(search.search(q(tag, b -> b.level("khong-ton-tai"))).total()).isZero();
+    }
+
+    @Test
+    @DisplayName("Nhóm lương: khoảng giao nhau, giờ gộp buổi, thỏa thuận, USD không lọt vào nhóm VND")
+    void salaryBuckets() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        String tag = "zs" + uid().replace("-", "");
+        post(root, c, tag + "a", j -> {}); // 8–12 triệu/tháng: nằm ở 5–10 và 10–15
+        post(root, c, tag + "b", j -> { j.setSalaryUnit(SalaryUnit.SESSION); j.setSalaryMin(150_000); j.setSalaryMax(180_000); });
+        post(root, c, tag + "c", j -> { j.setSalaryMin(null); j.setSalaryMax(null); j.setSalaryNegotiable(true); });
+        post(root, c, tag + "d", j -> { j.setSalaryCurrency("USD"); });
+
+        assertThat(search.search(q(tag, b -> b.salary("m-5-10"))).total()).isEqualTo(1);
+        assertThat(search.search(q(tag, b -> b.salary("m-10-15"))).total()).isEqualTo(1);
+        assertThat(search.search(q(tag, b -> b.salary("h-100-200"))).total()).isEqualTo(1);
+        assertThat(search.search(q(tag, b -> b.salary("thoa-thuan"))).total()).isEqualTo(1);
+        assertThat(search.search(q(tag, b -> b.salary("m-5-10", "h-100-200"))).total()).isEqualTo(2);
+        var facets = search.search(q(tag, b -> b)).facets().get("salary");
+        assertThat(facets).containsEntry("m-5-10", 1L).containsEntry("h-100-200", 1L).containsEntry("thoa-thuan", 1L);
+    }
+
+    @Test
+    @DisplayName("Tin hết hạn / chưa duyệt bị ẩn; sắp xếp lương cao và phân trang")
+    void hiddenAndSort() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        String tag = "zh" + uid().replace("-", "");
+        post(root, c, tag + "low", j -> { j.setSalaryMax(9_000_000); });
+        post(root, c, tag + "high", j -> { j.setSalaryMax(40_000_000); });
+        post(root, c, tag + "neg", j -> { j.setSalaryMin(null); j.setSalaryMax(null); j.setSalaryNegotiable(true); });
+        post(root, c, tag + "old", j -> j.setExpiresAt(LocalDateTime.now().minusDays(1)));
+        post(root, c, tag + "draft", j -> j.setStatus(JobPostStatus.DRAFT));
+
+        var res = search.search(q(tag, b -> b.sort("luong-cao")));
+        assertThat(res.total()).isEqualTo(3);
+        assertThat(res.items()).extracting(i -> i.title()).containsExactly("Job " + tag + "high", "Job " + tag + "low", "Job " + tag + "neg");
+    }
+
+    @Test
+    @DisplayName("Từ khóa không dấu khớp tiêu đề có dấu; catalog có đủ nhóm")
+    void unaccentedKeywordAndCatalog() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        String tag = "zk" + uid().replace("-", "");
+        JobCategory c = category();
+        post(root, c, tag, j -> j.setSearchText("giao vien tieng anh " + tag));
+        assertThat(search.search(new Query("giáo viên tiếng anh " + tag, null, null, null, null, null, null, null, null, null,
+                null, null, "moi-nhat", 0, 20, false)).total()).isEqualTo(1);
+
+        var cat = catalog.catalog("vi", null);
+        assertThat(cat.fields()).extracting(f -> f.slug()).contains("toan", "tieng-anh", "ielts");
+        assertThat(cat.salaryBuckets()).hasSize(11);
+        assertThat(cat.types()).extracting(t -> t.slug()).contains("ban-thoi-gian", "gia-su");
+        assertThat(cat.levels()).extracting(l -> l.slug()).contains("giao-vien");
+        assertThat(cat.wards()).isNull();
+    }
+
+    @Test
+    @DisplayName("Backfill điền search_text, mã tỉnh, cấp bậc cho tin cũ và chạy lại không đổi gì")
+    void backfillIsIdempotent() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        JobPost old = post(root, c, "legacy" + uid().replace("-", ""), j -> { j.setSearchText(null); j.setProvinceCode(null); j.setJobLevel(null); });
+        ReflectionTestUtils.setField(old, "province", "Hà Nội");
+        jobPostRepository.save(old);
+
+        int first = backfill.backfill();
+        assertThat(first).isGreaterThanOrEqualTo(1);
+        JobPost after = jobPostRepository.findById(old.getId()).orElseThrow();
+        assertThat(after.getSearchText()).isNotBlank();
+        assertThat(after.getProvinceCode()).isEqualTo("HA-NOI");
+        assertThat(after.getJobLevel()).isNotNull();
+        assertThat(backfill.backfill()).isZero();
+    }
+
+    @Test
+    @DisplayName("Validator đăng tin báo đủ các trường thiếu; tin đủ trường qua được")
+    void publishValidator() {
+        JobPost bare = JobPost.builder().title("x").description("short").workMode(WorkMode.ONSITE).build();
+        var validator = new JobPostPublishValidator(true);
+        {
+            assertThat(validator.missing(bare)).contains("fieldCodes", "jobLevel", "province", "salary", "experienceReq",
+                    "educationReq", "description");
+            assertThatThrownBy(() -> validator.assertComplete(bare))
+                    .isInstanceOf(com.moovpark.moovparkbackend.exceptions.BusinessException.class);
+            JobPost ok = JobPost.builder().title("x").description("x".repeat(60)).workMode(WorkMode.ONSITE)
+                    .fieldCodes(new String[]{"MATH"}).jobLevel(JobLevel.TEACHER).provinceCode("HN").salaryNegotiable(true)
+                    .experienceReq(ExperienceReq.NONE).educationReq(EducationReq.NONE).build();
+            assertThat(validator.missing(ok)).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("API công khai: ẩn danh gọi được search, catalog, slugs và chi tiết theo id")
+    void publicEndpointsAreAnonymous() throws Exception {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        String tag = "ze" + uid().replace("-", "");
+        JobPost jp = post(root, category(), tag, j -> {});
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/jobs/search")
+                        .param("q", tag).param("facets", "true"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.total").value(1))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.facets.province.HN").value(1));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/catalog").param("lang", "vi"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.salaryBuckets.length()").value(11));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/jobs/slugs"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/jobs/" + jp.getId()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.id").value(jp.getId()));
+    }
+}
