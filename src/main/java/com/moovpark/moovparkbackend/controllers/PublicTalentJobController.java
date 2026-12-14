@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.PublicJobDetail;
+import com.moovpark.moovparkbackend.repositories.TalentSeoLandingRepository;
 import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.talent.TalentCatalogService;
 import com.moovpark.moovparkbackend.services.talent.TalentJobSearchService;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Tìm việc kiểu JobsGo cho talent.moovpark.com: search + facet, chi tiết theo id, catalog bộ lọc, feed sitemap.
@@ -30,6 +32,7 @@ public class PublicTalentJobController {
     private final TalentCatalogService catalogService;
     private final JobPostService jobPostService;
     private final TalentSitemapService sitemapService;
+    private final TalentSeoLandingRepository seoLandingRepository;
 
     @GetMapping("/jobs/search")
     public Result search(
@@ -62,6 +65,25 @@ public class PublicTalentJobController {
     @GetMapping("/jobs/{id}")
     public PublicJobDetail job(@PathVariable Integer id) {
         return jobPostService.getPublicJobById(id);
+    }
+
+    /**
+     * Nội dung SEO admin ghi đè cho một landing (path dạng "/viec-lam-tai-ha-noi"). 204 khi không có dòng ghi đè
+     * (web dùng template mặc định). Trả đủ map ngôn ngữ để web chọn theo locale và tự lùi về en/vi.
+     */
+    @GetMapping("/seo-landing")
+    public ResponseEntity<Map<String, Object>> seoLanding(@RequestParam String path) {
+        return seoLandingRepository.findById(path)
+                .map(l -> {
+                    Map<String, Object> out = new java.util.LinkedHashMap<>();
+                    out.put("titleI18n", l.getTitleI18n());
+                    out.put("h1I18n", l.getH1I18n());
+                    out.put("metaI18n", l.getMetaI18n());
+                    out.put("introI18n", l.getIntroI18n());
+                    out.put("noindex", l.isNoindex());
+                    return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(1)).cachePublic()).body(out);
+                })
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping("/catalog")

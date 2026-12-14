@@ -38,6 +38,7 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         search.clearCache();
     }
 
+    @Autowired com.moovpark.moovparkbackend.repositories.TalentSeoLandingRepository seoLandingRepository;
     @Autowired JobPostRepository jobPostRepository;
     @Autowired TalentJobSearchService search;
     @Autowired TalentCatalogService catalog;
@@ -235,5 +236,17 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/jobs/" + jp.getId()))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.id").value(jp.getId()));
+
+        // Landing SEO ghi đè: có dòng → 200 kèm map ngôn ngữ; không có → 204 (web dùng template).
+        String path = "/viec-lam-it-" + uid();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/seo-landing").param("path", path))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent());
+        seoLandingRepository.save(com.moovpark.moovparkbackend.models.TalentSeoLanding.builder().path(path)
+                .titleI18n(java.util.Map.of("en", "Custom title")).noindex(true).updatedAt(java.time.LocalDateTime.now()).build());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/seo-landing").param("path", path))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.titleI18n.en").value("Custom title"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.noindex").value(true));
+        seoLandingRepository.deleteById(path);
     }
 }
