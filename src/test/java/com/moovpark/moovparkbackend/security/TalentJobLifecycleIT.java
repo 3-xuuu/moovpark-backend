@@ -303,4 +303,44 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
         assertThat(featured).contains(boosted.getSlug()).doesNotContain(plain.getSlug(), expired.getSlug());
         assertThat(latest).contains(plain.getSlug()).doesNotContain(boosted.getSlug(), expired.getSlug());
     }
+
+    // ───────────────────────────── /jobs trộn tin đẩy ─────────────────────────────
+
+    @Test
+    @DisplayName("/jobs: mỗi trang tối đa 30% tin đẩy, phân trang không trùng không sót, tin tự nhiên vẫn ở trang 1")
+    void jobsListingMixesBoostedPostsPerPage() throws Exception {
+        Partner org = liteOrg();
+        String token = "mx" + uid();
+        // 12 tin tự nhiên + 5 tin đẩy (org Lite chỉ cần ví đủ tiền; tin thứ 4 trở đi cần xác nhận phí nên tạo thẳng PUBLISHED).
+        java.util.Set<String> boostedSlugs = new java.util.HashSet<>();
+        java.util.Set<String> all = new java.util.HashSet<>();
+        for (int i = 0; i < 17; i++) {
+            JobPost post = draft(org, "Gia sư " + token + " " + i);
+            post.publish();
+            post.setPublishedAt(LocalDateTime.now().minusMinutes(i));
+            if (i < 5) {
+                post.setFeaturedUntil(LocalDateTime.now().plusDays(3));
+                boostedSlugs.add(post.getSlug());
+            }
+            jobPostRepository.save(post);
+            all.add(post.getSlug());
+        }
+
+        java.util.List<String> seen = new java.util.ArrayList<>();
+        for (int page = 0; page < 2; page++) {
+            MvcResult res = mockMvc.perform(get("/api/public/job-posts").param("country", "VN").param("keyword", token)
+                    .param("size", "10").param("page", String.valueOf(page))).andReturn();
+            assertThat(res.getResponse().getStatus()).isEqualTo(200);
+            java.util.List<String> slugs = JsonPath.read(body(res), "$.content[*].slug");
+            assertThat(slugs.stream().filter(boostedSlugs::contains).count()).isLessThanOrEqualTo(3);
+            if (page == 0) {
+                assertThat(slugs).hasSize(10);
+                assertThat(slugs.stream().filter(boostedSlugs::contains).count()).isEqualTo(3);
+                assertThat((Integer) JsonPath.read(body(res), "$.totalElements")).isEqualTo(17);
+            }
+            seen.addAll(slugs);
+        }
+        assertThat(seen).hasSize(17).doesNotHaveDuplicates();
+        assertThat(seen).containsExactlyInAnyOrderElementsOf(all);
+    }
 }

@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.services.talent.JobPostPublishValidator;
+import com.moovpark.moovparkbackend.services.talent.JobPostMixedListing;
 import com.moovpark.moovparkbackend.services.talent.TalentRotation;
 import com.moovpark.moovparkbackend.services.talent.TalentUrls;
 import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter;
@@ -75,6 +76,7 @@ public class JobPostServiceImpl implements JobPostService {
     private final TalentWalletPolicy walletPolicy;
     private final TalentJobTaxonomy taxonomy;
     private final JobPostPublishValidator publishValidator;
+    private final JobPostMixedListing mixedListing;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -567,9 +569,15 @@ public class JobPostServiceImpl implements JobPostService {
         // Client gửi sort riêng thì theo sort đó. Không thì tin đang đẩy xếp đầu: lọc theo vị trí thì tutoringSpec orderBy
         // (đẩy trước, rồi gần nhất), còn lại thì boostedFirstSpec orderBy (đẩy trước, gấp trước, mới nhất trước).
         boolean userSorted = pageable.getSort().isSorted();
-        if (!filter.hasLocation() && !userSorted) spec = spec.and(boostedFirstSpec());
-        Pageable paging = userSorted ? pageable : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
-        Page<JobPost> page = jobPostRepository.findAll(spec, paging);
+        Page<JobPost> page;
+        if (!filter.hasLocation() && !userSorted && JobPostMixedListing.boostedPerPage(pageable.getPageSize()) > 0) {
+            // Mặc định: trộn tin đẩy như quảng cáo, xoay theo khung 10 phút (P1-4). Trang quá nhỏ thì dùng thứ tự cũ bên dưới.
+            page = mixedListing.page(spec, pageable);
+        } else {
+            if (!filter.hasLocation() && !userSorted) spec = spec.and(boostedFirstSpec());
+            Pageable paging = userSorted ? pageable : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+            page = jobPostRepository.findAll(spec, paging);
+        }
 
         Map<Integer, Partner> centers = loadCenters(page.getContent());
         return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId()), distanceFrom(filter, jp)));
