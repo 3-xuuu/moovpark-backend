@@ -86,6 +86,14 @@ public class PublicTalentJobController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
+    /** Các landing admin đặt noindex: web bỏ chúng khỏi sitemap. */
+    @GetMapping("/seo-landing/noindex")
+    public List<String> noindexLandings() {
+        return seoLandingRepository.findAll().stream()
+                .filter(com.moovpark.moovparkbackend.models.TalentSeoLanding::isNoindex)
+                .map(com.moovpark.moovparkbackend.models.TalentSeoLanding::getPath).toList();
+    }
+
     @GetMapping("/catalog")
     public ResponseEntity<TalentCatalogService.Catalog> catalog(
             @RequestParam(defaultValue = "en") String lang,
