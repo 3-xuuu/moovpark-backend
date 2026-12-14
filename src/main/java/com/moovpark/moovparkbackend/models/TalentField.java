@@ -23,7 +23,7 @@ public class TalentField {
     @Column(length = 40)
     private String code;
 
-    /** Slug URL landing (/viec-lam-{slug}); cố định sau khi tạo để không gãy link SEO. */
+    /** Slug URL landing (/jobs-{slug}); cố định sau khi tạo để không gãy link SEO. */
     @Column(nullable = false, unique = true, length = 60)
     private String slug;
 

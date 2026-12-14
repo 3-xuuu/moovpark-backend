@@ -17,8 +17,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Admin ghi đè nội dung landing SEO (/viec-lam-...): title, H1, meta, đoạn intro theo ngôn ngữ. Landing không có dòng ở đây
- * dùng template mặc định phía web. Đường dẫn là khóa, ví dụ {@code /viec-lam-giao-vien-tieng-anh}.
+ * Admin ghi đè nội dung landing SEO (/jobs-...): title, H1, meta, đoạn intro theo ngôn ngữ. Landing không có dòng ở đây
+ * dùng template mặc định phía web. Đường dẫn là khóa, ví dụ {@code /jobs-teacher-english}.
  */
 @RestController
 @RequestMapping("/api/admin/talent/seo-landings")
@@ -54,7 +54,7 @@ public class AdminTalentSeoLandingController {
 
     @PutMapping("/item")
     @Transactional
-    public LandingView upsert(@RequestParam @Valid @NotBlank @Pattern(regexp = "/viec-lam[a-z0-9/-]{0,180}") String path,
+    public LandingView upsert(@RequestParam @Valid @NotBlank @Pattern(regexp = "/jobs[a-z0-9/-]{0,180}") String path,
                               @RequestBody UpsertLandingRequest r) {
         var l = repository.findById(path).orElseGet(() -> TalentSeoLanding.builder().path(path).build());
         if (r.titleI18n() != null) l.setTitleI18n(r.titleI18n());

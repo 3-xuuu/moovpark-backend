@@ -5,16 +5,16 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 
 /**
- * URL công khai của talent.moovpark.com: tin {@code /viec-lam/{slug}-{id}}, trung tâm {@code /tuyen-dung/{slug}-{id}}.
+ * URL công khai của talent.moovpark.com: tin {@code /jobs/{slug}-{id}}, trung tâm {@code /centers/{slug}-{id}}.
  * Id ở cuối là khóa tra cứu, slug chỉ để đẹp URL và để đổi tiêu đề không làm link cũ chết (web 301 về slug đúng).
- * Route cũ {@code /jobs/{slug}} vẫn chạy và được web 301 sang dạng này.
+ * Route cũ {@code /jobs/{slug}} (không có id) và {@code /viec-lam/...}, {@code /tuyen-dung/...} vẫn chạy và được web 308 sang dạng này.
  */
 public final class TalentUrls {
 
     private TalentUrls() {}
 
     public static String jobPath(String slug, Integer id) {
-        return "/viec-lam/" + slug + "-" + id;
+        return "/jobs/" + slug + "-" + id;
     }
 
     public static String jobUrl(String baseUrl, JobPost job) {
@@ -22,7 +22,7 @@ public final class TalentUrls {
     }
 
     public static String centerPath(String slug, Integer id) {
-        return "/tuyen-dung/" + slug + "-" + id;
+        return "/centers/" + slug + "-" + id;
     }
 
     /** Slug hiển thị của trung tâm: slug tenant nếu có, không thì sinh từ tên (trung tâm cũ chưa có slug vẫn có URL ổn định). */

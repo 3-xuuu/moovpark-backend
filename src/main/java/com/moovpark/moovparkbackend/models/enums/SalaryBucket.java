@@ -15,7 +15,7 @@ public enum SalaryBucket {
     H_100_200("h-100-200", Unit.HOUR, 100_000L, 200_000L, "100–200k/giờ", "100–200k/hour"),
     H_200_300("h-200-300", Unit.HOUR, 200_000L, 300_000L, "200–300k/giờ", "200–300k/hour"),
     H_300("h-300", Unit.HOUR, 300_000L, null, "Trên 300k/giờ", "Over 300k/hour"),
-    NEGOTIABLE("thoa-thuan", Unit.NONE, null, null, "Thỏa thuận", "Negotiable");
+    NEGOTIABLE("negotiable", Unit.NONE, null, null, "Thỏa thuận", "Negotiable");
 
     public enum Unit { MONTH, HOUR, NONE }
 

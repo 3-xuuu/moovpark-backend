@@ -7,7 +7,7 @@ import lombok.*;
 import java.time.LocalDateTime;
 import java.util.Map;
 
-/** Nội dung landing SEO ghi đè template mặc định (talent_seo_landings, V212). path = vd "/viec-lam-giao-vien-tieng-anh". */
+/** Nội dung landing SEO ghi đè template mặc định (talent_seo_landings, V212). path = vd "/jobs-teacher-english". */
 @Entity
 @Table(name = "talent_seo_landings")
 @Getter

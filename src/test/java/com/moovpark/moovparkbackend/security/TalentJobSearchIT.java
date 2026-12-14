@@ -73,7 +73,7 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
     private static final class QueryBuilder {
         final String tag;
         List<String> province, field, type, level, exp, edu, cert, mode, salary;
-        String sort = "moi-nhat";
+        String sort = "newest";
 
         QueryBuilder(String tag) {
             this.tag = tag;
@@ -108,14 +108,16 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         var hnOrHcm = search.search(q(tag, b -> b.province("hn", "HCM")));
         assertThat(hnOrHcm.total()).isEqualTo(3);
 
-        var hcmPart = search.search(q(tag, b -> b.province("HCM").type("ban-thoi-gian")));
+        var hcmPart = search.search(q(tag, b -> b.province("HCM").type("part-time")));
         assertThat(hcmPart.total()).isEqualTo(1);
+        // Slug cũ (tiếng Việt) vẫn được nhận để bộ lọc/URL đã lưu không vỡ.
+        assertThat(search.search(q(tag, b -> b.province("HCM").type("ban-thoi-gian"))).total()).isEqualTo(1);
         // Facet tỉnh bỏ điều kiện tỉnh nhưng giữ điều kiện loại hình: 1 tin part-time ở HCM, 0 ở HN.
         assertThat(hcmPart.facets().get("province")).containsEntry("HCM", 1L).doesNotContainKey("HN");
         // Facet loại hình bỏ điều kiện loại hình nhưng giữ tỉnh HCM: 1 full-time + 1 part-time.
         assertThat(hcmPart.facets().get("type")).containsEntry("FULL_TIME", 1L).containsEntry("PART_TIME", 1L);
 
-        var english = search.search(q(tag, b -> b.field("tieng-anh")));
+        var english = search.search(q(tag, b -> b.field("english")));
         assertThat(english.total()).isEqualTo(1);
         // Giá trị lạ cho 0 tin, không bị bỏ qua.
         assertThat(search.search(q(tag, b -> b.level("khong-ton-tai"))).total()).isZero();
@@ -135,10 +137,10 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         assertThat(search.search(q(tag, b -> b.salary("m-5-10"))).total()).isEqualTo(1);
         assertThat(search.search(q(tag, b -> b.salary("m-10-15"))).total()).isEqualTo(1);
         assertThat(search.search(q(tag, b -> b.salary("h-100-200"))).total()).isEqualTo(1);
-        assertThat(search.search(q(tag, b -> b.salary("thoa-thuan"))).total()).isEqualTo(1);
+        assertThat(search.search(q(tag, b -> b.salary("negotiable"))).total()).isEqualTo(1);
         assertThat(search.search(q(tag, b -> b.salary("m-5-10", "h-100-200"))).total()).isEqualTo(2);
         var facets = search.search(q(tag, b -> b)).facets().get("salary");
-        assertThat(facets).containsEntry("m-5-10", 1L).containsEntry("h-100-200", 1L).containsEntry("thoa-thuan", 1L);
+        assertThat(facets).containsEntry("m-5-10", 1L).containsEntry("h-100-200", 1L).containsEntry("negotiable", 1L);
     }
 
     @Test
@@ -153,7 +155,7 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         post(root, c, tag + "old", j -> j.setExpiresAt(LocalDateTime.now().minusDays(1)));
         post(root, c, tag + "draft", j -> j.setStatus(JobPostStatus.DRAFT));
 
-        var res = search.search(q(tag, b -> b.sort("luong-cao")));
+        var res = search.search(q(tag, b -> b.sort("highest-salary")));
         assertThat(res.total()).isEqualTo(3);
         assertThat(res.items()).extracting(i -> i.title()).containsExactly("Job " + tag + "high", "Job " + tag + "low", "Job " + tag + "neg");
     }
@@ -166,19 +168,19 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         JobCategory c = category();
         post(root, c, tag, j -> j.setSearchText("giao vien tieng anh " + tag));
         assertThat(search.search(new Query("giáo viên tiếng anh " + tag, null, null, null, null, null, null, null, null, null,
-                null, null, "moi-nhat", 0, 20, false, null)).total()).isEqualTo(1);
+                null, null, "newest", 0, 20, false, null)).total()).isEqualTo(1);
 
         // Lọc theo trung tâm: cùng từ khóa, chỉ tin của đúng partner.
         assertThat(search.search(new Query(tag, null, null, null, null, null, null, null, null, null,
-                null, null, "moi-nhat", 0, 20, false, root.getId())).total()).isEqualTo(1);
+                null, null, "newest", 0, 20, false, root.getId())).total()).isEqualTo(1);
         assertThat(search.search(new Query(tag, null, null, null, null, null, null, null, null, null,
-                null, null, "moi-nhat", 0, 20, false, root.getId() + 1_000_000)).total()).isZero();
+                null, null, "newest", 0, 20, false, root.getId() + 1_000_000)).total()).isZero();
 
         var cat = catalog.catalog("vi", null);
-        assertThat(cat.fields()).extracting(f -> f.slug()).contains("toan", "tieng-anh", "ielts");
+        assertThat(cat.fields()).extracting(f -> f.slug()).contains("math", "english", "ielts");
         assertThat(cat.salaryBuckets()).hasSize(11);
-        assertThat(cat.types()).extracting(t -> t.slug()).contains("ban-thoi-gian", "gia-su");
-        assertThat(cat.levels()).extracting(l -> l.slug()).contains("giao-vien");
+        assertThat(cat.types()).extracting(t -> t.slug()).contains("part-time", "home-tutor");
+        assertThat(cat.levels()).extracting(l -> l.slug()).contains("teacher");
         assertThat(cat.wards()).isNull();
     }
 
@@ -238,7 +240,7 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.id").value(jp.getId()));
 
         // Landing SEO ghi đè: có dòng → 200 kèm map ngôn ngữ; không có → 204 (web dùng template).
-        String path = "/viec-lam-it-" + uid();
+        String path = "/jobs-it-" + uid();
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/seo-landing").param("path", path))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent());
         seoLandingRepository.save(com.moovpark.moovparkbackend.models.TalentSeoLanding.builder().path(path)

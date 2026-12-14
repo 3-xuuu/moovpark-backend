@@ -48,7 +48,7 @@ public class PublicTalentJobController {
             @RequestParam(required = false) List<String> cert,
             @RequestParam(required = false) List<String> mode,
             @RequestParam(required = false) List<String> salary,
-            @RequestParam(defaultValue = "moi-nhat") String sort,
+            @RequestParam(defaultValue = "newest") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "false") boolean facets,
@@ -68,7 +68,7 @@ public class PublicTalentJobController {
     }
 
     /**
-     * Nội dung SEO admin ghi đè cho một landing (path dạng "/viec-lam-tai-ha-noi"). 204 khi không có dòng ghi đè
+     * Nội dung SEO admin ghi đè cho một landing (path dạng "/jobs-in-ha-noi"). 204 khi không có dòng ghi đè
      * (web dùng template mặc định). Trả đủ map ngôn ngữ để web chọn theo locale và tự lùi về en/vi.
      */
     @GetMapping("/seo-landing")
@@ -103,6 +103,6 @@ public class PublicTalentJobController {
                 .body(catalogService.catalog(lang, province));
     }
 
-    /** id + slug + mốc cập nhật của tin đang tuyển, cho sitemap /viec-lam/{slug}-{id}. */
+    /** id + slug + mốc cập nhật của tin đang tuyển, cho sitemap /jobs/{slug}-{id}. */
     public record JobSitemapEntry(Integer id, String slug, java.time.LocalDateTime lastModified) {}
 }

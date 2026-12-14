@@ -80,7 +80,7 @@ public interface JobPostService {
 
     PublicJobDetail getPublicJobBySlug(String slug);
 
-    /** Chi tiết công khai theo id (URL /viec-lam/{slug}-{id}); cùng luật hiển thị và đếm lượt xem như theo slug. */
+    /** Chi tiết công khai theo id (URL /jobs/{slug}-{id}); cùng luật hiển thị và đếm lượt xem như theo slug. */
     PublicJobDetail getPublicJobById(Integer id);
 
     /** Tóm tắt công khai theo thứ tự {@code ids}; bỏ qua id không còn PUBLISHED / không còn được phép hiển thị. */

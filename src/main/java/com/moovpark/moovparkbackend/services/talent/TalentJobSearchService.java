@@ -143,7 +143,7 @@ public class TalentJobSearchService {
         // Có gửi nhóm lương nhưng không mã nào hợp lệ: không khớp tin nào, không được bỏ qua bộ lọc.
         boolean salaryUnknown = !rawSalary.isEmpty() && salary.isEmpty();
         String country = q.country() == null || q.country().isBlank() ? null : q.country().trim().toUpperCase(Locale.ROOT);
-        return new Normalized(tokens, country, values, salary, salaryUnknown, q.sort() == null ? "moi-nhat" : q.sort(), q.center());
+        return new Normalized(tokens, country, values, salary, salaryUnknown, normalizeSort(q.sort()), q.center());
     }
 
     private static void put(Map<Group, List<String>> map, Group g, List<String> list) {
@@ -156,15 +156,39 @@ public class TalentJobSearchService {
                 .map(String::trim).filter(s -> !s.isEmpty()).limit(30).toList();
     }
 
-    /** Nhận mã enum (TEACHER) hoặc slug (giao-vien); giá trị lạ thành NO_MATCH. */
+    /** Mặc định "newest"; nhận cả giá trị cũ (moi-nhat, luong-cao, phu-hop) để bộ lọc đã lưu không vỡ. */
+    private static String normalizeSort(String sort) {
+        if (sort == null) return "newest";
+        return switch (sort) {
+            case "moi-nhat" -> "newest";
+            case "luong-cao" -> "highest-salary";
+            case "phu-hop" -> "best-match";
+            default -> sort;
+        };
+    }
+
+    private static String legacySlug(EmploymentType t) {
+        return switch (t) {
+            case FULL_TIME -> "toan-thoi-gian";
+            case PART_TIME -> "ban-thoi-gian";
+            case SHIFT -> "theo-ca";
+            case HOME_TUTOR -> "gia-su";
+            case INTERNSHIP -> "thuc-tap";
+            default -> "";
+        };
+    }
+
+    /** Nhận mã enum (TEACHER) hoặc slug (teacher); giá trị lạ thành NO_MATCH. */
     private static List<String> enumValues(List<String> raw, TalentFilterOption[] options) {
         return clean(raw).stream().map(s -> {
             for (TalentFilterOption o : options) {
                 if (o.name().equalsIgnoreCase(s) || o.slug().equalsIgnoreCase(s)) return o.name();
             }
             if (options instanceof EmploymentType[]) {
-                if (s.equalsIgnoreCase("part-time")) return EmploymentType.PART_TIME.name();
-                if (s.equalsIgnoreCase("full-time")) return EmploymentType.FULL_TIME.name();
+                // Slug cũ (tiếng Việt) vẫn được nhận để link/bộ lọc đã lưu không vỡ.
+                for (EmploymentType t : EmploymentType.values()) {
+                    if (java.util.List.of(legacySlug(t)).contains(s.toLowerCase(java.util.Locale.ROOT))) return t.name();
+                }
             }
             return NO_MATCH;
         }).toList();
@@ -230,10 +254,10 @@ public class TalentJobSearchService {
     private static String orderBy(Normalized n) {
         String boosted = "CASE WHEN jp.featured_until > :now THEN 1 ELSE 0 END DESC";
         return switch (n.sort()) {
-            case "luong-cao" -> "CASE WHEN jp.salary_negotiable OR (jp.salary_min IS NULL AND jp.salary_max IS NULL) THEN 1 ELSE 0 END ASC, "
+            case "highest-salary" -> "CASE WHEN jp.salary_negotiable OR (jp.salary_min IS NULL AND jp.salary_max IS NULL) THEN 1 ELSE 0 END ASC, "
                     + "CASE WHEN COALESCE(jp.salary_unit, 'MONTH') = 'MONTH' THEN 0 ELSE 1 END ASC, "
                     + "COALESCE(jp.salary_max, jp.salary_min) DESC NULLS LAST, jp.published_at DESC NULLS LAST, jp.id DESC";
-            case "phu-hop" -> boosted + ", " + (n.tokens().isEmpty() ? "" : "CASE WHEN COALESCE(jp.search_text, lower(jp.title)) LIKE :tok0 THEN 1 ELSE 0 END DESC, ")
+            case "best-match" -> boosted + ", " + (n.tokens().isEmpty() ? "" : "CASE WHEN COALESCE(jp.search_text, lower(jp.title)) LIKE :tok0 THEN 1 ELSE 0 END DESC, ")
                     + "jp.is_urgent DESC, jp.published_at DESC NULLS LAST, jp.id DESC";
             default -> boosted + ", jp.is_urgent DESC, jp.published_at DESC NULLS LAST, jp.id DESC";
         };

@@ -59,7 +59,7 @@ public class TalentCenterService {
         if (entitled.isEmpty()) return Page.empty(pageable);
         return partners.findPublicTalentCenters(q.trim(), entitled, pageable).map(this::toCenter);
     }
-    /** {@code ref} là slug tenant hoặc id số (URL mới /tuyen-dung/{slug}-{id} tra theo id). */
+    /** {@code ref} là slug tenant hoặc id số (URL mới /centers/{slug}-{id} tra theo id). */
     private Partner publicCenter(String ref) {
         var found = ref.matches("\\d{1,9}") ? partners.findById(Integer.valueOf(ref)) : partners.findBySlug(ref);
         return found.filter(p -> p.getType() == PartnerType.CENTER

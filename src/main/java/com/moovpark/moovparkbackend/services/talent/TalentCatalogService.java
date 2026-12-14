@@ -61,11 +61,14 @@ public class TalentCatalogService {
                 provinceSlug == null || provinceSlug.isBlank() ? null : wards(provinceSlug.trim().toLowerCase(Locale.ROOT)));
     }
 
-    /** Slug thay thế người dùng hay gõ trong URL: /viec-lam-part-time, /viec-lam-full-time. */
+    /** Slug cũ (tiếng Việt) còn nhận khi gọi API trực tiếp; URL web cũ đã được web chuyển sang slug tiếng Anh. */
     private static List<String> aliasesOf(EmploymentType t) {
         return switch (t) {
-            case FULL_TIME -> List.of("full-time");
-            case PART_TIME -> List.of("part-time");
+            case FULL_TIME -> List.of("toan-thoi-gian");
+            case PART_TIME -> List.of("ban-thoi-gian");
+            case SHIFT -> List.of("theo-ca");
+            case HOME_TUTOR -> List.of("gia-su");
+            case INTERNSHIP -> List.of("thuc-tap");
             default -> List.of();
         };
     }

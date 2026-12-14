@@ -132,9 +132,9 @@ public class JobPostResponses {
             boolean online,
             /** Khoảng cách tới điểm người tìm việc chọn, km; null khi không lọc theo vị trí. */
             Double distanceKm,
-            /** Id tin: URL mới là /viec-lam/{slug}-{id}, tra theo id. */
+            /** Id tin: URL mới là /jobs/{slug}-{id}, tra theo id. */
             Integer id,
-            /** partners.id — trang trung tâm /tuyen-dung/{centerSlug}-{centerId}. */
+            /** partners.id — trang trung tâm /centers/{centerSlug}-{centerId}. */
             Integer centerId,
             /** Slug hiển thị của trung tâm (không phải khóa tra cứu; tra bằng centerId). */
             String centerSlug,

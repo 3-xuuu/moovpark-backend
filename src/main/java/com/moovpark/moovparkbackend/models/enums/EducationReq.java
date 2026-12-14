@@ -2,11 +2,11 @@ package com.moovpark.moovparkbackend.models.enums;
 
 /** Học vấn yêu cầu (lọc hoc-van). */
 public enum EducationReq implements TalentFilterOption {
-    NONE("khong-yeu-cau", "Không yêu cầu", "No requirement"),
-    VOCATIONAL("trung-cap", "Trung cấp", "Vocational"),
-    COLLEGE("cao-dang", "Cao đẳng", "College"),
-    BACHELOR("dai-hoc", "Đại học", "Bachelor"),
-    MASTER_PLUS("thac-si", "Thạc sĩ trở lên", "Master or higher");
+    NONE("no-requirement", "Không yêu cầu", "No requirement"),
+    VOCATIONAL("vocational", "Trung cấp", "Vocational"),
+    COLLEGE("college", "Cao đẳng", "College"),
+    BACHELOR("bachelor", "Đại học", "Bachelor"),
+    MASTER_PLUS("master-plus", "Thạc sĩ trở lên", "Master or higher");
 
     private final String slug;
     private final String vi;

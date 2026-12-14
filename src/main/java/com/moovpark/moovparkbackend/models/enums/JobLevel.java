@@ -2,12 +2,12 @@ package com.moovpark.moovparkbackend.models.enums;
 
 /** Cấp bậc / chức vụ của vị trí tuyển (lọc cap-bac). */
 public enum JobLevel implements TalentFilterOption {
-    TEACHING_ASSISTANT("tro-giang", "Trợ giảng", "Teaching assistant"),
-    TEACHER("giao-vien", "Giáo viên", "Teacher"),
-    SENIOR_TEACHER("giao-vien-chinh", "Giáo viên chính / Senior", "Senior teacher"),
-    HEAD_OF_DEPARTMENT("to-truong", "Tổ trưởng chuyên môn", "Head of department"),
-    CENTER_MANAGER("quan-ly", "Quản lý / Giám đốc trung tâm", "Center manager"),
-    STAFF("nhan-vien", "Nhân viên (tư vấn, CSKH)", "Staff");
+    TEACHING_ASSISTANT("teaching-assistant", "Trợ giảng", "Teaching assistant"),
+    TEACHER("teacher", "Giáo viên", "Teacher"),
+    SENIOR_TEACHER("senior-teacher", "Giáo viên chính / Senior", "Senior teacher"),
+    HEAD_OF_DEPARTMENT("head-of-department", "Tổ trưởng chuyên môn", "Head of department"),
+    CENTER_MANAGER("center-manager", "Quản lý / Giám đốc trung tâm", "Center manager"),
+    STAFF("staff", "Nhân viên (tư vấn, CSKH)", "Staff");
 
     private final String slug;
     private final String vi;

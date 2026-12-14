@@ -5,11 +5,11 @@ package com.moovpark.moovparkbackend.models.enums;
  * Cột DB là varchar nên không cần migration cho hằng mới.
  */
 public enum EmploymentType implements TalentFilterOption {
-    FULL_TIME("toan-thoi-gian", "Toàn thời gian", "Full-time"),
-    PART_TIME("ban-thoi-gian", "Bán thời gian", "Part-time"),
-    SHIFT("theo-ca", "Theo ca / giờ", "Shift / hourly"),
-    HOME_TUTOR("gia-su", "Gia sư tại nhà", "Home tutor"),
-    INTERNSHIP("thuc-tap", "Thực tập", "Internship"),
+    FULL_TIME("full-time", "Toàn thời gian", "Full-time"),
+    PART_TIME("part-time", "Bán thời gian", "Part-time"),
+    SHIFT("shift", "Theo ca / giờ", "Shift / hourly"),
+    HOME_TUTOR("home-tutor", "Gia sư tại nhà", "Home tutor"),
+    INTERNSHIP("internship", "Thực tập", "Internship"),
     FREELANCE("freelance", "Freelance", "Freelance");
 
     private final String slug;

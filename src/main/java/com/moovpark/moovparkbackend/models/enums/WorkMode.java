@@ -2,7 +2,7 @@ package com.moovpark.moovparkbackend.models.enums;
 
 /** Hình thức làm việc (lọc hinh-thuc). */
 public enum WorkMode implements TalentFilterOption {
-    ONSITE("tai-trung-tam", "Tại trung tâm", "On-site"),
+    ONSITE("on-site", "Tại trung tâm", "On-site"),
     ONLINE("online", "Online", "Online"),
     HYBRID("hybrid", "Hybrid", "Hybrid");
 
