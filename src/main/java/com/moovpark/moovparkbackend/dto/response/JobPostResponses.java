@@ -149,7 +149,9 @@ public class JobPostResponses {
             boolean salaryNegotiable,
             String provinceCode,
             String wardCode,
-            List<String> fieldCodes
+            List<String> fieldCodes,
+            /** Tin đang được đẩy (featuredUntil còn hạn): web hiện nhãn HOT. */
+            boolean featured
     ) {}
 
     public record PublicJobDetail(

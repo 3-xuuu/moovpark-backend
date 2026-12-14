@@ -137,7 +137,7 @@ public class JobPostServiceImpl implements JobPostService {
         applyWorkMode(jobPost, request.workMode(), request.online());
         applySalaryNegotiable(jobPost);
         jobPost.setProvinceCode(taxonomy.resolveProvinceCode(jobPost.getCountry(), request.provinceCode(), jobPost.getProvince()));
-        if (!hasText(jobPost.getProvince()) && jobPost.getProvinceCode() != null) {
+        if ((hasText(request.provinceCode()) || !hasText(jobPost.getProvince())) && jobPost.getProvinceCode() != null) {
             jobPost.setProvince(taxonomy.provinceName(jobPost.getCountry(), jobPost.getProvinceCode()));
         }
         jobPost.setFieldCodes(taxonomy.resolveFields(request.fieldCodes(), request.subjects()));
@@ -237,12 +237,19 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.workMode() != null || request.online() != null) {
             applyWorkMode(jobPost, request.workMode(), request.online());
         }
-        if (request.salaryNegotiable() != null) jobPost.setSalaryNegotiable(request.salaryNegotiable());
+        if (request.salaryNegotiable() != null) {
+            jobPost.setSalaryNegotiable(request.salaryNegotiable());
+        } else if (request.salaryMin() != null || request.salaryMax() != null) {
+            // Form cũ không gửi cờ: gửi mức lương mới nghĩa là hết "thỏa thuận", không thì applySalaryNegotiable xoá luôn số vừa nhập.
+            jobPost.setSalaryNegotiable(false);
+        }
         applySalaryNegotiable(jobPost);
         if (request.wardCode() != null) jobPost.setWardCode(blankToNull(request.wardCode()));
         if (request.provinceCode() != null || request.province() != null || request.country() != null) {
             jobPost.setProvinceCode(taxonomy.resolveProvinceCode(jobPost.getCountry(), request.provinceCode(), jobPost.getProvince()));
-            if (!hasText(jobPost.getProvince()) && jobPost.getProvinceCode() != null) {
+            // Mã tỉnh chọn tường minh là nguồn đúng: chữ hiển thị phải theo mã, không giữ tên tỉnh cũ/đã gõ tay.
+            boolean explicitCode = hasText(request.provinceCode());
+            if ((explicitCode || !hasText(jobPost.getProvince())) && jobPost.getProvinceCode() != null) {
                 jobPost.setProvince(taxonomy.provinceName(jobPost.getCountry(), jobPost.getProvinceCode()));
             }
         }
@@ -956,18 +963,11 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
                 TalentTutoringCodes.roundCoordinate(jp.getLatitude()), TalentTutoringCodes.roundCoordinate(jp.getLongitude()),
                 jp.isOnline(), distanceKm,
-                jp.getId(), center == null ? null : center.getId(), centerSlugOf(center), center != null && isVerifiedEmployer(center),
+                jp.getId(), center == null ? null : center.getId(), TalentUrls.centerSlug(center), center != null && isVerifiedEmployer(center),
                 jp.getCreatedAt(),
                 jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
-                jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()));
-    }
-
-    /** Slug hiển thị của trung tâm: slug tenant nếu có, không thì sinh từ tên. */
-    static String centerSlugOf(Partner center) {
-        if (center == null) return null;
-        if (hasText(center.getSlug())) return center.getSlug();
-        String generated = SlugGenerator.toSlug(center.getName());
-        return generated.isEmpty() ? "trung-tam" : generated;
+                jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()),
+                jp.isBoostedAt(LocalDateTime.now()));
     }
 
     private PublicJobDetail toPublicDetail(JobPost jp, Partner center) {
@@ -994,7 +994,7 @@ public class JobPostServiceImpl implements JobPostService {
                 TalentTutoringCodes.roundCoordinate(jp.getLatitude()), TalentTutoringCodes.roundCoordinate(jp.getLongitude()),
                 jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()),
                 center != null && isVerifiedEmployer(center),
-                jp.getId(), center == null ? null : center.getId(), centerSlugOf(center), jp.getCreatedAt(),
+                jp.getId(), center == null ? null : center.getId(), TalentUrls.centerSlug(center), jp.getCreatedAt(),
                 jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
                 jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()));
     }

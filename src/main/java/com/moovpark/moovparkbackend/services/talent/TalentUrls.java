@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services.talent;
 
 import com.moovpark.moovparkbackend.models.JobPost;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.utils.SlugGenerator;
 
 /**
  * URL công khai của talent.moovpark.com: tin {@code /viec-lam/{slug}-{id}}, trung tâm {@code /tuyen-dung/{slug}-{id}}.
@@ -21,6 +23,14 @@ public final class TalentUrls {
 
     public static String centerPath(String slug, Integer id) {
         return "/tuyen-dung/" + slug + "-" + id;
+    }
+
+    /** Slug hiển thị của trung tâm: slug tenant nếu có, không thì sinh từ tên (trung tâm cũ chưa có slug vẫn có URL ổn định). */
+    public static String centerSlug(Partner center) {
+        if (center == null) return null;
+        if (center.getSlug() != null && !center.getSlug().isBlank()) return center.getSlug();
+        String generated = SlugGenerator.toSlug(center.getName());
+        return generated.isEmpty() ? "trung-tam" : generated;
     }
 
     private static String trim(String base) {

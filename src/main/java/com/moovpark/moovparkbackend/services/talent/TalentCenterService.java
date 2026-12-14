@@ -45,7 +45,7 @@ public class TalentCenterService {
                          long jobCount) {
     }
     private Center toCenter(Partner p) {
-        return new Center(p.getId(), p.getSlug(), p.getName(), p.getIntroduction(),
+        return new Center(p.getId(), TalentUrls.centerSlug(p), p.getName(), p.getIntroduction(),
                 p.getAvatarUrl(), p.getAddress(), p.getProvince(), p.getCountry(), p.getPhone(),
                 p.getVerifiedAt() != null || !posterAccess.usesLiteRules(p), p.getOrgType(),
                 jobPosts.countPublicJobs(p.getId(), LocalDateTime.now()));

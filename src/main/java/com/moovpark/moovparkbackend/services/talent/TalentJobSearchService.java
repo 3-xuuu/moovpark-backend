@@ -105,7 +105,7 @@ public class TalentJobSearchService {
     // ───────────────────────────── chuẩn hoá tham số ─────────────────────────────
 
     private record Normalized(List<String> tokens, String country, Map<Group, List<String>> values, List<SalaryBucket> salary,
-                              String sort) {
+                              boolean salaryUnknown, String sort) {
         List<String> of(Group g) {
             return values.getOrDefault(g, List.of());
         }
@@ -132,11 +132,16 @@ public class TalentJobSearchService {
         put(values, Group.EXP, enumValues(q.exp(), ExperienceReq.values()));
         put(values, Group.EDU, enumValues(q.edu(), EducationReq.values()));
         put(values, Group.MODE, enumValues(q.mode(), WorkMode.values()));
-        put(values, Group.CERT, clean(q.cert()).stream().map(s -> s.toUpperCase(Locale.ROOT)).filter(s -> s.matches("[A-Z0-9_-]{1,40}")).toList());
-        List<SalaryBucket> salary = clean(q.salary()).stream().map(s -> SalaryBucket.fromCode(s.toLowerCase(Locale.ROOT)))
+        // Mã chứng chỉ sai định dạng = NO_MATCH như các nhóm khác (bỏ qua sẽ trả "tất cả việc" cho URL sai).
+        put(values, Group.CERT, clean(q.cert()).stream().map(s -> s.toUpperCase(Locale.ROOT))
+                .map(s -> s.matches("[A-Z0-9_-]{1,40}") ? s : NO_MATCH).toList());
+        List<String> rawSalary = clean(q.salary());
+        List<SalaryBucket> salary = rawSalary.stream().map(s -> SalaryBucket.fromCode(s.toLowerCase(Locale.ROOT)))
                 .filter(Objects::nonNull).distinct().toList();
+        // Có gửi nhóm lương nhưng không mã nào hợp lệ: không khớp tin nào, không được bỏ qua bộ lọc.
+        boolean salaryUnknown = !rawSalary.isEmpty() && salary.isEmpty();
         String country = q.country() == null || q.country().isBlank() ? null : q.country().trim().toUpperCase(Locale.ROOT);
-        return new Normalized(tokens, country, values, salary, q.sort() == null ? "moi-nhat" : q.sort());
+        return new Normalized(tokens, country, values, salary, salaryUnknown, q.sort() == null ? "moi-nhat" : q.sort());
     }
 
     private static void put(Map<Group, List<String>> map, Group g, List<String> list) {
@@ -196,7 +201,9 @@ public class TalentJobSearchService {
         scalar(c, p, n, exclude, Group.MODE, "jp.work_mode");
         array(c, p, n, exclude, Group.FIELD, "jp.field_codes");
         array(c, p, n, exclude, Group.CERT, "jp.certificate_codes");
-        if (exclude != Group.SALARY && !n.salary().isEmpty()) {
+        if (exclude != Group.SALARY && n.salaryUnknown()) {
+            c.add("FALSE");
+        } else if (exclude != Group.SALARY && !n.salary().isEmpty()) {
             c.add(n.salary().stream().map(SalaryBucket::sql).collect(Collectors.joining(" OR ", "(", ")")));
         }
         return new Where(String.join(" AND ", c), p);
@@ -279,7 +286,7 @@ public class TalentJobSearchService {
         StringBuilder sb = new StringBuilder(n.country() == null ? "" : n.country()).append('|').append(String.join(" ", n.tokens()));
         for (Group g : Group.values()) {
             if (g == Group.SALARY) {
-                sb.append('|').append(n.salary().stream().map(SalaryBucket::code).sorted().collect(Collectors.joining(",")));
+                sb.append('|').append(n.salaryUnknown() ? "?" : "").append(n.salary().stream().map(SalaryBucket::code).sorted().collect(Collectors.joining(",")));
             } else {
                 sb.append('|').append(n.of(g).stream().sorted().collect(Collectors.joining(",")));
             }

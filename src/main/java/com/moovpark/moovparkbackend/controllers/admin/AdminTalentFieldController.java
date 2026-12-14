@@ -69,7 +69,7 @@ public class AdminTalentFieldController {
 
     @PutMapping("/{code}")
     @Transactional
-    public FieldView update(@PathVariable String code, @RequestBody UpdateFieldRequest r) {
+    public FieldView update(@PathVariable String code, @Valid @RequestBody UpdateFieldRequest r) {
         var f = repository.findById(code).orElseThrow(() -> new ResourceNotFoundException("Field not found."));
         if (r.groupCode() != null && !r.groupCode().isBlank()) f.setGroupCode(r.groupCode());
         if (r.nameI18n() != null && !r.nameI18n().isEmpty()) f.setNameI18n(r.nameI18n());
