@@ -511,4 +511,45 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
         p.publish();
         assertThat(p.getBumpedAt()).isEqualTo(mark);
     }
+
+    // ───────────────────────────── số liệu ─────────────────────────────
+
+    @Test
+    @DisplayName("Beacon: cộng lượt hiển thị và bấm theo ngày, bỏ tin lạ / không công khai, chủ tin xem được số liệu của mình")
+    void metricsCountImpressionsAndClicks() throws Exception {
+        Partner org = liteOrg();
+        JobPost live = published(org, "Gia sư " + uid());
+        JobPost draft = draft(org, "Gia sư " + uid());
+        String json = "{\"events\":[{\"slug\":\"" + live.getSlug() + "\",\"type\":\"IMPRESSION\"},"
+                + "{\"slug\":\"" + live.getSlug() + "\",\"type\":\"IMPRESSION\"},"
+                + "{\"slug\":\"" + live.getSlug() + "\",\"type\":\"CLICK\"},"
+                + "{\"slug\":\"" + draft.getSlug() + "\",\"type\":\"IMPRESSION\"},"
+                + "{\"slug\":\"khong-ton-tai\",\"type\":\"CLICK\"}]}";
+
+        MvcResult res = mockMvc.perform(post("/api/public/job-posts/metrics").contentType("application/json").content(json)).andReturn();
+        assertThat(res.getResponse().getStatus()).isEqualTo(204);
+
+        MvcResult mine = mockMvc.perform(get("/api/talent/employer/job-posts/metrics").header("Authorization", bearer(org))).andReturn();
+        assertThat(mine.getResponse().getStatus()).isEqualTo(200);
+        assertThat(JsonPath.<List<Integer>>read(body(mine), "$[?(@.jobPostId==" + live.getId() + ")].impressions")).containsExactly(1);
+        assertThat(JsonPath.<List<Integer>>read(body(mine), "$[?(@.jobPostId==" + live.getId() + ")].clicks")).containsExactly(1);
+        assertThat((List<Object>) JsonPath.read(body(mine), "$[?(@.jobPostId==" + draft.getId() + ")]")).isEmpty();
+
+        // Payload lạ không làm hỏng: phần tử null, loại sự kiện không biết, slug dài quá đều trả 204 và bị bỏ qua.
+        for (String bad : new String[]{"{\"events\":[null]}", "{\"events\":[{\"slug\":\"" + live.getSlug() + "\",\"type\":\"VIEW\"}]}",
+                "{}", "{\"events\":[{\"slug\":\"" + "x".repeat(500) + "\",\"type\":\"CLICK\"}]}"}) {
+            assertThat(mockMvc.perform(post("/api/public/job-posts/metrics").contentType("application/json").content(bad))
+                    .andReturn().getResponse().getStatus()).isEqualTo(204);
+        }
+        // Lặp một (tin, loại) trong cùng batch chỉ tính một lần.
+        mockMvc.perform(post("/api/public/job-posts/metrics").contentType("application/json")
+                .content("{\"events\":[{\"slug\":\"" + live.getSlug() + "\",\"type\":\"CLICK\"},{\"slug\":\"" + live.getSlug() + "\",\"type\":\"CLICK\"}]}")).andReturn();
+        MvcResult after = mockMvc.perform(get("/api/talent/employer/job-posts/metrics").header("Authorization", bearer(org))).andReturn();
+        assertThat(JsonPath.<List<Integer>>read(body(after), "$[?(@.jobPostId==" + live.getId() + ")].clicks")).containsExactly(2);
+
+        // Tổ chức khác không thấy số liệu của tin này.
+        Partner other = liteOrg();
+        MvcResult theirs = mockMvc.perform(get("/api/talent/employer/job-posts/metrics").header("Authorization", bearer(other))).andReturn();
+        assertThat((List<Object>) JsonPath.read(body(theirs), "$[?(@.jobPostId==" + live.getId() + ")]")).isEmpty();
+    }
 }

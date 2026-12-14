@@ -23,6 +23,8 @@ import org.springframework.web.bind.annotation.*;
 public class PublicJobController {
 
     private final JobPostService jobPostService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentJobMetricsService metrics;
+    private final com.moovpark.moovparkbackend.services.security.ClientIpResolver ips;
 
     @GetMapping
     public ResponseEntity<Page<PublicJobSummary>> search(
@@ -58,6 +60,21 @@ public class PublicJobController {
         return ResponseEntity.ok(jobPostService.searchPublicJobs(
                 country, province, groupCode, categorySlug, employmentType, keyword, salaryMin, salaryCurrency,
                 tutoring, activeOnly, pageable));
+    }
+
+    /** type là chuỗi để client cũ gửi loại lạ không làm hỏng cả batch: sự kiện không hiểu thì bị bỏ. */
+    public record MetricEvent(String slug, String type) {}
+
+    public record MetricsRequest(java.util.List<MetricEvent> events) {}
+
+    /** Beacon ẩn danh đếm lượt hiển thị / bấm (P1-6). Luôn 204: không lộ tin có tồn tại hay không, không bắt client thử lại. */
+    @PostMapping("/metrics")
+    public ResponseEntity<Void> metrics(jakarta.servlet.http.HttpServletRequest http, @RequestBody MetricsRequest body) {
+        var events = body == null || body.events() == null ? java.util.List.<com.moovpark.moovparkbackend.services.talent.TalentJobMetricsService.Event>of()
+                : body.events().stream().filter(java.util.Objects::nonNull).map(com.moovpark.moovparkbackend.services.talent.TalentJobMetricsService.Event::parse)
+                        .filter(java.util.Objects::nonNull).toList();
+        if (!events.isEmpty() && metrics.allow(ips.resolve(http), events.size())) metrics.record(events);
+        return ResponseEntity.noContent().build();
     }
 
     /** Trang chủ talent.moovpark.com: hai khối nổi bật (xoay 10 phút) và mới nhất. */

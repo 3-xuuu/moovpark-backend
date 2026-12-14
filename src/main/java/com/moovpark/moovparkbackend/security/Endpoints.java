@@ -218,6 +218,7 @@ public class Endpoints {
             "/api/public/talent/roster/consent/*/accept", "/api/public/talent/roster/consent/*/decline",
             "/api/public/talent/roster/consent/*/withdraw", "/api/public/talent/tutors/*/contact-centre",
             "/api/public/talent/alerts/unsubscribe", // nút huỷ một chạm của hộp thư (RFC 8058)
+            "/api/public/job-posts/metrics", // beacon lượt hiển thị / lượt bấm tin (ẩn danh, giới hạn theo IP)
             "/api/public/talent/reports", // nút Báo cáo trên tin, hồ sơ gia sư, lớp (ẩn danh, có Turnstile + hạn mức IP)
     };
 

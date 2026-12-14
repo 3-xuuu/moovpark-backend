@@ -41,6 +41,7 @@ public class TalentEmployerController {
     private final TalentEmployerService employerService;
     private final TalentEmployerUpgradeService upgradeService;
     private final JobPostService jobPostService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentJobMetricsService metricsService;
     private final com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService homeSlotService;
     private final JobApplicationService jobApplicationService;
     private final com.moovpark.moovparkbackend.services.talent.TalentCenterService parentRequestService;
@@ -103,6 +104,13 @@ public class TalentEmployerController {
     public ResponseEntity<JobPostDetail> boost(@PathVariable Integer id,
                                                @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         return ResponseEntity.ok(jobPostService.boostJobPost(id, principal.partnerId()));
+    }
+
+    @Operation(summary = "Lượt hiển thị và lượt bấm của các tin trong N ngày gần nhất (mặc định 30)")
+    @GetMapping("/job-posts/metrics")
+    public ResponseEntity<java.util.List<com.moovpark.moovparkbackend.services.talent.TalentJobMetricsService.PostMetrics>> jobMetrics(
+            @RequestParam(defaultValue = "30") int days, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(metricsService.forPartner(principal.partnerId(), days));
     }
 
     @Operation(summary = "Làm mới tin (20 Credits, 1 lần mỗi ngày): kéo tin tự nhiên lên đầu danh sách")

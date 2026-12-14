@@ -31,12 +31,14 @@ import java.util.List;
 public class JobPostExpiryJob {
 
     private static final int BATCH = 150;
+    private static final int STATS_RETENTION_DAYS = 120;
 
     private final JobPostRepository jobPostRepository;
     private final PartnerRepository partnerRepository;
     private final EmailService emailService;
     private final GoogleIndexingService googleIndexingService;
     private final TransactionTemplate transactionTemplate;
+    private final com.moovpark.moovparkbackend.services.talent.TalentJobMetricsService metrics;
 
     @Value("${app.talent.url:https://talent.moovpark.com}")
     private String talentBaseUrl;
@@ -47,6 +49,8 @@ public class JobPostExpiryJob {
 
     @Scheduled(cron = "${app.talent.job-expiry-cron:0 30 2 * * *}")
     public void run() {
+        int purged = metrics.purgeOlderThan(STATS_RETENTION_DAYS);
+        if (purged > 0) log.info("Job post stats: {} old rows purged", purged);
         int reminded = remind();
         int closed = closeExpired();
         if (reminded > 0 || closed > 0) log.info("Job post expiry: {} reminded, {} closed", reminded, closed);
