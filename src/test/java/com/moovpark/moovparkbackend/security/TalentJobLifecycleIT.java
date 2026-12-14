@@ -552,4 +552,36 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
         MvcResult theirs = mockMvc.perform(get("/api/talent/employer/job-posts/metrics").header("Authorization", bearer(other))).andReturn();
         assertThat((List<Object>) JsonPath.read(body(theirs), "$[?(@.jobPostId==" + live.getId() + ")]")).isEmpty();
     }
+
+    // ───────────────────────────── Nhà tuyển dụng nổi bật ─────────────────────────────
+
+    @Test
+    @DisplayName("Nhà tuyển dụng nổi bật: đơn vị đã xác minh xếp trước chưa xác minh, mỗi đơn vị một lần, tôn trọng limit")
+    void featuredEmployersPreferVerifiedAndRespectLimit() throws Exception {
+        Partner verified = liteOrg();
+        published(verified, "Gia sư " + uid());
+        Partner unverified = liteOrg();
+        unverified.setVerifiedAt(null);
+        unverified.setName("Chua xac minh " + uid());
+        partnerRepository.save(unverified);
+        // Đơn vị chưa xác minh bị đưa vào hàng duyệt khi gửi, nên đăng thẳng cho test.
+        for (int i = 0; i < 2; i++) {
+            JobPost post = draft(unverified, "Gia sư " + uid());
+            post.publish();
+            jobPostRepository.save(post);
+        }
+
+        // Gọi thẳng service với limit lớn: controller chặn ở 20 và DB test dùng chung có thể đã có nhiều đơn vị khác.
+        var all = jobPosts.getFeaturedEmployers(1000);
+        List<String> names = all.stream().map(e -> e.name()).toList();
+        List<Boolean> flags = all.stream().map(e -> e.verified()).toList();
+        assertThat(names).doesNotHaveDuplicates();
+        assertThat(names).contains(verified.getName(), unverified.getName());
+        // Mọi đơn vị đã xác minh đứng trước mọi đơn vị chưa xác minh.
+        assertThat(flags.indexOf(Boolean.FALSE)).isGreaterThan(flags.lastIndexOf(Boolean.TRUE));
+        // limit <= 0 không làm hỏng: coi như 1.
+        assertThat(jobPosts.getFeaturedEmployers(0)).hasSize(1);
+
+        assertThat(jobPosts.getFeaturedEmployers(2)).hasSizeLessThanOrEqualTo(2);
+    }
 }

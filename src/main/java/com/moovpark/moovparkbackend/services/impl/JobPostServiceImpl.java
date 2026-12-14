@@ -978,7 +978,9 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional(readOnly = true)
     public List<FeaturedEmployer> getFeaturedEmployers(int limit) {
-        var counts = jobPostRepository.findPartnerJobCounts(JobPostStatus.PUBLISHED, PageRequest.of(0, limit));
+        // Kho ứng viên = các đơn vị nhiều tin nhất (tối đa FEATURED_EMPLOYER_POOL); từ đó xoay theo khung 10 phút (D2, P1-7) để
+        // đơn vị ngoài top vẫn có lúc được hiện, đơn vị đã xác minh xếp trước đơn vị chưa xác minh.
+        var counts = jobPostRepository.findPartnerJobCounts(JobPostStatus.PUBLISHED, PageRequest.of(0, FEATURED_EMPLOYER_POOL));
         if (counts.isEmpty()) return List.of();
 
         Map<Integer, Partner> partners = partnerRepository
@@ -986,18 +988,31 @@ public class JobPostServiceImpl implements JobPostService {
                 .stream()
                 .collect(java.util.stream.Collectors.toMap(Partner::getId, Function.identity()));
 
-        return counts.stream()
-                .map(c -> {
-                    Partner p = partners.get(c.getPartnerId());
-                    // Partner bị xoá giữa lúc đếm và load (hiếm) — bỏ qua thay vì NPE.
-                    if (p == null) return null;
-                    // Add-on Talent hết hạn: tin đã ẩn khỏi trang công khai, logo cũng không hiện.
-                    if (!posterAccess.canRecruit(p)) return null;
-                    return new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount(), isVerifiedEmployer(p));
-                })
-                .filter(java.util.Objects::nonNull)
-                .toList();
+        record Candidate(Integer partnerId, FeaturedEmployer employer) {}
+        List<Candidate> verified = new ArrayList<>();
+        List<Candidate> unverified = new ArrayList<>();
+        for (var c : counts) {
+            Partner p = partners.get(c.getPartnerId());
+            // Partner bị xoá giữa lúc đếm và load (hiếm) — bỏ qua thay vì NPE.
+            if (p == null) continue;
+            // Add-on Talent hết hạn: tin đã ẩn khỏi trang công khai, logo cũng không hiện.
+            if (!posterAccess.canRecruit(p)) continue;
+            boolean ok = isVerifiedEmployer(p);
+            FeaturedEmployer fe = new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount(), ok);
+            (ok ? verified : unverified).add(new Candidate(p.getId(), fe));
+        }
+        long seed = TalentRotation.seed(java.time.Clock.systemDefaultZone());
+        int slots = Math.max(1, limit);
+        // Chỉ đơn vị chưa xác minh khi đơn vị đã xác minh không lấp đủ số ô: ưu tiên xác minh là chủ ý (P1-7).
+        List<Candidate> picked = new ArrayList<>(TalentRotation.pick(verified, Candidate::partnerId, Candidate::partnerId, seed, slots, 1));
+        if (picked.size() < slots) {
+            picked.addAll(TalentRotation.pick(unverified, Candidate::partnerId, Candidate::partnerId, seed, slots - picked.size(), 1));
+        }
+        return picked.stream().map(Candidate::employer).toList();
     }
+
+    /** Số đơn vị nhiều tin nhất đưa vào vòng xoay "Nhà tuyển dụng nổi bật". */
+    private static final int FEATURED_EMPLOYER_POOL = 100;
 
     // ══════════════════════════════════════════════════════════
     //                    PRIVATE HELPERS
