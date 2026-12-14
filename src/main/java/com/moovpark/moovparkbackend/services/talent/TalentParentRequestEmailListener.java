@@ -49,7 +49,7 @@ public class TalentParentRequestEmailListener {
             log.warn("ParentRequestEmail: skip — center has no email, request={}", request.getId());
             return;
         }
-        String body = EmailLayout.p("A parent has sent your center a tutoring request on Moov Network.")
+        String body = EmailLayout.p("A parent has sent your center a tutoring request on Moov Talent.")
                 + EmailLayout.table(
                         "Subject", esc(request.getSubject()),
                         "Grade", esc(request.getGradeLevel()),

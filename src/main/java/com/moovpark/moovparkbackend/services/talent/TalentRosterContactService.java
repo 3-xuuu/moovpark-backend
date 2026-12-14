@@ -45,14 +45,14 @@ public class TalentRosterContactService {
         }
         String tutor = TalentTutorNames.display(profile.getFullName());
         String body = EmailLayout.p("Có người muốn liên hệ gia sư <strong>" + EmailLayout.esc(tutor)
-                        + "</strong> mà trung tâm bạn đang đăng hộ trên Moov Network.")
+                        + "</strong> mà trung tâm bạn đang đăng hộ trên Moov Talent.")
                 + EmailLayout.table("Người gửi", EmailLayout.esc(request.senderName()),
                         "Email", EmailLayout.esc(request.senderEmail()),
                         "Số điện thoại", EmailLayout.esc(request.senderPhone() == null || request.senderPhone().isBlank() ? "—" : request.senderPhone()),
                         "Lời nhắn", EmailLayout.esc(request.message()).replace("\n", "<br>"))
                 + EmailLayout.small("Bấm Trả lời để liên hệ trực tiếp người gửi. MoovPark không gửi số điện thoại hay email của gia sư "
                         + "cho người xem trang; bạn là đầu mối liên hệ.");
-        emailService.sendEmail(centre.getEmail(), "Liên hệ gia sư " + tutor + " qua Moov Network",
+        emailService.sendEmail(centre.getEmail(), "Liên hệ gia sư " + tutor + " qua Moov Talent",
                 EmailLayout.wrap("Có người muốn liên hệ gia sư của bạn", body), request.senderEmail());
         log.info("Roster contact form: centre={}, profile={}", centre.getId(), profile.getId());
     }

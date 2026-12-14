@@ -37,7 +37,9 @@ public class TalentJobSearchService {
 
     public record Query(String q, String country, List<String> province, List<String> ward, List<String> field,
                         List<String> type, List<String> level, List<String> exp, List<String> edu, List<String> cert,
-                        List<String> mode, List<String> salary, String sort, int page, int size, boolean facets) {}
+                        List<String> mode, List<String> salary, String sort, int page, int size, boolean facets,
+                        /** Lọc theo trung tâm đăng tin (partner id); null = mọi trung tâm. */
+                        Integer center) {}
 
     public record Result(List<PublicJobSummary> items, long total, int page, int size,
                          Map<String, Map<String, Long>> facets) {}
@@ -105,7 +107,7 @@ public class TalentJobSearchService {
     // ───────────────────────────── chuẩn hoá tham số ─────────────────────────────
 
     private record Normalized(List<String> tokens, String country, Map<Group, List<String>> values, List<SalaryBucket> salary,
-                              boolean salaryUnknown, String sort) {
+                              boolean salaryUnknown, String sort, Integer center) {
         List<String> of(Group g) {
             return values.getOrDefault(g, List.of());
         }
@@ -141,7 +143,7 @@ public class TalentJobSearchService {
         // Có gửi nhóm lương nhưng không mã nào hợp lệ: không khớp tin nào, không được bỏ qua bộ lọc.
         boolean salaryUnknown = !rawSalary.isEmpty() && salary.isEmpty();
         String country = q.country() == null || q.country().isBlank() ? null : q.country().trim().toUpperCase(Locale.ROOT);
-        return new Normalized(tokens, country, values, salary, salaryUnknown, q.sort() == null ? "moi-nhat" : q.sort());
+        return new Normalized(tokens, country, values, salary, salaryUnknown, q.sort() == null ? "moi-nhat" : q.sort(), q.center());
     }
 
     private static void put(Map<Group, List<String>> map, Group g, List<String> list) {
@@ -192,6 +194,10 @@ public class TalentJobSearchService {
             p.addValue("tok" + i, "%" + n.tokens().get(i) + "%");
             c.add("(jp.search_text LIKE :tok" + i + " OR (jp.search_text IS NULL AND lower(jp.title) LIKE :tok" + i + "))");
         }
+        if (n.center() != null) {
+            p.addValue("center", n.center());
+            c.add("jp.partner_id = :center");
+        }
         scalar(c, p, n, exclude, Group.PROVINCE, "jp.province_code");
         scalar(c, p, n, exclude, Group.WARD, "jp.ward_code");
         scalar(c, p, n, exclude, Group.TYPE, "jp.employment_type");
@@ -227,7 +233,7 @@ public class TalentJobSearchService {
             case "luong-cao" -> "CASE WHEN jp.salary_negotiable OR (jp.salary_min IS NULL AND jp.salary_max IS NULL) THEN 1 ELSE 0 END ASC, "
                     + "CASE WHEN COALESCE(jp.salary_unit, 'MONTH') = 'MONTH' THEN 0 ELSE 1 END ASC, "
                     + "COALESCE(jp.salary_max, jp.salary_min) DESC NULLS LAST, jp.published_at DESC NULLS LAST, jp.id DESC";
-            case "phu-hop" -> boosted + ", " + (n.tokens().isEmpty() ? "" : "CASE WHEN lower(jp.title) LIKE :tok0 THEN 1 ELSE 0 END DESC, ")
+            case "phu-hop" -> boosted + ", " + (n.tokens().isEmpty() ? "" : "CASE WHEN COALESCE(jp.search_text, lower(jp.title)) LIKE :tok0 THEN 1 ELSE 0 END DESC, ")
                     + "jp.is_urgent DESC, jp.published_at DESC NULLS LAST, jp.id DESC";
             default -> boosted + ", jp.is_urgent DESC, jp.published_at DESC NULLS LAST, jp.id DESC";
         };
@@ -283,7 +289,7 @@ public class TalentJobSearchService {
     }
 
     private String cacheKey(Normalized n, Set<Integer> roots) {
-        StringBuilder sb = new StringBuilder(n.country() == null ? "" : n.country()).append('|').append(String.join(" ", n.tokens()));
+        StringBuilder sb = new StringBuilder(n.country() == null ? "" : n.country()).append('|').append(String.join(" ", n.tokens())).append('|').append(n.center());
         for (Group g : Group.values()) {
             if (g == Group.SALARY) {
                 sb.append('|').append(n.salaryUnknown() ? "?" : "").append(n.salary().stream().map(SalaryBucket::code).sorted().collect(Collectors.joining(",")));

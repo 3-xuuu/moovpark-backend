@@ -118,7 +118,7 @@ public class TalentClassTakeService {
         String grades = TalentClassLabels.grades(c.getGradeLevels());
         String area = TalentClassLabels.area(c);
         String title = "Gia sư " + subject + (grades.isBlank() ? "" : " " + grades);
-        String description = "Lớp từ phụ huynh trên Moov Network.\nMôn: " + subject + "\nKhối: " + grades
+        String description = "Lớp từ phụ huynh trên Moov Talent.\nMôn: " + subject + "\nKhối: " + grades
                 + (area.isBlank() ? "" : "\nKhu vực: " + area);
         return new CreateJobPostRequest(category.getId(), title.length() > 200 ? title.substring(0, 200) : title,
                 EmploymentType.PART_TIME, null, null, null, c.getCountry(), c.getProvince(), 1, null, null, null, null,

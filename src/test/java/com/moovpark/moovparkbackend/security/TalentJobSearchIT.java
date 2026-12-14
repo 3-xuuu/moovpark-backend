@@ -87,7 +87,7 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         QueryBuilder sort(String v) { sort = v; return this; }
 
         Query build() {
-            return new Query(tag, null, province, null, field, type, level, exp, edu, cert, mode, salary, sort, 0, 20, true);
+            return new Query(tag, null, province, null, field, type, level, exp, edu, cert, mode, salary, sort, 0, 20, true, null);
         }
     }
 
@@ -165,7 +165,13 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         JobCategory c = category();
         post(root, c, tag, j -> j.setSearchText("giao vien tieng anh " + tag));
         assertThat(search.search(new Query("giáo viên tiếng anh " + tag, null, null, null, null, null, null, null, null, null,
-                null, null, "moi-nhat", 0, 20, false)).total()).isEqualTo(1);
+                null, null, "moi-nhat", 0, 20, false, null)).total()).isEqualTo(1);
+
+        // Lọc theo trung tâm: cùng từ khóa, chỉ tin của đúng partner.
+        assertThat(search.search(new Query(tag, null, null, null, null, null, null, null, null, null,
+                null, null, "moi-nhat", 0, 20, false, root.getId())).total()).isEqualTo(1);
+        assertThat(search.search(new Query(tag, null, null, null, null, null, null, null, null, null,
+                null, null, "moi-nhat", 0, 20, false, root.getId() + 1_000_000)).total()).isZero();
 
         var cat = catalog.catalog("vi", null);
         assertThat(cat.fields()).extracting(f -> f.slug()).contains("toan", "tieng-anh", "ielts");

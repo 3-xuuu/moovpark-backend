@@ -105,8 +105,8 @@ public class TalentSavedSearchDigestService {
 
     private String body(List<Block> blocks) {
         StringBuilder sb = new StringBuilder()
-                .append(EmailLayout.p("Có việc làm mới khớp với các tìm kiếm bạn đã lưu trên Moov Network."))
-                .append(EmailLayout.p("There are new jobs matching the searches you saved on Moov Network."));
+                .append(EmailLayout.p("Có việc làm mới khớp với các tìm kiếm bạn đã lưu trên Moov Talent."))
+                .append(EmailLayout.p("There are new jobs matching the searches you saved on Moov Talent."));
         for (Block b : blocks) {
             long n = b.found().total();
             sb.append(EmailLayout.h2(EmailLayout.esc(label(b.search()))))

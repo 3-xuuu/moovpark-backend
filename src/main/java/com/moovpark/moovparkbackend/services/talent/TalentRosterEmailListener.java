@@ -52,12 +52,12 @@ public class TalentRosterEmailListener {
             return;
         }
         String link = consentUrl(event.rawToken());
-        String body = EmailLayout.p("<strong>" + esc(org.getName()) + "</strong> muốn đăng hồ sơ gia sư của bạn lên Moov Network "
+        String body = EmailLayout.p("<strong>" + esc(org.getName()) + "</strong> muốn đăng hồ sơ gia sư của bạn lên Moov Talent "
                         + "(\"đăng hộ\"). Nếu bạn đồng ý, trung tâm sẽ đăng hồ sơ của bạn công khai với dòng \"Đại diện bởi: "
                         + esc(org.getName()) + "\" và mọi liên hệ đi qua trung tâm. Bạn có thể rút bất cứ lúc nào.")
                 + EmailLayout.p("Chưa có gì được công khai cho tới khi bạn bấm đồng ý. Liên kết hết hạn sau " + inviteDays + " ngày.")
                 + EmailLayout.button(link, "Xem lời mời và quyết định")
-                + EmailLayout.p("<strong>" + esc(org.getName()) + "</strong> wants to publish your tutor profile on Moov Network "
+                + EmailLayout.p("<strong>" + esc(org.getName()) + "</strong> wants to publish your tutor profile on Moov Talent "
                         + "(\"representation\"). If you agree, your profile is shown publicly as \"Represented by: "
                         + esc(org.getName()) + "\" and all contact goes through the centre. You can withdraw at any time.")
                 + EmailLayout.p("Nothing is public until you agree. The link expires in " + inviteDays + " days.")

@@ -45,14 +45,14 @@ public class TalentClassEmailListener {
         TalentClass c = classes.findById(event.classId()).orElse(null);
         if (c == null) return;
         boolean live = c.getStatus() == TalentClassStatus.PUBLISHED;
-        String body = EmailLayout.p("Cảm ơn bạn đã đăng lớp <strong>" + esc(TalentClassLabels.subject(c.getSubject())) + "</strong> trên Moov Network.")
+        String body = EmailLayout.p("Cảm ơn bạn đã đăng lớp <strong>" + esc(TalentClassLabels.subject(c.getSubject())) + "</strong> trên Moov Talent.")
                 + EmailLayout.p(live
                         ? "Lớp của bạn đã hiện trên bảng tin. Khi có trung tâm hoặc gia sư nhận lớp, chúng tôi sẽ gửi thư cho bạn."
                         : "Lớp của bạn đang chờ nhân viên duyệt (thường trong 4–8 giờ làm việc). Chúng tôi sẽ gửi thư khi lớp được duyệt.")
                 + EmailLayout.p("Dùng liên kết dưới đây để chọn người dạy, đóng lớp hoặc xoá lớp cùng dữ liệu của bạn. "
                         + "Số điện thoại của bạn chỉ được gửi cho người mà bạn chọn.")
                 + EmailLayout.button(manageUrl(event.rawToken()), "Quản lý lớp");
-        emailService.sendEmail(c.getParentEmail(), "Lớp của bạn trên Moov Network", EmailLayout.wrap("Lớp đã được ghi nhận", body));
+        emailService.sendEmail(c.getParentEmail(), "Lớp của bạn trên Moov Talent", EmailLayout.wrap("Lớp đã được ghi nhận", body));
     }
 
     @Async
@@ -62,7 +62,7 @@ public class TalentClassEmailListener {
         TalentClass c = classes.findById(event.classId()).orElse(null);
         if (c == null) return;
         String body = EmailLayout.p("Lớp <strong>" + esc(TalentClassLabels.subject(c.getSubject()))
-                + "</strong> của bạn đã được duyệt và đang hiện trên bảng tin Moov Network.")
+                + "</strong> của bạn đã được duyệt và đang hiện trên bảng tin Moov Talent.")
                 + EmailLayout.button(talentUrl + "/classes/" + c.getSlug(), "Xem lớp");
         emailService.sendEmail(c.getParentEmail(), "Lớp của bạn đã được duyệt", EmailLayout.wrap("Lớp đã được duyệt", body));
     }
@@ -74,7 +74,7 @@ public class TalentClassEmailListener {
         TalentClass c = classes.findById(event.classId()).orElse(null);
         if (c == null) return;
         String body = EmailLayout.p("Lớp <strong>" + esc(TalentClassLabels.subject(c.getSubject()))
-                        + "</strong> của bạn chưa được đăng trên Moov Network.")
+                        + "</strong> của bạn chưa được đăng trên Moov Talent.")
                 + EmailLayout.table("Lý do", esc(c.getRejectionReason()))
                 + EmailLayout.p("Bạn có thể đăng lại lớp với nội dung đã chỉnh sửa.");
         emailService.sendEmail(c.getParentEmail(), "Lớp của bạn chưa được đăng", EmailLayout.wrap("Lớp chưa được đăng", body));

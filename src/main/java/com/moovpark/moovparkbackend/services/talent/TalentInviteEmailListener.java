@@ -54,10 +54,10 @@ public class TalentInviteEmailListener {
         }
         String link = talentUrl + TalentUrls.jobPath(job.getSlug(), job.getId());
         String body = EmailLayout.p("<strong>" + esc(org.getName()) + "</strong> mời bạn ứng tuyển vị trí <strong>"
-                        + esc(job.getTitle()) + "</strong> trên Moov Network.")
+                        + esc(job.getTitle()) + "</strong> trên Moov Talent.")
                 + EmailLayout.button(link, "Xem tin tuyển dụng")
                 + EmailLayout.p("<strong>" + esc(org.getName()) + "</strong> invited you to apply for <strong>"
-                        + esc(job.getTitle()) + "</strong> on Moov Network.")
+                        + esc(job.getTitle()) + "</strong> on Moov Talent.")
                 + EmailLayout.button(link, "View the job post")
                 + EmailLayout.small("Bạn nhận thư này vì hồ sơ gia sư của bạn đang công khai. Tổ chức chưa biết email hay số điện "
                         + "thoại của bạn. Tắt công khai trong Hồ sơ để không nhận thêm lời mời. / You received this because your "

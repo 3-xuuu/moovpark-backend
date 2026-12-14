@@ -48,9 +48,10 @@ public class PublicTalentJobController {
             @RequestParam(defaultValue = "moi-nhat") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(defaultValue = "false") boolean facets) {
+            @RequestParam(defaultValue = "false") boolean facets,
+            @RequestParam(required = false) Integer center) {
         return searchService.search(new Query(q, country, province, ward, field, type, level, exp, edu, cert, mode, salary,
-                sort, page, size, facets));
+                sort, page, size, facets, center));
     }
 
     @GetMapping("/jobs/slugs")
