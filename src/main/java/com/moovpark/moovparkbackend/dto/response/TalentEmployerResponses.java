@@ -47,7 +47,7 @@ public class TalentEmployerResponses {
     public record ExpiringSoon(BigDecimal credits, LocalDateTime expiresAt) {}
 
     /** Giá Lite tính bằng Credits. */
-    public record WalletPrices(long extraPost, long boost7d, long unlockContact, long homeSlot7d) {}
+    public record WalletPrices(long extraPost, long boost7d, long unlockContact, long homeSlot7d, long bump) {}
 
     public record TopUpRange(long minCredits, long maxCredits) {}
 

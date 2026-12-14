@@ -105,6 +105,12 @@ public class TalentEmployerController {
         return ResponseEntity.ok(jobPostService.boostJobPost(id, principal.partnerId()));
     }
 
+    @Operation(summary = "Làm mới tin (20 Credits, 1 lần mỗi ngày): kéo tin tự nhiên lên đầu danh sách")
+    @PostMapping("/job-posts/{id}/bump")
+    public ResponseEntity<JobPostDetail> bump(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
+        return ResponseEntity.ok(jobPostService.bumpJobPost(id, principal.partnerId()));
+    }
+
     @Operation(summary = "Lên trang chủ 7 ngày (300 Credits, đã gồm Đẩy top): còn suất thì chạy ngay, hết suất thì xếp hàng")
     @PostMapping("/job-posts/{id}/home-slot")
     public ResponseEntity<com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService.SlotView> buyHomeSlot(

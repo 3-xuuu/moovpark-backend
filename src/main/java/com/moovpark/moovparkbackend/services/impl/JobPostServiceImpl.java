@@ -470,6 +470,34 @@ public class JobPostServiceImpl implements JobPostService {
         return toDetail(jobPost);
     }
 
+    @Override
+    @Transactional
+    public JobPostDetail bumpJobPost(Integer id, Integer partnerId) {
+        Partner org = partnerRepository.lockById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
+        guardRecruitmentFeature(partnerId);
+        var jobPost = findOwnedJobPost(id, partnerId);
+        LocalDateTime now = LocalDateTime.now();
+        if (jobPost.getStatus() != JobPostStatus.PUBLISHED || jobPost.isExpiredAt(now)) {
+            throw new BusinessException(BOOST_NOT_PUBLISHED, "Only live published job posts can be bumped.");
+        }
+        // Tin đang đẩy / có suất trang chủ đã xếp trên tin tự nhiên: làm mới chỉ tốn Credits oan.
+        if (jobPost.isBoostedAt(now) || homeSlots.hasActiveSlot(jobPost.getId())) {
+            throw new BusinessException(BUMP_NOT_NEEDED, "This job post is already boosted, so refreshing it would not change its position.");
+        }
+        // 24 giờ kể từ lần làm mới (hoặc đăng) gần nhất; khoá sổ chỉ chặn bấm đúp.
+        String key = "bump:" + jobPost.getId() + ":" + now.toLocalDate();
+        if (walletService.isCharged(key) || (jobPost.getBumpedAt() != null && jobPost.getBumpedAt().isAfter(now.minusDays(1)))) {
+            throw new BusinessException(BUMP_ALREADY_TODAY, "This job post was refreshed or published within the last 24 hours. Try again later.");
+        }
+        walletService.charge(org.resolveTenantRootId(), TalentWalletEntryType.BUMP, walletPolicy.priceBumpCredits(), key);
+        jobPost.setBumpedAt(now);
+        jobPostRepository.save(jobPost);
+        log.info("JobPost bumped: id={}, partner={}", jobPost.getId(), partnerId);
+        return toDetail(jobPost);
+    }
+
     /**
      * Luật duyệt Lite: quét rủi ro; đơn vị đã xác minh + tin sạch thì đăng ngay, còn lại vào hàng duyệt.
      */
@@ -600,8 +628,14 @@ public class JobPostServiceImpl implements JobPostService {
         List<Integer> shownIds = featured.stream().map(JobPost::getId).toList();
         Specification<JobPost> notShown = shownIds.isEmpty() ? active
                 : active.and((root, query, cb) -> cb.not(root.get("id").in(shownIds)));
-        List<JobPost> latest = latestSlots == 0 ? List.of() : jobPostRepository.findAll(notShown,
-                PageRequest.of(0, latestSlots, Sort.by(Sort.Direction.DESC, "urgent").and(Sort.by(Sort.Direction.DESC, "publishedAt")))).getContent();
+        Specification<JobPost> newest = notShown.and((root, query, cb) -> {
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                query.orderBy(cb.desc(root.get("urgent")), JobPostMixedListing.newestFirst(cb, root));
+            }
+            return cb.conjunction();
+        });
+        List<JobPost> latest = latestSlots == 0 ? List.of()
+                : jobPostRepository.findAll(newest, PageRequest.of(0, latestSlots)).getContent();
 
         List<JobPost> all = new ArrayList<>(featured);
         all.addAll(latest);
@@ -715,7 +749,7 @@ public class JobPostServiceImpl implements JobPostService {
                         cb.and(cb.isNotNull(root.get("latitude")), cb.le(distance, (double) radius))));
                 // Count query của Spring Data bỏ orderBy, nên chỉ áp ở query lấy dữ liệu.
                 if (query.getResultType() != Long.class && query.getResultType() != long.class) {
-                    query.orderBy(boostRank(cb, root), cb.asc(cb.coalesce(distance, Double.MAX_VALUE)), cb.desc(root.get("publishedAt")));
+                    query.orderBy(boostRank(cb, root), cb.asc(cb.coalesce(distance, Double.MAX_VALUE)), JobPostMixedListing.newestFirst(cb, root));
                 }
             }
             return cb.and(predicates.toArray(new Predicate[0]));
@@ -823,7 +857,7 @@ public class JobPostServiceImpl implements JobPostService {
     private static Specification<JobPost> boostedFirstSpec() {
         return (root, query, cb) -> {
             if (query.getResultType() != Long.class && query.getResultType() != long.class) {
-                query.orderBy(boostRank(cb, root), cb.desc(root.get("urgent")), cb.desc(root.get("publishedAt")));
+                query.orderBy(boostRank(cb, root), cb.desc(root.get("urgent")), JobPostMixedListing.newestFirst(cb, root));
             }
             return cb.conjunction();
         };

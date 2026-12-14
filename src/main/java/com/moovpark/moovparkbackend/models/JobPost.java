@@ -163,6 +163,10 @@ public class JobPost extends BaseEntity {
     @Column(name = "expires_at")
     private LocalDateTime expiresAt;
 
+    /** Mốc xếp thứ tự "mới nhất" của tin tự nhiên: = lúc đăng, hoặc lúc "Làm mới tin" gần nhất (V217). */
+    @Column(name = "bumped_at")
+    private LocalDateTime bumpedAt;
+
     /** Lúc đã gửi thư nhắc sắp hết hạn; xoá khi gia hạn để lần hết hạn kế nhắc lại. */
     @Column(name = "expiry_reminded_at")
     private LocalDateTime expiryRemindedAt;
@@ -253,6 +257,8 @@ public class JobPost extends BaseEntity {
     public void publish() {
         this.status = JobPostStatus.PUBLISHED;
         this.publishedAt = LocalDateTime.now();
+        // Đăng lại không tự làm mới: chỉ lần đăng đầu đặt mốc, các lần sau phải trả phí "Làm mới tin".
+        if (this.bumpedAt == null) this.bumpedAt = this.publishedAt;
         // Hạn mặc định tính từ lúc đăng (không phải lúc soạn nháp): D3 docs/TALENT_HOT_JOBS_REVIEW.md. Đăng lại tin đã hết hạn
         // (bị job tự đóng) cũng nhận hạn mới, không thì vừa đăng đã bị đóng tiếp.
         if (this.expiresAt == null || this.expiresAt.isBefore(this.publishedAt)) {

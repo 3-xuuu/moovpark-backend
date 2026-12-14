@@ -120,7 +120,7 @@ public class JobPostMixedListing {
         var cq = cb.createQuery(JobPost.class);
         Root<JobPost> root = cq.from(JobPost.class);
         cq.select(root).where(spec.toPredicate(root, cq, cb))
-                .orderBy(cb.desc(root.get("urgent")), cb.desc(root.get("publishedAt")), cb.desc(root.get("id")));
+                .orderBy(cb.desc(root.get("urgent")), newestFirst(cb, root), cb.desc(root.get("id")));
         return em.createQuery(cq).setFirstResult(offset).setMaxResults(limit).getResultList();
     }
 
@@ -130,6 +130,11 @@ public class JobPostMixedListing {
         Root<JobPost> root = cq.from(JobPost.class);
         cq.select(cb.count(root)).where(spec.toPredicate(root, cq, cb));
         return em.createQuery(cq).getSingleResult();
+    }
+
+    /** Mới nhất trước theo mốc làm mới (bumped_at), rơi về ngày đăng cho tin chưa có mốc. */
+    public static jakarta.persistence.criteria.Order newestFirst(CriteriaBuilder cb, Root<JobPost> root) {
+        return cb.desc(cb.coalesce(root.<LocalDateTime>get("bumpedAt"), root.<LocalDateTime>get("publishedAt")));
     }
 
     /** Đang đẩy và chưa hết hạn: khớp {@code boostRank} của JobPostServiceImpl. */

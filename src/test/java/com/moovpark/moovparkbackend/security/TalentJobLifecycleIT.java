@@ -468,4 +468,47 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
         assertThat(homeSlots.activeJobPostIds()).doesNotContain(post.getId());
         assertThat(homeSlots.overview(org.getId()).mine()).isEmpty();
     }
+
+    // ───────────────────────────── Làm mới tin ─────────────────────────────
+
+    @Test
+    @DisplayName("Làm mới tin: trừ 20 Credits, kéo tin cũ lên đầu danh sách tự nhiên; lần hai cùng ngày bị từ chối, không trừ thêm")
+    void bumpMovesPostToTopOncePerDay() throws Exception {
+        Partner org = liteOrg();
+        String token = "bp" + uid();
+        JobPost older = published(org, "Gia sư " + token + " cũ");
+        JobPost newer = published(org, "Gia sư " + token + " mới");
+        older.setPublishedAt(LocalDateTime.now().minusDays(3));
+        older.setBumpedAt(LocalDateTime.now().minusDays(3));
+        jobPostRepository.save(older);
+        fund(org, 100);
+        assertThat(publicSlugs(token, false)).containsExactly(newer.getSlug(), older.getSlug());
+
+        jobPosts.bumpJobPost(older.getId(), org.getId());
+
+        assertThat(publicSlugs(token, false)).containsExactly(older.getSlug(), newer.getSlug());
+        assertThat(balance(org)).isEqualTo(80);
+        var ex = assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                () -> jobPosts.bumpJobPost(older.getId(), org.getId()));
+        assertThat(ex.getErrorCode()).isEqualTo("TALENT_BUMP_ALREADY_TODAY");
+        assertThat(balance(org)).isEqualTo(80);
+    }
+
+    @Test
+    @DisplayName("Không bán Làm mới cho tin đang đẩy (thứ hạng không đổi), và republish không tự làm mới")
+    void bumpRefusedForBoostedPostAndRepublishKeepsBumpMark() {
+        Partner org = liteOrg();
+        JobPost post = published(org, "Gia sư " + uid());
+        fund(org, 300);
+        jobPosts.boostJobPost(post.getId(), org.getId());
+        var ex = assertThrows(com.moovpark.moovparkbackend.exceptions.BusinessException.class,
+                () -> jobPosts.bumpJobPost(post.getId(), org.getId()));
+        assertThat(ex.getErrorCode()).isEqualTo("TALENT_BUMP_NOT_NEEDED");
+
+        JobPost p = jobPostRepository.findById(post.getId()).orElseThrow();
+        LocalDateTime mark = LocalDateTime.now().minusDays(5);
+        p.setBumpedAt(mark);
+        p.publish();
+        assertThat(p.getBumpedAt()).isEqualTo(mark);
+    }
 }

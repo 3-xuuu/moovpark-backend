@@ -25,12 +25,12 @@ public class PublicTalentFeeController {
     public record FeeRateView(int defaultFeeRateBps, boolean walletEnabled, Prices prices) {}
 
     /** Giá Lite theo Moov Credits cho bảng giá công khai trên trang "Dành cho trung tâm". */
-    public record Prices(int freeActivePosts, long extraPostCredits, long boost7dCredits, long unlockContactCredits, long homeSlot7dCredits) {}
+    public record Prices(int freeActivePosts, long extraPostCredits, long boost7dCredits, long unlockContactCredits, long homeSlot7dCredits, long bumpCredits) {}
 
     @Operation(summary = "Mức phí Talent mặc định (basis point)")
     @GetMapping
     public ResponseEntity<FeeRateView> get() {
         return ResponseEntity.ok(new FeeRateView(feeRates.defaultRate(), policy.isEnabled(),
-                new Prices(JobPostService.LITE_FREE_ACTIVE_POSTS, policy.priceExtraPostCredits(), policy.priceBoost7dCredits(), policy.priceUnlockContactCredits(), policy.priceHomeSlot7dCredits())));
+                new Prices(JobPostService.LITE_FREE_ACTIVE_POSTS, policy.priceExtraPostCredits(), policy.priceBoost7dCredits(), policy.priceUnlockContactCredits(), policy.priceHomeSlot7dCredits(), policy.priceBumpCredits())));
     }
 }

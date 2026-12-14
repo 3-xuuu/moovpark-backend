@@ -30,6 +30,12 @@ public interface JobPostService {
     String BOOST_EXPIRING = "TALENT_BOOST_EXPIRING";
     int BOOST_MIN_REMAINING_HOURS = 24;
 
+    /** "Làm mới tin" tối đa 1 lần mỗi tin trong 24 giờ (tính từ lần làm mới / đăng gần nhất). */
+    String BUMP_ALREADY_TODAY = "TALENT_BUMP_ALREADY_TODAY";
+
+    /** Tin đang được đẩy hoặc có suất trang chủ đã xếp trên tin tự nhiên: làm mới không đổi thứ hạng nên không bán. */
+    String BUMP_NOT_NEEDED = "TALENT_BUMP_NOT_NEEDED";
+
     /** Tin đang có suất trang chủ (đã gồm Đẩy top): không bán Đẩy top riêng. */
     String BOOST_HAS_HOME_SLOT = "TALENT_BOOST_HAS_HOME_SLOT";
 
@@ -68,6 +74,9 @@ public interface JobPostService {
      * đẩy dở thì cộng nối. Trả Credits một lần cho mỗi ngày (gọi lại cùng ngày không trừ thêm).
      */
     JobPostDetail boostJobPost(Integer id, Integer partnerId);
+
+    /** "Làm mới tin" (trả Credits): đặt mốc xếp thứ tự = bây giờ để tin tự nhiên lên đầu. Tối đa 1 lần mỗi tin mỗi ngày. */
+    JobPostDetail bumpJobPost(Integer id, Integer partnerId);
 
     void closeJobPost(Integer id, Integer partnerId);
 
