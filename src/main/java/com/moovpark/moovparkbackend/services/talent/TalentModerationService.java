@@ -91,8 +91,10 @@ public class TalentModerationService {
         if (jobPost.getStatus() != JobPostStatus.PENDING_REVIEW && jobPost.getStatus() != JobPostStatus.PUBLISHED) {
             throw new BusinessException("TALENT_NOT_REVIEWABLE", "Only job posts in review or published can be rejected.");
         }
+        boolean wasPublished = jobPost.getStatus() == JobPostStatus.PUBLISHED;
         jobPost.reject(reason.trim(), reviewerUserId);
         jobPosts.save(jobPost);
+        if (wasPublished) googleIndexingService.notifyUrlDeleted(TalentUrls.jobUrl(talentBaseUrl, jobPost));
         events.publishEvent(new JobPostRejectedEvent(jobPost.getId()));
         log.info("JobPost rejected: id={}, reviewer={}", jobPostId, reviewerUserId);
         return toItem(jobPost, partners.findById(jobPost.getPartnerId()).orElse(null));

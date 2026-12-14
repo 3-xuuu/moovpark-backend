@@ -53,8 +53,18 @@ public class GoogleIndexingServiceImpl implements GoogleIndexingService {
     @Override
     @Async
     public void notifyUrlUpdated(String url) {
+        send(url, "URL_UPDATED");
+    }
+
+    @Override
+    @Async
+    public void notifyUrlDeleted(String url) {
+        send(url, "URL_DELETED");
+    }
+
+    private void send(String url, String type) {
         if (credentialsJson == null || credentialsJson.isBlank()) {
-            log.debug("Google Indexing API chưa cấu hình (app.google-indexing.credentials-json rỗng) — bỏ qua ping cho {}", url);
+            log.debug("Google Indexing API chưa cấu hình (app.google-indexing.credentials-json rỗng) — bỏ qua {} cho {}", type, url);
             return;
         }
         try {
@@ -68,13 +78,13 @@ public class GoogleIndexingServiceImpl implements GoogleIndexingService {
                     .uri(INDEXING_ENDPOINT)
                     .header("Authorization", "Bearer " + token.getTokenValue())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("url", url, "type", "URL_UPDATED"))
+                    .body(Map.of("url", url, "type", type))
                     .retrieve()
                     .toBodilessEntity();
 
-            log.info("Google Indexing API: đã báo URL_UPDATED cho {}", url);
+            log.info("Google Indexing API: đã báo {} cho {}", type, url);
         } catch (Exception e) {
-            log.warn("Google Indexing API ping thất bại cho {}: {}", url, e.getMessage());
+            log.warn("Google Indexing API {} thất bại cho {}: {}", type, url, e.getMessage());
         }
     }
 }

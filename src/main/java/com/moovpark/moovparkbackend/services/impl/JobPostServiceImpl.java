@@ -466,8 +466,11 @@ public class JobPostServiceImpl implements JobPostService {
     public void closeJobPost(Integer id, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         var jobPost = findOwnedJobPost(id, partnerId);
+        boolean wasPublished = jobPost.getStatus() == JobPostStatus.PUBLISHED;
         jobPost.close();
         jobPostRepository.save(jobPost);
+        // Tin đã lên Google for Jobs mà đóng thì báo gỡ (no-op khi chưa cấu hình).
+        if (wasPublished) googleIndexingService.notifyUrlDeleted(TalentUrls.jobUrl(talentBaseUrl, jobPost));
     }
 
     @Override
