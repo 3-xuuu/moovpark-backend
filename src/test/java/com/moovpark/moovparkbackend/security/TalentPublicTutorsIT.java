@@ -553,7 +553,7 @@ class TalentPublicTutorsIT extends RoleAuditTestSupport {
         assertThat(balanceMinor(org)).isZero();
         assertThat(inviteRepository.findByPartnerIdAndTalentProfileIdAndJobPostId(org.getId(), t.getId(), job.getId())).isPresent();
         verify(emailService, timeout(5000)).sendEmail(eq(t.getEmail()), contains(job.getTitle()),
-                contains("/jobs/" + job.getSlug()));
+                contains("/viec-lam/" + job.getSlug() + "-" + job.getId()));
 
         MvcResult again = invite(org, t, job.getId());
         assertThat((Boolean) JsonPath.read(body(again), "$.alreadyInvited")).isTrue();
