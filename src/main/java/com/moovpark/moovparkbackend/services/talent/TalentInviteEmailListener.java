@@ -52,7 +52,7 @@ public class TalentInviteEmailListener {
             log.warn("TalentInviteEmail: skip, missing data invite={}", invite.getId());
             return;
         }
-        String link = talentUrl + "/jobs/" + job.getSlug();
+        String link = talentUrl + TalentUrls.jobPath(job.getSlug(), job.getId());
         String body = EmailLayout.p("<strong>" + esc(org.getName()) + "</strong> mời bạn ứng tuyển vị trí <strong>"
                         + esc(job.getTitle()) + "</strong> trên Moov Network.")
                 + EmailLayout.button(link, "Xem tin tuyển dụng")

@@ -130,7 +130,8 @@ class TalentTutoringSearchIT extends RoleAuditTestSupport {
                 category().getId(), "IELTS tutor " + uid(), EmploymentType.PART_TIME, 200_000, 250_000, "VND",
                 "VN", null, null, null, 1, null, null, null, null, null, null, null, null, false,
                 SalaryUnit.SESSION, List.of("ielts"), List.of("UPPER_SECONDARY"), null, null, false,
-                List.of("TUE_EVENING"), clazz.getId()), root.getId());
+                List.of("TUE_EVENING"), clazz.getId(),
+                null, null, null, null, null, null, null, null, null), root.getId());
 
         JobPost saved = jobPostRepository.findById(created.id()).orElseThrow();
         assertThat(saved.getLatitude()).isEqualTo(LAT);
@@ -148,7 +149,8 @@ class TalentTutoringSearchIT extends RoleAuditTestSupport {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> jobPosts.updateJobPost(created.id(),
                 new com.moovpark.moovparkbackend.dto.request.JobPostRequests.UpdateJobPostRequest(null, null, null, null, null,
                         null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, foreignClass.getId()), rootId))
+                        null, null, null, null, null, foreignClass.getId(),
+                        null, null, null, null, null, null, null, null, null), rootId))
                 .isInstanceOf(com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException.class);
     }
 

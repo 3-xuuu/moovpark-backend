@@ -1,6 +1,10 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.models.enums.EducationReq;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
+import com.moovpark.moovparkbackend.models.enums.ExperienceReq;
+import com.moovpark.moovparkbackend.models.enums.JobLevel;
+import com.moovpark.moovparkbackend.models.enums.WorkMode;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.SalaryUnit;
 
@@ -83,7 +87,17 @@ public class JobPostResponses {
             String rejectionReason,
             LocalDateTime reviewedAt,
             /** Hạn đẩy tin; null hoặc đã qua = không đẩy. */
-            LocalDateTime featuredUntil
+            LocalDateTime featuredUntil,
+            // ── Bộ lọc kiểu JobsGo (Phase 4) ──
+            JobLevel jobLevel,
+            ExperienceReq experienceReq,
+            EducationReq educationReq,
+            List<String> certificateCodes,
+            WorkMode workMode,
+            boolean salaryNegotiable,
+            String provinceCode,
+            String wardCode,
+            List<String> fieldCodes
     ) {}
 
     /** Tin mới khớp một tìm kiếm đã lưu: tổng số và tên các tin mới nhất (cắt theo maxTitles). */
@@ -117,7 +131,25 @@ public class JobPostResponses {
             Double longitude,
             boolean online,
             /** Khoảng cách tới điểm người tìm việc chọn, km; null khi không lọc theo vị trí. */
-            Double distanceKm
+            Double distanceKm,
+            /** Id tin: URL mới là /viec-lam/{slug}-{id}, tra theo id. */
+            Integer id,
+            /** partners.id — trang trung tâm /tuyen-dung/{centerSlug}-{centerId}. */
+            Integer centerId,
+            /** Slug hiển thị của trung tâm (không phải khóa tra cứu; tra bằng centerId). */
+            String centerSlug,
+            boolean centerVerified,
+            LocalDateTime createdAt,
+            // ── Bộ lọc kiểu JobsGo (Phase 4) ──
+            JobLevel jobLevel,
+            ExperienceReq experienceReq,
+            EducationReq educationReq,
+            List<String> certificateCodes,
+            WorkMode workMode,
+            boolean salaryNegotiable,
+            String provinceCode,
+            String wardCode,
+            List<String> fieldCodes
     ) {}
 
     public record PublicJobDetail(
@@ -172,7 +204,21 @@ public class JobPostResponses {
             boolean online,
             List<String> scheduleSlots,
             /** Huy hiệu "Moov OS Verified Partner": khách MoovOS, hoặc tổ chức Lite đã được xác minh GPKD (verifiedAt). */
-            boolean centerVerified
+            boolean centerVerified,
+            Integer id,
+            Integer centerId,
+            String centerSlug,
+            LocalDateTime createdAt,
+            // ── Bộ lọc kiểu JobsGo (Phase 4) ──
+            JobLevel jobLevel,
+            ExperienceReq experienceReq,
+            EducationReq educationReq,
+            List<String> certificateCodes,
+            WorkMode workMode,
+            boolean salaryNegotiable,
+            String provinceCode,
+            String wardCode,
+            List<String> fieldCodes
     ) {}
 
     /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */

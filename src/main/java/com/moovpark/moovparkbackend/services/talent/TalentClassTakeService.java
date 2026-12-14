@@ -124,7 +124,8 @@ public class TalentClassTakeService {
                 EmploymentType.PART_TIME, null, null, null, c.getCountry(), c.getProvince(), 1, null, null, null, null,
                 null, null, null, description, null, null, null, null,
                 List.of(c.getSubject()), TalentTutoringCodes.split(c.getGradeLevels()), null, null, c.isOnline(),
-                TalentTutoringCodes.split(c.getScheduleSlots()), null);
+                TalentTutoringCodes.split(c.getScheduleSlots()), null,
+                null, null, null, null, null, null, null, null, null);
     }
 
     // ───────────────────────────── màn của bên nhận ─────────────────────────────

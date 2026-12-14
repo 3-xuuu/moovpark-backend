@@ -1,6 +1,10 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import com.moovpark.moovparkbackend.models.enums.EducationReq;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
+import com.moovpark.moovparkbackend.models.enums.ExperienceReq;
+import com.moovpark.moovparkbackend.models.enums.JobLevel;
+import com.moovpark.moovparkbackend.models.enums.WorkMode;
 import com.moovpark.moovparkbackend.models.enums.SalaryUnit;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
@@ -55,7 +59,17 @@ public class JobPostRequests {
             /** Mã khung giờ, ví dụ MON_MORNING. */
             java.util.List<String> scheduleSlots,
             /** Lớp có sẵn của trung tâm (hoặc chi nhánh) mà tin tuyển cho; Hired điền sẵn lớp này. */
-            Integer classId
+            Integer classId,
+            // ── Bộ lọc kiểu JobsGo (Phase 4). Tất cả nullable: nháp lưu thiếu được, kiểm đủ ở bước gửi/đăng (JobPostPublishValidator). ──
+            JobLevel jobLevel,
+            ExperienceReq experienceReq,
+            EducationReq educationReq,
+            @Size(max = 10) java.util.List<@Size(max = 40) String> certificateCodes,
+            WorkMode workMode,
+            Boolean salaryNegotiable,
+            @Size(max = 40) String provinceCode,
+            @Size(max = 40) String wardCode,
+            @Size(max = 5) java.util.List<@Size(max = 40) String> fieldCodes
     ) {
         /** Lương tối thiểu không được lớn hơn tối đa (chỉ kiểm khi gửi cả hai). */
         @AssertTrue(message = "salaryMin must not be greater than salaryMax")
@@ -114,7 +128,17 @@ public class JobPostRequests {
             Boolean online,
             java.util.List<String> scheduleSlots,
             /** null = không đổi, 0 = bỏ gắn lớp. */
-            Integer classId
+            Integer classId,
+            // ── Bộ lọc kiểu JobsGo (Phase 4). Tất cả nullable: nháp lưu thiếu được, kiểm đủ ở bước gửi/đăng (JobPostPublishValidator). ──
+            JobLevel jobLevel,
+            ExperienceReq experienceReq,
+            EducationReq educationReq,
+            @Size(max = 10) java.util.List<@Size(max = 40) String> certificateCodes,
+            WorkMode workMode,
+            Boolean salaryNegotiable,
+            @Size(max = 40) String provinceCode,
+            @Size(max = 40) String wardCode,
+            @Size(max = 5) java.util.List<@Size(max = 40) String> fieldCodes
     ) {
         /** Lương tối thiểu không được lớn hơn tối đa (chỉ kiểm khi gửi cả hai). */
         @AssertTrue(message = "salaryMin must not be greater than salaryMax")

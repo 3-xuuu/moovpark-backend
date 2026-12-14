@@ -76,7 +76,7 @@ public class TalentModerationService {
         jobPost.approve(reviewerUserId);
         jobPosts.save(jobPost);
         // Như publishJobPost: báo Google Indexing (fire-and-forget, no-op khi chưa cấu hình).
-        googleIndexingService.notifyUrlUpdated(talentBaseUrl + "/jobs/" + jobPost.getSlug());
+        googleIndexingService.notifyUrlUpdated(TalentUrls.jobUrl(talentBaseUrl, jobPost));
         log.info("JobPost approved: id={}, reviewer={}", jobPostId, reviewerUserId);
         return toItem(jobPost, partners.findById(jobPost.getPartnerId()).orElse(null));
     }

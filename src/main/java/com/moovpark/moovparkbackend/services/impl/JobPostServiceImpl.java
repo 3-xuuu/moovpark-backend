@@ -21,7 +21,13 @@ import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
+import com.moovpark.moovparkbackend.services.talent.JobPostPublishValidator;
+import com.moovpark.moovparkbackend.services.talent.TalentUrls;
 import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter;
+import com.moovpark.moovparkbackend.services.talent.TalentJobTaxonomy;
+import com.moovpark.moovparkbackend.models.enums.EducationReq;
+import com.moovpark.moovparkbackend.models.enums.ExperienceReq;
+import com.moovpark.moovparkbackend.models.enums.WorkMode;
 import com.moovpark.moovparkbackend.services.talent.JobPostRiskFilter.RiskFlag;
 import com.moovpark.moovparkbackend.services.talent.TalentPosterAccess;
 import com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy;
@@ -66,6 +72,8 @@ public class JobPostServiceImpl implements JobPostService {
     private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
     private final TalentWalletService walletService;
     private final TalentWalletPolicy walletPolicy;
+    private final TalentJobTaxonomy taxonomy;
+    private final JobPostPublishValidator publishValidator;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -119,7 +127,20 @@ public class JobPostServiceImpl implements JobPostService {
                 .classId(request.classId() == null ? null : assertClassOf(partnerId, request.classId()))
                 .status(JobPostStatus.DRAFT)
                 .viewCount(0)
+                .jobLevel(request.jobLevel())
+                .experienceReq(request.experienceReq() != null ? request.experienceReq() : experienceFromYears(request.minYearsExp()))
+                .educationReq(request.educationReq() != null ? request.educationReq() : EducationReq.NONE)
+                .certificateCodes(taxonomy.certificateCodes(request.certificateCodes()))
+                .salaryNegotiable(Boolean.TRUE.equals(request.salaryNegotiable()))
+                .wardCode(blankToNull(request.wardCode()))
                 .build();
+        applyWorkMode(jobPost, request.workMode(), request.online());
+        applySalaryNegotiable(jobPost);
+        jobPost.setProvinceCode(taxonomy.resolveProvinceCode(jobPost.getCountry(), request.provinceCode(), jobPost.getProvince()));
+        if (!hasText(jobPost.getProvince()) && jobPost.getProvinceCode() != null) {
+            jobPost.setProvince(taxonomy.provinceName(jobPost.getCountry(), jobPost.getProvinceCode()));
+        }
+        jobPost.setFieldCodes(taxonomy.resolveFields(request.fieldCodes(), request.subjects()));
         if (jobPost.getLatitude() == null) {
             // Không chấm bản đồ = dạy tại trung tâm: lấy toạ độ trung tâm để tin vẫn lọc được theo khoảng cách.
             partnerRepository.findById(partnerId).ifPresent(p -> {
@@ -127,6 +148,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jobPost.setLongitude(p.getLongitude());
             });
         }
+        refreshSearchText(jobPost);
         jobPostRepository.save(jobPost);
 
         log.info("JobPost created: id={}, partner={}, title={}", jobPost.getId(), partnerId, jobPost.getTitle());
@@ -189,6 +211,7 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.classId() != null) {
             jobPost.setClassId(request.classId() == 0 ? null : assertClassOf(jobPost.getPartnerId(), request.classId()));
         }
+        applyFilterUpdates(jobPost, request);
         // Request chỉ kiểm min ≤ max khi gửi cả hai; sửa riêng một đầu thì so với đầu còn lại đang lưu.
         if (jobPost.getSalaryMin() != null && jobPost.getSalaryMax() != null && jobPost.getSalaryMin() > jobPost.getSalaryMax()) {
             throw new BusinessException("salaryMin must not be greater than salaryMax.");
@@ -200,8 +223,71 @@ public class JobPostServiceImpl implements JobPostService {
             reviewLite(jobPost, partnerRepository.findById(jobPost.getPartnerId()).orElseThrow());
         }
 
+        refreshSearchText(jobPost);
         jobPostRepository.save(jobPost);
         return toDetail(jobPost);
+    }
+
+    /** Các trường lọc kiểu JobsGo của PATCH: null = giữ nguyên. */
+    private void applyFilterUpdates(JobPost jobPost, UpdateJobPostRequest request) {
+        if (request.jobLevel() != null) jobPost.setJobLevel(request.jobLevel());
+        if (request.experienceReq() != null) jobPost.setExperienceReq(request.experienceReq());
+        if (request.educationReq() != null) jobPost.setEducationReq(request.educationReq());
+        if (request.certificateCodes() != null) jobPost.setCertificateCodes(taxonomy.certificateCodes(request.certificateCodes()));
+        if (request.workMode() != null || request.online() != null) {
+            applyWorkMode(jobPost, request.workMode(), request.online());
+        }
+        if (request.salaryNegotiable() != null) jobPost.setSalaryNegotiable(request.salaryNegotiable());
+        applySalaryNegotiable(jobPost);
+        if (request.wardCode() != null) jobPost.setWardCode(blankToNull(request.wardCode()));
+        if (request.provinceCode() != null || request.province() != null || request.country() != null) {
+            jobPost.setProvinceCode(taxonomy.resolveProvinceCode(jobPost.getCountry(), request.provinceCode(), jobPost.getProvince()));
+            if (!hasText(jobPost.getProvince()) && jobPost.getProvinceCode() != null) {
+                jobPost.setProvince(taxonomy.provinceName(jobPost.getCountry(), jobPost.getProvinceCode()));
+            }
+        }
+        if (request.fieldCodes() != null || request.subjects() != null) {
+            jobPost.setFieldCodes(taxonomy.resolveFields(request.fieldCodes(),
+                    request.fieldCodes() == null ? TalentTutoringCodes.split(jobPost.getSubjects()) : null));
+        }
+    }
+
+    /**
+     * workMode và cờ online cũ đồng bộ hai chiều: ONLINE ⇔ online=true. HYBRID/ONSITE để online=false (tin hybrid dạy ở trung tâm
+     * một phần, bộ lọc "chỉ online" không nên bắt nó). Chỉ gửi online=true (form cũ) thì workMode = ONLINE.
+     */
+    private static void applyWorkMode(JobPost jobPost, WorkMode mode, Boolean online) {
+        WorkMode resolved = mode != null ? mode
+                : Boolean.TRUE.equals(online) ? WorkMode.ONLINE
+                : Boolean.FALSE.equals(online) && jobPost.getWorkMode() == WorkMode.ONLINE ? WorkMode.ONSITE
+                : jobPost.getWorkMode() == null ? WorkMode.ONSITE : jobPost.getWorkMode();
+        jobPost.setWorkMode(resolved);
+        jobPost.setOnline(resolved == WorkMode.ONLINE);
+    }
+
+    /** Không nhập min/max = thỏa thuận; tick thỏa thuận thì xoá min/max để không trưng số cũ. */
+    private static void applySalaryNegotiable(JobPost jobPost) {
+        if (jobPost.getSalaryMin() == null && jobPost.getSalaryMax() == null) jobPost.setSalaryNegotiable(true);
+        if (jobPost.isSalaryNegotiable()) {
+            jobPost.setSalaryMin(null);
+            jobPost.setSalaryMax(null);
+        }
+    }
+
+    private static ExperienceReq experienceFromYears(Integer years) {
+        if (years == null || years <= 0) return ExperienceReq.NONE;
+        if (years < 3) return ExperienceReq.Y1_3;
+        if (years < 5) return ExperienceReq.Y3_5;
+        return ExperienceReq.OVER_5;
+    }
+
+    private static String blankToNull(String s) {
+        return hasText(s) ? s.trim() : null;
+    }
+
+    private void refreshSearchText(JobPost jobPost) {
+        String centerName = partnerRepository.findById(jobPost.getPartnerId()).map(Partner::getName).orElse("");
+        jobPost.setSearchText(taxonomy.searchText(jobPost, centerName));
     }
 
     @Override
@@ -218,6 +304,7 @@ public class JobPostServiceImpl implements JobPostService {
         // Đã PUBLISHED rồi (vd bấm đăng 2 lần) thì bỏ qua check quota — tin này
         // đã nằm trong current usage, assertCanAdd sẽ tính nó 2 lần và tự chặn oan.
         if (jobPost.getStatus() != JobPostStatus.PUBLISHED) {
+            publishValidator.assertComplete(jobPost);
             quotaValidator.assertCanAdd(QuotaResource.JOB_POST, partnerId);
             if (jobPost.isUrgent()) {
                 quotaValidator.assertCanAdd(QuotaResource.JOB_POST_URGENT, partnerId);
@@ -229,7 +316,7 @@ public class JobPostServiceImpl implements JobPostService {
         jobPostRepository.save(jobPost);
         // Fire-and-forget (xem GoogleIndexingServiceImpl) — không chặn response
         // nếu Google API chậm/lỗi, và no-op an toàn nếu chưa cấu hình credentials.
-        googleIndexingService.notifyUrlUpdated(talentBaseUrl + "/jobs/" + jobPost.getSlug());
+        googleIndexingService.notifyUrlUpdated(TalentUrls.jobUrl(talentBaseUrl, jobPost));
     }
 
     // Có @Transactional riêng (không dùng default method của interface): default method gọi trên proxy sẽ chạy trên target thô,
@@ -252,6 +339,7 @@ public class JobPostServiceImpl implements JobPostService {
         var jobPost = findOwnedJobPost(id, partnerId);
         // Bấm gửi 2 lần: tin đã chạy / đã chờ duyệt thì giữ nguyên, không đếm hạn mức lần nữa.
         if (jobPost.occupiesActiveSlot()) return toDetail(jobPost);
+        publishValidator.assertComplete(jobPost);
 
         long active = jobPostRepository.countByPartnerIdAndStatusIn(partnerId, ACTIVE_SLOT_STATUSES);
         if (active >= LITE_FREE_ACTIVE_POSTS) {
@@ -336,7 +424,7 @@ public class JobPostServiceImpl implements JobPostService {
         jobPost.submitForReview();
         if (org.getVerifiedAt() != null && flags.isEmpty()) {
             jobPost.publish();
-            googleIndexingService.notifyUrlUpdated(talentBaseUrl + "/jobs/" + jobPost.getSlug());
+            googleIndexingService.notifyUrlUpdated(TalentUrls.jobUrl(talentBaseUrl, jobPost));
         }
     }
 
@@ -710,6 +798,32 @@ public class JobPostServiceImpl implements JobPostService {
     }
 
     @Override
+    @Transactional
+    public PublicJobDetail getPublicJobById(Integer id) {
+        var jobPost = jobPostRepository.findById(id)
+                .filter(jp -> jp.getStatus() == JobPostStatus.PUBLISHED)
+                .filter(this::posterEntitled)
+                .orElseThrow(() -> new ResourceNotFoundException("Job post not found."));
+        jobPost.incrementViewCount();
+        jobPostRepository.save(jobPost);
+        Partner center = partnerRepository.findById(jobPost.getPartnerId()).orElse(null);
+        return toPublicDetail(jobPost, center);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PublicJobSummary> getPublicSummariesByIds(List<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        Map<Integer, JobPost> byId = jobPostRepository.findAllById(ids).stream()
+                .collect(java.util.stream.Collectors.toMap(JobPost::getId, Function.identity()));
+        Map<Integer, Partner> centers = loadCenters(new ArrayList<>(byId.values()));
+        return ids.stream().map(byId::get)
+                .filter(java.util.Objects::nonNull)
+                .map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId())))
+                .toList();
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<PublicJobSummary> getJobsAtSameCenter(String slug, int limit) {
         var jobPost = jobPostRepository.findBySlug(slug).orElse(null);
@@ -818,7 +932,9 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getLatitude(), jp.getLongitude(), jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()),
                 jp.getClassId(),
                 jp.getClassId() == null ? null : classRepository.findById(jp.getClassId()).map(c -> c.getClassName()).orElse(null),
-                JobPostRiskFilter.fromJson(jp.getRiskFlags()), jp.getRejectionReason(), jp.getReviewedAt(), jp.getFeaturedUntil());
+                JobPostRiskFilter.fromJson(jp.getRiskFlags()), jp.getRejectionReason(), jp.getReviewedAt(), jp.getFeaturedUntil(),
+                jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
+                jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()));
     }
 
     private PublicJobSummary toPublicSummary(JobPost jp, Partner center) {
@@ -839,7 +955,19 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getCountry(), jp.getProvince(), jp.getPublishedAt(), isExpired(jp),
                 jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
                 TalentTutoringCodes.roundCoordinate(jp.getLatitude()), TalentTutoringCodes.roundCoordinate(jp.getLongitude()),
-                jp.isOnline(), distanceKm);
+                jp.isOnline(), distanceKm,
+                jp.getId(), center == null ? null : center.getId(), centerSlugOf(center), center != null && isVerifiedEmployer(center),
+                jp.getCreatedAt(),
+                jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
+                jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()));
+    }
+
+    /** Slug hiển thị của trung tâm: slug tenant nếu có, không thì sinh từ tên. */
+    static String centerSlugOf(Partner center) {
+        if (center == null) return null;
+        if (hasText(center.getSlug())) return center.getSlug();
+        String generated = SlugGenerator.toSlug(center.getName());
+        return generated.isEmpty() ? "trung-tam" : generated;
     }
 
     private PublicJobDetail toPublicDetail(JobPost jp, Partner center) {
@@ -865,7 +993,10 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getSalaryUnit(), TalentTutoringCodes.split(jp.getSubjects()), TalentTutoringCodes.split(jp.getGradeLevels()),
                 TalentTutoringCodes.roundCoordinate(jp.getLatitude()), TalentTutoringCodes.roundCoordinate(jp.getLongitude()),
                 jp.isOnline(), TalentTutoringCodes.split(jp.getScheduleSlots()),
-                center != null && isVerifiedEmployer(center));
+                center != null && isVerifiedEmployer(center),
+                jp.getId(), center == null ? null : center.getId(), centerSlugOf(center), jp.getCreatedAt(),
+                jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
+                jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()));
     }
 
     /** Huy hiệu xác minh: tổ chức đang áp luật Lite chỉ có khi đã được duyệt GPKD; khách MoovOS luôn có. */

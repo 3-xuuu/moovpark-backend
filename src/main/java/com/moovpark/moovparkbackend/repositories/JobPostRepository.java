@@ -112,6 +112,17 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
     // ──────────────────── Talent Lite + duyệt tin ────────────────────
 
     /** Hạn mức Lite: đếm tin đang chiếm suất (PUBLISHED + PENDING_REVIEW). */
+    /** Tin đang tuyển công khai (PUBLISHED, chưa hết hạn) của trung tâm và các chi nhánh của nó. */
+    @Query("""
+        select count(j) from JobPost j where j.status = com.moovpark.moovparkbackend.models.enums.JobPostStatus.PUBLISHED
+        and (j.expiresAt is null or j.expiresAt > :now)
+        and (j.partnerId = :partnerId or j.partnerId in (select p.id from Partner p where p.parentId = :partnerId))
+        """)
+    long countPublicJobs(@Param("partnerId") Integer partnerId, @Param("now") java.time.LocalDateTime now);
+
+    /** Tin chưa được backfill bộ lọc (search_text trống) — TalentJobBackfillRunner xử lý theo lô. */
+    List<JobPost> findBySearchTextIsNullOrderByIdAsc(org.springframework.data.domain.Pageable pageable);
+
     long countByPartnerIdAndStatusIn(Integer partnerId, java.util.Collection<JobPostStatus> statuses);
 
     /** DUPLICATE_CONTENT: tin KHÁC (của bất kỳ đơn vị nào) cùng mô tả chuẩn hoá, tạo trong cửa sổ thời gian. */

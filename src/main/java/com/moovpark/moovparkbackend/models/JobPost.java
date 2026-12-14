@@ -1,12 +1,18 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.EducationReq;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
+import com.moovpark.moovparkbackend.models.enums.ExperienceReq;
+import com.moovpark.moovparkbackend.models.enums.JobLevel;
+import com.moovpark.moovparkbackend.models.enums.WorkMode;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.SalaryUnit;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Nationalized;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -169,6 +175,53 @@ public class JobPost extends BaseEntity {
     /** Đẩy tin (V176): còn hiệu lực khi lớn hơn bây giờ thì tin được xếp lên đầu danh sách công khai. */
     @Column(name = "featured_until")
     private LocalDateTime featuredUntil;
+
+    // ──────────────────────── Bộ lọc kiểu JobsGo (V212) ────────────────────────
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "job_level", length = 30)
+    private JobLevel jobLevel;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "experience_req", length = 20)
+    private ExperienceReq experienceReq;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "education_req", length = 20)
+    private EducationReq educationReq;
+
+    /** Mã chứng chỉ yêu cầu (IELTS, TOEIC, TESOL, NVSP...). */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "certificate_codes", columnDefinition = "text[]", nullable = false)
+    @Builder.Default
+    private String[] certificateCodes = new String[0];
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "work_mode", nullable = false, length = 10)
+    @Builder.Default
+    private WorkMode workMode = WorkMode.ONSITE;
+
+    /** "Lương thỏa thuận": tick trên form hoặc không nhập min/max. */
+    @Column(name = "salary_negotiable", nullable = false)
+    @Builder.Default
+    private boolean salaryNegotiable = false;
+
+    /** crm_subdivisions.code (34 tỉnh mới). {@link #province} vẫn là chữ tự do để hiển thị. */
+    @Column(name = "province_code", length = 40)
+    private String provinceCode;
+
+    @Column(name = "ward_code", length = 40)
+    private String wardCode;
+
+    /** talent_fields.code (ngành / môn). */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "field_codes", columnDefinition = "text[]", nullable = false)
+    @Builder.Default
+    private String[] fieldCodes = new String[0];
+
+    /** Tiêu đề + tên trung tâm + ngành đã bỏ dấu, viết thường — cột tìm từ khóa không phân biệt dấu. */
+    @Column(name = "search_text", columnDefinition = "TEXT")
+    private String searchText;
 
     // ──────────────────────── Duyệt tin (V175) ────────────────────────
 
