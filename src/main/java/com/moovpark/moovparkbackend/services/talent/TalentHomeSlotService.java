@@ -56,6 +56,7 @@ public class TalentHomeSlotService {
     private final TalentPosterAccess access;
     private final DelegationGuard delegationGuard;
     private final EntityManager em;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Value("${app.talent.home-slot-capacity:24}")
     private int capacity;
@@ -158,6 +159,7 @@ public class TalentHomeSlotService {
         if (post == null || post.getStatus() != JobPostStatus.PUBLISHED || expiresSoon(post, now)) {
             slot.setStatus(TalentHomeSlotStatus.CANCELLED);
             slots.save(slot);
+            events.publishEvent(new HomeSlotQueueEvent(slot.getJobPostId(), HomeSlotQueueEvent.Outcome.DROPPED_POST_UNAVAILABLE, null));
             return true;
         }
         Integer root = rootOf(post.getPartnerId());
@@ -165,9 +167,12 @@ public class TalentHomeSlotService {
         if (wallet.snapshot(root).creditsBalance().compareTo(BigDecimal.valueOf(price)) < 0) {
             slot.setStatus(TalentHomeSlotStatus.CANCELLED);
             slots.save(slot);
+            events.publishEvent(new HomeSlotQueueEvent(post.getId(), HomeSlotQueueEvent.Outcome.DROPPED_NO_CREDITS, null));
             return true;
         }
         activate(slot, post, root, price, now);
+        // Chỉ người xếp hàng mới cần email: mua trực tiếp thấy kết quả ngay trên màn hình.
+        events.publishEvent(new HomeSlotQueueEvent(post.getId(), HomeSlotQueueEvent.Outcome.ACTIVATED, slot.getEndsAt()));
         return true;
     }
 

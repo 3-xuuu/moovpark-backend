@@ -408,6 +408,8 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
             assertThat(homeSlots.overview(second.getId()).mine().get(0).status()).isEqualTo("ACTIVE");
             assertThat(balance(second)).isZero();
             assertThat(homeSlots.activeJobPostIds()).contains(p2.getId()).doesNotContain(p1.getId());
+            // Người xếp hàng được báo bằng email khi tới lượt (listener AFTER_COMMIT + @Async nên chờ tối đa vài giây).
+            verify(emailService, org.mockito.Mockito.timeout(5000)).sendEmail(eq(second.getEmail()), contains("lên trang chủ"), any());
         } finally {
             ReflectionTestUtils.setField(homeSlots, "capacity", 24);
         }

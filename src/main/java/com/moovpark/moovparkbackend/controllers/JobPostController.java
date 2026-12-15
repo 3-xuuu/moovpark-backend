@@ -28,6 +28,7 @@ public class JobPostController {
 
     private final JobPostService jobPostService;
     private final PartnerService partnerService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService homeSlotService;
 
     @PostMapping
     public ResponseEntity<JobPostSummary> create(
@@ -64,6 +65,37 @@ public class JobPostController {
     @GetMapping("/{id}")
     public ResponseEntity<JobPostDetail> get(@PathVariable Integer id, @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(jobPostService.getJobPost(id, getPartnerId(user)));
+    }
+
+    // ── Quảng bá tin bằng Credits: cùng dịch vụ và giá với Talent Lite, chỉ khác người gọi (staff MoovOS thay vì tài khoản Lite).
+
+    @PostMapping("/{id}/boost")
+    public ResponseEntity<JobPostDetail> boost(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(jobPostService.boostJobPost(id, getPartnerId(user)));
+    }
+
+    @PostMapping("/{id}/bump")
+    public ResponseEntity<JobPostDetail> bump(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(jobPostService.bumpJobPost(id, getPartnerId(user)));
+    }
+
+    @PostMapping("/{id}/home-slot")
+    public ResponseEntity<com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService.SlotView> buyHomeSlot(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(homeSlotService.buy(id, getPartnerId(user)));
+    }
+
+    @DeleteMapping("/{id}/home-slot")
+    public ResponseEntity<Void> cancelHomeSlot(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        homeSlotService.cancelWaiting(id, getPartnerId(user));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Khai báo trước {@code /{id}} trong cùng lớp nên Spring ưu tiên đường dẫn literal này. */
+    @GetMapping("/home-slots")
+    public ResponseEntity<com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService.Overview> homeSlots(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(homeSlotService.overview(getPartnerId(user)));
     }
 
     private Integer getPartnerId(User user) {
