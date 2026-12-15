@@ -20,7 +20,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * Báo tổ chức khi admin từ chối tin (docs/TALENT_PLAN.md Phase 1b). AFTER_COMMIT + @Async, mirror
  * TalentParentRequestEmailListener: chỉ gửi khi việc từ chối đã commit, và không làm chậm thao tác của admin.
  *
- * <p>Tiếng Việt vì khách Lite là tổ chức giáo dục trong nước. Lý do do admin gõ tay nên luôn escape HTML.</p>
+ * <p>English only: the Talent audience is global and organisations have no stored language. The reason is typed by an admin
+ * (and may be in any language), so it is always HTML-escaped.</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -55,15 +56,15 @@ public class JobPostRejectedEmailListener {
         String editUrl = posterAccess.usesLiteRules(org)
                 ? talentUrl + "/employer/jobs/" + jobPost.getId()
                 : adminUrl + "/recruitment";
-        String body = EmailLayout.p("Tin tuyển dụng <strong>" + esc(jobPost.getTitle())
-                        + "</strong> của bạn chưa được duyệt đăng trên Moov Talent.")
-                + EmailLayout.table("Lý do", esc(jobPost.getRejectionReason()))
-                + EmailLayout.p("Bạn có thể sửa tin theo lý do trên rồi gửi duyệt lại.")
-                + EmailLayout.button(editUrl, "Sửa tin")
-                + EmailLayout.small("Tin không được chứa số điện thoại, email, đường dẫn hay Zalo, và không được thu tiền "
-                        + "ứng viên trước khi có lớp (phí hồ sơ, phí đào tạo, tiền cọc, phí giữ chỗ).");
-        emailService.sendEmail(org.getEmail(), "Tin tuyển dụng chưa được duyệt — " + jobPost.getTitle(),
-                EmailLayout.wrap("Tin chưa được duyệt", body));
+        String body = EmailLayout.p("Your job post <strong>" + esc(jobPost.getTitle())
+                        + "</strong> was not approved for publishing on Moov Talent.")
+                + EmailLayout.table("Reason", esc(jobPost.getRejectionReason()))
+                + EmailLayout.p("You can edit the post to address the reason above and submit it again.")
+                + EmailLayout.button(editUrl, "Edit job post")
+                + EmailLayout.small("Posts must not contain phone numbers, email addresses, links or Zalo contacts, and must not "
+                        + "charge candidates before a class is secured (application fees, training fees, deposits, reservation fees).");
+        emailService.sendEmail(org.getEmail(), "Job post not approved — " + jobPost.getTitle(),
+                EmailLayout.wrap("Job post not approved", body));
         log.info("JobPostRejectedEmail sent: jobPost={}, partner={}", jobPost.getId(), org.getId());
     }
 
