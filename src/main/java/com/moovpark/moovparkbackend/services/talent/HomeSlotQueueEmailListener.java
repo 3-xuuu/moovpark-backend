@@ -23,7 +23,7 @@ import java.time.format.DateTimeFormatter;
  * không còn đăng). Cùng khuôn {@link JobPostRejectedEmailListener}: AFTER_COMMIT + @Async để chỉ gửi khi việc cấp suất / trừ
  * Credits đã commit, và không làm chậm job xếp hàng.
  *
- * <p>Bỏ khỏi hàng cũng phải báo: Credits chỉ trừ lúc tới lượt nên người chờ không biết mình đã mất chỗ nếu không có thư.</p>
+ * <p>Emails are English only (the Talent audience is global and orgs have no stored language). Dropping from the queue must be reported too: Credits are only charged when the turn comes, so a waiting org would never know it lost its place without an email.</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -54,7 +54,7 @@ public class HomeSlotQueueEmailListener {
             log.warn("HomeSlotQueueEmail: skip, organisation has no email, jobPost={}", post.getId());
             return;
         }
-        // Lite xem ở dashboard Talent, MoovOS xem ở trang Tuyển dụng của admin.
+        // Lite employers use the Talent dashboard; MoovOS customers use the admin Recruitment page.
         String manageUrl = posterAccess.usesLiteRules(org) ? talentUrl + "/employer/dashboard" : adminUrl + "/recruitment";
         String title = esc(post.getTitle());
         String subject;
@@ -62,28 +62,28 @@ public class HomeSlotQueueEmailListener {
         String body;
         switch (event.outcome()) {
             case ACTIVATED -> {
-                subject = "Tin của bạn đã lên trang chủ Moov Talent — " + post.getTitle();
-                heading = "Tin đã lên trang chủ";
-                body = EmailLayout.p("Đã tới lượt: tin <strong>" + title + "</strong> đang hiển thị trong khu việc làm nổi bật trên "
-                                + "trang chủ Moov Talent đến hết ngày <strong>" + event.endsAt().format(DATE) + "</strong>. "
-                                + "Gói đã gồm Đẩy top trong 7 ngày.")
-                        + EmailLayout.button(manageUrl, "Xem tin");
+                subject = "Your job post is now on the Moov Talent homepage — " + post.getTitle();
+                heading = "Your job post is on the homepage";
+                body = EmailLayout.p("It is your turn: <strong>" + title + "</strong> is now shown in the featured jobs block on the "
+                                + "Moov Talent homepage until <strong>" + event.endsAt().format(DATE) + "</strong>. "
+                                + "The slot includes a 7-day boost.")
+                        + EmailLayout.button(manageUrl, "View job post");
             }
             case DROPPED_NO_CREDITS -> {
-                subject = "Suất trang chủ chưa được cấp vì thiếu Credits — " + post.getTitle();
-                heading = "Chưa cấp được suất trang chủ";
-                body = EmailLayout.p("Tới lượt tin <strong>" + title + "</strong> nhưng số dư Credits không đủ nên tin đã bị bỏ khỏi "
-                                + "hàng chờ. Chưa có khoản nào bị trừ.")
-                        + EmailLayout.p("Nạp thêm Credits rồi đăng ký lại; tin sẽ xếp vào cuối hàng.")
-                        + EmailLayout.button(manageUrl, "Mở trang quản lý");
+                subject = "Homepage slot not granted: not enough Credits — " + post.getTitle();
+                heading = "Homepage slot not granted";
+                body = EmailLayout.p("It was the turn of <strong>" + title + "</strong>, but your Credits balance was too low, so it was removed "
+                                + "from the queue. Nothing was charged.")
+                        + EmailLayout.p("Top up your Credits and request the slot again; the post will join the end of the queue.")
+                        + EmailLayout.button(manageUrl, "Open dashboard");
             }
             default -> {
-                subject = "Suất trang chủ bị huỷ vì tin không còn hiển thị — " + post.getTitle();
-                heading = "Suất trang chủ đã bị huỷ";
-                body = EmailLayout.p("Tin <strong>" + title + "</strong> đã đóng, hết hạn hoặc sắp hết hạn khi tới lượt nên suất "
-                                + "trang chủ bị huỷ. Chưa có khoản nào bị trừ.")
-                        + EmailLayout.p("Gia hạn hoặc đăng lại tin rồi đăng ký suất nếu bạn vẫn muốn lên trang chủ.")
-                        + EmailLayout.button(manageUrl, "Mở trang quản lý");
+                subject = "Homepage slot cancelled: the job post is no longer live — " + post.getTitle();
+                heading = "Homepage slot cancelled";
+                body = EmailLayout.p("<strong>" + title + "</strong> was closed, expired or about to expire when its turn came, so the "
+                                + "homepage slot was cancelled. Nothing was charged.")
+                        + EmailLayout.p("Extend or republish the post, then request a slot again if you still want to be on the homepage.")
+                        + EmailLayout.button(manageUrl, "Open dashboard");
             }
         }
         emailService.sendEmail(org.getEmail(), subject, EmailLayout.wrap(heading, body));
