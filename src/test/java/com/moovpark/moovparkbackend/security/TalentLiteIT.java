@@ -126,7 +126,15 @@ class TalentLiteIT extends RoleAuditTestSupport {
     }
 
     private JobPost cleanDraft(Partner org) {
-        return draft(org, "Dạy kèm Toán lớp 9 tại nhà học sinh, ba buổi mỗi tuần, mã lớp " + uid() + " " + uid());
+        // Mô tả "sạch" phải không chứa chữ số ngẫu nhiên: hai uid hex cạnh nhau đôi khi ghép thành chuỗi giống SĐT
+        // (regex cho phép cách bằng dấu cách) → bị gắn cờ CONTACT_IN_TEXT, test chập chờn. Đổi số thành chữ.
+        return draft(org, "Dạy kèm Toán lớp 9 tại nhà học sinh, ba buổi mỗi tuần, mã lớp " + lettersOnly(uid()) + " " + lettersOnly(uid()));
+    }
+
+    private static String lettersOnly(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.toCharArray()) sb.append(Character.isDigit(c) ? (char) ('g' + (c - '0')) : c); // 0-9 → g-p, giữ nguyên độ duy nhất
+        return sb.toString();
     }
 
     private TalentProfile candidate() {
