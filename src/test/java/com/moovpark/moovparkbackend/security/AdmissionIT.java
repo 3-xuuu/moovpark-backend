@@ -447,7 +447,7 @@ class AdmissionIT extends RoleAuditTestSupport {
     void trialEntryPassChecksInOnce() throws Exception {
         Setup s = new Setup();
         ClassEntity clazz = s.trialClass(5, true);
-        ClassSchedule slot = s.session(clazz, LocalDateTime.of(LocalDate.now(), LocalTime.of(23, 59)));
+        ClassSchedule slot = s.session(clazz, LocalDateTime.of(supportClock.today(s.root.getId()), LocalTime.of(23, 59)));
         MvcResult response = send(post("/api/admissions/leads/" + s.lead.getId() + "/trial-bookings"), s.sales,
                 "{\"scheduleId\":" + slot.getId() + "}");
         assertThat(status(response)).as(body(response)).isEqualTo(200);

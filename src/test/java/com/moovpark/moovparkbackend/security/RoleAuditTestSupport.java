@@ -215,7 +215,7 @@ abstract class RoleAuditTestSupport {
         cs.setClassId(clazz.getId());
         cs.setTeacherId(teacherId);
         cs.setPartnerId(partnerId);
-        cs.setDate(java.time.LocalDate.now());
+        cs.setDate(supportClock.today(partnerId));
         cs.setStartTime(java.time.LocalTime.of(9, 0));
         cs.setEndTime(java.time.LocalTime.of(10, 0));
         return classScheduleRepository.save(cs);
