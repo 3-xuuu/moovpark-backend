@@ -115,6 +115,12 @@ public class JwtService {
         return buildToken(claims, userId, 259_200_000L);
     }
 
+    /** A download grant is scoped to one franchise product and catalogue language. */
+    public String generateFranchiseCatalogToken(String registrationId, String productLine, String language) {
+        return buildToken(Map.of("type", "franchise_catalog", "productLine", productLine, "language", language),
+                registrationId, 3_600_000L);
+    }
+
     // ──────────────────── Token Validation ────────────────────
 
     /**

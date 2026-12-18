@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.portal.SalesAssignmentService;
+import com.moovpark.moovparkbackend.services.portal.FranchiseCatalogService;
 import com.moovpark.moovparkbackend.services.security.BotVerificationService;
 import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,7 @@ class PortalRegistrationControllerTest {
     private final PortalRegistrationController controller = new PortalRegistrationController(
             investments, mock(PasswordEncoder.class), emailService, mock(ApplicationEventPublisher.class),
             mock(SalesAssignmentService.class), mock(AffiliateService.class),
-            botVerification, new ClientIpResolver("127.0.0.0/8", ""));
+            botVerification, new ClientIpResolver("127.0.0.0/8", ""), mock(FranchiseCatalogService.class));
 
     @Test
     void failedVerificationCreatesNoAccountAndSendsNoEmail() {

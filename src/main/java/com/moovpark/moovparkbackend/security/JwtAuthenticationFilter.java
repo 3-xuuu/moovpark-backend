@@ -194,7 +194,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         // every page load to learn the session claims. Exempting it made every cookie session 401 on reload.
         return uri != null && ((uri.startsWith("/api/auth/token") && !uri.equals("/api/auth/token/info"))
                 || uri.equals("/api/auth/web/login") || uri.equals("/api/auth/app/login")
-                || uri.equals("/api/auth/academy/login"));
+                || uri.equals("/api/auth/academy/login")
+                || uri.startsWith("/api/portal/catalogs/"));
     }
 
     private static boolean isSafeMethod(String method) {

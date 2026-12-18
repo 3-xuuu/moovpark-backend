@@ -84,6 +84,7 @@ public class SecurityConfig {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, Endpoints.PORTAL_PUBLIC_ENDPOINTS).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/portal/catalogs/*").permitAll()
                         .anyRequest().hasRole("INVESTOR")
                 )
                 .addFilterBefore(portalJwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

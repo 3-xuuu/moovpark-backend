@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.portal.FranchiseCatalogService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import com.moovpark.moovparkbackend.services.portal.SalesAssignmentService;
@@ -18,12 +19,18 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/portal")
@@ -42,6 +49,7 @@ public class PortalRegistrationController {
     private final AffiliateService affiliateService;
     private final BotVerificationService botVerification;
     private final ClientIpResolver ipResolver;
+    private final FranchiseCatalogService catalogs;
 
     @PostMapping("/registration")
     public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request,
@@ -116,10 +124,18 @@ public class PortalRegistrationController {
             eventPublisher.publishEvent(new PortalNotificationEvent(
                     investment.getId(), PortalNotificationType.NEW_REGISTRATION));
 
+            List<PartnerRegistrationResponse.CatalogDownload> downloads = List.of();
+            try {
+                downloads = catalogs.issueDownloads(investment.getId(), productLine, http.getParameter("catalogLang"));
+            } catch (RuntimeException e) {
+                log.warn("Could not issue catalogue downloads for registration {}", investment.getId(), e);
+            }
+
             return ResponseEntity.ok(new PartnerRegistrationResponse(
                     true,
                     "Registration successful. Please check your email for login credentials.",
-                    investment.getId()
+                    investment.getId(),
+                    downloads
             ));
 
         } catch (Exception ex) {
@@ -131,4 +147,24 @@ public class PortalRegistrationController {
             ));
         }
     }
+
+    @GetMapping("/catalogs/available")
+    public List<String> availableCatalogs(@RequestParam String productLine,
+                                          @RequestParam String lang) {
+        return catalogs.availableCatalogs(productLine, lang);
+    }
+
+    @GetMapping("/catalogs/{id}")
+    public ResponseEntity<Resource> downloadCatalog(@PathVariable String id,
+                                                     @RequestParam(required = false) String token) {
+        var file = catalogs.resolveDownload(id, token);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(file.getFilename()).build().toString())
+                .header("X-Robots-Tag", "noindex")
+                .body(file);
+    }
+
 }
