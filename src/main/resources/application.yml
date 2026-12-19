@@ -513,6 +513,10 @@ app:
     # ──────────────────────────────────────────────────────────────────────
     ipn-allowed-ips: ${APP_VNPAY_IPN_ALLOWED_IPS}
     ipn-ip-enforce: ${APP_VNPAY_IPN_IP_ENFORCE:true}
+    # IPN cua moov-app: terminal VNPAY dung chung, VNPAY chi goi 1 dia chi IPN (cua backend nay).
+    # vnp_TxnRef 32 ky tu hex = don moov-app -> chuyen nguyen query sang day, tra RspCode cua moov-app.
+    # Prod: https://app.moovpark.com/api/public/payments/vnpay/ipn. Trong = tat. Xem MoovAppIpnForwarder.
+    moov-app-ipn-url: ${APP_VNPAY_MOOVAPP_IPN_URL:}
     # ──────────────────────────────────────────────────────────────────────
     # Merchant Web API (server-to-server) cho querydr — DOI SOAT chu dong.
     # WHY tach khoi base-url? -> base-url = vpcpay.html (redirect browser);

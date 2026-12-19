@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.AiCreditPurchase;
 import com.moovpark.moovparkbackend.security.VnPayIpnInterceptor;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.payment.MoovAppIpnForwarder;
 import com.moovpark.moovparkbackend.services.payment.PaymentAdminAlertService;
 import com.moovpark.moovparkbackend.exceptions.RateLimitedException;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
@@ -72,6 +73,7 @@ public class PaymentController {
     private final PayPalGateway payPalGateway;
     private final ObjectMapper objectMapper;
     private final PaymentCallbackRateLimiter callbackRateLimiter;
+    private final MoovAppIpnForwarder moovAppIpnForwarder;
 
     @Value("${app.stripe.webhook-secret}")
     private String stripeWebhookSecret;
@@ -213,6 +215,15 @@ public class PaymentController {
     @GetMapping("/ipn/vnpay")
     public ResponseEntity<Map<String, String>> ipnVnPay(HttpServletRequest request) {
         Map<String, String> params = extractQueryParams(request);
+        // Terminal VNPAY dùng chung với moov-app: IPN của đơn moov-app chuyển sang moov-app, không chạm invoice của ta (xem MoovAppIpnForwarder).
+        if (moovAppIpnForwarder.handles(params.get("vnp_TxnRef"))) {
+            Map<String, String> relayed = moovAppIpnForwarder.forward(request.getQueryString());
+            auditLogger.logIpnInbound("VNPAY_MOOVAPP", params.get("vnp_TxnRef"),
+                    (String) request.getAttribute(VnPayIpnInterceptor.ATTR_SOURCE_IP),
+                    Boolean.TRUE.equals(request.getAttribute(VnPayIpnInterceptor.ATTR_IP_ALLOWED)),
+                    params, relayed.get("RspCode"), relayed.get("Message"));
+            return ResponseEntity.ok(relayed);
+        }
         CallbackResult result = paymentService.handleCallback(PaymentProvider.VNPAY, params);
 
         // Map status nội bộ → RspCode chuẩn VNPAY 2.1.0.

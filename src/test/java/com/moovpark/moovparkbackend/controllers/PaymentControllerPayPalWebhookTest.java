@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.services.payment.PaymentAdminAlertService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
 import com.moovpark.moovparkbackend.services.payment.PaymentCallbackRateLimiter;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
+import com.moovpark.moovparkbackend.services.payment.MoovAppIpnForwarder;
 import com.moovpark.moovparkbackend.services.payment.PaymentService;
 import com.moovpark.moovparkbackend.services.payment.impl.PayPalGateway;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,7 +45,8 @@ class PaymentControllerPayPalWebhookTest {
         rateLimiter = mock(PaymentCallbackRateLimiter.class);
         when(rateLimiter.tryAcquire(anyString(), any())).thenReturn(true);
         controller = new PaymentController(paymentService, mock(PartnerService.class),
-                mock(PaymentAuditLogger.class), alertService, payPalGateway, new ObjectMapper(), rateLimiter);
+                mock(PaymentAuditLogger.class), alertService, payPalGateway, new ObjectMapper(), rateLimiter,
+                new MoovAppIpnForwarder("", 1000));
         when(paymentService.handleCallback(eq(PaymentProvider.PAYPAL), anyMap()))
                 .thenReturn(CallbackResult.upgraded("SUB1", "Professional"));
     }
