@@ -72,7 +72,10 @@ class PeriodReportIT extends RoleAuditTestSupport {
                     .filter(p -> parentUser.getId().equals(p.getUserId())).findFirst().orElseThrow();
             student = studentOf(root, parent.getId());
             enrollStudent(student, clazz);
-            periodId = newPeriod("2026-09-01", "2026-12-20", approvalSteps, releaseMode, null);
+            // The end date follows the clock: A7-01 puts a class session on LocalDate.now(), which must fall inside
+            // the period. A fixed end date (it was 2026-12-20) turns the test red the day after. The start stays
+            // fixed so the "earlier" and "summer" periods below keep their order.
+            periodId = newPeriod("2026-09-01", java.time.LocalDate.now().plusDays(30).toString(), approvalSteps, releaseMode, null);
             send(post("/api/academic-periods/" + periodId + "/classes"), owner, "{\"classIds\":[" + clazz.getId() + "]}");
             send(patch("/api/academic-periods/" + periodId + "/status"), owner, "{\"status\":\"GRADING\"}");
         }
