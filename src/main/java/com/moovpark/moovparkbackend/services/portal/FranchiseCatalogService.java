@@ -18,7 +18,7 @@ public class FranchiseCatalogService {
 
     private static final String CENTER = "MOOVPARK_LICENSING";
     private static final String OS = "MOOVOS_FRANCHISE";
-    private static final List<String> CENTER_CATALOGS = List.of("center", "standard", "flagship", "resort", "urban-cafe");
+    private static final List<String> CENTER_CATALOGS = List.of("center", "standard", "resort", "flagship");
 
     public List<String> availableCatalogs(String productLine, String requestedLanguage) {
         String language = "vi".equals(requestedLanguage) ? "vi" : "en";

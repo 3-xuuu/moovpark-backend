@@ -23,7 +23,8 @@ class FranchiseCatalogServiceTest {
     @Test
     void successfulVietnameseRegistrationGrantsModelCatalogsAndSupportingDocuments() {
         var downloads = catalogs.issueDownloads(15, "MOOVPARK_LICENSING", "vi");
-        assertTrue(downloads.stream().map(d -> d.id()).toList().containsAll(java.util.List.of("center", "standard", "urban-cafe")));
+        assertTrue(downloads.stream().map(d -> d.id()).toList().containsAll(java.util.List.of("center", "standard")));
+        assertFalse(downloads.stream().anyMatch(d -> d.id().equals("urban-cafe")), "Plus was merged into the resort model");
         for (var download : downloads) {
             String token = download.path().substring(download.path().indexOf("?token=") + 7);
             assertEquals(download.id() + "-vi.pdf",
