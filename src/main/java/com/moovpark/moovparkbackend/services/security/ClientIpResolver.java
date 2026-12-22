@@ -60,6 +60,12 @@ public class ClientIpResolver {
         return hops[0].trim();
     }
 
+    /** Trình duyệt của khách, cắt vừa cột 255 ký tự: chuỗi dài (trình duyệt trong app) không được làm hỏng việc ký. */
+    public static String userAgent(HttpServletRequest http) {
+        String value = http.getHeader("User-Agent");
+        return value == null || value.length() <= 255 ? value : value.substring(0, 255);
+    }
+
     private boolean isTrusted(String address) {
         for (IpAddressMatcher matcher : trusted) {
             try {
