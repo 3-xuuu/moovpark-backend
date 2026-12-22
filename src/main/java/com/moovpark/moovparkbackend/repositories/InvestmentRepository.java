@@ -29,6 +29,15 @@ public interface InvestmentRepository extends JpaRepository<Investment, Integer>
 
     Optional<Investment> findByDocusignEnvelopeId(String envelopeId);
 
+    /** Hồ sơ khác có đang dùng tệp này không, xét cả ảnh mặt bằng và xác nhận số dư. */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT COUNT(i) > 0 FROM Investment i
+            WHERE i.id <> :id
+              AND (LOCATE(:url, i.premisesImages) > 0 OR LOCATE(:url, i.bankConfirmationFiles) > 0)
+            """)
+    boolean isProfileFileUsedByAnother(@org.springframework.data.repository.query.Param("id") Integer id,
+                                       @org.springframework.data.repository.query.Param("url") String url);
+
     /** Đếm deal ĐANG LÀM (SUBMITTED/VERIFIED) của 1 sales — dùng cho auto-gán (chọn
      *  người ít deal mở nhất). DRAFT bỏ hoang và REJECTED không phải việc đang làm,
      *  không tính vào tải — xem PORTAL_FLOW_HARDENING_PLAN.md mục P6. */

@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.dto.response.portal.InvestorProfileFullRespo
 import com.moovpark.moovparkbackend.dto.response.portal.ProfileStatusResponse;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.services.portal.InvestorProfileFileService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +32,7 @@ public class PortalProfileController {
     private final InvestmentRepository investmentRepository;
     private final com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository journeyRepository;
     private final com.moovpark.moovparkbackend.repositories.InvestmentStageLogRepository stageLogRepository;
-    private final com.moovpark.moovparkbackend.services.FileService fileService;
+    private final InvestorProfileFileService profileFiles;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
 
@@ -272,19 +273,13 @@ public class PortalProfileController {
 
     @PostMapping("/upload")
     public ResponseEntity<?> uploadFile(@RequestParam("file") MultipartFile file, @RequestParam("type") String type) {
-        String url;
-        if ("premises".equalsIgnoreCase(type)) {
-            // Validate max 10MB for premises images
-            url = fileService.saveImageFile(file, "investor/premises", 10 * 1024 * 1024L);
-        } else {
-            url = fileService.saveFile(file, "investor/" + type);
-        }
+        String url = profileFiles.upload(getCurrentInvestor(), file, type);
         return ResponseEntity.ok(Map.of("success", true, "url", url));
     }
 
     @DeleteMapping("/file")
     public ResponseEntity<?> removeFile(@RequestParam("url") String url, @RequestParam("type") String type) {
-        fileService.deleteFile(url);
+        profileFiles.remove(getCurrentInvestor(), url, type);
         return ResponseEntity.ok(Map.of("success", true, "message", "File removed successfully"));
     }
 }
