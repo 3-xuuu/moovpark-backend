@@ -56,7 +56,7 @@ public class TalentParentRequestEmailListener {
                         "Schedule", esc(request.getSchedule()),
                         "Location", esc(request.getLocation()),
                         "Budget", esc(request.getBudget()))
-                + EmailLayout.p("Open Recruitment to see the parent's contact details, then accept the request as a draft job post or decline it.")
+                + EmailLayout.p("Open Recruitment to review the request. The parent's phone and email are shown after you accept it as a draft job post.")
                 + EmailLayout.button(adminUrl + "/recruitment", "View the request");
         emailService.sendEmail(center.getEmail(), "New tutoring request — " + request.getSubject(),
                 EmailLayout.wrap("New parent request", body));

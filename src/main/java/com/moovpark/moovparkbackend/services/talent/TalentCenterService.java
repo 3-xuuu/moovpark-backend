@@ -26,28 +26,42 @@ public class TalentCenterService {
     private final ApplicationEventPublisher events;
     private final JobPostRepository jobPosts;
 
-    /** Một yêu cầu phụ huynh cho màn của trung tâm (DTO, không trả entity ra API). */
+    /**
+     * Một yêu cầu phụ huynh cho màn của trung tâm (DTO, không trả entity ra API). SĐT và email chỉ có đủ sau khi trung tâm
+     * chấp nhận: màn hình hứa với phụ huynh như vậy, nên phải che ở đây, che ở giao diện thì dữ liệu vẫn nằm trong response.
+     */
     public record ParentRequestView(Integer id, String parentName, String parentPhone, String parentEmail, String subject,
                                     String gradeLevel, String schedule, String location, String budget, String note,
                                     String status, Integer jobPostId, LocalDateTime createdAt) {
         static ParentRequestView of(TalentParentRequest r) {
-            return new ParentRequestView(r.getId(), r.getParentName(), r.getParentPhone(), r.getParentEmail(), r.getSubject(),
+            boolean accepted = "ACCEPTED".equals(r.getStatus());
+            return new ParentRequestView(r.getId(), r.getParentName(),
+                    accepted ? r.getParentPhone() : maskPhone(r.getParentPhone()), accepted ? r.getParentEmail() : null, r.getSubject(),
                     r.getGradeLevel(), r.getSchedule(), r.getLocation(), r.getBudget(), r.getNote(), r.getStatus(),
                     r.getJobPostId(), r.getCreatedAt());
         }
+
+        /** Vẫn là chuỗi (không null): web bản cũ cắt chuỗi này, trả null sẽ làm hỏng màn khi backend lên trước. */
+        static String maskPhone(String phone) {
+            String p = phone == null ? "" : phone.trim();
+            return p.length() < 9 ? "•••" : p.substring(0, 4) + " ••• " + p.substring(p.length() - 3);
+        }
     }
 
+    /** Trả cho khách chưa đăng nhập: KHÔNG có SĐT trung tâm (TALENT_PLAN HOLE-1, như PublicJobDetail). */
     public record Center(Integer id, String slug, String name, String introduction,
-                         String avatarUrl, String address, String province, String country, String phone,
-                         /** Huy hiệu "Đã xác minh": khách MoovOS, hoặc tổ chức Lite đã được duyệt GPKD. */
-                         boolean verified, TalentOrgType orgType,
+                         String avatarUrl, String address, String province, String country,
+                         /** Huy hiệu "Đã xác minh": chỉ khi admin đã duyệt giấy phép (verifiedAt). */
+                         boolean verified,
+                         /** Khách đang dùng MoovOS. Không phải xác minh giấy phép, web hiện nhãn riêng. */
+                         boolean moovOs, TalentOrgType orgType,
                          /** Số tin đang tuyển (PUBLISHED, chưa hết hạn) của trung tâm và chi nhánh. */
                          long jobCount) {
     }
     private Center toCenter(Partner p) {
         return new Center(p.getId(), TalentUrls.centerSlug(p), p.getName(), p.getIntroduction(),
-                p.getAvatarUrl(), p.getAddress(), p.getProvince(), p.getCountry(), p.getPhone(),
-                p.getVerifiedAt() != null || !posterAccess.usesLiteRules(p), p.getOrgType(),
+                p.getAvatarUrl(), p.getAddress(), p.getProvince(), p.getCountry(),
+                p.getVerifiedAt() != null, !posterAccess.usesLiteRules(p), p.getOrgType(),
                 jobPosts.countPublicJobs(p.getId(), LocalDateTime.now()));
     }
     @Transactional(readOnly=true)
