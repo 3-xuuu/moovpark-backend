@@ -202,7 +202,7 @@ public class AdminInvestmentQueryController {
         InvestmentDocumentAcceptance contractDoc = documentAcceptanceRepository
                 .findByInvestmentIdAndDocumentCodeIgnoreCase(id, "CONTRACT")
                 .orElse(null);
-        byte[] pdf = contractPdfService.renderSignatureCertificate(investment, contractDoc);
+        byte[] pdf = contractPdfService.renderSignatureCertificate(investment, contractDoc, "");
         String fileName = "MoovPark_Signature_Certificate_" + id + ".pdf";
 
         return ResponseEntity.ok()

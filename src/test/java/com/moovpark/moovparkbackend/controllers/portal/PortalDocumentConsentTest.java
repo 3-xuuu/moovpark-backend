@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
 import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,7 +91,7 @@ class PortalDocumentConsentTest {
         var contract = document("CONTRACT");
         when(acceptances.findByInvestmentIdAndDocumentCodeIgnoreCase(7, "CONTRACT")).thenReturn(Optional.of(contract));
         var signing = new PortalContractController(investments, acceptances, mock(InvestmentJourneyRepository.class), null, null,
-                null, mock(ApplicationEventPublisher.class), null, new ClientIpResolver("127.0.0.0/8", ""));
+                null, mock(ApplicationEventPublisher.class), null, mock(ContractTermsService.class), new ClientIpResolver("127.0.0.0/8", ""));
 
         signing.signContract(Map.of("signature", "data:image/png;base64,AA=="), http("8.8.8.8, 203.0.113.20", "x".repeat(600)));
 

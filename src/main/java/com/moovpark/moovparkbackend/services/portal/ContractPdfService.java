@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.portal;
 
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -38,10 +39,13 @@ import java.util.List;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class ContractPdfService {
 
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String TEMPLATE_PATH = "/documents/Master_Licensing_Agreement.pdf";
+
+    private final ContractTermsService contractTerms;
 
     /** Cùng base-dir với FileService — nơi countersign/draw lưu ảnh chữ ký admin vẽ tay. */
     @Value("${app.upload.base-dir:wwwroot}")
@@ -50,7 +54,49 @@ public class ContractPdfService {
     /** Khoảng cách (points) từ cuối nhãn "Signature:"/"Name:"/"Date:" tới nơi dán nội dung. */
     private static final float LABEL_GAP = 3f;
 
-    public byte[] renderSignatureCertificate(Investment inv, InvestmentDocumentAcceptance contractDoc) {
+    private static final List<String> SCRIPT_FONTS = List.of("/fonts/NotoSansThai-Regular.ttf", "/fonts/NotoSansSC-Regular.ttf");
+
+    public byte[] renderSignatureCertificate(Investment inv, InvestmentDocumentAcceptance contractDoc, String locale) {
+        ContractTermsService.Terms terms = contractTerms.frozen(inv);
+        boolean unsigned = inv.getCountersignedAt() == null && (contractDoc == null || contractDoc.getSignatureImage() == null);
+        if (terms == null && unsigned) return contractTerms.preview(inv, locale);
+        // Hợp đồng ký trước khi có nội dung điền sẵn vẫn dựng trên file gốc: đó là bản khách đã ký.
+        return terms == null ? renderOnMasterFile(inv, contractDoc) : renderFilled(inv, contractDoc, terms);
+    }
+
+    private byte[] renderFilled(Investment inv, InvestmentDocumentAcceptance contractDoc, ContractTermsService.Terms terms) {
+        byte[] contract = contractTerms.render(terms);
+        var blocks = contractTerms.signatureBlocks(contract, terms.language());
+        try (PDDocument doc = PDDocument.load(contract)) {
+            PDFont font = PDType0Font.load(doc, getClass().getResourceAsStream("/fonts/DejaVuSans.ttf"), true);
+            var moovpark = blocks.get(0);
+            var investor = blocks.get(1);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, doc.getPage(investor.signature().page() - 1),
+                    PDPageContentStream.AppendMode.APPEND, true, true)) {
+                if (inv.getCountersignedAt() != null) {
+                    stampSealAndDate(cs, doc, font, List.of(anchor(moovpark.signature())), List.of(anchor(moovpark.date())), 0,
+                            inv.getCountersignedAt().format(FMT), inv.getCountersignSealUrl());
+                }
+                if (contractDoc != null && contractDoc.getSignatureImage() != null) {
+                    stampInvestorSignature(cs, doc, font, List.of(anchor(investor.signature())), List.of(anchor(investor.name())),
+                            List.of(anchor(investor.date())), 0, contractDoc.getSignatureImage(), terms.values().get("representative"),
+                            contractDoc.getAcceptedAt() != null ? contractDoc.getAcceptedAt().format(FMT) : "");
+                    drawText(cs, doc, font, anchor(investor.title()), terms.values().get("representativeTitle"), 0, 0, 0);
+                }
+            }
+            ByteArrayOutputStream os = new ByteArrayOutputStream();
+            doc.save(os);
+            return os.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not render executed contract PDF", e);
+        }
+    }
+
+    private static Anchor anchor(ContractTermsService.Spot spot) {
+        return new Anchor(spot.x(), spot.pageHeight() - spot.y());
+    }
+
+    private byte[] renderOnMasterFile(Investment inv, InvestmentDocumentAcceptance contractDoc) {
         try (PDDocument doc = PDDocument.load(getClass().getResourceAsStream(TEMPLATE_PATH))) {
             PDFont font = PDType0Font.load(doc, getClass().getResourceAsStream("/fonts/DejaVuSans.ttf"), true);
             int lastPageIndex = doc.getNumberOfPages() - 1;
@@ -101,10 +147,10 @@ public class ContractPdfService {
             }
         }
         if (fullName != null && !fullName.isBlank() && blockIndex < nameAnchors.size()) {
-            drawText(cs, font, nameAnchors.get(blockIndex), fullName, 0, 0, 0);
+            drawText(cs, doc, font, nameAnchors.get(blockIndex), fullName, 0, 0, 0);
         }
         if (!dateStr.isBlank() && blockIndex < dateAnchors.size()) {
-            drawText(cs, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
+            drawText(cs, doc, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
         }
     }
 
@@ -126,7 +172,7 @@ public class ContractPdfService {
             }
         }
         if (blockIndex < dateAnchors.size()) {
-            drawText(cs, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
+            drawText(cs, doc, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
         }
     }
 
@@ -190,14 +236,35 @@ public class ContractPdfService {
         cs.endText();
     }
 
-    private void drawText(PDPageContentStream cs, PDFont font, Anchor a, String text, int r, int g, int b)
+    private void drawText(PDPageContentStream cs, PDDocument doc, PDFont font, Anchor a, String text, int r, int g, int b)
             throws IOException {
         cs.setNonStrokingColor(r, g, b);
         cs.beginText();
-        cs.setFont(font, 10f);
         cs.newLineAtOffset(a.x + LABEL_GAP, a.y);
-        cs.showText(text);
+        List<PDFont> fonts = new ArrayList<>(List.of(font));
+        for (int cp : text.codePoints().toArray()) {
+            String glyph = Character.toString(cp);
+            PDFont chosen = fontFor(doc, fonts, glyph);
+            cs.setFont(chosen != null ? chosen : font, 10f);
+            cs.showText(chosen != null ? glyph : "?");
+        }
         cs.endText();
+    }
+
+    /** Tên khách có thể là chữ Thái hoặc chữ Hán, DejaVu không có. Font phụ chỉ nạp khi cần. */
+    private PDFont fontFor(PDDocument doc, List<PDFont> fonts, String glyph) throws IOException {
+        for (int n = 0; n <= SCRIPT_FONTS.size(); n++) {
+            if (n == fonts.size()) {
+                fonts.add(PDType0Font.load(doc, getClass().getResourceAsStream(SCRIPT_FONTS.get(n - 1)), true));
+            }
+            try {
+                fonts.get(n).encode(glyph);
+                return fonts.get(n);
+            } catch (IllegalArgumentException missingGlyph) {
+                // thử font tiếp theo
+            }
+        }
+        return null;
     }
 
     /** Ảnh chữ ký investor lưu dạng data URL ("data:image/png;base64,..."). */

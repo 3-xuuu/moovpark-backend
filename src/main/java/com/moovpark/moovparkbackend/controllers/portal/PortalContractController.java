@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository;
 import com.moovpark.moovparkbackend.services.portal.ContractPdfService;
+import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
@@ -43,6 +44,7 @@ public class PortalContractController {
     private final com.moovpark.moovparkbackend.services.FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
     private final ContractPdfService contractPdfService;
+    private final ContractTermsService contractTerms;
     private final ClientIpResolver ipResolver;
 
     private Investment getCurrentInvestor() {
@@ -60,6 +62,13 @@ public class PortalContractController {
         String signature = body.get("signature");
         if (signature == null || signature.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Signature is required"));
+        }
+
+        // Thiếu thông tin thì dừng ở đây; đủ thì chốt nội dung cùng lúc với chữ ký.
+        // MoovPark đã ký đối ứng thì nội dung không được đổi nữa, kể cả khi khách ký lại.
+        if (investor.getCountersignedAt() == null) {
+            contractTerms.freeze(investor, body.get("locale"));
+            investmentRepository.save(investor);
         }
 
         String ip = ipResolver.resolve(request);
@@ -178,13 +187,13 @@ public class PortalContractController {
      * Sinh mới mỗi lần gọi nên luôn phản ánh trạng thái countersign mới nhất.
      */
     @GetMapping("/download")
-    public ResponseEntity<byte[]> downloadContract() {
+    public ResponseEntity<byte[]> downloadContract(@RequestParam(defaultValue = "") String locale) {
         Investment investor = getCurrentInvestor();
         InvestmentDocumentAcceptance contractDoc = documentAcceptanceRepository
                 .findByInvestmentIdAndDocumentCodeIgnoreCase(investor.getId(), "CONTRACT")
                 .orElse(null);
 
-        byte[] pdf = contractPdfService.renderSignatureCertificate(investor, contractDoc);
+        byte[] pdf = contractPdfService.renderSignatureCertificate(investor, contractDoc, locale);
         String fileName = "MoovPark_Signature_Certificate_" + investor.getId() + ".pdf";
 
         return ResponseEntity.ok()

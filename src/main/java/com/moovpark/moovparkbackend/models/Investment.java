@@ -14,6 +14,8 @@ import java.util.List;
  *      vÃ o há»‡ thá»‘ng User chÃ­nh trÆ°á»›c khi Ä‘Æ°á»£c phÃª duyá»‡t.
  */
 @Entity
+// Chỉ ghi cột đã đổi: đồng bộ DocuSign chờ mạng lâu, không được ghi đè địa chỉ khách vừa lưu trong lúc đó.
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "investments")
 @Getter
 @Setter
@@ -179,6 +181,26 @@ public class Investment {
 
     @Column(name = "finance_review_note", columnDefinition = "TEXT")
     private String financeReviewNote;
+
+    /* ====== THÔNG TIN IN VÀO HỢP ĐỒNG ====== */
+    /** Trụ sở của bên nhận. Khác {@link #address}, là địa chỉ mặt bằng đề xuất. */
+    @Column(name = "registered_address", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
+    private String registeredAddress;
+
+    /** Địa điểm trung tâm đã chốt; trống thì dùng địa chỉ mặt bằng khi khách đã có mặt bằng. */
+    @Column(name = "center_address", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
+    private String centerAddress;
+
+    /** JSON các giá trị đã in vào bản đem ký. Null = chưa có bản nào được đem ký với nội dung đã điền. */
+    @Column(name = "contract_terms", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
+    private String contractTerms;
+
+    /** Dấu vân tay của bản hợp đồng khách đã xác nhận đọc. */
+    @Column(name = "contract_read_version", length = 64)
+    private String contractReadVersion;
 
     /* ====== KÝ/ĐÓNG DẤU PHÍA MOOVPARK (countersign) ====== */
     @Column(name = "countersigned_by")
