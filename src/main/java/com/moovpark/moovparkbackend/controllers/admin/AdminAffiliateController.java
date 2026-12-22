@@ -66,7 +66,8 @@ public class AdminAffiliateController {
 
     private static final int CODE_LENGTH = 8;
     private static final int MAX_CODE_RETRIES = 10;
-    private static final java.security.SecureRandom RNG = new java.security.SecureRandom();
+    /** 14 ký tự ngẫu nhiên: mật khẩu tạm không được đoán ra trong thời gian chờ người dùng đổi. */
+    private static final int TEMP_PASSWORD_LENGTH = 14;
 
     private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     private final AffiliateRuleRepository ruleRepository;
@@ -83,6 +84,7 @@ public class AdminAffiliateController {
     private final com.moovpark.moovparkbackend.repositories.InvestmentRepository investmentRepository;
     private final com.moovpark.moovparkbackend.services.affiliate.AffiliateDiagnosticService diagnosticService;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.moovpark.moovparkbackend.services.PasswordGeneratorService passwordGenerator;
 
     // ===================================================
     // RULES — tỷ lệ % hoa hồng, APPEND-ONLY (mirror AdminPricingController)
@@ -430,7 +432,7 @@ public class AdminAffiliateController {
             throw new BusinessException("The application has no email — cannot grant login access.");
         }
 
-        String rawPassword = "MoovPark" + (1000 + RNG.nextInt(9000));
+        String rawPassword = passwordGenerator.generate(TEMP_PASSWORD_LENGTH);
         account.setPassword(passwordEncoder.encode(rawPassword));
         account.setStatus("ACTIVE");
         account.setApprovedAt(LocalDateTime.now());

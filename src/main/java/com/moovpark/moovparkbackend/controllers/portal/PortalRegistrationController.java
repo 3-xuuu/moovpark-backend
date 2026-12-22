@@ -50,6 +50,10 @@ public class PortalRegistrationController {
     private final BotVerificationService botVerification;
     private final ClientIpResolver ipResolver;
     private final FranchiseCatalogService catalogs;
+    private final com.moovpark.moovparkbackend.services.PasswordGeneratorService passwordGenerator;
+
+    /** 14 ký tự ngẫu nhiên: mật khẩu tạm không được đoán ra trong thời gian chờ người dùng đổi. */
+    private static final int TEMP_PASSWORD_LENGTH = 14;
 
     @PostMapping("/registration")
     public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request,
@@ -71,8 +75,8 @@ public class PortalRegistrationController {
                 ));
             }
 
-            // Create a default password for the new investor (or generate a random one and send via email)
-            String rawPassword = "MoovPark" + System.currentTimeMillis() % 10000;
+            // Mật khẩu tạm ngẫu nhiên, gửi qua email.
+            String rawPassword = passwordGenerator.generate(TEMP_PASSWORD_LENGTH);
             String encodedPassword = passwordEncoder.encode(rawPassword);
 
             // Whitelist: giá trị lạ từ client không được ghi thẳng vào cột lái menu/journey.
