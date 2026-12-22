@@ -54,6 +54,8 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
         mockMvc.perform(get("/api/public/talent/centers").param("q", active.getName()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].slug").value(active.getSlug()))
             .andExpect(jsonPath("$.content[0].userId").doesNotExist())
+            .andExpect(jsonPath("$.content[0].phone").doesNotExist())
+            .andExpect(jsonPath("$.content[0].verified").value(false)).andExpect(jsonPath("$.content[0].moovOs").value(true))
             .andExpect(jsonPath("$.content.length()").value(1)).andExpect(jsonPath("$.size").value(20));
         mockMvc.perform(get("/api/public/talent/centers/"+inactive.getSlug())).andExpect(status().isNotFound());
         mockMvc.perform(post("/api/public/talent/centers/"+inactive.getSlug()+"/requests")
@@ -70,7 +72,11 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
         assertThat(r.getParentName()).isEqualTo("Parent private"); assertThat(r.getSubject()).isEqualTo("Math");
         assertThat(r.getStatus()).isEqualTo("PENDING"); assertThat(r.getJobPostId()).isNull(); assertThat(r.getConsentedAt()).isNotNull();
         mockMvc.perform(get("/api/public/talent/centers/"+p.getSlug())).andExpect(status().isOk())
-            .andExpect(jsonPath("$.parentName").doesNotExist());
+            .andExpect(jsonPath("$.parentName").doesNotExist()).andExpect(jsonPath("$.phone").doesNotExist());
+        // Chưa chấp nhận: trung tâm nhận yêu cầu chỉ thấy số đã che, không có email.
+        mockMvc.perform(get("/api/partner/job-posts/parent-requests").header("Authorization",bearer(ownerUserOf(p))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].parentPhone").value("••• ••• 567"))
+            .andExpect(jsonPath("$.content[0].parentEmail").isEmpty());
         mockMvc.perform(get("/api/partner/job-posts/parent-requests")).andExpect(status().isUnauthorized());
         var other = center();
         mockMvc.perform(get("/api/partner/job-posts/parent-requests").header("Authorization",bearer(ownerUserOf(other))))
@@ -119,6 +125,9 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
         assertThat(job.getContactName()).isNull(); assertThat(job.getContactPhone()).isNull();
         assertThat(requests.findById(r.getId()).orElseThrow().getJobPostId()).isEqualTo(id);
         assertThat(requests.findById(r.getId()).orElseThrow().getStatus()).isEqualTo("ACCEPTED");
+        mockMvc.perform(get("/api/partner/job-posts/parent-requests").header("Authorization",bearer(ownerUserOf(p))))
+            .andExpect(jsonPath("$.content[0].parentPhone").value("0901234567"))
+            .andExpect(jsonPath("$.content[0].parentEmail").value("parent@test.local"));
         mockMvc.perform(post(url).header("Authorization",bearer(ownerUserOf(p))).contentType("application/json").content(payload))
             .andExpect(status().isBadRequest());
         var rejected = requests.save(TalentParentRequest.builder().partnerId(p.getId()).parentName("Parent")

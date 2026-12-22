@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
  * {@value #TTL_SECONDS} giây, nên link bị chuyển tiếp hoặc lưu lại sẽ chết. Quyền xem vẫn do nơi tạo link quyết định (chỉ người
  * đã thấy hồ sơ ứng tuyển mới nhận được link). File được đọc qua backend nên cũng dùng được khi object không còn công khai.
  *
- * <p>Chỉ ký đúng hai thư mục {@code talent-cv/} và {@code talent-certificates/} với tên file UUID; đường dẫn khác (kể cả cố ý
+ * <p>Chỉ ký {@code talent-cv/}, {@code talent-certificates/} và {@code job-applications/} (CV nộp kèm đơn trước 12/2026, nay
+ * lưu vào {@code talent-cv/}) với tên file UUID; đường dẫn khác (kể cả cố ý
  * chèn {@code ../}) bị từ chối. URL không thuộc CDN của mình (dữ liệu cũ hoặc ngoài) giữ nguyên. Chưa có khoá ký thì KHÔNG
  * trả link (trả null), không rơi về URL công khai.</p>
  */
@@ -31,7 +32,7 @@ public class TalentFileLinks {
 
     public static final long TTL_SECONDS = 15 * 60;
     private static final String PURPOSE = "talent-file";
-    private static final Pattern OBJECT = Pattern.compile("^(talent-cv|talent-certificates)/[0-9a-fA-F-]{36}\\.[a-zA-Z0-9]{1,8}$");
+    private static final Pattern OBJECT = Pattern.compile("^(talent-cv|talent-certificates|job-applications)/[0-9a-fA-F-]{36}\\.[a-zA-Z0-9]{1,8}$");
 
     private final TalentAlertTokens signer;
     private final Storage storage;

@@ -95,6 +95,9 @@ class TalentHiringRulesIT extends RoleAuditTestSupport {
                 .track(JobCategoryTrack.TEACHER).needsSystemAccount(true).isActive(true).build());
     }
 
+    @org.springframework.beans.factory.annotation.Value("${app.gcs.public-base-url}")
+    private String publicBaseUrl;
+
     private JobCategory staffCategory(boolean needsAccount) {
         return jobCategoryRepository.save(JobCategory.builder()
                 .groupCode("OPS").code("STAFF-" + uid()).slug("staff-" + uid()).name("Front desk " + uid())
@@ -161,6 +164,26 @@ class TalentHiringRulesIT extends RoleAuditTestSupport {
         assertThat(response.getContentAsString()).contains("USE_HIRE_ENDPOINT");
 
         assertThat(applicationRepository.findById(application.getId()).orElseThrow().getStage()).isEqualTo(ApplicationStage.NEW);
+    }
+
+    @Test
+    @DisplayName("File Excel danh sách ứng viên chỉ mang link CV có chữ ký và hạn, không mang link công khai vĩnh viễn")
+    void excelExportCarriesSignedCvLinkOnly() throws Exception {
+        Partner root = centerIn("VN");
+        JobPost post = postOf(root, teacherCategory());
+        TalentProfile profile = profile();
+        String object = "talent-cv/" + java.util.UUID.randomUUID() + ".pdf";
+        profile.setCvUrl(publicBaseUrl + "/" + object);
+        profileRepository.save(profile);
+        apply(post, profile);
+
+        byte[] file = hiring.exportApplicationsExcel(post.getId(), root.getId(), null, "en", "Owner");
+        StringBuilder text = new StringBuilder();
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(file))) {
+            workbook.getSheetAt(0).forEach(row -> row.forEach(cell -> text.append(cell).append('\n')));
+        }
+        assertThat(text.toString()).contains(profile.getFullName()).contains("/api/public/talent/files?o=")
+                .doesNotContain(publicBaseUrl + "/" + object);
     }
 
     // ───────────────────────────── B2 ─────────────────────────────
