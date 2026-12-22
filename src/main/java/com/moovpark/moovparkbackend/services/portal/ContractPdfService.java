@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.portal;
 
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -38,10 +39,13 @@ import java.util.List;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class ContractPdfService {
 
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String TEMPLATE_PATH = "/documents/Master_Licensing_Agreement.pdf";
+
+    private final ContractTermsService contractTerms;
 
     /** Cùng base-dir với FileService — nơi countersign/draw lưu ảnh chữ ký admin vẽ tay. */
     @Value("${app.upload.base-dir:wwwroot}")
@@ -51,6 +55,44 @@ public class ContractPdfService {
     private static final float LABEL_GAP = 3f;
 
     public byte[] renderSignatureCertificate(Investment inv, InvestmentDocumentAcceptance contractDoc) {
+        ContractTermsService.Terms terms = contractTerms.frozen(inv);
+        // Hợp đồng ký trước khi có nội dung điền sẵn vẫn dựng trên file gốc: đó là bản khách đã ký.
+        return terms == null ? renderOnMasterFile(inv, contractDoc) : renderFilled(inv, contractDoc, terms);
+    }
+
+    private byte[] renderFilled(Investment inv, InvestmentDocumentAcceptance contractDoc, ContractTermsService.Terms terms) {
+        byte[] contract = contractTerms.render(terms);
+        var blocks = contractTerms.signatureBlocks(contract, terms.language());
+        try (PDDocument doc = PDDocument.load(contract)) {
+            PDFont font = PDType0Font.load(doc, getClass().getResourceAsStream("/fonts/DejaVuSans.ttf"), true);
+            var moovpark = blocks.get(0);
+            var investor = blocks.get(1);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, doc.getPage(investor.signature().page() - 1),
+                    PDPageContentStream.AppendMode.APPEND, true, true)) {
+                if (inv.getCountersignedAt() != null) {
+                    stampSealAndDate(cs, doc, font, List.of(anchor(moovpark.signature())), List.of(anchor(moovpark.date())), 0,
+                            inv.getCountersignedAt().format(FMT), inv.getCountersignSealUrl());
+                }
+                if (contractDoc != null && contractDoc.getSignatureImage() != null) {
+                    stampInvestorSignature(cs, doc, font, List.of(anchor(investor.signature())), List.of(anchor(investor.name())),
+                            List.of(anchor(investor.date())), 0, contractDoc.getSignatureImage(), terms.values().get("representative"),
+                            contractDoc.getAcceptedAt() != null ? contractDoc.getAcceptedAt().format(FMT) : "");
+                    drawText(cs, font, anchor(investor.title()), terms.values().get("representativeTitle"), 0, 0, 0);
+                }
+            }
+            ByteArrayOutputStream os = new ByteArrayOutputStream();
+            doc.save(os);
+            return os.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not render executed contract PDF", e);
+        }
+    }
+
+    private static Anchor anchor(ContractTermsService.Spot spot) {
+        return new Anchor(spot.x(), spot.pageHeight() - spot.y());
+    }
+
+    private byte[] renderOnMasterFile(Investment inv, InvestmentDocumentAcceptance contractDoc) {
         try (PDDocument doc = PDDocument.load(getClass().getResourceAsStream(TEMPLATE_PATH))) {
             PDFont font = PDType0Font.load(doc, getClass().getResourceAsStream("/fonts/DejaVuSans.ttf"), true);
             int lastPageIndex = doc.getNumberOfPages() - 1;

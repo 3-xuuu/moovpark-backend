@@ -19,7 +19,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -48,6 +47,7 @@ public class DocusignService {
     private final InvestmentJourneyRepository journeyRepository;
     private final ApplicationEventPublisherFacade events;
     private final ObjectMapper objectMapper;
+    private final ContractTermsService contractTerms;
     private RestClient http;
 
     public record Status(boolean enabled, boolean configured, String envelopeId, String status, String signingUrl,
@@ -79,12 +79,18 @@ public class DocusignService {
         String token = accessToken();
         String envelopeId = i.getDocusignEnvelopeId();
         if (envelopeId != null && !envelopeId.isBlank()) syncEnvelope(i, token);
-        if (envelopeId == null || envelopeId.isBlank() || terminal(i.getDocusignStatus())) {
-            envelopeId = createEnvelope(i, token, locale);
+        if (i.getDocusignInvestorSignedAt() != null || i.getDocusignCompletedAt() != null) return result(i, null);
+        boolean live = envelopeId != null && !envelopeId.isBlank() && !terminal(i.getDocusignStatus());
+        // Phong bì chưa ai ký mà không có nội dung đã chốt: tạo từ bản mẫu còn chỗ trống, hoặc khách vừa sửa địa chỉ.
+        boolean outdated = live && i.getContractTerms() == null;
+        if (!live || outdated) {
+            ContractTermsService.Terms terms = contractTerms.freeze(i, locale);
+            String previous = outdated ? envelopeId : null;
+            envelopeId = createEnvelope(i, token, terms);
             i.setDocusignEnvelopeId(envelopeId); i.setDocusignStatus("sent"); i.setDocusignSentAt(LocalDateTime.now());
             i.setDocusignInvestorSignedAt(null); i.setDocusignCompletedAt(null); investmentRepository.save(i);
+            if (previous != null) voidEnvelope(previous, token);
         }
-        if (i.getDocusignInvestorSignedAt() != null || i.getDocusignCompletedAt() != null) return result(i, null);
         String url = createRecipientView(i, envelopeId, token);
         return result(i, url);
     }
@@ -136,7 +142,19 @@ public class DocusignService {
         events.publish(i.getId(), PortalNotificationType.CONTRACT_SIGNED);
     }
 
-    private String createEnvelope(Investment i, String token, String locale) {
+    /** Huỷ phong bì cũ để không ai ký nhầm. Lỗi ở đây không chặn việc ký: khách chỉ nhận được link của phong bì mới. */
+    private void voidEnvelope(String envelopeId, String token) {
+        try {
+            http.put().uri(api("/envelopes/" + envelopeId)).contentType(MediaType.APPLICATION_JSON)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .body(Map.of("status", "voided", "voidedReason", "Replaced by an updated agreement"))
+                    .retrieve().toBodilessEntity();
+        } catch (RuntimeException e) {
+            log.warn("Could not void replaced DocuSign envelope {}: {}", envelopeId, e.getMessage());
+        }
+    }
+
+    private String createEnvelope(Investment i, String token, ContractTermsService.Terms terms) {
         // DocuSign can treat two recipient records that use the same mailbox as the
         // same signing person. In that case the embedded investor session can expose
         // both SignHere tabs and let the investor sign the Licensor block as well.
@@ -145,20 +163,14 @@ public class DocusignService {
             throw new IllegalStateException("Investor and MoovPark signer must use different email addresses");
         }
 
-        ContractTemplate template = contractTemplate(i, locale);
-        byte[] pdf;
-        try (InputStream in = getClass().getResourceAsStream(template.resourcePath())) {
-            if (in == null) throw new IllegalStateException("Contract template missing"); pdf = in.readAllBytes();
-        } catch (Exception e) { throw new IllegalStateException("Cannot load contract template", e); }
+        byte[] pdf = contractTerms.render(terms);
+        List<ContractTermsService.SignatureBlock> blocks = contractTerms.signatureBlocks(pdf, terms.language());
 
         String investorName = firstNonBlank(i.getLegalRepresentative(), i.getFullName());
-        String investorTitle = "vi".equalsIgnoreCase(template.language())
-                ? "Đại diện pháp luật"
-                : "Authorized Representative";
         Map<String, Object> investor = signer("1", "1", investorName, i.getEmail(),
-                "investment-" + i.getId(), template.investorY(), investorTitle, true);
+                "investment-" + i.getId(), blocks.get(1), terms.values().get("representativeTitle"));
         Map<String, Object> moovpark = signer("2", "2", moovparkSignerName, moovparkSignerEmail,
-                null, template.licensorY(), null, false);
+                null, blocks.get(0), null);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("emailSubject", "MoovPark agreement for signature");
         body.put("documents", List.of(Map.of("documentBase64", Base64.getEncoder().encodeToString(pdf), "name", "MoovPark Agreement", "fileExtension", "pdf", "documentId", "1")));
@@ -178,35 +190,32 @@ public class DocusignService {
         if (id == null) throw new IllegalStateException("DocuSign did not return envelopeId"); return id;
     }
 
+    /** @param title chức vụ để điền sẵn; null với MoovPark vì mẫu đã in sẵn tên và chức vụ người ký. */
     private Map<String, Object> signer(String recipientId, String order, String name, String email,
-                                       String clientUserId, int yPosition, String title, boolean includeIdentityTabs) {
+                                       String clientUserId, ContractTermsService.SignatureBlock block, String title) {
         Map<String, Object> signer = new LinkedHashMap<>();
         signer.put("recipientId", recipientId); signer.put("routingOrder", order); signer.put("name", name); signer.put("email", email);
         if (clientUserId != null) signer.put("clientUserId", clientUserId);
-        // Each recipient owns exactly one tab at a fixed position on the signature
-        // page. Text anchors are intentionally avoided because repeated/partially
-        // extracted PDF text can make DocuSign place a recipient's tab twice.
+        // Mỗi người ký có đúng một ô ở toạ độ đo từ chính file gửi đi. Không dùng text anchor của DocuSign:
+        // nhãn "Chữ ký:" lặp lại hai lần nên một người có thể nhận cả hai ô.
         Map<String, Object> tabs = new LinkedHashMap<>();
-        tabs.put("signHereTabs", List.of(Map.of(
-                "documentId", "1",
-                "pageNumber", "3",
-                "xPosition", "120",
-                "yPosition", String.valueOf(yPosition),
-                "scaleValue", "0.5")));
-        if (includeIdentityTabs) {
-            Map<String, Object> nameTab = editableTextTab(yPosition + 11, "Investor full name", name);
-            Map<String, Object> titleTab = editableTextTab(yPosition + 31, "Investor title", title);
-            tabs.put("textTabs", List.of(nameTab, titleTab));
+        Map<String, Object> signHere = new LinkedHashMap<>(positionedTab(block.signature(), 20));
+        signHere.put("scaleValue", "0.5");
+        tabs.put("signHereTabs", List.of(signHere));
+        if (title != null) {
+            tabs.put("textTabs", List.of(editableTextTab(block.name(), "Investor full name", name),
+                    editableTextTab(block.title(), "Investor title", title)));
         }
-        Map<String, Object> dateTab = new LinkedHashMap<>(positionedTab(yPosition + 49));
-        dateTab.put("dateFormat", "dd/MM/yyyy");
+        Map<String, Object> dateTab = new LinkedHashMap<>(positionedTab(block.date(), 9));
+        dateTab.put("dateFormat", "dd/MM/yyyy"); dateTab.put("font", "Arial"); dateTab.put("fontSize", "Size8");
         tabs.put("dateSignedTabs", List.of(dateTab));
         signer.put("tabs", tabs);
         return signer;
     }
 
-    private Map<String, Object> editableTextTab(int yPosition, String label, String value) {
-        Map<String, Object> textTab = new LinkedHashMap<>(positionedTab(yPosition));
+    private Map<String, Object> editableTextTab(ContractTermsService.Spot spot, String label, String value) {
+        Map<String, Object> textTab = new LinkedHashMap<>(positionedTab(spot, 12));
+        textTab.put("font", "Arial"); textTab.put("fontSize", "Size8");
         textTab.put("tabLabel", label);
         textTab.put("value", value);
         textTab.put("required", "true");
@@ -215,37 +224,14 @@ public class DocusignService {
         return textTab;
     }
 
-    private Map<String, Object> positionedTab(int yPosition) {
+    /** @param rise DocuSign tính toạ độ ở mép trên của ô, còn {@code spot} là chân chữ của nhãn. */
+    private Map<String, Object> positionedTab(ContractTermsService.Spot spot, int rise) {
         return Map.of(
                 "documentId", "1",
-                "pageNumber", "3",
-                "xPosition", "120",
-                "yPosition", String.valueOf(yPosition),
-                "font", "Arial",
-                "fontSize", "Size8");
+                "pageNumber", String.valueOf(spot.page()),
+                "xPosition", String.valueOf(Math.round(spot.x()) + 4),
+                "yPosition", String.valueOf(Math.round(spot.y()) - rise));
     }
-
-    private ContractTemplate contractTemplate(Investment i, String requestedLocale) {
-        String locale = requestedLocale == null ? "" : requestedLocale.trim();
-        boolean vietnamese = "vi".equalsIgnoreCase(locale)
-                || (locale.isBlank() && "VN".equalsIgnoreCase(i.getCountry()));
-        boolean franchise = "MOOVOS_FRANCHISE".equalsIgnoreCase(i.getProductLine());
-
-        String language = vietnamese ? "vi" : "en";
-        String family = franchise ? "franchise" : "licensing";
-        String path = "/documents/" + family + "_agreement_" + language + ".pdf";
-
-        if (vietnamese) {
-            return franchise
-                    ? new ContractTemplate(path, language, 112, 202)
-                    : new ContractTemplate(path, language, 112, 232);
-        }
-        return franchise
-                ? new ContractTemplate(path, language, 157, 247)
-                : new ContractTemplate(path, language, 67, 172);
-    }
-
-    private record ContractTemplate(String resourcePath, String language, int licensorY, int investorY) {}
 
     private Status result(Investment i, String signingUrl) {
         return new Status(enabled, configured(), i.getDocusignEnvelopeId(), i.getDocusignStatus(), signingUrl,

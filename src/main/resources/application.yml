@@ -724,6 +724,14 @@ app:
     # Login, dùng scope trực tiếp. App hiện tại là Login for Business nên PHẢI set.
     login-config-id: ${META_LOGIN_CONFIG_ID:}
 
+  # Giá trị phía MoovPark in vào hợp đồng Portal. Để trống = chưa cho ký loại hợp đồng cần giá trị đó.
+  contract:
+    licensor-address-vi: ${CONTRACT_LICENSOR_ADDRESS_VI:138 Đường Trần Lựu, Phường Bình Trưng, Thành phố Hồ Chí Minh, Việt Nam}
+    # Hợp đồng tiếng Anh do Moov Park Holding Pte. Ltd. (Singapore) ký, nên cần địa chỉ tại Singapore.
+    licensor-address-en: ${CONTRACT_LICENSOR_ADDRESS_EN:}
+    # Bán kính bảo vệ (km) ở Điều 2 của hợp đồng Licensing.
+    protected-radius-km: ${CONTRACT_PROTECTED_RADIUS_KM:}
+
   # DocuSign eSignature. Disabled by default so local/CI and existing internal
   # signatures keep working until a production integration has passed go-live review.
   docusign:

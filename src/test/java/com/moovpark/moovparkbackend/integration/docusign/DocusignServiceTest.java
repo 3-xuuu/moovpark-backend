@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.integration.docusign;
 
 import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -22,15 +23,15 @@ class DocusignServiceTest {
     @Test
     @SuppressWarnings("unchecked")
     void investorIdentityTabsAreEditableAndPositionedAboveTemplateLines() throws Exception {
-        DocusignService service = new DocusignService(null, null, null, null, null);
+        DocusignService service = new DocusignService(null, null, null, null, null, null);
         Method signerMethod = DocusignService.class.getDeclaredMethod(
                 "signer", String.class, String.class, String.class, String.class,
-                String.class, int.class, String.class, boolean.class);
+                String.class, ContractTermsService.SignatureBlock.class, String.class);
         signerMethod.setAccessible(true);
+        var block = new ContractTermsService.SignatureBlock(spot(200), spot(220), spot(240), spot(260));
 
         Map<String, Object> signer = (Map<String, Object>) signerMethod.invoke(
-                service, "1", "1", "Nguyen Van A", "investor@example.com",
-                "investment-1", 232, "Dai dien phap luat", true);
+                service, "1", "1", "Nguyen Van A", "investor@example.com", "investment-1", block, "Dai dien phap luat");
         Map<String, Object> tabs = (Map<String, Object>) signer.get("tabs");
 
         assertFalse(tabs.containsKey("fullNameTabs"));
@@ -39,19 +40,24 @@ class DocusignServiceTest {
         assertEquals("Investor full name", textTabs.get(0).get("tabLabel"));
         assertEquals("Nguyen Van A", textTabs.get(0).get("value"));
         assertEquals("false", textTabs.get(0).get("locked"));
-        assertEquals("243", textTabs.get(0).get("yPosition"));
+        assertEquals("208", textTabs.get(0).get("yPosition"));
         assertEquals("Investor title", textTabs.get(1).get("tabLabel"));
         assertEquals("false", textTabs.get(1).get("locked"));
-        assertEquals("263", textTabs.get(1).get("yPosition"));
+        assertEquals("228", textTabs.get(1).get("yPosition"));
 
         List<Map<String, Object>> dateTabs = (List<Map<String, Object>>) tabs.get("dateSignedTabs");
-        assertEquals("281", dateTabs.get(0).get("yPosition"));
+        assertEquals("251", dateTabs.get(0).get("yPosition"));
         assertEquals("dd/MM/yyyy", dateTabs.get(0).get("dateFormat"));
+        assertEquals("4", dateTabs.get(0).get("pageNumber"));
+    }
+
+    private static ContractTermsService.Spot spot(float y) {
+        return new ContractTermsService.Spot(4, 100, y, 792);
     }
 
     @Test
     void downloadMapsUpstreamFailureToBadGatewayNotInternalError() throws Exception {
-        DocusignService service = new DocusignService(null, null, null, null, null);
+        DocusignService service = new DocusignService(null, null, null, null, null, null);
         KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
         gen.initialize(2048);
         KeyPair pair = gen.generateKeyPair();

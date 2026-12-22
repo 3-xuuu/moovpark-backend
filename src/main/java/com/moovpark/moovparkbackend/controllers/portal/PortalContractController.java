@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository;
 import com.moovpark.moovparkbackend.services.portal.ContractPdfService;
+import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,7 @@ public class PortalContractController {
     private final com.moovpark.moovparkbackend.services.FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
     private final ContractPdfService contractPdfService;
+    private final ContractTermsService contractTerms;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -59,6 +61,10 @@ public class PortalContractController {
         if (signature == null || signature.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Signature is required"));
         }
+
+        // Thiếu thông tin thì dừng ở đây (400); đủ thì chốt nội dung cùng lúc với chữ ký.
+        contractTerms.freeze(investor, body.get("locale"));
+        investmentRepository.save(investor);
 
         String ip = clientIp(request);
         String userAgent = request.getHeader("User-Agent");

@@ -1,0 +1,158 @@
+package com.moovpark.moovparkbackend.services.portal;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
+import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Contracts are filled from the profile, and cannot be signed while anything is missing. */
+class ContractTermsServiceTest {
+
+    private static final Map<String, String> SLOTS = Map.ofEntries(
+            Map.entry("[Ngày/Tháng/Năm]", "effectiveDate"), Map.entry("[DD/MM/YYYY]", "effectiveDate"),
+            Map.entry("[Điền địa chỉ công ty tại Việt Nam]", "licensorAddress"), Map.entry("[Insert Singapore Address]", "licensorAddress"),
+            Map.entry("[Tên Công ty/Cá nhân]", "licenseeName"), Map.entry("[Tên Công ty/Đối tác]", "licenseeName"),
+            Map.entry("[Company/Individual Name]", "licenseeName"), Map.entry("[Company/Partner Name]", "licenseeName"),
+            Map.entry("[TÊN BÊN NHẬN CẤP PHÉP]", "licenseeName"), Map.entry("[LICENSEE NAME]", "licenseeName"),
+            Map.entry("[Điền địa chỉ]", "licenseeAddress"), Map.entry("[Insert Address]", "licenseeAddress"),
+            Map.entry("[Tên người đại diện]", "representative"), Map.entry("[Name of Representative]", "representative"),
+            Map.entry("[Chức vụ]", "representativeTitle"), Map.entry("[Title]", "representativeTitle"),
+            Map.entry("[Điền đầy đủ địa chỉ của Trung tâm]", "centerAddress"), Map.entry("[Insert Full Address of the Center]", "centerAddress"),
+            Map.entry("[Điền số, ví dụ: 3]", "radiusKm"), Map.entry("[Insert Number, e.g., 3]", "radiusKm"));
+
+    private final ContractTermsService service = new ContractTermsService(new PdfRenderSupport(), new ObjectMapper());
+
+    @BeforeEach
+    void moovParkSide() {
+        ReflectionTestUtils.setField(service, "licensorAddressVi", "1 Đường Thử, Việt Nam");
+        ReflectionTestUtils.setField(service, "licensorAddressEn", "1 Test Road, Singapore");
+        ReflectionTestUtils.setField(service, "protectedRadiusKm", "7");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"licensing_agreement_vi", "licensing_agreement_en", "franchise_agreement_vi", "franchise_agreement_en"})
+    void wordingIsExactlyTheOriginalContract(String name) throws IOException {
+        String original = text(getClass().getResourceAsStream("/documents/" + name + ".pdf").readAllBytes()).replaceAll("\\s+", " ");
+        for (var slot : SLOTS.entrySet()) original = original.replace(slot.getKey(), "{{" + slot.getValue() + "}}");
+        String template = new String(getClass().getResourceAsStream("/documents/" + name + ".html").readAllBytes(), StandardCharsets.UTF_8)
+                .replaceAll("(?s)<!--.*?-->|<[^>]+>", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+
+        assertThat(letters(template)).isEqualTo(letters(original));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"MOOVPARK_LICENSING,vi", "MOOVPARK_LICENSING,en", "MOOVOS_FRANCHISE,vi", "MOOVOS_FRANCHISE,en"})
+    void filledContractHasNoBlanksAndOneSignaturePage(String productLine, String language) throws IOException {
+        Investment i = complete(productLine);
+
+        byte[] pdf = service.render(service.freeze(i, language));
+
+        String text = text(pdf).replaceAll("\\s+", " ");
+        assertThat(text).contains("Công ty Thử & Nghiệm", "Nguyễn Văn Ánh", "9 Phố Trụ Sở").doesNotContain("{{", "……");
+        // The price list link is the only bracketed text of the original that is not a blank; it may wrap.
+        assertThat(text.replace(" ", "").replace("[https://www.moovpark.com/pricing]", "")).doesNotContain("[");
+        if (productLine.equals("MOOVPARK_LICENSING")) assertThat(text).contains("5 Phố Trung Tâm", " 7 ");
+        var blocks = service.signatureBlocks(pdf, language);
+        assertThat(blocks).hasSize(2);
+        assertThat(blocks.stream().flatMap(b -> List.of(b.signature(), b.name(), b.title(), b.date()).stream())
+                .map(ContractTermsService.Spot::page).distinct()).hasSize(1);
+        assertThat(blocks.get(0).date().y()).isLessThan(blocks.get(1).signature().y());
+        assertThat(blocks.get(1).signature().y()).isLessThan(blocks.get(1).name().y());
+    }
+
+    @Test
+    void missingInvestorValuesBlockSigning() {
+        Investment i = complete("MOOVPARK_LICENSING");
+        i.setRegisteredAddress(" ");
+        i.setCenterAddress(null);
+        i.setPremisesStatus("SEEKING_SITE");
+
+        assertThat(service.readiness(i, "vi").missing()).containsExactly("registeredAddress", "centerAddress");
+        assertThatThrownBy(() -> service.freeze(i, "vi")).isInstanceOf(BusinessException.class);
+        assertThat(i.getContractTerms()).isNull();
+    }
+
+    @Test
+    void premisesAddressIsTheCenterOnlyWhenTheInvestorHasASite() {
+        Investment i = complete("MOOVPARK_LICENSING");
+        i.setCenterAddress(null);
+        i.setAddress("8 Phố Mặt Bằng");
+        i.setPremisesStatus("HAS_SITE");
+
+        assertThat(service.freeze(i, "vi").values()).containsEntry("centerAddress", "8 Phố Mặt Bằng");
+    }
+
+    @Test
+    void missingMoovParkValuesBlockOnlyTheContractsThatNeedThem() {
+        ReflectionTestUtils.setField(service, "protectedRadiusKm", "");
+        ReflectionTestUtils.setField(service, "licensorAddressEn", "");
+
+        assertThat(service.readiness(complete("MOOVPARK_LICENSING"), "vi").waitingForMoovPark()).isTrue();
+        assertThat(service.readiness(complete("MOOVOS_FRANCHISE"), "en").waitingForMoovPark()).isTrue();
+        assertThat(service.readiness(complete("MOOVOS_FRANCHISE"), "vi").ready()).isTrue();
+    }
+
+    @Test
+    void signedContractDoesNotChangeWithTheProfile() throws IOException {
+        Investment i = complete("MOOVOS_FRANCHISE");
+        service.freeze(i, "vi");
+        i.setLegalEntityName("Công ty Đổi Tên");
+
+        assertThat(text(service.preview(i, "en"))).contains("Công ty Thử & Nghiệm").doesNotContain("Đổi Tên");
+    }
+
+    @Test
+    void profileTextCannotInjectMarkup() throws IOException {
+        Investment i = complete("MOOVOS_FRANCHISE");
+        i.setLegalEntityName("<b>A</b> $1 {{radiusKm}}");
+
+        assertThat(text(service.preview(i, "vi"))).contains("<b>A</b> $1 {{radiusKm}}");
+    }
+
+    @Test
+    void handSignedCopyIsTheFilledContract() throws IOException {
+        Investment i = complete("MOOVOS_FRANCHISE");
+        service.freeze(i, "vi");
+        i.setCountersignedAt(LocalDateTime.of(2026, 12, 23, 9, 0));
+        var acceptance = new InvestmentDocumentAcceptance();
+        acceptance.setSignatureImage("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+        acceptance.setAcceptedAt(LocalDateTime.of(2026, 12, 22, 9, 0));
+
+        String text = text(new ContractPdfService(service).renderSignatureCertificate(i, acceptance));
+
+        assertThat(text).contains("MGP-LEG-004", "22/12/2026", "23/12/2026");
+    }
+
+    private static Investment complete(String productLine) {
+        return Investment.builder().productLine(productLine).legalEntityName("Công ty Thử & Nghiệm").legalRepresentative("Nguyễn Văn Ánh")
+                .registeredAddress("9 Phố Trụ Sở").centerAddress("5 Phố Trung Tâm").build();
+    }
+
+    private static String text(byte[] pdf) throws IOException {
+        try (PDDocument doc = PDDocument.load(pdf)) {
+            return new PDFTextStripper().getText(doc);
+        }
+    }
+
+    private static String letters(String text) {
+        return text.replaceAll("[\\s\u200b\u00a0●]+", "");
+    }
+}

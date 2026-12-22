@@ -180,6 +180,22 @@ public class Investment {
     @Column(name = "finance_review_note", columnDefinition = "TEXT")
     private String financeReviewNote;
 
+    /* ====== THÔNG TIN IN VÀO HỢP ĐỒNG ====== */
+    /** Trụ sở của bên nhận. Khác {@link #address}, là địa chỉ mặt bằng đề xuất. */
+    @Column(name = "registered_address", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
+    private String registeredAddress;
+
+    /** Địa điểm trung tâm đã chốt; trống thì dùng địa chỉ mặt bằng khi khách đã có mặt bằng. */
+    @Column(name = "center_address", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
+    private String centerAddress;
+
+    /** JSON các giá trị đã in vào bản đem ký. Null = chưa có bản nào được đem ký với nội dung đã điền. */
+    @Column(name = "contract_terms", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
+    private String contractTerms;
+
     /* ====== KÝ/ĐÓNG DẤU PHÍA MOOVPARK (countersign) ====== */
     @Column(name = "countersigned_by")
     private Long countersignedBy;
