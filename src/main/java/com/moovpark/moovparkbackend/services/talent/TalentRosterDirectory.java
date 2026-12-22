@@ -28,7 +28,6 @@ public class TalentRosterDirectory {
 
     private final TalentRosterRepository roster;
     private final PartnerRepository partners;
-    private final TalentPosterAccess posterAccess;
 
     /** @return profileId -> các trung tâm đại diện (đồng ý sớm nhất trước); gia sư không có đại diện thì không có khoá. */
     public Map<Integer, List<Representative>> representatives(Collection<Integer> profileIds) {
@@ -63,8 +62,8 @@ public class TalentRosterDirectory {
         return !representatives(List.of(profileId)).isEmpty();
     }
 
-    /** Cùng luật huy hiệu của tin tuyển: GPKD đã xác minh, hoặc khách MoovOS. */
+    /** Cùng luật huy hiệu của tin tuyển và trang trung tâm: chỉ khi admin đã duyệt GPKD. Dùng MoovOS không phải là xác minh. */
     boolean isVerified(Partner org) {
-        return org.getVerifiedAt() != null || !posterAccess.usesLiteRules(org);
+        return org.getVerifiedAt() != null;
     }
 }

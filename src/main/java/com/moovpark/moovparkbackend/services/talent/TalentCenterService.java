@@ -41,10 +41,13 @@ public class TalentCenterService {
                     r.getJobPostId(), r.getCreatedAt());
         }
 
-        /** Vẫn là chuỗi (không null): web bản cũ cắt chuỗi này, trả null sẽ làm hỏng màn khi backend lên trước. */
+        /**
+         * Chỉ để lộ 3 số cuối: thêm cả đầu số thì chỉ còn 1.000 khả năng, dò ra được mà không cần chấp nhận yêu cầu.
+         * Vẫn là chuỗi dài (không null): web bản cũ cắt chuỗi này, trả null sẽ làm hỏng màn khi backend lên trước.
+         */
         static String maskPhone(String phone) {
             String p = phone == null ? "" : phone.trim();
-            return p.length() < 9 ? "•••" : p.substring(0, 4) + " ••• " + p.substring(p.length() - 3);
+            return p.length() < 9 ? "•••" : "••• ••• " + p.substring(p.length() - 3);
         }
     }
 

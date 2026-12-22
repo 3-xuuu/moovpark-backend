@@ -75,7 +75,7 @@ class TalentParentRequestIT extends RoleAuditTestSupport {
             .andExpect(jsonPath("$.parentName").doesNotExist()).andExpect(jsonPath("$.phone").doesNotExist());
         // Chưa chấp nhận: trung tâm nhận yêu cầu chỉ thấy số đã che, không có email.
         mockMvc.perform(get("/api/partner/job-posts/parent-requests").header("Authorization",bearer(ownerUserOf(p))))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].parentPhone").value("0901 ••• 567"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].parentPhone").value("••• ••• 567"))
             .andExpect(jsonPath("$.content[0].parentEmail").isEmpty());
         mockMvc.perform(get("/api/partner/job-posts/parent-requests")).andExpect(status().isUnauthorized());
         var other = center();
