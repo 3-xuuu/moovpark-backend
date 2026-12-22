@@ -14,6 +14,19 @@ public class TalentEmployerResponses {
     public record Quota(int freeActiveLimit, long activeCount) {}
 
     /**
+     * Một buổi phỏng vấn phía bên tuyển. scheduledAt là giờ UTC. roomOpened = false trên buổi COMPLETED nghĩa là đã quá giờ mà
+     * chưa ai mở phòng (InterviewAutoCloseJob tự đóng). candidateName null khi ứng viên đã xoá tài khoản.
+     */
+    public record EmployerInterview(
+            Integer id, Integer applicationId, Integer jobPostId, String jobTitle, String candidateName,
+            LocalDateTime scheduledAt, Integer durationMinutes, String note,
+            com.moovpark.moovparkbackend.models.enums.InterviewStatus status, boolean roomOpened) {}
+
+    /** Token để bên tuyển làm chủ phòng; cùng dạng với MoovOS (JobInterviewController). */
+    public record InterviewHostToken(
+            String accessToken, String hybeLiveBaseUrl, long tokenExpiresMinutes, String hostUserId, String hostDisplayName) {}
+
+    /**
      * Kết quả nâng cấp lên MoovOS. alreadyUpgraded = true khi gọi lại (không tạo gì thêm, không gửi thư thêm). ownerEmail là
      * email đăng nhập MoovOS (cũng là email của tổ chức); adminLoginUrl là trang đăng nhập MoovOS.
      */

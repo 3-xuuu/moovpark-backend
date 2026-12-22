@@ -5,28 +5,20 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.JobApplication;
 import com.moovpark.moovparkbackend.models.JobInterview;
 import com.moovpark.moovparkbackend.models.JobPost;
-import com.moovpark.moovparkbackend.models.TalentProfile;
 import com.moovpark.moovparkbackend.models.enums.InterviewStatus;
-import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
 import com.moovpark.moovparkbackend.repositories.JobInterviewRepository;
 import com.moovpark.moovparkbackend.repositories.JobPostRepository;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
-import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
-import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.JobInterviewMailer;
 import com.moovpark.moovparkbackend.services.JobInterviewService;
-import com.moovpark.moovparkbackend.services.FlexibleAddonService;
-import com.moovpark.moovparkbackend.utils.EmailLayout;
+import com.moovpark.moovparkbackend.services.talent.TalentPosterAccess;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Phỏng vấn video cho luồng tuyển dụng — mirror MeetingBookingService (lịch hẹn
@@ -37,20 +29,12 @@ import java.util.Locale;
 @Slf4j
 public class JobInterviewServiceImpl implements JobInterviewService {
 
-    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", Locale.ENGLISH);
-
     private final JobInterviewRepository interviewRepository;
     private final JobApplicationRepository jobApplicationRepository;
     private final JobPostRepository jobPostRepository;
-    private final TalentProfileRepository talentProfileRepository;
-    private final PartnerRepository partnerRepository;
-    private final EmailService emailService;
+    private final JobInterviewMailer mailer;
     private final com.moovpark.moovparkbackend.services.DelegationGuard delegationGuard;
-    private final FlexibleAddonService flexibleAddonService;
-
-    /** Base URL trang ứng viên — build link vào phòng trong email. */
-    @Value("${app.talent.url:https://talent.moovpark.com}")
-    private String talentUrl;
+    private final TalentPosterAccess posterAccess;
 
     @Override
     @Transactional
@@ -72,7 +56,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
                 .status(InterviewStatus.SCHEDULED)
                 .build());
 
-        sendInviteEmail(interview, jobPost, application);
+        mailer.invited(interview, jobPost, application);
         log.info("JobInterview scheduled: id={}, application={}, at={}",
                 interview.getId(), applicationId, scheduledAt);
         return interview;
@@ -112,7 +96,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
         interview.setStatus(InterviewStatus.LIVE);
         interviewRepository.save(interview);
 
-        sendRoomOpenEmail(interview, jobPost, application);
+        mailer.roomOpened(interview, jobPost, application);
         log.info("JobInterview live: id={}, code={}", interviewId, code);
         return interview;
     }
@@ -161,7 +145,8 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     // ══════════════════════════════════════════════════════════
 
     private void assertTalentWrite(Integer partnerId) {
-        flexibleAddonService.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
+        // Cùng cổng với kanban: MoovOS cần add-on Talent, Lite đang hoạt động thì qua.
+        posterAccess.assertCanRecruit(partnerId);
     }
 
     private JobPost findOwnedJobPost(Integer jobPostId, Integer partnerId) {
@@ -187,70 +172,5 @@ public class JobInterviewServiceImpl implements JobInterviewService {
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found."));
         findOwnedJobPost(application.getJobPostId(), partnerId);
         return interview;
-    }
-
-    /** Reply-To cho thư gửi ứng viên: ứng viên trả lời là tới trung tâm. Null = Reply-To mặc định. */
-    private String centerEmailOf(JobPost jobPost) {
-        return partnerRepository.findById(jobPost.getPartnerId())
-                .map(com.moovpark.moovparkbackend.models.Partner::getEmail).orElse(null);
-    }
-
-    private String centerNameOf(JobPost jobPost) {
-        return partnerRepository.findById(jobPost.getPartnerId())
-                .map(p -> p.getName()).orElse("MoovPark");
-    }
-
-    private TalentProfile profileOf(JobApplication application) {
-        return talentProfileRepository.findById(application.getTalentProfileId())
-                .orElseThrow(() -> new ResourceNotFoundException("Talent profile not found."));
-    }
-
-    private void sendInviteEmail(JobInterview interview, JobPost jobPost, JobApplication application) {
-        TalentProfile profile = profileOf(application);
-        String center = centerNameOf(jobPost);
-        String body = EmailLayout.p("Hi " + esc(profile.getFullName()) + ",")
-                + EmailLayout.p("<strong>" + esc(center) + "</strong> would like to interview you for the "
-                        + "<strong>" + esc(jobPost.getTitle()) + "</strong> position.")
-                + EmailLayout.table(
-                        "Position", esc(jobPost.getTitle()),
-                        "Center", esc(center),
-                        "Scheduled", interview.getScheduledAt().format(FMT),
-                        "Duration", interview.getDurationMinutes() + " minutes",
-                        "Note", interview.getNote() != null && !interview.getNote().isBlank()
-                                ? esc(interview.getNote()) : "—")
-                + EmailLayout.p("When it is time, open the Interviews page to join the room. We will also "
-                        + "email you as soon as the room opens.")
-                + EmailLayout.button(talentUrl + "/me/interviews", "View my interviews")
-                + EmailLayout.p("Good luck with your interview.")
-                + EmailLayout.signature();
-        emailService.sendEmail(profile.getEmail(),
-                "Interview invitation — " + jobPost.getTitle(),
-                EmailLayout.wrap("Interview invitation", body), centerEmailOf(jobPost));
-    }
-
-    /**
-     * Mail lúc phòng mở là BẮT BUỘC (không chỉ dựa vào trang lịch): buổi phỏng vấn
-     * hẹn từ nhiều ngày trước, đến giờ ứng viên thường không đang mở web.
-     */
-    private void sendRoomOpenEmail(JobInterview interview, JobPost jobPost, JobApplication application) {
-        TalentProfile profile = profileOf(application);
-        String center = centerNameOf(jobPost);
-        String joinUrl = talentUrl + "/me/interviews?code=" + esc(interview.getHybeliveCode());
-        String body = EmailLayout.p("Hi " + esc(profile.getFullName()) + ",")
-                + EmailLayout.p("<strong>" + esc(center) + "</strong> is ready to interview you for the "
-                        + "<strong>" + esc(jobPost.getTitle()) + "</strong> position.")
-                + EmailLayout.button(joinUrl, "Join the interview")
-                + EmailLayout.table("Room code", esc(interview.getHybeliveCode()))
-                + EmailLayout.small("You can also open the Interviews page and enter the room code manually.")
-                + EmailLayout.signature();
-        emailService.sendEmail(profile.getEmail(),
-                "Interview room is open — " + jobPost.getTitle(),
-                EmailLayout.wrap("The interview room is open", body), centerEmailOf(jobPost));
-    }
-
-    /** Escape tối thiểu để chèn vào HTML email an toàn (mirror MeetingBookingService). */
-    private static String esc(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 }

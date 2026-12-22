@@ -45,6 +45,7 @@ public class TalentEmployerController {
     private final com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService homeSlotService;
     private final JobApplicationService jobApplicationService;
     private final com.moovpark.moovparkbackend.services.talent.TalentCenterService parentRequestService;
+    private final com.moovpark.moovparkbackend.services.talent.TalentEmployerInterviewService interviewService;
 
     @Operation(summary = "Hồ sơ tổ chức + hạn mức tin miễn phí")
     @GetMapping("/me")
@@ -161,6 +162,7 @@ public class TalentEmployerController {
                                           @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         Integer jobPostId = jobApplicationService.jobPostIdOf(id);
         jobApplicationService.moveStage(jobPostId, id, principal.partnerId(), request.stage(), request.note());
+        interviewService.closeAfterDecision(id, principal.partnerId());
         return ResponseEntity.noContent().build();
     }
 
@@ -168,6 +170,7 @@ public class TalentEmployerController {
     @PostMapping("/applications/{id}/hire")
     public ResponseEntity<Void> hire(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         jobApplicationService.markHiredLite(id, principal.partnerId());
+        interviewService.closeAfterDecision(id, principal.partnerId());
         return ResponseEntity.noContent().build();
     }
 

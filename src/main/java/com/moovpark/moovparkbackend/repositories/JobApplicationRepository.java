@@ -30,6 +30,11 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
 
     Optional<JobApplication> findByIdAndJobPostId(Integer id, Integer jobPostId);
 
+    /** Khoá dòng hồ sơ: hai lần bấm "Hẹn phỏng vấn" cùng lúc không được tạo hai buổi hẹn. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from JobApplication a where a.id = :id")
+    Optional<JobApplication> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Integer id);
+
     long countByJobPostId(Integer jobPostId);
 
     /**

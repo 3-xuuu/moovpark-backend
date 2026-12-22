@@ -36,6 +36,17 @@ public class TalentEmployerRequests {
             @Size(max = 2000) String note
     ) {}
 
+    /** Hẹn hoặc dời lịch phỏng vấn. scheduledAt là giờ UTC, không hậu tố; khoảng cho phép kiểm trong service. */
+    public record InterviewRequest(
+            @NotNull java.time.LocalDateTime scheduledAt,
+            Integer durationMinutes,
+            @Size(max = 1000) String note
+    ) {}
+
+    /** Mã phòng HybeLive vừa tạo. Mã đi vào link trong email nên chỉ nhận chữ, số, gạch nối. */
+    public record InterviewRoomRequest(
+            @NotBlank @Size(max = 64) @jakarta.validation.constraints.Pattern(regexp = "[A-Za-z0-9_-]+") String code) {}
+
     /**
      * Nâng cấp lên MoovOS. Không nhận mật khẩu: giống mọi tenant MoovOS mới, hệ thống tạo mật khẩu tạm và gửi qua email
      * của tổ chức (không có mật khẩu nào đi qua Talent).
