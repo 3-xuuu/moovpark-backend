@@ -86,12 +86,14 @@ class TalentFileLinksTest {
     }
 
     @Test
-    @DisplayName("Chỉ talent-cv và talent-certificates với tên UUID; đường dẫn khác hoặc ../ không ký, không mở")
+    @DisplayName("Chỉ talent-cv, talent-certificates, job-applications với tên UUID; đường dẫn khác hoặc ../ không ký, không mở")
     void onlyTalentFolders() {
         String avatar = CDN + "/avatars/" + UUID.randomUUID() + ".png";
         assertThat(links.link(avatar)).isEqualTo(avatar);
         String cert = CDN + "/talent-certificates/" + UUID.randomUUID() + ".jpg";
         assertThat(links.link(cert)).contains("/api/public/talent/files?o=");
+        String oldApplyCv = CDN + "/job-applications/" + UUID.randomUUID() + ".pdf";
+        assertThat(links.link(oldApplyCv)).contains("/api/public/talent/files?o=job-applications%2F").doesNotContain(CDN);
         String traversal = "talent-cv/../private/secret.pdf";
         long exp = Instant.now().getEpochSecond() + 100;
         String sig = signer.signature("talent-file", traversal + "|" + exp);
