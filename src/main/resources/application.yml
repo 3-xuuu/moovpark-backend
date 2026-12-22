@@ -729,8 +729,8 @@ app:
     licensor-address-vi: ${CONTRACT_LICENSOR_ADDRESS_VI:138 Đường Trần Lựu, Phường Bình Trưng, Thành phố Hồ Chí Minh, Việt Nam}
     # Hợp đồng tiếng Anh do Moov Park Holding Pte. Ltd. (Singapore) ký, nên cần địa chỉ tại Singapore.
     licensor-address-en: ${CONTRACT_LICENSOR_ADDRESS_EN:}
-    # Bán kính bảo vệ (km) ở Điều 2 của hợp đồng Licensing.
-    protected-radius-km: ${CONTRACT_PROTECTED_RADIUS_KM:}
+    # Bán kính bảo vệ (km) ở Điều 2 của hợp đồng Licensing, chung cho mọi khách (chốt 22/12/2026).
+    protected-radius-km: ${CONTRACT_PROTECTED_RADIUS_KM:3}
 
   # DocuSign eSignature. Disabled by default so local/CI and existing internal
   # signatures keep working until a production integration has passed go-live review.
