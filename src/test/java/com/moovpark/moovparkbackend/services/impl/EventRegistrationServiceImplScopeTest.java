@@ -18,6 +18,8 @@ import com.moovpark.moovparkbackend.services.QRCodeService;
 import com.moovpark.moovparkbackend.services.TenantPublicUrlResolver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -42,6 +44,7 @@ import org.mockito.ArgumentCaptor;
 class EventRegistrationServiceImplScopeTest {
 
     @Mock EventRegistrationRepository registrationRepository;
+    @Mock com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
     @Mock EventRepository eventRepository;
     @Mock InvoiceRepository invoiceRepository;
     @Mock PartnerRepository partnerRepository;
@@ -139,6 +142,34 @@ class EventRegistrationServiceImplScopeTest {
         assertThat(invoice.getAmount()).isEqualByComparingTo("360000");
         assertThat(invoice.getStatus().name()).isEqualTo("CONFIRMED");
         assertThat(invoice.getInvoiceRequested()).isTrue();
+    }
+
+    // 8 digits is a Singapore number, 7 a Brunei number.
+    @ParameterizedTest
+    @ValueSource(strings = {"+65 8123 4567", "81234567", "7123456", "0900 000 000"})
+    void acceptsPhoneNumbersOfEveryCountryWeServe(String phone) {
+        when(eventRepository.findById(9)).thenReturn(Optional.of(openEvent()));
+        when(registrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.submitRegistration(guest(phone)).getCustomerPhone()).isEqualTo(phone);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"812345", "1234567890123456"})
+    void rejectsPhoneNumbersThatAreTooShortOrTooLong(String phone) {
+        when(eventRepository.findById(9)).thenReturn(Optional.of(openEvent()));
+
+        assertThatThrownBy(() -> service.submitRegistration(guest(phone)))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(registrationRepository, never()).save(any());
+    }
+
+    private static Event openEvent() {
+        return Event.builder().id(9).partnerId(1).title("Workshop").isActive(true).build();
+    }
+
+    private static EventRegistration guest(String phone) {
+        return EventRegistration.builder().eventId(9).customerName("Guest").customerPhone(phone).numberOfPeople(1).build();
     }
 
     private static CallerContext rootContext() {

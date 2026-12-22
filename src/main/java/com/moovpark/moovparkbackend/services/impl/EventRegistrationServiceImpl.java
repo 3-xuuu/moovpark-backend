@@ -498,8 +498,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     }
 
     /**
-     * Validate phone — chap nhan format VN linh hoat:
-     *   - 9-15 digits, co the co + dau, dau cach, dau gach.
+     * Validate phone — chap nhan format linh hoat cho moi nuoc:
+     *   - 7-15 digits (Singapore 8, Brunei 7; khop voi form tren website), co the co + dau, dau cach, dau gach.
      *   - Khong qua strict de tranh false-positive cho visitor.
      */
     private void validatePhone(String phone) {
@@ -507,7 +507,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
             throw new IllegalArgumentException("Phone is required");
         }
         String digits = phone.replaceAll("[^0-9]", "");
-        if (digits.length() < 9 || digits.length() > 15) {
+        if (digits.length() < 7 || digits.length() > 15) {
             throw new IllegalArgumentException("Invalid phone number");
         }
     }
