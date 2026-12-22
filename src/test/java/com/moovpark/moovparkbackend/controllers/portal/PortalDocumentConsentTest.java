@@ -9,11 +9,13 @@ import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -78,6 +80,23 @@ class PortalDocumentConsentTest {
         assertEquals(400, controller.acceptDocuments(http("203.0.113.20", "Firefox")).getStatusCode().value());
         assertFalse(nda.isAccepted());
         assertNull(nda.getIpAddress());
+    }
+
+    @Test
+    void signingTheContractRecordsTheSameEvidence() {
+        var investor = Investment.builder().id(7).build();
+        investor.setCurrentStage(5);
+        when(investments.findByEmail("an@example.com")).thenReturn(Optional.of(investor));
+        var contract = document("CONTRACT");
+        when(acceptances.findByInvestmentIdAndDocumentCodeIgnoreCase(7, "CONTRACT")).thenReturn(Optional.of(contract));
+        var signing = new PortalContractController(investments, acceptances, mock(InvestmentJourneyRepository.class), null, null,
+                null, mock(ApplicationEventPublisher.class), null, new ClientIpResolver("127.0.0.0/8", ""));
+
+        signing.signContract(Map.of("signature", "data:image/png;base64,AA=="), http("8.8.8.8, 203.0.113.20", "x".repeat(600)));
+
+        assertTrue(contract.isAccepted());
+        assertEquals("203.0.113.20", contract.getIpAddress());
+        assertEquals(255, contract.getUserAgent().length());
     }
 
     private static InvestmentDocumentAcceptance document(String code) {

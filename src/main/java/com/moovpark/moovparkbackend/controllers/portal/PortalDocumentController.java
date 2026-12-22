@@ -88,9 +88,7 @@ public class PortalDocumentController {
         // Màn hình cam kết ghi lại thời gian và địa chỉ IP của lần đồng ý này, nên phải lưu cả hai.
         // ClientIpResolver chỉ tin X-Forwarded-For khi request đến từ proxy của mình: khách tự gửi header không đổi được IP.
         String ip = ipResolver.resolve(http);
-        // Cột chỉ chứa 255 ký tự; User-Agent dài hơn (trình duyệt trong app) không được làm hỏng việc đồng ý.
-        String userAgent = http.getHeader("User-Agent");
-        if (userAgent != null && userAgent.length() > 255) userAgent = userAgent.substring(0, 255);
+        String userAgent = ClientIpResolver.userAgent(http);
         var acceptedAt = java.time.LocalDateTime.now();
         for (var doc : java.util.List.of(ndaDoc, termsDoc)) {
             doc.setAccepted(true);
