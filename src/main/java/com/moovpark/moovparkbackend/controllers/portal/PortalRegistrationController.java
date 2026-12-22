@@ -164,11 +164,12 @@ public class PortalRegistrationController {
         var file = catalogs.resolveDownload(id, token);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(file.size())
                 .cacheControl(CacheControl.noStore().cachePrivate())
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(file.getFilename()).build().toString())
+                        ContentDisposition.attachment().filename(file.fileName()).build().toString())
                 .header("X-Robots-Tag", "noindex")
-                .body(file);
+                .body(file.resource());
     }
 
 }

@@ -250,7 +250,9 @@ public class Endpoints {
             // /api/academy/** (authenticated) và /api/public/academy/** (permitAll).
             "/api/academy/admin/**",
             // Global KB cho Moov AI (partner_id 0) — MoovPark soạn chính sách chuỗi.
-            "/api/system/ai/**"
+            "/api/system/ai/**",
+            // Hồ sơ nhượng quyền phát cho khách đã đăng ký ở franchise.moovpark.com.
+            "/api/admin/franchise-catalogs/**"
     };
 
     // CRM email nội bộ của Moov (MKT + sales bán cho trung tâm). Cổng URL chỉ chọn "người nội bộ Moov";
