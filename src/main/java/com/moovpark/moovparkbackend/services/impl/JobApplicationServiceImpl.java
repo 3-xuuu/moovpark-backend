@@ -359,7 +359,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                         ? JobApplicationExportI18n.Key.YES : JobApplicationExportI18n.Key.NO));
                 setCell(row, col++, app.getRating());
                 setCell(row, col++, app.getNote());
-                setCell(row, col++, resolvePublicUrl(profile == null ? null : profile.getCvUrl()));
+                // Link có chữ ký, hết hạn sau 15 phút như trên Kanban: file Excel hay bị gửi tiếp, không được mang link CV vĩnh viễn.
+                setCell(row, col++, profile == null ? null : fileLinks.link(profile.getCvUrl()));
                 setCell(row, col++, resolvePublicUrl(profile == null ? null : profile.getVideoUrl()));
                 setCell(row, col++, interview == null || interview.getScheduledAt() == null
                         ? null : interview.getScheduledAt().format(EXPORT_DT_FMT));
