@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.services.portal.ContractPdfService;
 import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -44,6 +45,7 @@ public class PortalContractController {
     private final ApplicationEventPublisher eventPublisher;
     private final ContractPdfService contractPdfService;
     private final ContractTermsService contractTerms;
+    private final ClientIpResolver ipResolver;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -62,12 +64,15 @@ public class PortalContractController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Signature is required"));
         }
 
-        // Thiếu thông tin thì dừng ở đây (400); đủ thì chốt nội dung cùng lúc với chữ ký.
-        contractTerms.freeze(investor, body.get("locale"));
-        investmentRepository.save(investor);
+        // Thiếu thông tin thì dừng ở đây; đủ thì chốt nội dung cùng lúc với chữ ký.
+        // MoovPark đã ký đối ứng thì nội dung không được đổi nữa, kể cả khi khách ký lại.
+        if (investor.getCountersignedAt() == null) {
+            contractTerms.freeze(investor, body.get("locale"));
+            investmentRepository.save(investor);
+        }
 
-        String ip = clientIp(request);
-        String userAgent = request.getHeader("User-Agent");
+        String ip = ipResolver.resolve(request);
+        String userAgent = ClientIpResolver.userAgent(request);
 
         InvestmentDocumentAcceptance contractDoc = documentAcceptanceRepository
                 .findByInvestmentIdAndDocumentCodeIgnoreCase(investmentId, "CONTRACT")
@@ -196,14 +201,5 @@ public class PortalContractController {
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(fileName).build().toString())
                 .body(pdf);
-    }
-
-    /** Sau reverse proxy, {@code getRemoteAddr()} là IP của proxy — lấy hop đầu của XFF. */
-    private static String clientIp(HttpServletRequest http) {
-        String xff = http.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return http.getRemoteAddr();
     }
 }
