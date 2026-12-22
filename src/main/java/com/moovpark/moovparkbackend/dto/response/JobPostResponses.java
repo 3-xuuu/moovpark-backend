@@ -154,7 +154,9 @@ public class JobPostResponses {
             String wardCode,
             List<String> fieldCodes,
             /** Tin đang được đẩy (featuredUntil còn hạn): web hiện nhãn HOT. */
-            boolean featured
+            boolean featured,
+            /** Khách đang dùng MoovOS, xem centerVerified. */
+            boolean centerMoovOs
     ) {}
 
     public record PublicJobDetail(
@@ -208,7 +210,7 @@ public class JobPostResponses {
             Double longitude,
             boolean online,
             List<String> scheduleSlots,
-            /** Huy hiệu "Moov OS Verified Partner": khách MoovOS, hoặc tổ chức Lite đã được xác minh GPKD (verifiedAt). */
+            /** Huy hiệu "Đã xác minh": admin đã duyệt giấy phép (verifiedAt). Khách MoovOS dùng cờ centerMoovOs. */
             boolean centerVerified,
             Integer id,
             Integer centerId,
@@ -223,7 +225,9 @@ public class JobPostResponses {
             boolean salaryNegotiable,
             String provinceCode,
             String wardCode,
-            List<String> fieldCodes
+            List<String> fieldCodes,
+            /** Khách đang dùng MoovOS, xem centerVerified. */
+            boolean centerMoovOs
     ) {}
 
     /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */
@@ -233,6 +237,7 @@ public class JobPostResponses {
             String logoUrl,
             long activeJobCount,
             /** Như PublicJobDetail.centerVerified. */
-            boolean verified
+            boolean verified,
+            boolean moovOs
     ) {}
 }

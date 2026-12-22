@@ -997,8 +997,10 @@ public class JobPostServiceImpl implements JobPostService {
             if (p == null) continue;
             // Add-on Talent hết hạn: tin đã ẩn khỏi trang công khai, logo cũng không hiện.
             if (!posterAccess.canRecruit(p)) continue;
-            boolean ok = isVerifiedEmployer(p);
-            FeaturedEmployer fe = new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount(), ok);
+            boolean moovOs = usesMoovOs(p);
+            // Thứ tự ưu tiên giữ như cũ (đã xác minh hoặc khách MoovOS lên trước); chỉ nhãn tách làm hai.
+            boolean ok = isVerifiedEmployer(p) || moovOs;
+            FeaturedEmployer fe = new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount(), isVerifiedEmployer(p), moovOs);
             (ok ? verified : unverified).add(new Candidate(p.getId(), fe));
         }
         long seed = TalentRotation.seed(java.time.Clock.systemDefaultZone());
@@ -1111,7 +1113,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getCreatedAt(),
                 jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
                 jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()),
-                jp.isBoostedAt(LocalDateTime.now()));
+                jp.isBoostedAt(LocalDateTime.now()), center != null && usesMoovOs(center));
     }
 
     private PublicJobDetail toPublicDetail(JobPost jp, Partner center) {
@@ -1140,12 +1142,18 @@ public class JobPostServiceImpl implements JobPostService {
                 center != null && isVerifiedEmployer(center),
                 jp.getId(), center == null ? null : center.getId(), TalentUrls.centerSlug(center), jp.getCreatedAt(),
                 jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
-                jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()));
+                jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()),
+                center != null && usesMoovOs(center));
     }
 
-    /** Huy hiệu xác minh: tổ chức đang áp luật Lite chỉ có khi đã được duyệt GPKD; khách MoovOS luôn có. */
+    /** Huy hiệu "Đã xác minh": chỉ khi admin đã duyệt giấy phép. Là khách MoovOS chưa đủ (quyết định 22/12/2026). */
     private boolean isVerifiedEmployer(Partner center) {
-        return center.getVerifiedAt() != null || !posterAccess.usesLiteRules(center);
+        return center.getVerifiedAt() != null;
+    }
+
+    /** Nhãn "Dùng MoovOS": khách trả phí của hệ thống, không nói gì về giấy phép. */
+    private boolean usesMoovOs(Partner center) {
+        return !posterAccess.usesLiteRules(center);
     }
 
     /**
