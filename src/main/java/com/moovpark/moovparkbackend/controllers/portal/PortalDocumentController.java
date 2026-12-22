@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.models.InvestmentJourney;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -25,6 +27,7 @@ public class PortalDocumentController {
     private final InvestmentRepository investmentRepository;
     private final InvestmentDocumentAcceptanceRepository documentAcceptanceRepository;
     private final InvestmentJourneyRepository journeyRepository;
+    private final ClientIpResolver ipResolver;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -65,7 +68,7 @@ public class PortalDocumentController {
     }
 
     @PostMapping("/accept")
-    public ResponseEntity<?> acceptDocuments() {
+    public ResponseEntity<?> acceptDocuments(HttpServletRequest http) {
         Investment investor = getCurrentInvestor();
         Integer investmentId = investor.getId();
         
@@ -82,10 +85,19 @@ public class PortalDocumentController {
              return ResponseEntity.ok(Map.of("success", true, "message", "Agreement already confirmed"));
         }
         
-        ndaDoc.setAccepted(true);
-        ndaDoc.setAcceptedAt(java.time.LocalDateTime.now());
-        termsDoc.setAccepted(true);
-        termsDoc.setAcceptedAt(java.time.LocalDateTime.now());
+        // Màn hình cam kết ghi lại thời gian và địa chỉ IP của lần đồng ý này, nên phải lưu cả hai.
+        // ClientIpResolver chỉ tin X-Forwarded-For khi request đến từ proxy của mình: khách tự gửi header không đổi được IP.
+        String ip = ipResolver.resolve(http);
+        // Cột chỉ chứa 255 ký tự; User-Agent dài hơn (trình duyệt trong app) không được làm hỏng việc đồng ý.
+        String userAgent = http.getHeader("User-Agent");
+        if (userAgent != null && userAgent.length() > 255) userAgent = userAgent.substring(0, 255);
+        var acceptedAt = java.time.LocalDateTime.now();
+        for (var doc : java.util.List.of(ndaDoc, termsDoc)) {
+            doc.setAccepted(true);
+            doc.setAcceptedAt(acceptedAt);
+            doc.setIpAddress(ip);
+            doc.setUserAgent(userAgent);
+        }
         documentAcceptanceRepository.saveAll(java.util.List.of(ndaDoc, termsDoc));
         
         InvestmentJourney journey = journeyRepository.findByInvestmentId(investmentId).orElse(null);
