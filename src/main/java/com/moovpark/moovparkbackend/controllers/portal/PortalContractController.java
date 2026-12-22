@@ -187,13 +187,13 @@ public class PortalContractController {
      * Sinh mới mỗi lần gọi nên luôn phản ánh trạng thái countersign mới nhất.
      */
     @GetMapping("/download")
-    public ResponseEntity<byte[]> downloadContract() {
+    public ResponseEntity<byte[]> downloadContract(@RequestParam(defaultValue = "") String locale) {
         Investment investor = getCurrentInvestor();
         InvestmentDocumentAcceptance contractDoc = documentAcceptanceRepository
                 .findByInvestmentIdAndDocumentCodeIgnoreCase(investor.getId(), "CONTRACT")
                 .orElse(null);
 
-        byte[] pdf = contractPdfService.renderSignatureCertificate(investor, contractDoc);
+        byte[] pdf = contractPdfService.renderSignatureCertificate(investor, contractDoc, locale);
         String fileName = "MoovPark_Signature_Certificate_" + investor.getId() + ".pdf";
 
         return ResponseEntity.ok()

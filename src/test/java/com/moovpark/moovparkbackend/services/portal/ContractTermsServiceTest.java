@@ -136,9 +136,20 @@ class ContractTermsServiceTest {
         acceptance.setSignatureImage("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
         acceptance.setAcceptedAt(LocalDateTime.of(2026, 12, 22, 9, 0));
 
-        String text = text(new ContractPdfService(service).renderSignatureCertificate(i, acceptance));
+        String text = text(new ContractPdfService(service).renderSignatureCertificate(i, acceptance, "vi"));
 
         assertThat(text).contains("MGP-LEG-004", "22/12/2026", "23/12/2026");
+    }
+
+    @Test
+    void downloadBeforeSigningIsTheFilledDraftAndOldSignaturesKeepTheirFile() throws IOException {
+        Investment i = complete("MOOVOS_FRANCHISE");
+        var pdfs = new ContractPdfService(service);
+
+        assertThat(text(pdfs.renderSignatureCertificate(i, null, "vi"))).contains("Công ty Thử & Nghiệm");
+
+        i.setCountersignedAt(LocalDateTime.of(2026, 1, 5, 9, 0));
+        assertThat(text(pdfs.renderSignatureCertificate(i, null, "vi"))).contains("05/01/2026").doesNotContain("Công ty Thử & Nghiệm");
     }
 
     private static Investment complete(String productLine) {

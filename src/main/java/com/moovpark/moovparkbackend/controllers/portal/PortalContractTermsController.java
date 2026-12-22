@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Objects;
 
 /** Thông tin in vào hợp đồng: còn thiếu gì, bổ sung hai địa chỉ, và xem bản đã điền. */
 @RestController
@@ -46,11 +47,15 @@ public class PortalContractTermsController {
     public TermsResponse update(@Valid @RequestBody TermsRequest request, @RequestParam(defaultValue = "") String locale) {
         Investment investor = current();
         if (signed(investor)) throw new BusinessException("The contract is already signed");
-        if (request.registeredAddress() != null) investor.setRegisteredAddress(request.registeredAddress().trim());
-        if (request.centerAddress() != null) investor.setCenterAddress(request.centerAddress().trim());
-        // Bản đã gửi ký nhưng chưa ai ký còn mang địa chỉ cũ: bỏ đi để lần ký tới tạo bản mới.
-        investor.setContractTerms(null);
-        investments.save(investor);
+        String registered = trimmed(request.registeredAddress(), investor.getRegisteredAddress());
+        String center = trimmed(request.centerAddress(), investor.getCenterAddress());
+        if (!Objects.equals(registered, investor.getRegisteredAddress()) || !Objects.equals(center, investor.getCenterAddress())) {
+            investor.setRegisteredAddress(registered);
+            investor.setCenterAddress(center);
+            // Bản đã gửi ký nhưng chưa ai ký còn mang địa chỉ cũ: bỏ đi để lần ký tới tạo bản mới.
+            investor.setContractTerms(null);
+            investments.save(investor);
+        }
         return response(investor, locale);
     }
 
@@ -58,6 +63,10 @@ public class PortalContractTermsController {
     public ResponseEntity<byte[]> preview(@RequestParam(defaultValue = "") String locale) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).cacheControl(CacheControl.noStore())
                 .body(terms.preview(current(), locale));
+    }
+
+    private static String trimmed(String sent, String current) {
+        return sent == null ? current : sent.trim();
     }
 
     private TermsResponse response(Investment i, String locale) {

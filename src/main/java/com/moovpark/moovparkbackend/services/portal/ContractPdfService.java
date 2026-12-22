@@ -54,8 +54,10 @@ public class ContractPdfService {
     /** Khoảng cách (points) từ cuối nhãn "Signature:"/"Name:"/"Date:" tới nơi dán nội dung. */
     private static final float LABEL_GAP = 3f;
 
-    public byte[] renderSignatureCertificate(Investment inv, InvestmentDocumentAcceptance contractDoc) {
+    public byte[] renderSignatureCertificate(Investment inv, InvestmentDocumentAcceptance contractDoc, String locale) {
         ContractTermsService.Terms terms = contractTerms.frozen(inv);
+        boolean unsigned = inv.getCountersignedAt() == null && (contractDoc == null || contractDoc.getSignatureImage() == null);
+        if (terms == null && unsigned) return contractTerms.preview(inv, locale);
         // Hợp đồng ký trước khi có nội dung điền sẵn vẫn dựng trên file gốc: đó là bản khách đã ký.
         return terms == null ? renderOnMasterFile(inv, contractDoc) : renderFilled(inv, contractDoc, terms);
     }
