@@ -59,7 +59,6 @@ public class TalentEmployerInterviewService {
     private static final int MAX_MINUTES = 180;
     /** Buổi cũ hơn mốc này không còn ích cho việc tuyển, và giữ danh sách ngắn. */
     private static final int HISTORY_DAYS = 90;
-    private static final List<InterviewStatus> OPEN = List.of(InterviewStatus.SCHEDULED, InterviewStatus.LIVE);
     private static final Set<ApplicationStage> BEFORE_INTERVIEW = Set.of(ApplicationStage.NEW, ApplicationStage.SCREENING);
 
     private final JobInterviewRepository interviews;
@@ -94,10 +93,8 @@ public class TalentEmployerInterviewService {
         JobApplication application = applications.findByIdForUpdate(applicationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found."));
         JobPost post = ownedPost(application, partnerId);
-        if (application.getStage().isTerminal()) {
-            throw new BusinessException(APPLICATION_CLOSED, "This application has already been decided.");
-        }
-        if (interviews.existsByJobApplicationIdAndStatusIn(applicationId, OPEN)) {
+        assertUndecided(application);
+        if (interviews.existsByJobApplicationIdAndStatusIn(applicationId, TalentOpenInterviews.OPEN)) {
             throw new BusinessException(ALREADY_SCHEDULED, "This applicant already has an interview. Change its time instead.");
         }
         JobInterview interview = interviews.save(JobInterview.builder()
@@ -124,6 +121,7 @@ public class TalentEmployerInterviewService {
         if (interview.getStatus() != InterviewStatus.SCHEDULED) {
             throw new BusinessException(CLOSED, "Only an interview that has not started can be moved.");
         }
+        assertUndecided(owned.application());
         interview.setScheduledAt(checkedTime(request.scheduledAt()));
         interview.setDurationMinutes(checkedMinutes(request.durationMinutes()));
         interview.setNote(cleanNote(request.note()));
@@ -163,7 +161,9 @@ public class TalentEmployerInterviewService {
      */
     @Transactional(readOnly = true)
     public InterviewHostToken hostToken(Integer interviewId, Integer partnerId) {
-        assertOpen(owned(interviewId, partnerId).interview());
+        Owned owned = owned(interviewId, partnerId);
+        assertOpen(owned.interview());
+        assertUndecided(owned.application());
         Partner org = partners.findById(partnerId).orElseThrow(() -> new ResourceNotFoundException("Organisation not found."));
         String host = "moovpark:employer:" + partnerId;
         return new InterviewHostToken(tokens.mintToken(host, org.getName(), org.getName(), org.getEmail()),
@@ -173,23 +173,14 @@ public class TalentEmployerInterviewService {
     @Transactional
     public EmployerInterview openRoom(Integer interviewId, Integer partnerId, String code) {
         Owned owned = owned(interviewId, partnerId);
-        assertOpen(owned.interview());
-        return view(shared.markLive(interviewId, partnerId, code, null), owned.application(), owned.post());
-    }
-
-    /**
-     * Hồ sơ đã trúng tuyển hoặc bị từ chối thì buổi hẹn còn treo không diễn ra nữa. Không gửi thư hủy: thư kết quả vừa gửi đã
-     * nói rồi. Vòng khác thì không làm gì.
-     */
-    @Transactional
-    public void closeAfterDecision(Integer applicationId, Integer partnerId) {
-        JobApplication application = applications.findById(applicationId).orElse(null);
-        if (application == null || !application.getStage().isTerminal()) return;
-        ownedPost(application, partnerId);
-        for (JobInterview interview : interviews.findByJobApplicationIdAndStatusIn(applicationId, OPEN)) {
-            interview.setStatus(interview.getStatus() == InterviewStatus.LIVE ? InterviewStatus.COMPLETED : InterviewStatus.CANCELLED);
-            interviews.save(interview);
+        JobInterview interview = owned.interview();
+        // Mất mạng lúc nhận trả lời thì web gửi lại cùng mã phòng: đã ghi rồi thì không gửi thư mời lần hai.
+        if (interview.getStatus() == InterviewStatus.LIVE && code.equals(interview.getHybeliveCode())) {
+            return view(interview, owned.application(), owned.post());
         }
+        assertOpen(interview);
+        assertUndecided(owned.application());
+        return view(shared.markLive(interviewId, partnerId, code, null), owned.application(), owned.post());
     }
 
     // ───────────────────────────── private ─────────────────────────────
@@ -215,8 +206,15 @@ public class TalentEmployerInterviewService {
     }
 
     private static void assertOpen(JobInterview interview) {
-        if (!OPEN.contains(interview.getStatus())) {
+        if (!TalentOpenInterviews.OPEN.contains(interview.getStatus())) {
             throw new BusinessException(CLOSED, "This interview has already ended or been cancelled.");
+        }
+    }
+
+    /** Hồ sơ bị từ chối hoặc đã tuyển từ nơi khác (quản trị MoovOS): không mời người đó vào phòng nữa. */
+    private static void assertUndecided(JobApplication application) {
+        if (application.getStage().isTerminal()) {
+            throw new BusinessException(APPLICATION_CLOSED, "This application has already been decided.");
         }
     }
 
@@ -246,9 +244,11 @@ public class TalentEmployerInterviewService {
     }
 
     private static EmployerInterview view(JobInterview i, JobApplication app, JobPost post, TalentProfile person) {
+        // Xóa tài khoản thì mã phòng cũng bị xóa: không còn biết phòng đã mở hay chưa, nên không báo là "chưa mở".
+        boolean erased = person == null || TalentPrivacyService.isErased(person);
         return new EmployerInterview(i.getId(), app.getId(), app.getJobPostId(), post == null ? null : post.getTitle(),
-                person == null ? null : person.getFullName(), i.getScheduledAt(), i.getDurationMinutes(), i.getNote(),
-                i.getStatus(), i.getHybeliveCode() != null);
+                erased ? null : person.getFullName(), i.getScheduledAt(), i.getDurationMinutes(), i.getNote(),
+                i.getStatus(), erased || i.getHybeliveCode() != null);
     }
 
     private static <T> Map<Integer, T> byId(List<T> rows, Function<T, Integer> id) {

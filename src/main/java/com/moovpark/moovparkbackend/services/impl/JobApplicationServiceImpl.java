@@ -80,6 +80,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final ApplicationEventPublisher eventPublisher;
     private final com.moovpark.moovparkbackend.services.DelegationGuard delegationGuard;
     private final com.moovpark.moovparkbackend.services.talent.TalentPosterAccess posterAccess;
+    private final com.moovpark.moovparkbackend.services.talent.TalentOpenInterviews openInterviews;
     private final TalentWalletGuard talentWalletGuard;
     private final TalentPlacementService talentPlacementService;
     private final com.moovpark.moovparkbackend.services.talentwallet.TalentWalletPolicy talentWalletPolicy;
@@ -209,11 +210,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     public void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note) {
         JobApplicationService.assertManualStageAllowed(stage);
         assertTalentWrite(partnerId);
-        findOwnedJobPost(jobPostId, partnerId);
+        var jobPost = findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
         application.moveTo(stage);
         if (note != null) application.setNote(note);
         jobApplicationRepository.save(application);
+        openInterviews.afterStageChange(application, jobPost);
 
         // AFTER_COMMIT (xem JobApplicationEmailListener) — báo candidate qua email.
         eventPublisher.publishEvent(new JobApplicationStageChangedEvent(applicationId, stage));
@@ -225,7 +227,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         // Từ chối cả lô (không bỏ qua từng dòng): HIRED không bao giờ hợp lệ ở đây, người gọi cần biết để dùng nút Hire.
         JobApplicationService.assertManualStageAllowed(stage);
         assertTalentWrite(partnerId);
-        findOwnedJobPost(jobPostId, partnerId);
+        var jobPost = findOwnedJobPost(jobPostId, partnerId);
         int moved = 0;
         int skipped = 0;
         // Hồ sơ của cả lô: 1 câu (trước: 1 câu mỗi id). Cùng điều kiện với findApplication:
@@ -241,6 +243,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 }
                 application.moveTo(stage);
                 jobApplicationRepository.save(application);
+                openInterviews.afterStageChange(application, jobPost);
                 // Mirror moveStage() — mỗi hồ sơ chuyển thật sự phải kích cùng
                 // email candidate, bulk không phải đường tắt né thông báo.
                 eventPublisher.publishEvent(new JobApplicationStageChangedEvent(applicationId, stage));
@@ -622,11 +625,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             throw new BusinessException("Use the hire endpoint for MoovOS centers.");
         }
         Integer jobPostId = jobPostIdOf(applicationId);
-        findOwnedJobPost(jobPostId, partnerId);
+        var jobPost = findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
         // Lite: chỉ đổi trạng thái — không tạo tài khoản giáo viên, không xếp lớp, không phí 5%, không chạm ví.
         application.moveTo(ApplicationStage.HIRED);
         jobApplicationRepository.save(application);
+        openInterviews.afterStageChange(application, jobPost);
         // Cùng email báo ứng viên như khi kéo thẻ (JobApplicationEmailListener, AFTER_COMMIT).
         eventPublisher.publishEvent(new JobApplicationStageChangedEvent(applicationId, ApplicationStage.HIRED));
         log.info("Lite JobApplication marked hired: application={}, jobPost={}", applicationId, jobPostId);

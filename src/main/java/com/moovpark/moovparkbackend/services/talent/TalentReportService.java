@@ -52,6 +52,7 @@ public class TalentReportService {
     private final TalentProfileRepository profiles;
     private final TalentClassRepository classes;
     private final PartnerRepository partners;
+    private final TalentOpenInterviews openInterviews;
     private final TalentAlertTokens fingerprints;
 
     @Value("${app.talent.report-hide-threshold:3}")
@@ -163,6 +164,7 @@ public class TalentReportService {
         Partner org = liteOrg(partnerId);
         org.setStatus(PartnerStatus.SUSPENDED);
         partners.save(org);
+        openInterviews.afterSuspension(partnerId);
         log.info("Talent Lite org suspended: partner={}, admin={}", partnerId, adminUserId);
     }
 

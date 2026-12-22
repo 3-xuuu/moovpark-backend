@@ -69,6 +69,9 @@ class TalentLiteInterviewIT extends RoleAuditTestSupport {
     @Autowired JobInterviewRepository interviewRepository;
     @Autowired TalentProfileRepository profileRepository;
     @Autowired JobInterviewService moovosInterviews;
+    @Autowired com.moovpark.moovparkbackend.services.talent.TalentReportService reportService;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired com.moovpark.moovparkbackend.services.talent.TalentPrivacyService privacyService;
 
     // ───────────────────────────── fixtures ─────────────────────────────
 
@@ -228,7 +231,9 @@ class TalentLiteInterviewIT extends RoleAuditTestSupport {
         assertThat(call(patch(url + "/room"), org, "{\"code\":\"a\\\"><b>\"}").getStatus()).isEqualTo(400);
         assertThat(call(patch(url + "/room"), org, "{\"code\":\"ABC-123\"}").getContentAsString())
                 .contains("\"status\":\"LIVE\"").contains("\"roomOpened\":true");
-        verify(emailService).sendEmail(eq(person.getEmail()), contains("Phòng phỏng vấn đã mở"),
+        // Web gửi lại cùng mã khi rớt mạng: không gửi thư lần hai.
+        assertThat(call(patch(url + "/room"), org, "{\"code\":\"ABC-123\"}").getStatus()).isEqualTo(200);
+        verify(emailService, times(1)).sendEmail(eq(person.getEmail()), contains("Phòng phỏng vấn đã mở"),
                 contains("/me/interviews?code=ABC-123"), any());
 
         assertThat(call(post(url + "/complete"), org, null).getStatus()).isEqualTo(200);
@@ -249,6 +254,85 @@ class TalentLiteInterviewIT extends RoleAuditTestSupport {
         assertThat(call(patch(stage), org, "{\"stage\":\"REJECTED\"}").getStatus()).isEqualTo(204);
         assertThat(only(app).getStatus()).isEqualTo(InterviewStatus.CANCELLED);
         verify(emailService, never()).sendEmail(eq(person.getEmail()), contains("Hủy buổi phỏng vấn"), any(), any());
+    }
+
+    @Test
+    @DisplayName("Đã tuyển: buổi hẹn tự hủy VÀ ứng viên nhận thư hủy, vì tuyển qua Lite không có thư nào khác")
+    void hiringClosesOpenInterviewAndTellsCandidate() throws Exception {
+        Partner org = org(TenantKind.TALENT_LITE);
+        TalentProfile person = person("VN");
+        JobApplication app = application(jobPost(org), person, ApplicationStage.OFFER);
+        schedule(app, org, at0830Utc());
+
+        assertThat(call(post("/api/talent/employer/applications/" + app.getId() + "/hire"), org, null).getStatus()).isEqualTo(204);
+        assertThat(only(app).getStatus()).isEqualTo(InterviewStatus.CANCELLED);
+        verify(emailService, times(1)).sendEmail(eq(person.getEmail()), contains("Hủy buổi phỏng vấn"), any(), any());
+    }
+
+    @Test
+    @DisplayName("Hồ sơ đã có kết quả từ nơi khác: không dời, không lấy token, không mở phòng được")
+    void decidedApplicationCannotBeInterviewed() throws Exception {
+        Partner org = org(TenantKind.TALENT_LITE);
+        TalentProfile person = person("VN");
+        JobApplication app = application(jobPost(org), person, ApplicationStage.INTERVIEW);
+        schedule(app, org, at0830Utc());
+        app = applicationRepository.findById(app.getId()).orElseThrow();
+        app.moveTo(ApplicationStage.REJECTED);
+        applicationRepository.save(app);
+
+        String url = "/api/talent/employer/interviews/" + only(app).getId();
+        assertThat(call(put(url), org, json(at0830Utc(), 30, "")).getContentAsString()).contains("TALENT_APPLICATION_CLOSED");
+        assertThat(call(post(url + "/host-token"), org, null).getContentAsString()).contains("TALENT_APPLICATION_CLOSED");
+        assertThat(call(patch(url + "/room"), org, "{\"code\":\"ABC123\"}").getContentAsString()).contains("TALENT_APPLICATION_CLOSED");
+        verify(emailService, never()).sendEmail(eq(person.getEmail()), contains("Phòng phỏng vấn đã mở"), any(), any());
+    }
+
+    @Test
+    @DisplayName("Lịch gồm cả buổi hẹn trên tin của chi nhánh")
+    void listIncludesBranches() throws Exception {
+        Partner org = org(TenantKind.TALENT_LITE);
+        Partner branch = org(TenantKind.TALENT_LITE);
+        branch.setParentId(org.getId());
+        partnerRepository.save(branch);
+        JobApplication app = application(jobPost(branch), person("VN"), ApplicationStage.INTERVIEW);
+        assertThat(schedule(app, org, at0830Utc()).getStatus()).isEqualTo(200);
+        assertThat(call(get("/api/talent/employer/interviews"), org, null).getContentAsString())
+                .contains("\"id\":" + only(app).getId() + ",");
+    }
+
+    @Test
+    @DisplayName("Admin khoá tổ chức: mọi buổi còn hẹn bị hủy và ứng viên được báo")
+    void suspendingCancelsInterviews() throws Exception {
+        Partner org = org(TenantKind.TALENT_LITE);
+        TalentProfile person = person("VN");
+        JobApplication app = application(jobPost(org), person, ApplicationStage.INTERVIEW);
+        schedule(app, org, at0830Utc());
+
+        reportService.suspendLiteOrg(org.getId(), 1);
+        assertThat(only(app).getStatus()).isEqualTo(InterviewStatus.CANCELLED);
+        verify(emailService, times(1)).sendEmail(eq(person.getEmail()), contains("Hủy buổi phỏng vấn"), any(), any());
+    }
+
+    @Test
+    @DisplayName("Ứng viên xóa tài khoản: buổi đã phỏng vấn không bị báo nhầm là chưa mở phòng, tên không còn hiện")
+    void erasedCandidateIsNotReportedAsMissed() throws Exception {
+        Partner org = org(TenantKind.TALENT_LITE);
+        TalentProfile person = person("VN");
+        JobApplication app = application(jobPost(org), person, ApplicationStage.INTERVIEW);
+        schedule(app, org, at0830Utc());
+        String url = "/api/talent/employer/interviews/" + only(app).getId();
+        call(patch(url + "/room"), org, "{\"code\":\"ABC123\"}");
+        call(post(url + "/complete"), org, null);
+
+        // Một transaction như request thật (open-in-view), để hồ sơ vẫn do Hibernate quản lý.
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            TalentProfile saved = profileRepository.findById(person.getId()).orElseThrow();
+            saved.setCvUrl(null); // đường dẫn CV giả của fixture không nằm trong kho file riêng tư
+            privacyService.erase(saved);
+        });
+        assertThat(call(get("/api/talent/employer/interviews"), org, null).getContentAsString())
+                .contains("\"status\":\"COMPLETED\"").contains("\"roomOpened\":true").contains("\"candidateName\":null")
+                .doesNotContain(person.getFullName());
     }
 
     @Test

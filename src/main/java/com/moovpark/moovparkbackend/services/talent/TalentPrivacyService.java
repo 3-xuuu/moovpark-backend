@@ -17,6 +17,13 @@ import java.util.UUID;
 public class TalentPrivacyService {
     private final FileService files;
     private final TalentProfileRepository profiles;
+    private static final String ERASED_SUFFIX = "@deleted.invalid";
+
+    /** Ứng viên đã xóa tài khoản: tên chỉ còn là chữ giữ chỗ, không hiện như một người thật. */
+    public static boolean isErased(TalentProfile profile) {
+        return profile.getEmail() != null && profile.getEmail().endsWith(ERASED_SUFFIX);
+    }
+
     private final TalentCertificateRepository certificates;
     private final JobApplicationRepository applications;
     private final JobInterviewRepository interviews;
@@ -73,7 +80,7 @@ public class TalentPrivacyService {
         entityManager.createQuery("delete from TalentOtpCode c where c.emailHash = :hash or c.email = :email")
                 .setParameter("hash", IdentityBlindIndex.hashOf(profile.getEmail()))
                 .setParameter("email", profile.getEmail()).executeUpdate();
-        profile.setEmail("deleted-" + UUID.randomUUID() + "@deleted.invalid");
+        profile.setEmail("deleted-" + UUID.randomUUID() + ERASED_SUFFIX);
         profile.setFullName("Deleted candidate");
         profile.setPhone(null); profile.setHeadline(null); profile.setYearsExp(null);
         profile.setBio(null); profile.setSkills(null); profile.setVideoUrl(null);
