@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers.portal;
 
 import com.moovpark.moovparkbackend.controllers.portal.PortalContractTermsController.TermsRequest;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.integration.docusign.DocusignService;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
@@ -25,7 +26,8 @@ class PortalContractTermsControllerTest {
     private final InvestmentRepository investments = mock(InvestmentRepository.class);
     private final InvestmentDocumentAcceptanceRepository acceptances = mock(InvestmentDocumentAcceptanceRepository.class);
     private final ContractTermsService terms = mock(ContractTermsService.class);
-    private final PortalContractTermsController controller = new PortalContractTermsController(investments, acceptances, terms);
+    private final DocusignService docusign = mock(DocusignService.class);
+    private final PortalContractTermsController controller = new PortalContractTermsController(investments, acceptances, terms, docusign);
     private final Investment investor = Investment.builder().id(7).registeredAddress("Old").contractTerms("{}").build();
 
     @BeforeEach
@@ -33,6 +35,7 @@ class PortalContractTermsControllerTest {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("an@example.com", null, List.of()));
         when(investments.findByEmail("an@example.com")).thenReturn(Optional.of(investor));
         when(acceptances.findByInvestmentIdAndDocumentCodeIgnoreCase(7, "CONTRACT")).thenReturn(Optional.empty());
+        when(terms.version(any(), any())).thenReturn("v2");
         when(terms.readiness(any(), any())).thenReturn(new ContractTermsService.Readiness(true, List.of(), false));
     }
 
@@ -59,7 +62,23 @@ class PortalContractTermsControllerTest {
     }
 
     @Test
+    void anEnvelopeThatCannotBeWithdrawnKeepsTheOldAddress() {
+        doThrow(new BusinessException("signed meanwhile")).when(docusign).withdraw(investor);
+
+        assertThrows(BusinessException.class, () -> controller.update(new TermsRequest("New", null), "vi"));
+        assertEquals("Old", investor.getRegisteredAddress());
+        assertEquals("{}", investor.getContractTerms());
+    }
+
+    @Test
+    void readingCountsOnlyForTheVersionThatWasRead() {
+        assertFalse(controller.read(new PortalContractTermsController.ReadRequest("v1"), "vi").read());
+        assertTrue(controller.read(new PortalContractTermsController.ReadRequest("v2"), "vi").read());
+    }
+
+    @Test
     void aSignedContractCannotBeChanged() {
+        investor.setDocusignEnvelopeId("env");
         investor.setDocusignInvestorSignedAt(LocalDateTime.now());
 
         assertThrows(BusinessException.class, () -> controller.update(new TermsRequest("New", "New"), "vi"));

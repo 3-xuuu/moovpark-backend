@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.integration.docusign;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -73,9 +74,7 @@ class DocusignServiceTest {
         var investments = mock(InvestmentRepository.class);
         var terms = mock(ContractTermsService.class);
         DocusignService service = configured(new DocusignService(investments, null, null, null, new ObjectMapper(), terms));
-        RestClient.Builder builder = RestClient.builder();
-        MockRestServiceServer docusign = MockRestServiceServer.bindTo(builder).build();
-        ReflectionTestUtils.setField(service, "http", builder.build());
+        MockRestServiceServer docusign = fake(service);
         ReflectionTestUtils.setField(service, "returnUrl", "https://portal.example/dashboard");
         var filled = new ContractTermsService.Terms("franchise_agreement_vi", "vi", Map.of("representativeTitle", "Giam doc"));
         var block = new ContractTermsService.SignatureBlock(spot(200), spot(220), spot(240), spot(260));
@@ -99,6 +98,52 @@ class DocusignServiceTest {
         docusign.verify();
         assertEquals("new", status.envelopeId());
         assertEquals("https://sign.example", status.signingUrl());
+    }
+
+    @Test
+    void aDeclinedEnvelopeCanBeSignedAgainEvenIfTheInvestorHadSigned() throws Exception {
+        var terms = mock(ContractTermsService.class);
+        DocusignService service = configured(new DocusignService(mock(InvestmentRepository.class), null, null, null, new ObjectMapper(), terms));
+        MockRestServiceServer docusign = fake(service);
+        when(terms.freeze(any(), any())).thenThrow(new BusinessException("reissue reached"));
+        docusign.expect(requestTo(containsString("/oauth/token"))).andRespond(withSuccess("{\"access_token\":\"t\"}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/envelopes/old"))).andRespond(withSuccess("{\"status\":\"declined\"}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/recipients"))).andRespond(withSuccess("{\"signers\":[{\"recipientId\":\"1\",\"status\":\"completed\"}]}", MediaType.APPLICATION_JSON));
+        Investment i = Investment.builder().id(7).docusignEnvelopeId("old").docusignStatus("sent").contractTerms("{}")
+                .docusignInvestorSignedAt(java.time.LocalDateTime.now()).build();
+
+        assertEquals("reissue reached", assertThrows(BusinessException.class, () -> service.start(i, "vi")).getMessage());
+        assertNull(i.getDocusignInvestorSignedAt());
+        assertNull(i.getContractTerms());
+    }
+
+    @Test
+    void withdrawVoidsAnUnsignedEnvelopeAndRefusesASignedOne() throws Exception {
+        DocusignService service = configured(new DocusignService(mock(InvestmentRepository.class), null, null, null, new ObjectMapper(), null));
+        MockRestServiceServer docusign = fake(service);
+        docusign.expect(requestTo(containsString("/oauth/token"))).andRespond(withSuccess("{\"access_token\":\"t\"}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/envelopes/a"))).andRespond(withSuccess("{\"status\":\"sent\"}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/recipients"))).andRespond(withSuccess("{\"signers\":[]}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/envelopes/a"))).andExpect(method(HttpMethod.PUT)).andRespond(withSuccess());
+        docusign.expect(requestTo(containsString("/oauth/token"))).andRespond(withSuccess("{\"access_token\":\"t\"}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/envelopes/b"))).andRespond(withSuccess("{\"status\":\"sent\"}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/recipients"))).andRespond(withSuccess("{\"signers\":[{\"recipientId\":\"1\",\"status\":\"completed\"}]}", MediaType.APPLICATION_JSON));
+
+        Investment unsigned = Investment.builder().id(7).docusignEnvelopeId("a").docusignStatus("sent").build();
+        service.withdraw(unsigned);
+        assertNull(unsigned.getDocusignEnvelopeId());
+
+        Investment signed = Investment.builder().id(8).docusignEnvelopeId("b").docusignStatus("sent").build();
+        assertThrows(BusinessException.class, () -> service.withdraw(signed));
+        assertEquals("b", signed.getDocusignEnvelopeId());
+        docusign.verify();
+    }
+
+    private static MockRestServiceServer fake(DocusignService service) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        ReflectionTestUtils.setField(service, "http", builder.build());
+        return server;
     }
 
     @Test

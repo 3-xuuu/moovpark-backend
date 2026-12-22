@@ -54,6 +54,8 @@ public class ContractPdfService {
     /** Khoảng cách (points) từ cuối nhãn "Signature:"/"Name:"/"Date:" tới nơi dán nội dung. */
     private static final float LABEL_GAP = 3f;
 
+    private static final List<String> SCRIPT_FONTS = List.of("/fonts/NotoSansThai-Regular.ttf", "/fonts/NotoSansSC-Regular.ttf");
+
     public byte[] renderSignatureCertificate(Investment inv, InvestmentDocumentAcceptance contractDoc, String locale) {
         ContractTermsService.Terms terms = contractTerms.frozen(inv);
         boolean unsigned = inv.getCountersignedAt() == null && (contractDoc == null || contractDoc.getSignatureImage() == null);
@@ -79,7 +81,7 @@ public class ContractPdfService {
                     stampInvestorSignature(cs, doc, font, List.of(anchor(investor.signature())), List.of(anchor(investor.name())),
                             List.of(anchor(investor.date())), 0, contractDoc.getSignatureImage(), terms.values().get("representative"),
                             contractDoc.getAcceptedAt() != null ? contractDoc.getAcceptedAt().format(FMT) : "");
-                    drawText(cs, font, anchor(investor.title()), terms.values().get("representativeTitle"), 0, 0, 0);
+                    drawText(cs, doc, font, anchor(investor.title()), terms.values().get("representativeTitle"), 0, 0, 0);
                 }
             }
             ByteArrayOutputStream os = new ByteArrayOutputStream();
@@ -145,10 +147,10 @@ public class ContractPdfService {
             }
         }
         if (fullName != null && !fullName.isBlank() && blockIndex < nameAnchors.size()) {
-            drawText(cs, font, nameAnchors.get(blockIndex), fullName, 0, 0, 0);
+            drawText(cs, doc, font, nameAnchors.get(blockIndex), fullName, 0, 0, 0);
         }
         if (!dateStr.isBlank() && blockIndex < dateAnchors.size()) {
-            drawText(cs, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
+            drawText(cs, doc, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
         }
     }
 
@@ -170,7 +172,7 @@ public class ContractPdfService {
             }
         }
         if (blockIndex < dateAnchors.size()) {
-            drawText(cs, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
+            drawText(cs, doc, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
         }
     }
 
@@ -234,14 +236,35 @@ public class ContractPdfService {
         cs.endText();
     }
 
-    private void drawText(PDPageContentStream cs, PDFont font, Anchor a, String text, int r, int g, int b)
+    private void drawText(PDPageContentStream cs, PDDocument doc, PDFont font, Anchor a, String text, int r, int g, int b)
             throws IOException {
         cs.setNonStrokingColor(r, g, b);
         cs.beginText();
-        cs.setFont(font, 10f);
         cs.newLineAtOffset(a.x + LABEL_GAP, a.y);
-        cs.showText(text);
+        List<PDFont> fonts = new ArrayList<>(List.of(font));
+        for (int cp : text.codePoints().toArray()) {
+            String glyph = Character.toString(cp);
+            PDFont chosen = fontFor(doc, fonts, glyph);
+            cs.setFont(chosen != null ? chosen : font, 10f);
+            cs.showText(chosen != null ? glyph : "?");
+        }
         cs.endText();
+    }
+
+    /** Tên khách có thể là chữ Thái hoặc chữ Hán, DejaVu không có. Font phụ chỉ nạp khi cần. */
+    private PDFont fontFor(PDDocument doc, List<PDFont> fonts, String glyph) throws IOException {
+        for (int n = 0; n <= SCRIPT_FONTS.size(); n++) {
+            if (n == fonts.size()) {
+                fonts.add(PDType0Font.load(doc, getClass().getResourceAsStream(SCRIPT_FONTS.get(n - 1)), true));
+            }
+            try {
+                fonts.get(n).encode(glyph);
+                return fonts.get(n);
+            } catch (IllegalArgumentException missingGlyph) {
+                // thử font tiếp theo
+            }
+        }
+        return null;
     }
 
     /** Ảnh chữ ký investor lưu dạng data URL ("data:image/png;base64,..."). */

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.integration.docusign;
 
 import com.fasterxml.jackson.databind.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.portal.*;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 import javax.crypto.Mac;
@@ -79,8 +81,9 @@ public class DocusignService {
         String token = accessToken();
         String envelopeId = i.getDocusignEnvelopeId();
         if (envelopeId != null && !envelopeId.isBlank()) syncEnvelope(i, token);
-        if (i.getDocusignInvestorSignedAt() != null || i.getDocusignCompletedAt() != null) return result(i, null);
-        boolean live = envelopeId != null && !envelopeId.isBlank() && !terminal(i.getDocusignStatus());
+        boolean live = ContractTermsService.envelopeOpen(i);
+        // Khách đã ký nhưng phong bì bị từ chối hoặc huỷ thì chữ ký đó không còn giá trị: phải ký lại được.
+        if (i.getDocusignCompletedAt() != null || (live && i.getDocusignInvestorSignedAt() != null)) return result(i, null);
         // Phong bì chưa ai ký mà không có nội dung đã chốt: tạo từ bản mẫu còn chỗ trống, hoặc khách vừa sửa địa chỉ.
         boolean outdated = live && i.getContractTerms() == null;
         if (!live || outdated) {
@@ -93,6 +96,30 @@ public class DocusignService {
         }
         String url = createRecipientView(i, envelopeId, token);
         return result(i, url);
+    }
+
+    /**
+     * Thu hồi phong bì chưa ký trước khi nội dung hợp đồng đổi, để trang ký còn mở ở tab khác không ký được bản cũ.
+     * Đã ký thì từ chối; không huỷ được thì báo lỗi, và người gọi không được lưu thay đổi.
+     */
+    @Transactional(noRollbackFor = BusinessException.class)
+    public void withdraw(Investment i) {
+        if (!configured() || !ContractTermsService.envelopeOpen(i)) return;
+        try {
+            String token = accessToken();
+            syncEnvelope(i, token);
+            if (i.getDocusignInvestorSignedAt() == null && i.getDocusignCompletedAt() == null
+                    && ContractTermsService.envelopeOpen(i)) {
+                requestVoid(i.getDocusignEnvelopeId(), token);
+            }
+        } catch (RestClientException e) {
+            log.warn("Could not withdraw DocuSign envelope {}: {}", i.getDocusignEnvelopeId(), e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "DocuSign is not available");
+        }
+        if (i.getDocusignInvestorSignedAt() != null || i.getDocusignCompletedAt() != null) {
+            throw new BusinessException("The contract is already signed");
+        }
+        i.setDocusignEnvelopeId(null); i.setDocusignStatus(null); i.setDocusignSentAt(null);
     }
 
     public byte[] download(Investment i) {
@@ -119,9 +146,19 @@ public class DocusignService {
         if (envelopeId == null) throw new IllegalArgumentException("DocuSign envelopeId missing");
         Investment i = investmentRepository.findByDocusignEnvelopeId(envelopeId).orElse(null);
         if (i == null) { log.warn("Ignoring DocuSign event for unknown envelope {}", envelopeId); return; }
-        i.setDocusignStatus(status.toLowerCase(Locale.ROOT));
+        applyStatus(i, status);
         if ("completed".equalsIgnoreCase(status) || "envelope-completed".equalsIgnoreCase(event)) complete(i);
         investmentRepository.save(i);
+    }
+
+    /** Phong bì bị từ chối hoặc huỷ: chữ ký và nội dung đã chốt của nó hết hiệu lực. */
+    private void applyStatus(Investment i, String status) {
+        boolean closing = terminal(status) && !terminal(i.getDocusignStatus());
+        i.setDocusignStatus(status.toLowerCase(Locale.ROOT));
+        if (closing && i.getDocusignCompletedAt() == null) {
+            i.setDocusignInvestorSignedAt(null);
+            i.setContractTerms(null);
+        }
     }
 
     private void complete(Investment i) {
@@ -145,13 +182,17 @@ public class DocusignService {
     /** Huỷ phong bì cũ để không ai ký nhầm. Lỗi ở đây không chặn việc ký: khách chỉ nhận được link của phong bì mới. */
     private void voidEnvelope(String envelopeId, String token) {
         try {
-            http.put().uri(api("/envelopes/" + envelopeId)).contentType(MediaType.APPLICATION_JSON)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                    .body(Map.of("status", "voided", "voidedReason", "Replaced by an updated agreement"))
-                    .retrieve().toBodilessEntity();
+            requestVoid(envelopeId, token);
         } catch (RuntimeException e) {
             log.warn("Could not void replaced DocuSign envelope {}: {}", envelopeId, e.getMessage());
         }
+    }
+
+    private void requestVoid(String envelopeId, String token) {
+        http.put().uri(api("/envelopes/" + envelopeId)).contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .body(Map.of("status", "voided", "voidedReason", "Replaced by an updated agreement"))
+                .retrieve().toBodilessEntity();
     }
 
     private String createEnvelope(Investment i, String token, ContractTermsService.Terms terms) {
@@ -243,11 +284,11 @@ public class DocusignService {
         JsonNode envelope = http.get().uri(api("/envelopes/" + envelopeId))
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(JsonNode.class);
         String envelopeStatus = envelope == null ? null : envelope.path("status").asText(null);
-        if (envelopeStatus != null && !envelopeStatus.isBlank()) i.setDocusignStatus(envelopeStatus.toLowerCase(Locale.ROOT));
+        if (envelopeStatus != null && !envelopeStatus.isBlank()) applyStatus(i, envelopeStatus);
 
         JsonNode recipients = http.get().uri(api("/envelopes/" + envelopeId + "/recipients"))
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(JsonNode.class);
-        if (recipients != null) {
+        if (recipients != null && !terminal(i.getDocusignStatus())) {
             for (JsonNode signer : recipients.path("signers")) {
                 if ("1".equals(signer.path("recipientId").asText())
                         && "completed".equalsIgnoreCase(signer.path("status").asText())) {

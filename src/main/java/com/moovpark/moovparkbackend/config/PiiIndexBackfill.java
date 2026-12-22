@@ -99,7 +99,8 @@ public class PiiIndexBackfill implements ApplicationRunner {
         // Sau lần đầu, filter SQL trả 0 row → rẻ.
         encryptPlaintext("affiliate_accounts", List.of("phone", "address_line", "bank_name", "bank_account_no", "bank_account_holder", "bank_branch"));
         encryptPlaintext("affiliate_payouts", List.of("bank_info_snapshot"));
-        encryptPlaintext("investments", List.of("phone", "address", "bank_account_info"));
+        encryptPlaintext("investments", List.of("phone", "address", "bank_account_info",
+                "registered_address", "center_address", "contract_terms"));
         encryptPlaintext("talent_profiles", List.of("phone"));
         encryptPlaintext("meeting_bookings", List.of("phone"));
         encryptPlaintext("partners", List.of("phone", "address"));

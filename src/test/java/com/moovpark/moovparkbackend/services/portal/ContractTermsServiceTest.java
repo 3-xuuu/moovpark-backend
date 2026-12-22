@@ -152,6 +152,57 @@ class ContractTermsServiceTest {
         assertThat(text(pdfs.renderSignatureCertificate(i, null, "vi"))).contains("05/01/2026").doesNotContain("Công ty Thử & Nghiệm");
     }
 
+    @Test
+    void namesInOtherScriptsAreStampedOnTheSignedCopy() throws IOException {
+        Investment i = complete("MOOVOS_FRANCHISE");
+        i.setLegalRepresentative("สมชาย 王伟 Lee \uD83D\uDE00");
+        service.freeze(i, "vi");
+        var acceptance = new InvestmentDocumentAcceptance();
+        acceptance.setSignatureImage("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+        acceptance.setAcceptedAt(LocalDateTime.of(2026, 12, 22, 9, 0));
+
+        String text = text(new ContractPdfService(service).renderSignatureCertificate(i, acceptance, "vi")).replace(" ", "");
+
+        assertThat(text.substring(text.lastIndexOf("Họvàtên:"))).contains("王伟Lee");
+    }
+
+    @Test
+    void controlCharactersDoNotBreakTheContract() throws IOException {
+        Investment i = complete("MOOVOS_FRANCHISE");
+        i.setRegisteredAddress("9 Phố\u000BTrụ Sở\uD83D");
+
+        assertThat(text(service.render(service.freeze(i, "vi")))).contains("9 Phố Trụ Sở");
+        i.setRegisteredAddress("\u000B");
+        i.setContractTerms(null);
+        assertThat(service.readiness(i, "vi").missing()).containsExactly("registeredAddress");
+    }
+
+    @Test
+    void versionFollowsWhatIsPrinted() {
+        Investment i = complete("MOOVPARK_LICENSING");
+        String read = service.version(i, "vi");
+
+        assertThat(service.version(i, "en")).isNotEqualTo(read);
+        i.setCenterAddress("6 Phố Khác");
+        assertThat(service.version(i, "vi")).isNotEqualTo(read);
+        i.setCenterAddress("5 Phố Trung Tâm");
+        service.freeze(i, "vi");
+        assertThat(service.version(i, "vi")).isEqualTo(read);
+    }
+
+    @Test
+    void anOpenEnvelopeStaysSignableInAnotherLanguage() {
+        ReflectionTestUtils.setField(service, "licensorAddressEn", "");
+        Investment i = complete("MOOVOS_FRANCHISE");
+        service.freeze(i, "vi");
+        i.setDocusignEnvelopeId("env");
+        i.setDocusignStatus("sent");
+        assertThat(service.readiness(i, "en").ready()).isTrue();
+
+        i.setDocusignStatus("declined");
+        assertThat(service.readiness(i, "en").ready()).isFalse();
+    }
+
     private static Investment complete(String productLine) {
         return Investment.builder().productLine(productLine).legalEntityName("Công ty Thử & Nghiệm").legalRepresentative("Nguyễn Văn Ánh")
                 .registeredAddress("9 Phố Trụ Sở").centerAddress("5 Phố Trung Tâm").build();

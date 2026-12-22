@@ -15,7 +15,10 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +61,29 @@ public class ContractTermsService {
     public record SignatureBlock(Spot signature, Spot name, Spot title, Spot date) {}
 
     public Readiness readiness(Investment i, String locale) {
-        Terms terms = draft(i, locale);
+        // Phong bì còn mở sẽ được ký đúng như đã gửi, dù Portal đang ở ngôn ngữ nào.
+        if (envelopeOpen(i) && frozen(i) != null) return new Readiness(true, List.of(), false);
+        return readiness(draft(i, locale));
+    }
+
+    /** Đã gửi DocuSign và chưa bị từ chối hay huỷ. */
+    public static boolean envelopeOpen(Investment i) {
+        String status = i.getDocusignStatus();
+        return i.getDocusignEnvelopeId() != null && !i.getDocusignEnvelopeId().isBlank()
+                && !"declined".equalsIgnoreCase(status) && !"voided".equalsIgnoreCase(status);
+    }
+
+    /** Dấu vân tay của bản đang chờ ký: đổi địa chỉ, tên hay ngôn ngữ thì đổi theo. */
+    public String version(Investment i, String locale) {
+        try {
+            byte[] json = objectMapper.writeValueAsString(current(i, locale)).getBytes(StandardCharsets.UTF_8);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json));
+        } catch (JsonProcessingException | NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Could not fingerprint the contract", e);
+        }
+    }
+
+    private Readiness readiness(Terms terms) {
         List<String> missing = new ArrayList<>();
         boolean waiting = false;
         for (var entry : terms.values().entrySet()) {
@@ -76,14 +101,14 @@ public class ContractTermsService {
 
     /** Chốt nội dung đem ký và lưu vào hồ sơ. Thiếu giá trị nào thì không cho ký. */
     public Terms freeze(Investment i, String locale) {
-        Readiness readiness = readiness(i, locale);
+        Terms terms = draft(i, locale);
+        Readiness readiness = readiness(terms);
         if (!readiness.missing().isEmpty()) {
             throw new BusinessException("The contract is missing: " + String.join(", ", readiness.missing()));
         }
         if (readiness.waitingForMoovPark()) {
             throw new BusinessException("MoovPark has not completed its part of this contract yet");
         }
-        Terms terms = draft(i, locale);
         try {
             i.setContractTerms(objectMapper.writeValueAsString(terms));
         } catch (JsonProcessingException e) {
@@ -104,8 +129,12 @@ public class ContractTermsService {
 
     /** Bản để đọc: đã đem ký thì đúng bản đó, chưa thì bản nháp với chỗ thiếu để chấm. */
     public byte[] preview(Investment i, String locale) {
-        Terms signed = frozen(i);
-        return render(signed != null ? signed : draft(i, locale));
+        return render(current(i, locale));
+    }
+
+    private Terms current(Investment i, String locale) {
+        Terms sent = frozen(i);
+        return sent != null ? sent : draft(i, locale);
     }
 
     public byte[] render(Terms terms) {
@@ -167,8 +196,13 @@ public class ContractTermsService {
 
     /** Đăng ký ghi tạm "TBD" vào các cột bắt buộc; đó không phải dữ liệu để in vào hợp đồng. */
     private static String text(String value) {
-        if (value == null || value.isBlank() || "TBD".equalsIgnoreCase(value.trim())) return null;
-        return value.trim();
+        String clean = clean(value);
+        return clean == null || clean.isEmpty() || "TBD".equalsIgnoreCase(clean) ? null : clean;
+    }
+
+    /** Bỏ ký tự điều khiển (hay lẫn vào khi dán từ Word): XML cấm chúng nên một ký tự cũng làm hỏng cả file PDF. */
+    public static String clean(String value) {
+        return value == null ? null : value.replaceAll("[\\p{Cntrl}\\p{Cs}\\x{FFFE}\\x{FFFF}]+", " ").trim();
     }
 
     private String template(String name) {
