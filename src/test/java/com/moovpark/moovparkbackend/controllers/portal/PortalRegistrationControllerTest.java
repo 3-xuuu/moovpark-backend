@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.exceptions.BotVerificationUnavailableExcepti
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.impl.PasswordGeneratorServiceImpl;
 import com.moovpark.moovparkbackend.services.portal.SalesAssignmentService;
 import com.moovpark.moovparkbackend.services.portal.FranchiseCatalogService;
 import com.moovpark.moovparkbackend.services.security.BotVerificationService;
@@ -31,7 +32,8 @@ class PortalRegistrationControllerTest {
     private final PortalRegistrationController controller = new PortalRegistrationController(
             investments, mock(PasswordEncoder.class), emailService, mock(ApplicationEventPublisher.class),
             mock(SalesAssignmentService.class), mock(AffiliateService.class),
-            botVerification, new ClientIpResolver("127.0.0.0/8", ""), mock(FranchiseCatalogService.class));
+            botVerification, new ClientIpResolver("127.0.0.0/8", ""), mock(FranchiseCatalogService.class),
+            new PasswordGeneratorServiceImpl());
 
     @Test
     void failedVerificationCreatesNoAccountAndSendsNoEmail() {

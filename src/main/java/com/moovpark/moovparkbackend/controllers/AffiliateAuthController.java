@@ -21,7 +21,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
-import java.security.SecureRandom;
 import java.util.Map;
 
 /**
@@ -49,8 +48,10 @@ public class AffiliateAuthController {
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final com.moovpark.moovparkbackend.services.PasswordGeneratorService passwordGenerator;
 
-    private static final SecureRandom RNG = new SecureRandom();
+    /** 14 ký tự ngẫu nhiên: mật khẩu tạm không được đoán ra trong thời gian chờ người dùng đổi. */
+    private static final int TEMP_PASSWORD_LENGTH = 14;
 
     @Operation(summary = "[PUBLIC] Đăng nhập affiliate")
     @PostMapping("/login")
@@ -129,7 +130,7 @@ public class AffiliateAuthController {
                 // có mật khẩu, gửi mật khẩu mới sẽ tạo đường vòng qua bước duyệt.
                 .filter(AffiliateAccount::isActive)
                 .ifPresent(account -> {
-                    String newPassword = "MoovPark" + (1000 + RNG.nextInt(9000));
+                    String newPassword = passwordGenerator.generate(TEMP_PASSWORD_LENGTH);
                     account.setPassword(passwordEncoder.encode(newPassword));
                     accountRepository.save(account);
                     emailService.sendEmail(email, "Your new password — MoovPark Affiliate",
