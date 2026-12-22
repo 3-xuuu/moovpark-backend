@@ -689,12 +689,12 @@ public class PartnerServiceImpl implements PartnerService {
 
             // Template (L0): tenant tự chọn giao diện — tách khỏi type/complexModel.
             //   Empty string = xoá lựa chọn → revert về fallback resolveTemplateModel().
-            //   Giá trị lạ (ngoài whitelist) → chặn sớm, tránh page.tsx render model
+            //   Giá trị lạ hoặc mẫu của nhóm khác (tổ hợp chọn mẫu trung tâm và ngược lại) → chặn sớm, tránh page.tsx render model
             //   không xác định (không có nhánh else) → trang trắng.
             if (req.templateKey() != null) {
                 if (req.templateKey().isBlank()) {
                     setting.setTemplateKey(null);
-                } else if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(req.templateKey())) {
+                } else if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValidFor(partner.getType(), req.templateKey())) {
                     setting.setTemplateKey(req.templateKey().toUpperCase());
                 } else {
                     throw new BusinessException("Invalid template: " + req.templateKey());

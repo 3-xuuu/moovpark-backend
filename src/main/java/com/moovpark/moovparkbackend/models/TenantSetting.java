@@ -241,7 +241,8 @@ public class TenantSetting extends BaseEntity {
     // ==========================================
 
     /**
-     * Template hiển thị do TENANT tự chọn — "STANDARD" | "FLAGSHIP" | "RESORT" | "CENTER".
+     * Template hiển thị do TENANT tự chọn — tổ hợp: "STANDARD" | "RESORT" | "FLAGSHIP";
+     * trung tâm: "CENTER" | "PLAYFUL" (xem {@code TenantTemplateKeys}).
      * NULL = chưa tự chọn → {@code TenantServiceImpl.resolveTemplateModel()} fallback về
      * logic cũ (type=CENTER → "CENTER"; COMPLEX → complexModel).
      *

@@ -200,9 +200,10 @@ public class PartnerRequests {
             String complexModel,
 
             /**
-             * Template hiển thị do tenant tự chọn — "STANDARD"|"FLAGSHIP"|"RESORT"|"CENTER".
+             * Template hiển thị do tenant tự chọn — tổ hợp: "STANDARD"|"RESORT"|"FLAGSHIP";
+             * trung tâm: "CENTER"|"PLAYFUL".
              * Null → giữ nguyên. Empty string → xoá lựa chọn (revert về fallback theo
-             * type/complexModel). Giá trị lạ (ngoài whitelist) → BE ném BusinessException.
+             * type/complexModel). Giá trị lạ (ngoài whitelist, hoặc mẫu của nhóm khác) → BE ném BusinessException.
              * Xem {@link com.moovpark.moovparkbackend.utils.TenantTemplateKeys}.
              */
             String templateKey,

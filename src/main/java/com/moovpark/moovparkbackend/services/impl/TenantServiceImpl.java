@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.utils.LandingCopyDiff;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import com.moovpark.moovparkbackend.utils.SlugValidator;
+import com.moovpark.moovparkbackend.utils.TenantTemplateKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -606,12 +607,12 @@ public class TenantServiceImpl implements TenantService {
                 partner.getCountry(),
                 // Admin form sua o source lang → tra raw source map (khong localize).
                 ts != null && ts.getLandingCopy() != null ? ts.getLandingCopy() : Map.of(),
-                buildDraftInfo(ts)
+                buildDraftInfo(partner, ts)
         );
     }
 
     /** NULL = khong co draft dang cho xuat ban (draftUpdatedAt null). */
-    private TenantDraftInfo buildDraftInfo(TenantSetting ts) {
+    private TenantDraftInfo buildDraftInfo(Partner partner, TenantSetting ts) {
         if (ts == null || ts.getDraftUpdatedAt() == null) return null;
         return new TenantDraftInfo(
                 ts.getLayoutConfigDraft(),
@@ -619,7 +620,8 @@ public class TenantServiceImpl implements TenantService {
                 ts.getNavConfigDraft(),
                 ts.getContentBlocksDraft(),
                 ts.getPageConfigsDraft(),
-                ts.getTemplateDraft(),
+                // Mẫu nháp sai nhóm sẽ bị bỏ khi xuất bản, nên không báo cho admin là đang chờ.
+                hasForeignTemplate(partner, ts.getTemplateDraft()) ? null : ts.getTemplateDraft(),
                 ts.getDraftUpdatedAt().toString()
         );
     }
@@ -669,7 +671,7 @@ public class TenantServiceImpl implements TenantService {
             touched = true;
         }
         if (template != null) {
-            validateTemplateDraft(template);
+            validateTemplateDraft(partner, template);
             setting.setTemplateDraft(template);
             touched = true;
         }
@@ -703,8 +705,13 @@ public class TenantServiceImpl implements TenantService {
         if (setting.getContentBlocksDraft() != null) {
             com.moovpark.moovparkbackend.utils.ContentBlockValidator.validate(setting.getContentBlocksDraft());
         }
+        // Bản nháp lưu từ trước khi khoá theo nhóm có thể mang mẫu của nhóm khác. Bỏ riêng phần
+        // mẫu thay vì ném lỗi: ném lỗi thì khách không xuất bản được cả phần chữ, menu đang chờ.
+        if (hasForeignTemplate(partner, setting.getTemplateDraft())) {
+            setting.setTemplateDraft(null);
+        }
         if (setting.getTemplateDraft() != null) {
-            validateTemplateDraft(setting.getTemplateDraft());
+            validateTemplateDraft(partner, setting.getTemplateDraft());
         }
 
         Map<String, String> changedCopy = new java.util.HashMap<>();
@@ -816,8 +823,15 @@ public class TenantServiceImpl implements TenantService {
         // Applying a template palette must never erase or replace the live menu.
     }
 
-    private void validateTemplateDraft(TenantTemplateDraft draft) {
-        if (!com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(draft.templateKey())) {
+    /** Mẫu có thật nhưng thuộc nhóm tài khoản khác. */
+    private static boolean hasForeignTemplate(Partner partner, TenantTemplateDraft draft) {
+        return draft != null
+                && TenantTemplateKeys.isValid(draft.templateKey())
+                && !TenantTemplateKeys.isValidFor(partner.getType(), draft.templateKey());
+    }
+
+    private void validateTemplateDraft(Partner partner, TenantTemplateDraft draft) {
+        if (!TenantTemplateKeys.isValidFor(partner.getType(), draft.templateKey())) {
             throw new BusinessException("Template khong hop le: " + draft.templateKey());
         }
         if (Boolean.TRUE.equals(draft.applyDefaults()) && java.util.stream.Stream.of(
@@ -1438,11 +1452,10 @@ public class TenantServiceImpl implements TenantService {
 
     /**
      * Model template trang public (chuỗi FE dùng chọn Directory component).
-     *   1. Tenant đã TỰ CHỌN (TenantSetting.templateKey) → ưu tiên tuyệt đối. Cho phép
-     *      CENTER chọn STANDARD/FLAGSHIP/RESORT và COMPLEX chọn "CENTER" — templateKey
-     *      tách hẳn khỏi partner.type/complexModel kể từ đây (xem TenantTemplateKeys).
-     *   2. NULL (chưa từng chọn) → fallback logic cũ, GIỮ NGUYÊN để không đổi hành vi
-     *      render của tenant hiện tại:
+     *   1. Tenant đã TỰ CHỌN (TenantSetting.templateKey) một mẫu ĐÚNG NHÓM → dùng mẫu đó.
+     *      Trước đây được chọn chéo nhóm; giờ giá trị chéo nhóm còn trong DB bị bỏ qua khi
+     *      đọc chứ không bị xoá, nên lùi bản deploy là site về như cũ (xem TenantTemplateKeys).
+     *   2. NULL hoặc sai nhóm → mẫu mặc định của nhóm:
      *      - CENTER → "CENTER" (CenterDirectory, palette Academic Modern). ComplexModel
      *        enum KHÔNG có CENTER → tổng hợp chuỗi tại đây; page.tsx default 'STANDARD'
      *        nếu null nên BẮT BUỘC trả "CENTER" cho type CENTER.
@@ -1450,7 +1463,7 @@ public class TenantServiceImpl implements TenantService {
      */
     private String resolveTemplateModel(Partner partner, TenantSetting setting) {
         String chosen = setting != null ? setting.getTemplateKey() : null;
-        if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(chosen)) {
+        if (TenantTemplateKeys.isValidFor(partner.getType(), chosen)) {
             return chosen.toUpperCase();
         }
 
@@ -1467,7 +1480,7 @@ public class TenantServiceImpl implements TenantService {
         String staged = preview && setting != null && setting.getTemplateDraft() != null
                 ? setting.getTemplateDraft().templateKey()
                 : null;
-        if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(staged)) {
+        if (TenantTemplateKeys.isValidFor(partner.getType(), staged)) {
             return staged.toUpperCase();
         }
         return resolveTemplateModel(partner, setting);
