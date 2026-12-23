@@ -55,6 +55,9 @@ public class PortalRegistrationController {
     /** 14 ký tự ngẫu nhiên: mật khẩu tạm không được đoán ra trong thời gian chờ người dùng đổi. */
     private static final int TEMP_PASSWORD_LENGTH = 14;
 
+    /** Token subject for a known email: the caller has not proved who they are, so no real id goes out. */
+    private static final int RETURNING_VISITOR = 0;
+
     @PostMapping("/registration")
     public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request,
                                                                 HttpServletRequest http) {
@@ -67,11 +70,19 @@ public class PortalRegistrationController {
             // thường ở DB → lưu lệch case sẽ khiến đăng nhập sau này không khớp.
             String email = request.email() != null ? request.email().trim().toLowerCase() : null;
 
+            // Whitelist: giá trị lạ từ client không được ghi thẳng vào cột lái menu/journey.
+            String productLine = "MOOVOS_FRANCHISE".equalsIgnoreCase(request.productLine())
+                    ? "MOOVOS_FRANCHISE"
+                    : "MOOVPARK_LICENSING";
+
             if (investmentRepository.existsByEmail(email)) {
+                // Download links last an hour. A visitor who comes back later gets new ones here,
+                // because they cannot register the same email twice.
                 return ResponseEntity.badRequest().body(new PartnerRegistrationResponse(
                         false,
                         "Email is already registered.",
-                        null
+                        null,
+                        issueDownloads(RETURNING_VISITOR, productLine, http)
                 ));
             }
 
@@ -79,10 +90,6 @@ public class PortalRegistrationController {
             String rawPassword = passwordGenerator.generate(TEMP_PASSWORD_LENGTH);
             String encodedPassword = passwordEncoder.encode(rawPassword);
 
-            // Whitelist: giá trị lạ từ client không được ghi thẳng vào cột lái menu/journey.
-            String productLine = "MOOVOS_FRANCHISE".equalsIgnoreCase(request.productLine())
-                    ? "MOOVOS_FRANCHISE"
-                    : "MOOVPARK_LICENSING";
             String premisesStatus = "HAS_SITE".equalsIgnoreCase(request.premisesStatus())
                     ? "HAS_SITE"
                     : "SEEKING_SITE".equalsIgnoreCase(request.premisesStatus()) ? "SEEKING_SITE" : null;
@@ -128,18 +135,11 @@ public class PortalRegistrationController {
             eventPublisher.publishEvent(new PortalNotificationEvent(
                     investment.getId(), PortalNotificationType.NEW_REGISTRATION));
 
-            List<PartnerRegistrationResponse.CatalogDownload> downloads = List.of();
-            try {
-                downloads = catalogs.issueDownloads(investment.getId(), productLine, http.getParameter("catalogLang"));
-            } catch (RuntimeException e) {
-                log.warn("Could not issue catalogue downloads for registration {}", investment.getId(), e);
-            }
-
             return ResponseEntity.ok(new PartnerRegistrationResponse(
                     true,
                     "Registration successful. Please check your email for login credentials.",
                     investment.getId(),
-                    downloads
+                    issueDownloads(investment.getId(), productLine, http)
             ));
 
         } catch (Exception ex) {
@@ -149,6 +149,17 @@ public class PortalRegistrationController {
                     "An error occurred during registration. Please try again later.",
                     null
             ));
+        }
+    }
+
+    /** A storage problem must not fail the registration itself. */
+    private List<PartnerRegistrationResponse.CatalogDownload> issueDownloads(Integer registrationId, String productLine,
+                                                                             HttpServletRequest http) {
+        try {
+            return catalogs.issueDownloads(registrationId, productLine, http.getParameter("catalogLang"));
+        } catch (RuntimeException e) {
+            log.warn("Could not issue catalogue downloads for registration {}", registrationId, e);
+            return List.of();
         }
     }
 
