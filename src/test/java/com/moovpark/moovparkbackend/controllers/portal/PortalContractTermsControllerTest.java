@@ -45,8 +45,18 @@ class PortalContractTermsControllerTest {
     }
 
     @Test
+    void aNewModelDropsTheUnsignedCopyBecauseTheFeeChanges() {
+        controller.update(new TermsRequest(null, null, "RESORT"), "vi");
+
+        assertEquals("RESORT", investor.getCenterModel());
+        assertNull(investor.getContractTerms());
+        verify(docusign).withdraw(investor);
+        verify(investments).save(investor);
+    }
+
+    @Test
     void aNewAddressDropsTheUnsignedCopy() {
-        controller.update(new TermsRequest(" New ", null), "vi");
+        controller.update(new TermsRequest(" New ", null, null), "vi");
 
         assertEquals("New", investor.getRegisteredAddress());
         assertNull(investor.getContractTerms());
@@ -55,7 +65,7 @@ class PortalContractTermsControllerTest {
 
     @Test
     void savingTheSameAddressKeepsTheCopyAlreadySent() {
-        controller.update(new TermsRequest("Old", null), "vi");
+        controller.update(new TermsRequest("Old", null, null), "vi");
 
         assertEquals("{}", investor.getContractTerms());
         verify(investments, never()).save(any());
@@ -65,7 +75,7 @@ class PortalContractTermsControllerTest {
     void anEnvelopeThatCannotBeWithdrawnKeepsTheOldAddress() {
         doThrow(new BusinessException("signed meanwhile")).when(docusign).withdraw(investor);
 
-        assertThrows(BusinessException.class, () -> controller.update(new TermsRequest("New", null), "vi"));
+        assertThrows(BusinessException.class, () -> controller.update(new TermsRequest("New", null, null), "vi"));
         assertEquals("Old", investor.getRegisteredAddress());
         assertEquals("{}", investor.getContractTerms());
     }
@@ -81,7 +91,7 @@ class PortalContractTermsControllerTest {
         investor.setDocusignEnvelopeId("env");
         investor.setDocusignInvestorSignedAt(LocalDateTime.now());
 
-        assertThrows(BusinessException.class, () -> controller.update(new TermsRequest("New", "New"), "vi"));
+        assertThrows(BusinessException.class, () -> controller.update(new TermsRequest("New", "New", null), "vi"));
         assertEquals("Old", investor.getRegisteredAddress());
         assertEquals("{}", investor.getContractTerms());
     }

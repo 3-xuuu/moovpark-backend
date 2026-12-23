@@ -90,6 +90,10 @@ public class Investment {
     @Column(name = "special_requirements", columnDefinition = "VARCHAR(500)")
     private String specialRequirements;
 
+    /** RESORT | STANDARD | FLAGSHIP — mô hình ghi vào hợp đồng, quyết định phí cấp phép. */
+    @Column(name = "center_model", length = 16)
+    private String centerModel;
+
     /* ====== WORKFLOW ====== */
     // WHY: String tráº¡ng thÃ¡i thay vÃ¬ enum Ä‘á»ƒ admin cÃ³ thá»ƒ thÃªm stage má»›i mÃ  khÃ´ng cáº§n migration
     @Column(length = 50, nullable = false)

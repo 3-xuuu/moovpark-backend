@@ -78,6 +78,51 @@ class ContractTermsServiceTest {
         assertThat(blocks.get(1).signature().y()).isLessThan(blocks.get(1).name().y());
     }
 
+    /** Bản 12/2026 chỉ được khác bản gốc đúng những chỗ liệt kê ở đây. */
+    @ParameterizedTest
+    @ValueSource(strings = {"vi", "en"})
+    void newLicensingWordingOnlyChangesTheApprovedPassages(String language) throws IOException {
+        String original = text(getClass().getResourceAsStream("/documents/licensing_agreement_" + language + ".pdf").readAllBytes()).replaceAll("\\s+", " ");
+        Map<String, String> amendments = language.equals("vi")
+                ? Map.of("trị giá $10.000 ngay", "trị giá {{licenseFee}} (mô hình {{modelName}}) ngay")
+                : Map.of("fee of $10.000 shall", "fee of {{licenseFee}} ({{modelName}} model) shall", "fee of $1.200 shall", "fee of $1,200 shall");
+        for (var amendment : amendments.entrySet()) {
+            assertThat(original).contains(amendment.getKey());
+            original = original.replace(amendment.getKey(), amendment.getValue());
+        }
+        for (var slot : SLOTS.entrySet()) original = original.replace(slot.getKey(), "{{" + slot.getValue() + "}}");
+        String template = new String(getClass().getResourceAsStream("/documents/licensing_agreement_2026_" + language + ".html").readAllBytes(), StandardCharsets.UTF_8)
+                .replaceAll("(?s)<!--.*?-->|<[^>]+>", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+
+        assertThat(letters(template)).isEqualTo(letters(original));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RESORT,vi,$5.000,Moov Island", "RESORT,en,'$5,000',Moov Island", "STANDARD,vi,$10.000,Moov Nest", "FLAGSHIP,en,'$10,000',Moov Planet"})
+    void licenceFeeFollowsTheModel(String model, String language, String fee, String name) throws IOException {
+        Investment i = complete("MOOVPARK_LICENSING");
+        i.setCenterModel(model);
+
+        assertThat(text(service.render(service.freeze(i, language))).replaceAll("\\s+", " ")).contains(fee, name);
+    }
+
+    @Test
+    void licensingCannotBeSignedWithoutAModel() {
+        Investment i = complete("MOOVPARK_LICENSING");
+        i.setCenterModel(null);
+
+        assertThat(service.readiness(i, "vi").missing()).containsExactly("centerModel");
+        assertThat(service.readiness(i, "vi").waitingForMoovPark()).isFalse();
+        assertThatThrownBy(() -> service.freeze(i, "vi")).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void contractFrozenOnTheOldTemplateKeepsItsWording() throws IOException {
+        var old = new ContractTermsService.Terms("licensing_agreement_vi", "vi", Map.of("licenseeName", "Công ty Cũ"));
+
+        assertThat(text(service.render(old)).replaceAll("\\s+", " ")).contains("Công ty Cũ", "$10.000").doesNotContain("mô hình Moov");
+    }
+
     @Test
     void missingInvestorValuesBlockSigning() {
         Investment i = complete("MOOVPARK_LICENSING");
@@ -205,7 +250,7 @@ class ContractTermsServiceTest {
 
     private static Investment complete(String productLine) {
         return Investment.builder().productLine(productLine).legalEntityName("Công ty Thử & Nghiệm").legalRepresentative("Nguyễn Văn Ánh")
-                .registeredAddress("9 Phố Trụ Sở").centerAddress("5 Phố Trung Tâm").build();
+                .registeredAddress("9 Phố Trụ Sở").centerAddress("5 Phố Trung Tâm").centerModel("STANDARD").build();
     }
 
     private static String text(byte[] pdf) throws IOException {
