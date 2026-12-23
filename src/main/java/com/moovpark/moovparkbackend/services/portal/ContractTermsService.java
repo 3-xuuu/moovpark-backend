@@ -45,6 +45,29 @@ public class ContractTermsService {
     @Value("${app.contract.licensor-address-en:}") private String licensorAddressEn;
     @Value("${app.contract.protected-radius-km:}") private String protectedRadiusKm;
 
+    /**
+     * Mô hình trung tâm và phí cấp phép 5 năm (USD) theo chính sách 15/12/2026. Đây là mức ưu đãi áp dụng
+     * đến hết năm 2030; sau đó mức thường là 7.500 / 15.000 / 20.000.
+     */
+    public enum CenterModel {
+        RESORT("Moov Island", "5.000"), STANDARD("Moov Nest", "10.000"), FLAGSHIP("Moov Planet", "10.000");
+
+        private final String displayName;
+        private final String fee;
+
+        CenterModel(String displayName, String fee) {
+            this.displayName = displayName;
+            this.fee = fee;
+        }
+
+        static CenterModel of(String code) {
+            for (CenterModel model : values()) {
+                if (model.name().equalsIgnoreCase(code)) return model;
+            }
+            return null;
+        }
+    }
+
     /** Nội dung một bản hợp đồng cụ thể: mẫu nào, ngôn ngữ nào, điền gì. */
     public record Terms(String template, String language, Map<String, String> values) {}
 
@@ -93,6 +116,8 @@ public class ContractTermsService {
                 case "representative" -> missing.add("legalRepresentative");
                 case "licenseeAddress" -> missing.add("registeredAddress");
                 case "centerAddress" -> missing.add("centerAddress");
+                case "modelName" -> missing.add("centerModel");
+                case "licenseFee" -> { /* đi cùng modelName */ }
                 default -> waiting = true;
             }
         }
@@ -183,9 +208,12 @@ public class ContractTermsService {
         if (!franchise) {
             values.put("centerAddress", centerAddress(i));
             values.put("radiusKm", text(protectedRadiusKm));
+            CenterModel model = CenterModel.of(i.getCenterModel());
+            values.put("modelName", model == null ? null : model.displayName);
+            values.put("licenseFee", model == null ? null : "$" + (vi ? model.fee : model.fee.replace('.', ',')));
         }
         String language = vi ? "vi" : "en";
-        return new Terms((franchise ? "franchise" : "licensing") + "_agreement_" + language, language, values);
+        return new Terms((franchise ? "franchise_agreement_" : "licensing_agreement_2026_") + language, language, values);
     }
 
     public static String centerAddress(Investment i) {
