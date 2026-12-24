@@ -45,12 +45,12 @@ class PortalRoiServiceTest {
         assertThat(result.assumptionsApproved()).isFalse();
         assertThat(result.metrics().get("totalCapex")).isEqualByComparingTo(new BigDecimal("128850"));
         assertThat(result.metrics().get("monthlyRevenue")).isEqualByComparingTo(new BigDecimal("46000"));
-        assertThat(result.metrics().get("monthlyOpex")).isEqualByComparingTo(new BigDecimal("20930"));
+        assertThat(result.metrics().get("monthlyOpex")).isEqualByComparingTo(new BigDecimal("21305"));
         assertThat(result.metrics().get("breakevenMonths")).isEqualByComparingTo(new BigDecimal("6"));
         assertThat(result.cumulativeCashFlow()).hasSize(61);
     }
 
-    /** Giá trị mặc định v2 (migration V220) phải ra đúng số của hồ sơ từng mô hình. */
+    /** Giá trị mặc định v2 (migration V220, bỏ phí phần mềm và phí thiết lập theo V223) phải ra đúng số của hồ sơ từng mô hình. */
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"STANDARD,15600,21,24", "FLAGSHIP,22422,13,14", "RESORT,10020,5,6"})
     void migratedDefaultsReproduceTheModelProfiles(String model, int revenue, int minMonths, int maxMonths) throws Exception {
@@ -61,7 +61,7 @@ class PortalRoiServiceTest {
         when(assumptions.findFirstByProductLineAndModelKeyAndCountryAndActiveTrueOrderByVersionDesc(
                 "MOOVPARK_LICENSING", model, "*")).thenReturn(Optional.of(PortalRoiAssumptionSet.builder()
                 .id(1L).productLine("MOOVPARK_LICENSING").modelKey(model).country("*").currency("USD").version(2)
-                .configJson(row.group(1)).build()));
+                .configJson(row.group(1).replace("\"saasFeeAnnual\":1200", "\"saasFeeAnnual\":0").replace("\"setupFee\":1200", "\"setupFee\":0")).build()));
 
         var metrics = service.calculate(Investment.builder().id(1).productLine("MOOVPARK_LICENSING").build(),
                 new PortalRoiService.CalculateRequest(model, "base", null,

@@ -9,7 +9,6 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
 import com.moovpark.moovparkbackend.models.enums.RoyaltyPeriodStatus;
 import com.moovpark.moovparkbackend.repositories.*;
-import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.royalty.impl.RoyaltyServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -79,7 +78,7 @@ class RoyaltyRefundNetTest {
         when(adjustments.findAllByPeriodIdOrderByCreatedAtDesc(any())).thenReturn(List.of());
         var calculator = new PlatformFeeCalculator(partners, mock(MoovPassKeyRepository.class),
                 mock(CenterKeyConfigRepository.class), invoiceRepo, ledgerRepo, rates);
-        royalty = new RoyaltyServiceImpl(rates, periods, adjustments, partners, mock(AffiliateService.class), calculator);
+        royalty = new RoyaltyServiceImpl(rates, periods, adjustments, partners, mock(com.moovpark.moovparkbackend.services.master.MasterFranchiseService.class), calculator);
     }
 
     @Test

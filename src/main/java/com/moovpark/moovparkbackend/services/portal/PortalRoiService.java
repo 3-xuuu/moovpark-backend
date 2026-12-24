@@ -142,7 +142,7 @@ public class PortalRoiService {
         BigDecimal totalRevenue = sum(passRevenue, fnbRevenue, classRev);
         BigDecimal fixedOpex = sum(area.multiply(rent, MC), area.multiply(cfg(c, "utilitiesPerSqm"), MC), payroll,
                 cfg(c, "saasFeeAnnual").divide(bd(12), MC)).multiply(f.opex(), MC);
-        BigDecimal variableOpex = sum(passRevenue.add(classRev).multiply(cfg(c, "royaltyRate"), MC),
+        BigDecimal variableOpex = sum(totalRevenue.multiply(cfg(c, "royaltyRate"), MC),
                 totalRevenue.multiply(cfg(c, "marketingRate"), MC), fnbRevenue.multiply(cfg(c, "cogsFnbRate"), MC));
         BigDecimal totalOpex = fixedOpex.add(variableOpex, MC);
         return result(a, outlook, in, totalCapex, totalRevenue, totalOpex);

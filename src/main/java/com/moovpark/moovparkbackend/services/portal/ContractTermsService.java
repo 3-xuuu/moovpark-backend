@@ -198,7 +198,8 @@ public class ContractTermsService {
         boolean franchise = "MOOVOS_FRANCHISE".equalsIgnoreCase(i.getProductLine());
 
         Map<String, String> values = new LinkedHashMap<>();
-        values.put("licensorAddress", text(vi ? licensorAddressVi : licensorAddressEn));
+        // Mẫu cấp phép tiếng Anh ghi sẵn địa chỉ pháp nhân Việt Nam nên không chờ cấu hình.
+        if (franchise || vi) values.put("licensorAddress", text(vi ? licensorAddressVi : licensorAddressEn));
         values.put("licenseeName", text(i.getLegalEntityName()));
         values.put("representative", text(i.getLegalRepresentative()));
         values.put("representativeTitle", vi ? "Đại diện pháp luật" : "Authorized Representative");
@@ -211,9 +212,19 @@ public class ContractTermsService {
             CenterModel model = CenterModel.of(i.getCenterModel());
             values.put("modelName", model == null ? null : model.displayName);
             values.put("licenseFee", model == null ? null : "$" + (vi ? model.fee : model.fee.replace('.', ',')));
+            values.put("taxCode", orDash(i.getTaxCode()));
+            values.put("licenseePhone", orDash(i.getPhone()));
+            values.put("licenseeEmail", orDash(i.getEmail()));
+            values.put("floorArea", orDash(i.getFloorArea()));
         }
         String language = vi ? "vi" : "en";
-        return new Terms((franchise ? "franchise_agreement_" : "licensing_agreement_2026_") + language, language, values);
+        return new Terms((franchise ? "franchise_agreement_" : "licensing_agreement_mpc_") + language, language, values);
+    }
+
+    /** Ô không bắt buộc để ký: chưa khai thì in gạch ngang, không chặn hợp đồng. */
+    private static String orDash(String value) {
+        String clean = text(value);
+        return clean == null ? "–" : clean;
     }
 
     public static String centerAddress(Investment i) {
