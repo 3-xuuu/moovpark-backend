@@ -85,26 +85,32 @@ class ContractSigningServiceTest {
     }
 
     private static ContractTermsService.Terms master(LocalDate termStart) {
+        return master(termStart, "vi");
+    }
+
+    private static ContractTermsService.Terms master(LocalDate termStart, String language) {
         MasterFranchise m = new MasterFranchise();
         m.setId(3L);
         m.setProvince("Đà Nẵng");
         m.setTermStart(termStart);
         m.setTermEnd(termStart.plusYears(1).minusDays(1));
         return AgreementTerms.master(m, new AgreementTerms.Party("Công ty Biển Xanh", "0400000000", "5 Bạch Đằng",
-                "Trần Thị Bình", "Giám đốc", "binh@example.com", "0900000000", "1111, ACB"), TODAY);
+                "Trần Thị Bình", "Giám đốc", "binh@example.com", "0900000000", "1111, ACB"), TODAY, language);
     }
 
     @Test
     void bothAgreementsRenderCompletelyWithOneSignatureBlockPerParty() throws IOException {
-        for (var terms : new ContractTermsService.Terms[]{AgreementTerms.affiliate(affiliate(), TODAY), master(TODAY)}) {
+        for (var terms : new ContractTermsService.Terms[]{AgreementTerms.affiliate(affiliate(), TODAY, "vi"), master(TODAY),
+                AgreementTerms.affiliate(affiliate(), TODAY, "en"), master(TODAY, "en")}) {
             byte[] pdf = contracts.render(terms);
-            assertEquals(2, contracts.signatureBlocks(pdf, "vi").size(), terms.template());
+            assertEquals(2, contracts.signatureBlocks(pdf, terms.language()).size(), terms.template());
             String text = text(pdf);
             assertFalse(text.contains("{{") || text.contains("[……"), terms.template());
             assertTrue(text.contains(terms.values().get("partyName")), terms.template());
             assertTrue(terms.values().values().stream().allMatch(v -> v != null), terms.template());
         }
         assertTrue(text(contracts.render(master(TODAY))).replaceAll("\\s+", " ").contains("10 (mười) ngày làm việc"));
+        assertTrue(text(contracts.render(master(TODAY, "en"))).replaceAll("\\s+", " ").contains("ten (10) working days"));
     }
 
     @Test
@@ -112,7 +118,7 @@ class ContractSigningServiceTest {
         AffiliateAccount account = affiliate();
         account.setBankAccountNo(" ");
 
-        var error = assertThrows(BusinessException.class, () -> AgreementTerms.affiliate(account, TODAY));
+        var error = assertThrows(BusinessException.class, () -> AgreementTerms.affiliate(account, TODAY, "vi"));
 
         assertTrue(error.getMessage().contains("bankAccountNo"));
     }
@@ -123,9 +129,9 @@ class ContractSigningServiceTest {
         when(docusign.recipientView(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn("https://sign.example");
         AffiliateAccount account = affiliate();
 
-        var first = service.send(ContractKind.AFFILIATE_CONTRACT, 5, AgreementTerms.affiliate(account, TODAY), signer,
+        var first = service.send(ContractKind.AFFILIATE_CONTRACT, 5, AgreementTerms.affiliate(account, TODAY, "vi"), signer,
                 Set.of(), "s", "https://back");
-        service.send(ContractKind.AFFILIATE_CONTRACT, 5, AgreementTerms.affiliate(account, TODAY.plusDays(1)), signer,
+        service.send(ContractKind.AFFILIATE_CONTRACT, 5, AgreementTerms.affiliate(account, TODAY.plusDays(1), "vi"), signer,
                 Set.of(), "s", "https://back");
 
         assertEquals("https://sign.example", first.signingUrl());
@@ -133,7 +139,7 @@ class ContractSigningServiceTest {
         verify(docusign, never()).voidOpenEnvelope(anyString());
 
         account.setBankAccountNo("999");
-        service.send(ContractKind.AFFILIATE_CONTRACT, 5, AgreementTerms.affiliate(account, TODAY), signer,
+        service.send(ContractKind.AFFILIATE_CONTRACT, 5, AgreementTerms.affiliate(account, TODAY, "vi"), signer,
                 Set.of(), "s", "https://back");
 
         verify(docusign).voidOpenEnvelope("env-1");

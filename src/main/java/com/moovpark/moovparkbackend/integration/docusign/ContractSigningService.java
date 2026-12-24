@@ -42,7 +42,7 @@ public class ContractSigningService {
     private final ObjectMapper objectMapper;
 
     public record View(Long subjectId, boolean configured, String status, LocalDateTime sentAt,
-                       LocalDateTime signerSignedAt, LocalDateTime completedAt, boolean hasDocument, String signingUrl) {}
+                       LocalDateTime signerSignedAt, LocalDateTime completedAt, boolean hasDocument, String signingUrl, String language) {}
 
     public record Signer(String name, String email) {}
 
@@ -218,9 +218,9 @@ public class ContractSigningService {
     private View view(ContractKind kind, long subjectId, ContractSigning s, String url) {
         boolean stored = (s != null && s.isCompleted()) || signedDocuments.exists(kind, subjectId);
         return s == null
-                ? new View(subjectId, docusign.isConfigured(), null, null, null, null, stored, url)
+                ? new View(subjectId, docusign.isConfigured(), null, null, null, null, stored, url, null)
                 : new View(subjectId, docusign.isConfigured(), s.getStatus(), s.getSentAt(), s.getSignerSignedAt(),
-                s.getCompletedAt(), stored, url);
+                s.getCompletedAt(), stored, url, read(s).language());
     }
 
     private static String clientUserId(ContractKind kind, long subjectId) {

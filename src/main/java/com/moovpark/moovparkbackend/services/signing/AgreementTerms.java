@@ -11,14 +11,17 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Điền dữ liệu vào hợp đồng Affiliate và thoả thuận Master (cả hai chỉ có bản tiếng Việt). */
+/** Điền dữ liệu vào hợp đồng Affiliate và thoả thuận Master theo ngôn ngữ người ký chọn (vi hoặc en). */
 public final class AgreementTerms {
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    private static final DateTimeFormatter ENGLISH_DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH);
 
     private AgreementTerms() {}
 
@@ -26,7 +29,8 @@ public final class AgreementTerms {
     public record Party(String name, String taxId, String address, String representative,
                         String representativeTitle, String email, String phone, String bankAccount) {}
 
-    public static ContractTermsService.Terms affiliate(AffiliateAccount a, LocalDate today) {
+    public static ContractTermsService.Terms affiliate(AffiliateAccount a, LocalDate today, String language) {
+        boolean en = "en".equalsIgnoreCase(language);
         boolean organization = a.getEntityKind() == AffiliateEntityKind.ORGANIZATION;
         String name = first(a.getLegalName(), organization ? null : a.getDisplayName());
         String id = organization ? first(a.getTaxId(), a.getBusinessRegNo()) : first(a.getIdNumber(), a.getTaxId());
@@ -45,9 +49,10 @@ public final class AgreementTerms {
                     "Complete your profile before signing: " + String.join(", ", missing));
         }
 
-        Map<String, String> v = head(a.getId() + "/" + today.getYear() + "/HĐAFF-MOOVOS", today);
+        Map<String, String> v = head(a.getId() + "/" + today.getYear() + "/HĐAFF-MOOVOS", today, en);
         v.put("partyName", name);
-        v.put("entityType", organization ? "Doanh nghiệp / Tổ chức" : "Cá nhân");
+        v.put("entityType", en ? (organization ? "Organization" : "Individual")
+                : (organization ? "Doanh nghiệp / Tổ chức" : "Cá nhân"));
         v.put("idNumber", id);
         v.put("address", address);
         v.put("representative", dash(representative));
@@ -58,11 +63,12 @@ public final class AgreementTerms {
         v.put("affiliateCode", dash(a.getCode()));
         v.put("signerName", organization ? representative : name);
         v.put("signerTitle", organization ? dash(a.getRepTitle()) : "–");
-        return new ContractTermsService.Terms("affiliate_contract_vi", "vi", v);
+        return terms("affiliate_contract_", en, v);
     }
 
-    public static ContractTermsService.Terms master(MasterFranchise m, Party p, LocalDate today) {
-        Map<String, String> v = head(m.getId() + "/" + m.getTermStart().getYear() + "/MF-MPC", today);
+    public static ContractTermsService.Terms master(MasterFranchise m, Party p, LocalDate today, String language) {
+        boolean en = "en".equalsIgnoreCase(language);
+        Map<String, String> v = head(m.getId() + "/" + m.getTermStart().getYear() + "/MF-MPC", today, en);
         v.put("partyName", first(p.name()));
         v.put("partyTaxId", first(p.taxId()));
         v.put("partyAddress", first(p.address()));
@@ -75,13 +81,19 @@ public final class AgreementTerms {
         v.put("termEnd", m.getTermEnd().format(DAY));
         v.put("signerName", first(p.representative()));
         v.put("signerTitle", dash(p.representativeTitle()));
-        return new ContractTermsService.Terms("master_agreement_vi", "vi", v);
+        return terms("master_agreement_", en, v);
     }
 
-    private static Map<String, String> head(String number, LocalDate today) {
+    private static ContractTermsService.Terms terms(String template, boolean en, Map<String, String> values) {
+        String language = en ? "en" : "vi";
+        return new ContractTermsService.Terms(template + language, language, values);
+    }
+
+    private static Map<String, String> head(String number, LocalDate today, boolean en) {
         Map<String, String> v = new LinkedHashMap<>();
         v.put("contractNo", number);
-        v.put("docDate", "ngày " + today.getDayOfMonth() + " tháng " + today.getMonthValue() + " năm " + today.getYear());
+        v.put("docDate", en ? today.format(ENGLISH_DATE)
+                : "ngày " + today.getDayOfMonth() + " tháng " + today.getMonthValue() + " năm " + today.getYear());
         return v;
     }
 
