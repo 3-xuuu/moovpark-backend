@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.services.master.MasterFranchiseService.View;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
@@ -53,7 +54,8 @@ public class AdminMasterFranchiseController {
                                    @NotBlank @Size(max = 100) String representative,
                                    @Size(max = 120) String representativeTitle,
                                    @NotBlank @Email @Size(max = 255) String email,
-                                   @Size(max = 30) String phone, @Size(max = 200) String bankAccount) {}
+                                   @Size(max = 30) String phone, @Size(max = 200) String bankAccount,
+                                   @Pattern(regexp = "vi|en") String language) {}
 
     @GetMapping
     public List<View> list() {
@@ -97,7 +99,7 @@ public class AdminMasterFranchiseController {
             throw new BusinessException("MASTER_ENDED", "This Master Franchise agreement has ended.");
         }
         var terms = AgreementTerms.master(master, new AgreementTerms.Party(r.name(), r.taxId(), r.address(),
-                r.representative(), r.representativeTitle(), r.email(), r.phone(), r.bankAccount()), today);
+                r.representative(), r.representativeTitle(), r.email(), r.phone(), r.bankAccount()), today, r.language());
         var signer = new ContractSigningService.Signer(terms.values().get("signerName"), r.email().trim());
         // Gia hạn (đổi ngày hết hạn) thì được ký bản mới.
         return signing.send(ContractKind.MASTER_AGREEMENT, id, terms, signer, Set.of("termEnd"),

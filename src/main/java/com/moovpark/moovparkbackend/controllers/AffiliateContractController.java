@@ -17,6 +17,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
@@ -41,9 +42,10 @@ public class AffiliateContractController {
     }
 
     @PostMapping("/sign")
-    public ContractSigningService.View sign(@AuthenticationPrincipal UserDetails principal) {
+    public ContractSigningService.View sign(@AuthenticationPrincipal UserDetails principal,
+                                            @RequestParam(defaultValue = "vi") String language) {
         AffiliateAccount account = self(principal);
-        var terms = AgreementTerms.affiliate(account, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));
+        var terms = AgreementTerms.affiliate(account, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), language);
         var signer = new ContractSigningService.Signer(terms.values().get("signerName"), account.getEmail());
         // Hợp đồng tự gia hạn từng 12 tháng: đã ký thì không gửi bản mới.
         return signing.send(ContractKind.AFFILIATE_CONTRACT, account.getId(), terms, signer, Set.of(),
