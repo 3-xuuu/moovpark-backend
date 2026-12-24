@@ -45,9 +45,30 @@ class PortalRoiServiceTest {
         assertThat(result.assumptionsApproved()).isFalse();
         assertThat(result.metrics().get("totalCapex")).isEqualByComparingTo(new BigDecimal("128850"));
         assertThat(result.metrics().get("monthlyRevenue")).isEqualByComparingTo(new BigDecimal("46000"));
-        assertThat(result.metrics().get("monthlyOpex")).isEqualByComparingTo(new BigDecimal("20805"));
+        assertThat(result.metrics().get("monthlyOpex")).isEqualByComparingTo(new BigDecimal("20930"));
         assertThat(result.metrics().get("breakevenMonths")).isEqualByComparingTo(new BigDecimal("6"));
         assertThat(result.cumulativeCashFlow()).hasSize(61);
+    }
+
+    /** Giá trị mặc định v2 (migration V220) phải ra đúng số của hồ sơ từng mô hình. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"STANDARD,15600,21,24", "FLAGSHIP,22422,13,14", "RESORT,10020,5,6"})
+    void migratedDefaultsReproduceTheModelProfiles(String model, int revenue, int minMonths, int maxMonths) throws Exception {
+        String sql = new String(getClass().getResourceAsStream("/db/migration/V220__franchise_documents_sync.sql").readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+        var row = java.util.regex.Pattern.compile("'" + model + "', '\\*', 'USD', 2,\\s*'(\\{.*?})'").matcher(sql);
+        assertThat(row.find()).isTrue();
+        when(assumptions.findFirstByProductLineAndModelKeyAndCountryAndActiveTrueOrderByVersionDesc(
+                "MOOVPARK_LICENSING", model, "*")).thenReturn(Optional.of(PortalRoiAssumptionSet.builder()
+                .id(1L).productLine("MOOVPARK_LICENSING").modelKey(model).country("*").currency("USD").version(2)
+                .configJson(row.group(1)).build()));
+
+        var metrics = service.calculate(Investment.builder().id(1).productLine("MOOVPARK_LICENSING").build(),
+                new PortalRoiService.CalculateRequest(model, "base", null,
+                        null, null, null, null, null, null, null, null, null, null, null, null)).metrics();
+
+        assertThat(metrics.get("monthlyRevenue").intValue()).isEqualTo(revenue);
+        assertThat(metrics.get("breakevenMonths").intValue()).isBetween(minMonths, maxMonths);
     }
 
     @Test

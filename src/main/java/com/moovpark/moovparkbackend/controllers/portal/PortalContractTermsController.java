@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -39,12 +40,13 @@ public class PortalContractTermsController {
     private final DocusignService docusign;
 
     public record TermsResponse(boolean ready, List<String> missing, boolean waitingForMoovPark, boolean signed,
-                                boolean needsCenterAddress, String registeredAddress, String centerAddress,
+                                boolean needsCenterAddress, String registeredAddress, String centerAddress, String centerModel,
                                 String version, boolean read) {}
 
     public record ReadRequest(@NotBlank @Size(max = 64) String version) {}
 
-    public record TermsRequest(@Size(max = 500) String registeredAddress, @Size(max = 500) String centerAddress) {}
+    public record TermsRequest(@Size(max = 500) String registeredAddress, @Size(max = 500) String centerAddress,
+                               @Pattern(regexp = "RESORT|STANDARD|FLAGSHIP") String centerModel) {}
 
     @GetMapping("/terms")
     public TermsResponse get(@RequestParam(defaultValue = "") String locale) {
@@ -67,10 +69,13 @@ public class PortalContractTermsController {
         if (signed(investor)) throw new BusinessException("The contract is already signed");
         String registered = trimmed(request.registeredAddress(), investor.getRegisteredAddress());
         String center = trimmed(request.centerAddress(), investor.getCenterAddress());
-        if (!Objects.equals(registered, investor.getRegisteredAddress()) || !Objects.equals(center, investor.getCenterAddress())) {
+        String model = request.centerModel() == null ? investor.getCenterModel() : request.centerModel();
+        if (!Objects.equals(registered, investor.getRegisteredAddress()) || !Objects.equals(center, investor.getCenterAddress())
+                || !Objects.equals(model, investor.getCenterModel())) {
             docusign.withdraw(investor);
             investor.setRegisteredAddress(registered);
             investor.setCenterAddress(center);
+            investor.setCenterModel(model);
             investor.setContractTerms(null);
             investments.save(investor);
         }
@@ -92,7 +97,7 @@ public class PortalContractTermsController {
         boolean franchise = "MOOVOS_FRANCHISE".equalsIgnoreCase(i.getProductLine());
         String version = terms.version(i, locale);
         return new TermsResponse(readiness.ready(), readiness.missing(), readiness.waitingForMoovPark(), signed(i),
-                !franchise, i.getRegisteredAddress(), ContractTermsService.centerAddress(i),
+                !franchise, i.getRegisteredAddress(), ContractTermsService.centerAddress(i), i.getCenterModel(),
                 version, version.equals(i.getContractReadVersion()));
     }
 
