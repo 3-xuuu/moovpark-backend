@@ -6,14 +6,12 @@ import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.AffiliateRule;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
-import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
 import com.moovpark.moovparkbackend.models.enums.AffiliateProductLine;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
-import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
@@ -26,7 +24,6 @@ import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedE
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
-import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -296,113 +293,6 @@ public class AffiliateServiceImpl implements AffiliateService {
         return s.length() > 255 ? s.substring(0, 255) : s;
     }
 
-    @Override
-    @Transactional
-    public void accrueRoyalty(RoyaltyPeriod period) {
-        if (period == null || period.getPartnerId() == null) return;
-
-        Optional<AffiliateReferral> maybeReferral = referralRepository.findByReferredTypeAndReferredRefId(
-                AffiliateReferredType.PARTNER, period.getPartnerId());
-        if (maybeReferral.isEmpty()) return;
-        AffiliateReferral referral = maybeReferral.get();
-
-        // WHY chon product line theo Partner.type thay vi luon dung MOOVOS_FRANCHISE?
-        // -> 2 dong san pham dung CHUNG co che royalty hang thang (cung bang
-        //    royalty_periods, cung markCollected) nhung GIA TRI HOP DONG khac han
-        //    nhau: MOOVPARK_LICENSING (COMPLEX, park vat ly nhieu khu) vs
-        //    MOOVOS_FRANCHISE (CENTER goi Hyper License, phan mem 1 center). Truoc
-        //    day accrueRoyalty luon tra rule MOOVOS_FRANCHISE cho CA HAI -> khong co
-        //    duong dat % rieng cho Licensing du gia tri hop dong chenh xa. Partner o
-        //    day CHAC CHAN la COMPLEX hoac CENTER Hyper (RoyaltyServiceImpl.
-        //    getOrRefreshDraft da guard chargesPlatformFee truoc khi period ton tai).
-        Partner partner = partnerRepository.findById(period.getPartnerId()).orElse(null);
-        if (partner == null) {
-            log.warn("Affiliate accrueRoyalty: partner not found partnerId={}, skip periodId={}",
-                    period.getPartnerId(), period.getId());
-            return;
-        }
-        AffiliateProductLine productLine = partner.getType() == PartnerType.COMPLEX
-                ? AffiliateProductLine.MOOVPARK_LICENSING
-                : AffiliateProductLine.MOOVOS_FRANCHISE;
-
-        LocalDateTime now = LocalDateTime.now();
-        Optional<AffiliateRule> maybeRule = ruleRepository.findActiveRule(productLine, now);
-        if (maybeRule.isEmpty()) {
-            log.warn("Affiliate accrueRoyalty: no active rule for {}, skip periodId={}", productLine, period.getId());
-            return;
-        }
-        AffiliateRule rule = maybeRule.get();
-
-        // Tran so ky tra (recurringMonths=NULL = tron doi hop dong, khong chan).
-        // WHY van dung sourceType=FRANCHISE_ROYALTY (khong tach theo productLine)?
-        // -> Day la PHAN LOAI NGUON PHAT SINH (tu royalty_periods, khac SAAS_INVOICE),
-        //    khong phai phan loai san pham — ca Licensing lan Franchise deu di qua
-        //    accrueRoyalty/markCollected. Tach rieng se phai doi enum DB da co du
-        //    lieu that (AffiliateCommissionSourceType), khong can thiet cho muc dich
-        //    dem tran recurringMonths (query nay da loc theo referralId, la 1 partner
-        //    duy nhat, tu nhien chi CUNG mot productLine roi).
-        if (rule.getRecurringMonths() != null) {
-            long paidSoFar = commissionRepository.countByReferralIdAndSourceType(
-                    referral.getId(), AffiliateCommissionSourceType.FRANCHISE_ROYALTY);
-            if (paidSoFar >= rule.getRecurringMonths()) {
-                log.info("Affiliate accrueRoyalty: recurringMonths cap reached ({}), skip referralId={} periodId={}",
-                        rule.getRecurringMonths(), referral.getId(), period.getId());
-                return;
-            }
-        }
-
-        AffiliateAccount affiliate = resolveEligibleAffiliate(referral, "accrueRoyalty:periodId=" + period.getId());
-        if (affiliate == null) return;
-        BigDecimal effectivePercent = resolveCommissionPercent(affiliate, rule);
-
-        // WHY base = period.feeAmount (khong phai gross cua trung tam)?
-        // -> Dung nguyen van spec: "doi tac nhan 10% CUA PHAN Moov Park nhan duoc",
-        //    khong phai 10% tren doanh thu goc cua trung tam. feeAmount DA la
-        //    (gross+adjustment) x feeRateSnapshot — phan MoovPark thuc su thu.
-        //
-        // WHY quy doi qua CurrencyResolver.majorToMinor o day?
-        // -> period.feeAmount luu DON VI CHINH (mirror phi nen tang/hoc phi/MoovPass:
-        //    S$3 -> luu 3), trong khi affiliate_commissions.commission_amount VA
-        //    accrueSaas (Luong 1) deu luu DON VI NHO NHAT (S$120 -> 12000 cents, mirror
-        //    plan_pricing/invoice_subscriptions). Khong quy doi -> hoa hong Luong 2 sai
-        //    100 lan cho SGD/MYR/THB/PHP (VND/IDR khong lo vi factor=1). Moi noi doc lai
-        //    commission_amount (FE dashboard KOL, /admin/system/affiliate,
-        //    AdminRevenueService.buildCommissions) deu gia dinh dung 1 quy uoc duy nhat.
-        long baseAmountMajor = period.getFeeAmount() != null ? period.getFeeAmount() : 0L;
-        if (baseAmountMajor <= 0) return;
-        long baseAmount = CurrencyResolver.majorToMinor(baseAmountMajor, period.getCurrency());
-
-        long commissionAmount = BigDecimal.valueOf(baseAmount)
-                .multiply(effectivePercent)
-                .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
-                .longValue();
-        if (commissionAmount <= 0) return;
-
-        AffiliateCommission commission = AffiliateCommission.builder()
-                .affiliateId(affiliate.getId())
-                .referralId(referral.getId())
-                .sourceType(AffiliateCommissionSourceType.FRANCHISE_ROYALTY)
-                .sourceRefId(period.getId())
-                .period(period.getPeriod())
-                .baseAmount(baseAmount)
-                .revenueSharePercent(period.getFeeRateSnapshot())
-                .commissionPercent(effectivePercent)
-                .commissionAmount(commissionAmount)
-                .currency(period.getCurrency())
-                .status(AffiliateCommissionStatus.HOLD)
-                .holdUntil(now)
-                .createdAt(now)
-                .build();
-        // Khong bat DataIntegrityViolationException — cung ly do accrueSaas: idempotency
-        // thuc su nam o RoyaltyServiceImpl.markCollected (check status CLOSED truoc khi
-        // chuyen COLLECTED), UNIQUE index chi la hang rao cuoi cho race cuc hiem.
-        commissionRepository.save(commission);
-        eventPublisher.publishEvent(new AffiliateCommissionAccruedEvent(commission.getId()));
-        log.info("Affiliate royalty commission accrued: affiliateId={} periodId={} period={} amount={} {} rate={}%",
-                affiliate.getId(), period.getId(), period.getPeriod(), commissionAmount, period.getCurrency(),
-                effectivePercent);
-    }
-
     /**
      * % hoa hồng thực áp cho 1 affiliate — ưu tiên mức đàm phán riêng trên account,
      * fallback rule chung theo dòng sản phẩm.
@@ -429,8 +319,8 @@ public class AffiliateServiceImpl implements AffiliateService {
     }
 
     /**
-     * Resolve + validate affiliate của 1 referral — dùng chung cho accrueSaas
-     * và accrueRoyalty: phải tồn tại, ACTIVE, và (nếu referrer là Partner) gói
+     * Resolve + validate affiliate của 1 referral — dùng cho accrueSaas:
+     * phải tồn tại, ACTIVE, và (nếu referrer là Partner) gói
      * đang hiệu lực phải cho phép feature AFFILIATE (chặn Trial farm mã).
      * Trả null (đã log lý do) nếu bất kỳ điều kiện nào không đạt.
      */

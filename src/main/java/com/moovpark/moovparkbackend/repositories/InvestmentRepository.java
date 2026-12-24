@@ -9,6 +9,21 @@ import java.util.Optional;
 @Repository
 public interface InvestmentRepository extends JpaRepository<Investment, Integer> {
 
+    /** Đã ký tay trên Portal mà chưa có bản PDF cho lần ký hoặc lần đối ứng mới nhất. */
+    @org.springframework.data.jpa.repository.Query("select i from Investment i, InvestmentDocumentAcceptance a "
+            + "where a.investmentId = i.id and upper(a.documentCode) = 'CONTRACT' and a.signatureImage is not null "
+            + "and a.acceptedAt is not null and i.contractTerms is not null and i.docusignCompletedAt is null "
+            + "and not exists (select 1 from SignedDocument d "
+            + "where d.kind = com.moovpark.moovparkbackend.models.ContractKind.INVESTOR_CONTRACT "
+            + "and d.subjectId = i.id and d.createdAt >= coalesce(i.countersignedAt, a.acceptedAt))")
+    java.util.List<Investment> findDrawnWithoutCopy();
+
+    /** Đã ký xong trên DocuSign mà chưa tải được bản PDF về. */
+    @org.springframework.data.jpa.repository.Query("select i from Investment i where i.docusignCompletedAt is not null "
+            + "and i.docusignEnvelopeId is not null "
+            + "and not exists (select 1 from SignedDocument d where d.envelopeId = i.docusignEnvelopeId)")
+    java.util.List<Investment> findSignedWithoutCopy();
+
     // Email da MA HOA (random IV) -> khong so sanh thang cot duoc. Giu NGUYEN ten
     // method cu (default method tu hash) de call site khong doi; dual-path
     // "hash = :h OR cot = :plain" cho row cu chua backfill (xem UserRepository).

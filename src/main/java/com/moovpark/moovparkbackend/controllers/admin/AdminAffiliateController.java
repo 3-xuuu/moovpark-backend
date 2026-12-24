@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.AffiliatePayout;
 import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.AffiliateRule;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AffiliateProductLine;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
@@ -64,6 +65,9 @@ import java.util.UUID;
 @Tag(name = "Admin · Affiliate", description = "Manage affiliate program (SYSTEM_ADMIN only)")
 public class AdminAffiliateController {
 
+    /** Ngưỡng chi trả tối thiểu mỗi kỳ theo hợp đồng Affiliate. */
+    static final long MIN_PAYOUT_VND = 500_000L;
+
     private static final int CODE_LENGTH = 8;
     private static final int MAX_CODE_RETRIES = 10;
     /** 14 ký tự ngẫu nhiên: mật khẩu tạm không được đoán ra trong thời gian chờ người dùng đổi. */
@@ -112,6 +116,11 @@ public class AdminAffiliateController {
     public ResponseEntity<AffiliateRuleView> createRule(
             @Valid @RequestBody CreateRuleRequest request,
             @AuthenticationPrincipal User user) {
+        // Hợp đồng Affiliate: chỉ trả 1 lần cho gói Moov OS của khách mới, không chia royalty (chốt 24/12/2026).
+        if (request.productLine() != AffiliateProductLine.SAAS_PROFESSIONAL) {
+            throw new BusinessException("AFFILIATE_ROYALTY_COMMISSION_CLOSED",
+                    "Affiliates are paid once on a new customer's Moov OS plan. Royalty commissions are no longer offered.");
+        }
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime validFrom = request.validFrom() != null ? request.validFrom() : now;
         if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
@@ -807,6 +816,12 @@ public class AdminAffiliateController {
             throw new BusinessException("The total available commission is " + total + " " + request.currency()
                     + " (≤ 0 due to clawback lines). Cannot create a payout — wait for new commissions to offset it "
                     + "or settle the clawback first.");
+        }
+
+        // Điều 4.2 hợp đồng Affiliate: dưới 500.000đ thì cộng dồn sang kỳ sau; chấm dứt hợp đồng thì quyết toán hết.
+        if (account.isActive() && "VND".equalsIgnoreCase(request.currency()) && total < MIN_PAYOUT_VND) {
+            throw new BusinessException("AFFILIATE_PAYOUT_BELOW_MINIMUM",
+                    "The total is below the 500,000 VND minimum payout. It carries over to the next period.");
         }
 
         // "Chưa cấu hình" KHÔNG đồng nghĩa với 0%. Trước đây null bị lặng lẽ coi

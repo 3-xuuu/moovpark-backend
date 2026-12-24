@@ -24,7 +24,7 @@ class RequestValidationTest {
     void negotiateEmptyBodyIs400() throws Exception {
         ContractNegotiationRequestRepository negotiationRepository = mock(ContractNegotiationRequestRepository.class);
         PortalContractController controller = new PortalContractController(
-                null, null, null, negotiationRepository, null, null, null, null, null, null);
+                null, null, null, negotiationRepository, null, null, null, null, null, null, null);
         MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
 
         mvc.perform(post("/api/portal/contract/negotiate")

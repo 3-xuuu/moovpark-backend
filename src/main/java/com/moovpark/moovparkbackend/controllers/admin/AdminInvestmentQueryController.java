@@ -61,6 +61,7 @@ public class AdminInvestmentQueryController {
     private final AffiliateReferralRepository affiliateReferralRepository;
     private final AffiliateAccountRepository affiliateAccountRepository;
     private final DocusignService docusignService;
+    private final com.moovpark.moovparkbackend.services.signing.SignedDocumentService signedDocuments;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
@@ -100,12 +101,29 @@ public class AdminInvestmentQueryController {
         return ResponseEntity.ok(docusignService.status(investment));
     }
 
+    /** Bản hợp đồng đã ký đang lưu trên hệ thống (ký tay trên Portal hoặc DocuSign). */
+    @GetMapping("/{id}/signed-contract")
+    public ResponseEntity<?> downloadSignedContract(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
+        return signedDocuments.latest(com.moovpark.moovparkbackend.models.ContractKind.INVESTOR_CONTRACT, id)
+                .<ResponseEntity<?>>map(pdf -> ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                        .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                                .filename("MoovPark_Signed_Contract_" + id + ".pdf").build().toString())
+                        .body(pdf))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
     @GetMapping("/{id}/docusign/download")
     public ResponseEntity<?> downloadDocusignContract(@PathVariable Integer id, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) return ResponseEntity.notFound().build();
         if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
-        byte[] pdf = docusignService.download(investment);
+        byte[] pdf = investment.getDocusignCompletedAt() != null && investment.getDocusignEnvelopeId() != null
+                ? signedDocuments.envelopeCopy(com.moovpark.moovparkbackend.models.ContractKind.INVESTOR_CONTRACT,
+                        id, investment.getDocusignEnvelopeId())
+                : docusignService.download(investment);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()

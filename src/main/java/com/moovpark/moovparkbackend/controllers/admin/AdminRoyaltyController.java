@@ -35,8 +35,7 @@ import java.util.Optional;
 /**
  * AdminRoyaltyController — đối soát % phí nền tảng + royalty theo tháng cho
  * SYSTEM_ADMIN. Đây là hạ tầng thu phí nhượng quyền ĐỘC LẬP với chương trình
- * affiliate — Luồng 2 (MoovOS Franchise) chỉ là 1 phép nhân cuối cùng khi 1
- * kỳ chuyển COLLECTED, xem AffiliateService.accrueRoyalty.
+ * affiliate: affiliate không hưởng royalty (chốt 24/12/2026).
  */
 @RestController
 @RequestMapping("/api/admin/royalty")

@@ -32,7 +32,6 @@ class RoyaltyCurrencyTest {
     private RoyaltyPeriodRepository periods;
     private RoyaltyAdjustmentRepository adjustments;
     private PartnerRepository partners;
-    private com.moovpark.moovparkbackend.services.affiliate.AffiliateService affiliates;
     private RoyaltyServiceImpl royalty;
     private SettlementServiceImpl settlements;
     private PlatformFeeRuleRepository rates;
@@ -44,9 +43,8 @@ class RoyaltyCurrencyTest {
         periods = mock(RoyaltyPeriodRepository.class);
         adjustments = mock(RoyaltyAdjustmentRepository.class);
         partners = mock(PartnerRepository.class);
-        affiliates = mock(com.moovpark.moovparkbackend.services.affiliate.AffiliateService.class);
         rates = mock(PlatformFeeRuleRepository.class);
-        royalty = new RoyaltyServiceImpl(rates, periods, adjustments, partners, affiliates, calculator);
+        royalty = new RoyaltyServiceImpl(rates, periods, adjustments, partners, mock(com.moovpark.moovparkbackend.services.master.MasterFranchiseService.class), calculator);
         var contexts = mock(CallerContextService.class);
         when(contexts.resolve(any())).thenReturn(new CallerContext(CallerContext.Persona.ROOT_OWNER,
                 1, 1, true, null, null, true, "HQ", "HQ", List.of(2), null, null, List.of()));
@@ -184,7 +182,7 @@ class RoyaltyCurrencyTest {
     }
 
     @Test
-    void collectionPreservesSnapshotAndAffiliateAccrual() {
+    void collectionPreservesSnapshot() {
         draft.setStatus(RoyaltyPeriodStatus.CLOSED); draft.setCurrency("USD"); draft.setGrossSnapshot(100L);
         draft.setFeeAmount(5L);
         var result = royalty.markCollected(7L, "proof");
@@ -193,7 +191,6 @@ class RoyaltyCurrencyTest {
         assertThat(result.getFeeAmount()).isEqualTo(5L);
         assertThat(result.getStatus()).isEqualTo(RoyaltyPeriodStatus.COLLECTED);
         assertThat(result.getProofUrl()).isEqualTo("proof");
-        verify(affiliates).accrueRoyalty(result);
         verifyNoInteractions(calculator);
     }
 

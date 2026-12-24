@@ -1,18 +1,11 @@
 package com.moovpark.moovparkbackend.models.enums;
 
 /**
- * Dòng sản phẩm affiliate — mỗi dòng có công thức + nhịp trả hoa hồng khác nhau.
+ * Dòng sản phẩm affiliate.
  *
- * SAAS_PROFESSIONAL  — hoa hồng % thẳng trên hoá đơn, trả 1 lần (khách mới).
- * MOOVOS_FRANCHISE   — CENTER gói Hyper License, hoa hồng % trên phần
- *                      revenue-share MoovPark thu từ royalty hàng tháng, trả
- *                      định kỳ.
- * MOOVPARK_LICENSING — COMPLEX (park vật lý nhiều khu), CÙNG cơ chế royalty
- *                      hàng tháng như trên nhưng giá trị hợp đồng khác hẳn
- *                      Franchise nên cần % + recurringMonths đàm phán riêng
- *                      (tách khỏi MOOVOS_FRANCHISE 2026-07-31, xem
- *                      AffiliateServiceImpl.accrueRoyalty — chọn rule theo
- *                      PartnerType.COMPLEX/CENTER của partner được referral).
+ * SAAS_PROFESSIONAL — hoa hồng % trên hoá đơn gói Moov OS đầu tiên của khách mới, trả 1 lần.
+ * MOOVOS_FRANCHISE, MOOVPARK_LICENSING — chia royalty hằng tháng, đã đóng 24/12/2026. Giữ giá trị enum
+ * để đọc được tỷ lệ cũ trong DB; không tạo tỷ lệ mới.
  */
 public enum AffiliateProductLine {
     SAAS_PROFESSIONAL,

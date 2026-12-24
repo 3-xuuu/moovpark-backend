@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.controllers.portal;
 
+import com.moovpark.moovparkbackend.models.ContractKind;
+import com.moovpark.moovparkbackend.services.signing.SignedDocumentService;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
 import com.moovpark.moovparkbackend.models.InvestmentJourney;
@@ -46,6 +48,7 @@ public class PortalContractController {
     private final ContractPdfService contractPdfService;
     private final ContractTermsService contractTerms;
     private final ClientIpResolver ipResolver;
+    private final SignedDocumentService signedDocuments;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -112,6 +115,8 @@ public class PortalContractController {
             journeyRepository.save(journey);
         }
 
+        // Đã đối ứng thì bản đủ hai chữ ký đã lưu là bản chính, ký lại không thay nó.
+        if (investor.getCountersignedAt() == null) signedDocuments.storeDrawn(investor, contractDoc, null);
         eventPublisher.publishEvent(new PortalNotificationEvent(investmentId, PortalNotificationType.CONTRACT_SIGNED));
 
         return ResponseEntity.ok(Map.of("success", true, "message", "Contract signed successfully"));
@@ -193,8 +198,11 @@ public class PortalContractController {
                 .findByInvestmentIdAndDocumentCodeIgnoreCase(investor.getId(), "CONTRACT")
                 .orElse(null);
 
-        byte[] pdf = contractPdfService.renderSignatureCertificate(investor, contractDoc, locale);
-        String fileName = "MoovPark_Signature_Certificate_" + investor.getId() + ".pdf";
+        // Có bản hợp đồng đã ký thì trả bản đó; hồ sơ ký trước khi có lưu trữ chỉ có chứng nhận chữ ký.
+        var signed = signedDocuments.latest(ContractKind.INVESTOR_CONTRACT, investor.getId());
+        byte[] pdf = signed.orElseGet(() -> contractPdfService.renderSignatureCertificate(investor, contractDoc, locale));
+        String fileName = (signed.isPresent() ? "MoovPark_Signed_Contract_" : "MoovPark_Signature_Certificate_")
+                + investor.getId() + ".pdf";
 
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)

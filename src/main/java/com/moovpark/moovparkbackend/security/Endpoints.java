@@ -252,7 +252,7 @@ public class Endpoints {
             // Global KB cho Moov AI (partner_id 0) — MoovPark soạn chính sách chuỗi.
             "/api/system/ai/**",
             // Hồ sơ nhượng quyền phát cho khách đã đăng ký ở franchise.moovpark.com.
-            "/api/admin/franchise-catalogs/**"
+            "/api/admin/franchise-catalogs/**", "/api/admin/master-franchise/**"
     };
 
     // CRM email nội bộ của Moov (MKT + sales bán cho trung tâm). Cổng URL chỉ chọn "người nội bộ Moov";
@@ -1009,6 +1009,8 @@ public class Endpoints {
             "/api/admin/affiliate/accounts/{id}/approve",
             "/api/admin/affiliate/accounts/{id}/balance",
             "/api/admin/affiliate/accounts/{id}/commissions",
+            "/api/admin/affiliate/accounts/{id}/contract",
+            "/api/admin/affiliate/accounts/{id}/contract/download",
             "/api/admin/affiliate/accounts/{id}/documents",
             "/api/admin/affiliate/accounts/{id}/kyc",
             "/api/admin/affiliate/accounts/{id}/referrals",
@@ -1044,6 +1046,7 @@ public class Endpoints {
             "/api/admin/investments/{id}/country",
             "/api/admin/investments/{id}/documents/{type}/versions",
             "/api/admin/investments/{id}/docusign/download",
+            "/api/admin/investments/{id}/signed-contract",
             "/api/admin/investments/{id}/docusign/status",
             "/api/admin/investments/{id}/finance-review",
             "/api/admin/investments/{id}/initialize-center",

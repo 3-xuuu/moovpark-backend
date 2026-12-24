@@ -15,9 +15,9 @@ import java.math.RoundingMode;
  * chuyển nguyên số gộp, không khấu trừ đồng nào. Gom lại một chỗ để quy tắc
  * thuế chỉ có duy nhất một nguồn.</p>
  *
- * <p><b>Căn cứ:</b> Điều 25 Thông tư 111/2013/TT-BTC — tổ chức chi trả thu nhập
+ * <p><b>Căn cứ:</b> khoản 2 Điều 50 Nghị định 253/2026/NĐ-CP (hiệu lực 01/07/2026, thay ngưỡng 2 triệu cũ) — tổ chức chi trả thu nhập
  * cho cá nhân KHÔNG ký hợp đồng lao động phải khấu trừ 10% trên thu nhập trước
- * khi trả, áp dụng cho mỗi lần chi trả <b>từ 2 triệu đồng trở lên</b>. Dưới mức
+ * khi trả, áp dụng cho mỗi lần chi trả <b>từ 5 triệu đồng trở lên</b>. Dưới mức
  * đó thì không khấu trừ.</p>
  *
  * <p><b>Ngoài phạm vi lớp này</b> (phải do người phụ trách đặt tay trên từng tài
@@ -42,7 +42,7 @@ public final class AffiliateWithholding {
      * cho người ở nước ngoài, thuộc nhóm phải đặt tỷ lệ tay (xem javadoc lớp),
      * nên áp ngưỡng nội địa vào đó là sai.</p>
      */
-    public static final long VND_WITHHOLDING_THRESHOLD = 2_000_000L;
+    public static final long VND_WITHHOLDING_THRESHOLD = 5_000_000L;
 
     /**
      * Tỷ lệ mặc định gợi ý khi mở tài khoản — người phụ trách sửa được theo hợp đồng.

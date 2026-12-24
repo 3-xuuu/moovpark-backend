@@ -106,6 +106,25 @@ class ContractTermsServiceTest {
         assertThat(text(service.render(service.freeze(i, language))).replaceAll("\\s+", " ")).contains(fee, name);
     }
 
+    /** Bản theo file 24/12: không thu riêng phí Moov OS, royalty 5% tổng doanh thu, toà án TP.HCM. */
+    @ParameterizedTest
+    @CsvSource({"vi,tổng doanh thu thực thu,Tòa án nhân dân", "en,total monthly collected revenue,People's Court"})
+    void licensingFollowsTheNewFile(String language, String royaltyBase, String court) throws IOException {
+        Investment i = complete("MOOVPARK_LICENSING");
+
+        String text = text(service.render(service.freeze(i, language))).replaceAll("\\s+", " ");
+
+        assertThat(text).contains(royaltyBase, court, "L&A").doesNotContain("1.200", "1,200", "VIAC", "Singapore Holding", "☐");
+    }
+
+    /** Mẫu tiếng Anh ghi sẵn địa chỉ pháp nhân Việt Nam: chưa cấu hình địa chỉ tiếng Anh vẫn ký được. */
+    @Test
+    void englishLicensingDoesNotWaitForTheEnglishLicensorAddress() {
+        ReflectionTestUtils.setField(service, "licensorAddressEn", "");
+
+        assertThat(service.readiness(complete("MOOVPARK_LICENSING"), "en").missing()).isEmpty();
+    }
+
     @Test
     void licensingCannotBeSignedWithoutAModel() {
         Investment i = complete("MOOVPARK_LICENSING");

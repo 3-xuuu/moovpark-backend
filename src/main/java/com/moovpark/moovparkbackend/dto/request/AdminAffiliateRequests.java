@@ -33,7 +33,7 @@ public class AdminAffiliateRequests {
             @DecimalMax(value = "100", message = "commissionPercent must be <= 100")
             BigDecimal commissionPercent,
 
-            /** NULL = trọn đời hợp đồng (chỉ có ý nghĩa với MOOVOS_FRANCHISE). */
+            /** Không dùng cho gói Moov OS (luôn trả 1 lần); chỉ còn trên tỷ lệ royalty cũ. */
             @Min(value = 0, message = "recurringMonths must be >= 0")
             Integer recurringMonths,
 

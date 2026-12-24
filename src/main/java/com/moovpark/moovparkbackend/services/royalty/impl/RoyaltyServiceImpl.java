@@ -11,7 +11,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlatformFeeRuleRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyAdjustmentRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository;
-import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.master.MasterFranchiseService;
 import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
 import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
 import com.moovpark.moovparkbackend.utils.AuditChangeContext;
@@ -46,13 +46,13 @@ public class RoyaltyServiceImpl implements RoyaltyService {
     private final RoyaltyPeriodRepository periodRepository;
     private final RoyaltyAdjustmentRepository adjustmentRepository;
     private final PartnerRepository partnerRepository;
-    private final AffiliateService affiliateService;
     // WHY inject duoc PlatformFeeCalculator o day nhung KHONG duoc inject nguoc
     // RoyaltyService/RoyaltyServiceImpl o PlatformFeeCalculator?
     // -> Chieu phu thuoc chi 1 ho: RoyaltyServiceImpl -> PlatformFeeCalculator.
     //    PlatformFeeCalculator KHONG con phu thuoc Spring nao ve lai RoyaltyService
     //    (da doi sang goi resolveFeeRatePercent qua STATIC method, khong qua DI) —
     //    xem comment field feeRuleRepository trong PlatformFeeCalculator.
+    private final MasterFranchiseService masterFranchiseService;
     private final PlatformFeeCalculator platformFeeCalculator;
 
     @Override
@@ -190,8 +190,7 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         }
         RoyaltyPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new ResourceNotFoundException("Royalty period not found: " + periodId));
-        // WHY check collectedAt as well as status: COLLECTED already triggered affiliate accrual
-        // (AffiliateService.accrueRoyalty); reopening would let the fee change under a paid commission.
+        // WHY check collectedAt as well as status: the money was received, so the fee must not change under it.
         if (period.getStatus() == RoyaltyPeriodStatus.COLLECTED || period.getCollectedAt() != null) {
             throw new BusinessException("ROYALTY_PERIOD_COLLECTED",
                     "A collected royalty period cannot be reopened; make the correction in a later period.");
@@ -257,9 +256,8 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         period.setProofUrl(proofUrl);
         periodRepository.save(period);
 
-        // Luồng 2 affiliate: CÙNG transaction — "chỉ COLLECTED mới sinh hoa hồng",
-        // không được để lệch pha giữa việc thu tiền và ghi nợ hoa hồng.
-        affiliateService.accrueRoyalty(period);
+        // Phần chia 20% của Master ghi cùng transaction với việc thu tiền.
+        masterFranchiseService.accrueRoyalty(period);
 
         log.info("Royalty period collected: id={}, partnerId={}, period={}", periodId, period.getPartnerId(), period.getPeriod());
         return period;

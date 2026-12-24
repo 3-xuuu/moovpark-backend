@@ -2,7 +2,6 @@ package com.moovpark.moovparkbackend.services.affiliate;
 
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
-import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 
@@ -57,21 +56,6 @@ public interface AffiliateService {
      * PHẢI gọi trong CÙNG transaction với việc đánh dấu invoice REFUNDED.
      */
     void reverseSaas(InvoiceSubscription invoice, String reason);
-
-    /**
-     * Ghi hoa hồng Luồng 2 (MoovOS Franchise/Scale-up) khi 1 kỳ royalty chuyển
-     * sang COLLECTED (đã thu tiền thật). Công thức: commission = period.feeAmount
-     * (phần MoovPark ĐÃ THU) × rule.commissionPercent — đúng spec "đối tác nhận
-     * 10% của phần Moov Park nhận được", KHÔNG phải % trên gross gốc của trung tâm.
-     *
-     * NO-OP nếu: không có referral cho partner đó, rule MOOVOS_FRANCHISE không
-     * hiệu lực, affiliate không ACTIVE/không đủ feature gate, hoặc đã đạt trần
-     * recurringMonths (nếu rule giới hạn số kỳ trả).
-     *
-     * PHẢI gọi trong CÙNG transaction với RoyaltyService.markCollected — cùng lý
-     * do accrueSaas: ghi thiếu 1 dòng tiền không tự sửa được.
-     */
-    void accrueRoyalty(RoyaltyPeriod period);
 
     /**
      * Thử áp {@code code} như MÃ GIẢM GIÁ của 1 affiliate lúc checkout (mua/nâng
