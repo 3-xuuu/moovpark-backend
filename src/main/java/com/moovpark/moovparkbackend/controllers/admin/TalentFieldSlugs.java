@@ -12,7 +12,7 @@ final class TalentFieldSlugs {
     static boolean reserved(String slug) {
         return Stream.of(JobLevel.values(), EmploymentType.values(), WorkMode.values())
                 .flatMap(Stream::of).anyMatch(o -> ((TalentFilterOption) o).slug().equals(slug))
-                || java.util.Arrays.stream(SalaryBucket.values()).anyMatch(b -> b.code().equals(slug))
+                || SalaryBucket.all().stream().anyMatch(b -> b.code().equals(slug))
                 || "part-time".equals(slug) || "full-time".equals(slug);
     }
 }

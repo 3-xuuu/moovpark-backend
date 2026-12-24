@@ -302,12 +302,12 @@ public class TalentJobSearchService {
 
     private Map<String, Long> salaryCounts(Normalized n, Set<Integer> roots, LocalDateTime now) {
         Where w = where(n, Group.SALARY, roots, now);
-        String select = Arrays.stream(SalaryBucket.values())
+        String select = SalaryBucket.all().stream()
                 .map(b -> "count(*) FILTER (WHERE " + b.sql() + ") AS \"" + b.code() + "\"")
                 .collect(Collectors.joining(", "));
         Map<String, Long> out = new LinkedHashMap<>();
         jdbc.query("SELECT " + select + " FROM job_posts jp WHERE " + w.sql, w.params, rs -> {
-            for (SalaryBucket b : SalaryBucket.values()) out.put(b.code(), rs.getLong(b.code()));
+            for (SalaryBucket b : SalaryBucket.all()) out.put(b.code(), rs.getLong(b.code()));
         });
         return out;
     }

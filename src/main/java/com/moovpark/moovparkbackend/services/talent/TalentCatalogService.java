@@ -28,7 +28,8 @@ public class TalentCatalogService {
 
     public record FieldOption(String code, String slug, String groupCode, String name) {}
 
-    public record SalaryBucketOption(String code, String slug, String unit, String name) {}
+    /** {@code country}/{@code currency} là null với nhóm "Thỏa thuận" (dùng cho mọi nước). */
+    public record SalaryBucketOption(String code, String slug, String unit, String name, String country, String currency) {}
 
     public record Catalog(
             List<FieldOption> fields,
@@ -52,8 +53,8 @@ public class TalentCatalogService {
                 fields(lang),
                 options(JobLevel.values(), lang),
                 Arrays.stream(EmploymentType.values()).map(t -> new TypeOption(t.name(), t.slug(), t.label(lang), aliasesOf(t))).toList(),
-                Arrays.stream(SalaryBucket.values())
-                        .map(b -> new SalaryBucketOption(b.code(), b.code(), b.unit().name(), b.label(lang))).toList(),
+                SalaryBucket.all().stream()
+                        .map(b -> new SalaryBucketOption(b.code(), b.code(), b.unit().name(), b.label(lang), b.country(), b.currency())).toList(),
                 options(ExperienceReq.values(), lang),
                 options(EducationReq.values(), lang),
                 options(WorkMode.values(), lang),

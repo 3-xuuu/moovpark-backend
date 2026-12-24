@@ -144,6 +144,21 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
     }
 
     @Test
+    @DisplayName("Mỗi loại tiền một bộ mốc: tin SGD chỉ vào nhóm SGD, không quy đổi sang nhóm VND")
+    void salaryBucketsPerCurrency() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        String tag = "zc" + uid().replace("-", "");
+        post(root, c, tag + "a", j -> { j.setCountry("SG"); j.setSalaryCurrency("sgd"); j.setSalaryMin(3_200); j.setSalaryMax(3_800); });
+        post(root, c, tag + "b", j -> {}); // VND
+
+        assertThat(search.search(q(tag, b -> b.salary("sg-m-3000-4000"))).total()).isEqualTo(1);
+        assertThat(search.search(q(tag, b -> b.salary("m-0-5"))).total()).isZero();
+        var facets = search.search(q(tag, b -> b)).facets().get("salary");
+        assertThat(facets).containsEntry("sg-m-3000-4000", 1L).containsEntry("sg-m-0-3000", 0L).containsEntry("m-5-10", 1L);
+    }
+
+    @Test
     @DisplayName("Tin hết hạn / chưa duyệt bị ẩn; sắp xếp lương cao và phân trang")
     void hiddenAndSort() {
         Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
@@ -178,7 +193,9 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
 
         var cat = catalog.catalog("vi", null);
         assertThat(cat.fields()).extracting(f -> f.slug()).contains("math", "english", "ielts");
-        assertThat(cat.salaryBuckets()).hasSize(11);
+        assertThat(cat.salaryBuckets()).extracting(b -> b.code())
+                .contains("m-0-5", "m-5-10", "m-30", "h-0-100", "h-100-200", "h-300", "sg-m-3000-4000", "sg-h-80", "negotiable");
+        assertThat(cat.salaryBuckets()).extracting(b -> b.name()).contains("5–10 triệu VND", "3.000–4.000 SGD", "Trên 80 SGD/giờ");
         assertThat(cat.types()).extracting(t -> t.slug()).contains("part-time", "home-tutor");
         assertThat(cat.levels()).extracting(l -> l.slug()).contains("teacher");
         assertThat(cat.wards()).isNull();
@@ -232,7 +249,7 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.facets.province.HN").value(1));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/catalog").param("lang", "vi"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.salaryBuckets.length()").value(11));
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.salaryBuckets.length()").value(20));
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/jobs/slugs"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/public/talent/jobs/" + jp.getId()))
