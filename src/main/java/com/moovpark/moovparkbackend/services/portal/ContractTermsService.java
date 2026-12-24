@@ -163,12 +163,52 @@ public class ContractTermsService {
     }
 
     public byte[] render(Terms terms) {
+        return toPdf(terms, body(terms));
+    }
+
+    /** Chữ ký của một bên trong bản ký tay; trường null thì dòng tương ứng để trống. */
+    public record Mark(String imageUri, String signedOn, String name, String title) {}
+
+    /** Bản đã ký tay trên Portal: điền chữ ký vào đúng dòng, {@code note} ghi vết ký ở cuối văn bản. */
+    public byte[] renderSigned(Terms terms, Mark licensor, Mark licensee, String note) {
+        String body = body(terms);
+        body = fill(body, "Chữ ký|Signature", image(licensor), image(licensee));
+        body = fill(body, "Ngày ký|Date", escaped(licensor.signedOn()), escaped(licensee.signedOn()));
+        // Tên và chức vụ của MoovPark đã in sẵn trong mẫu, chỉ còn dòng của khách để trống.
+        body = fill(body, "Họ và tên|Name", escaped(licensee.name()));
+        body = fill(body, "Chức vụ|Title", escaped(licensee.title()));
+        return toPdf(terms, body + "<p>" + PdfRenderSupport.esc(note) + "</p>");
+    }
+
+    private String body(Terms terms) {
         Matcher slots = SLOT.matcher(template(terms.template()));
-        String body = slots.replaceAll(m -> {
+        return slots.replaceAll(m -> {
             String value = terms.values().get(m.group(1));
             return Matcher.quoteReplacement(PdfRenderSupport.esc(value == null ? BLANK : value));
         });
+    }
+
+    private byte[] toPdf(Terms terms, String body) {
         return pdf.toPdf(PAGE.formatted(terms.language(), body), "contract", null);
+    }
+
+    /** Lần lượt thay phần gạch trống sau nhãn; giá trị null thì giữ nguyên. */
+    private static String fill(String body, String labels, String... values) {
+        int[] next = {0};
+        return Pattern.compile("((?:" + labels + "):(?:</b>)?) _{5,}").matcher(body).replaceAll(m -> {
+            String value = next[0] < values.length ? values[next[0]] : null;
+            next[0]++;
+            return Matcher.quoteReplacement(value == null ? m.group() : m.group(1) + " " + value);
+        });
+    }
+
+    private static String image(Mark mark) {
+        return mark.imageUri() == null ? null
+                : "<img src=\"" + mark.imageUri() + "\" style=\"height: 44pt; vertical-align: middle;\"/>";
+    }
+
+    private static String escaped(String value) {
+        return value == null ? null : PdfRenderSupport.esc(value);
     }
 
     /** Vị trí ký: phần tử 0 là MoovPark, phần tử 1 là nhà đầu tư, đúng thứ tự trong hợp đồng. */
@@ -314,6 +354,9 @@ public class ContractTermsService {
             .signatures { page-break-inside: avoid; margin-top: 12pt; }
             .party { margin-top: 16pt; }
             .sig { margin: 0 0 9pt; }
+            table { width: 100%%; border-collapse: collapse; margin: 4pt 0 8pt; }
+            th, td { border: 0.5pt solid #999; padding: 3pt 5pt; vertical-align: top; text-align: left; }
+            tr { page-break-inside: avoid; }
             </style></head><body>%s</body></html>
             """;
 }

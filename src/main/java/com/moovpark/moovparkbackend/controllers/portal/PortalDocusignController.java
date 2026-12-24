@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.controllers.portal;
 
+import com.moovpark.moovparkbackend.integration.docusign.ContractSigningService;
+import com.moovpark.moovparkbackend.models.ContractKind;
+import com.moovpark.moovparkbackend.services.signing.SignedDocumentService;
 import com.moovpark.moovparkbackend.integration.docusign.DocusignService;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
@@ -13,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class PortalDocusignController {
     private final DocusignService service;
+    private final ContractSigningService signing;
+    private final SignedDocumentService signedDocuments;
     private final InvestmentRepository investments;
 
     @GetMapping("/status") public DocusignService.Status status() { return service.status(current()); }
@@ -25,18 +30,24 @@ public class PortalDocusignController {
     public ResponseEntity<byte[]> download() {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("MoovPark_DocuSign_Agreement.pdf").build().toString())
-                .body(service.download(current()));
+                .body(signedCopy(current()));
     }
 
     @PostMapping("/webhook")
     public ResponseEntity<Void> webhook(@RequestBody String rawBody,
                                         @RequestHeader(value = "X-DocuSign-Signature-1", required = false) String signature) {
         try {
-            service.webhook(rawBody, signature);
+            service.webhook(rawBody, signature).ifPresent(signing::applyEvent);
             return ResponseEntity.ok().build();
         } catch (SecurityException rejected) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
+    }
+
+    /** Đã ký xong thì trả bản lưu trên hệ thống; chưa thì bản đang ký bên DocuSign. */
+    private byte[] signedCopy(Investment i) {
+        if (i.getDocusignCompletedAt() == null || i.getDocusignEnvelopeId() == null) return service.download(i);
+        return signedDocuments.envelopeCopy(ContractKind.INVESTOR_CONTRACT, i.getId(), i.getDocusignEnvelopeId());
     }
 
     private Investment current() {

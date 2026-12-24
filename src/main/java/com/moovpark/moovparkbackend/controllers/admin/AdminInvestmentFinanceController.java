@@ -1,5 +1,9 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
+import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRepository;
+import com.moovpark.moovparkbackend.services.signing.SignedDocumentService;
+import java.io.IOException;
+import java.util.Base64;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentPayment;
 import com.moovpark.moovparkbackend.models.PhysicalContractUpload;
@@ -42,6 +46,8 @@ public class AdminInvestmentFinanceController {
     private final InvestmentPaymentRepository paymentRepository;
     private final PhysicalContractUploadRepository physicalUploadRepository;
     private final FileService fileService;
+    private final InvestmentDocumentAcceptanceRepository acceptances;
+    private final SignedDocumentService signedDocuments;
     private final ApplicationEventPublisher eventPublisher;
     private final InvestmentAccessGuard accessGuard;
 
@@ -106,6 +112,7 @@ public class AdminInvestmentFinanceController {
                 ? request.sealUrl() : defaultSealUrl;
 
         applyCountersign(investment, user, sealUrl);
+        storeCountersigned(investment, null);
         return ResponseEntity.ok(Map.of("success", true));
     }
 
@@ -128,7 +135,24 @@ public class AdminInvestmentFinanceController {
 
         String sealUrl = fileService.saveFile(file, "investor/seals");
         applyCountersign(investment, user, sealUrl);
+        storeCountersigned(investment, imageUri(file));
         return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    /** Ký tay trên Portal: dựng lại bản đã ký có xác nhận của MoovPark. Hợp đồng DocuSign tự có bản của nó. */
+    private void storeCountersigned(Investment investment, String sealUri) {
+        acceptances.findByInvestmentIdAndDocumentCodeIgnoreCase(investment.getId(), "CONTRACT")
+                .ifPresent(signature -> signedDocuments.storeDrawn(investment, signature, sealUri));
+    }
+
+    private static String imageUri(MultipartFile file) {
+        try {
+            String type = file.getContentType();
+            if (!"image/png".equals(type) && !"image/jpeg".equals(type)) return null;
+            return "data:" + type + ";base64," + Base64.getEncoder().encodeToString(file.getBytes());
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private void applyCountersign(Investment investment, User user, String sealUrl) {

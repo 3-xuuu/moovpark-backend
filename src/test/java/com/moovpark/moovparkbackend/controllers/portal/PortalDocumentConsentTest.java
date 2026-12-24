@@ -91,7 +91,8 @@ class PortalDocumentConsentTest {
         var contract = document("CONTRACT");
         when(acceptances.findByInvestmentIdAndDocumentCodeIgnoreCase(7, "CONTRACT")).thenReturn(Optional.of(contract));
         var signing = new PortalContractController(investments, acceptances, mock(InvestmentJourneyRepository.class), null, null,
-                null, mock(ApplicationEventPublisher.class), null, mock(ContractTermsService.class), new ClientIpResolver("127.0.0.0/8", ""));
+                null, mock(ApplicationEventPublisher.class), null, mock(ContractTermsService.class), new ClientIpResolver("127.0.0.0/8", ""),
+                mock(com.moovpark.moovparkbackend.services.signing.SignedDocumentService.class));
 
         signing.signContract(Map.of("signature", "data:image/png;base64,AA=="), http("8.8.8.8, 203.0.113.20", "x".repeat(600)));
 

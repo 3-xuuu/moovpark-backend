@@ -743,6 +743,7 @@ app:
     oauth-host: ${DOCUSIGN_OAUTH_HOST:account-d.docusign.com}
     api-base-url: ${DOCUSIGN_API_BASE_URL:https://demo.docusign.net/restapi}
     portal-return-url: ${DOCUSIGN_PORTAL_RETURN_URL:https://portal.moovpark.com/dashboard?docusign=return}
+    affiliate-return-url: ${DOCUSIGN_AFFILIATE_RETURN_URL:https://moovpark.com/affiliate?docusign=return}
     webhook-url: ${DOCUSIGN_WEBHOOK_URL:}
     webhook-hmac-secret: ${DOCUSIGN_WEBHOOK_HMAC_SECRET:}
     moovpark-signer-name: ${DOCUSIGN_MOOVPARK_SIGNER_NAME:}

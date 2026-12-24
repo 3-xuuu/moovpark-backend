@@ -147,6 +147,21 @@ class DocusignServiceTest {
     }
 
     @Test
+    void anEnvelopeFromAnotherDocuSignAccountCountsAsVoided() throws Exception {
+        DocusignService service = configured(new DocusignService(mock(InvestmentRepository.class), null, null, null, new ObjectMapper(), null));
+        MockRestServiceServer docusign = fake(service);
+        docusign.expect(requestTo(containsString("/oauth/token"))).andRespond(withSuccess("{\"access_token\":\"t\"}", MediaType.APPLICATION_JSON));
+        docusign.expect(requestTo(endsWith("/envelopes/demo"))).andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                .withBadRequest().body("{\"errorCode\":\"ENVELOPE_DOES_NOT_EXIST\"}").contentType(MediaType.APPLICATION_JSON));
+        Investment investment = Investment.builder().id(7).docusignEnvelopeId("demo").docusignStatus("sent").build();
+
+        service.withdraw(investment);
+
+        docusign.verify();
+        assertEquals(null, investment.getDocusignEnvelopeId());
+    }
+
+    @Test
     void downloadMapsUpstreamFailureToBadGatewayNotInternalError() throws Exception {
         DocusignService service = new DocusignService(null, null, null, null, null, null);
         configured(service);

@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 import javax.crypto.Mac;
@@ -125,18 +126,44 @@ public class DocusignService {
     public byte[] download(Investment i) {
         requireConfigured();
         if (i.getDocusignEnvelopeId() == null) throw new IllegalStateException("DocuSign envelope has not been created");
+        return combinedPdf(i.getDocusignEnvelopeId());
+    }
+
+    public byte[] combinedPdf(String envelopeId) {
+        requireConfigured();
         try {
-            return http.get().uri(api("/envelopes/" + i.getDocusignEnvelopeId() + "/documents/combined"))
+            return http.get().uri(api("/envelopes/" + envelopeId + "/documents/combined"))
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()).retrieve().body(byte[].class);
         } catch (RuntimeException e) {
             // DocuSign từ chối hoặc không phản hồi: lỗi của dịch vụ ngoài, không phải lỗi nội bộ → 502, không phải 500.
-            log.warn("Could not download DocuSign envelope {}: {}", i.getDocusignEnvelopeId(), e.getMessage());
+            log.warn("Could not download DocuSign envelope {}: {}", envelopeId, e.getMessage());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "DocuSign document is not available");
         }
     }
 
+    public boolean isConfigured() {
+        return configured();
+    }
+
+    /** Gửi lại thư mời ký cho người đang tới lượt. */
+    public void resend(String envelopeId) {
+        requireConfigured();
+        http.put().uri(api("/envelopes/" + envelopeId + "?resend_envelope=true")).contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()).body(Map.of())
+                .retrieve().toBodilessEntity();
+    }
+
+    /** Huỷ một phong bì chưa ký xong; lỗi từ DocuSign được ném cho người gọi. */
+    public void voidOpenEnvelope(String envelopeId) {
+        requireConfigured();
+        requestVoid(envelopeId, accessToken());
+    }
+
+    /** Sự kiện của một phong bì không thuộc hợp đồng nhà đầu tư (Affiliate, Master). */
+    public record ForeignEvent(String envelopeId, String status) {}
+
     @Transactional
-    public void webhook(String rawBody, String signature) {
+    public Optional<ForeignEvent> webhook(String rawBody, String signature) {
         if (!verifyHmac(rawBody, signature)) throw new SecurityException("Invalid DocuSign webhook signature");
         JsonNode root;
         try { root = objectMapper.readTree(rawBody); } catch (Exception e) { throw new IllegalArgumentException("Invalid DocuSign webhook JSON", e); }
@@ -145,10 +172,12 @@ public class DocusignService {
         String status = text(root, "/data/envelopeSummary/status", event.replace("envelope-", ""));
         if (envelopeId == null) throw new IllegalArgumentException("DocuSign envelopeId missing");
         Investment i = investmentRepository.findByDocusignEnvelopeId(envelopeId).orElse(null);
-        if (i == null) { log.warn("Ignoring DocuSign event for unknown envelope {}", envelopeId); return; }
+        boolean completed = "completed".equalsIgnoreCase(status) || "envelope-completed".equalsIgnoreCase(event);
+        if (i == null) return Optional.of(new ForeignEvent(envelopeId, completed ? "completed" : status));
         applyStatus(i, status);
-        if ("completed".equalsIgnoreCase(status) || "envelope-completed".equalsIgnoreCase(event)) complete(i);
+        if (completed) complete(i);
         investmentRepository.save(i);
+        return Optional.empty();
     }
 
     /** Phong bì bị từ chối hoặc huỷ: chữ ký và nội dung đã chốt của nó hết hiệu lực. */
@@ -200,9 +229,7 @@ public class DocusignService {
         // same signing person. In that case the embedded investor session can expose
         // both SignHere tabs and let the investor sign the Licensor block as well.
         // Two-party execution must always use two distinct recipient identities.
-        if (i.getEmail().trim().equalsIgnoreCase(moovparkSignerEmail.trim())) {
-            throw new IllegalStateException("Investor and MoovPark signer must use different email addresses");
-        }
+        requireSeparateMailbox(i.getEmail());
 
         byte[] pdf = contractTerms.render(terms);
         List<ContractTermsService.SignatureBlock> blocks = contractTerms.signatureBlocks(pdf, terms.language());
@@ -210,12 +237,38 @@ public class DocusignService {
         String investorName = firstNonBlank(i.getLegalRepresentative(), i.getFullName());
         Map<String, Object> investor = signer("1", "1", investorName, i.getEmail(),
                 "investment-" + i.getId(), blocks.get(1), terms.values().get("representativeTitle"));
-        Map<String, Object> moovpark = signer("2", "2", moovparkSignerName, moovparkSignerEmail,
-                null, blocks.get(0), null);
+        return postEnvelope(pdf, "MoovPark agreement for signature", investor, moovparkSigner(blocks.get(0)), token);
+    }
+
+    /**
+     * Gửi một phong bì hai bên ký cho hợp đồng ngoài Portal nhà đầu tư.
+     *
+     * @param clientUserId khác null thì ký ngay trên web; null thì DocuSign gửi email mời ký.
+     */
+    public String sendEnvelope(byte[] pdf, List<ContractTermsService.SignatureBlock> blocks, String subject,
+                        String name, String email, String clientUserId) {
+        requireConfigured();
+        requireSeparateMailbox(email);
+        Map<String, Object> counterparty = signer("1", "1", name, email, clientUserId, blocks.get(1), null);
+        return postEnvelope(pdf, subject, counterparty, moovparkSigner(blocks.get(0)), accessToken());
+    }
+
+    private Map<String, Object> moovparkSigner(ContractTermsService.SignatureBlock block) {
+        return signer("2", "2", moovparkSignerName, moovparkSignerEmail, null, block, null);
+    }
+
+    private void requireSeparateMailbox(String email) {
+        if (email.trim().equalsIgnoreCase(moovparkSignerEmail.trim())) {
+            throw new IllegalStateException("Investor and MoovPark signer must use different email addresses");
+        }
+    }
+
+    private String postEnvelope(byte[] pdf, String subject, Map<String, Object> first, Map<String, Object> moovpark,
+                                String token) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("emailSubject", "MoovPark agreement for signature");
+        body.put("emailSubject", subject);
         body.put("documents", List.of(Map.of("documentBase64", Base64.getEncoder().encodeToString(pdf), "name", "MoovPark Agreement", "fileExtension", "pdf", "documentId", "1")));
-        body.put("recipients", Map.of("signers", List.of(investor, moovpark)));
+        body.put("recipients", Map.of("signers", List.of(first, moovpark)));
         body.put("status", "sent");
         if (!webhookUrl.isBlank()) body.put("eventNotification", Map.of(
                 "url", webhookUrl,
@@ -280,28 +333,52 @@ public class DocusignService {
     }
 
     private void syncEnvelope(Investment i, String token) {
-        String envelopeId = i.getDocusignEnvelopeId();
-        JsonNode envelope = http.get().uri(api("/envelopes/" + envelopeId))
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(JsonNode.class);
-        String envelopeStatus = envelope == null ? null : envelope.path("status").asText(null);
-        if (envelopeStatus != null && !envelopeStatus.isBlank()) applyStatus(i, envelopeStatus);
+        EnvelopeState state = envelopeState(i.getDocusignEnvelopeId(), token);
+        // Đã ký xong thì giữ nguyên hồ sơ: bản đã ký là việc của người quản trị, không tự xoá.
+        if (state.gone() && i.getDocusignCompletedAt() != null) return;
+        if (state.status() != null) applyStatus(i, state.status());
+        if (state.signerSignedAt() != null && i.getDocusignInvestorSignedAt() == null && !terminal(i.getDocusignStatus())) {
+            i.setDocusignInvestorSignedAt(state.signerSignedAt());
+        }
+        if ("completed".equalsIgnoreCase(state.status())) complete(i);
+        investmentRepository.save(i);
+    }
+
+    public record EnvelopeState(String status, LocalDateTime signerSignedAt, boolean gone) {}
+
+    public EnvelopeState envelopeState(String envelopeId) {
+        requireConfigured();
+        return envelopeState(envelopeId, accessToken());
+    }
+
+    /** {@code signerSignedAt} là giờ ký của người ký thứ nhất (khách), null nếu chưa ký. */
+    private EnvelopeState envelopeState(String envelopeId, String token) {
+        JsonNode envelope;
+        try {
+            envelope = http.get().uri(api("/envelopes/" + envelopeId))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(JsonNode.class);
+        } catch (RestClientResponseException e) {
+            if (!e.getResponseBodyAsString().contains("ENVELOPE_DOES_NOT_EXIST")) throw e;
+            log.warn("DocuSign envelope {} does not exist in this account", envelopeId);
+            return new EnvelopeState("voided", null, true);
+        }
+        String status = envelope == null ? null : envelope.path("status").asText(null);
+        if (status != null && status.isBlank()) status = null;
 
         JsonNode recipients = http.get().uri(api("/envelopes/" + envelopeId + "/recipients"))
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(JsonNode.class);
-        if (recipients != null && !terminal(i.getDocusignStatus())) {
+        LocalDateTime signedAt = null;
+        if (recipients != null) {
             for (JsonNode signer : recipients.path("signers")) {
                 if ("1".equals(signer.path("recipientId").asText())
                         && "completed".equalsIgnoreCase(signer.path("status").asText())) {
-                    LocalDateTime signedAt = parseDocusignDateTime(signer.path("signedDateTime").asText(null));
-                    if (i.getDocusignInvestorSignedAt() == null) {
-                        i.setDocusignInvestorSignedAt(signedAt != null ? signedAt : LocalDateTime.now());
-                    }
+                    signedAt = parseDocusignDateTime(signer.path("signedDateTime").asText(null));
+                    if (signedAt == null) signedAt = LocalDateTime.now();
                     break;
                 }
             }
         }
-        if ("completed".equalsIgnoreCase(envelopeStatus)) complete(i);
-        investmentRepository.save(i);
+        return new EnvelopeState(status, signedAt, false);
     }
 
     private LocalDateTime parseDocusignDateTime(String value) {
@@ -314,9 +391,19 @@ public class DocusignService {
     }
 
     private String createRecipientView(Investment i, String envelopeId, String token) {
-        Map<String, Object> body = Map.of("returnUrl", returnUrl, "authenticationMethod", "none", "email", i.getEmail(),
-                "userName", firstNonBlank(i.getLegalRepresentative(), i.getFullName()),
-                "clientUserId", "investment-" + i.getId());
+        return recipientView(envelopeId, firstNonBlank(i.getLegalRepresentative(), i.getFullName()), i.getEmail(),
+                "investment-" + i.getId(), returnUrl, token);
+    }
+
+    public String recipientView(String envelopeId, String name, String email, String clientUserId, String backTo) {
+        requireConfigured();
+        return recipientView(envelopeId, name, email, clientUserId, backTo, accessToken());
+    }
+
+    private String recipientView(String envelopeId, String name, String email, String clientUserId, String backTo,
+                                 String token) {
+        Map<String, Object> body = Map.of("returnUrl", backTo, "authenticationMethod", "none", "email", email,
+                "userName", name, "clientUserId", clientUserId);
         JsonNode response = http.post().uri(api("/envelopes/" + envelopeId + "/views/recipient"))
                 .contentType(MediaType.APPLICATION_JSON).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .body(body).retrieve().body(JsonNode.class);
