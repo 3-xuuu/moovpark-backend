@@ -65,7 +65,7 @@ public class TalentAdminDirectoryController {
         return ResponseEntity.ok(service.talentClass(id));
     }
 
-    @Operation(summary = "[ADMIN] Sổ Credits toàn hệ thống")
+    @Operation(summary = "[ADMIN] Sổ Points toàn hệ thống")
     @GetMapping("/ledger")
     public ResponseEntity<PageOf<LedgerRow>> ledger(@RequestParam(required = false) String q, @RequestParam(required = false) String entryType,
                                                     @RequestParam(required = false) String currency, @RequestParam(required = false) Integer page,

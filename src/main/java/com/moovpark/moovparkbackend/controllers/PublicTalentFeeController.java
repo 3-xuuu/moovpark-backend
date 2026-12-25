@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Mức phí Talent mặc định cho trang giới thiệu trên talent.moovpark.com, để không ghi cứng "5%" trên trang. */
+/** Mức phí Talent mặc định cho trang giới thiệu trên talent.moovpark.com, để không ghi cứng số trên trang. */
 @RestController
 @RequestMapping("/api/public/talent/fee-rate")
 @RequiredArgsConstructor
@@ -22,12 +22,12 @@ public class PublicTalentFeeController {
     private final TalentWalletPolicy policy;
 
     /** walletEnabled = false khi ví chưa mở (chờ luật sư): trang không nhắc tới việc trừ từ số dư. */
-    public record FeeRateView(int defaultFeeRateBps, boolean walletEnabled, Prices prices) {}
+    public record FeeRateView(int defaultFeePoints, boolean walletEnabled, Prices prices) {}
 
-    /** Giá Lite theo Moov Credits cho bảng giá công khai trên trang "Dành cho trung tâm". */
+    /** Giá Lite theo Moov Points cho bảng giá công khai trên trang "Dành cho trung tâm". */
     public record Prices(int freeActivePosts, long extraPostCredits, long boost7dCredits, long unlockContactCredits, long homeSlot7dCredits, long bumpCredits) {}
 
-    @Operation(summary = "Mức phí Talent mặc định (basis point)")
+    @Operation(summary = "Mức phí Talent mặc định (Point mỗi buổi dạy)")
     @GetMapping
     public ResponseEntity<FeeRateView> get() {
         return ResponseEntity.ok(new FeeRateView(feeRates.defaultRate(), policy.isEnabled(),

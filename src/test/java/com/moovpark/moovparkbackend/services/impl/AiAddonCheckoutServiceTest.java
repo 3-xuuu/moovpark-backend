@@ -64,10 +64,12 @@ class AiAddonCheckoutServiceTest {
         assertThat(AiAddonTier.AI_STARTER.monthlyCredits()).isEqualTo(2_000);
         assertThat(AiAddonTier.AI_STARTER.priceVnd()).isEqualTo(750_000L);
         assertThat(AiAddonTier.AI_STARTER.priceUsdCents()).isEqualTo(2_900L);
+        assertThat(AiAddonTier.AI_GROWTH.monthlyCredits()).isEqualTo(3_000);
+        assertThat(AiAddonTier.AI_SCALE.monthlyCredits()).isEqualTo(5_000);
         assertThat(AiAddonTier.AI_GROWTH.priceVnd()).isEqualTo(1_000_000L);
         assertThat(AiAddonTier.AI_GROWTH.priceUsdCents()).isEqualTo(3_900L);
-        assertThat(AiAddonTier.AI_SCALE.priceVnd()).isEqualTo(2_500_000L);
-        assertThat(AiAddonTier.AI_SCALE.priceUsdCents()).isEqualTo(9_900L);
+        assertThat(AiAddonTier.AI_SCALE.priceVnd()).isEqualTo(1_500_000L);
+        assertThat(AiAddonTier.AI_SCALE.priceUsdCents()).isEqualTo(5_900L);
     }
 
     @Test
@@ -121,7 +123,7 @@ class AiAddonCheckoutServiceTest {
         verify(addons).save(argThat(a ->
                 a.getRootPartnerId().equals(41)
                         && "AI_GROWTH".equals(a.getTier())
-                        && a.getMonthlyCredits().equals(5_000)
+                        && a.getMonthlyCredits().equals(3_000)
                         && a.getStatus() == AiAddonSubscription.Status.ACTIVE
                         && a.getCurrentPeriodEnd() != null));
         verify(events).publishEvent(any(SubscriptionPaidEvent.class));

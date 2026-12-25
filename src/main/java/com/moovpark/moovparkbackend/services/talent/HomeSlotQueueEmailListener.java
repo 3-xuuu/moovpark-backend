@@ -70,11 +70,11 @@ public class HomeSlotQueueEmailListener {
                         + EmailLayout.button(manageUrl, "View job post");
             }
             case DROPPED_NO_CREDITS -> {
-                subject = "Homepage slot not granted: not enough Credits — " + post.getTitle();
+                subject = "Homepage slot not granted: not enough Points — " + post.getTitle();
                 heading = "Homepage slot not granted";
-                body = EmailLayout.p("It was the turn of <strong>" + title + "</strong>, but your Credits balance was too low, so it was removed "
+                body = EmailLayout.p("It was the turn of <strong>" + title + "</strong>, but your Points balance was too low, so it was removed "
                                 + "from the queue. Nothing was charged.")
-                        + EmailLayout.p("Top up your Credits and request the slot again; the post will join the end of the queue.")
+                        + EmailLayout.p("Top up your Points and request the slot again; the post will join the end of the queue.")
                         + EmailLayout.button(manageUrl, "Open dashboard");
             }
             default -> {

@@ -226,7 +226,7 @@ public class TalentHomeSlotService {
     private void assertCanAfford(Integer root, long price) {
         BigDecimal balance = wallet.snapshot(root).creditsBalance();
         if (balance.compareTo(BigDecimal.valueOf(price)) < 0) {
-            throw new BusinessException("TALENT_WALLET_INSUFFICIENT", "Not enough Moov Credits: need " + price + ".",
+            throw new BusinessException("TALENT_WALLET_INSUFFICIENT", "Not enough Moov Points: need " + price + ".",
                     Map.of("credits", price, "balanceCredits", balance));
         }
     }

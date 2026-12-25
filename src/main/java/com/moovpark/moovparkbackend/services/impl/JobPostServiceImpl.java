@@ -411,7 +411,7 @@ public class JobPostServiceImpl implements JobPostService {
         if (!confirmCharge) {
             throw new BusinessException(LITE_EXTRA_POST_CONFIRM,
                     "You already have " + LITE_FREE_ACTIVE_POSTS + " active job posts. Submitting another costs " + price
-                            + " Moov Credits; confirm to continue.", Map.of("credits", price));
+                            + " Moov Points; confirm to continue.", Map.of("credits", price));
         }
         walletService.charge(org.getId(), TalentWalletEntryType.EXTRA_POST, price, key);
     }

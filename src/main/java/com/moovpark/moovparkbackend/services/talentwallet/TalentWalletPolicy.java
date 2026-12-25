@@ -19,12 +19,12 @@ public class TalentWalletPolicy {
     private boolean enabled;
 
     /** Phiên bản điều khoản nạp ví đang áp dụng; chụp vào từng lần nạp. */
-    @Value("${app.talent-wallet.terms-version:2026-10-22}")
+    @Value("${app.talent-wallet.terms-version:2026-12-25}")
     private String termsVersion;
 
-    /** Mức phí khi admin MoovPark chưa đặt mức nào (basis point, 500 = 5%). Mức thật lấy qua TalentFeeRateService. */
-    @Value("${app.talent-wallet.fee-rate-bps:500}")
-    private int feeRateBps;
+    /** Mức phí khi admin MoovPark chưa đặt mức nào (Point mỗi buổi dạy). Mức thật lấy qua TalentFeeRateService. */
+    @Value("${app.talent-wallet.fee-points:15}")
+    private int feePoints;
 
     /**
      * Số tháng tính phí kể từ ngày giao lớp; 0 = tính suốt thời gian hợp tác. Mặc định 12: đủ cho giai đoạn gia sư do Talent giới thiệu,
@@ -94,7 +94,7 @@ public class TalentWalletPolicy {
     public void assertSpendAllowed() {
         if (!enabled) {
             throw new BusinessException("TALENT_WALLET_LEGAL_HOLD",
-                    "Moov Credits are paused until the wallet terms are legally reviewed.");
+                    "Moov Points are paused until the wallet terms are legally reviewed.");
         }
     }
 
@@ -141,7 +141,7 @@ public class TalentWalletPolicy {
     public void assertTopUpAllowed() {
         if (!enabled) {
             throw new BusinessException("TALENT_WALLET_LEGAL_HOLD",
-                    "Center Credit Wallet top-ups are paused until the wallet terms are legally reviewed.");
+                    "Talent Point Wallet top-ups are paused until the wallet terms are legally reviewed.");
         }
     }
 
@@ -149,8 +149,8 @@ public class TalentWalletPolicy {
         return termsVersion;
     }
 
-    public int defaultFeeRateBps() {
-        return feeRateBps;
+    public int defaultFeePoints() {
+        return feePoints;
     }
 
     public int feeMonths() {

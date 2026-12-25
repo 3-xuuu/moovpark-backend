@@ -27,7 +27,7 @@ import java.util.*;
 public class FlexibleAddonServiceImpl implements FlexibleAddonService {
 
     public static final String RENEWAL_MODE = "PAYMENT_CONFIRMATION_REQUIRED";
-    public static final String TALENT_TERMS_VERSION = "talent-launch-2026-09";
+    public static final String TALENT_TERMS_VERSION = "talent-2026-12";
 
     private final PartnerRepository partnerRepository;
     private final FlexibleAddonSubscriptionRepository repository;

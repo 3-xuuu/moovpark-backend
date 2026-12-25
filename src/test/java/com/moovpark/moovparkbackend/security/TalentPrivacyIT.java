@@ -81,7 +81,7 @@ class TalentPrivacyIT extends RoleAuditTestSupport {
                 .talentProfileId(own.getId()).stage(ApplicationStage.HIRED).note("Hired private note").build());
         var teacher = teacherRepository.findByUserId(employedUser.getId()).orElseThrow();
         var placement = placements.save(TalentPlacement.builder().rootPartnerId(center.getId()).teacherId(teacher.getId())
-                .jobApplicationId(hiredApplication.getId()).sessionFee(200000).currencyCode("VND").feeRateBps(500)
+                .jobApplicationId(hiredApplication.getId()).sessionFee(200000).currencyCode("VND").feePoints(15)
                 .validFrom(java.time.LocalDate.now()).build());
         var interview = interviews.save(JobInterview.builder().jobApplicationId(application.getId())
                 .scheduledAt(LocalDateTime.now().plusDays(1)).note("private note").hybeliveCode("private-room").build());

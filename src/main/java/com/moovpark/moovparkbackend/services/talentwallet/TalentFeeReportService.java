@@ -25,7 +25,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Báo cáo phí Talent cho MoovPark (SYSTEM_ADMIN): mỗi trung tâm nạp bao nhiêu, bị trừ bao nhiêu phí 5% trong tháng, số dư còn lại.
+ * Báo cáo phí Talent cho MoovPark (SYSTEM_ADMIN): mỗi trung tâm nạp bao nhiêu, bị trừ bao nhiêu phí buổi dạy trong tháng, số dư còn lại.
  * Đọc thẳng từ sổ ví (append-only) nên khớp từng đồng với trang ví của trung tâm. Tiền tệ không cộng lẫn: tổng tách theo VND / USD.
  */
 @Service

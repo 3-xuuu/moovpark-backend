@@ -66,7 +66,7 @@ public interface JobApplicationService {
     void markViewed(Integer jobPostId, Integer applicationId, Integer partnerId);
 
     /**
-     * Talent Lite: chỉ đánh dấu HIRED — không tạo tài khoản, không xếp lớp, không phí 5%, không kiểm ví
+     * Talent Lite: chỉ đánh dấu HIRED — không tạo tài khoản, không xếp lớp, không phí buổi dạy, không kiểm ví
      * (docs/TALENT_PLAN.md Phase 1). Tổ chức MoovOS dùng {@link #hire}.
      */
     void markHiredLite(Integer applicationId, Integer partnerId);

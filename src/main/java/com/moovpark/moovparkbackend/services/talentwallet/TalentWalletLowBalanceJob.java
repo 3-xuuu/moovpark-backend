@@ -67,25 +67,25 @@ public class TalentWalletLowBalanceJob {
         String subject;
         String body;
         if (owner.lite()) {
-            // Talent Lite không có tuyển gia sư Hired / lớp đang chạy: chỉ nói số Credits còn lại và việc gì sẽ dừng.
+            // Talent Lite không có tuyển gia sư Hired / lớp đang chạy: chỉ nói số Points còn lại và việc gì sẽ dừng.
             String credits = CreditConversion.toCredits(wallet.getCurrencyCode(), wallet.getBalance()).toPlainString();
-            subject = owner.vietnamese() ? "Moov Credits sắp hết" : "Your Moov Credits are running low";
+            subject = owner.vietnamese() ? "Moov Points sắp hết" : "Your Moov Points are running low";
             body = owner.vietnamese()
-                    ? "<p>Tài khoản <b>" + owner.name() + "</b> còn " + credits + " Moov Credits. "
-                      + "Khi hết Credits, bạn không đăng thêm tin quá 3 tin miễn phí hoặc đẩy tin được. "
-                      + "Nạp thêm tại mục Ví Credits trên talent.moovpark.com.</p>"
-                    : "<p><b>" + owner.name() + "</b> has " + credits + " Moov Credits left. "
+                    ? "<p>Tài khoản <b>" + owner.name() + "</b> còn " + credits + " Moov Points. "
+                      + "Khi hết Points, bạn không đăng thêm tin quá 3 tin miễn phí hoặc đẩy tin được. "
+                      + "Nạp thêm tại mục Ví Points trên talent.moovpark.com.</p>"
+                    : "<p><b>" + owner.name() + "</b> has " + credits + " Moov Points left. "
                       + "At zero you cannot post beyond the 3 free listings or boost a listing. "
                       + "Top up under Wallet on talent.moovpark.com.</p>";
         } else {
-            subject = owner.vietnamese() ? "Center Credit Wallet sắp hết số dư" : "Your Center Credit Wallet is running low";
+            subject = owner.vietnamese() ? "Talent Point Wallet sắp hết số dư" : "Your Talent Point Wallet is running low";
             body = owner.vietnamese()
-                    ? "<p>Số dư Center Credit Wallet của <b>" + owner.name() + "</b> còn " + balance
+                    ? "<p>Số dư Talent Point Wallet của <b>" + owner.name() + "</b> còn " + balance
                       + ". Khi số dư về 0, trung tâm sẽ không giao (Hired) gia sư mới được. "
-                      + "Đăng tin tuyển và lớp đang chạy vẫn bình thường. Vui lòng nạp thêm trong MoovOS, mục Center Credit Wallet.</p>"
-                    : "<p>The Center Credit Wallet balance of <b>" + owner.name() + "</b> is " + balance
+                      + "Đăng tin tuyển và lớp đang chạy vẫn bình thường. Vui lòng nạp thêm trong MoovOS, mục Talent Point Wallet.</p>"
+                    : "<p>The Talent Point Wallet balance of <b>" + owner.name() + "</b> is " + balance
                       + ". At zero you cannot hire new tutors; posting jobs and running classes are unaffected. "
-                      + "Top up under Center Credit Wallet in MoovOS.</p>";
+                      + "Top up under Talent Point Wallet in MoovOS.</p>";
         }
         emailService.sendEmail(owner.email(), subject, body);
         transactions.executeWithoutResult(s -> walletRepository.findById(wallet.getId()).ifPresent(w -> {

@@ -51,7 +51,7 @@ public class TalentEmployerTutorController {
         return ResponseEntity.ok(outreach.status(principal.partnerId(), slug));
     }
 
-    @Operation(summary = "Mở liên hệ: 20 Credits một lần cho mỗi gia sư (miễn phí nếu gia sư đã ứng tuyển). Gọi lại không trừ thêm")
+    @Operation(summary = "Mở liên hệ: 20 Points một lần cho mỗi gia sư (miễn phí nếu gia sư đã ứng tuyển). Gọi lại không trừ thêm")
     @PostMapping("/{slug}/unlock")
     public ResponseEntity<ContactView> unlock(@PathVariable @Size(max = 80) String slug,
                                               @RequestBody(required = false) UnlockRequest request,

@@ -244,7 +244,7 @@ public class PaymentServiceImpl implements PaymentService {
             log.warn("Talent wallet checkout blocked: gateway {} does not settle wallet currency {}, partnerId={}",
                     gateway.provider(), prep.currency(), partnerId);
             throw new BusinessException(TALENT_WALLET_GATEWAY_UNAVAILABLE,
-                    "Topping up the Center Credit Wallet in " + prep.currency()
+                    "Topping up the Talent Point Wallet in " + prep.currency()
                             + " is temporarily unavailable. Please try again later or contact MoovPark support.");
         }
         prep = prepareForGateway(gateway, prep, quotedFxRate);

@@ -539,7 +539,7 @@ class TalentLiteCreditsIT extends RoleAuditTestSupport {
 
         lowBalanceJob.remind();
 
-        verify(emailService, timeout(2000)).sendEmail(eq(org.getEmail()), contains("Moov Credits"), contains("Moov Credits"));
+        verify(emailService, timeout(2000)).sendEmail(eq(org.getEmail()), contains("Moov Points"), contains("Moov Points"));
         assertThat(walletRepository.findByRootPartnerId(org.getId()).orElseThrow().getLowBalanceNotifiedAt()).isNotNull();
     }
 }

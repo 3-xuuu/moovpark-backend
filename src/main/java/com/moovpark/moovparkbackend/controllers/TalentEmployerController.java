@@ -99,7 +99,7 @@ public class TalentEmployerController {
         return ResponseEntity.ok(jobPostService.submitJobPost(id, principal.partnerId(), confirmCharge));
     }
 
-    @Operation(summary = "Đẩy tin 7 ngày (100 Credits): tin PUBLISHED lên đầu danh sách công khai, đang đẩy thì cộng nối")
+    @Operation(summary = "Đẩy tin 7 ngày (100 Points): tin PUBLISHED lên đầu danh sách công khai, đang đẩy thì cộng nối")
     @PostMapping("/job-posts/{id}/boost")
     public ResponseEntity<JobPostDetail> boost(@PathVariable Integer id,
                                                @AuthenticationPrincipal TalentEmployerPrincipal principal) {
@@ -113,20 +113,20 @@ public class TalentEmployerController {
         return ResponseEntity.ok(metricsService.forPartner(principal.partnerId(), days));
     }
 
-    @Operation(summary = "Làm mới tin (20 Credits, 1 lần mỗi ngày): kéo tin tự nhiên lên đầu danh sách")
+    @Operation(summary = "Làm mới tin (20 Points, 1 lần mỗi ngày): kéo tin tự nhiên lên đầu danh sách")
     @PostMapping("/job-posts/{id}/bump")
     public ResponseEntity<JobPostDetail> bump(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         return ResponseEntity.ok(jobPostService.bumpJobPost(id, principal.partnerId()));
     }
 
-    @Operation(summary = "Lên trang chủ 7 ngày (300 Credits, đã gồm Đẩy top): còn suất thì chạy ngay, hết suất thì xếp hàng")
+    @Operation(summary = "Lên trang chủ 7 ngày (300 Points, đã gồm Đẩy top): còn suất thì chạy ngay, hết suất thì xếp hàng")
     @PostMapping("/job-posts/{id}/home-slot")
     public ResponseEntity<com.moovpark.moovparkbackend.services.talent.TalentHomeSlotService.SlotView> buyHomeSlot(
             @PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         return ResponseEntity.ok(homeSlotService.buy(id, principal.partnerId()));
     }
 
-    @Operation(summary = "Huỷ suất trang chủ đang chờ (chưa trừ Credits)")
+    @Operation(summary = "Huỷ suất trang chủ đang chờ (chưa trừ Points)")
     @DeleteMapping("/job-posts/{id}/home-slot")
     public ResponseEntity<Void> cancelHomeSlot(@PathVariable Integer id, @AuthenticationPrincipal TalentEmployerPrincipal principal) {
         homeSlotService.cancelWaiting(id, principal.partnerId());
