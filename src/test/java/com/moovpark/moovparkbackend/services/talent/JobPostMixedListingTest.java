@@ -34,4 +34,29 @@ class JobPostMixedListingTest {
         assertThat(JobPostMixedListing.reportedTotal(5, 12, 10, 3)).isEqualTo(17);
         assertThat(JobPostMixedListing.reportedTotal(0, 25, 10, 3)).isEqualTo(25);
     }
+
+    @Test
+    @DisplayName("Chia trang: mọi trang đủ dòng tới trang cuối, các khoảng nối liền nhau, tối đa K tin đẩy khi còn tin tự nhiên")
+    void slicesCoverEverythingOnce() {
+        for (int boosted : new int[]{0, 1, 5, 12, 40}) {
+            for (int organic : new int[]{0, 2, 9, 60}) {
+                for (int n : new int[]{3, 10, 20}) {
+                    int total = boosted + organic, b = 0;
+                    long o = 0;
+                    for (int p = 0; p * n < total; p++) {
+                        var s = JobPostMixedListing.slice(boosted, organic, p, n);
+                        assertThat(s.boostedFrom()).isEqualTo(b);
+                        assertThat(s.organicFrom()).isEqualTo(o);
+                        long rows = s.boostedTo() - b + s.organicTo() - o;
+                        assertThat(rows).isEqualTo(Math.min(n, total - p * n));
+                        if (s.organicTo() < organic) assertThat(s.boostedTo() - b).isLessThanOrEqualTo(JobPostMixedListing.boostedPerPage(n));
+                        b = s.boostedTo();
+                        o = s.organicTo();
+                    }
+                    assertThat(b).isEqualTo(boosted);
+                    assertThat(o).isEqualTo(organic);
+                }
+            }
+        }
+    }
 }

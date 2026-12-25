@@ -593,7 +593,7 @@ public class JobPostServiceImpl implements JobPostService {
                 salaryMin, salaryCurrency, filter);
         if (activeOnly) spec = spec.and(notExpiredSpec());
         // Client gửi sort riêng thì theo sort đó. Không thì tin đang đẩy xếp đầu: lọc theo vị trí thì tutoringSpec orderBy
-        // (đẩy trước, rồi gần nhất), còn lại thì boostedFirstSpec orderBy (đẩy trước, gấp trước, mới nhất trước).
+        // (đẩy trước, rồi gần nhất), còn lại thì boostedFirstSpec orderBy (đẩy trước, mới nhất trước).
         boolean userSorted = pageable.getSort().isSorted();
         Page<JobPost> page;
         if (!filter.hasLocation() && !userSorted && JobPostMixedListing.boostedPerPage(pageable.getPageSize()) > 0) {
@@ -630,7 +630,7 @@ public class JobPostServiceImpl implements JobPostService {
                 : active.and((root, query, cb) -> cb.not(root.get("id").in(shownIds)));
         Specification<JobPost> newest = notShown.and((root, query, cb) -> {
             if (query.getResultType() != Long.class && query.getResultType() != long.class) {
-                query.orderBy(cb.desc(root.get("urgent")), JobPostMixedListing.newestFirst(cb, root));
+                query.orderBy(JobPostMixedListing.newestFirst(cb, root));
             }
             return cb.conjunction();
         });
@@ -849,15 +849,15 @@ public class JobPostServiceImpl implements JobPostService {
     }
 
     /**
-     * Thứ tự mặc định của danh sách công khai: tin đang đẩy (featuredUntil > bây giờ) trước, rồi tin "Hot" (spec Phần 4.1: card
-     * "Việc làm gấp" ưu tiên hiển thị), rồi mới đăng nhất. WHY orderBy trong Specification chứ không phải Sort của Pageable: Sort chỉ
+     * Thứ tự mặc định của danh sách công khai: tin đang đẩy (featuredUntil > bây giờ) trước, rồi mới đăng hoặc mới làm mới nhất.
+     * Tin Gấp chỉ có nhãn, không được xếp trên (quyết định 25/12/2026: Gấp miễn phí không được đè tin trả phí làm mới). WHY orderBy trong Specification chứ không phải Sort của Pageable: Sort chỉ
      * sắp theo thuộc tính, không biểu diễn được "featuredUntil > now". Count query của Spring Data bỏ orderBy nên chỉ áp ở query
      * lấy dữ liệu.
      */
     private static Specification<JobPost> boostedFirstSpec() {
         return (root, query, cb) -> {
             if (query.getResultType() != Long.class && query.getResultType() != long.class) {
-                query.orderBy(boostRank(cb, root), cb.desc(root.get("urgent")), JobPostMixedListing.newestFirst(cb, root));
+                query.orderBy(boostRank(cb, root), JobPostMixedListing.newestFirst(cb, root));
             }
             return cb.conjunction();
         };
@@ -1113,7 +1113,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getCreatedAt(),
                 jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
                 jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()),
-                jp.isBoostedAt(LocalDateTime.now()), center != null && usesMoovOs(center));
+                jp.isBoostedAt(LocalDateTime.now()), center != null && usesMoovOs(center), jp.refreshedAt());
     }
 
     private PublicJobDetail toPublicDetail(JobPost jp, Partner center) {
@@ -1143,7 +1143,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getId(), center == null ? null : center.getId(), TalentUrls.centerSlug(center), jp.getCreatedAt(),
                 jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
                 jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()),
-                center != null && usesMoovOs(center));
+                center != null && usesMoovOs(center), jp.refreshedAt());
     }
 
     /** Huy hiệu "Đã xác minh": chỉ khi admin đã duyệt giấy phép. Là khách MoovOS chưa đủ (quyết định 22/12/2026). */

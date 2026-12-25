@@ -175,6 +175,67 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         assertThat(res.items()).extracting(i -> i.title()).containsExactly("Job " + tag + "high", "Job " + tag + "low", "Job " + tag + "neg");
     }
 
+    private List<String> titles(String tag, String sort, int page, int size) {
+        return search.search(new Query(tag, null, null, null, null, null, null, null, null, null, null, null, sort, page, size, false, null))
+                .items().stream().map(i -> i.title().substring(("Job " + tag).length())).toList();
+    }
+
+    @Test
+    @DisplayName("Mới nhất / phù hợp nhất xếp theo lần làm mới, tin Gấp không được xếp trên; lương cao nhất không bị ảnh hưởng")
+    void refreshedPostRisesAndUrgentDoesNot() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        String tag = "zr" + uid().replace("-", "");
+        LocalDateTime now = LocalDateTime.now();
+        post(root, c, tag + "urgent", j -> { j.setPublishedAt(now.minusDays(2)); j.setUrgent(true); j.setSalaryMax(20_000_000); });
+        post(root, c, tag + "new", j -> { j.setPublishedAt(now.minusDays(1)); j.setSalaryMax(30_000_000); });
+        JobPost old = post(root, c, tag + "old", j -> { j.setPublishedAt(now.minusDays(9)); j.setBumpedAt(now.minusDays(9)); });
+
+        assertThat(titles(tag, "newest", 0, 20)).containsExactly("new", "urgent", "old");
+        assertThat(search.search(q(tag, b -> b)).items()).allMatch(i -> i.refreshedAt() == null);
+
+        old.setBumpedAt(now);
+        jobPostRepository.save(old);
+
+        assertThat(titles(tag, "newest", 0, 20)).containsExactly("old", "new", "urgent");
+        assertThat(titles(tag, "best-match", 0, 20)).containsExactly("old", "new", "urgent");
+        assertThat(titles(tag, "highest-salary", 0, 20)).containsExactly("new", "urgent", "old");
+        var top = search.search(q(tag, b -> b)).items().get(0);
+        assertThat(top.refreshedAt()).isNotNull();
+        assertThat(top.publishedAt()).isBefore(now.minusDays(8));
+    }
+
+    @Test
+    @DisplayName("Tin đẩy trộn tối đa 30% mỗi trang: tin vừa làm mới vẫn ở trang 1, phân trang đủ, không trùng, tổng đúng")
+    void boostedPostsAreMixedIn() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        String tag = "zm" + uid().replace("-", "");
+        LocalDateTime now = LocalDateTime.now();
+        for (int i = 0; i < 12; i++) post(root, c, tag + "boost" + i, j -> j.setFeaturedUntil(now.plusDays(3)));
+        for (int i = 0; i < 9; i++) {
+            int days = i + 1;
+            post(root, c, tag + "plain" + i, j -> { j.setPublishedAt(now.minusDays(days)); j.setBumpedAt(now.minusDays(days)); });
+        }
+
+        // Khung xoay 10 phút có thể đổi giữa hai lần gọi: làm lại một lần nếu gặp đúng lúc đó.
+        List<String> seen = List.of();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<String> first = titles(tag, "newest", 0, 10);
+            assertThat(first).hasSize(10).startsWith("boost" + first.get(0).substring(5)).contains("plain0");
+            assertThat(first.stream().filter(t -> t.startsWith("boost"))).hasSize(3);
+            seen = new java.util.ArrayList<>(first);
+            seen.addAll(titles(tag, "newest", 1, 10));
+            seen.addAll(titles(tag, "newest", 2, 10));
+            if (new java.util.HashSet<>(seen).size() == 21) break;
+        }
+        assertThat(seen).hasSize(21).doesNotHaveDuplicates();
+        assertThat(search.search(q(tag, b -> b)).total()).isEqualTo(21);
+        assertThat(titles(tag, "newest", 3, 10)).isEmpty();
+        // Lương cao nhất không chen tin đẩy.
+        assertThat(titles(tag, "highest-salary", 0, 20)).hasSize(20);
+    }
+
     @Test
     @DisplayName("Từ khóa không dấu khớp tiêu đề có dấu; catalog có đủ nhóm")
     void unaccentedKeywordAndCatalog() {

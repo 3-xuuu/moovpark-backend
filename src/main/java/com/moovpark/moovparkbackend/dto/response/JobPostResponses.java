@@ -156,7 +156,9 @@ public class JobPostResponses {
             /** Tin đang được đẩy (featuredUntil còn hạn): web hiện nhãn HOT. */
             boolean featured,
             /** Khách đang dùng MoovOS, xem centerVerified. */
-            boolean centerMoovOs
+            boolean centerMoovOs,
+            /** Lần "Làm mới tin" gần nhất kể từ khi đăng; null = chưa làm mới. publishedAt luôn là ngày đăng thật. */
+            LocalDateTime refreshedAt
     ) {}
 
     public record PublicJobDetail(
@@ -227,7 +229,9 @@ public class JobPostResponses {
             String wardCode,
             List<String> fieldCodes,
             /** Khách đang dùng MoovOS, xem centerVerified. */
-            boolean centerMoovOs
+            boolean centerMoovOs,
+            /** Lần "Làm mới tin" gần nhất kể từ khi đăng; null = chưa làm mới. publishedAt luôn là ngày đăng thật. */
+            LocalDateTime refreshedAt
     ) {}
 
     /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */

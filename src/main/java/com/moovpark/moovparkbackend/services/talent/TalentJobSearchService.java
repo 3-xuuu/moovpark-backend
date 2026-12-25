@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -32,6 +33,9 @@ public class TalentJobSearchService {
 
     public static final int MAX_PAGE_SIZE = 50;
     private static final int MAX_TOKENS = 6;
+    private static final String HIGHEST_SALARY = "highest-salary";
+    /** Tin đang được đẩy. Tin hết hạn đã bị loại ở {@link #where}. */
+    private static final String BOOSTED = "jp.featured_until > :now";
     /** Không khớp gì: giá trị lạ trong URL cho ra 0 tin thay vì bị bỏ qua (landing sai slug không được hiện "tất cả việc"). */
     private static final String NO_MATCH = "__none__";
 
@@ -88,15 +92,37 @@ public class TalentJobSearchService {
 
         List<PublicJobSummary> items = List.of();
         if (totalCount > 0 && (long) page * size < totalCount) {
-            MapSqlParameterSource p = new MapSqlParameterSource(all.params.getValues()).addValue("now", now)
-                    .addValue("limit", size).addValue("offset", (long) page * size);
-            List<Integer> ids = jdbc.queryForList("SELECT jp.id FROM job_posts jp WHERE " + all.sql
-                    + " ORDER BY " + orderBy(n) + " LIMIT :limit OFFSET :offset", p, Integer.class);
-            items = jobPostService.getPublicSummariesByIds(ids);
+            // Lương cao nhất là thứ tự người dùng chọn theo số liệu: không chen tin đẩy.
+            boolean mixed = !HIGHEST_SALARY.equals(n.sort()) && JobPostMixedListing.boostedPerPage(size) > 0;
+            items = jobPostService.getPublicSummariesByIds(mixed ? mixedIds(all, n, totalCount, page, size)
+                    : ids(all.sql, all.params, orderBy(n), size, (long) page * size));
         }
 
         Map<String, Map<String, Long>> facets = raw.facets() ? facets(n, roots, now) : null;
         return new Result(items, totalCount, page, size, facets);
+    }
+
+    /**
+     * Một trang trộn tin đẩy như quảng cáo (tối đa 30%, xoay theo khung 10 phút) với tin tự nhiên, xem {@link JobPostMixedListing}.
+     * Không trộn thì chỉ cần 20 tin đẩy là tin vừa trả phí làm mới rơi xuống trang 2.
+     */
+    private List<Integer> mixedIds(Where all, Normalized n, long total, int page, int size) {
+        List<int[]> boosted = jdbc.query("SELECT jp.id, jp.partner_id FROM job_posts jp WHERE " + all.sql + " AND " + BOOSTED,
+                all.params, (rs, i) -> new int[]{rs.getInt(1), rs.getInt(2)});
+        JobPostMixedListing.Slice s = JobPostMixedListing.slice(boosted.size(), Math.max(0, total - boosted.size()), page, size);
+        List<Integer> boostedIds = TalentRotation.pick(boosted, r -> r[0], r -> r[1], TalentRotation.seed(Clock.systemDefaultZone()),
+                        boosted.size(), boosted.size())
+                .subList(s.boostedFrom(), s.boostedTo()).stream().map(r -> r[0]).toList();
+        List<Integer> organicIds = ids(all.sql + " AND NOT COALESCE(" + BOOSTED + ", FALSE)", all.params, orderBy(n),
+                (int) (s.organicTo() - s.organicFrom()), s.organicFrom());
+        return JobPostMixedListing.interleave(boostedIds, organicIds, size);
+    }
+
+    private List<Integer> ids(String where, MapSqlParameterSource params, String orderBy, int limit, long offset) {
+        if (limit <= 0) return List.of();
+        MapSqlParameterSource p = new MapSqlParameterSource(params.getValues()).addValue("limit", limit).addValue("offset", offset);
+        return jdbc.queryForList("SELECT jp.id FROM job_posts jp WHERE " + where + " ORDER BY " + orderBy
+                + " LIMIT :limit OFFSET :offset", p, Integer.class);
     }
 
     /** Test: bỏ cache facet giữa các lần ghi dữ liệu. */
@@ -161,7 +187,7 @@ public class TalentJobSearchService {
         if (sort == null) return "newest";
         return switch (sort) {
             case "moi-nhat" -> "newest";
-            case "luong-cao" -> "highest-salary";
+            case "luong-cao" -> HIGHEST_SALARY;
             case "phu-hop" -> "best-match";
             default -> sort;
         };
@@ -252,14 +278,16 @@ public class TalentJobSearchService {
     }
 
     private static String orderBy(Normalized n) {
-        String boosted = "CASE WHEN jp.featured_until > :now THEN 1 ELSE 0 END DESC";
+        String boosted = "CASE WHEN " + BOOSTED + " THEN 1 ELSE 0 END DESC";
+        // Mốc "mới" là lần đăng hoặc lần trả phí làm mới gần nhất. Tin Gấp chỉ có nhãn, không được xếp trên (25/12/2026).
+        String newest = "COALESCE(jp.bumped_at, jp.published_at) DESC NULLS LAST, jp.id DESC";
         return switch (n.sort()) {
-            case "highest-salary" -> "CASE WHEN jp.salary_negotiable OR (jp.salary_min IS NULL AND jp.salary_max IS NULL) THEN 1 ELSE 0 END ASC, "
+            case HIGHEST_SALARY -> "CASE WHEN jp.salary_negotiable OR (jp.salary_min IS NULL AND jp.salary_max IS NULL) THEN 1 ELSE 0 END ASC, "
                     + "CASE WHEN COALESCE(jp.salary_unit, 'MONTH') = 'MONTH' THEN 0 ELSE 1 END ASC, "
                     + "COALESCE(jp.salary_max, jp.salary_min) DESC NULLS LAST, jp.published_at DESC NULLS LAST, jp.id DESC";
             case "best-match" -> boosted + ", " + (n.tokens().isEmpty() ? "" : "CASE WHEN COALESCE(jp.search_text, lower(jp.title)) LIKE :tok0 THEN 1 ELSE 0 END DESC, ")
-                    + "jp.is_urgent DESC, jp.published_at DESC NULLS LAST, jp.id DESC";
-            default -> boosted + ", jp.is_urgent DESC, jp.published_at DESC NULLS LAST, jp.id DESC";
+                    + newest;
+            default -> boosted + ", " + newest;
         };
     }
 

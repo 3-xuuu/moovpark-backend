@@ -23,7 +23,7 @@ import java.util.Map;
 
 /**
  * Danh sách /jobs trộn tin đẩy như quảng cáo (docs/TALENT_HOT_JOBS_REVIEW.md P1-4): mỗi trang tối đa K tin đẩy (30% số dòng), các tin đẩy
- * xoay theo hạt giống 10 phút ({@link TalentRotation}), phần còn lại là tin tự nhiên (Gấp trước, mới đăng trước). Có 1000 tin đẩy thì
+ * xoay theo hạt giống 10 phút ({@link TalentRotation}), phần còn lại là tin tự nhiên (mới đăng hoặc mới làm mới trước; Gấp chỉ là nhãn). Có 1000 tin đẩy thì
  * tin tự nhiên vẫn nằm ở trang 1 thay vì bị đẩy xuống hàng chục trang.
  *
  * <p>Phân trang nhất quán trong một khung 10 phút: trang p lấy tin đẩy [p·K, (p+1)·K) của thứ tự xoay và tin tự nhiên bắt đầu từ
@@ -89,6 +89,23 @@ public class JobPostMixedListing {
         return Math.max(boosted + organic, Math.max(0, pages - 1) * n + 1);
     }
 
+    /** Khoảng [from, to) của tin đẩy và tin tự nhiên nằm trong một trang. */
+    record Slice(int boostedFrom, int boostedTo, long organicFrom, long organicTo) {}
+
+    /**
+     * Chia trang {@code p} (từ 0) khi có {@code boosted} tin đẩy và {@code organic} tin tự nhiên: mỗi trang tối đa K tin đẩy, hết tin
+     * tự nhiên thì tin đẩy lấp chỗ trống. Mọi trang trước trang cuối đều đủ {@code n} dòng, nên tổng báo cho client là số tin thật.
+     */
+    static Slice slice(int boosted, long organic, int p, int n) {
+        long o0 = organicBefore(boosted, organic, p, n), o1 = organicBefore(boosted, organic, p + 1L, n);
+        return new Slice((int) Math.min(boosted, (long) p * n - o0), (int) Math.min(boosted, (p + 1L) * n - o1), o0, o1);
+    }
+
+    /** Số tin tự nhiên đã hiện ở {@code pages} trang đầu. */
+    private static long organicBefore(int boosted, long organic, long pages, int n) {
+        return Math.min(organic, pages * n - Math.min(boosted, pages * boostedPerPage(n)));
+    }
+
     /** Tin đẩy đặt đều trong trang (vị trí 0, n/K, 2n/K...), tin tự nhiên lấp chỗ còn lại theo thứ tự. */
     static <T> List<T> interleave(List<T> boosted, List<T> organic, int pageSize) {
         List<T> out = new ArrayList<>(boosted.size() + organic.size());
@@ -120,7 +137,7 @@ public class JobPostMixedListing {
         var cq = cb.createQuery(JobPost.class);
         Root<JobPost> root = cq.from(JobPost.class);
         cq.select(root).where(spec.toPredicate(root, cq, cb))
-                .orderBy(cb.desc(root.get("urgent")), newestFirst(cb, root), cb.desc(root.get("id")));
+                .orderBy(newestFirst(cb, root), cb.desc(root.get("id")));
         return em.createQuery(cq).setFirstResult(offset).setMaxResults(limit).getResultList();
     }
 

@@ -267,6 +267,11 @@ public class JobPost extends BaseEntity {
         }
     }
 
+    /** Lần làm mới gần nhất kể từ khi đăng, null nếu chưa làm mới (bumpedAt mặc định bằng ngày đăng lần đầu). */
+    public LocalDateTime refreshedAt() {
+        return bumpedAt != null && publishedAt != null && bumpedAt.isAfter(publishedAt) ? bumpedAt : null;
+    }
+
     /** Hạn mặc định của tin khi để trống, ngày. */
     public static final int DEFAULT_LIFETIME_DAYS = 30;
 
