@@ -401,8 +401,9 @@ app:
   # xem TalentWalletPolicy va docs/TALENT_CREDITS_TRD_REVIEW.md muc 8.
   talent-wallet:
     enabled: ${APP_TALENT_WALLET_ENABLED:false}
-    terms-version: ${APP_TALENT_WALLET_TERMS_VERSION:2026-10-22}
-    fee-rate-bps: ${APP_TALENT_WALLET_FEE_RATE_BPS:500}
+    terms-version: ${APP_TALENT_WALLET_TERMS_VERSION:2026-12-25}
+    # Phi moi buoi day tinh bang Point (15 = 15.000d hoac 0,75 USD).
+    fee-points: ${APP_TALENT_WALLET_FEE_POINTS:15}
     # So thang tinh phi ke tu ngay giao lop; 0 = khong han. Mac dinh 12 thang (chi ap cho lan giao lop moi).
     fee-months: ${APP_TALENT_WALLET_FEE_MONTHS:12}
     # Han muc nap (don vi nho nhat: dong VND / cent USD) va nguong nhac so du thap. Nguong nhac < muc nap toi thieu.

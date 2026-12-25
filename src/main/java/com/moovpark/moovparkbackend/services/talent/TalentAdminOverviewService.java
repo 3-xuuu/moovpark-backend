@@ -140,7 +140,7 @@ public class TalentAdminOverviewService {
         return out;
     }
 
-    /** Doanh thu Credits: nạp, tiêu theo hành động, phí 5% MoovOS và Credits hết hạn, tách theo loại tiền. */
+    /** Doanh thu Credits: nạp, tiêu theo hành động, phí buổi dạy MoovOS và Credits hết hạn, tách theo loại tiền. */
     private List<CurrencyRevenue> credits(LocalDateTime since) {
         Map<String, long[]> period = flows(since);
         Map<String, long[]> all = flows(null);

@@ -14,12 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/admin/talent/fees")
 @RequiredArgsConstructor
-@Tag(name = "Talent fee report", description = "Phí Talent 5% theo trung tâm, theo tháng")
+@Tag(name = "Talent fee report", description = "Phí Talent theo trung tâm, theo tháng")
 public class TalentFeeReportController {
 
     private final TalentFeeReportService service;
 
-    @Operation(summary = "[ADMIN] Nạp, phí 5% và số dư ví Talent của mọi trung tâm trong một tháng")
+    @Operation(summary = "[ADMIN] Nạp, phí buổi dạy và số dư ví Talent của mọi trung tâm trong một tháng")
     @GetMapping
     public ResponseEntity<TalentFeeReportService.Report> report(@RequestParam(required = false) String month) {
         return ResponseEntity.ok(service.report(month));

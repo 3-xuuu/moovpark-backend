@@ -84,8 +84,8 @@ class PlanChangePolicyTest {
 
     @Test
     void bundledAddonsTotal_sumsAiTierAndFlexibleAddonsPerMonth() {
-        // 12-month order: AI_GROWTH 1,000,000/month + website add-on 750,000/month
-        assertThat(PlanChangePolicy.bundledAddonsTotal("AI_GROWTH", "WEBSITE_CUSTOM_DOMAIN", 12, true)).isEqualTo(12 * (1_000_000L + 750_000L));
+        // 12-month order: AI_GROWTH 1,000,000/month + website add-on 625,000/month
+        assertThat(PlanChangePolicy.bundledAddonsTotal("AI_GROWTH", "WEBSITE_CUSTOM_DOMAIN", 12, true)).isEqualTo(12 * (1_000_000L + 625_000L));
         assertThat(PlanChangePolicy.bundledAddonsTotal("AI_STARTER", null, 1, true)).isEqualTo(750_000L);
         assertThat(PlanChangePolicy.bundledAddonsTotal("AI_STARTER", "", 3, false)).isEqualTo(3 * 2_900L);
     }

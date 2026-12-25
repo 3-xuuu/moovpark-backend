@@ -125,12 +125,12 @@ class TalentWalletIT extends RoleAuditTestSupport {
             classRepository.save(clazz);
         }
 
-        /** Mở placement: V = 200.000đ, phí 5% = 10.000đ/buổi. */
+        /** Mở placement: phí 10 Point = 10.000đ/buổi. */
         Setup placed() {
             wallets.getOrCreate(root.getId());
             placement = placementRepository.save(TalentPlacement.builder()
                     .rootPartnerId(root.getId()).teacherId(teacher).classId(clazz.getId())
-                    .sessionFee(200_000).currencyCode("VND").feeRateBps(500)
+                    .sessionFee(200_000).currencyCode("VND").feePoints(10)
                     .validFrom(supportClock.today(root.getId()).minusDays(30)).build());
             return this;
         }
@@ -174,7 +174,7 @@ class TalentWalletIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Tính phí: mỗi buổi đã dạy bị trừ 5% giá buổi, chạy lại job không trừ trùng")
+    @DisplayName("Tính phí: mỗi buổi đã dạy bị trừ đúng số Point cố định, chạy lại job không trừ trùng")
     void sweepChargesEachTaughtSessionOnce() {
         Setup s = new Setup().placed();
         wallets.creditTopUp(s.topUpInvoice(500_000));
@@ -274,7 +274,7 @@ class TalentWalletIT extends RoleAuditTestSupport {
 
         // Buổi cuối vượt số dư: ví xuống âm, lại bị khoá.
         wallets.chargeFee(TalentPlacement.builder().id(s.placement.getId()).rootPartnerId(s.root.getId())
-                .sessionFee(4_000_000).feeRateBps(500).currencyCode("VND").build(), s.taught().getId());
+                .sessionFee(4_000_000).feePoints(500).currencyCode("VND").build(), s.taught().getId());
         assertThat(s.balance()).isNegative();
         assertThatThrownBy(() -> guard.assertCanSpend(s.root.getId())).isInstanceOf(BusinessException.class);
 
@@ -297,7 +297,7 @@ class TalentWalletIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Giao lớp: gán gia sư vào lớp và buổi sắp tới, mở placement với V và 5% đã chụp")
+    @DisplayName("Giao lớp: gán gia sư vào lớp và buổi sắp tới, mở placement với lương buổi và số Point đã chụp")
     void placementAssignsTheTutorAndSnapshotsThePrice() {
         Setup s = new Setup();
         Integer newcomer = teacherIdOf(teacherOf(s.root));
@@ -310,8 +310,8 @@ class TalentWalletIT extends RoleAuditTestSupport {
                 s.clazz.getId(), 200_000, null);
 
         assertThat(p.getSessionFee()).isEqualTo(200_000);
-        assertThat(p.getFeeRateBps()).isEqualTo(500);
-        assertThat(p.feePerSession()).isEqualTo(10_000);
+        assertThat(p.getFeePoints()).isEqualTo(15);
+        assertThat(p.feePerSession()).isEqualTo(15_000);
         assertThat(p.getCurrencyCode()).isEqualTo("VND");
         assertThat(classRepository.findById(s.clazz.getId()).orElseThrow().getTeacherId()).isEqualTo(newcomer);
         assertThat(classScheduleRepository.findById(upcoming.getId()).orElseThrow().getTeacherId()).isEqualTo(newcomer);

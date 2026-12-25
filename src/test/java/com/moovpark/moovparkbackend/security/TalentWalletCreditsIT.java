@@ -104,7 +104,7 @@ class TalentWalletCreditsIT extends RoleAuditTestSupport {
         return placementRepository.save(TalentPlacement.builder()
                 .rootPartnerId(root.getId()).teacherId(ThreadLocalRandom.current().nextInt(1_000_000, 2_000_000)).classId(
                         ThreadLocalRandom.current().nextInt(1_000_000, 2_000_000))
-                .sessionFee(200_000).currencyCode("VND").feeRateBps(500).validFrom(LocalDate.now().minusDays(30)).build());
+                .sessionFee(200_000).currencyCode("VND").feePoints(10).validFrom(LocalDate.now().minusDays(30)).build());
     }
 
     private int scheduleSeq() {

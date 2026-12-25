@@ -65,7 +65,7 @@ public class TalentEmployerWalletService {
         long max = policy.maxTopUpCredits();
         if (credits < min || credits > max) {
             throw new BusinessException("TALENT_WALLET_AMOUNT_OUT_OF_RANGE",
-                    "Top-up must be between " + min + " and " + max + " Moov Credits.",
+                    "Top-up must be between " + min + " and " + max + " Moov Points.",
                     Map.of("minCredits", min, "maxCredits", max));
         }
         String currency = wallets.currencyOf(partnerId);

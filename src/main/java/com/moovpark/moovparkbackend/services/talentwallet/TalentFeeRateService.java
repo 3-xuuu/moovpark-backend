@@ -19,7 +19,7 @@ import java.util.stream.Collectors;
 
 /**
  * Mức phí Talent theo thứ tự ưu tiên: mức riêng của trung tâm gốc, rồi mức mặc định admin đặt, rồi cấu hình
- * {@code app.talent-wallet.fee-rate-bps} (khi admin chưa đặt gì).
+ * {@code app.talent-wallet.fee-points} (khi admin chưa đặt gì).
  *
  * <p>Mức được chụp vào placement lúc Hired ({@code TalentPlacementService}), nên đổi mức chỉ áp cho gia sư giao từ đó
  * về sau; gia sư đang dạy giữ mức đã thoả thuận lúc nhận.</p>
@@ -29,30 +29,30 @@ import java.util.stream.Collectors;
 @Slf4j
 public class TalentFeeRateService {
 
-    /** 50%: trên mức này gần như chắc chắn là gõ nhầm (5000 thay vì 500). Khớp CHECK của bảng. */
-    public static final int MAX_BPS = 5000;
+    /** 500 Point một buổi: trên mức này gần như chắc chắn là gõ nhầm. Khớp CHECK của bảng. */
+    public static final int MAX_POINTS = 500;
 
     private final TalentFeeRateRepository repository;
     private final PartnerRepository partnerRepository;
     private final TalentWalletPolicy policy;
 
-    public record Override(Integer partnerId, String partnerName, int feeRateBps, LocalDateTime updatedAt) {}
+    public record Override(Integer partnerId, String partnerName, int feePoints, LocalDateTime updatedAt) {}
 
-    public record Settings(int defaultFeeRateBps, boolean defaultFromConfig, List<Override> overrides) {}
+    public record Settings(int defaultFeePoints, boolean defaultFromConfig, List<Override> overrides) {}
 
     /** Mức áp cho trung tâm gốc {@code rootPartnerId}. */
     @Transactional(readOnly = true)
     public int rateFor(Integer rootPartnerId) {
         if (rootPartnerId != null) {
             var own = repository.findByPartnerId(rootPartnerId);
-            if (own.isPresent()) return own.get().getFeeRateBps();
+            if (own.isPresent()) return own.get().getFeePoints();
         }
         return defaultRate();
     }
 
     @Transactional(readOnly = true)
     public int defaultRate() {
-        return repository.findByPartnerIdIsNull().map(TalentFeeRate::getFeeRateBps).orElse(policy.defaultFeeRateBps());
+        return repository.findByPartnerIdIsNull().map(TalentFeeRate::getFeePoints).orElse(policy.defaultFeePoints());
     }
 
     @Transactional(readOnly = true)
@@ -62,25 +62,25 @@ public class TalentFeeRateService {
                 .stream().collect(Collectors.toMap(Partner::getId, Function.identity()));
         List<Override> overrides = rows.stream().map(r -> new Override(r.getPartnerId(),
                 partners.containsKey(r.getPartnerId()) ? partners.get(r.getPartnerId()).getName() : null,
-                r.getFeeRateBps(), r.getUpdatedAt() != null ? r.getUpdatedAt() : r.getCreatedAt())).toList();
+                r.getFeePoints(), r.getUpdatedAt() != null ? r.getUpdatedAt() : r.getCreatedAt())).toList();
         return new Settings(defaultRate(), repository.findByPartnerIdIsNull().isEmpty(), overrides);
     }
 
     @Transactional
-    public Settings setDefault(int feeRateBps, Integer userId) {
-        assertBps(feeRateBps);
+    public Settings setDefault(int feePoints, Integer userId) {
+        assertPoints(feePoints);
         TalentFeeRate row = repository.findByPartnerIdIsNull().orElseGet(() -> TalentFeeRate.builder().build());
-        row.setFeeRateBps(feeRateBps);
+        row.setFeePoints(feePoints);
         row.setUpdatedByUserId(userId);
         repository.save(row);
-        log.info("Talent default fee rate set to {}bps by user={}", feeRateBps, userId);
+        log.info("Talent default fee rate set to {} points by user={}", feePoints, userId);
         return settings();
     }
 
     /** Mức riêng chỉ đặt cho trung tâm gốc: phí và ví đều tính theo trung tâm gốc. */
     @Transactional
-    public Settings setForPartner(Integer partnerId, int feeRateBps, Integer userId) {
-        assertBps(feeRateBps);
+    public Settings setForPartner(Integer partnerId, int feePoints, Integer userId) {
+        assertPoints(feePoints);
         Partner partner = partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: #" + partnerId));
         if (partner.getParentId() != null) {
@@ -89,10 +89,10 @@ public class TalentFeeRateService {
         }
         TalentFeeRate row = repository.findByPartnerId(partnerId)
                 .orElseGet(() -> TalentFeeRate.builder().partnerId(partnerId).build());
-        row.setFeeRateBps(feeRateBps);
+        row.setFeePoints(feePoints);
         row.setUpdatedByUserId(userId);
         repository.save(row);
-        log.info("Talent fee rate for partner={} set to {}bps by user={}", partnerId, feeRateBps, userId);
+        log.info("Talent fee rate for partner={} set to {} points by user={}", partnerId, feePoints, userId);
         return settings();
     }
 
@@ -104,9 +104,9 @@ public class TalentFeeRateService {
         return settings();
     }
 
-    private static void assertBps(int feeRateBps) {
-        if (feeRateBps < 0 || feeRateBps > MAX_BPS) {
-            throw new BusinessException("TALENT_FEE_RATE_RANGE", "The Talent fee must be between 0% and 50%.");
+    private static void assertPoints(int feePoints) {
+        if (feePoints < 0 || feePoints > MAX_POINTS) {
+            throw new BusinessException("TALENT_FEE_RATE_RANGE", "The Talent fee must be between 0 and 500 Points per session.");
         }
     }
 }

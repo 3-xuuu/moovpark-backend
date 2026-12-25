@@ -29,13 +29,13 @@ public class TalentEmployerWalletController {
 
     private final TalentEmployerWalletService walletService;
 
-    @Operation(summary = "Số dư Credits, Credits sắp hết hạn, bảng giá và khoảng nạp")
+    @Operation(summary = "Số dư Points, Points sắp hết hạn, bảng giá và khoảng nạp")
     @GetMapping
     public ResponseEntity<WalletView> get(@AuthenticationPrincipal TalentEmployerPrincipal principal) {
         return ResponseEntity.ok(walletService.view(principal.partnerId()));
     }
 
-    @Operation(summary = "Sổ Credits, mới nhất trước")
+    @Operation(summary = "Sổ Points, mới nhất trước")
     @GetMapping("/ledger")
     public ResponseEntity<Page<WalletLedgerRow>> ledger(@RequestParam(defaultValue = "0") int page,
                                                         @RequestParam(defaultValue = "20") int size,
@@ -45,7 +45,7 @@ public class TalentEmployerWalletController {
         return ResponseEntity.ok(walletService.ledger(principal.partnerId(), paging));
     }
 
-    @Operation(summary = "Nạp Credits: trả URL checkout (VNPAY cho VN, PayPal nơi khác), quay về talent.moovpark.com/employer/wallet")
+    @Operation(summary = "Nạp Points: trả URL checkout (VNPAY cho VN, PayPal nơi khác), quay về talent.moovpark.com/employer/wallet")
     @PostMapping("/top-up")
     public ResponseEntity<TopUpResult> topUp(@Valid @RequestBody TopUpRequest request,
                                              @AuthenticationPrincipal TalentEmployerPrincipal principal,

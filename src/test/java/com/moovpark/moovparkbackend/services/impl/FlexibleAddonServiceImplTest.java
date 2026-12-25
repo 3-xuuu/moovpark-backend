@@ -43,15 +43,15 @@ class FlexibleAddonServiceImplTest {
                 .filter(item -> item.code().equals("TALENT_NETWORK"))
                 .findFirst().orElseThrow();
 
-        assertThat(website.monthlyPriceVnd()).isEqualTo(750_000L);
-        assertThat(website.monthlyPriceUsdCents()).isEqualTo(2_900L);
-        assertThat(website.listPriceVnd()).isEqualTo(1_500_000L);
+        assertThat(website.monthlyPriceVnd()).isEqualTo(625_000L);
+        assertThat(website.monthlyPriceUsdCents()).isEqualTo(2_500L);
+        assertThat(website.listPriceVnd()).isEqualTo(1_250_000L);
         assertThat(website.discountPercent()).isEqualTo(50);
-        assertThat(talent.monthlyPriceVnd()).isEqualTo(750_000L);
-        assertThat(talent.monthlyPriceUsdCents()).isEqualTo(2_900L);
+        assertThat(talent.monthlyPriceVnd()).isEqualTo(500_000L);
+        assertThat(talent.monthlyPriceUsdCents()).isEqualTo(2_000L);
         assertThat(talent.trialMonths()).isEqualTo(12);
         assertThat(talent.renewalMode()).isEqualTo("PAYMENT_CONFIRMATION_REQUIRED");
-        assertThat(talent.termsVersion()).isEqualTo("talent-launch-2026-09");
+        assertThat(talent.termsVersion()).isEqualTo("talent-2026-12");
     }
 
     @Test
@@ -86,7 +86,7 @@ class FlexibleAddonServiceImplTest {
         when(partners.findById(11)).thenReturn(Optional.of(branch));
 
         assertThatThrownBy(() -> service.activateTalentTrial(
-                11, true, "talent-launch-2026-09"))
+                11, true, "talent-2026-12"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("root Center");
         assertThatThrownBy(() -> service.cancelAtPeriodEnd(
@@ -132,7 +132,7 @@ class FlexibleAddonServiceImplTest {
                 .thenReturn(Optional.empty());
         when(subscriptions.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        var activated = service.activateTalentTrial(30, true, "talent-launch-2026-09");
+        var activated = service.activateTalentTrial(30, true, "talent-2026-12");
         assertThat(activated.status()).isEqualTo("TRIALING");
         assertThat(activated.trialEndsAt()).isAfter(LocalDateTime.now().plusMonths(11));
 
@@ -147,7 +147,7 @@ class FlexibleAddonServiceImplTest {
         when(subscriptions.findByRootPartnerIdAndAddonCode(30, FlexibleAddonCode.TALENT_NETWORK))
                 .thenReturn(Optional.of(expired));
 
-        assertThatThrownBy(() -> service.activateTalentTrial(30, true, "talent-launch-2026-09"))
+        assertThatThrownBy(() -> service.activateTalentTrial(30, true, "talent-2026-12"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("already been used");
     }
@@ -189,7 +189,7 @@ class FlexibleAddonServiceImplTest {
         when(subscriptions.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.fulfillBundledAddons(41, java.util.List.of(FlexibleAddonCode.TALENT_NETWORK),
-                1, true, "talent-launch-2026-09");
+                1, true, "talent-2026-12");
 
         verifyNoInteractions(revalidation);
     }

@@ -38,7 +38,7 @@ import java.util.Map;
  * persistence context; idempotency tra SAU khoá để hai luồng cùng khoá không cùng thấy "chưa có".</p>
  *
  * <p><b>Moov Credits (V176):</b> số dư vẫn là tiền thật (đơn vị nhỏ nhất); Credits chỉ là cách hiện và định giá
- * ({@link CreditConversion}). Mỗi lần nạp tạo một lô hạn 12 tháng ({@code talent_wallet_lots}); mọi khoản trừ (phí 5% mỗi buổi
+ * ({@link CreditConversion}). Mỗi lần nạp tạo một lô hạn 12 tháng ({@code talent_wallet_lots}); mọi khoản trừ (phí mỗi buổi
  * và phí theo hành động của Lite) lấy lô sắp hết hạn trước. Hằng số bất biến: {@code số dư = tổng remaining các lô − nợ}, nợ ≥ 0
  * (nợ chỉ sinh ra khi phí buổi đã dạy vượt các lô, và lần nạp / hoàn sau trả nợ trước).</p>
  */
@@ -59,7 +59,7 @@ public class TalentWalletService {
 
     /** Ảnh chụp để hiện cho trung tâm. */
     public record Snapshot(String currency, long balance, boolean locked, boolean enabled, long minTopUp, long maxTopUp,
-                           long lowBalanceThreshold, String termsVersion, int feeRateBps,
+                           long lowBalanceThreshold, String termsVersion, int feePoints,
                            /** Số dư quy ra Moov Credits: số nguyên khi chia hết, có phần lẻ chỉ khi không chia hết. */
                            BigDecimal creditsBalance,
                            /**
@@ -242,7 +242,7 @@ public class TalentWalletService {
     }
 
     private BusinessException insufficient(TalentWallet wallet, long credits) {
-        return new BusinessException("TALENT_WALLET_INSUFFICIENT", "Not enough Moov Credits: need " + credits + ".",
+        return new BusinessException("TALENT_WALLET_INSUFFICIENT", "Not enough Moov Points: need " + credits + ".",
                 Map.of("credits", credits,
                         "balanceCredits", CreditConversion.toCredits(wallet.getCurrencyCode(), wallet.getBalance())));
     }

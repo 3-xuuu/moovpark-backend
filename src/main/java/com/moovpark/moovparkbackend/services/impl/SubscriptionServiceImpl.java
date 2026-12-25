@@ -608,12 +608,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         long unitSgdCents = resolved.pricing().discountedBaseSgdCents();
         long extraSgdCents = resolved.pricing().discountedExtraPartnerSgdCents();
 
-        long totalVnd = calculateTotal(unitVnd, extraVnd, effectivePartners,
-                resolved.plan().getMinPartners(), billingPeriod,
-                resolved.pricing().getYearlyDiscountPercent());
-        long totalSgdCents = calculateTotal(unitSgdCents, extraSgdCents, effectivePartners,
-                resolved.plan().getMinPartners(), billingPeriod,
-                resolved.pricing().getYearlyDiscountPercent());
+        long totalVnd = calculateTotal(resolved, "VND", effectivePartners, billingPeriod);
+        long totalSgdCents = calculateTotal(resolved, "USD", effectivePartners, billingPeriod);
         long baseTotal = amountFor(currency, totalVnd, totalSgdCents);
 
         // Áp mã giảm giá (nếu user nhập) — server RE-VALIDATE + RE-TÍNH, không tin FE.
@@ -922,7 +918,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // chi nhánh không có ví riêng. Cùng quy tắc với mua add-on (FlexibleAddonServiceImpl.assertPaidCheckoutAllowed).
         if (partner.getParentId() != null
                 || (partner.getType() != PartnerType.CENTER && partner.getType() != PartnerType.COMPLEX)) {
-            throw new BusinessException("Only the root Center or Complex can top up the Center Credit Wallet.");
+            throw new BusinessException("Only the root Center or Complex can top up the Talent Point Wallet.");
         }
         // Talent Lite không có add-on TALENT_NETWORK (không dùng MoovOS) nhưng vẫn nạp Credits để trả phí theo hành động.
         // Tổ chức đã nâng cấp lên MoovOS mà chưa có add-on cũng vậy (còn áp luật Lite), cho tới khi mua add-on.
@@ -957,7 +953,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         Map<String, String> metadata = Map.of(
                 "partnerId", partner.getId().toString(), "purchaseType", "TALENT_WALLET",
                 "amount", String.valueOf(amount), "orderId", orderId);
-        return new CheckoutPreparation(invoice, amount, currency, "MoovPark Center Credit Wallet top-up", metadata);
+        return new CheckoutPreparation(invoice, amount, currency, "Moov Talent Point Wallet top-up", metadata);
     }
 
     // ===================================================
@@ -991,11 +987,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 ResolvedPlan resolved = resolveActivePlan(targetType);
                 int effectivePartners = resolvePartnerQuota(resolved, request.centerCount());
                 BillingPeriod bp = request.effectiveBillingPeriod();
-                long unit = resolved.pricing().discountedBase(currency);
-                long extra = resolved.pricing().discountedExtraPartner(currency);
-                baseAmount = calculateTotal(unit, extra, effectivePartners,
-                        resolved.plan().getMinPartners(), bp,
-                        resolved.pricing().getYearlyDiscountPercent());
+                baseAmount = calculateTotal(resolved, currency, effectivePartners, bp);
                 planCode = targetType.name();
                 period = bp.name();
             }
@@ -1684,30 +1676,17 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     }
 
     /**
-     * Tính tổng giá đã áp billing period + số partner.
+     * Tổng tiền một kỳ, đã trừ khuyến mãi gói. Gói trả năm lấy đúng giá năm đang niêm yết ({@code discountedYearly}), phần chi
+     * nhánh thêm quy từ giá tháng ({@code toYearly}).
      *
-     * Formula:
-     *   monthlyTotal = base + extra × max(0, partnerCount - minPartners)
-     *   MONTHLY → monthlyTotal
-     *   YEARLY  → monthlyTotal × 12 × (1 - yearlySavePct/100)
-     *
-     * WHY truyền yearlySavePct thay vì dùng BillingPeriod.YEARLY.calculateTotal()?
-     * -> Yearly save % giờ đọc per-pricing (admin có thể set khác nhau). Hardcoded
-     *    enum multiplier không còn phù hợp. BillingPeriod chỉ giữ logic +months
-     *    cho subscriptionExpiry sau callback PAID.
+     * <p>WHY không nhân (gói + thêm) x 12 x (1 - 16,67%): ra số lẻ (24.999.000đ) khác giá khách thấy trên trang (25.000.000đ).</p>
      */
-    private long calculateTotal(long basePrice, long extraPrice, int partnerCount,
-                                 int minPartners, BillingPeriod period,
-                                 java.math.BigDecimal yearlySavePct) {
-        long monthlyTotal = basePrice + extraPrice * Math.max(0, partnerCount - minPartners);
-        if (period == BillingPeriod.MONTHLY) return monthlyTotal;
-        // YEARLY
-        java.math.BigDecimal yearlyMul = java.math.BigDecimal.ONE
-                .subtract(yearlySavePct.divide(java.math.BigDecimal.valueOf(100)));
-        return java.math.BigDecimal.valueOf(monthlyTotal)
-                .multiply(java.math.BigDecimal.valueOf(12))
-                .multiply(yearlyMul)
-                .longValue();
+    private long calculateTotal(ResolvedPlan resolved, String currency, int partnerCount, BillingPeriod period) {
+        PlanPricing pricing = resolved.pricing();
+        long extra = pricing.discountedExtraPartner(currency)
+                * Math.max(0, partnerCount - resolved.plan().getMinPartners());
+        if (period == BillingPeriod.MONTHLY) return pricing.discountedBase(currency) + extra;
+        return pricing.discountedYearly(currency) + pricing.toYearly(extra);
     }
 
     /** Server chạy UTC → LocalDateTime không có tz info được interpret là UTC. */

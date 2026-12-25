@@ -34,7 +34,7 @@ public class JobApplicationRequests {
             Integer classId,
             /**
              * Lương gia sư mỗi buổi (đơn vị chính, loại tiền lương của trung tâm); chỉ chủ trung tâm nhập, tạo hợp đồng lương theo
-             * buổi. Khi giao lớp thì đây cũng là căn cứ phí Talent (5%).
+             * buổi. Phí Talent không tính theo số này (số Point cố định mỗi buổi).
              */
             java.math.BigDecimal teacherPayPerSession
     ) {}

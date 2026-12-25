@@ -149,7 +149,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Hired kèm lớp: tạo giáo viên, gán vào lớp, mở placement tính 5% trên lương gia sư mỗi buổi")
+    @DisplayName("Hired kèm lớp: tạo giáo viên, gán vào lớp, mở placement với phí 15 Point mỗi buổi")
     void hireWithAClassOpensAPlacement() {
         Partner root = vnCenter();
         topUp(root, 500_000);
@@ -163,7 +163,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         var placement = placementRepository.findById(result.placementId()).orElseThrow();
         assertThat(placement.getClassId()).isEqualTo(clazz.getId());
         assertThat(placement.getSessionFee()).isEqualTo(200_000);
-        assertThat(placement.feePerSession()).isEqualTo(10_000);
+        assertThat(placement.feePerSession()).isEqualTo(15_000);
         Teacher teacher = teacherRepository.findByUserId(result.userId()).orElseThrow();
         assertThat(placement.getTeacherId()).isEqualTo(teacher.getId());
         assertThat(classRepository.findById(clazz.getId()).orElseThrow().getTeacherId()).isEqualTo(teacher.getId());
@@ -297,7 +297,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         sweep.sweep();
 
         assertThat(ledgerRepository.findByIdempotencyKey("fee-" + session.getId()))
-                .hasValueSatisfying(l -> assertThat(l.getAmount()).isEqualTo(-10_000));
+                .hasValueSatisfying(l -> assertThat(l.getAmount()).isEqualTo(-15_000));
     }
 
     @Test
@@ -344,7 +344,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         Partner root = vnCenter();
         topUp(root, 500_000);
         var admin = user("sysadmin", com.moovpark.moovparkbackend.models.enums.UserRole.SYSTEM_ADMIN);
-        String body = "{\"feeRateBps\":300}";
+        String body = "{\"feePoints\":6}";
 
         assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .put("/api/admin/talent/fee-rates/partners/" + root.getId()).header("Authorization", bearer(ownerUserOf(root)))
@@ -352,21 +352,21 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         assertThat(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .put("/api/admin/talent/fee-rates/partners/" + root.getId()).header("Authorization", bearer(admin))
                 .contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(200);
-        assertThat(wallets.snapshot(root.getId()).feeRateBps()).isEqualTo(300);
+        assertThat(wallets.snapshot(root.getId()).feePoints()).isEqualTo(6);
 
         JobPost post = postOf(root, teacherCategory(), JobPostStatus.PUBLISHED);
         var result = hiring.hire(post.getId(), apply(post, profile()).getId(), root.getId(), null, true, null,
                 new BigDecimal("200000"));
-        assertThat(placementRepository.findById(result.placementId()).orElseThrow().getFeeRateBps()).isEqualTo(300);
+        assertThat(placementRepository.findById(result.placementId()).orElseThrow().getFeePoints()).isEqualTo(6);
         var session = taughtSession(classOf(root), teacherRepository.findByUserId(result.userId()).orElseThrow().getId(), root);
         sweep.sweep();
         assertThat(ledgerRepository.findByIdempotencyKey("fee-" + session.getId()))
                 .hasValueSatisfying(l -> assertThat(l.getAmount()).isEqualTo(-6_000));
 
-        // Ngoài khoảng 0-50% bị từ chối; chi nhánh không có mức riêng.
-        assertThatThrownBy(() -> feeRates.setForPartner(root.getId(), 6000, null)).isInstanceOf(BusinessException.class);
+        // Ngoài khoảng 0-500 Point bị từ chối; chi nhánh không có mức riêng.
+        assertThatThrownBy(() -> feeRates.setForPartner(root.getId(), 501, null)).isInstanceOf(BusinessException.class);
         Partner branch = branchOf(root, "fr" + uid());
-        assertThatThrownBy(() -> feeRates.setForPartner(branch.getId(), 300, null)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> feeRates.setForPartner(branch.getId(), 6, null)).isInstanceOf(BusinessException.class);
 
         feeRates.clearForPartner(root.getId(), null);
         assertThat(feeRates.rateFor(root.getId())).isEqualTo(feeRates.defaultRate());
@@ -376,17 +376,17 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     @DisplayName("Mức mặc định do admin đặt thay cho cấu hình; trang công khai đọc được mức này")
     void adminSetsTheDefaultFeeRate() throws Exception {
         try {
-            feeRates.setDefault(400, null);
-            assertThat(feeRates.rateFor(vnCenter().getId())).isEqualTo(400);
+            feeRates.setDefault(20, null);
+            assertThat(feeRates.rateFor(vnCenter().getId())).isEqualTo(20);
             String json = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                     .get("/api/public/talent/fee-rate")).andReturn().getResponse().getContentAsString();
-            assertThat(json).contains("\"defaultFeeRateBps\":400");
+            assertThat(json).contains("\"defaultFeePoints\":20");
             assertThat(json).contains("\"freeActivePosts\":3").contains("\"extraPostCredits\":50")
                     .contains("\"boost7dCredits\":100").contains("\"unlockContactCredits\":20");
         } finally {
             feeRateRepository.findByPartnerIdIsNull().ifPresent(feeRateRepository::delete);
         }
-        assertThat(feeRates.defaultRate()).isEqualTo(policy.defaultFeeRateBps());
+        assertThat(feeRates.defaultRate()).isEqualTo(policy.defaultFeePoints());
     }
 
     @Test
@@ -403,7 +403,7 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Báo cáo phí Talent cho MoovPark: nạp, phí 5%, số dư theo trung tâm; chỉ SYSTEM_ADMIN xem được")
+    @DisplayName("Báo cáo phí Talent cho MoovPark: nạp, phí buổi dạy, số dư theo trung tâm; chỉ SYSTEM_ADMIN xem được")
     void systemAdminSeesTheTalentFeeReport() throws Exception {
         Partner root = vnCenter();
         topUp(root, 500_000);
@@ -416,10 +416,10 @@ class TalentWalletHireIT extends RoleAuditTestSupport {
         var row = feeReport.report(null).centers().stream()
                 .filter(c -> c.rootPartnerId().equals(root.getId())).findFirst().orElseThrow();
         assertThat(row.topUps()).isEqualTo(500_000);
-        assertThat(row.fees()).isEqualTo(10_000);
-        assertThat(row.netFees()).isEqualTo(10_000);
+        assertThat(row.fees()).isEqualTo(15_000);
+        assertThat(row.netFees()).isEqualTo(15_000);
         assertThat(row.sessionsCharged()).isEqualTo(1);
-        assertThat(row.balance()).isEqualTo(490_000);
+        assertThat(row.balance()).isEqualTo(485_000);
         assertThat(row.tutorsInFeePeriod()).isEqualTo(1);
 
         var admin = user("sysadmin", com.moovpark.moovparkbackend.models.enums.UserRole.SYSTEM_ADMIN);

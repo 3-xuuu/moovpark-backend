@@ -110,6 +110,8 @@ public class PlanPricing {
     /** Số học viên mỗi block mua thêm + mỗi partner gồm sẵn. Business constant. */
     public static final int STUDENTS_PER_BLOCK = 500;
 
+    private static final BigDecimal TWO_MONTHS_FREE = new BigDecimal("16.67");
+
     /**
      * Giá 1 block {@value #STUDENTS_PER_BLOCK} học viên mua thêm/tháng (LIST, trước promo) — VND.
      *
@@ -271,6 +273,10 @@ public class PlanPricing {
      */
     public long toYearly(long discountedMonthlyAmount) {
         if (discountedMonthlyAmount == 0) return 0;
+        // 16,67% là "tặng 2 tháng": trả đúng 10 tháng, không để số lẻ (12.499.500đ thay vì 12.500.000đ).
+        if (yearlyDiscountPercent != null && yearlyDiscountPercent.compareTo(TWO_MONTHS_FREE) == 0) {
+            return discountedMonthlyAmount * 10;
+        }
         BigDecimal yearlyMul = yearlyDiscountPercent == null
                 ? BigDecimal.ONE
                 : BigDecimal.ONE.subtract(yearlyDiscountPercent.divide(BigDecimal.valueOf(100)));

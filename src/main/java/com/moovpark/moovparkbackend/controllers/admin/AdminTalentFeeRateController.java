@@ -28,8 +28,8 @@ public class AdminTalentFeeRateController {
 
     private final TalentFeeRateService service;
 
-    /** Basis point: 500 = 5%. */
-    public record RateRequest(@NotNull @Min(0) @Max(TalentFeeRateService.MAX_BPS) Integer feeRateBps) {}
+    /** Point mỗi buổi dạy. */
+    public record RateRequest(@NotNull @Min(0) @Max(TalentFeeRateService.MAX_POINTS) Integer feePoints) {}
 
     @Operation(summary = "[ADMIN] Mức phí mặc định và các mức riêng")
     @GetMapping
@@ -40,14 +40,14 @@ public class AdminTalentFeeRateController {
     @Operation(summary = "[ADMIN] Đặt mức phí mặc định (áp cho gia sư giao từ nay)")
     @PutMapping("/default")
     public ResponseEntity<Settings> setDefault(@Valid @RequestBody RateRequest request, @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(service.setDefault(request.feeRateBps(), user.getId()));
+        return ResponseEntity.ok(service.setDefault(request.feePoints(), user.getId()));
     }
 
     @Operation(summary = "[ADMIN] Đặt mức phí riêng cho một trung tâm gốc")
     @PutMapping("/partners/{partnerId}")
     public ResponseEntity<Settings> setForPartner(@PathVariable Integer partnerId, @Valid @RequestBody RateRequest request,
                                                   @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(service.setForPartner(partnerId, request.feeRateBps(), user.getId()));
+        return ResponseEntity.ok(service.setForPartner(partnerId, request.feePoints(), user.getId()));
     }
 
     @Operation(summary = "[ADMIN] Bỏ mức riêng, trung tâm quay về mức mặc định")

@@ -46,15 +46,15 @@ public class TalentPlacementService {
     private final TenantClock clock;
 
     /**
-     * Phí Talent tính trên lương gia sư mỗi buổi (chốt 2026-10-23, thay cho học phí/buổi của TRD). Lương nhập theo loại tiền lương
-     * của trung tâm, đơn vị chính; ví tính bằng đơn vị nhỏ nhất của loại tiền ví. Hai loại tiền khác nhau thì từ chối thay vì tự
+     * Lương gia sư mỗi buổi, lưu cùng placement. Phí Talent không tính theo số này (số Point cố định mỗi buổi, chốt 2026-12-25).
+     * Lương nhập theo loại tiền lương của trung tâm, đơn vị chính; ví tính bằng đơn vị nhỏ nhất của loại tiền ví. Hai loại tiền khác nhau thì từ chối thay vì tự
      * quy đổi theo tỷ giá.
      */
     @Transactional(readOnly = true)
     public long feeBaseFromPay(Integer rootId, BigDecimal payPerSession) {
         if (payPerSession == null || payPerSession.signum() <= 0) {
             throw new BusinessException("TALENT_PAY_REQUIRED",
-                    "Enter the tutor's pay per session to assign a class: the MoovPark fee is a share of it.");
+                    "Enter the tutor's pay per session: it is needed to create the per-session payroll contract.");
         }
         String walletCurrency = assertFeeCurrencySupported(rootId);
         int minorDigits = "USD".equalsIgnoreCase(walletCurrency) ? 2 : 0;
@@ -76,7 +76,7 @@ public class TalentPlacementService {
         if (!walletCurrency.equalsIgnoreCase(payCurrency)) {
             throw new BusinessException("TALENT_PAY_CURRENCY_MISMATCH",
                     "Hiring a Talent tutor with a fee is not available yet for centers that pay tutors in " + payCurrency
-                            + ": the Center Credit Wallet is in " + walletCurrency + " and MoovPark does not convert currencies. "
+                            + ": the Talent Point Wallet is in " + walletCurrency + " and MoovPark does not convert currencies. "
                             + "Please contact MoovPark support.");
         }
         return walletCurrency;
@@ -84,7 +84,7 @@ public class TalentPlacementService {
 
     /**
      * @param rootId     trung tâm gốc đang tuyển
-     * @param sessionFee căn cứ tính phí mỗi buổi (lương gia sư, xem {@link #feeBaseFromPay}), đơn vị nhỏ nhất của loại tiền ví
+     * @param sessionFee lương gia sư mỗi buổi (xem {@link #feeBaseFromPay}), đơn vị nhỏ nhất của loại tiền ví
      */
     @Transactional
     public TalentPlacement place(Integer rootId, Teacher teacher, Integer classId, long sessionFee,
@@ -134,18 +134,18 @@ public class TalentPlacementService {
         String currency = walletService.getOrCreate(rootId).getCurrencyCode();
         TalentPlacement placement = placementRepository.save(TalentPlacement.builder()
                 .rootPartnerId(rootId).teacherId(teacher.getId()).classId(classId).jobApplicationId(jobApplicationId)
-                .sessionFee(sessionFee).currencyCode(currency).feeRateBps(feeRates.rateFor(rootId))
+                .sessionFee(sessionFee).currencyCode(currency).feePoints(feeRates.rateFor(rootId))
                 .validFrom(today)
                 // Hết hạn tính phí sau N tháng nếu sếp chốt (fee-months > 0); mặc định không hạn.
                 .validTo(policy.feeMonths() > 0 ? today.plusMonths(policy.feeMonths()) : null).build());
-        log.info("Talent placement created: placement={}, teacher={}, class={}, fee={} {}, rate={}bps",
-                placement.getId(), teacher.getId(), classId, sessionFee, currency, placement.getFeeRateBps());
+        log.info("Talent placement created: placement={}, teacher={}, class={}, fee={} {}, rate={} points",
+                placement.getId(), teacher.getId(), classId, sessionFee, currency, placement.getFeePoints());
         return placement;
     }
 
     /** Một dòng cho màn "gia sư Talent đang giao lớp". */
     public record PlacementRow(Integer id, Integer teacherId, String teacherName, Integer classId, String className,
-                               long sessionFee, String currency, int feeRateBps, LocalDate validFrom, LocalDate validTo,
+                               long sessionFee, String currency, int feePoints, LocalDate validFrom, LocalDate validTo,
                                LocalDateTime endedAt) {}
 
     @Transactional(readOnly = true)
@@ -155,12 +155,12 @@ public class TalentPlacementService {
                 teacherRepository.findById(p.getTeacherId()).map(Teacher::getFullName).orElse(null),
                 p.getClassId(),
                 p.getClassId() == null ? null : classRepository.findById(p.getClassId()).map(ClassEntity::getClassName).orElse(null),
-                p.getSessionFee(), p.getCurrencyCode(), p.getFeeRateBps(), p.getValidFrom(), p.getValidTo(),
+                p.getSessionFee(), p.getCurrencyCode(), p.getFeePoints(), p.getValidFrom(), p.getValidTo(),
                 p.getEndedAt())).toList();
     }
 
     /**
-     * Kết thúc hợp tác: gỡ gia sư khỏi lớp cùng các buổi sắp tới và ghi {@code endedAt}. Phí 5% dừng vì không còn buổi dạy mới
+     * Kết thúc hợp tác: gỡ gia sư khỏi lớp cùng các buổi sắp tới và ghi {@code endedAt}. Phí theo buổi dừng vì không còn buổi dạy mới
      * để tính (quy tắc đã chốt: ngừng thu từ ngày ngừng dạy). Job quét phí không đọc {@code endedAt}; nó chỉ tính buổi đã dạy
      * của gia sư trong {@code [validFrom, validTo]}, nên buổi đã dạy trước ngày kết thúc vẫn bị tính. Thuê lại đúng gia sư trong
      * thời hạn 12 tháng thì giao lớp mới sẽ tính phí tiếp. Gọi lại là no-op.

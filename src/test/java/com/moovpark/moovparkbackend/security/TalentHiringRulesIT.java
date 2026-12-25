@@ -296,7 +296,7 @@ class TalentHiringRulesIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("B7: trung tâm phí 0% Hire gia sư được dù ví trống; placement 0% lưu được (DB khớp app)")
+    @DisplayName("B7: trung tâm phí 0 Point Hire gia sư được dù ví trống; placement 0 Point lưu được (DB khớp app)")
     void zeroFeeRateHires() {
         Partner root = centerIn("VN");
         feeRates.setForPartner(root.getId(), 0, null);
@@ -305,7 +305,7 @@ class TalentHiringRulesIT extends RoleAuditTestSupport {
         var result = hiring.hire(post.getId(), apply(post, profile()).getId(), root.getId(), null, true, null,
                 new BigDecimal("200000"));
 
-        assertThat(placementRepository.findById(result.placementId()).orElseThrow().getFeeRateBps()).isZero();
+        assertThat(placementRepository.findById(result.placementId()).orElseThrow().getFeePoints()).isZero();
     }
 
     @Test

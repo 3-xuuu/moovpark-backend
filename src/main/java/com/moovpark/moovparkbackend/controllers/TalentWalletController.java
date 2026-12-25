@@ -21,13 +21,13 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/partner/talent-wallet")
 @RequiredArgsConstructor
-@Tag(name = "Center Credit Wallet", description = "Prepaid balance of a root center that pays the Talent fee")
+@Tag(name = "Talent Point Wallet", description = "Prepaid balance of a root center that pays the Talent fee")
 public class TalentWalletController {
 
     private final TalentWalletService walletService;
     private final CallerContextService callerContextService;
 
-    @Operation(summary = "Balance, currency and top-up limits of the Center Credit Wallet")
+    @Operation(summary = "Balance, currency and top-up limits of the Talent Point Wallet")
     @GetMapping
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
     public TalentWalletService.Snapshot get(@AuthenticationPrincipal User user) {
@@ -47,7 +47,7 @@ public class TalentWalletController {
     private Integer rootOf(User user) {
         CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner() || !ctx.isRootNode()) {
-            throw new ForbiddenException("Only the center owner can manage the Center Credit Wallet.");
+            throw new ForbiddenException("Only the center owner can manage the Talent Point Wallet.");
         }
         return ctx.rootId();
     }

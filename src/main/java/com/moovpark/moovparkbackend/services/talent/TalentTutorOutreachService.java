@@ -132,7 +132,7 @@ public class TalentTutorOutreachService {
         long price = policy.priceUnlockContactCredits();
         if (!confirmCharge) {
             throw new BusinessException(UNLOCK_CONFIRM,
-                    "Unlocking this tutor's contact costs " + price + " Moov Credits; confirm to continue.",
+                    "Unlocking this tutor's contact costs " + price + " Moov Points; confirm to continue.",
                     Map.of("credits", price));
         }
         wallets.charge(org.getId(), TalentWalletEntryType.UNLOCK_CONTACT, price, unlockKey(org.getId(), profile.getId()));
