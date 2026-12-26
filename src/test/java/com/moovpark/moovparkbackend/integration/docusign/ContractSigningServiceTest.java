@@ -59,7 +59,7 @@ class ContractSigningServiceTest {
     private final ContractSigningRepository signings = mock(ContractSigningRepository.class);
     private final DocusignService docusign = mock(DocusignService.class);
     private final ContractSigningService service = new ContractSigningService(signings, mock(SignedDocumentService.class),
-            docusign, contracts, new ObjectMapper());
+            docusign, contracts, new ObjectMapper(), mock(com.moovpark.moovparkbackend.services.signing.WebSigningService.class));
 
     private ContractSigning stored;
 
@@ -67,6 +67,7 @@ class ContractSigningServiceTest {
     void docuSignIsOn() {
         ReflectionTestUtils.setField(contracts, "protectedRadiusKm", "3");
         ReflectionTestUtils.setField(contracts, "licensorAddressVi", "1 Đường Thử");
+        ReflectionTestUtils.setField(service, "method", "docusign");
         when(docusign.isConfigured()).thenReturn(true);
         when(docusign.sendEnvelope(any(), any(), anyString(), anyString(), anyString(), any())).thenReturn("env-1", "env-2");
         when(docusign.envelopeState(anyString())).thenReturn(new DocusignService.EnvelopeState("sent", null, false));

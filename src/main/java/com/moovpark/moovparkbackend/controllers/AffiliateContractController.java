@@ -1,5 +1,11 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
+import com.moovpark.moovparkbackend.dto.request.SigningRequests;
+import com.moovpark.moovparkbackend.services.signing.WebSigningService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.RequestBody;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.integration.docusign.ContractSigningService;
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
@@ -24,7 +30,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Set;
 
-/** Affiliate ký hợp đồng hợp tác qua DocuSign ngay trên trang affiliate. */
+/** Affiliate ký hợp đồng hợp tác ngay trên trang affiliate. */
 @RestController
 @RequestMapping("/api/affiliate/me/contract")
 @RequiredArgsConstructor
@@ -32,6 +38,8 @@ public class AffiliateContractController {
 
     private final AffiliateAccountRepository accounts;
     private final ContractSigningService signing;
+    private final WebSigningService webSigning;
+    private final ClientIpResolver ips;
 
     @Value("${app.docusign.affiliate-return-url:https://moovpark.com/affiliate?docusign=return}")
     private String returnUrl;
@@ -58,6 +66,27 @@ public class AffiliateContractController {
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename("MoovOS_Affiliate_Agreement.pdf").build().toString())
                 .body(signing.download(ContractKind.AFFILIATE_CONTRACT, self(principal).getId()));
+    }
+
+    @GetMapping("/preview")
+    public ResponseEntity<byte[]> preview(@AuthenticationPrincipal UserDetails principal) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                .body(webSigning.preview(ContractKind.AFFILIATE_CONTRACT, self(principal).getId()));
+    }
+
+    @PostMapping("/code")
+    public ResponseEntity<Void> code(@AuthenticationPrincipal UserDetails principal) {
+        webSigning.sendCode(ContractKind.AFFILIATE_CONTRACT, self(principal).getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/sign-web")
+    public ContractSigningService.View signWeb(@AuthenticationPrincipal UserDetails principal,
+                                               @Valid @RequestBody SigningRequests.Sign body, HttpServletRequest request) {
+        long id = self(principal).getId();
+        webSigning.sign(ContractKind.AFFILIATE_CONTRACT, id, body.code(), body.signature(),
+                ips.resolve(request), ClientIpResolver.userAgent(request));
+        return signing.status(ContractKind.AFFILIATE_CONTRACT, id);
     }
 
     private AffiliateAccount self(UserDetails principal) {

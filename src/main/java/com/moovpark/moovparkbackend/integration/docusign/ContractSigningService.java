@@ -14,6 +14,9 @@ import com.moovpark.moovparkbackend.models.ContractSigning;
 import com.moovpark.moovparkbackend.repositories.ContractSigningRepository;
 import com.moovpark.moovparkbackend.services.portal.ContractTermsService;
 import com.moovpark.moovparkbackend.services.signing.SignedDocumentService;
+import com.moovpark.moovparkbackend.services.signing.WebSigningService;
+import org.springframework.beans.factory.annotation.Value;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -26,7 +29,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Ký DocuSign cho hợp đồng Affiliate và thoả thuận Master; hợp đồng nhà đầu tư ở {@link DocusignService}. */
+/**
+ * Lượt ký hợp đồng Affiliate và thoả thuận Master, ký trên web ({@link WebSigningService}) hoặc qua DocuSign theo
+ * {@code app.signing.agreements}; hợp đồng nhà đầu tư ở {@link DocusignService}.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -40,16 +46,21 @@ public class ContractSigningService {
     private final DocusignService docusign;
     private final ContractTermsService contractTerms;
     private final ObjectMapper objectMapper;
+    private final WebSigningService webSigning;
+
+    @Value("${app.signing.agreements:web}")
+    private String method = "web";
 
     public record View(Long subjectId, boolean configured, String status, LocalDateTime sentAt,
-                       LocalDateTime signerSignedAt, LocalDateTime completedAt, boolean hasDocument, String signingUrl, String language) {}
+                       LocalDateTime signerSignedAt, LocalDateTime completedAt, boolean hasDocument, String signingUrl, String language,
+                       String method) {}
 
     public record Signer(String name, String email) {}
 
     /** Trạng thái hiện tại; phong bì đang chờ ký thì hỏi lại DocuSign. */
     public View status(ContractKind kind, long subjectId) {
         ContractSigning s = latest(kind, subjectId);
-        if (s != null && s.isOpen() && docusign.isConfigured()) {
+        if (s != null && s.isOpen() && onDocuSign(s)) {
             try {
                 sync(s);
             } catch (RuntimeException e) {
@@ -74,7 +85,7 @@ public class ContractSigningService {
      */
     public View send(ContractKind kind, long subjectId, ContractTermsService.Terms terms, Signer signer,
                      Set<String> renewalKeys, String subject, String returnUrl) {
-        if (!docusign.isConfigured()) {
+        if (!web() && !docusign.isConfigured()) {
             throw new BusinessException("SIGNING_UNAVAILABLE", "Electronic signing is not set up yet.");
         }
         try {
@@ -88,7 +99,7 @@ public class ContractSigningService {
     private View dispatch(ContractKind kind, long subjectId, ContractTermsService.Terms terms, Signer signer,
                           Set<String> renewalKeys, String subject, String returnUrl) {
         ContractSigning s = latest(kind, subjectId);
-        if (s != null && s.isOpen()) sync(s);
+        if (s != null && s.isOpen() && onDocuSign(s)) sync(s);
         if (s != null && s.isCompleted()) {
             Map<String, String> signed = read(s).values();
             if (renewalKeys.stream().allMatch(k -> Objects.equals(signed.get(k), terms.values().get(k)))) {
@@ -96,10 +107,11 @@ public class ContractSigningService {
             }
         }
         if (s != null && s.isOpen() && !same(s, terms, signer)) {
-            if (s.getSignerSignedAt() == null) {
-                docusign.voidOpenEnvelope(s.getEnvelopeId());
+            if (s.getSignerSignedAt() == null || (returnUrl == null && s.isWeb())) {
+                // Ký trên web thì người gửi chính là MoovPark, gửi bản mới đồng nghĩa bỏ bản khách đã ký.
+                if (onDocuSign(s)) docusign.voidOpenEnvelope(s.getEnvelopeId());
                 s.setStatus(ContractSigning.VOIDED);
-                signings.save(s);
+                persist(s);
             } else if (returnUrl == null) {
                 // Không tự huỷ chữ ký đã có: người ký của MoovPark từ chối trên DocuSign rồi mới gửi bản mới được.
                 throw new BusinessException("SIGNING_ALREADY_SIGNED", "The partner has already signed the previous version. "
@@ -107,7 +119,16 @@ public class ContractSigningService {
             }
         }
         boolean created = s == null || !s.isOpen();
-        if (created) s = create(kind, subjectId, terms, signer, subject, returnUrl != null);
+        // Đã ký rồi mà nội dung không đổi: không có gì để gửi, đừng báo là đã gửi.
+        if (!created && returnUrl == null && s.isWeb() && s.getSignerSignedAt() != null) {
+            throw new BusinessException("SIGNING_ALREADY_SIGNED",
+                    "The partner has already signed this version. Countersign it or send it back.");
+        }
+        if (created) s = create(kind, subjectId, terms, signer, subject, returnUrl != null, s);
+        if (s.isWeb()) {
+            if (returnUrl == null && s.getSignerSignedAt() == null) webSigning.invite(s);
+            return view(kind, subjectId, s, null);
+        }
         if (returnUrl == null) {
             // Ký qua email: bấm gửi lại thì DocuSign gửi lại thư mời cho người đang tới lượt.
             if (!created) docusign.resend(s.getEnvelopeId());
@@ -123,11 +144,11 @@ public class ContractSigningService {
     /** Huỷ phong bì còn chờ ký (hồ sơ đã chấm dứt). Lỗi DocuSign chỉ ghi log. */
     public void cancel(ContractKind kind, long subjectId) {
         ContractSigning s = latest(kind, subjectId);
-        if (s == null || !s.isOpen() || !docusign.isConfigured()) return;
+        if (s == null || !s.isOpen() || (!s.isWeb() && !docusign.isConfigured())) return;
         try {
-            docusign.voidOpenEnvelope(s.getEnvelopeId());
+            if (!s.isWeb()) docusign.voidOpenEnvelope(s.getEnvelopeId());
             s.setStatus(ContractSigning.VOIDED);
-            signings.save(s);
+            persist(s);
         } catch (RuntimeException e) {
             log.warn("Could not void DocuSign envelope {}: {}", s.getEnvelopeId(), e.getMessage());
         }
@@ -152,10 +173,15 @@ public class ContractSigningService {
     }
 
     private ContractSigning create(ContractKind kind, long subjectId, ContractTermsService.Terms terms, Signer signer,
-                                   String subject, boolean embedded) {
-        byte[] pdf = contractTerms.render(terms);
-        String envelopeId = docusign.sendEnvelope(pdf, contractTerms.signatureBlocks(pdf, terms.language()), subject,
-                signer.name(), signer.email(), embedded ? clientUserId(kind, subjectId) : null);
+                                   String subject, boolean embedded, ContractSigning previous) {
+        String envelopeId;
+        if (web()) {
+            envelopeId = ContractSigning.WEB_PREFIX + UUID.randomUUID();
+        } else {
+            byte[] pdf = contractTerms.render(terms);
+            envelopeId = docusign.sendEnvelope(pdf, contractTerms.signatureBlocks(pdf, terms.language()), subject,
+                    signer.name(), signer.email(), embedded ? clientUserId(kind, subjectId) : null);
+        }
         ContractSigning s = new ContractSigning();
         s.setKind(kind);
         s.setSubjectId(subjectId);
@@ -165,11 +191,16 @@ public class ContractSigningService {
         s.setSignerEmail(signer.email());
         s.setTermsJson(write(terms));
         s.setSentAt(LocalDateTime.now());
+        if (previous != null) {
+            // Đổi nội dung không được xoá giới hạn gửi mã.
+            s.setOtpSends(previous.getOtpSends());
+            s.setOtpSentAt(previous.getOtpSentAt());
+        }
         try {
             return signings.save(s);
         } catch (DataIntegrityViolationException raced) {
             // Người khác vừa gửi cùng hồ sơ: huỷ phong bì thừa để không ai ký vào bản hệ thống không biết.
-            docusign.voidOpenEnvelope(envelopeId);
+            if (!web()) docusign.voidOpenEnvelope(envelopeId);
             throw new BusinessException("SIGNING_IN_PROGRESS", "This agreement was just sent. Refresh and try again.");
         }
     }
@@ -178,8 +209,19 @@ public class ContractSigningService {
     @Scheduled(initialDelayString = "${app.docusign.archive-initial-delay-ms:60000}",
             fixedDelayString = "${app.docusign.archive-delay-ms:300000}")
     public void voidEndedAgreements() {
-        if (!docusign.isConfigured()) return;
         signings.findOpenOfEndedMasters().forEach(s -> cancel(s.getKind(), s.getSubjectId()));
+    }
+
+    public boolean signsOnWeb() {
+        return web();
+    }
+
+    private boolean web() {
+        return !"docusign".equalsIgnoreCase(method);
+    }
+
+    private boolean onDocuSign(ContractSigning s) {
+        return !s.isWeb() && docusign.isConfigured();
     }
 
     private void sync(ContractSigning s) {
@@ -196,12 +238,16 @@ public class ContractSigningService {
             s.setCompletedAt(now);
             if (s.getSignerSignedAt() == null) s.setSignerSignedAt(now);
         }
-        signings.save(s);
+        persist(s);
+    }
+
+    private void persist(ContractSigning s) {
+        s.setVersion(signings.save(s).getVersion());
     }
 
     private boolean same(ContractSigning s, ContractTermsService.Terms terms, Signer signer) {
         ContractTermsService.Terms sent = read(s);
-        return sent.template().equals(terms.template()) && content(sent).equals(content(terms))
+        return s.isWeb() == web() && sent.template().equals(terms.template()) && content(sent).equals(content(terms))
                 && s.getSignerName().equals(signer.name()) && s.getSignerEmail().equalsIgnoreCase(signer.email());
     }
 
@@ -217,10 +263,13 @@ public class ContractSigningService {
 
     private View view(ContractKind kind, long subjectId, ContractSigning s, String url) {
         boolean stored = (s != null && s.isCompleted()) || signedDocuments.exists(kind, subjectId);
-        return s == null
-                ? new View(subjectId, docusign.isConfigured(), null, null, null, null, stored, url, null)
-                : new View(subjectId, docusign.isConfigured(), s.getStatus(), s.getSentAt(), s.getSignerSignedAt(),
-                s.getCompletedAt(), stored, url, read(s).language());
+        boolean configured = web() || docusign.isConfigured();
+        String current = web() ? "web" : "docusign";
+        if (s == null) return new View(subjectId, configured, null, null, null, null, stored, url, null, current);
+        // Lượt còn mở hoặc đã ký thì đi theo nơi nó đang nằm: phong bì DocuSign cũ không ký được trên web và ngược lại.
+        String rowMethod = !s.isOpen() && s.getSignerSignedAt() == null ? current : s.isWeb() ? "web" : "docusign";
+        return new View(subjectId, configured, s.getStatus(), s.getSentAt(), s.getSignerSignedAt(),
+                s.getCompletedAt(), stored, url, read(s).language(), rowMethod);
     }
 
     private static String clientUserId(ContractKind kind, long subjectId) {

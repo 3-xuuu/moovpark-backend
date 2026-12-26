@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
+import com.moovpark.moovparkbackend.dto.request.SigningRequests;
+import com.moovpark.moovparkbackend.services.signing.WebSigningService;
+import org.springframework.security.core.Authentication;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.integration.docusign.ContractSigningService;
@@ -37,6 +40,7 @@ public class AdminMasterFranchiseController {
     private final MasterFranchiseService service;
     private final MasterFranchiseRepository masters;
     private final ContractSigningService signing;
+    private final WebSigningService webSigning;
 
     public record CreateRequest(Integer investmentId, @NotBlank @Size(max = 255) String name,
                                 @NotBlank @Size(min = 2, max = 2) String country,
@@ -89,7 +93,7 @@ public class AdminMasterFranchiseController {
         return signing.status(ContractKind.MASTER_AGREEMENT, id);
     }
 
-    /** Gửi thoả thuận đi ký: DocuSign gửi email cho Bên B rồi tới người ký của MoovPark. */
+    /** Gửi thoả thuận đi ký: Bên B ký trước (email mời), rồi tới MoovPark. */
     @PostMapping("/{id}/agreement")
     public ContractSigningService.View sendAgreement(@PathVariable Long id, @Valid @RequestBody AgreementRequest r) {
         MasterFranchise master = masters.findById(id)
@@ -98,12 +102,35 @@ public class AdminMasterFranchiseController {
         if (!MasterFranchise.ACTIVE.equals(master.getStatus()) || master.getTermEnd().isBefore(today)) {
             throw new BusinessException("MASTER_ENDED", "This Master Franchise agreement has ended.");
         }
+        if (master.getInvestmentId() == null && signing.signsOnWeb()) {
+            throw new BusinessException("MASTER_NO_PORTAL_ACCOUNT",
+                    "This Master has no Portal account, so they cannot sign on the web.");
+        }
         var terms = AgreementTerms.master(master, new AgreementTerms.Party(r.name(), r.taxId(), r.address(),
                 r.representative(), r.representativeTitle(), r.email(), r.phone(), r.bankAccount()), today, r.language());
         var signer = new ContractSigningService.Signer(terms.values().get("signerName"), r.email().trim());
         // Gia hạn (đổi ngày hết hạn) thì được ký bản mới.
         return signing.send(ContractKind.MASTER_AGREEMENT, id, terms, signer, Set.of("termEnd"),
                 "Moov Park Center Master Franchise agreement for signature", null);
+    }
+
+    @GetMapping("/{id}/agreement/preview")
+    public ResponseEntity<byte[]> previewAgreement(@PathVariable Long id) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                .body(webSigning.preview(ContractKind.MASTER_AGREEMENT, id));
+    }
+
+    @PostMapping("/{id}/agreement/countersign")
+    public ContractSigningService.View countersign(@PathVariable Long id, @Valid @RequestBody SigningRequests.Countersign body,
+                                                   Authentication admin) {
+        webSigning.countersign(ContractKind.MASTER_AGREEMENT, id, body.signature(), admin.getName());
+        return signing.status(ContractKind.MASTER_AGREEMENT, id);
+    }
+
+    @PostMapping("/{id}/agreement/reject")
+    public ContractSigningService.View rejectAgreement(@PathVariable Long id) {
+        webSigning.reject(ContractKind.MASTER_AGREEMENT, id);
+        return signing.status(ContractKind.MASTER_AGREEMENT, id);
     }
 
     @GetMapping("/{id}/agreement/download")
