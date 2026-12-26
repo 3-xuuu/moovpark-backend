@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers.portal;
 
+import org.springframework.web.bind.annotation.RequestParam;
 import com.moovpark.moovparkbackend.services.security.ClientIpResolver;
 import com.moovpark.moovparkbackend.dto.request.SigningRequests;
 import com.moovpark.moovparkbackend.services.signing.WebSigningService;
@@ -59,14 +60,14 @@ public class PortalMasterFranchiseController {
     }
 
     @GetMapping("/agreement/preview")
-    public ResponseEntity<byte[]> previewAgreement() {
+    public ResponseEntity<byte[]> previewAgreement(@RequestParam String ref) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
-                .body(webSigning.preview(ContractKind.MASTER_AGREEMENT, mineId()));
+                .body(webSigning.preview(ContractKind.MASTER_AGREEMENT, mineId(), ref));
     }
 
     @PostMapping("/agreement/code")
-    public ResponseEntity<Void> agreementCode() {
-        webSigning.sendCode(ContractKind.MASTER_AGREEMENT, mineId());
+    public ResponseEntity<Void> agreementCode(@RequestParam String ref) {
+        webSigning.sendCode(ContractKind.MASTER_AGREEMENT, mineId(), ref);
         return ResponseEntity.noContent().build();
     }
 
@@ -74,7 +75,7 @@ public class PortalMasterFranchiseController {
     public ContractSigningService.View signAgreement(@Valid @RequestBody SigningRequests.Sign body,
                                                      HttpServletRequest request) {
         long id = mineId();
-        webSigning.sign(ContractKind.MASTER_AGREEMENT, id, body.code(), body.signature(),
+        webSigning.sign(ContractKind.MASTER_AGREEMENT, id, body.ref(), body.code(), body.signature(),
                 ips.resolve(request), ClientIpResolver.userAgent(request));
         return signing.status(ContractKind.MASTER_AGREEMENT, id);
     }

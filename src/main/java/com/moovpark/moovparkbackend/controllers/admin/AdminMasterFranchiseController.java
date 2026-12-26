@@ -115,21 +115,21 @@ public class AdminMasterFranchiseController {
     }
 
     @GetMapping("/{id}/agreement/preview")
-    public ResponseEntity<byte[]> previewAgreement(@PathVariable Long id) {
+    public ResponseEntity<byte[]> previewAgreement(@PathVariable Long id, @RequestParam String ref) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
-                .body(webSigning.preview(ContractKind.MASTER_AGREEMENT, id));
+                .body(webSigning.preview(ContractKind.MASTER_AGREEMENT, id, ref));
     }
 
     @PostMapping("/{id}/agreement/countersign")
     public ContractSigningService.View countersign(@PathVariable Long id, @Valid @RequestBody SigningRequests.Countersign body,
                                                    Authentication admin) {
-        webSigning.countersign(ContractKind.MASTER_AGREEMENT, id, body.signature(), admin.getName());
+        webSigning.countersign(ContractKind.MASTER_AGREEMENT, id, body.ref(), body.signature(), admin.getName());
         return signing.status(ContractKind.MASTER_AGREEMENT, id);
     }
 
     @PostMapping("/{id}/agreement/reject")
-    public ContractSigningService.View rejectAgreement(@PathVariable Long id) {
-        webSigning.reject(ContractKind.MASTER_AGREEMENT, id);
+    public ContractSigningService.View rejectAgreement(@PathVariable Long id, @Valid @RequestBody SigningRequests.Reject body) {
+        webSigning.reject(ContractKind.MASTER_AGREEMENT, id, body.ref());
         return signing.status(ContractKind.MASTER_AGREEMENT, id);
     }
 

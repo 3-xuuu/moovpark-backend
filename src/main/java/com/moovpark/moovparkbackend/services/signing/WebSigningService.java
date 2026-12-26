@@ -57,19 +57,22 @@ public class WebSigningService {
     private String adminEmail;
 
     /** Bản để đọc trước khi ký; khách đã ký thì có chữ ký của khách. */
-    public byte[] preview(ContractKind kind, long subjectId) {
-        ContractSigning s = open(kind, subjectId);
+    public byte[] preview(ContractKind kind, long subjectId, String ref) {
+        ContractSigning s = open(kind, subjectId, ref);
         ContractTermsService.Terms terms = terms(s);
         return contractTerms.renderSigned(terms, blank(), customer(s), note(s, terms, null));
     }
 
-    public void sendCode(ContractKind kind, long subjectId) {
-        ContractSigning s = awaitingSigner(kind, subjectId);
+    public void sendCode(ContractKind kind, long subjectId, String ref) {
+        ContractSigning s = awaitingSigner(kind, subjectId, ref);
         LocalDateTime now = LocalDateTime.now();
         if (s.getOtpSentAt() != null && s.getOtpSentAt().isAfter(now.minusSeconds(COOLDOWN_SECONDS))) {
             throw new BusinessException("SIGNING_CODE_TOO_SOON", "Please wait a minute before requesting another code.");
         }
-        if (s.getOtpSentAt() == null || s.getOtpSentAt().isBefore(now.minusDays(1))) s.setOtpSends(0);
+        if (s.getOtpWindowAt() == null || s.getOtpWindowAt().isBefore(now.minusDays(1))) {
+            s.setOtpWindowAt(now);
+            s.setOtpSends(0);
+        }
         if (s.getOtpSends() >= MAX_CODES_PER_DAY) {
             throw new BusinessException("SIGNING_CODE_LIMIT", "Too many codes were requested. Try again tomorrow.");
         }
@@ -87,8 +90,8 @@ public class WebSigningService {
                         : "The code expires in " + TTL_MINUTES + " minutes. Do not share it."));
     }
 
-    public void sign(ContractKind kind, long subjectId, String code, SignatureInk ink, String ip, String agent) {
-        ContractSigning s = awaitingSigner(kind, subjectId);
+    public void sign(ContractKind kind, long subjectId, String ref, String code, SignatureInk ink, String ip, String agent) {
+        ContractSigning s = awaitingSigner(kind, subjectId, ref);
         String image = ink.toPngDataUri();
         if (s.getOtpHash() == null || s.getOtpSentAt().isBefore(LocalDateTime.now().minusMinutes(TTL_MINUTES))) {
             throw new BusinessException("SIGNING_CODE_EXPIRED", "The code has expired. Request a new one.");
@@ -101,6 +104,7 @@ public class WebSigningService {
             throw new BusinessException("SIGNING_CODE_WRONG", "The code is not correct.");
         }
         s.setOtpHash(null);
+        s.setBodySha256(sha256(contractTerms.text(terms(s))));
         s.setSignatureImage(image);
         s.setSignerSignedAt(LocalDateTime.now());
         s.setSignerIp(cut(ip, 128));
@@ -113,13 +117,14 @@ public class WebSigningService {
 
     /** MoovPark ký đối ứng: dựng bản hai chữ ký, lưu lại và gửi cho khách. */
     @Transactional
-    public void countersign(ContractKind kind, long subjectId, SignatureInk ink, String adminName) {
-        ContractSigning s = open(kind, subjectId);
-        if (s.getSignerSignedAt() == null) {
-            throw new BusinessException("SIGNING_NOT_SIGNED_YET", "The partner has not signed yet.");
-        }
+    public void countersign(ContractKind kind, long subjectId, String ref, SignatureInk ink, String adminName) {
+        ContractSigning s = signedByPartner(kind, subjectId, ref);
         LocalDateTime now = LocalDateTime.now();
         ContractTermsService.Terms terms = terms(s);
+        if (!sha256(contractTerms.text(terms)).equals(s.getBodySha256())) {
+            throw new BusinessException("SIGNING_TEMPLATE_CHANGED",
+                    "The agreement wording changed after the partner signed. Send it back so they sign the new wording.");
+        }
         var licensor = new ContractTermsService.Mark(ink.toPngDataUri(), local(now).format(DAY), null, null);
         String countersigned = (vi(s) ? " Bên A ký lúc " : " Party A signed at ") + local(now).format(MOMENT)
                 + " (UTC+7).";
@@ -138,14 +143,18 @@ public class WebSigningService {
     }
 
     /** MoovPark không nhận bản khách đã ký (sai thông tin): huỷ lượt này để khách ký bản mới. */
-    public void reject(ContractKind kind, long subjectId) {
-        ContractSigning s = open(kind, subjectId);
+    public void reject(ContractKind kind, long subjectId, String ref) {
+        ContractSigning s = signedByPartner(kind, subjectId, ref);
         s.setStatus(ContractSigning.VOIDED);
         signings.save(s);
         boolean vi = vi(s);
-        mail(s.getSignerEmail(), vi ? "Hợp đồng cần ký lại" : "Please sign your agreement again",
-                EmailLayout.p(vi ? "MoovPark chưa nhận bản bạn đã ký. Vui lòng kiểm tra lại thông tin; bản mới sẽ cần chữ ký của bạn."
-                        : "MoovPark could not accept the copy you signed. Please check your details; a new copy needs your signature."));
+        // Affiliate tự bấm ký lại được; Master phải chờ MoovPark gửi bản mới.
+        String next = kind == ContractKind.MASTER_AGREEMENT
+                ? (vi ? "MoovPark sẽ gửi bạn bản mới để ký." : "MoovPark will send you a new copy to sign.")
+                : (vi ? "Vui lòng kiểm tra lại hồ sơ rồi ký lại trên trang Affiliate."
+                : "Please check your profile, then sign again on the Affiliate page.");
+        mail(s.getSignerEmail(), vi ? "Hợp đồng cần ký lại" : "Your agreement needs a new signature",
+                EmailLayout.p((vi ? "MoovPark chưa nhận bản bạn đã ký. " : "MoovPark could not accept the copy you signed. ") + next));
     }
 
     /** Thư mời Master vào Portal để ký. */
@@ -159,16 +168,28 @@ public class WebSigningService {
                         + EmailLayout.p("<a href=\"" + url + "\">" + url + "</a>"));
     }
 
-    private ContractSigning open(ContractKind kind, long subjectId) {
+    /** {@code ref} là lượt người dùng đang xem: đã có lượt mới hơn thì không làm gì trên bản họ chưa thấy. */
+    private ContractSigning open(ContractKind kind, long subjectId, String ref) {
         ContractSigning s = signings.findFirstByKindAndSubjectIdOrderByIdDesc(kind, subjectId).orElse(null);
         if (s == null || !s.isOpen() || !s.isWeb()) {
             throw new BusinessException("SIGNING_NOT_OPEN", "There is no agreement waiting to be signed here.");
         }
+        if (!s.getEnvelopeId().equals(ref)) {
+            throw new BusinessException("SIGNING_CHANGED", "The agreement changed. Close this window and open it again.");
+        }
         return s;
     }
 
-    private ContractSigning awaitingSigner(ContractKind kind, long subjectId) {
-        ContractSigning s = open(kind, subjectId);
+    private ContractSigning signedByPartner(ContractKind kind, long subjectId, String ref) {
+        ContractSigning s = open(kind, subjectId, ref);
+        if (s.getSignerSignedAt() == null) {
+            throw new BusinessException("SIGNING_NOT_SIGNED_YET", "The partner has not signed yet.");
+        }
+        return s;
+    }
+
+    private ContractSigning awaitingSigner(ContractKind kind, long subjectId, String ref) {
+        ContractSigning s = open(kind, subjectId, ref);
         if (s.getSignerSignedAt() != null) {
             throw new BusinessException("SIGNING_ALREADY_SIGNED", "You have already signed this agreement.");
         }
@@ -230,9 +251,13 @@ public class WebSigningService {
     }
 
     private static String hash(ContractSigning s, String code) {
+        return sha256(s.getEnvelopeId() + ":" + code);
+    }
+
+    private static String sha256(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest((s.getEnvelopeId() + ":" + code).getBytes(StandardCharsets.UTF_8)));
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

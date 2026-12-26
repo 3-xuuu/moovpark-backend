@@ -85,6 +85,14 @@ public class ContractSigning {
     @Column(name = "otp_sends", nullable = false)
     private int otpSends;
 
+    /** Đầu cửa sổ 24 giờ đang đếm số mã. */
+    @Column(name = "otp_window_at")
+    private LocalDateTime otpWindowAt;
+
+    /** Dấu vân tay của nội dung lúc khách ký, để bản cuối không đổi lời sau lưng họ. */
+    @Column(name = "body_sha256", length = 64)
+    private String bodySha256;
+
     @Column(name = "countersigned_by")
     private String countersignedBy;
 

@@ -69,14 +69,14 @@ public class AffiliateContractController {
     }
 
     @GetMapping("/preview")
-    public ResponseEntity<byte[]> preview(@AuthenticationPrincipal UserDetails principal) {
+    public ResponseEntity<byte[]> preview(@AuthenticationPrincipal UserDetails principal, @RequestParam String ref) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
-                .body(webSigning.preview(ContractKind.AFFILIATE_CONTRACT, self(principal).getId()));
+                .body(webSigning.preview(ContractKind.AFFILIATE_CONTRACT, self(principal).getId(), ref));
     }
 
     @PostMapping("/code")
-    public ResponseEntity<Void> code(@AuthenticationPrincipal UserDetails principal) {
-        webSigning.sendCode(ContractKind.AFFILIATE_CONTRACT, self(principal).getId());
+    public ResponseEntity<Void> code(@AuthenticationPrincipal UserDetails principal, @RequestParam String ref) {
+        webSigning.sendCode(ContractKind.AFFILIATE_CONTRACT, self(principal).getId(), ref);
         return ResponseEntity.noContent().build();
     }
 
@@ -84,7 +84,7 @@ public class AffiliateContractController {
     public ContractSigningService.View signWeb(@AuthenticationPrincipal UserDetails principal,
                                                @Valid @RequestBody SigningRequests.Sign body, HttpServletRequest request) {
         long id = self(principal).getId();
-        webSigning.sign(ContractKind.AFFILIATE_CONTRACT, id, body.code(), body.signature(),
+        webSigning.sign(ContractKind.AFFILIATE_CONTRACT, id, body.ref(), body.code(), body.signature(),
                 ips.resolve(request), ClientIpResolver.userAgent(request));
         return signing.status(ContractKind.AFFILIATE_CONTRACT, id);
     }

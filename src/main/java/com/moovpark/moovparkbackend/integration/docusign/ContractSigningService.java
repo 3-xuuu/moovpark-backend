@@ -53,7 +53,7 @@ public class ContractSigningService {
 
     public record View(Long subjectId, boolean configured, String status, LocalDateTime sentAt,
                        LocalDateTime signerSignedAt, LocalDateTime completedAt, boolean hasDocument, String signingUrl, String language,
-                       String method) {}
+                       String method, String ref) {}
 
     public record Signer(String name, String email) {}
 
@@ -195,6 +195,7 @@ public class ContractSigningService {
             // Đổi nội dung không được xoá giới hạn gửi mã.
             s.setOtpSends(previous.getOtpSends());
             s.setOtpSentAt(previous.getOtpSentAt());
+            s.setOtpWindowAt(previous.getOtpWindowAt());
         }
         try {
             return signings.save(s);
@@ -265,11 +266,11 @@ public class ContractSigningService {
         boolean stored = (s != null && s.isCompleted()) || signedDocuments.exists(kind, subjectId);
         boolean configured = web() || docusign.isConfigured();
         String current = web() ? "web" : "docusign";
-        if (s == null) return new View(subjectId, configured, null, null, null, null, stored, url, null, current);
-        // Lượt còn mở hoặc đã ký thì đi theo nơi nó đang nằm: phong bì DocuSign cũ không ký được trên web và ngược lại.
-        String rowMethod = !s.isOpen() && s.getSignerSignedAt() == null ? current : s.isWeb() ? "web" : "docusign";
+        if (s == null) return new View(subjectId, configured, null, null, null, null, stored, url, null, current, null);
+        // Lượt còn mở hoặc đã ký xong thì đi theo nơi nó đang nằm: phong bì DocuSign cũ không ký được trên web và ngược lại.
+        String rowMethod = !s.isOpen() && !s.isCompleted() ? current : s.isWeb() ? "web" : "docusign";
         return new View(subjectId, configured, s.getStatus(), s.getSentAt(), s.getSignerSignedAt(),
-                s.getCompletedAt(), stored, url, read(s).language(), rowMethod);
+                s.getCompletedAt(), stored, url, read(s).language(), rowMethod, s.getEnvelopeId());
     }
 
     private static String clientUserId(ContractKind kind, long subjectId) {

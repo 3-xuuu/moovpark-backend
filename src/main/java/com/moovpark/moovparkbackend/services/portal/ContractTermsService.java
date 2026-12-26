@@ -166,6 +166,11 @@ public class ContractTermsService {
         return toPdf(terms, body(terms));
     }
 
+    /** Văn bản đã điền (HTML), dùng để đối chiếu nội dung giữa hai thời điểm; PDF dựng lại không giống từng byte. */
+    public String text(Terms terms) {
+        return body(terms);
+    }
+
     /** Chữ ký của một bên trong bản ký tay; trường null thì dòng tương ứng để trống. */
     public record Mark(String imageUri, String signedOn, String name, String title) {}
 

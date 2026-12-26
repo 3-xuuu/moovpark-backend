@@ -8,4 +8,6 @@ ALTER TABLE contract_signings
     ADD COLUMN signer_agent    VARCHAR(255),
     ADD COLUMN otp_sends       INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN countersigned_by VARCHAR(255),
+    ADD COLUMN otp_window_at   TIMESTAMP,
+    ADD COLUMN body_sha256     VARCHAR(64),
     ADD COLUMN version         BIGINT  NOT NULL DEFAULT 0;

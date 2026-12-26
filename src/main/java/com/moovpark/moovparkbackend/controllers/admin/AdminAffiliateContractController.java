@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
+import org.springframework.web.bind.annotation.RequestParam;
 import com.moovpark.moovparkbackend.dto.request.SigningRequests;
 import com.moovpark.moovparkbackend.services.signing.WebSigningService;
 import org.springframework.security.core.Authentication;
@@ -29,15 +30,15 @@ public class AdminAffiliateContractController {
     private final WebSigningService webSigning;
 
     @GetMapping("/preview")
-    public ResponseEntity<byte[]> preview(@PathVariable Long id) {
+    public ResponseEntity<byte[]> preview(@PathVariable Long id, @RequestParam String ref) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
-                .body(webSigning.preview(ContractKind.AFFILIATE_CONTRACT, id));
+                .body(webSigning.preview(ContractKind.AFFILIATE_CONTRACT, id, ref));
     }
 
     @PostMapping("/countersign")
     public ContractSigningService.View countersign(@PathVariable Long id, @Valid @RequestBody SigningRequests.Countersign body,
                                                    Authentication admin) {
-        webSigning.countersign(ContractKind.AFFILIATE_CONTRACT, id, body.signature(), admin.getName());
+        webSigning.countersign(ContractKind.AFFILIATE_CONTRACT, id, body.ref(), body.signature(), admin.getName());
         return signing.status(ContractKind.AFFILIATE_CONTRACT, id);
     }
 
@@ -55,8 +56,8 @@ public class AdminAffiliateContractController {
     }
 
     @PostMapping("/reject")
-    public ContractSigningService.View reject(@PathVariable Long id) {
-        webSigning.reject(ContractKind.AFFILIATE_CONTRACT, id);
+    public ContractSigningService.View reject(@PathVariable Long id, @Valid @RequestBody SigningRequests.Reject body) {
+        webSigning.reject(ContractKind.AFFILIATE_CONTRACT, id, body.ref());
         return signing.status(ContractKind.AFFILIATE_CONTRACT, id);
     }
 }

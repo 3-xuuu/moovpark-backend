@@ -95,16 +95,16 @@ class WebSigningServiceTest {
         var view = send();
         assertEquals("web", view.method());
         assertTrue(stored.isWeb());
-        assertTrue(text(web.preview(KIND, 5L)).contains("an@example.com (Bên B)"));
+        assertTrue(text(web.preview(KIND, 5L, ref())).contains("an@example.com (Bên B)"));
 
-        web.sendCode(KIND, 5L);
+        web.sendCode(KIND, 5L, ref());
         String code = mailedCode();
-        assertThrows(BusinessException.class, () -> web.countersign(KIND, 5L, INK, "admin@example.com"));
-        web.sign(KIND, 5L, code, INK, "1.2.3.4", "Test");
+        assertThrows(BusinessException.class, () -> web.countersign(KIND, 5L, ref(), INK, "admin@example.com"));
+        web.sign(KIND, 5L, ref(), code, INK, "1.2.3.4", "Test");
         assertNotNull(stored.getSignerSignedAt());
-        assertThrows(BusinessException.class, () -> web.sign(KIND, 5L, code, INK, "1.2.3.4", "Test"));
+        assertThrows(BusinessException.class, () -> web.sign(KIND, 5L, ref(), code, INK, "1.2.3.4", "Test"));
 
-        web.countersign(KIND, 5L, INK, "admin@example.com");
+        web.countersign(KIND, 5L, ref(), INK, "admin@example.com");
         assertTrue(stored.isCompleted());
         var pdf = ArgumentCaptor.forClass(byte[].class);
         verify(documents).store(eq(KIND), eq(5L), eq("DRAWN"), eq(stored.getEnvelopeId()), pdf.capture());
@@ -118,7 +118,7 @@ class WebSigningServiceTest {
     @Test
     void locksAfterFiveWrongCodes() {
         send();
-        web.sendCode(KIND, 5L);
+        web.sendCode(KIND, 5L, ref());
         String code = mailedCode();
         String wrong = code.equals("000000") ? "111111" : "000000";
         for (int i = 0; i < 5; i++) {
@@ -131,28 +131,28 @@ class WebSigningServiceTest {
     @Test
     void refusesASecondCodeWithinAMinute() {
         send();
-        web.sendCode(KIND, 5L);
-        assertThrows(BusinessException.class, () -> web.sendCode(KIND, 5L));
+        web.sendCode(KIND, 5L, ref());
+        assertThrows(BusinessException.class, () -> web.sendCode(KIND, 5L, ref()));
     }
 
     @Test
     void stopsSendingCodesAfterTheDailyLimit() {
         send();
         for (int i = 0; i < WebSigningService.MAX_CODES_PER_DAY; i++) {
-            web.sendCode(KIND, 5L);
+            web.sendCode(KIND, 5L, ref());
             stored.setOtpSentAt(stored.getOtpSentAt().minusMinutes(2));
         }
         assertEquals("SIGNING_CODE_LIMIT",
-                assertThrows(BusinessException.class, () -> web.sendCode(KIND, 5L)).getErrorCode());
+                assertThrows(BusinessException.class, () -> web.sendCode(KIND, 5L, ref())).getErrorCode());
     }
 
     @Test
     void aRejectedSignatureCanBeSignedAgain() {
         send();
-        web.sendCode(KIND, 5L);
-        web.sign(KIND, 5L, mailedCode(), INK, "1.2.3.4", "Test");
+        web.sendCode(KIND, 5L, ref());
+        web.sign(KIND, 5L, ref(), mailedCode(), INK, "1.2.3.4", "Test");
         var first = stored.getEnvelopeId();
-        web.reject(KIND, 5L);
+        web.reject(KIND, 5L, ref());
         send();
         assertTrue(stored.isOpen() && !stored.getEnvelopeId().equals(first));
     }
@@ -166,7 +166,53 @@ class WebSigningServiceTest {
         assertEquals("docusign", signing.status(KIND, 5L).method());
     }
 
+    @Test
+    void actsOnlyOnTheVersionTheUserSaw() {
+        send();
+        String seen = ref();
+        web.sendCode(KIND, 5L, seen);
+        web.sign(KIND, 5L, seen, mailedCode(), INK, "1.2.3.4", "Test");
+        stored.setEnvelopeId("web-newer");
+        assertEquals("SIGNING_CHANGED", assertThrows(BusinessException.class,
+                () -> web.countersign(KIND, 5L, seen, INK, "admin@example.com")).getErrorCode());
+        assertEquals("SIGNING_CHANGED",
+                assertThrows(BusinessException.class, () -> web.reject(KIND, 5L, seen)).getErrorCode());
+    }
+
+    @Test
+    void refusesWordingThatChangedAfterSigning() {
+        send();
+        web.sendCode(KIND, 5L, ref());
+        web.sign(KIND, 5L, ref(), mailedCode(), INK, "1.2.3.4", "Test");
+        stored.setBodySha256("0".repeat(64));
+        assertEquals("SIGNING_TEMPLATE_CHANGED", assertThrows(BusinessException.class,
+                () -> web.countersign(KIND, 5L, ref(), INK, "admin@example.com")).getErrorCode());
+    }
+
+    @Test
+    void cannotSendBackWhatWasNeverSigned() {
+        send();
+        assertEquals("SIGNING_NOT_SIGNED_YET",
+                assertThrows(BusinessException.class, () -> web.reject(KIND, 5L, ref())).getErrorCode());
+    }
+
+    @Test
+    void theDailyLimitResetsAfterADay() {
+        send();
+        for (int i = 0; i < WebSigningService.MAX_CODES_PER_DAY; i++) {
+            web.sendCode(KIND, 5L, ref());
+            stored.setOtpSentAt(stored.getOtpSentAt().minusMinutes(2));
+        }
+        stored.setOtpWindowAt(stored.getOtpWindowAt().minusDays(2));
+        web.sendCode(KIND, 5L, ref());
+        assertEquals(1, stored.getOtpSends());
+    }
+
+    private String ref() {
+        return stored.getEnvelopeId();
+    }
+
     private String error(String code) {
-        return assertThrows(BusinessException.class, () -> web.sign(KIND, 5L, code, INK, "1.2.3.4", "Test")).getErrorCode();
+        return assertThrows(BusinessException.class, () -> web.sign(KIND, 5L, ref(), code, INK, "1.2.3.4", "Test")).getErrorCode();
     }
 }
