@@ -131,7 +131,7 @@ public class SignedDocumentService {
         }
     }
 
-    private void store(ContractKind kind, long subjectId, String method, String envelopeId, byte[] pdf) {
+    void store(ContractKind kind, long subjectId, String method, String envelopeId, byte[] pdf) {
         if (pdf == null || pdf.length == 0) throw new IllegalStateException("Signed document is empty");
         SignedDocument doc = new SignedDocument();
         doc.setKind(kind);

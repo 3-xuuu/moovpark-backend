@@ -150,6 +150,18 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    /** Hai thao tác cùng sửa một dòng có {@code @Version}: bên sau được mời tải lại thay vì nhận lỗi 500. */
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ProblemDetail handleStaleWrite(org.springframework.dao.OptimisticLockingFailureException ex) {
+        String message = "Someone else just changed this. Refresh and try again.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, message);
+        problemDetail.setTitle("Conflict");
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
+        problemDetail.setProperty("errorCode", "STALE_WRITE");
+        return problemDetail;
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusinessException(BusinessException ex) {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());

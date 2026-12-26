@@ -733,6 +733,11 @@ app:
     # Bán kính bảo vệ (km) ở Điều 2 của hợp đồng Licensing, chung cho mọi khách (chốt 22/12/2026).
     protected-radius-km: ${CONTRACT_PROTECTED_RADIUS_KM:3}
 
+  # Cách ký hợp đồng Affiliate và thoả thuận Master: web (vẽ chữ ký + OTP email, không tốn phí) hoặc docusign.
+  # Hợp đồng nhà đầu tư Portal không theo biến này (DocuSign bật thì dùng, không thì ký tay sẵn có).
+  signing:
+    agreements: ${SIGNING_AGREEMENTS_METHOD:web}
+
   # DocuSign eSignature. Disabled by default so local/CI and existing internal
   # signatures keep working until a production integration has passed go-live review.
   docusign:
