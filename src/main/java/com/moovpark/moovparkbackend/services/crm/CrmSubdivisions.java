@@ -5,9 +5,11 @@ import org.springframework.stereotype.Service;
 
 import java.sql.Array;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -38,7 +40,7 @@ public class CrmSubdivisions {
     }
 
     /**
-     * Mã tỉnh của chữ {@code rawProvince} ở nước {@code country}; null khi nước chưa có danh mục (SG...) hoặc không khớp.
+     * Mã tỉnh của chữ {@code rawProvince} ở nước {@code country}; null khi nước chưa có danh mục hoặc không khớp.
      * Chuỗi có dấu phẩy ("Quận 1, TP HCM") thì thử từng phần từ cuối về đầu: tỉnh thường đứng cuối.
      */
     public String resolve(String country, String rawProvince) {
@@ -69,6 +71,24 @@ public class CrmSubdivisions {
         return names.getOrDefault(country.toUpperCase(Locale.ROOT), Map.of()).entrySet().stream()
                 .sorted(Map.Entry.comparingByValue(java.text.Collator.getInstance(Locale.forLanguageTag("vi"))))
                 .map(e -> Map.entry(e.getKey(), e.getValue())).toList();
+    }
+
+    /**
+     * Mọi cách viết (chữ thường) của khu vực mang tên {@code place}, gồm cả chính chữ đó: "Hồ Chí Minh" → tphcm, sài gòn, bình dương...
+     * Dùng để lọc cột tỉnh lưu chữ tự do và không kèm nước (hồ sơ gia sư, lớp học).
+     */
+    public Set<String> spellings(String place) {
+        Set<String> out = new HashSet<>();
+        out.add(place.trim().toLowerCase(Locale.ROOT));
+        String wanted = CrmText.fold(place);
+        if (wanted.isEmpty()) return out;
+        jdbc.query("SELECT name, aliases FROM crm_subdivisions WHERE active", rs -> {
+            String name = rs.getString("name");
+            if (!CrmText.fold(name).equals(wanted)) return;
+            out.add(name.toLowerCase(Locale.ROOT));
+            for (Object alias : (Object[]) rs.getArray("aliases").getArray()) out.add(String.valueOf(alias).toLowerCase(Locale.ROOT));
+        });
+        return out;
     }
 
     /** Kiểm tra một mã có trong danh mục không, để chặn mã gõ sai vào quy tắc vùng. */

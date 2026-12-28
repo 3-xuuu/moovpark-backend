@@ -72,14 +72,40 @@ class CrmSubdivisionsIT {
     }
 
     @Test
-    @DisplayName("Không khớp hoặc nước chưa có danh mục (SG) → null để khách chia theo cả nước")
+    @DisplayName("Không khớp hoặc nước chưa có danh mục (JP) → null để khách chia theo cả nước")
     void unknownResolvesToNull() {
         assertNull(subdivisions.resolve("VN", "Atlantis"));
         assertNull(subdivisions.resolve("VN", null));
         assertNull(subdivisions.resolve("VN", "  "));
-        assertNull(subdivisions.resolve("SG", "Orchard"));
+        assertNull(subdivisions.resolve("JP", "Tokyo"));
         assertFalse(subdivisions.exists("SG", "DA-NANG"));
-        assertEquals(List.of(), subdivisions.list("SG"));
+        assertEquals(List.of(), subdivisions.list("JP"));
+    }
+
+    @Test
+    @DisplayName("7 nước có danh mục riêng; tên bản ngữ, tiếng Anh và thành phố lớn ra đúng khu; mã và slug không trùng giữa các nước")
+    void otherCountriesHaveAreas() {
+        Map.of("SG", 41, "CN", 31, "ID", 38, "FR", 13, "ES", 19, "MY", 16, "TH", 77)
+                .forEach((country, size) -> assertEquals(size, subdivisions.list(country).size(), country));
+        assertEquals("SG-ORCHARD", subdivisions.resolve("SG", "Orchard"));
+        assertEquals("FR-ILE-DE-FRANCE", subdivisions.resolve("FR", "Paris"));
+        assertEquals("ES-CATALUNA", subdivisions.resolve("ES", "Barcelona"));
+        assertEquals("MY-PULAU-PINANG", subdivisions.resolve("MY", "Penang"));
+        assertEquals("TH-BANGKOK", subdivisions.resolve("TH", "Bangkok"));
+        assertEquals("ID-DKI-JAKARTA", subdivisions.resolve("ID", "Jakarta"));
+        assertEquals("CN-GUANGDONG", subdivisions.resolve("CN", "Shenzhen"));
+        assertNull(subdivisions.resolve("SG", "Singapore"));
+        assertNull(subdivisions.resolve("CN", "北京"));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) - count(DISTINCT code) FROM crm_subdivisions", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) - count(DISTINCT slug) FROM crm_subdivisions", Integer.class));
+    }
+
+    @Test
+    @DisplayName("Các cách viết của một khu: gồm bí danh; chữ lạ chỉ ra chính nó")
+    void spellingsOfAPlace() {
+        assertTrue(subdivisions.spellings("Hồ Chí Minh").containsAll(Set.of("hồ chí minh", "tphcm", "bình dương")));
+        assertTrue(subdivisions.spellings("pulau pinang").contains("penang"));
+        assertEquals(Set.of("atlantis"), subdivisions.spellings(" Atlantis "));
     }
 
     @Autowired CrmGeoBackfill geoBackfill;
