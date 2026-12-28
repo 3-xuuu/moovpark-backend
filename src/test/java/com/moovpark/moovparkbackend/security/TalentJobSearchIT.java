@@ -124,23 +124,39 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("Nhóm lương: khoảng giao nhau, giờ gộp buổi, thỏa thuận, USD không lọt vào nhóm VND")
+    @DisplayName("Nhóm lương: xếp theo mức cao nhất, giờ gộp buổi, thỏa thuận, USD không lọt vào nhóm VND")
     void salaryBuckets() {
         Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
         JobCategory c = category();
         String tag = "zs" + uid().replace("-", "");
-        post(root, c, tag + "a", j -> {}); // 8–12 triệu/tháng: nằm ở 5–10 và 10–15
+        post(root, c, tag + "a", j -> {}); // 8–12 triệu/tháng: nằm ở 10–15, không ở 5–10 vì trả tới 12
         post(root, c, tag + "b", j -> { j.setSalaryUnit(SalaryUnit.SESSION); j.setSalaryMin(150_000); j.setSalaryMax(180_000); });
         post(root, c, tag + "c", j -> { j.setSalaryMin(null); j.setSalaryMax(null); j.setSalaryNegotiable(true); });
         post(root, c, tag + "d", j -> { j.setSalaryCurrency("USD"); });
 
-        assertThat(search.search(q(tag, b -> b.salary("m-5-10"))).total()).isEqualTo(1);
+        assertThat(search.search(q(tag, b -> b.salary("m-5-10"))).total()).isZero();
         assertThat(search.search(q(tag, b -> b.salary("m-10-15"))).total()).isEqualTo(1);
         assertThat(search.search(q(tag, b -> b.salary("h-100-200"))).total()).isEqualTo(1);
         assertThat(search.search(q(tag, b -> b.salary("negotiable"))).total()).isEqualTo(1);
-        assertThat(search.search(q(tag, b -> b.salary("m-5-10", "h-100-200"))).total()).isEqualTo(2);
+        assertThat(search.search(q(tag, b -> b.salary("m-10-15", "h-100-200"))).total()).isEqualTo(2);
         var facets = search.search(q(tag, b -> b)).facets().get("salary");
-        assertThat(facets).containsEntry("m-5-10", 1L).containsEntry("h-100-200", 1L).containsEntry("negotiable", 1L);
+        assertThat(facets).containsEntry("m-5-10", 0L).containsEntry("m-10-15", 1L).containsEntry("h-100-200", 1L).containsEntry("negotiable", 1L);
+    }
+
+    @Test
+    @DisplayName("Ranh giới nhóm lương: đúng mức trần thuộc nhóm dưới; tin chỉ ghi mức thấp nhất vẫn vào một nhóm")
+    void salaryBucketEdges() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        JobCategory c = category();
+        String tag = "ze" + uid().replace("-", "");
+        post(root, c, tag + "a", j -> { j.setSalaryMin(5_000_000); j.setSalaryMax(10_000_000); });
+        post(root, c, tag + "b", j -> { j.setSalaryMin(10_000_000); j.setSalaryMax(20_000_000); });
+        post(root, c, tag + "c", j -> { j.setSalaryMin(7_000_000); j.setSalaryMax(null); });
+        post(root, c, tag + "d", j -> { j.setSalaryMin(3_000_000); j.setSalaryMax(5_000_000); });
+
+        var facets = search.search(q(tag, b -> b)).facets().get("salary");
+        assertThat(facets).containsEntry("m-0-5", 1L).containsEntry("m-5-10", 2L).containsEntry("m-10-15", 0L)
+                .containsEntry("m-15-20", 1L);
     }
 
     @Test
@@ -155,7 +171,7 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         assertThat(search.search(q(tag, b -> b.salary("sg-m-3000-4000"))).total()).isEqualTo(1);
         assertThat(search.search(q(tag, b -> b.salary("m-0-5"))).total()).isZero();
         var facets = search.search(q(tag, b -> b)).facets().get("salary");
-        assertThat(facets).containsEntry("sg-m-3000-4000", 1L).containsEntry("sg-m-0-3000", 0L).containsEntry("m-5-10", 1L);
+        assertThat(facets).containsEntry("sg-m-3000-4000", 1L).containsEntry("sg-m-0-3000", 0L).containsEntry("m-10-15", 1L);
     }
 
     @Test
