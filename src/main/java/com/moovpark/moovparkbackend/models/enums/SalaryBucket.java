@@ -85,10 +85,11 @@ public record SalaryBucket(String code, Unit unit, String country, String curren
     }
 
     /**
-     * Điều kiện SQL (alias bảng {@code jp}) cho tin rơi vào nhóm. Hai khoảng giao nhau tính là khớp:
-     * {@code max >= min nhóm AND min <= max nhóm}, nên tin 8–12 triệu hiện ở cả "5–10" và "10–15". Chỉ tin cùng loại tiền; tin
+     * Điều kiện SQL (alias bảng {@code jp}) cho tin rơi vào nhóm. Xếp theo mức CAO NHẤT của tin (không ghi thì lấy mức thấp
+     * nhất): {@code min nhóm < mức <= max nhóm}. Nhờ vậy lọc "5–10" không ra tin trả trên 10 triệu, và mỗi tin thuộc đúng một
+     * nhóm: 8–12 triệu nằm ở "10–15". (Trước đây khoảng giao nhau là khớp, người lọc thấy tin 10–20 triệu trong "5–10".) Chỉ tin
      * không ghi tiền coi là VND, không ghi đơn vị coi là tháng. Giá trị lấy từ file cấu hình đã kiểm định dạng nên ghép chuỗi
-     * an toàn (không có đầu vào người dùng).
+     * an toàn (không có đầu vào người dùng). Nhóm thấp nhất nhận cả mức 0.
      */
     public String sql() {
         if (unit == Unit.NONE) {
@@ -99,8 +100,8 @@ public record SalaryBucket(String code, Unit unit, String country, String curren
         sb.append(unit == Unit.MONTH
                 ? "COALESCE(jp.salary_unit, 'MONTH') = 'MONTH'"
                 : "jp.salary_unit IN ('HOUR', 'SESSION')");
-        sb.append(" AND COALESCE(jp.salary_max, jp.salary_min) >= ").append(min);
-        if (max != null) sb.append(" AND COALESCE(jp.salary_min, jp.salary_max) <= ").append(max);
+        sb.append(" AND COALESCE(jp.salary_max, jp.salary_min) ").append(min == 0 ? ">= " : "> ").append(min);
+        if (max != null) sb.append(" AND COALESCE(jp.salary_max, jp.salary_min) <= ").append(max);
         return sb.append(')').toString();
     }
 }
