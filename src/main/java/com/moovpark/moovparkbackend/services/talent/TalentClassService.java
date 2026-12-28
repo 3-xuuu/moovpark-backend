@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.talent;
 
+import com.moovpark.moovparkbackend.services.crm.CrmSubdivisions;
 import com.moovpark.moovparkbackend.dto.request.TalentClassRequests.Submit;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.PublicClass;
 import com.moovpark.moovparkbackend.dto.response.TalentClassResponses.PublicClassDetail;
@@ -63,6 +64,7 @@ public class TalentClassService {
     private final TalentClassTakeRepository takes;
     private final TalentClassTokenService tokens;
     private final ApplicationEventPublisher events;
+    private final CrmSubdivisions subdivisions;
 
     @Value("${app.talent.class-expire-days:30}")
     private int expireDays;
@@ -191,7 +193,8 @@ public class TalentClassService {
                 cb.greaterThan(root.<LocalDateTime>get("expiresAt"), LocalDateTime.now()));
     }
 
-    private static Specification<TalentClass> filter(Filters f) {
+    private Specification<TalentClass> filter(Filters f) {
+        Set<String> provinceNames = f.province() == null || f.province().isBlank() ? null : subdivisions.spellings(f.province());
         return (root, q, cb) -> {
             List<Predicate> ps = new ArrayList<>();
             if (f.subject() != null && !f.subject().isBlank()) {
@@ -209,9 +212,7 @@ public class TalentClassService {
                 ps.add(TalentTutoringCodes.containsCode(cb, root.get("gradeLevels"), g));
             }
             if (f.online() != null) ps.add(cb.equal(root.get("online"), f.online()));
-            if (f.province() != null && !f.province().isBlank()) {
-                ps.add(cb.equal(cb.lower(root.get("province")), f.province().trim().toLowerCase(Locale.ROOT)));
-            }
+            if (provinceNames != null) ps.add(cb.lower(root.get("province")).in(provinceNames));
             if (f.district() != null && !f.district().isBlank()) {
                 ps.add(cb.equal(cb.lower(root.get("district")), f.district().trim().toLowerCase(Locale.ROOT)));
             }

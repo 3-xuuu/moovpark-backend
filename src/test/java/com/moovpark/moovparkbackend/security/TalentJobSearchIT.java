@@ -260,6 +260,10 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
         assertThat(cat.types()).extracting(t -> t.slug()).contains("part-time", "home-tutor");
         assertThat(cat.levels()).extracting(l -> l.slug()).contains("teacher");
         assertThat(cat.wards()).isNull();
+        assertThat(cat.provinces()).hasSize(34);
+        assertThat(cat.areas()).filteredOn(a -> a.country().equals("VN")).hasSize(34);
+        assertThat(cat.areas()).filteredOn(a -> a.slug().equals("ile-de-france")).singleElement()
+                .satisfies(a -> assertThat(a.aliases()).contains("Paris"));
     }
 
     @Test

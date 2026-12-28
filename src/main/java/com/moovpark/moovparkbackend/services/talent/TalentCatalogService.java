@@ -24,6 +24,9 @@ public class TalentCatalogService {
 
     public record Option(String code, String slug, String name) {}
 
+    /** {@code aliases}: tên khác và thành phố lớn của khu vực, để web gõ tìm. */
+    public record AreaOption(String code, String slug, String name, String country, List<String> aliases) {}
+
     public record TypeOption(String code, String slug, String name, List<String> aliases) {}
 
     public record FieldOption(String code, String slug, String groupCode, String name) {}
@@ -40,6 +43,8 @@ public class TalentCatalogService {
             List<Option> education,
             List<Option> modes,
             List<Option> provinces,
+            /** Khu vực cấp hai của MỌI nước có danh mục; {@code provinces} chỉ có Việt Nam, giữ cho web bản cũ. */
+            List<AreaOption> areas,
             /** Chỉ có khi gọi với {@code ?province=}; null thì Jackson bỏ qua khóa này. */
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             List<Option> wards) {}
@@ -59,6 +64,7 @@ public class TalentCatalogService {
                 options(EducationReq.values(), lang),
                 options(WorkMode.values(), lang),
                 provinces(lang),
+                areas(),
                 provinceSlug == null || provinceSlug.isBlank() ? null : wards(provinceSlug.trim().toLowerCase(Locale.ROOT)));
     }
 
@@ -92,6 +98,14 @@ public class TalentCatalogService {
         return jdbc.query("SELECT code, slug, name FROM crm_subdivisions WHERE country = 'VN' AND active AND slug IS NOT NULL",
                         (rs, i) -> new Option(rs.getString("code"), rs.getString("slug"), rs.getString("name")))
                 .stream().sorted(Comparator.comparing(Option::name, vi)).toList();
+    }
+
+    public List<AreaOption> areas() {
+        Collator vi = Collator.getInstance(Locale.forLanguageTag("vi"));
+        return jdbc.query("SELECT code, slug, name, country, aliases FROM crm_subdivisions WHERE active AND slug IS NOT NULL",
+                        (rs, i) -> new AreaOption(rs.getString("code"), rs.getString("slug"), rs.getString("name"), rs.getString("country"),
+                                List.of((String[]) rs.getArray("aliases").getArray())))
+                .stream().sorted(Comparator.comparing(AreaOption::country).thenComparing(AreaOption::name, vi)).toList();
     }
 
     public List<Option> wards(String provinceSlug) {

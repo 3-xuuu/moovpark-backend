@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.talent;
 
+import com.moovpark.moovparkbackend.services.crm.CrmSubdivisions;
 import com.moovpark.moovparkbackend.dto.response.TalentSitemapResponses.SitemapEntry;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.Representative;
 import com.moovpark.moovparkbackend.dto.response.TalentTutorResponses.TutorCard;
@@ -32,6 +33,7 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -61,6 +63,7 @@ public class TalentPublicTutorService {
     private final TalentProfileRepository profiles;
     private final TalentCertificateRepository certificates;
     private final TalentRosterDirectory rosterDirectory;
+    private final CrmSubdivisions subdivisions;
 
     /** Điều kiện duy nhất quyết định một hồ sơ có công khai hay không. */
     public static Specification<TalentProfile> visible() {
@@ -214,7 +217,7 @@ public class TalentPublicTutorService {
 
     // ───────────────────────────── nội bộ ─────────────────────────────
 
-    private static Specification<TalentProfile> filters(String subject, String grade, String province, Boolean online,
+    private Specification<TalentProfile> filters(String subject, String grade, String province, Boolean online,
                                                         List<String> slots) {
         // Chuẩn hoá mã TRƯỚC khi vào truy vấn: mã lạ -> 400, không bao giờ nối chuỗi người dùng vào LIKE.
         String subjectCode = hasText(subject) ? TalentTutoringCodes.subjects(List.of(subject)) : null;
@@ -225,12 +228,12 @@ public class TalentPublicTutorService {
         List<String> slotCodes = slots == null ? List.of()
                 : slots.stream().filter(TalentPublicTutorService::hasText)
                         .map(s -> TalentTutoringCodes.scheduleSlots(List.of(s))).toList();
-        String provinceKey = hasText(province) ? province.trim().toLowerCase() : null;
+        Set<String> provinceNames = hasText(province) ? subdivisions.spellings(province) : null;
         return (root, query, cb) -> {
             List<Predicate> where = new ArrayList<>();
             if (subjectCode != null) where.add(TalentTutoringCodes.containsCode(cb, root.get("subjects"), subjectCode));
             if (gradeCode != null) where.add(TalentTutoringCodes.containsCode(cb, root.get("gradeLevels"), gradeCode));
-            if (provinceKey != null) where.add(cb.equal(cb.lower(root.get("province")), provinceKey));
+            if (provinceNames != null) where.add(cb.lower(root.get("province")).in(provinceNames));
             if (Boolean.TRUE.equals(online)) where.add(cb.isTrue(root.get("teachOnline")));
             if (!slotCodes.isEmpty()) {
                 where.add(cb.or(slotCodes.stream()
