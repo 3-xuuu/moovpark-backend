@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.dto.request.AuthRequests.*;
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.AuthService;
@@ -46,6 +47,9 @@ public class AuthController {
     private final com.moovpark.moovparkbackend.services.security.ClientIpResolver ipResolver;
     private final com.moovpark.moovparkbackend.security.AuthCookieService authCookieService;
     private final com.moovpark.moovparkbackend.security.JwtService jwtService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.admin.url:https://admin.moovpark.com}")
+    private String adminUrl;
 
     // ──────────────────── App Login (Teacher / Parent) ────────────────────
 
@@ -219,8 +223,13 @@ public class AuthController {
     @Operation(summary = "[APP] Set a new password with the one-time token from the reset email")
     @PostMapping("/reset-password/confirm")
     public ResponseEntity<?> confirmAppResetPassword(@Valid @RequestBody ConfirmResetPasswordRequest request) {
-        if (authService.resetPasswordWithToken(request.token(), request.newPassword())) {
-            return ResponseEntity.ok(Map.of("success", true, "message", "Your password has been reset. You can now log in."));
+        try {
+            if (authService.resetPasswordWithToken(request.token(), request.newPassword())) {
+                return ResponseEntity.ok(Map.of("success", true, "message", "Your password has been reset. You can now log in."));
+            }
+        } catch (BusinessException e) {
+            // Trang đặt mật khẩu đọc "message", không đọc ProblemDetail.
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", e.getMessage()));
         }
         return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid or expired reset token."));
     }
@@ -236,7 +245,7 @@ public class AuthController {
     @PostMapping("/web/reset-password")
     public ResponseEntity<?> webResetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         try {
-            authService.resetPasswordWithLink(request.email(), "https://admin.moovpark.com");
+            authService.resetPasswordWithLink(request.email(), adminUrl);
             return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", "If this email is registered, a reset link has been sent."

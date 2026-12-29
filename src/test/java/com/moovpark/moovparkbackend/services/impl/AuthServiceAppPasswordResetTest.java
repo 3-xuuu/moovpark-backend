@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
@@ -24,6 +25,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -92,6 +94,16 @@ class AuthServiceAppPasswordResetTest {
         assertThat(service.resetPasswordWithToken(token, "BrandNewPass1")).isTrue();
         assertThat(passwordEncoder.matches("BrandNewPass1", user.getPassword())).isTrue();
         assertThat(service.resetPasswordWithToken(token, "AnotherPass22")).as("dùng một lần").isFalse();
+    }
+
+    @Test
+    void currentPasswordIsRefusedAndTheLinkStaysUsable() {
+        service.requestParentPasswordReset("parent@example.com");
+        String token = sentLinkToken();
+
+        assertThatThrownBy(() -> service.resetPasswordWithToken(token, "OldPassw0rd!"))
+                .isInstanceOf(BusinessException.class);
+        assertThat(service.resetPasswordWithToken(token, "BrandNewPass1")).isTrue();
     }
 
     @Test

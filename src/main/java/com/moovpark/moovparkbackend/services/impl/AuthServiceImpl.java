@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
@@ -377,10 +378,16 @@ public class AuthServiceImpl implements AuthService {
             User user = userRepository.findById(userId).orElse(null);
             // Vân tay phải còn khớp: link đã dùng (hoặc mật khẩu đã đổi bằng cách khác) thì không dùng lại được.
             if (user == null || issuedFor == null || !issuedFor.equals(passwordFingerprint(user))) return false;
+            // TC-A-05: đặt lại mà giữ mật khẩu cũ thì không phải đặt lại. Chưa lưu gì nên link vẫn dùng được.
+            if (passwordEncoder.matches(newPassword, user.getPassword())) {
+                throw new BusinessException("The new password must be different from the current one.");
+            }
             user.setPassword(passwordEncoder.encode(newPassword));
             user.revokeIssuedTokens();
             userRepository.save(user);
             return true;
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.warn("Invalid or expired reset token: {}", e.getMessage());
             return false;
