@@ -265,6 +265,15 @@ class RegistrationServiceImplLifecycleTest {
     }
 
     @Test
+    void registerClass_forAClassThatHasEnded_isRejected() {
+        classWithCapacity(10).setEndDate(java.time.LocalDate.now().minusDays(2));
+
+        assertThatThrownBy(() -> service.registerClass(STUDENT_ID, CLASS_ID, PARENT_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("already ended");
+    }
+
+    @Test
     void registerClass_whileAnActiveOrderExists_isStillRejected() {
         classWithCapacity(10);
         when(registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(

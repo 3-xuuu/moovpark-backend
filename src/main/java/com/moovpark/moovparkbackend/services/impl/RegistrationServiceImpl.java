@@ -396,6 +396,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         if (!classEntity.isAcceptingEnrollments()) {
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
+        // TC-C-08: lớp đã qua ngày kết thúc bị ẩn khỏi danh sách; gửi thẳng classId cũng không được nhận.
+        if (classEntity.getEndDate() != null && classEntity.getEndDate().isBefore(java.time.LocalDate.now())) {
+            throw new BusinessException("This class has already ended.");
+        }
 
         if (registrationRepository.existsByStudentIdAndClassIdAndStatusNotIn(
                 studentId, classId, RegistrationStatus.WITHOUT_SEAT)) {
