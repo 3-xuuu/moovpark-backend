@@ -121,7 +121,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 // TC-B-03: học viên đang học ở cả hai lớp không thể ngồi hai buổi trùng giờ.
                 || scheduleRepository.existsStudentConflict(classId, date, startTime, endTime, null)
                 // TC-B-03: hai lớp dùng chung một phòng không có buổi trùng giờ.
-                || scheduleRepository.existsRoomConflict(roomOfClass(classId), date, startTime, endTime, null);
+                || scheduleRepository.existsRoomConflict(classId, roomOfClass(classId), date, startTime, endTime, null);
     }
 
     @Override
@@ -245,7 +245,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 schedule.getId(), newTeacherId, schedule.getClassId(), newDate, newStartTime, newEndTime, ScheduleStatus.SCHEDULED)
                 || scheduleRepository.existsStudentConflict(schedule.getClassId(), newDate, newStartTime, newEndTime,
                         schedule.getId())
-                || scheduleRepository.existsRoomConflict(schedule.getRoom(), newDate, newStartTime, newEndTime,
+                || scheduleRepository.existsRoomConflict(schedule.getClassId(), schedule.getRoom(), newDate, newStartTime, newEndTime,
                         schedule.getId())) {
             throw new IllegalStateException("Schedule conflict detected for the updated time/teacher!");
         }
@@ -395,7 +395,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 // TC-B-03: tạo lịch tuần cũng phải tránh học viên học hai lớp trùng giờ và trùng phòng.
                 String slotRoom = roomOfClass(item.classId());
                 if (scheduleRepository.existsStudentConflict(item.classId(), currentDate, item.startTime(), item.endTime(), null)
-                        || scheduleRepository.existsRoomConflict(slotRoom, currentDate, item.startTime(), item.endTime(), null)) {
+                        || scheduleRepository.existsRoomConflict(item.classId(), slotRoom, currentDate, item.startTime(), item.endTime(), null)) {
                     throw new IllegalStateException("Schedule conflict detected on %s at %s - %s. A student or the room is already booked at this time."
                             .formatted(currentDate, item.startTime(), item.endTime()));
                 }

@@ -64,7 +64,7 @@ class ScheduleStudentConflictTest {
         when(classRepository.findById(67)).thenReturn(Optional.of(c));
         when(scheduleRepository.existsConflict(any(), any(), any(), any(), any(), any())).thenReturn(false);
         when(scheduleRepository.existsStudentConflict(any(), any(), any(), any(), any())).thenReturn(false);
-        when(scheduleRepository.existsRoomConflict("P101", DAY, FROM, TO, null)).thenReturn(true);
+        when(scheduleRepository.existsRoomConflict(67, "P101", DAY, FROM, TO, null)).thenReturn(true);
         assertTrue(service.hasConflict(106, 67, DAY, FROM, TO));
     }
 

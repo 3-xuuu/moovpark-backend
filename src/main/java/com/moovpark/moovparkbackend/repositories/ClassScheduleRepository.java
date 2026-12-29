@@ -91,21 +91,31 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                 ScheduleStatus.SCHEDULED) > 0;
     }
 
-    /** TC-B-03: số buổi SCHEDULED dùng cùng phòng (không phân biệt hoa thường) và trùng giờ. */
+    /**
+     * TC-B-03: số buổi SCHEDULED dùng cùng phòng (không phân biệt hoa thường) và trùng giờ. Chỉ tính lớp cùng trung tâm
+     * (gốc + chi nhánh) với {@code classId}: tên phòng trùng nhau giữa các trung tâm không liên quan.
+     */
     @Query("""
             SELECT COUNT(cs) FROM ClassSchedule cs
             WHERE cs.date = :date AND cs.status = :status AND cs.room IS NOT NULL
               AND LOWER(cs.room) = LOWER(:room) AND cs.id <> :excludeId
               AND cs.startTime < :endTime AND cs.endTime > :startTime
+              AND cs.classId IN (
+                  SELECT c.id FROM ClassEntity c, Partner p, ClassEntity mine, Partner mp
+                  WHERE p.id = c.partnerId AND mine.id = :classId AND mp.id = mine.partnerId
+                    AND COALESCE(p.parentId, p.id) = COALESCE(mp.parentId, mp.id))
             """)
-    long countRoomOverlap(@Param("room") String room, @Param("date") LocalDate date,
+    long countRoomOverlap(@Param("classId") Integer classId,
+                          @Param("room") String room, @Param("date") LocalDate date,
                           @Param("startTime") LocalTime startTime, @Param("endTime") LocalTime endTime,
                           @Param("excludeId") Integer excludeId, @Param("status") ScheduleStatus status);
 
-    default boolean existsRoomConflict(String room, LocalDate date, LocalTime startTime, LocalTime endTime,
-                                       Integer excludeId) {
-        if (room == null || room.isBlank() || date == null || startTime == null || endTime == null) return false;
-        return countRoomOverlap(room, date, startTime, endTime, excludeId == null ? 0 : excludeId,
+    default boolean existsRoomConflict(Integer classId, String room, LocalDate date,
+                                       LocalTime startTime, LocalTime endTime, Integer excludeId) {
+        if (classId == null || room == null || room.isBlank() || date == null || startTime == null || endTime == null) {
+            return false;
+        }
+        return countRoomOverlap(classId, room, date, startTime, endTime, excludeId == null ? 0 : excludeId,
                 ScheduleStatus.SCHEDULED) > 0;
     }
 
