@@ -93,10 +93,12 @@ public class CashierShiftService {
     /** Opening float + confirmed CASH invoices collected by this cashier during the shift. */
     private BigDecimal expected(CashierShift shift) {
         LocalDateTime end = shift.getClosedAt() == null ? LocalDateTime.now() : shift.getClosedAt();
-        List<Invoice> cash = invoices.findConfirmedInRange(List.of(shift.getPartnerId()),
-                InvoiceStatus.CONFIRMED, shift.getOpenedAt(), end).stream()
-                .filter(i -> i.getPaymentMethod() == InvoicePaymentMethod.CASH)
-                .filter(i -> shift.getOpenedByUserId().equals(i.getConfirmedBy()))
+        // TC-E-12: by cashier, not by the shift's node: an invoice carries the order's branch, while the cash
+        // is in the drawer of whoever took it. A branch in another currency is not added into this total.
+        List<Invoice> cash = invoices.findByCashier(shift.getOpenedByUserId(), InvoiceStatus.CONFIRMED,
+                InvoicePaymentMethod.CASH, shift.getOpenedAt(), end).stream()
+                .filter(i -> shift.getPartnerId().equals(i.getPartnerId()) || i.getCurrencyCode() == null
+                        || i.getCurrencyCode().equalsIgnoreCase(shift.getCurrencyCode()))
                 .toList();
         return shift.getOpeningFloat().add(cash.stream()
                 .map(i -> i.getAmount() == null ? BigDecimal.ZERO : i.getAmount())

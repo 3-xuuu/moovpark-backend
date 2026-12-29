@@ -133,4 +133,12 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer>,
             @org.springframework.data.repository.query.Param("status") InvoiceStatus status,
             @org.springframework.data.repository.query.Param("from") java.time.LocalDateTime from,
             @org.springframework.data.repository.query.Param("to") java.time.LocalDateTime to);
+
+    /** TC-E-12: cash one cashier confirmed, whichever branch the order belongs to (it went into their drawer). */
+    @Query("SELECT i FROM Invoice i WHERE i.confirmedBy = :cashierId AND i.status = :status "
+            + "AND i.paymentMethod = :method AND i.confirmedAt BETWEEN :from AND :to")
+    List<Invoice> findByCashier(@org.springframework.data.repository.query.Param("cashierId") Integer cashierId,
+            @org.springframework.data.repository.query.Param("status") com.moovpark.moovparkbackend.models.enums.InvoiceStatus status,
+            @org.springframework.data.repository.query.Param("method") com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod method,
+            @org.springframework.data.repository.query.Param("from") java.time.LocalDateTime from, @org.springframework.data.repository.query.Param("to") java.time.LocalDateTime to);
 }
