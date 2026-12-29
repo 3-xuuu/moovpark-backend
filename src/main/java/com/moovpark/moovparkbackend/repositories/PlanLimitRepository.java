@@ -27,4 +27,8 @@ public interface PlanLimitRepository extends JpaRepository<PlanLimit, Integer> {
      * runtime enforce resolve theo code (doc tu Partner.planName).
      */
     Optional<PlanLimit> findByPlanId(Integer planId);
+
+    /** Advisory lock của {@code PlanQuotaValidator}, tự nhả khi giao dịch kết thúc. */
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext(:scope), :rootId)", nativeQuery = true)
+    Object lockQuota(@Param("scope") String scope, @Param("rootId") int rootId);
 }

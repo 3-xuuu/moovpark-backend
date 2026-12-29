@@ -59,10 +59,24 @@ public class PlanQuotaValidator {
      * @throws BusinessException neu vuot quota (mapped 4xx qua @RestControllerAdvice).
      */
     public void assertCanAdd(QuotaResource resource, Integer callerPartnerId) {
+        lockIfLimited(resource, callerPartnerId);
         ResolvedQuota q = resolve(resource, callerPartnerId);
         if (q.exceeded()) {
             throw new BusinessException(q.buildMessage());
         }
+    }
+
+    /**
+     * Khoá theo (tenant, resource) tới hết giao dịch của lượt tạo: hai lượt song song không cùng đếm ra "còn chỗ".
+     * Gói không giới hạn thì không khoá. Chỉ có tác dụng khi người gọi đang ở trong một giao dịch.
+     */
+    private void lockIfLimited(QuotaResource resource, Integer callerPartnerId) {
+        PlanContext ctx = loadContext(callerPartnerId);
+        if (ctx.limit() == null
+                || PlanLimit.isUnlimited(effectiveLimit(resource, resource.limitOf(ctx.limit()), ctx.root()))) {
+            return;
+        }
+        planLimitRepository.lockQuota("plan-quota:" + resource.name(), ctx.rootId());
     }
 
     /**
