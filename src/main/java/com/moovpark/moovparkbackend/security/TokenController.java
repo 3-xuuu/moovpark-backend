@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.security;
 
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.AuthService;
@@ -72,6 +73,7 @@ public class TokenController {
                                         jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
         if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) {
+            AuditChangeContext.signInFailed(http, request.username(), "TOO_MANY_ATTEMPTS");
             return ResponseEntity.status(429)
                     .header("Retry-After", String.valueOf(com.moovpark.moovparkbackend.services.LoginAttemptLimiter.RETRY_AFTER_SECONDS))
                     .body(Map.of("error", "too_many_attempts",
@@ -84,6 +86,7 @@ public class TokenController {
             AuthService.LoginResult bizCheck = authService.loginForApp(
                     request.username(), request.password(), request.clientType());
             if (!bizCheck.success()) {
+                AuditChangeContext.signInFailed(http, request.username(), bizCheck.errorCode());
                 return ResponseEntity.status(401).body(Map.of(
                         "error", "access_denied",
                         "error_description", bizCheck.message()
@@ -116,11 +119,13 @@ public class TokenController {
 
         } catch (BadCredentialsException ex) {
             loginAttemptLimiter.recordFailure(request.username(), clientIp);
+            AuditChangeContext.signInFailed(http, request.username(), "INVALID_CREDENTIALS");
             return ResponseEntity.status(401).body(Map.of(
                     "error", "invalid_client",
                     "error_description", "Incorrect username or password."
             ));
         } catch (DisabledException ex) {
+            AuditChangeContext.signInFailed(http, request.username(), "INACTIVE_USER");
             return ResponseEntity.status(401).body(Map.of(
                     "error", "access_denied",
                     "error_description", "Account is disabled."

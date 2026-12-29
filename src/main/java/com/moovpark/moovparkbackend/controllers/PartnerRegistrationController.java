@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
 import com.moovpark.moovparkbackend.dto.request.GenerateTuitionChargeRequest;
@@ -200,6 +202,9 @@ public class PartnerRegistrationController {
         // Đợt B: root cấu hình role được "đã nhận tiền" (finance_settings) — chạy sau route role.
         financeSettingsService.assertCanConfirmPayments(user);
         registrationService.confirmInvoice(request, proof, getPartnerId(user), user);
+        AuditChangeContext.record("registration.status", RegistrationStatus.PAID, RegistrationStatus.CONFIRMED);
+        AuditChangeContext.record("payment.amount", null, request.amount());
+        AuditChangeContext.record("payment.method", null, request.effectiveMethod());
         return ResponseEntity.ok().build();
     }
 

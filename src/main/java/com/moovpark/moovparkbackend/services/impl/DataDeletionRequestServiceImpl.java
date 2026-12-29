@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -148,6 +149,8 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         purgeAiDerivedData(student.getId());
         purgeLearningRecords(student.getId());
 
+        // TC-A-14: status only; the erased personal data must not be copied into the append-only log.
+        AuditChangeContext.record("dataDeletion.status", request.getStatus(), DataDeletionRequestStatus.COMPLETED);
         request.setStatus(DataDeletionRequestStatus.COMPLETED);
         request.setResolvedAt(LocalDateTime.now());
         request.setResolvedByUserId(adminUserId);
