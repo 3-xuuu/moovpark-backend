@@ -45,6 +45,7 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
     private final ClassTuitionPlanRepository classTuitionPlanRepository;
     private final StudentClassRepository studentClassRepository;
     private final RegistrationRequestRepository registrationRepository;
+    private final com.moovpark.moovparkbackend.services.TenantClock clock;
 
     /**
      * <p><b>WHY lọc theo {@code student.rootTenantId} chứ không theo partner của phụ
@@ -70,8 +71,27 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
             return List.of();
         }
 
-        List<ClassEntity> classes = classRepository.findByPartnerId(student.getRootTenantId()).stream()
+        List<ClassEntity> open = classRepository.findByPartnerId(student.getRootTenantId()).stream()
                 .filter(c -> c.isAcceptingEnrollments())
+                .toList();
+        if (open.isEmpty()) {
+            return List.of();
+        }
+
+        // Đơn đã bị từ chối / huỷ / hết hạn không phải "đã đăng ký": app phải cho đăng ký lại (khớp luật kiểm trùng ở
+        // RegistrationServiceImpl — nếu không, app chặn nút còn backend thì cho).
+        Map<Integer, RegistrationRequest> liveByClass = new HashMap<>();
+        for (RegistrationRequest r : registrationRepository.findByStudentId(studentId)) {
+            if (!com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WITHOUT_SEAT.contains(r.getStatus())) {
+                liveByClass.putIfAbsent(r.getClassId(), r);
+            }
+        }
+
+        // TC-C-08: lớp đã qua ngày kết thúc không mời đăng ký nữa; lớp học viên đã có đơn thì vẫn hiện.
+        java.time.LocalDate today = clock.today(student.getRootTenantId());
+        List<ClassEntity> classes = open.stream()
+                .filter(c -> c.getEndDate() == null || !c.getEndDate().isBefore(today)
+                        || liveByClass.containsKey(c.getId()))
                 .toList();
         if (classes.isEmpty()) {
             return List.of();
@@ -92,15 +112,6 @@ public class AppClassBrowseServiceImpl implements AppClassBrowseService {
         Map<Integer, Long> heldByClass = new HashMap<>();
         for (Object[] row : registrationRepository.countHeldGroupedByClassIdIn(classIds, now)) {
             heldByClass.put((Integer) row[0], ((Number) row[1]).longValue());
-        }
-
-        // Đơn đã bị từ chối / huỷ / hết hạn không phải "đã đăng ký": app phải cho đăng ký lại (khớp luật kiểm trùng ở
-        // RegistrationServiceImpl — nếu không, app chặn nút còn backend thì cho).
-        Map<Integer, RegistrationRequest> liveByClass = new HashMap<>();
-        for (RegistrationRequest r : registrationRepository.findByStudentId(studentId)) {
-            if (!com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WITHOUT_SEAT.contains(r.getStatus())) {
-                liveByClass.putIfAbsent(r.getClassId(), r);
-            }
         }
 
         // Gói học phí của mọi lớp: 1 câu (trước: 1 câu mỗi lớp — docs/PERFORMANCE_N_PLUS_ONE_AUDIT.md §3.9).

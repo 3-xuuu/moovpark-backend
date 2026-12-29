@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -41,6 +42,7 @@ public class TuitionInvoiceVatService {
     private final TuitionChargeService charges;
     private final TuitionChargeRepository chargeRepository;
     private final InvoiceRepository invoices;
+    private final PartnerRepository partners;
 
     @Transactional
     public State request(Integer chargeId, Integer parentId, Request request) {
@@ -51,6 +53,9 @@ public class TuitionInvoiceVatService {
         if ("ISSUED".equals(invoice.getEinvoiceStatus())) {
             throw new BusinessException("VAT_INVOICE_ALREADY_ISSUED", "The VAT invoice was already issued.");
         }
+        // TC-E-03: same rule as confirm-invoice, by the selling node's country (root's when the branch has none).
+        com.moovpark.moovparkbackend.utils.TaxCodeValidator.assertValid(true, request.taxCode(),
+                countryOf(invoice.getPartnerId()));
         // Được gửi lại khi còn PENDING: phụ huynh nhập sai mã số thuế thì sửa được trước khi kế toán xử lý.
         invoice.setInvoiceRequested(true);
         invoice.setInvoiceRequestedAt(LocalDateTime.now());
@@ -61,6 +66,15 @@ public class TuitionInvoiceVatService {
         invoice.setEinvoiceStatus("PENDING");
         invoices.save(invoice);
         return new State(chargeId, true, "PENDING", null);
+    }
+
+    private String countryOf(Integer partnerId) {
+        var node = partnerId == null ? null : partners.findById(partnerId).orElse(null);
+        if (node == null) return null;
+        if ((node.getCountry() == null || node.getCountry().isBlank()) && node.getParentId() != null) {
+            return partners.findById(node.getParentId()).map(p -> p.getCountry()).orElse(null);
+        }
+        return node.getCountry();
     }
 
     /** Trạng thái VAT của mọi khoản đã trả của phụ huynh — app ghép vào danh sách biên lai. */

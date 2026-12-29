@@ -231,7 +231,9 @@ public class JobPostResponses {
             /** Khách đang dùng MoovOS, xem centerVerified. */
             boolean centerMoovOs,
             /** Lần "Làm mới tin" gần nhất kể từ khi đăng; null = chưa làm mới. publishedAt luôn là ngày đăng thật. */
-            LocalDateTime refreshedAt
+            LocalDateTime refreshedAt,
+            /** Tin đang được đẩy, như PublicJobSummary.featured: web hiện nhãn HOT cạnh tiêu đề. */
+            boolean featured
     ) {}
 
     /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */

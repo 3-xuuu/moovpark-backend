@@ -80,8 +80,8 @@ public class HomeSlotQueueEmailListener {
             default -> {
                 subject = "Homepage slot cancelled: the job post is no longer live — " + post.getTitle();
                 heading = "Homepage slot cancelled";
-                body = EmailLayout.p("<strong>" + title + "</strong> was closed, expired or about to expire when its turn came, so the "
-                                + "homepage slot was cancelled. Nothing was charged.")
+                body = EmailLayout.p("<strong>" + title + "</strong> is no longer live (closed, expired or about to expire), so its "
+                                + "place in the homepage queue was cancelled. Nothing was charged.")
                         + EmailLayout.p("Extend or republish the post, then request a slot again if you still want to be on the homepage.")
                         + EmailLayout.button(manageUrl, "Open dashboard");
             }

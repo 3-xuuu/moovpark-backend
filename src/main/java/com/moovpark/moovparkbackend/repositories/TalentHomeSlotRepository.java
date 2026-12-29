@@ -46,12 +46,11 @@ public interface TalentHomeSlotRepository extends JpaRepository<TalentHomeSlot, 
             """)
     int endForUnpublished(@Param("now") LocalDateTime now);
 
-    @Modifying
     @Query("""
-            update TalentHomeSlot s set s.status = 'CANCELLED' where s.status = 'WAITING'
+            select s from TalentHomeSlot s where s.status = 'WAITING'
             and s.jobPostId in (select j.id from JobPost j where j.status <> com.moovpark.moovparkbackend.models.enums.JobPostStatus.PUBLISHED)
             """)
-    int cancelWaitingForUnpublished();
+    List<TalentHomeSlot> findWaitingForUnpublished();
 
     boolean existsByJobPostIdAndStatusAndEndsAtAfter(Integer jobPostId, TalentHomeSlotStatus status, LocalDateTime now);
 

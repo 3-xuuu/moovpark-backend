@@ -155,4 +155,29 @@ class TuitionPaymentProviderControllerTest {
         var already = controller.vnpayWebhook(42, Map.of(), request).getBody();
         assertThat(already).containsEntry("RspCode", "02").containsEntry("Message", "Order already confirmed");
     }
+
+    /** TC-C-09 / TC-E-05: VNPAY code 24 (customer cancelled) must close the intent so a retry gets a new TxnRef. */
+    @Test
+    void vnpayWebhook_cancelled_closesTheIntent() {
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        Map<String, String> creds = Map.of();
+        when(gatewayResolver.resolveForWebhook(42)).thenReturn(new Resolved(gateway, creds));
+        when(gateway.verifyWebhook(any(), eq(creds))).thenReturn(PaymentVerification.cancelled("123", "24"));
+
+        var response = controller.vnpayWebhook(42, Map.of(), request);
+
+        assertThat(response.getBody()).containsEntry("RspCode", "00");
+        verify(applyDispatcher).markFailed(123L);
+    }
+
+    @Test
+    void vnpayWebhook_invalidSignature_leavesTheIntentAlone() {
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        when(gatewayResolver.resolveForWebhook(42)).thenReturn(new Resolved(gateway, Map.of()));
+        when(gateway.verifyWebhook(any(), any())).thenReturn(PaymentVerification.invalid("bad signature"));
+
+        controller.vnpayWebhook(42, Map.of(), request);
+
+        verify(applyDispatcher, never()).markFailed(any());
+    }
 }

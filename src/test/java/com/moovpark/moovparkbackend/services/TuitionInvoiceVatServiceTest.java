@@ -26,6 +26,7 @@ class TuitionInvoiceVatServiceTest {
     private TuitionChargeRepository chargeRepository;
     private InvoiceRepository invoices;
     private TuitionInvoiceVatService service;
+    private com.moovpark.moovparkbackend.repositories.PartnerRepository partners;
 
     private static final TuitionInvoiceVatService.Request REQUEST =
             new TuitionInvoiceVatService.Request("  ACME Ltd ", " 0312345678 ", "12 Le Loi", "ketoan@acme.vn");
@@ -35,7 +36,8 @@ class TuitionInvoiceVatServiceTest {
         charges = mock(TuitionChargeService.class);
         chargeRepository = mock(TuitionChargeRepository.class);
         invoices = mock(InvoiceRepository.class);
-        service = new TuitionInvoiceVatService(charges, chargeRepository, invoices);
+        partners = mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class);
+        service = new TuitionInvoiceVatService(charges, chargeRepository, invoices, partners);
     }
 
     @Test
@@ -80,5 +82,36 @@ class TuitionInvoiceVatServiceTest {
         assertThat(service.statesForParent(7)).containsExactly(
                 new TuitionInvoiceVatService.State(1, true, "ISSUED", "C26TAA-5"),
                 new TuitionInvoiceVatService.State(2, false, "NONE", null));
+    }
+
+    /** TC-E-03: a tax code that is not a Vietnamese MST must not reach the VAT queue. */
+    @Test
+    void malformedTaxCodeIsRejectedAndChangesNothing() {
+        Invoice invoice = Invoice.builder().id(9).partnerId(3).einvoiceStatus("NONE").build();
+        when(charges.paidInvoiceIdForParent(4, 7)).thenReturn(9);
+        when(invoices.findById(9)).thenReturn(Optional.of(invoice));
+
+        assertThatThrownBy(() -> service.request(4, 7,
+                new TuitionInvoiceVatService.Request("ACME", "ABC!!", "12 Le Loi", "a@acme.vn")))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(invoice.getEinvoiceStatus()).isEqualTo("NONE");
+        verify(invoices, never()).save(any());
+    }
+
+    /** A branch without its own country follows the root's rule, so a Singapore UEN stays valid. */
+    @Test
+    void foreignCentreTaxCodeFollowsTheRootCountry() {
+        Invoice invoice = Invoice.builder().id(9).partnerId(3).einvoiceStatus("NONE").build();
+        when(charges.paidInvoiceIdForParent(4, 7)).thenReturn(9);
+        when(invoices.findById(9)).thenReturn(Optional.of(invoice));
+        when(partners.findById(3)).thenReturn(Optional.of(
+                com.moovpark.moovparkbackend.models.Partner.builder().id(3).parentId(1).build()));
+        when(partners.findById(1)).thenReturn(Optional.of(
+                com.moovpark.moovparkbackend.models.Partner.builder().id(1).country("SG").build()));
+
+        service.request(4, 7, new TuitionInvoiceVatService.Request("ACME", "201912345K", "1 Orchard", "a@acme.sg"));
+
+        assertThat(invoice.getTaxCode()).isEqualTo("201912345K");
     }
 }

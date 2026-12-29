@@ -74,6 +74,8 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
     @Transactional
     public TuitionPlanSummary save(SaveTuitionPlanRequest req, Integer partnerId) {
         validate(req, partnerId);
+        // TC-E-01: only a name being newly taken is checked, so plans duplicated before stay editable.
+        if (req.id() == null) rejectDuplicateName(req, partnerId, null);
 
         LocalDateTime now = LocalDateTime.now();
         TuitionPlan saved;
@@ -99,6 +101,7 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
             TuitionPlan old = tuitionPlanRepository.findByIdAndEffectiveToIsNull(req.id())
                     .filter(p -> p.getPartnerId().equals(partnerId))
                     .orElseThrow(() -> new BusinessException("Active plan to edit not found: #" + req.id()));
+            if (!sameName(old.getName(), req.name())) rejectDuplicateName(req, partnerId, old.getId());
             old.setEffectiveTo(now);
             tuitionPlanRepository.save(old);
             // Sửa giá không được âm thầm gỡ gói khỏi website (hoặc tự đưa lên) — chép cờ V17.
@@ -217,6 +220,11 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
         if (req.currencyCode() == null || req.currencyCode().isBlank()) {
             throw new BusinessException("Please select a currency.");
         }
+        try {
+            java.util.Currency.getInstance(req.currencyCode().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessException("Unknown currency code: " + req.currencyCode() + ".");
+        }
 
         // Center đã kết nối cổng thu online thì đồng tiền của gói phải là thứ CHÍNH
         // vendor đó thu được — chặn NGAY LÚC TẠO GÓI thay vì để phụ huynh bấm nút rồi
@@ -235,6 +243,19 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
                 throw new BusinessException("Number of sessions must be greater than 0.");
             }
         }
+    }
+
+    private void rejectDuplicateName(SaveTuitionPlanRequest req, Integer partnerId, Integer replacedId) {
+        boolean taken = tuitionPlanRepository.findByPartnerIdAndEffectiveToIsNullOrderByCreatedAtDesc(partnerId).stream()
+                .anyMatch(p -> !p.getId().equals(replacedId) && sameName(p.getName(), req.name()));
+        if (taken) {
+            throw new BusinessException("TUITION_PLAN_NAME_TAKEN",
+                    "An active tuition plan already has this name. Use a different name.");
+        }
+    }
+
+    private static boolean sameName(String a, String b) {
+        return a != null && b != null && a.strip().equalsIgnoreCase(b.strip());
     }
 
     private void validatePositive(BigDecimal value, String fieldName) {

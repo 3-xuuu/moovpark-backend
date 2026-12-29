@@ -96,7 +96,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         CallerContext ctx = resolveScope(caller, requestedRootId);
         Integer rootId = ctx.rootId();
         Partner root = partnerRepository.findById(rootId).orElse(null);
-        List<Integer> branchIds = operationalBranchIds(ctx, root);
+        List<Integer> branchIds = operationalBranchIds(ctx, root, from, to);
 
         String tenantCurrency = CurrencyResolver.fromCountry(root != null ? root.getCountry() : null);
         // TC-E-18: with ?currency= the matrix is that currency only (no FX). The branch-country guard below is about
@@ -236,7 +236,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         }
         CallerContext ctx = resolveScope(caller, requestedRootId);
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
-        List<Integer> visible = operationalBranchIds(ctx, root);
+        List<Integer> visible = operationalBranchIds(ctx, root, from, to);
         List<Integer> selected = requestedBranchIds == null || requestedBranchIds.isEmpty()
                 ? visible : requestedBranchIds.stream().distinct().filter(visible::contains).toList();
         if (requestedBranchIds != null && selected.size() != requestedBranchIds.stream().distinct().count()) {
@@ -353,7 +353,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                                              String currency) {
         CallerContext ctx = resolveScope(caller, rootId);
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
-        if (!operationalBranchIds(ctx, root).contains(branchId)) {
+        if (!operationalBranchIds(ctx, root, from, to).contains(branchId)) {
             throw new ForbiddenException("Branch is outside your visible scope.");
         }
         return getBranchMatrix(caller, rootId, from, to, null, true, currency).rows().stream()
@@ -390,18 +390,27 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
      * Dòng của ma trận = nơi thật sự bán hàng (docs/ROLE_FUNCTION_MAP.md §11.3 luật 5).
      * <ul>
      *   <li>Trụ sở CENTER có chi nhánh con chỉ quản lý chuỗi, không bán gì → bỏ khỏi ma trận
-     *       (c7833d7).</li>
+     *       (c7833d7). TC-E-18: trong kỳ (hoặc kỳ so sánh) trụ sở CÓ bút toán doanh thu — vd chủ tự tạo đơn
+     *       — thì giữ dòng, nếu không tổng của dashboard thiếu tiền so với sổ.</li>
      *   <li>Tổ hợp COMPLEX CHÍNH LÀ địa điểm (P4.4): vé cổng, MoovPass, sự kiện tổ hợp tự bán
      *       ghi {@code zone_id} NULL nên rơi vào dòng của root ({@code COALESCE(zone_id,
      *       complex_id)}). Bỏ root ở đây là mất khoản bán tại cổng khỏi ma trận.</li>
      * </ul>
      */
-    private static List<Integer> operationalBranchIds(CallerContext ctx, Partner root) {
+    private List<Integer> operationalBranchIds(CallerContext ctx, Partner root, LocalDate from, LocalDate to) {
         boolean rootIsVenue = root != null && root.isComplex();
-        if (ctx.isRootOwner() && !ctx.visibleBranchIds().isEmpty() && !rootIsVenue) {
+        if (ctx.isRootOwner() && !ctx.visibleBranchIds().isEmpty() && !rootIsVenue
+                && !bookedRevenue(ctx.rootId(), from, to)) {
             return List.copyOf(ctx.visibleBranchIds());
         }
         return ctx.visiblePartnerIds();
+    }
+
+    private boolean bookedRevenue(Integer rootId, LocalDate from, LocalDate to) {
+        // Same previous-period window as ExecutiveScope.of, so a delta is not lost with the row.
+        LocalDate prevFrom = from.minusDays(java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1);
+        return !revenueLedgerRepository.currencyGroupsForExecutiveTrend(rootId, List.of(rootId),
+                prevFrom.atStartOfDay(), to.atTime(23, 59, 59)).isEmpty();
     }
 
     /**
