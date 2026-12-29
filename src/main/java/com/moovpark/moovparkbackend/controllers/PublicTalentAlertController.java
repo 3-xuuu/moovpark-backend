@@ -26,13 +26,13 @@ public class PublicTalentAlertController {
 
     private static final String PAGE = "<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\">"
-            + "<title>Moov Network</title></head>"
+            + "<title>Moov Talent</title></head>"
             + "<body style=\"font-family:system-ui,sans-serif;max-width:480px;margin:15vh auto;padding:0 16px;color:#1f2937\">"
             + "<h1 style=\"font-size:20px\">Đã xử lý yêu cầu / Request processed</h1>"
             + "<p>Nếu liên kết còn hiệu lực, bạn sẽ không nhận thêm thư báo cho tìm kiếm này. "
-            + "Bạn có thể quản lý thông báo trong tài khoản Moov Network.</p>"
+            + "Bạn có thể quản lý thông báo trong tài khoản Moov Talent.</p>"
             + "<p>If the link was still active, you will no longer receive alerts for this search. "
-            + "You can manage alerts in your Moov Network account.</p></body></html>";
+            + "You can manage alerts in your Moov Talent account.</p></body></html>";
 
     private final TalentSavedSearchService service;
     private final LeadIntakeRateLimiter limiter;

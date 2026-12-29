@@ -56,9 +56,9 @@ public class TalentAuthServiceImpl implements TalentAuthService {
                 .build();
         otpCodeRepository.save(otp);
 
-        emailService.sendEmail(email, "Your Moov Network login code",
+        emailService.sendEmail(email, "Your Moov Talent login code",
                 EmailLayout.wrap("Your login code",
-                        EmailLayout.p("Use the code below to sign in to Moov Network:")
+                        EmailLayout.p("Use the code below to sign in to Moov Talent:")
                                 + "<p style=\"margin:0 0 18px;font-size:34px;font-weight:700;letter-spacing:8px;"
                                         + "color:#0b1f3a;background-color:#fafafa;border:1px solid #e5e7eb;"
                                         + "padding:18px;text-align:center\">" + code + "</p>"
