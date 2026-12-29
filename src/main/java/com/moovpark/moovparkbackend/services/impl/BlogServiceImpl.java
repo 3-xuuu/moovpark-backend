@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.BlogPost;
 import com.moovpark.moovparkbackend.repositories.BlogPostRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -52,7 +53,7 @@ public class BlogServiceImpl implements BlogService {
         String sourceLang = resolveSourceLang(partnerId);
         BlogPost b = blogPostRepository.findByPartnerIdAndSlug(partnerId, slug)
                 .filter(p -> Boolean.TRUE.equals(p.getIsPublished()))
-                .orElseThrow(() -> new RuntimeException("Blog post not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Blog post not found"));
         return toLocalized(b, targetLang, sourceLang, true);
     }
 
@@ -88,7 +89,7 @@ public class BlogServiceImpl implements BlogService {
     @Transactional
     public BlogPost updatePost(Integer id, BlogPost post) {
         BlogPost existing = blogPostRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Blog post not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Blog post not found"));
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         boolean titleChanged = changed(post.getTitle(), existing.getTitle());
@@ -125,7 +126,7 @@ public class BlogServiceImpl implements BlogService {
     @Transactional
     public void deletePost(Integer id) {
         BlogPost existing = blogPostRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Blog post not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Blog post not found"));
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
         blogPostRepository.delete(existing);
         invalidateBlogCache(existing.getPartnerId());

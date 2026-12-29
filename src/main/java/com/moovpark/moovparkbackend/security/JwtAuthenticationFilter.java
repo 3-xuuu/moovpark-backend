@@ -4,8 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import io.jsonwebtoken.ExpiredJwtException;
-import io.jsonwebtoken.MalformedJwtException;
-import io.jsonwebtoken.security.SignatureException;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -164,7 +163,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } catch (ExpiredJwtException ex) {
             log.debug("JWT expired for request: {}", request.getRequestURI());
             writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Token has expired. Please refresh.");
-        } catch (SignatureException | MalformedJwtException ex) {
+        } catch (JwtException ex) {
+            // Gồm cả token không ký (alg=none): sai định dạng / chữ ký đều là 401.
             log.warn("Invalid JWT: {}", ex.getMessage());
             writeErrorResponse(response, HttpStatus.UNAUTHORIZED, "Invalid token.");
         } catch (UsernameNotFoundException ex) {

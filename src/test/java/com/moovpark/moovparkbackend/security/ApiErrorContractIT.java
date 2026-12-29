@@ -127,4 +127,22 @@ class ApiErrorContractIT extends RoleAuditTestSupport {
         assertThat(status(MockMvcRequestBuilders.post("/api/partner/points/rewards/run")
                 .param("month", "not-a-month"), owner)).isEqualTo(400);
     }
+
+    @Test
+    @DisplayName("TC-J-122: bài blog không tồn tại → 404")
+    void unknownBlogSlug() throws Exception {
+        Partner root = rootCenter("BL" + uid());
+        assertThat(mockMvc.perform(MockMvcRequestBuilders.get("/api/public/blog/" + root.getId() + "/khong-co"))
+                .andReturn().getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("TC-I-01: JWT không ký → 401, không phải 500")
+    void unsignedTokenIsUnauthorized() throws Exception {
+        String unsigned = "Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.";
+        for (String url : new String[] {"/api/partner/students", "/api/public/talent/fee-rate"}) {
+            assertThat(mockMvc.perform(MockMvcRequestBuilders.get(url).header("Authorization", unsigned))
+                    .andReturn().getResponse().getStatus()).as(url).isEqualTo(401);
+        }
+    }
 }
