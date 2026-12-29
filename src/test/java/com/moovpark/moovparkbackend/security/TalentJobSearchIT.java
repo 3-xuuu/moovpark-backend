@@ -45,6 +45,26 @@ class TalentJobSearchIT extends RoleAuditTestSupport {
     @Autowired JobPostService jobPosts;
     @Autowired TalentJobBackfillRunner backfill;
 
+    @Autowired org.springframework.jdbc.core.JdbcTemplate wardJdbc;
+
+    @Test
+    @DisplayName("Lọc phường/xã nhận cả slug trên URL lẫn mã")
+    void wardFilterAcceptsSlugAndCode() {
+        Partner root = partnerRepository.save(rootCenter("TJ" + uid()));
+        String tag = "zk" + uid().replace("-", "");
+        String code = "W" + uid().substring(0, 8).toUpperCase();
+        String slug = "phuong-" + code.toLowerCase();
+        wardJdbc.update("INSERT INTO geo_wards (code, province_code, name, slug) VALUES (?, 'HN', ?, ?)", code, slug, slug);
+        post(root, category(), tag, j -> j.setWardCode(code));
+
+        for (String value : List.of(slug, code)) {
+            assertThat(search.search(new Query(tag, null, List.of("HN"), List.of(value), null, null, null, null, null, null,
+                    null, null, "newest", 0, 20, false, null)).total()).as(value).isEqualTo(1);
+        }
+        assertThat(search.search(new Query(tag, null, List.of("HN"), List.of("khong-co"), null, null, null, null, null, null,
+                null, null, "newest", 0, 20, false, null)).total()).isZero();
+    }
+
     private JobCategory category() {
         return jobCategoryRepository.save(JobCategory.builder()
                 .groupCode("TEACHING").code("TEACH-" + uid()).slug("teach-" + uid()).name("Teacher " + uid())

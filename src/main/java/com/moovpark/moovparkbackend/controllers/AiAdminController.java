@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
@@ -134,7 +135,10 @@ public class AiAdminController {
     public ResponseEntity<JsonNode> renameChat(@AuthenticationPrincipal User user,
                                                @PathVariable String chatId,
                                                @RequestBody Map<String, String> body) {
-        return ResponseEntity.ok(ai.renameChat(requireOwner(user).rootId(), chatId, body.get("title")));
+        Integer rootId = requireOwner(user).rootId();
+        String title = body.get("title");
+        if (title == null || title.isBlank()) throw new BusinessException("Please enter a conversation title.");
+        return ResponseEntity.ok(ai.renameChat(rootId, chatId, title));
     }
 
     @Operation(summary = "[OWNER] Xoá mềm hội thoại AI")

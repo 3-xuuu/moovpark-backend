@@ -139,6 +139,19 @@ public class TalentJobSearchService {
         }
     }
 
+    /** URL mang slug phường/xã, tin lưu mã. Slug chỉ duy nhất trong một tỉnh nên lọc theo tỉnh đã chọn. */
+    private List<String> wardCodes(List<String> picked, List<String> provinces) {
+        if (picked.isEmpty()) return picked;
+        MapSqlParameterSource p = new MapSqlParameterSource("picked", picked.stream().map(s -> s.toLowerCase(Locale.ROOT)).toList());
+        String sql = "SELECT code FROM geo_wards WHERE (slug IN (:picked) OR lower(code) IN (:picked))";
+        if (!provinces.isEmpty()) {
+            p.addValue("provinces", provinces);
+            sql += " AND province_code IN (:provinces)";
+        }
+        List<String> codes = jdbc.queryForList(sql, p, String.class);
+        return codes.isEmpty() ? List.of(NO_MATCH) : codes;
+    }
+
     private Normalized normalize(Query q) {
         List<String> tokens = new ArrayList<>();
         String folded = CrmText.fold(q.q());
@@ -151,7 +164,7 @@ public class TalentJobSearchService {
         }
         Map<Group, List<String>> values = new EnumMap<>(Group.class);
         put(values, Group.PROVINCE, clean(q.province()).stream().map(s -> s.toUpperCase(Locale.ROOT)).toList());
-        put(values, Group.WARD, clean(q.ward()).stream().map(s -> s.toLowerCase(Locale.ROOT)).toList());
+        put(values, Group.WARD, wardCodes(clean(q.ward()), values.getOrDefault(Group.PROVINCE, List.of())));
         put(values, Group.FIELD, clean(q.field()).stream()
                 .map(s -> fieldBySlugOrCode.getOrDefault(s.toLowerCase(Locale.ROOT), fieldBySlugOrCode.getOrDefault(s.toUpperCase(Locale.ROOT), NO_MATCH)))
                 .toList());
