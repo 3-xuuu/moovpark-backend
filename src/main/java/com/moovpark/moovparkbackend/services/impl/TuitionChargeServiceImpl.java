@@ -126,8 +126,9 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             throw new BusinessException("This order already has a tuition charge — not creating a duplicate.");
         }
 
+        // Gói của đơn vị giữ đơn, hoặc của chính người gọi (chủ trung tâm thu cho lớp chi nhánh bằng gói cấp chuỗi).
         TuitionPlan plan = tuitionPlanRepository.findById(tuitionPlanId)
-                .filter(p -> p.getPartnerId().equals(registration.getPartnerId()))
+                .filter(p -> p.getPartnerId().equals(registration.getPartnerId()) || p.getPartnerId().equals(partnerId))
                 .orElseThrow(() -> new BusinessException("Invalid tuition plan for this order."));
 
         ClassEntity classEntity = classRepository.findById(registration.getClassId())

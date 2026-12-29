@@ -31,6 +31,7 @@ import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.OperatingUnitService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
+import com.moovpark.moovparkbackend.services.GuardianAccessService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RegistrationPaymentCleanup;
@@ -119,6 +120,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     /** Đã có link thanh toán mới tạo trong khoảng này thì chưa nhả chỗ: phụ huynh có thể đang ở cổng thanh toán. */
     @Value("${app.registration.seat-hold-payment-grace-minutes:60}")
     private int seatHoldPaymentGraceMinutes;
+
+    /** Người giám hộ phụ (A9-02); null trong unit test dựng tay. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GuardianAccessService guardians;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -278,16 +283,25 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional
     public void saveRequest(com.moovpark.moovparkbackend.dto.request.RegistrationRequest req, Integer partnerId) {
-        // Guard: lớp đã đóng → không nhận đăng ký mới (hết kỳ, mở lớp khác).
+        // Guard: lớp, học viên, phụ huynh đều phải thuộc phạm vi người gọi. Ngoài phạm vi trả 404 như không tồn tại.
         var clazz = classRepository.findById(req.classId())
+                .filter(c -> isOwnNodeOrBranch(c.getPartnerId(), partnerId))
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        // Guard: lớp đã đóng → không nhận đăng ký mới (hết kỳ, mở lớp khác).
         if (!clazz.isAcceptingEnrollments()) {
             throw new BusinessException("This class is closed and no longer accepts new registrations.");
         }
 
-        // Guard: học viên phải tồn tại — không thì FK vi phạm lúc lưu và ra 500 (TC-J-200).
-        if (!studentRepository.existsById(req.studentId())) {
-            throw new ResourceNotFoundException("Student not found.");
+        // Guard: cùng pool học viên với dropdown ở listRegisterForm (chi nhánh: học viên nhà + cấp chuỗi).
+        // Học viên không tồn tại cũng rơi vào đây, tránh FK vi phạm lúc lưu (TC-J-200).
+        Integer rootTenantId = resolveRootTenantId(partnerId);
+        boolean zone = !rootTenantId.equals(partnerId);
+        var student = studentRepository.findById(req.studentId())
+                .filter(s -> rootTenantId.equals(s.getRootTenantId()))
+                .filter(s -> !zone || s.getBranchId() == null || partnerId.equals(s.getBranchId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+        if (req.parentId() != null && !isParentOf(req.parentId(), student)) {
+            throw new ResourceNotFoundException("Parent not found.");
         }
 
         // Guard: duplicate check — đơn đã bị từ chối / huỷ không chặn đăng ký lại cùng lớp.
@@ -302,7 +316,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .studentId(req.studentId())
                 .classId(req.classId())
                 .parentId(req.parentId())
-                .partnerId(partnerId)
+                // Đơn thuộc đơn vị của lớp (như đơn từ app / lead), không phải của người bấm tạo.
+                .partnerId(clazz.getPartnerId())
                 .status(waitlisted ? RegistrationStatus.WAITLISTED : RegistrationStatus.PENDING)
                 .note(req.note())
                 .requestedAt(LocalDateTime.now())
@@ -1364,6 +1379,17 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         String country = partnerRepository.findById(partnerId)
                 .map(com.moovpark.moovparkbackend.models.Partner::getCountry).orElse(null);
         com.moovpark.moovparkbackend.utils.TaxCodeValidator.assertValid(invoiceRequested, taxCode, country);
+    }
+
+    private boolean isOwnNodeOrBranch(Integer nodeId, Integer callerPartnerId) {
+        return callerPartnerId.equals(nodeId) || partnerRepository.findById(nodeId)
+                .map(p -> callerPartnerId.equals(p.getParentId()))
+                .orElse(false);
+    }
+
+    private boolean isParentOf(Integer parentId, Student student) {
+        return parentId.equals(student.getParentId())
+                || guardians != null && guardians.has(parentId, student, GuardianAccessService.Right.VIEW);
     }
 
     private Integer resolveRootTenantId(Integer partnerId) {
