@@ -10,7 +10,6 @@ import com.moovpark.moovparkbackend.security.JwtService;
 import com.moovpark.moovparkbackend.security.TokenClaimsBuilder;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.EmailService;
-import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
@@ -36,7 +35,6 @@ public class AuthServiceImpl implements AuthService {
     private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
-    private final PasswordGeneratorService passwordGenerator;
     private final JwtService jwtService;
     private final TokenClaimsBuilder claimsBuilder;
     private final PlanQuotaValidator quotaValidator;
@@ -341,9 +339,9 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /** Link một lần, không chứa mật khẩu; im lặng nếu user không tồn tại (không lộ tài khoản). */
-    private void sendAppResetLink(Integer userId, String email, String role, String resetUrl) {
+    private Optional<String> sendAppResetLink(Integer userId, String email, String role, String resetUrl) {
         User user = userId == null ? null : userRepository.findById(userId).orElse(null);
-        if (user == null) return;
+        if (user == null) return Optional.empty();
         String token = jwtService.generatePasswordResetLinkToken(userId.toString(), passwordFingerprint(user));
         String link = resetUrl + "?token=" + token;
         emailService.sendEmail(email, "Reset your MoovPark password",
@@ -355,6 +353,7 @@ public class AuthServiceImpl implements AuthService {
                                 + EmailLayout.small("If you did not request this, you can safely ignore this email: "
                                         + "your password stays unchanged.")
                                 + EmailLayout.signature()));
+        return Optional.of(link);
     }
 
     @org.springframework.beans.factory.annotation.Value("${app.auth.admin-set-password-url:https://admin.moovpark.com/auth/set-password}")
@@ -392,15 +391,17 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public Optional<String> resetPasswordWithLink(String email, String baseUrl) {
         email = email.trim().toLowerCase();
+        // Cùng kiểu link với app: không kèm mật khẩu, người dùng tự đặt ở trang đích.
+        String webResetUrl = baseUrl + "/auth/set-password";
 
         Optional<Staff> staffOpt = staffRepository.findByEmail(email);
         if (staffOpt.isPresent()) {
-            return generateResetLink(staffOpt.get().getUserId(), email, "Staff", baseUrl);
+            return sendAppResetLink(staffOpt.get().getUserId(), email, "Staff", webResetUrl);
         }
 
         Optional<Partner> partnerOpt = partnerRepository.findByEmail(email);
         if (partnerOpt.isPresent()) {
-            return generateResetLink(partnerOpt.get().getUserId(), email, "Partner", baseUrl);
+            return sendAppResetLink(partnerOpt.get().getUserId(), email, "Partner", webResetUrl);
         }
 
         // Tài khoản hệ thống (SYSTEM_ADMIN/SALES/ACCOUNTANT/MARKETING) KHÔNG có dòng Staff hay Partner — chỉ có
@@ -411,7 +412,7 @@ public class AuthServiceImpl implements AuthService {
                 .filter(User::isEnabled)
                 .filter(u -> u.getRoles().stream().anyMatch(r -> r.name().startsWith("SYSTEM_")));
         if (systemUser.isPresent()) {
-            return generateResetLink(systemUser.get().getId(), email, "Team member", baseUrl);
+            return sendAppResetLink(systemUser.get().getId(), email, "Team member", webResetUrl);
         }
 
         return Optional.empty();
@@ -419,6 +420,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
+    // Chỉ còn phục vụ link cũ (token kèm mật khẩu, hạn 5 phút) đã gửi trước khi đổi sang set-password.
     public boolean confirmResetPassword(String token) {
         try {
             String type = jwtService.extractClaim(token, claims -> claims.get("type", String.class));
@@ -458,30 +460,6 @@ public class AuthServiceImpl implements AuthService {
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private Optional<String> generateResetLink(Integer userId, String email, String role, String baseUrl) {
-        User user = userRepository.findById(userId).orElse(null);
-        if (user == null)
-            return Optional.empty();
-
-        String newPassword = passwordGenerator.generate(10);
-        String token = jwtService.generatePasswordResetToken(userId.toString(), newPassword, passwordFingerprint(user));
-
-        String resetUrl = baseUrl + "/auth/confirm-reset?token=" + token;
-
-        String body = EmailLayout.p("Dear " + EmailLayout.esc(role) + ",")
-                + EmailLayout.p("We received a request to reset your account password. Click the button "
-                        + "below to confirm the reset:")
-                + EmailLayout.button(resetUrl, "Reset my password")
-                + EmailLayout.table("New password", EmailLayout.esc(newPassword))
-                + EmailLayout.small("If you did not request this, you can safely ignore this email — your "
-                        + "password stays unchanged until the link is used.")
-                + EmailLayout.signature();
-
-        emailService.sendEmail(email, "Reset your MoovPark password",
-                EmailLayout.wrap("Password reset request", body));
-        return Optional.of(resetUrl);
     }
 
     private LoginResult processTeacherLogin(User user, Teacher teacher) {

@@ -82,17 +82,6 @@ public class JwtService {
     }
 
     /**
-     * Tạo Password Reset Token (5 phút) chứa newPassword trong claims.
-     */
-    public String generatePasswordResetToken(String userId, String newPassword, String passwordFingerprint) {
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("type", "reset_password");
-        claims.put("newPassword", newPassword);
-        claims.put("pwv", passwordFingerprint); // vân tay mật khẩu lúc cấp → token dùng một lần
-        return buildToken(claims, userId, 300000); // 5 mins
-    }
-
-    /**
      * Token link đặt lại mật khẩu cho app Parent/Teacher (30 phút). KHÔNG chứa mật khẩu: người dùng tự chọn mật khẩu mới
      * ở trang đặt lại. {@code pwv} là vân tay mật khẩu lúc cấp nên token chỉ dùng được một lần.
      */

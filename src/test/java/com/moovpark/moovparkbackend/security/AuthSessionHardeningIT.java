@@ -132,19 +132,25 @@ class AuthSessionHardeningIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("A-05: link reset chỉ dùng được một lần")
+    @DisplayName("A-05: link reset chỉ dùng được một lần, người dùng tự đặt mật khẩu, GET không đổi gì")
     void resetLinkIsSingleUse() throws Exception {
         Partner center = rootCenter("A05");
         center.setEmail("reset-" + uid() + "@test.local");
         partnerRepository.save(center);
 
         String url = authService.resetPasswordWithLink(center.getEmail(), "https://admin.test").orElseThrow();
+        assertThat(url).startsWith("https://admin.test/auth/set-password?token=");
         String token = url.substring(url.indexOf("token=") + "token=".length());
+        String password = jwtService.extractClaim(token, c -> c.get("newPassword", String.class));
+        assertThat(password).isNull();
+        assertThat(mockMvc.perform(get("/api/auth/confirm-reset-password").param("token", token))
+                .andReturn().getResponse().getStatus()).isEqualTo(400);
 
-        int first = mockMvc.perform(get("/api/auth/confirm-reset-password").param("token", token))
-                .andReturn().getResponse().getStatus();
-        int replay = mockMvc.perform(get("/api/auth/confirm-reset-password").param("token", token))
-                .andReturn().getResponse().getStatus();
+        String body = "{\"token\":\"" + token + "\",\"newPassword\":\"NewPassw0rd!x\"}";
+        int first = mockMvc.perform(post("/api/auth/reset-password/confirm")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus();
+        int replay = mockMvc.perform(post("/api/auth/reset-password/confirm")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus();
         assertThat(first).isEqualTo(200);
         assertThat(replay).isEqualTo(400);
     }

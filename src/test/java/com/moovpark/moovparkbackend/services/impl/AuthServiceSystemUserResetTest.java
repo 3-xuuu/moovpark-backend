@@ -26,6 +26,8 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,7 +55,7 @@ class AuthServiceSystemUserResetTest {
     void setUp() {
         ReflectionTestUtils.setField(jwtService, "secretKey",
                 "test-only-jwt-secret-key-not-for-production-hs512-needs-at-least-64-bytes-0123456789");
-        when(passwordGenerator.generate(10)).thenReturn("Gen3ratedPw");
+        lenient().when(passwordGenerator.generate(10)).thenReturn("Gen3ratedPw");
         when(staffRepository.findByEmail(anyString())).thenReturn(Optional.empty());
         when(partnerRepository.findByEmail(anyString())).thenReturn(Optional.empty());
         user = new User();
@@ -71,8 +73,12 @@ class AuthServiceSystemUserResetTest {
         Optional<String> link = service.resetPasswordWithLink("  Marketing@Example.com ", "https://admin.test");
 
         assertThat(link).isPresent();
-        assertThat(link.get()).startsWith("https://admin.test/auth/confirm-reset?token=");
-        verify(emailService).sendEmail(anyString(), anyString(), anyString());
+        assertThat(link.get()).startsWith("https://admin.test/auth/set-password?token=");
+        var body = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendEmail(anyString(), anyString(), body.capture());
+        // Không sinh và không gửi mật khẩu: người dùng tự đặt ở trang đích.
+        assertThat(body.getValue()).doesNotContain("New password");
+        verifyNoInteractions(passwordGenerator);
     }
 
     @Test
