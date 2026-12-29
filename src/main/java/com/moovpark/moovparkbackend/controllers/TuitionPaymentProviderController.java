@@ -331,11 +331,14 @@ public class TuitionPaymentProviderController {
      *                    sẽ ghi sai nguồn tiền trong audit trail của center.
      */
     private void markFailedIfRejected(PaymentVerification result) {
-        if (result.outcome() != PaymentVerification.Outcome.FAILED) return;
+        // TC-C-09 / TC-E-05: a cancelled checkout is as dead as a rejected one (VNPAY refuses a reused TxnRef).
+        // Both close the intent as FAILED, not CANCELLED, so a later SUCCESS for the same order is still applied.
+        if (result.outcome() != PaymentVerification.Outcome.FAILED
+                && result.outcome() != PaymentVerification.Outcome.CANCELLED) return;
         try {
             applyDispatcher.markFailed(Long.parseLong(result.orderId()));
         } catch (NumberFormatException ex) {
-            log.warn("Tuition webhook FAILED với orderId không phải intent id: {}", result.orderId());
+            log.warn("Tuition webhook {} với orderId không phải intent id: {}", result.outcome(), result.orderId());
         }
     }
 

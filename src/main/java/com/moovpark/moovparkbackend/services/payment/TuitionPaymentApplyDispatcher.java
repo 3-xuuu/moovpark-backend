@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.payment;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.services.TuitionCreditHoldService;
 import com.moovpark.moovparkbackend.services.UnappliedPaymentService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -35,19 +36,22 @@ public class TuitionPaymentApplyDispatcher {
     private final Map<TuitionPaymentSourceType, TuitionPaymentApplier> appliers;
     private final TuitionPaymentIntentRepository intentRepository;
     private final UnappliedPaymentService unappliedPaymentService;
+    private final TuitionCreditHoldService creditHolds;
 
     public TuitionPaymentApplyDispatcher(List<TuitionPaymentApplier> implementations,
                                           TuitionPaymentIntentRepository intentRepository,
-                                          UnappliedPaymentService unappliedPaymentService) {
+                                          UnappliedPaymentService unappliedPaymentService,
+                                          TuitionCreditHoldService creditHolds) {
         this.appliers = implementations.stream()
                 .collect(Collectors.toMap(TuitionPaymentApplier::sourceType, Function.identity()));
         this.intentRepository = intentRepository;
         this.unappliedPaymentService = unappliedPaymentService;
+        this.creditHolds = creditHolds;
         log.info("Registered tuition payment appliers: {}", appliers.keySet());
     }
 
     /**
-     * Cổng báo giao dịch LỖI (IPN FAILED): đóng intent PENDING thành FAILED để app hiện "thanh toán thất bại" và cho
+     * Cổng báo giao dịch LỖI hoặc khách HUỶ (IPN FAILED/CANCELLED): trả lại credit đang giữ và đóng intent PENDING thành FAILED để app hiện "thanh toán thất bại" và cho
      * thử lại (TC-C-09). Chỉ đụng intent còn PENDING — PAID/CANCELLED giữ nguyên, nên IPN lỗi đến muộn không ghi đè
      * giao dịch đã thành công. Nuốt mọi lỗi: webhook phải luôn trả 200.
      */
@@ -59,6 +63,7 @@ public class TuitionPaymentApplyDispatcher {
                     .ifPresent(i -> {
                         i.setStatus(com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus.FAILED);
                         intentRepository.save(i);
+                        creditHolds.release(intentId);
                     });
         } catch (RuntimeException ex) {
             log.error("TuitionPaymentApplyDispatcher: không đánh dấu FAILED được intent={}: {}", intentId, ex.getMessage(), ex);

@@ -36,7 +36,8 @@ class TuitionPaymentApplyDispatcherTest {
         when(guestOrderApplier.sourceType()).thenReturn(TuitionPaymentSourceType.GUEST_ORDER);
 
         dispatcher = new TuitionPaymentApplyDispatcher(
-                List.of(registrationApplier, guestOrderApplier), intentRepository, unappliedPaymentService);
+                List.of(registrationApplier, guestOrderApplier), intentRepository, unappliedPaymentService,
+                mock(com.moovpark.moovparkbackend.services.TuitionCreditHoldService.class));
     }
 
     @Test
@@ -100,7 +101,8 @@ class TuitionPaymentApplyDispatcherTest {
         when(registrationApplier.applyOnlinePayment(6L, 500L, "txn-6", "PAYOS"))
                 .thenThrow(new IllegalStateException("mixed invoice missing"));
         dispatcher = new TuitionPaymentApplyDispatcher(
-                List.of(registrationApplier), intentRepository, unappliedPaymentService);
+                List.of(registrationApplier), intentRepository, unappliedPaymentService,
+                mock(com.moovpark.moovparkbackend.services.TuitionCreditHoldService.class));
 
         boolean applied = dispatcher.apply(6L, 500L, "txn-6", "PAYOS");
 
