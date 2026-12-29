@@ -262,4 +262,42 @@ class TuitionPlanServiceImplTest {
 
         assertThat(result.get(0).resolvedAmount()).isEqualByComparingTo("2400000"); // 300k * 8
     }
+
+    /** TC-E-01: a second active plan with the same name cannot be told apart at the counter. */
+    @Test
+    void save_create_duplicateActiveName_rejected() {
+        when(tuitionPlanRepository.findByPartnerIdAndEffectiveToIsNullOrderByCreatedAtDesc(PARTNER_ID))
+                .thenReturn(java.util.List.of(TuitionPlan.builder().id(3).partnerId(PARTNER_ID).name("Gói cơ bản").build()));
+
+        assertThatThrownBy(() -> service.save(new SaveTuitionPlanRequest(null, "  gói CƠ bản ",
+                TuitionChargeType.ONE_TIME, null, BigDecimal.valueOf(1), null, "VND", 7), PARTNER_ID))
+                .isInstanceOf(BusinessException.class);
+        verify(tuitionPlanRepository, never()).save(any());
+    }
+
+    /** Duplicates that already exist stay editable; only taking another plan's name is refused. */
+    @Test
+    void save_update_keepingItsOwnNameAllowed_takingAnothersRejected() {
+        TuitionPlan old = TuitionPlan.builder().id(1).partnerId(PARTNER_ID).name("Gói cơ bản")
+                .chargeType(TuitionChargeType.ONE_TIME).price(BigDecimal.TEN).currencyCode("VND").build();
+        TuitionPlan twin = TuitionPlan.builder().id(2).partnerId(PARTNER_ID).name("Gói cơ bản").build();
+        TuitionPlan other = TuitionPlan.builder().id(3).partnerId(PARTNER_ID).name("Gói hè").build();
+        when(tuitionPlanRepository.findByIdAndEffectiveToIsNull(1)).thenReturn(Optional.of(old));
+        when(tuitionPlanRepository.findByPartnerIdAndEffectiveToIsNullOrderByCreatedAtDesc(PARTNER_ID))
+                .thenReturn(java.util.List.of(old, twin, other));
+
+        assertThatThrownBy(() -> service.save(new SaveTuitionPlanRequest(1, "Gói hè", TuitionChargeType.ONE_TIME,
+                null, BigDecimal.TEN, null, "VND", 7), PARTNER_ID)).isInstanceOf(BusinessException.class);
+        verify(tuitionPlanRepository, never()).save(any());
+
+        assertThat(service.save(oneTimeRequest(1, "VND"), PARTNER_ID).name()).isEqualTo("Gói cơ bản");
+    }
+
+    /** TC-E-01: "XYZ" is not an ISO 4217 currency. */
+    @Test
+    void save_unknownCurrency_rejected() {
+        assertThatThrownBy(() -> service.save(oneTimeRequest(null, "XYZ"), PARTNER_ID))
+                .isInstanceOf(BusinessException.class);
+        verify(tuitionPlanRepository, never()).save(any());
+    }
 }
