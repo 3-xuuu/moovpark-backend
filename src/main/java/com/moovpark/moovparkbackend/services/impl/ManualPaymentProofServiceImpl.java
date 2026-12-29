@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.PaymentBankOption;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofPage;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
@@ -289,6 +290,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                             + "Please reject this screenshot with an appropriate reason.");
         }
 
+        AuditChangeContext.record("manualPayment.status", proof.getStatus(), ManualPaymentProofStatus.CONFIRMED);
         proof.setStatus(ManualPaymentProofStatus.CONFIRMED);
         proofRepository.save(proof);
 
@@ -314,6 +316,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
             throw new BusinessException("This transfer screenshot has already been processed.");
         }
 
+        AuditChangeContext.record("manualPayment.status", proof.getStatus(), ManualPaymentProofStatus.REJECTED);
         proof.setStatus(ManualPaymentProofStatus.REJECTED);
         proof.setRejectReason(reason);
         proof.setReviewedAt(LocalDateTime.now());

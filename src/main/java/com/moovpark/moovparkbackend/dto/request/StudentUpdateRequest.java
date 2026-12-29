@@ -12,7 +12,7 @@ public record StudentUpdateRequest(
         @NotNull Integer id,
         @NotBlank String fullName,
         String gender,
-        LocalDate dateOfBirth,
+        @jakarta.validation.constraints.PastOrPresent LocalDate dateOfBirth,
         String status,
 
         @NotNull Integer parentId,

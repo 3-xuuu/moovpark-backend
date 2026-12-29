@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.AttachPlanToClassRequest;
 import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.SaveTuitionPlanRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.ClassTuitionPlanSummary;
@@ -104,6 +105,8 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
             if (!sameName(old.getName(), req.name())) rejectDuplicateName(req, partnerId, old.getId());
             old.setEffectiveTo(now);
             tuitionPlanRepository.save(old);
+            AuditChangeContext.record("tuitionPlan.price", old.getPrice(), req.price());
+            AuditChangeContext.record("tuitionPlan.pricePerSession", old.getPricePerSession(), req.pricePerSession());
             // Sửa giá không được âm thầm gỡ gói khỏi website (hoặc tự đưa lên) — chép cờ V17.
             boolean showOnWebsite = old.isShowOnWebsite();
 
@@ -181,7 +184,9 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
                 .classId(classId)
                 .tuitionPlanId(planId)
                 .build());
-        link.setPriceOverride(req != null ? req.priceOverride() : null);
+        BigDecimal priceOverride = req != null ? req.priceOverride() : null;
+        AuditChangeContext.record("tuitionPlan.priceOverride", link.getPriceOverride(), priceOverride);
+        link.setPriceOverride(priceOverride);
         classTuitionPlanRepository.save(link);
     }
 

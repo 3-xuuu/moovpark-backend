@@ -124,6 +124,14 @@ public class ScheduleServiceImpl implements ScheduleService {
                 || scheduleRepository.existsRoomConflict(classId, roomOfClass(classId), date, startTime, endTime, null);
     }
 
+    /** TC-B-02: an inverted session slips through every overlap check, so it is refused up front. */
+    private static void assertEndsAfterStart(LocalTime startTime, LocalTime endTime) {
+        if (startTime != null && endTime != null && !endTime.isAfter(startTime)) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                    "INVALID_TIME_RANGE", "The end time must be after the start time.");
+        }
+    }
+
     @Override
     @Transactional
     public ClassSchedule createSchedule(Integer teacherId, Integer classId, Integer courseId,
@@ -131,6 +139,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                                         LocalTime startTime, LocalTime endTime,
                                         List<Integer> lessonIds) {
 
+        assertEndsAfterStart(startTime, endTime);
         // GV mặc định = chủ nhiệm lớp. teacherId truyền vào chỉ là OVERRIDE (dạy thay
         // cho buổi học bù/phụ đạo). null → dùng chủ nhiệm. Xem resolveTeacherForClass.
         teacherId = resolveTeacherForClass(classId, teacherId);
@@ -230,6 +239,8 @@ public class ScheduleServiceImpl implements ScheduleService {
         LocalTime newStartTime = request.startTime() != null ? request.startTime() : schedule.getStartTime();
         LocalTime newEndTime = request.endTime() != null ? request.endTime() : schedule.getEndTime();
         LocalDate newDate = request.date() != null ? request.date() : schedule.getDate();
+        // Only when a time is being changed: older inverted sessions can still be cancelled.
+        if (request.startTime() != null || request.endTime() != null) assertEndsAfterStart(newStartTime, newEndTime);
         // A6-02: dời buổi sang ngày khác (cùng lớp). Không dời về quá khứ, không dời buổi đã huỷ.
         if (request.date() != null && !request.date().equals(schedule.getDate())) {
             if (schedule.getStatus() == ScheduleStatus.CANCELLED) {
@@ -319,6 +330,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Override
     @Transactional
     public List<KidsmoovResponses.ScheduleDto> createWeeklySchedule(KidsmoovRequests.CreateWeeklyScheduleRequest request) {
+        request.items().forEach(item -> assertEndsAfterStart(item.startTime(), item.endTime()));
         LocalDate from = request.fromDate();
         LocalDate to = request.toDate();
         List<ClassSchedule> batch = new ArrayList<>();
@@ -617,7 +629,7 @@ public class ScheduleServiceImpl implements ScheduleService {
      * Với 300 schedules × 3 lessons → từ ~900 queries còn 1.</p>
      */
     private List<KidsmoovResponses.ScheduleDto> mapBatch(
-            List<ClassSchedule> schedules, Integer filterParentId) {
+            List<ClassSchedule> schedules, Set<Integer> onlyStudentIds) {
 
         if (schedules == null || schedules.isEmpty()) {
             return List.of();
@@ -644,7 +656,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
         // (3) Map từng schedule với attachments lookup O(1)
         return schedules.stream()
-                .map(cs -> mapToDto(cs, filterParentId, attsByLessonId))
+                .map(cs -> mapToDto(cs, onlyStudentIds, attsByLessonId))
                 .collect(Collectors.toList());
     }
 
@@ -657,7 +669,7 @@ public class ScheduleServiceImpl implements ScheduleService {
      */
     private KidsmoovResponses.ScheduleDto mapToDto(
             ClassSchedule cs,
-            Integer filterParentId,
+            Set<Integer> onlyStudentIds,
             Map<Integer, List<Attachment>> attsByLessonId) {
 
         List<KidsmoovResponses.LessonDto> lessons = cs.getScheduleLessons() != null
@@ -681,7 +693,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<KidsmoovResponses.StudentDto> students = cs.getClassEntity() != null && cs.getClassEntity().getStudentClasses() != null
                 ? cs.getClassEntity().getStudentClasses().stream()
                 .filter(sc -> sc.getStudent() != null)
-                .filter(sc -> filterParentId == null || filterParentId.equals(sc.getStudent().getParentId())) // Filter by parent
+                .filter(sc -> onlyStudentIds == null || onlyStudentIds.contains(sc.getStudent().getId())) // parent view
                 .map(sc -> {
                     var s = sc.getStudent();
                     return new KidsmoovResponses.StudentDto(
@@ -813,7 +825,8 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<ClassSchedule> schedules = viewable.isEmpty() ? List.of()
                 : scheduleRepository.findByStudentIdsAndPartnerAndDateRange(viewable, partnerId, dates[0], dates[1]);
 
-        return mapBatch(schedules, parentId);
+        // TC-C-07: studentList must include linked children too, not only the parent's own.
+        return mapBatch(schedules, Set.copyOf(viewable));
     }
 
     @Override

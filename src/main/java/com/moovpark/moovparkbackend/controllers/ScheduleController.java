@@ -148,7 +148,7 @@ public class ScheduleController {
         assertPartnerWritable(user, request.partnerId());
         assertClassInScope(user, request.classId());
         assertCourseInScope(user, request.courseId());
-        assertTeacherInScope(user, request.teacherId());
+        if (request.teacherId() != null) assertTeacherInScope(user, request.teacherId());
         var requestedClass = classRepository.findById(request.classId()).orElseThrow();
         if (!request.partnerId().equals(requestedClass.getPartnerId())) {
             throw new ForbiddenException("Schedule partner must match the class owner.");

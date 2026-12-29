@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.AuditLog;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.AuditLogRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -24,8 +25,12 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class AuditLogService {
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
     private final AuditLogRepository auditLogRepository;
     private final PartnerRepository partnerRepository;
+    private final UserRepository userRepository;
+    private final CallerContextService callerContextService;
 
     @Async("auditLogExecutor")
     public void record(String actorUsername, String actorRole, Integer actorPartnerId,
@@ -49,6 +54,42 @@ public class AuditLogService {
             // Audit log KHÔNG được làm vỡ request thật (đã trả response rồi) — chỉ log lỗi.
             log.warn("AuditLogService: failed to persist audit log for path={}: {}", path, ex.getMessage());
         }
+    }
+
+    /**
+     * TC-A-02: a refused sign-in. The tenant is looked up from the account (here, off the request thread, so response
+     * time does not reveal whether the account exists); unknown accounts stay visible to system admins only.
+     */
+    @Async("auditLogExecutor")
+    public void recordSignInFailure(String username, String reason, String path, int statusCode, String ipAddress) {
+        try {
+            String actor = username == null ? "" : username.strip();
+            if (actor.length() > 255) actor = actor.substring(0, 255);
+            Integer partnerId = tenantOf(actor);
+            var change = java.util.Map.of("signIn", java.util.Collections.singletonMap("after", reason));
+            auditLogRepository.save(AuditLog.builder()
+                    .actorUsername(actor)
+                    .actorPartnerId(partnerId)
+                    .rootPartnerId(resolveRootPartnerId(partnerId))
+                    .httpMethod("POST")
+                    .path(path)
+                    .statusCode(statusCode)
+                    .ipAddress(ipAddress)
+                    .changeDetail(JSON.writeValueAsString(change))
+                    .build());
+        } catch (Exception ex) {
+            log.warn("AuditLogService: failed to persist sign-in failure for path={}: {}", path, ex.getMessage());
+        }
+    }
+
+    private Integer tenantOf(String username) {
+        return userRepository.findByUsername(username).map(user -> {
+            try {
+                return callerContextService.resolve(user).partnerId();
+            } catch (RuntimeException noProfile) {
+                return null;
+            }
+        }).orElse(null);
     }
 
     /** Zone con → resolve lên Center/Complex gốc, mirror PlanQuotaValidator/TrialReadOnlyFilter. */

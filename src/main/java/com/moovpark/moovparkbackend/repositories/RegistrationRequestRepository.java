@@ -79,6 +79,36 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
             """)
     List<RegistrationRequest> findQueuedByClassId(@Param("classId") Integer classId);
 
+    /** TC-B-08: waitlisted registrations of the class that come before this one (oldest first). */
+    @Query("""
+            SELECT COUNT(r) FROM RegistrationRequest r
+            WHERE r.classId = :classId
+              AND r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.WAITLISTED
+              AND (r.createdAt < :createdAt OR (r.createdAt = :createdAt AND r.id < :id))
+            """)
+    long countQueuedAhead(@Param("classId") Integer classId, @Param("createdAt") java.time.LocalDateTime createdAt,
+                          @Param("id") Integer id);
+
+    /**
+     * TC-B-03: names of the student's other classes (enrolled, or approved and awaiting payment) with a scheduled
+     * session from {@code from} on that overlaps one of {@code classId}.
+     */
+    @Query("""
+            SELECT DISTINCT c.className FROM ClassSchedule mine, ClassSchedule other, ClassEntity c
+            WHERE mine.classId = :classId AND other.classId <> :classId AND c.id = other.classId
+              AND mine.status = com.moovpark.moovparkbackend.models.enums.ScheduleStatus.SCHEDULED
+              AND other.status = com.moovpark.moovparkbackend.models.enums.ScheduleStatus.SCHEDULED
+              AND mine.date >= :from AND other.date = mine.date
+              AND other.startTime < mine.endTime AND other.endTime > mine.startTime
+              AND (other.classId IN (SELECT sc.classId FROM StudentClass sc
+                                     WHERE sc.studentId = :studentId AND sc.isWithdrawn = false)
+                   OR other.classId IN (SELECT r.classId FROM RegistrationRequest r
+                                        WHERE r.studentId = :studentId
+                                          AND r.status = com.moovpark.moovparkbackend.models.enums.RegistrationStatus.PAID))
+            """)
+    List<String> findClashingClassNames(@Param("studentId") Integer studentId, @Param("classId") Integer classId,
+                                        @Param("from") java.time.LocalDate from);
+
     /** Lời mời quá hạn mà chưa nhận. */
     @Query("""
             SELECT r.id FROM RegistrationRequest r

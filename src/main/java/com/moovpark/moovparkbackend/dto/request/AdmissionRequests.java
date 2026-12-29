@@ -42,7 +42,7 @@ public final class AdmissionRequests {
      * Phải có ít nhất một trong: điểm, mức, điểm theo khung, chứng chỉ ngoài.
      */
     public record PlacementResultRequest(
-            BigDecimal score,
+            @jakarta.validation.constraints.PositiveOrZero BigDecimal score,
             @Size(max = 100) String level,
             @Size(max = 4000) String notes,
             @Valid List<EntryRequest> entries,

@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.utils.PhoneCanonicalizer;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
@@ -247,6 +248,7 @@ public class StudentServiceImpl implements StudentService {
         //      (= Complex/Center), KHONG phai zone id. Student luon vao pool root.
         int parentId = resolveParent(request, scope.rootTenantId());
         assertNotDuplicate(parentId, request);
+        assertNotDuplicateByPhone(request, scope.rootTenantId());
         // Đồng ý nhận ưu đãi ghi nhận tại quầy: chỉ "có" mới ghi, không bao giờ rút lại lựa chọn phụ huynh đã bật trong app.
         if (Boolean.TRUE.equals(request.marketingConsent())) {
             winbackService.setConsent(parentId, true, "STAFF");
@@ -270,20 +272,48 @@ public class StudentServiceImpl implements StudentService {
      * để tạo có chủ đích (anh em song sinh trùng tên là hiếm nhưng có thật).
      */
     void assertNotDuplicate(int parentId, StudentCreateRequest request) {
-        if (Boolean.TRUE.equals(request.confirmDuplicate()) || request.dateOfBirth() == null
-                || request.fullName() == null) {
-            return;
-        }
-        String wanted = request.fullName().trim().replaceAll("\\s+", " ");
+        if (skipDuplicateCheck(request)) return;
         studentRepository.findByParentId(parentId).stream()
-                .filter(s -> request.dateOfBirth().equals(s.getDateOfBirth()) && s.getFullName() != null
-                        && s.getFullName().trim().replaceAll("\\s+", " ").equalsIgnoreCase(wanted))
+                .filter(s -> sameProfile(s, request))
                 .findFirst()
                 .ifPresent(dup -> {
-                    throw new com.moovpark.moovparkbackend.exceptions.ConflictException("DUPLICATE_STUDENT",
-                            "A student with the same name and date of birth already exists for this parent (id "
-                                    + dup.getId() + "). Resubmit with confirmDuplicate=true to create it anyway.");
+                    throw duplicate(dup, "for this parent");
                 });
+    }
+
+    /** TC-C-01: a new parent account with a phone already on file is the same family; same confirm flag as above. */
+    private void assertNotDuplicateByPhone(StudentCreateRequest request, Integer rootTenantId) {
+        if (skipDuplicateCheck(request) || request.parentPhone() == null || request.parentPhone().isBlank()) return;
+        String country = partnerRepository.findById(rootTenantId).map(Partner::getCountry).orElse(null);
+        var wanted = PhoneCanonicalizer.toE164(request.parentPhone(), country);
+        if (wanted.isEmpty()) return;
+        studentRepository.findByRootTenantIdAndDateOfBirth(rootTenantId, request.dateOfBirth()).stream()
+                .filter(s -> sameProfile(s, request) && s.getParent() != null
+                        && wanted.equals(PhoneCanonicalizer.toE164(s.getParent().getPhone(), country)))
+                .findFirst()
+                .ifPresent(dup -> {
+                    throw duplicate(dup, "for a parent with this phone number");
+                });
+    }
+
+    private static boolean skipDuplicateCheck(StudentCreateRequest request) {
+        return Boolean.TRUE.equals(request.confirmDuplicate()) || request.dateOfBirth() == null
+                || request.fullName() == null;
+    }
+
+    private static boolean sameProfile(Student student, StudentCreateRequest request) {
+        return request.dateOfBirth().equals(student.getDateOfBirth()) && student.getFullName() != null
+                && squash(student.getFullName()).equalsIgnoreCase(squash(request.fullName()));
+    }
+
+    private static String squash(String name) {
+        return name.trim().replaceAll("\\s+", " ");
+    }
+
+    private static com.moovpark.moovparkbackend.exceptions.ConflictException duplicate(Student dup, String whose) {
+        return new com.moovpark.moovparkbackend.exceptions.ConflictException("DUPLICATE_STUDENT",
+                "A student with the same name and date of birth already exists " + whose + " (id "
+                        + dup.getId() + "). Resubmit with confirmDuplicate=true to create it anyway.");
     }
 
     /**

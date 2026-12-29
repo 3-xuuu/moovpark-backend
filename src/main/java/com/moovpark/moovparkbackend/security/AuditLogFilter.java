@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.services.AuditLogService;
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,12 +43,12 @@ import java.util.Set;
  * -> Đây là filter audit thuần, không phải authorization — không được phép có
  *    side-effect nào ngoài ghi log, tránh lẫn 2 trách nhiệm khác nhau vào 1 chỗ.
  *
- * WHY chỉ log request có JWT hợp lệ (bỏ qua login/register/reset-password)?
+ * WHY chỉ log request có JWT hợp lệ (trừ đăng nhập bị từ chối, TC-A-02)?
  * -> Endpoint public (login, đăng ký, webhook, confirm-reset-password) không có
  *    partnerId để scope theo tenant, và đã có audit riêng phù hợp hơn (vd
- *    AuthServiceImpl log thất bại đăng nhập, PaymentAuditLogger cho luồng thanh
- *    toán/IPN). Trộn chung vào đây sẽ vừa thiếu ngữ cảnh vừa gây nhiễu bảng
- *    audit_logs — áp dụng như nhau cho GET lẫn WRITE, không có ngoại lệ riêng.
+ *    PaymentAuditLogger cho luồng thanh toán/IPN). Trộn chung vào đây sẽ vừa thiếu
+ *    ngữ cảnh vừa gây nhiễu bảng audit_logs. Ngoại lệ duy nhất: đăng nhập sai/bị
+ *    khoá, do controller đánh dấu qua AuditChangeContext.signInFailed (không có mật khẩu).
  */
 @Component
 @RequiredArgsConstructor
@@ -77,6 +78,7 @@ public class AuditLogFilter extends OncePerRequestFilter {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             // Không có JWT (login/register/webhook/reset-password công khai) — xem WHY ở javadoc lớp.
             filterChain.doFilter(request, response);
+            recordSignInFailure(request, response);
             return;
         }
 
@@ -94,16 +96,28 @@ public class AuditLogFilter extends OncePerRequestFilter {
             // Token invalid/expired — JwtAuthenticationFilter (chạy trước) đã xử lý 401,
             // filter này chỉ bỏ qua êm để không che lấp lỗi gốc.
             filterChain.doFilter(request, response);
+            recordSignInFailure(request, response);
             return;
         }
 
         filterChain.doFilter(request, response);
+        if (AuditChangeContext.signInFailure(request) != null) {
+            recordSignInFailure(request, response);
+            return;
+        }
 
         auditLogService.record(
                 username, role, partnerId,
                 request.getMethod(), request.getRequestURI(), request.getQueryString(),
                 response.getStatus(),
                 VnPayIpnInterceptor.resolveClientIp(request),
-                com.moovpark.moovparkbackend.utils.AuditChangeContext.toJson(request));
+                AuditChangeContext.toJson(request));
+    }
+
+    private void recordSignInFailure(HttpServletRequest request, HttpServletResponse response) {
+        var failure = AuditChangeContext.signInFailure(request);
+        if (failure == null) return;
+        auditLogService.recordSignInFailure(failure.username(), failure.reason(), request.getRequestURI(),
+                response.getStatus(), VnPayIpnInterceptor.resolveClientIp(request));
     }
 }

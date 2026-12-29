@@ -44,7 +44,7 @@ class AuditQueryRedactorTest {
     @Test
     void auditServiceStoresTheRedactedQuery() {
         var repository = mock(AuditLogRepository.class);
-        var service = new AuditLogService(repository, mock(PartnerRepository.class));
+        var service = new AuditLogService(repository, mock(PartnerRepository.class), null, null);
 
         service.record("u", "ROLE", null, "GET", "/api/auth/confirm-reset-password", "token=secret-value", 200, "1.2.3.4", null);
 

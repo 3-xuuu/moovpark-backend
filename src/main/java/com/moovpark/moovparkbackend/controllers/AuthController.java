@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.utils.AuditChangeContext;
 import com.moovpark.moovparkbackend.dto.request.AuthRequests.*;
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
@@ -60,11 +61,15 @@ public class AuthController {
     @PostMapping("/app/login")
     public ResponseEntity<?> appLogin(@Valid @RequestBody AppLoginRequest request, jakarta.servlet.http.HttpServletRequest http, jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
-        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
+        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) {
+            AuditChangeContext.signInFailed(http, request.username(), "TOO_MANY_ATTEMPTS");
+            return tooManyLoginAttempts();
+        }
         AuthService.LoginResult result = authService.loginForApp(
                 request.username(), request.password(), request.clientType());
 
         if (!result.success()) {
+            AuditChangeContext.signInFailed(http, request.username(), result.errorCode() != null ? result.errorCode() : "AUTH_FAILED");
             if ("INVALID_CREDENTIALS".equals(result.errorCode())) {
                 loginAttemptLimiter.recordFailure(request.username(), clientIp);
             }
@@ -102,11 +107,15 @@ public class AuthController {
     @PostMapping("/web/login")
     public ResponseEntity<?> webLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http, jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
-        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
+        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) {
+            AuditChangeContext.signInFailed(http, request.username(), "TOO_MANY_ATTEMPTS");
+            return tooManyLoginAttempts();
+        }
         AuthService.LoginResult result = authService.loginForWeb(
                 request.username(), request.password());
 
         if (!result.success()) {
+            AuditChangeContext.signInFailed(http, request.username(), result.errorCode() != null ? result.errorCode() : "AUTH_FAILED");
             if ("INVALID_CREDENTIALS".equals(result.errorCode())) {
                 loginAttemptLimiter.recordFailure(request.username(), clientIp);
             }
@@ -144,11 +153,15 @@ public class AuthController {
     @PostMapping("/academy/login")
     public ResponseEntity<?> academyLogin(@Valid @RequestBody WebLoginRequest request, jakarta.servlet.http.HttpServletRequest http, jakarta.servlet.http.HttpServletResponse httpResponse) {
         String clientIp = ipResolver.resolve(http);
-        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) return tooManyLoginAttempts();
+        if (loginAttemptLimiter.isBlocked(request.username(), clientIp)) {
+            AuditChangeContext.signInFailed(http, request.username(), "TOO_MANY_ATTEMPTS");
+            return tooManyLoginAttempts();
+        }
         AuthService.LoginResult result = authService.loginForAcademy(
                 request.username(), request.password());
 
         if (!result.success()) {
+            AuditChangeContext.signInFailed(http, request.username(), result.errorCode() != null ? result.errorCode() : "AUTH_FAILED");
             if ("INVALID_CREDENTIALS".equals(result.errorCode())) {
                 loginAttemptLimiter.recordFailure(request.username(), clientIp);
             }

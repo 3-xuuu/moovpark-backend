@@ -245,7 +245,13 @@ public class ClassServiceImpl implements ClassService {
     public void deleteClass(Integer classId, Integer partnerId) {
         var clazz = findOwnedClass(classId, partnerId);
         if (clazz.getCancellationStartedAt() != null) throw new com.moovpark.moovparkbackend.exceptions.BusinessException("CLASS_CANCELLATION_STARTED", "Cancellation history cannot be deleted.");
-        classRepository.delete(clazz);
+        try {
+            classRepository.delete(clazz);
+            classRepository.flush(); // surface the foreign key here, not at commit as a 500
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new com.moovpark.moovparkbackend.exceptions.ConflictException("CLASS_IN_USE",
+                    "This class already has sessions, registrations or charges. Close the class instead of deleting it.");
+        }
     }
 
     @Override
