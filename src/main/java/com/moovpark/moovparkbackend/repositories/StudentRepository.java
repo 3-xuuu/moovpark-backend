@@ -63,6 +63,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     /** Pool student cua 1 root tenant — dung cho /admin/students (root view). */
     List<Student> findByRootTenantId(Integer rootTenantId);
 
+    List<Student> findByRootTenantIdAndDateOfBirth(Integer rootTenantId, java.time.LocalDate dateOfBirth);
+
     List<Student> findByRootTenantIdAndStatus(Integer rootTenantId, String status);
 
     /**

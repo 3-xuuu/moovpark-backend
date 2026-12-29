@@ -629,7 +629,7 @@ public class ScheduleServiceImpl implements ScheduleService {
      * Với 300 schedules × 3 lessons → từ ~900 queries còn 1.</p>
      */
     private List<KidsmoovResponses.ScheduleDto> mapBatch(
-            List<ClassSchedule> schedules, Integer filterParentId) {
+            List<ClassSchedule> schedules, Set<Integer> onlyStudentIds) {
 
         if (schedules == null || schedules.isEmpty()) {
             return List.of();
@@ -656,7 +656,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
         // (3) Map từng schedule với attachments lookup O(1)
         return schedules.stream()
-                .map(cs -> mapToDto(cs, filterParentId, attsByLessonId))
+                .map(cs -> mapToDto(cs, onlyStudentIds, attsByLessonId))
                 .collect(Collectors.toList());
     }
 
@@ -669,7 +669,7 @@ public class ScheduleServiceImpl implements ScheduleService {
      */
     private KidsmoovResponses.ScheduleDto mapToDto(
             ClassSchedule cs,
-            Integer filterParentId,
+            Set<Integer> onlyStudentIds,
             Map<Integer, List<Attachment>> attsByLessonId) {
 
         List<KidsmoovResponses.LessonDto> lessons = cs.getScheduleLessons() != null
@@ -693,7 +693,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<KidsmoovResponses.StudentDto> students = cs.getClassEntity() != null && cs.getClassEntity().getStudentClasses() != null
                 ? cs.getClassEntity().getStudentClasses().stream()
                 .filter(sc -> sc.getStudent() != null)
-                .filter(sc -> filterParentId == null || filterParentId.equals(sc.getStudent().getParentId())) // Filter by parent
+                .filter(sc -> onlyStudentIds == null || onlyStudentIds.contains(sc.getStudent().getId())) // parent view
                 .map(sc -> {
                     var s = sc.getStudent();
                     return new KidsmoovResponses.StudentDto(
@@ -825,7 +825,8 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<ClassSchedule> schedules = viewable.isEmpty() ? List.of()
                 : scheduleRepository.findByStudentIdsAndPartnerAndDateRange(viewable, partnerId, dates[0], dates[1]);
 
-        return mapBatch(schedules, parentId);
+        // TC-C-07: studentList must include linked children too, not only the parent's own.
+        return mapBatch(schedules, Set.copyOf(viewable));
     }
 
     @Override

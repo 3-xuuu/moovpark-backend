@@ -14,7 +14,7 @@ import java.util.List;
 public record StudentCreateRequest(
         @NotBlank String fullName,
         String gender,
-        LocalDate dateOfBirth,
+        @jakarta.validation.constraints.PastOrPresent LocalDate dateOfBirth,
         String status,
 
         // Existing parent mode
