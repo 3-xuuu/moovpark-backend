@@ -38,7 +38,9 @@ public class RegistrationResponse {
             /** Hạn giữ chỗ của đơn đã duyệt chờ tiền; null = không hết hạn hoặc đơn không ở trạng thái chờ tiền. */
             LocalDateTime holdExpiresAt,
             /** Hạn nhận chỗ khi đơn ở hàng chờ và đã được mời; null nếu chưa được mời. */
-            LocalDateTime waitlistOfferExpiresAt
+            LocalDateTime waitlistOfferExpiresAt,
+            /** Place in the class queue (1 = next); null when not WAITLISTED. */
+            Integer waitlistPosition
     ) {}
 
     /** Trang ListRegisterForm — cần thêm dropdown data. */
@@ -107,6 +109,8 @@ public class RegistrationResponse {
             String companyName,
             String taxCode,
             String invoiceAddress,
-            String invoiceEmail
+            String invoiceEmail,
+            /** Place in the class queue (1 = next); null when not WAITLISTED. */
+            Integer waitlistPosition
     ) {}
 }

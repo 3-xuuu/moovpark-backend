@@ -462,6 +462,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Chỉ kiểm sĩ số / quota với đơn đang chờ duyệt; đơn ở trạng thái khác để entity.approve() báo lỗi như cũ.
         if (request.isPending()) {
             assertSeatAvailable(request, capacityOverrideReason);
+            assertNoScheduleClash(request);
             assertQuotaForReturningStudent(request, partnerId);
         }
         // Duyệt = giữ chỗ có hạn; hết hạn mà chưa trả tiền thì job nhả chỗ (SeatHoldExpiryJob).
@@ -502,6 +503,23 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         }
         throw new BusinessException("CLASS_FULL",
                 "This class is full (%d of %d seats taken or reserved).".formatted(taken, capacity));
+    }
+
+    /** TC-B-03: a seat is not reserved in a class that meets while the student is in another one. */
+    private void assertNoScheduleClash(RegistrationRequest request) {
+        var clashing = registrationRepository.findClashingClassNames(
+                request.getStudentId(), request.getClassId(), java.time.LocalDate.now());
+        if (!clashing.isEmpty()) {
+            throw new BusinessException("STUDENT_SCHEDULE_CONFLICT",
+                    "The student's timetable overlaps with: " + String.join(", ", clashing) + ".");
+        }
+    }
+
+    /** TC-B-08: 1-based place in the class queue; null when the registration is not waiting. */
+    private Integer waitlistPosition(RegistrationRequest r) {
+        return r.isWaitlisted()
+                ? (int) registrationRepository.countQueuedAhead(r.getClassId(), r.getCreatedAt(), r.getId()) + 1
+                : null;
     }
 
     /**
@@ -1567,7 +1585,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 r.getNote(),
                 hasTuitionCharge,
                 r.isPaid() ? r.getHoldExpiresAt() : null,
-                r.isWaitlisted() ? r.getWaitlistOfferExpiresAt() : null
+                r.isWaitlisted() ? r.getWaitlistOfferExpiresAt() : null,
+                waitlistPosition(r)
         );
     }
 
@@ -1653,7 +1672,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 inv != null ? inv.getCompanyName() : null,
                 inv != null ? inv.getTaxCode() : null,
                 inv != null ? inv.getInvoiceAddress() : null,
-                inv != null ? inv.getInvoiceEmail() : null
+                inv != null ? inv.getInvoiceEmail() : null,
+                waitlistPosition(r)
         );
     }
 

@@ -124,6 +124,14 @@ public class ScheduleServiceImpl implements ScheduleService {
                 || scheduleRepository.existsRoomConflict(roomOfClass(classId), date, startTime, endTime, null);
     }
 
+    /** TC-B-02: an inverted session slips through every overlap check, so it is refused up front. */
+    private static void assertEndsAfterStart(LocalTime startTime, LocalTime endTime) {
+        if (startTime != null && endTime != null && !endTime.isAfter(startTime)) {
+            throw new com.moovpark.moovparkbackend.exceptions.BusinessException(
+                    "INVALID_TIME_RANGE", "The end time must be after the start time.");
+        }
+    }
+
     @Override
     @Transactional
     public ClassSchedule createSchedule(Integer teacherId, Integer classId, Integer courseId,
@@ -131,6 +139,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                                         LocalTime startTime, LocalTime endTime,
                                         List<Integer> lessonIds) {
 
+        assertEndsAfterStart(startTime, endTime);
         // GV mặc định = chủ nhiệm lớp. teacherId truyền vào chỉ là OVERRIDE (dạy thay
         // cho buổi học bù/phụ đạo). null → dùng chủ nhiệm. Xem resolveTeacherForClass.
         teacherId = resolveTeacherForClass(classId, teacherId);
@@ -230,6 +239,8 @@ public class ScheduleServiceImpl implements ScheduleService {
         LocalTime newStartTime = request.startTime() != null ? request.startTime() : schedule.getStartTime();
         LocalTime newEndTime = request.endTime() != null ? request.endTime() : schedule.getEndTime();
         LocalDate newDate = request.date() != null ? request.date() : schedule.getDate();
+        // Only when a time is being changed: older inverted sessions can still be cancelled.
+        if (request.startTime() != null || request.endTime() != null) assertEndsAfterStart(newStartTime, newEndTime);
         // A6-02: dời buổi sang ngày khác (cùng lớp). Không dời về quá khứ, không dời buổi đã huỷ.
         if (request.date() != null && !request.date().equals(schedule.getDate())) {
             if (schedule.getStatus() == ScheduleStatus.CANCELLED) {
@@ -319,6 +330,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Override
     @Transactional
     public List<KidsmoovResponses.ScheduleDto> createWeeklySchedule(KidsmoovRequests.CreateWeeklyScheduleRequest request) {
+        request.items().forEach(item -> assertEndsAfterStart(item.startTime(), item.endTime()));
         LocalDate from = request.fromDate();
         LocalDate to = request.toDate();
         List<ClassSchedule> batch = new ArrayList<>();
