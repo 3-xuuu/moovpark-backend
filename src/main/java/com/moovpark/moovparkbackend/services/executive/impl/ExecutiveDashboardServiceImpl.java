@@ -96,7 +96,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         CallerContext ctx = resolveScope(caller, requestedRootId);
         Integer rootId = ctx.rootId();
         Partner root = partnerRepository.findById(rootId).orElse(null);
-        List<Integer> branchIds = operationalBranchIds(ctx, root, from, to);
+        List<Integer> branchIds = operationalBranchIds(ctx, root, from, to, null);
 
         String tenantCurrency = CurrencyResolver.fromCountry(root != null ? root.getCountry() : null);
         // TC-E-18: with ?currency= the matrix is that currency only (no FX). The branch-country guard below is about
@@ -236,7 +236,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         }
         CallerContext ctx = resolveScope(caller, requestedRootId);
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
-        List<Integer> visible = operationalBranchIds(ctx, root, from, to);
+        List<Integer> visible = operationalBranchIds(ctx, root, from, to, requestedBranchIds);
         List<Integer> selected = requestedBranchIds == null || requestedBranchIds.isEmpty()
                 ? visible : requestedBranchIds.stream().distinct().filter(visible::contains).toList();
         if (requestedBranchIds != null && selected.size() != requestedBranchIds.stream().distinct().count()) {
@@ -353,7 +353,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                                              String currency) {
         CallerContext ctx = resolveScope(caller, rootId);
         Partner root = partnerRepository.findById(ctx.rootId()).orElse(null);
-        if (!operationalBranchIds(ctx, root, from, to).contains(branchId)) {
+        if (!operationalBranchIds(ctx, root, from, to, List.of(branchId)).contains(branchId)) {
             throw new ForbiddenException("Branch is outside your visible scope.");
         }
         return getBranchMatrix(caller, rootId, from, to, null, true, currency).rows().stream()
@@ -397,10 +397,13 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
      *       complex_id)}). Bỏ root ở đây là mất khoản bán tại cổng khỏi ma trận.</li>
      * </ul>
      */
-    private List<Integer> operationalBranchIds(CallerContext ctx, Partner root, LocalDate from, LocalDate to) {
+    private List<Integer> operationalBranchIds(CallerContext ctx, Partner root, LocalDate from, LocalDate to,
+                                               List<Integer> requested) {
         boolean rootIsVenue = root != null && root.isComplex();
         if (ctx.isRootOwner() && !ctx.visibleBranchIds().isEmpty() && !rootIsVenue
-                && !bookedRevenue(ctx.rootId(), from, to)) {
+                // Only ask the ledger when the root row can matter: nothing picked, or the root itself picked.
+                && (requested != null && !requested.isEmpty() && !requested.contains(ctx.rootId())
+                    || !bookedRevenue(ctx.rootId(), from, to))) {
             return List.copyOf(ctx.visibleBranchIds());
         }
         return ctx.visiblePartnerIds();
