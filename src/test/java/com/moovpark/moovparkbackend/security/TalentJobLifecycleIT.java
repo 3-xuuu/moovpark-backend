@@ -50,6 +50,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -469,6 +470,42 @@ class TalentJobLifecycleIT extends RoleAuditTestSupport {
         homeSlotJob.run();
         assertThat(homeSlots.activeJobPostIds()).doesNotContain(post.getId());
         assertThat(homeSlots.overview(org.getId()).mine()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Tin đang chờ suất bị đóng: bỏ khỏi hàng, không trừ tiền, và có email báo")
+    void closingAWaitingPostEmailsTheEmployer() {
+        ReflectionTestUtils.setField(homeSlots, "capacity", (int) homeSlotRepository.countByStatusAndEndsAtAfter(
+                com.moovpark.moovparkbackend.models.enums.TalentHomeSlotStatus.ACTIVE, LocalDateTime.now()));
+        try {
+            Partner org = liteOrg();
+            JobPost post = published(org, "Gia sư " + uid());
+            fund(org, 300);
+            assertThat(homeSlots.buy(post.getId(), org.getId()).status()).isEqualTo("WAITING");
+
+            jobPosts.closeJobPost(post.getId(), org.getId());
+            homeSlotJob.run();
+
+            assertThat(homeSlots.overview(org.getId()).mine()).isEmpty();
+            assertThat(balance(org)).isEqualTo(300);
+            verify(emailService, timeout(5000)).sendEmail(eq(org.getEmail()), contains("no longer live"), any());
+        } finally {
+            ReflectionTestUtils.setField(homeSlots, "capacity", 24);
+        }
+    }
+
+    @Test
+    @DisplayName("Trang chi tiết có cờ featured để web vẽ nhãn HOT, như danh sách")
+    void publicDetailCarriesTheHotFlag() throws Exception {
+        Partner org = liteOrg();
+        JobPost post = published(org, "Gia sư " + uid());
+        String url = "/api/public/job-posts/" + post.getSlug();
+        assertThat((Boolean) JsonPath.read(body(mockMvc.perform(get(url)).andReturn()), "$.featured")).isFalse();
+
+        fund(org, 100);
+        jobPosts.boostJobPost(post.getId(), org.getId());
+
+        assertThat((Boolean) JsonPath.read(body(mockMvc.perform(get(url)).andReturn()), "$.featured")).isTrue();
     }
 
     // ───────────────────────────── Làm mới tin ─────────────────────────────

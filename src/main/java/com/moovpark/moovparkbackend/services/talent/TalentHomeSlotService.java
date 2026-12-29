@@ -137,7 +137,7 @@ public class TalentHomeSlotService {
         LocalDateTime now = LocalDateTime.now();
         // Tin đã đóng / bị từ chối / gỡ thì trả suất về kho và bỏ khỏi hàng (không để suất trống chiếm chỗ tới hết 7 ngày).
         int released = slots.endForUnpublished(now);
-        slots.cancelWaitingForUnpublished();
+        slots.findWaitingForUnpublished().forEach(this::dropUnavailable);
         return slots.endDue(now) + released;
     }
 
@@ -157,9 +157,7 @@ public class TalentHomeSlotService {
         TalentHomeSlot slot = head.get(0);
         JobPost post = posts.findById(slot.getJobPostId()).orElse(null);
         if (post == null || post.getStatus() != JobPostStatus.PUBLISHED || expiresSoon(post, now)) {
-            slot.setStatus(TalentHomeSlotStatus.CANCELLED);
-            slots.save(slot);
-            events.publishEvent(new HomeSlotQueueEvent(slot.getJobPostId(), HomeSlotQueueEvent.Outcome.DROPPED_POST_UNAVAILABLE, null));
+            dropUnavailable(slot);
             return true;
         }
         Integer root = rootOf(post.getPartnerId());
@@ -187,6 +185,12 @@ public class TalentHomeSlotService {
     }
 
     // ──────────────────────────────────────────────────────────
+
+    private void dropUnavailable(TalentHomeSlot slot) {
+        slot.setStatus(TalentHomeSlotStatus.CANCELLED);
+        slots.save(slot);
+        events.publishEvent(new HomeSlotQueueEvent(slot.getJobPostId(), HomeSlotQueueEvent.Outcome.DROPPED_POST_UNAVAILABLE, null));
+    }
 
     private void activate(TalentHomeSlot slot, JobPost post, Integer root, long price, LocalDateTime now) {
         wallet.charge(root, TalentWalletEntryType.HOME_SLOT, price, "home-slot:" + slot.getId());

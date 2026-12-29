@@ -1143,7 +1143,7 @@ public class JobPostServiceImpl implements JobPostService {
                 jp.getId(), center == null ? null : center.getId(), TalentUrls.centerSlug(center), jp.getCreatedAt(),
                 jp.getJobLevel(), jp.getExperienceReq(), jp.getEducationReq(), List.of(jp.getCertificateCodes()),
                 jp.getWorkMode(), jp.isSalaryNegotiable(), jp.getProvinceCode(), jp.getWardCode(), List.of(jp.getFieldCodes()),
-                center != null && usesMoovOs(center), jp.refreshedAt());
+                center != null && usesMoovOs(center), jp.refreshedAt(), jp.isBoostedAt(LocalDateTime.now()));
     }
 
     /** Huy hiệu "Đã xác minh": chỉ khi admin đã duyệt giấy phép. Là khách MoovOS chưa đủ (quyết định 22/12/2026). */
