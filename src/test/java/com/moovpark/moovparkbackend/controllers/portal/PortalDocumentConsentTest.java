@@ -94,7 +94,8 @@ class PortalDocumentConsentTest {
                 null, mock(ApplicationEventPublisher.class), null, mock(ContractTermsService.class), new ClientIpResolver("127.0.0.0/8", ""),
                 mock(com.moovpark.moovparkbackend.services.signing.SignedDocumentService.class));
 
-        signing.signContract(Map.of("signature", "data:image/png;base64,AA=="), http("8.8.8.8, 203.0.113.20", "x".repeat(600)));
+        signing.signContract(Map.of("signature", "data:image/png;base64,"
+                        + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpD0wAAAABJRU5ErkJggg=="), http("8.8.8.8, 203.0.113.20", "x".repeat(600)));
 
         assertTrue(contract.isAccepted());
         assertEquals("203.0.113.20", contract.getIpAddress());

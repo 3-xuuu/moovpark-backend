@@ -66,13 +66,19 @@ public class PortalContractController {
         if (signature == null || signature.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Signature is required"));
         }
+        if (!SignedDocumentService.isDrawnImage(signature)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "message", "The signature must be a PNG or JPEG image"));
+        }
+        // Đã đối ứng thì nội dung, chữ ký và bằng chứng ký (thời điểm, IP) giữ nguyên.
+        if (investor.getCountersignedAt() != null) {
+            return ResponseEntity.status(409).body(Map.of(
+                    "success", false, "message", "This contract has already been countersigned"));
+        }
 
         // Thiếu thông tin thì dừng ở đây; đủ thì chốt nội dung cùng lúc với chữ ký.
-        // MoovPark đã ký đối ứng thì nội dung không được đổi nữa, kể cả khi khách ký lại.
-        if (investor.getCountersignedAt() == null) {
-            contractTerms.freeze(investor, body.get("locale"));
-            investmentRepository.save(investor);
-        }
+        contractTerms.freeze(investor, body.get("locale"));
+        investmentRepository.save(investor);
 
         String ip = ipResolver.resolve(request);
         String userAgent = ClientIpResolver.userAgent(request);
@@ -115,8 +121,7 @@ public class PortalContractController {
             journeyRepository.save(journey);
         }
 
-        // Đã đối ứng thì bản đủ hai chữ ký đã lưu là bản chính, ký lại không thay nó.
-        if (investor.getCountersignedAt() == null) signedDocuments.storeDrawn(investor, contractDoc, null);
+        signedDocuments.storeDrawn(investor, contractDoc, null);
         eventPublisher.publishEvent(new PortalNotificationEvent(investmentId, PortalNotificationType.CONTRACT_SIGNED));
 
         return ResponseEntity.ok(Map.of("success", true, "message", "Contract signed successfully"));

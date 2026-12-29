@@ -1,6 +1,10 @@
 package com.moovpark.moovparkbackend.services.signing;
 
 import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRepository;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.ImageInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import com.moovpark.moovparkbackend.integration.docusign.DocusignService;
@@ -37,6 +41,7 @@ import java.util.regex.Pattern;
 @Slf4j
 public class SignedDocumentService {
 
+    private static final long MAX_SIGNATURE_PIXELS = 16_000_000;
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
@@ -150,6 +155,27 @@ public class SignedDocumentService {
 
     private static byte[] bytes(SignedDocument doc) {
         return Base64.getDecoder().decode(doc.getContent());
+    }
+
+    /** Chữ ký vẽ từ trình duyệt: data URI PNG/JPEG và giải mã ra được ảnh, không thì lúc dựng PDF mới lỗi. */
+    public static boolean isDrawnImage(String value) {
+        if (imageUri(value) == null) return false;
+        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(
+                Base64.getDecoder().decode(value.substring(value.indexOf(',') + 1))))) {
+            var readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return false;
+            var reader = readers.next();
+            try {
+                reader.setInput(in);
+                // Đọc kích thước trước khi giải mã: ảnh nén nhỏ có thể khai kích thước khổng lồ.
+                if ((long) reader.getWidth(0) * reader.getHeight(0) > MAX_SIGNATURE_PIXELS) return false;
+                return reader.read(0) != null;
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException unreadable) {
+            return false;
+        }
     }
 
     private static String imageUri(String value) {
