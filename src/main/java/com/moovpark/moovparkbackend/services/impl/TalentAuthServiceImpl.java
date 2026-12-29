@@ -71,7 +71,8 @@ public class TalentAuthServiceImpl implements TalentAuthService {
     }
 
     @Override
-    @Transactional
+    // Như checkOtp: mã sai ném BusinessException nhưng lần đếm attemptCount vẫn phải được commit.
+    @Transactional(noRollbackFor = BusinessException.class)
     public TalentAuthResult verifyOtp(String rawEmail, String rawCode) {
         String email = normalize(rawEmail);
         TalentOtpCode otp = validOtp(email, rawCode);

@@ -254,11 +254,7 @@ public class NotificationServiceImpl implements NotificationService {
      * broadcast (broker chưa sẵn sàng, không có subscriber) KHÔNG được rollback
      * việc save DB. Persistence là source-of-truth; realtime chỉ là lớp tiện ích.</p>
      *
-     * <p><b>Lưu ý bảo mật (MVP):</b> {@code SimpleBroker} không authorize theo
-     * destination → về lý thuyết client có thể subscribe topic tenant khác nếu
-     * đoán được rootTenantId. Payload chỉ chứa nội dung vốn đã broadcast cho cả
-     * group, nên rủi ro thấp và đồng nhất với chat hiện tại. Siết bằng
-     * {@code ChannelInterceptor} kiểm tra quyền là việc của giai đoạn sau.</p>
+     * <p>Quyền nghe từng topic do {@code ChatChannelInterceptor} kiểm lúc SUBSCRIBE.</p>
      */
     private void broadcastInApp(Notification notif, String type, Integer rootTenantId) {
         // Thông báo nhắm LỚP hoặc CHI NHÁNH không lên topic tenant: topic đó mọi người của
@@ -273,8 +269,7 @@ public class NotificationServiceImpl implements NotificationService {
                     notif.getId(), notif.getTitle(), notif.getMessage(),
                     notif.getUrl(), type, notif.getCreatedAt());
             // Nhắm đích một người → topic riêng của người đó. Đẩy lên topic tenant rồi
-            // trông chờ client tự bỏ qua là gửi nội dung riêng tư cho mọi subscriber:
-            // SimpleBroker không authorize theo destination (xem ghi chú bảo mật trên).
+            // trông chờ client tự bỏ qua là gửi nội dung riêng tư cho mọi người cùng tenant.
             String destination = notif.getRecipientUserId() != null
                     ? "/topic/notifications/user/" + notif.getRecipientUserId()
                     : "/topic/notifications/" + rootTenantId + "/" + type;
