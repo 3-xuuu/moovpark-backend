@@ -118,7 +118,9 @@ public class AiParentContextController {
                                 .toList()))
                 .toList();
 
-        // studentList trong ScheduleDto đã lọc theo parentId (mapToDto) → chỉ con của PH này.
+        // studentList của lịch gồm cả bé được giám hộ (TC-C-07); ngữ cảnh AI chỉ gửi con của chính PH này,
+        // vì đồng ý AI_PROCESSING ở trên là của PH này, không thay cho phụ huynh chính của bé khác.
+        var ownIds = students.stream().map(Student::getId).collect(java.util.stream.Collectors.toSet());
         List<AiParentContextResponse.Session> sessions = scheduleService
                 .getSchedulesByParentAndDateRange(parent.getId(), partnerId, today, today.plusDays(WINDOW_DAYS))
                 .stream()
@@ -132,7 +134,7 @@ public class AiParentContextController {
                         s.teacherName(),
                         s.status(),
                         s.studentList() != null
-                                ? s.studentList().stream().map(KidsmoovResponses.StudentDto::id).toList()
+                                ? s.studentList().stream().map(KidsmoovResponses.StudentDto::id).filter(ownIds::contains).toList()
                                 : List.of()))
                 .toList();
 
