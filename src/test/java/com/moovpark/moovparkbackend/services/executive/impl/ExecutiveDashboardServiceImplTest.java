@@ -101,6 +101,25 @@ class ExecutiveDashboardServiceImplTest {
     }
 
     @Test
+    void chainRootThatBookedRevenue_keepsItsRow_soTotalsMatchTheLedger() {
+        // TC-E-18: orders the head office creates itself are booked with zone_id NULL; without a root row
+        // that money is missing from overview, matrix and export.
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
+                partner(100, "HQ", "VN"), partner(101, "Zone A", "VN"), partner(102, "Zone B", "VN")));
+        when(revenueLedgerRepository.currencyGroupsForExecutiveTrend(
+                org.mockito.ArgumentMatchers.eq(100), org.mockito.ArgumentMatchers.eq(List.of(100)),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.<Object[]>of(new Object[]{"VND", 2L}));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
+
+        assertThat(response.rows()).extracting("branchId").containsExactlyInAnyOrder(100, 101, 102);
+    }
+
+    @Test
     void complexRootOwner_keepsTheComplexRow_forWhatTheVenueSellsItself() {
         // P4.4 (ROLE_FUNCTION_MAP §11.3 luật 5): tổ hợp là địa điểm — vé cổng, MoovPass, sự kiện
         // của tổ hợp ghi zone_id NULL nên nằm ở dòng root. Bỏ root như trụ sở CENTER là mất số này.
