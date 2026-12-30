@@ -42,12 +42,12 @@ public class FranchiseCatalogService {
     private static final Map<String, Map<String, String>> CATALOGS = Map.of(
             CENTER, ordered(
                     "center", "MoovPark-Center-Brochure",
-                    "standard", "Moov-Nest-Investment-Profile",
-                    "standard-design", "Moov-Nest-Design-Estimate",
-                    "resort", "Moov-Island-Urban-Cafe-Investment-Profile",
-                    "resort-design", "Moov-Island-Urban-Cafe-Design-Estimate",
-                    "flagship", "Moov-Planet-Investment-Profile",
-                    "flagship-design", "Moov-Planet-Design-Estimate",
+                    "standard", "Size-M-Investment-Profile",
+                    "standard-design", "Size-M-Design-Estimate",
+                    "resort", "Size-S-Investment-Profile",
+                    "resort-design", "Size-S-Design-Estimate",
+                    "flagship", "Size-L-Investment-Profile",
+                    "flagship-design", "Size-L-Design-Estimate",
                     "policy", "MoovPark-Franchise-Affiliate-Policy"),
             OS, ordered("moov-os", "Moov-OS-Brochure"));
 

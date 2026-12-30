@@ -50,7 +50,7 @@ public class ContractTermsService {
      * đến hết năm 2030; sau đó mức thường là 7.500 / 15.000 / 20.000.
      */
     public enum CenterModel {
-        RESORT("Moov Island", "5.000"), STANDARD("Moov Nest", "10.000"), FLAGSHIP("Moov Planet", "10.000");
+        RESORT("Size S", "5.000"), STANDARD("Size M", "10.000"), FLAGSHIP("Size L", "10.000");
 
         private final String displayName;
         private final String fee;

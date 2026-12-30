@@ -98,7 +98,7 @@ class ContractTermsServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"RESORT,vi,$5.000,Moov Island", "RESORT,en,'$5,000',Moov Island", "STANDARD,vi,$10.000,Moov Nest", "FLAGSHIP,en,'$10,000',Moov Planet"})
+    @CsvSource({"RESORT,vi,$5.000,Size S", "RESORT,en,'$5,000',Size S", "STANDARD,vi,$10.000,Size M", "FLAGSHIP,en,'$10,000',Size L"})
     void licenceFeeFollowsTheModel(String model, String language, String fee, String name) throws IOException {
         Investment i = complete("MOOVPARK_LICENSING");
         i.setCenterModel(model);

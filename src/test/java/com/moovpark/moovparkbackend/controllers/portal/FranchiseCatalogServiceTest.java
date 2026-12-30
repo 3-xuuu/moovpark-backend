@@ -72,7 +72,7 @@ class FranchiseCatalogServiceTest {
         String english = jwt.generateFranchiseCatalogToken("15", "MOOVPARK_LICENSING", "en");
         boolean standardEn = new ClassPathResource("franchise-catalogs/standard-en.pdf").exists();
         if (standardEn) {
-            assertEquals("Moov-Nest-Investment-Profile-EN.pdf",
+            assertEquals("Size-M-Investment-Profile-EN.pdf",
                     catalogs.resolveDownload("standard", english).fileName());
         } else {
             assertEquals(HttpStatus.NOT_FOUND,
@@ -94,7 +94,7 @@ class FranchiseCatalogServiceTest {
         assertEquals("%PDF-1.7 uploaded-profile",
                 new String(standard.resource().getContentAsByteArray(), StandardCharsets.US_ASCII));
         assertEquals("%PDF-1.7 uploaded-profile".length(), standard.size());
-        assertEquals("Moov-Nest-Investment-Profile-VI.pdf", standard.fileName());
+        assertEquals("Size-M-Investment-Profile-VI.pdf", standard.fileName());
 
         catalogs.remove("standard", "vi");
         var bundled = new ClassPathResource("franchise-catalogs/standard-vi.pdf");
