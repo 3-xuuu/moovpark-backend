@@ -42,6 +42,15 @@ public class ContactController {
     private static final String BOT_ACTION = "main_contact";
     private static final Duration DUPLICATE_COOLDOWN = Duration.ofHours(24);
 
+    private static final String DEFAULT_INBOX = "contact@moovpark.com";
+    /**
+     * Hộp thư theo thẻ nhu cầu khách chọn ở /contact. Người nhận chỉ lấy từ bảng cố định này, không bao giờ
+     * lấy từ dữ liệu khách gửi, để form không bị dùng làm nơi gửi thư tới địa chỉ tuỳ ý.
+     */
+    private static final Map<String, String> INBOX_BY_TRACK = Map.of(
+            "investors", "long@moovpark.com",
+            "licensing", "partner@moovpark.com");
+
     private final EmailService emailService;
     private final CrmInquiryService crmInquiryService;
     private final LeadIntakeRateLimiter rateLimiter;
@@ -61,12 +70,14 @@ public class ContactController {
             /** Ô tuỳ chọn "tôi muốn nhận tin và ưu đãi" (không tick sẵn). Tick chỉ kích hoạt email xác nhận, chưa phải đồng ý. */
             Boolean newsletterOptIn,
             @Size(max = 2048) String botToken,
-            String website
+            String website,
+            /** Thẻ nhu cầu: investors, licensing, saas, partners. Thiếu hoặc lạ thì thư về contact@. */
+            @Size(max = 40) String track
     ) {
         ContactRequest normalized() {
             return new ContactRequest(trim(fullName), trim(email).toLowerCase(Locale.ROOT), trimToNull(phone),
                     trim(country), trimToNull(company), trim(inquiryType), trim(message), newsletterOptIn,
-                    botToken, website);
+                    botToken, website, trim(track));
         }
 
         private static String trim(String value) {
@@ -107,7 +118,7 @@ public class ContactController {
 
         try {
             // Send Email to Admin/Sales
-            String adminEmail = "contact@moovpark.com";
+            String adminEmail = INBOX_BY_TRACK.getOrDefault(normalized.track(), DEFAULT_INBOX);
             String subject = "New inquiry: " + normalized.inquiryType() + " from " + normalized.fullName();
             String html = EmailLayout.wrap("New contact inquiry",
                     EmailLayout.p("A new inquiry was submitted through the website contact form.")
@@ -146,7 +157,7 @@ public class ContactController {
     }
 
     /**
-     * Lưu khách vào CRM. Lỗi ở đây KHÔNG được làm hỏng form: khách đã được báo qua email vào contact@,
+     * Lưu khách vào CRM. Lỗi ở đây KHÔNG được làm hỏng form: khách đã được báo qua email vào hộp thư phụ trách,
      * CRM chỉ là bản sao để sales theo dõi. Không ghi email vào log.
      */
     private void saveToCrm(ContactRequest request) {

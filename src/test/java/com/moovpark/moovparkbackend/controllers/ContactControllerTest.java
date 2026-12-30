@@ -10,6 +10,8 @@ import com.moovpark.moovparkbackend.services.security.PublicIntakeDeduplicationS
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.util.Set;
@@ -91,10 +93,30 @@ class ContactControllerTest {
         verifyNoInteractions(inquiryService);
     }
 
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {
+            "investors, long@moovpark.com",
+            "licensing, partner@moovpark.com",
+            "saas, contact@moovpark.com",
+            "partners, contact@moovpark.com",
+            "null, contact@moovpark.com",
+            "attacker@evil.example, contact@moovpark.com"})
+    void sendsEachTrackToItsInbox(String track, String inbox) {
+        var response = controller.submitContact(request("valid-token", null, track), http());
+
+        assertEquals(200, response.getStatusCode().value());
+        verify(emailService).sendEmail(eq(inbox), anyString(), anyString());
+        verifyNoMoreInteractions(emailService);
+    }
+
     private static ContactController.ContactRequest request(String token, String website) {
+        return request(token, website, null);
+    }
+
+    private static ContactController.ContactRequest request(String token, String website, String track) {
         return new ContactController.ContactRequest(
                 " Jane Doe ", " JANE@EXAMPLE.COM ", " +65 8123 4567 ", " Singapore ",
-                " Moov Centre ", " licensing ", " Please send details. ", false, token, website);
+                " Moov Centre ", " licensing ", " Please send details. ", false, token, website, track);
     }
 
     private static MockHttpServletRequest http() {
